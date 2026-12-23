@@ -222,6 +222,17 @@ def tribal_types(text, own_subtypes, known_forms):
     return found
 
 
+def token_tribes(text, known_forms, skip=()):
+    """Tipos de criatura das fichas que o comandante cria (Rhys cria Elfos, Gisa cria Zumbis)."""
+    found = []
+    for sentence in re.findall(r'creates? [^.]{0,160}?creature tokens?', text):
+        for word in re.findall(r'[a-z]+', sentence):
+            tribe = known_forms.get(word)
+            if tribe and tribe not in skip and tribe not in found:
+                found.append(tribe)
+    return found
+
+
 def _number(value):
     try:
         return int(value)
@@ -332,6 +343,7 @@ def build_index():
         tribes = tribal_types(text, own, known_forms)
         if tribes:
             scores['tribal'] = scores.get('tribal', 0) + 2 + min(len(tribes), 3)
+        makers = token_tribes(text, known_forms, skip=tribes)
         if 'planeswalker' in front_type.lower():
             scores['superfriends'] = scores.get('superfriends', 0) + 2
         if '{X}' in (best['mana_cost'] or ''):
@@ -368,6 +380,7 @@ def build_index():
             'type_line': front_type,
             'subtypes': [s.lower() for s in subtypes],
             'tribes': tribes,
+            'token_tribes': makers,
             'any_tribe': bool(_ANY_TRIBE.search(text)),
             'colors': colors,
             'identity': ''.join(c for c in 'WUBRG' if c in colors),
@@ -408,7 +421,7 @@ def build_index():
         for subtype in entry['subtypes']:
             if subtype in known_types:
                 members[subtype] = members.get(subtype, 0) + 1
-        for tribe in entry['tribes']:
+        for tribe in entry['tribes'] + entry['token_tribes']:
             lords[tribe] = lords.get(tribe, 0) + 1
     tribes = sorted(
         ({
@@ -573,7 +586,7 @@ def _base_match(entry, f, tokens, text_terms, tribe):
     if tribe:
         mode = f['tribe_mode']
         is_member = tribe in entry['subtypes']
-        rewards = tribe in entry['tribes']
+        rewards = tribe in entry['tribes'] or tribe in entry['token_tribes']
         if mode == 'is':
             if not is_member:
                 return False
@@ -666,12 +679,14 @@ def resolve_tribe(text, index):
 
 
 def tribe_tier(entry, tribe):
-    """0 = recompensa a tribo, 1 = serve para qualquer tribo, 2 = so e do tipo."""
+    """0 = da bonus a tribo, 1 = cria fichas do tipo, 2 = serve para qualquer tribo, 3 = so e do tipo."""
     if tribe in entry['tribes']:
         return 0
-    if entry['any_tribe']:
+    if tribe in entry['token_tribes']:
         return 1
-    return 2
+    if entry['any_tribe']:
+        return 2
+    return 3
 
 
 def fuzzy_names(entries, query, limit=60):
@@ -821,6 +836,8 @@ def present(entry, selected=(), tribe=''):
         if tier == 0:
             tribe_note = 'Dá bônus para %s' % (TRIBE_PT.get(tribe) or tribe.title())
         elif tier == 1:
+            tribe_note = 'Cria fichas de %s' % (TRIBE_PT.get(tribe) or tribe.title())
+        elif tier == 2:
             tribe_note = 'Serve para qualquer tribo'
         else:
             tribe_note = 'É %s, sem bônus para a tribo' % (TRIBE_PT.get(tribe) or tribe.title())

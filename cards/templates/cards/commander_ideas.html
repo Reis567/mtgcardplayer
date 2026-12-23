@@ -55,7 +55,8 @@
     .cmd-tribe { display: inline-flex; align-items: center; gap: 6px; margin-top: 7px; font-size: .74rem; font-weight: 600; color: var(--bone-3); }
     .cmd-tribe .icon { width: 12px; height: 12px; }
     .cmd-tribe-0 { color: var(--brass-hi); }
-    .cmd-tribe-1 { color: var(--bone-2); }
+    .cmd-tribe-1 { color: var(--brass); }
+    .cmd-tribe-2 { color: var(--bone-2); }
 
     .quick .select { min-width: 168px; }
     .check-line { display: inline-flex; align-items: center; gap: 9px; min-height: 42px; color: var(--bone-2); font-size: .88rem; cursor: pointer; }
@@ -197,7 +198,7 @@
                     {% icon 'paw-print' %}
                     <input class="input" type="search" name="tribe" id="tribeInput" list="tribeList" placeholder="Elfo, Dragon, Zumbi, Ninja..." aria-label="Tipo de criatura" value="{{ filters.tribe }}" autocomplete="off">
                     <datalist id="tribeList">
-                        {% for t in tribes %}<option value="{{ t.name }}" label="{% if t.pt %}{{ t.pt }} · {% endif %}{{ t.lords }} que recompensam, {{ t.members }} do tipo"></option>{% endfor %}
+                        {% for t in tribes %}<option value="{{ t.name }}" label="{% if t.pt %}{{ t.pt }} · {% endif %}{{ t.lords }} que dão bônus ou criam fichas, {{ t.members }} do tipo"></option>{% endfor %}
                     </datalist>
                 </div>
                 <div class="arch-mode">
@@ -211,10 +212,10 @@
             </div>
             <div class="tribe-row" id="tribeRow">
                 {% for t in top_tribes %}
-                <button type="button" class="tribe-chip" data-tribe="{{ t.name }}" title="{{ t.lords }} comandantes recompensam {{ t.name }}, {{ t.members }} são desse tipo">{{ t.pt|default:t.name }}<span>{{ t.lords }}</span></button>
+                <button type="button" class="tribe-chip" data-tribe="{{ t.name }}" title="{{ t.lords }} comandantes dão bônus ou criam fichas de {{ t.name }}, {{ t.members }} são desse tipo">{{ t.pt|default:t.name }}<span>{{ t.lords }}</span></button>
                 {% endfor %}
             </div>
-            <div class="arch-desc">Escolha uma tribo para ver primeiro quem dá bônus para ela (mesmo sem ser do tipo), depois quem serve para qualquer tribo e, por fim, quem só é daquele tipo. Aceita o nome em português ou em inglês.</div>
+            <div class="arch-desc">Escolha uma tribo para ver primeiro quem dá bônus para ela (mesmo sem ser do tipo), depois quem cria fichas dela, quem serve para qualquer tribo e, por fim, quem só é daquele tipo. Aceita o nome em português ou em inglês.</div>
         </div>
 
         <div class="finder-block finder-row quick">
