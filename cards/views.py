@@ -194,7 +194,10 @@ class CardCatalogView(ListView):
 
         # Valores atuais dos filtros
         context['q'] = self.request.GET.get('q', '')
-        context['selected_colors'] = self.request.GET.getlist('color')
+        # Vai para o template com |safe dentro de <script>: aceitar so codigos de cor
+        context['selected_colors'] = [
+            c for c in self.request.GET.getlist('color') if c in ('W', 'U', 'B', 'R', 'G', 'C')
+        ]
         context['color_mode'] = self.request.GET.get('color_mode', 'include')
         context['selected_type'] = self.request.GET.get('type', '')
         context['selected_subtype'] = self.request.GET.get('subtype', '')

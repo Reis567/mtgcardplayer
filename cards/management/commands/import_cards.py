@@ -1,9 +1,24 @@
+import gzip
 import json
 import requests
 import tempfile
 import os
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from cards.models import Card
+
+
+# Campos regravados quando a carta ja existe no banco
+UPDATE_FIELDS = [
+    'name', 'mana_cost', 'cmc', 'type_line', 'oracle_text', 'colors',
+    'color_identity', 'set_code', 'set_name', 'rarity',
+    'image_small', 'image_normal', 'image_large',
+    'power', 'toughness', 'loyalty', 'layout',
+    'back_face_name', 'back_face_mana_cost', 'back_face_type_line',
+    'back_face_oracle_text', 'back_face_power', 'back_face_toughness',
+    'back_face_loyalty', 'back_face_image_small', 'back_face_image_normal',
+    'back_face_image_large',
+]
 
 
 class Command(BaseCommand):
@@ -21,13 +36,29 @@ class Command(BaseCommand):
             action='store_true',
             help='Limpa todas as cartas antes de importar'
         )
+        parser.add_argument(
+            '--file',
+            help='Usa um arquivo bulk JSON ja baixado em vez de baixar do Scryfall'
+        )
+        parser.add_argument(
+            '--no-update',
+            action='store_true',
+            help='So insere cartas novas, sem atualizar as que ja existem'
+        )
 
     def handle(self, *args, **options):
         batch_size = options['batch_size']
+        self._update_existing = not options['no_update']
+        self._pending_updates = []
+        self._updated = 0
 
         if options['clear']:
             self.stdout.write('Limpando cartas existentes...')
             Card.objects.all().delete()
+
+        if options['file']:
+            self._import_file(options['file'], batch_size)
+            return
 
         self.stdout.write('Buscando URL do bulk data...')
 
@@ -38,15 +69,18 @@ class Command(BaseCommand):
 
         response = requests.get(
             'https://api.scryfall.com/bulk-data',
-            headers=headers
+            headers=headers,
+            timeout=60
         )
         response.raise_for_status()
         bulk_data = response.json()
 
+        # O Scryfall publica o bulk como JSON Lines compactado (jsonl_download_uri).
+        # download_uri (um unico array JSON) e o formato antigo.
         download_url = None
         for item in bulk_data['data']:
             if item['type'] == 'default_cards':
-                download_url = item['download_uri']
+                download_url = item.get('jsonl_download_uri') or item.get('download_uri')
                 break
 
         if not download_url:
@@ -57,159 +91,177 @@ class Command(BaseCommand):
         self.stdout.write('Isso pode demorar alguns minutos...')
 
         # Baixar para arquivo temporario em vez de carregar tudo na memoria
-        with tempfile.NamedTemporaryFile(mode='wb', suffix='.json', delete=False) as tmp_file:
+        with tempfile.NamedTemporaryFile(mode='wb', suffix='.bulk', delete=False) as tmp_file:
             tmp_path = tmp_file.name
-            response = requests.get(download_url, headers=headers, stream=True)
+            response = requests.get(download_url, headers=headers, stream=True, timeout=120)
             response.raise_for_status()
 
             downloaded = 0
-            for chunk in response.iter_content(chunk_size=8192):
+            for chunk in response.iter_content(chunk_size=65536):
                 if chunk:
                     tmp_file.write(chunk)
                     downloaded += len(chunk)
-                    if downloaded % (50 * 1024 * 1024) == 0:  # Log a cada 50MB
-                        self.stdout.write(f'Baixado: {downloaded // (1024*1024)} MB...')
 
             self.stdout.write(f'Download completo: {downloaded // (1024*1024)} MB')
 
         try:
-            self.stdout.write('Processando cartas (streaming)...')
-
-            # Carregar IDs existentes para verificar duplicatas
-            self.stdout.write('Carregando IDs existentes...')
-            existing_ids = set(Card.objects.values_list('scryfall_id', flat=True))
-            self.stdout.write(f'IDs existentes carregados: {len(existing_ids)}')
-
-            cards_to_create = []
-            processed = 0
-            inserted = 0
-            skipped = 0
-
-            # Processar JSON incrementalmente usando ijson se disponivel, senao usar metodo alternativo
-            try:
-                import ijson
-                self.stdout.write('Usando ijson para parsing incremental...')
-
-                with open(tmp_path, 'rb') as f:
-                    parser = ijson.items(f, 'item')
-
-                    for card_data in parser:
-                        result = self._process_card(card_data, existing_ids)
-                        processed += 1
-
-                        if result == 'skip':
-                            skipped += 1
-                            continue
-                        elif result:
-                            cards_to_create.append(result)
-
-                        if len(cards_to_create) >= batch_size:
-                            Card.objects.bulk_create(cards_to_create, ignore_conflicts=True)
-                            inserted += len(cards_to_create)
-                            self.stdout.write(f'Processadas {processed} cartas, inseridas {inserted}...')
-                            cards_to_create = []
-
-            except ImportError:
-                self.stdout.write('ijson nao disponivel, usando metodo alternativo...')
-                self.stdout.write('(Para melhor performance, instale: pip install ijson)')
-
-                # Metodo alternativo: ler linha por linha (funciona com JSON array)
-                with open(tmp_path, 'r', encoding='utf-8') as f:
-                    # Pular o '[' inicial
-                    first_char = f.read(1)
-                    while first_char and first_char in ' \n\r\t':
-                        first_char = f.read(1)
-
-                    if first_char != '[':
-                        # Nao e um array, tentar carregar de outra forma
-                        f.seek(0)
-                        # Carregar em chunks menores
-                        self._process_json_chunks(f, batch_size, existing_ids)
-                        return
-
-                    buffer = ''
-                    depth = 0
-                    in_string = False
-                    escape = False
-
-                    while True:
-                        chunk = f.read(65536)  # 64KB por vez
-                        if not chunk:
-                            break
-
-                        for char in chunk:
-                            if escape:
-                                buffer += char
-                                escape = False
-                                continue
-
-                            if char == '\\' and in_string:
-                                buffer += char
-                                escape = True
-                                continue
-
-                            if char == '"':
-                                in_string = not in_string
-                                buffer += char
-                                continue
-
-                            if in_string:
-                                buffer += char
-                                continue
-
-                            if char == '{':
-                                depth += 1
-                                buffer += char
-                            elif char == '}':
-                                depth -= 1
-                                buffer += char
-                                if depth == 0 and buffer.strip():
-                                    # Objeto completo
-                                    try:
-                                        card_data = json.loads(buffer.strip())
-                                        result = self._process_card(card_data, existing_ids)
-                                        processed += 1
-
-                                        if result == 'skip':
-                                            skipped += 1
-                                        elif result:
-                                            cards_to_create.append(result)
-
-                                        if len(cards_to_create) >= batch_size:
-                                            Card.objects.bulk_create(cards_to_create, ignore_conflicts=True)
-                                            inserted += len(cards_to_create)
-                                            self.stdout.write(f'Processadas {processed} cartas, inseridas {inserted}...')
-                                            cards_to_create = []
-                                    except json.JSONDecodeError:
-                                        pass
-                                    buffer = ''
-                            elif char in ',\n\r\t ':
-                                if depth == 0:
-                                    buffer = ''
-                                else:
-                                    buffer += char
-                            else:
-                                buffer += char
-
-            # Inserir cartas restantes
-            if cards_to_create:
-                Card.objects.bulk_create(cards_to_create, ignore_conflicts=True)
-                inserted += len(cards_to_create)
-
-            total_in_db = Card.objects.count()
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f'Importacao concluida! Processadas: {processed}, '
-                    f'Inseridas: {inserted}, Puladas: {skipped}, '
-                    f'Total no banco: {total_in_db}'
-                )
-            )
-
+            self._import_file(tmp_path, batch_size)
         finally:
             # Limpar arquivo temporario
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
                 self.stdout.write('Arquivo temporario removido.')
+
+    def _import_file(self, path, batch_size):
+        self.stdout.write('Processando cartas (streaming)...')
+
+        # scryfall_id -> pk, para inserir as novas e atualizar as que ja existem
+        self.stdout.write('Carregando IDs existentes...')
+        existing_ids = dict(Card.objects.values_list('scryfall_id', 'pk'))
+        self.stdout.write(f'IDs existentes carregados: {len(existing_ids)}')
+
+        cards_to_create = []
+        processed = 0
+        inserted = 0
+        skipped = 0
+
+        for card_data in self._iter_cards(path):
+            result = self._process_card(card_data, existing_ids)
+            processed += 1
+
+            if result == 'skip':
+                skipped += 1
+            elif result != 'update':
+                cards_to_create.append(result)
+
+            if len(cards_to_create) >= batch_size:
+                Card.objects.bulk_create(cards_to_create, ignore_conflicts=True)
+                inserted += len(cards_to_create)
+                cards_to_create = []
+
+            if processed % 10000 == 0:
+                self.stdout.write(
+                    f'Processadas {processed} cartas, inseridas {inserted}, '
+                    f'atualizadas {self._updated}...'
+                )
+
+        # Inserir cartas restantes
+        if cards_to_create:
+            Card.objects.bulk_create(cards_to_create, ignore_conflicts=True)
+            inserted += len(cards_to_create)
+
+        self._flush_updates()
+
+        total_in_db = Card.objects.count()
+        self.stdout.write(
+            self.style.SUCCESS(
+                f'Importacao concluida! Processadas: {processed}, '
+                f'Inseridas: {inserted}, Atualizadas: {self._updated}, '
+                f'Puladas: {skipped}, Total no banco: {total_in_db}'
+            )
+        )
+
+    @staticmethod
+    def _open(path, mode):
+        """Abre o arquivo, descompactando se for gzip (detectado pelo conteudo)."""
+        with open(path, 'rb') as f:
+            is_gzip = f.read(2) == b'\x1f\x8b'
+        opener = gzip.open if is_gzip else open
+        if 'b' in mode:
+            return opener(path, mode)
+        return opener(path, mode, encoding='utf-8')
+
+    def _iter_cards(self, path):
+        """Gera um dict por carta, sem carregar o arquivo inteiro na memoria.
+
+        Aceita JSON Lines (formato atual do Scryfall) ou um array JSON
+        (formato antigo), compactados com gzip ou nao.
+        """
+        with self._open(path, 'rt') as f:
+            first_char = f.read(1)
+            while first_char and first_char in ' \n\r\t\ufeff':
+                first_char = f.read(1)
+
+        if first_char == '{':
+            self.stdout.write('Formato JSON Lines...')
+            with self._open(path, 'rt') as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        yield json.loads(line)
+            return
+
+        try:
+            import ijson
+        except ImportError:
+            ijson = None
+
+        if ijson:
+            self.stdout.write('Usando ijson para parsing incremental...')
+            with self._open(path, 'rb') as f:
+                yield from ijson.items(f, 'item')
+            return
+
+        self.stdout.write('ijson nao disponivel, usando metodo alternativo...')
+        self.stdout.write('(Para melhor performance, instale: pip install ijson)')
+
+        # Metodo alternativo: separar os objetos do array caractere a caractere
+        with self._open(path, 'rt') as f:
+            buffer = ''
+            depth = 0
+            in_string = False
+            escape = False
+
+            while True:
+                chunk = f.read(65536)  # 64KB por vez
+                if not chunk:
+                    break
+
+                for char in chunk:
+                    if escape:
+                        buffer += char
+                        escape = False
+                        continue
+
+                    if char == '\\' and in_string:
+                        buffer += char
+                        escape = True
+                        continue
+
+                    if char == '"':
+                        in_string = not in_string
+                        buffer += char
+                        continue
+
+                    if in_string:
+                        buffer += char
+                        continue
+
+                    if char == '{':
+                        depth += 1
+                        buffer += char
+                    elif char == '}':
+                        depth -= 1
+                        buffer += char
+                        if depth == 0 and buffer.strip():
+                            # Objeto completo
+                            try:
+                                yield json.loads(buffer.strip())
+                            except json.JSONDecodeError:
+                                pass
+                            buffer = ''
+                    elif depth > 0:
+                        buffer += char
+
+    def _flush_updates(self):
+        if not self._pending_updates:
+            return
+        with transaction.atomic():
+            Card.objects.bulk_update(self._pending_updates, UPDATE_FIELDS)
+        self._updated += len(self._pending_updates)
+        self._pending_updates = []
+        if self._updated % 10000 < 500:
+            self.stdout.write(f'Atualizadas {self._updated} cartas existentes...')
 
     def _process_card(self, card_data, existing_ids):
         """Processa uma carta e retorna o objeto Card ou None/skip"""
@@ -221,9 +273,11 @@ class Command(BaseCommand):
         from uuid import UUID
         try:
             card_uuid = UUID(card_data['id'])
-            if card_uuid in existing_ids:
-                return 'skip'
         except (ValueError, KeyError):
+            return 'skip'
+
+        existing_pk = existing_ids.get(card_uuid)
+        if existing_pk is not None and not self._update_existing:
             return 'skip'
 
         layout = card_data.get('layout', 'normal')
@@ -255,7 +309,7 @@ class Command(BaseCommand):
         toughness = card_data.get('toughness') or front_face.get('toughness')
         loyalty = card_data.get('loyalty') or front_face.get('loyalty')
 
-        return Card(
+        card = Card(
             scryfall_id=card_data['id'],
             name=card_data.get('name', ''),
             mana_cost=mana_cost,
@@ -286,3 +340,13 @@ class Command(BaseCommand):
             back_face_image_normal=back_face_image_uris.get('normal'),
             back_face_image_large=back_face_image_uris.get('large'),
         )
+
+        if existing_pk is None:
+            return card
+
+        # Carta ja existe: atualiza texto, imagens e demais dados (erratas)
+        card.pk = existing_pk
+        self._pending_updates.append(card)
+        if len(self._pending_updates) >= 500:
+            self._flush_updates()
+        return 'update'
