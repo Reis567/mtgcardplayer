@@ -198,6 +198,15 @@ class Command(BaseCommand):
             )
         )
 
+        # Indices derivados (comandantes e sinergia). Uma falha aqui nao desfaz o import:
+        # o site remonta sozinho em segundo plano quando percebe o catalogo novo.
+        try:
+            from django.core.management import call_command
+
+            call_command('build_card_index', stdout=self.stdout)
+        except Exception as error:  # noqa: BLE001
+            self.stdout.write(self.style.WARNING(f'Indices nao remontados ({error}). Rode: manage.py build_card_index'))
+
     @staticmethod
     def _open(path, mode):
         """Abre o arquivo, descompactando se for gzip (detectado pelo conteudo)."""

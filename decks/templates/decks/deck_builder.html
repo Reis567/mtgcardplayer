@@ -4,269 +4,445 @@
 
 {% block extra_css %}
 <style>
-    .seek { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
-    .seek .input { min-height: 54px; font-size: 1.05rem; }
-    .seek .btn { min-height: 54px; }
+    /* Trilha dos tres passos */
+    .trail { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 26px; padding: 0; list-style: none; }
+    .trail li { display: flex; align-items: center; gap: 6px; }
+    .trail li + li::before { content: ''; width: 26px; height: 1px; background: var(--line); }
+    .trail-step { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px 7px 7px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--bone-3); font: inherit; font-size: .86rem; font-weight: 600; }
+    a.trail-step:hover, button.trail-step:hover { color: var(--bone); border-color: #3b4d49; }
+    button.trail-step { cursor: pointer; }
+    .trail-n { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ink-3); font-size: .76rem; font-variant-numeric: tabular-nums; }
+    .trail-n .icon { width: 13px; height: 13px; }
+    .trail-step.is-done { color: var(--bone-2); }
+    .trail-step.is-done .trail-n { background: var(--moss-wash); color: #a5dcb6; }
+    .trail-step.is-now { color: var(--bone); border-color: rgba(212, 168, 75, .5); background: var(--brass-wash); }
+    .trail-step.is-now .trail-n { background: var(--brass); color: #1a1406; }
 
-    .cmd { position: relative; display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 32px; padding: 28px; overflow: hidden; }
-    .cmd-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; opacity: .2; filter: saturate(1.15); -webkit-mask-image: linear-gradient(100deg, transparent 18%, #000 75%); mask-image: linear-gradient(100deg, transparent 18%, #000 75%); pointer-events: none; }
+    /* Passo 1: escolher o comandante */
+    .seek-box { padding: 26px; }
+    .seek-box .input { min-height: 58px; font-size: 1.1rem; }
+    .seek-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+    .seek-row .btn { min-height: 58px; }
+    .seek-help { display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center; margin-top: 14px; color: var(--bone-3); font-size: .88rem; }
+    .seek-help a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .popular { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 16px; margin-top: 16px; }
+    .popular .card-tile-meta { margin-top: 2px; }
+
+    /* Comandante escolhido */
+    .cmd { position: relative; display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 26px; padding: 22px; overflow: hidden; }
+    .cmd-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; opacity: .18; filter: saturate(1.15); -webkit-mask-image: linear-gradient(100deg, transparent 18%, #000 75%); mask-image: linear-gradient(100deg, transparent 18%, #000 75%); pointer-events: none; }
     .cmd > :not(.cmd-bg) { position: relative; }
-    .cmd h2 { font-size: clamp(1.6rem, 3vw, 2.3rem); }
-    .cmd-type { color: var(--bone-2); margin-top: 6px; }
-    .cmd-cost { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
-    .cmd-cost .mana { width: 22px; height: 22px; }
-    .cmd-oracle { margin-top: 16px; padding: 14px 16px; max-width: 68ch; background: rgba(8, 12, 11, .55); border: 1px solid var(--line-soft); border-left: 2px solid var(--brass); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: .93rem; }
-    .cmd-stats { display: flex; gap: 34px; flex-wrap: wrap; margin-top: 22px; }
-    .cmd-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+    .cmd h2 { font-size: clamp(1.5rem, 2.6vw, 2.1rem); }
+    .cmd-type { color: var(--bone-2); margin-top: 4px; }
+    .cmd-cost { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .cmd-cost .mana { width: 21px; height: 21px; }
+    .cmd-oracle { margin-top: 14px; padding: 12px 15px; max-width: 72ch; background: rgba(8, 12, 11, .55); border: 1px solid var(--line-soft); border-left: 2px solid var(--brass); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: .92rem; }
+    .cmd-swap { margin-top: 14px; }
+    [data-mode="montar"] .cmd { grid-template-columns: 84px minmax(0, 1fr); gap: 18px; padding: 14px 18px; align-items: center; }
+    [data-mode="montar"] .cmd-oracle, [data-mode="montar"] .cmd-swap, [data-mode="montar"] .cmd .eyebrow { display: none; }
+    [data-mode="montar"] .cmd h2 { font-size: 1.3rem; }
+    [data-mode="montar"] .cmd-cost { margin-top: 6px; }
 
-    .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .82rem; }
-    .card-blank .icon { width: 30px; height: 30px; color: var(--ink-4); }
+    .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 12px; text-align: center; color: var(--bone-3); font-size: .8rem; }
+    .card-blank .icon { width: 28px; height: 28px; color: var(--ink-4); }
 
-    .jump { position: sticky; top: var(--nav-h); z-index: 20; display: flex; gap: 8px; margin: 26px -8px 0; padding: 12px 8px; overflow-x: auto; background: linear-gradient(180deg, var(--ink-1) 70%, transparent); scrollbar-width: none; }
+    /* Passo 2: como montar */
+    .ask { margin-top: 30px; }
+    .ask-title { font-size: clamp(1.5rem, 2.8vw, 2.1rem); }
+    .ask-sub { margin: 8px 0 0; color: var(--bone-2); max-width: 62ch; }
+    .ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
+    .way { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 24px 22px 22px; text-align: left; font: inherit; color: var(--bone); background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius-lg); cursor: pointer; transition: transform .25s var(--ease), border-color .2s, box-shadow .25s, background .2s; }
+    .way:hover, .way:focus-visible { transform: translateY(-4px); border-color: rgba(212, 168, 75, .6); background: var(--ink-3); box-shadow: 0 22px 44px rgba(0, 0, 0, .45); outline: none; }
+    .way-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .28); }
+    .way-icon .icon { width: 26px; height: 26px; }
+    .way-tag { position: absolute; top: 22px; right: 20px; font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
+    .way h3 { font-size: 1.32rem; }
+    .way p { margin: 0; color: var(--bone-2); font-size: .94rem; }
+    .way ul { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: .88rem; color: var(--bone-2); }
+    .way li { display: flex; gap: 9px; align-items: flex-start; }
+    .way li .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--moss); }
+    .way-go { display: inline-flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; color: var(--brass-hi); font-weight: 700; }
+    .way-go .icon { transition: transform .2s var(--ease); }
+    .way:hover .way-go .icon { transform: translateX(4px); }
+    .draft-note { margin-top: 18px; align-items: center; }
+    .draft-note .grow { min-width: 0; }
+
+    /* Tema e orcamento */
+    .tune { margin-top: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink-2); }
+    .tune > summary { display: flex; align-items: center; gap: 12px; padding: 13px 18px; cursor: pointer; list-style: none; color: var(--bone-2); font-size: .92rem; }
+    .tune > summary::-webkit-details-marker { display: none; }
+    .tune > summary .icon { color: var(--brass); flex: none; }
+    .tune > summary b { color: var(--bone); font-weight: 600; }
+    .tune > summary .caret { margin-left: auto; color: var(--bone-3); transition: transform .2s; }
+    .tune[open] > summary .caret { transform: rotate(180deg); }
+    .tune-body { display: grid; gap: 18px; padding: 4px 18px 18px; }
+    .tune-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .tune-row { display: flex; gap: 14px 26px; flex-wrap: wrap; align-items: end; }
+    .tune-row .select { min-width: 220px; }
+    button.chip { font: inherit; font-size: .84rem; cursor: pointer; }
+    button.chip:hover { border-color: #3b4d49; color: var(--bone); }
+    button.chip.is-on:hover { color: #1a1406; border-color: var(--brass-hi); }
+
+    /* Cartao de sugestao */
+    .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 22px 16px; }
+    .pick { min-width: 0; }
+    .pick-art { position: relative; width: 100%; padding: 0; border: 0; cursor: pointer; font: inherit; color: inherit; overflow: visible; transition: transform .22s var(--ease), box-shadow .22s; }
+    .pick-art img, .pick-art .card-blank { border-radius: 4.6% / 3.3%; }
+    .pick-art:hover, .pick-art:focus-visible { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(0, 0, 0, .6), 0 0 0 1px rgba(212, 168, 75, .55); outline: none; }
+    .pick-mark { position: absolute; top: -9px; right: -9px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: #1a1406; background: var(--brass); border: 3px solid var(--ink-1); box-shadow: 0 6px 14px rgba(0, 0, 0, .5); transition: transform .2s var(--ease), background .2s; }
+    .pick-mark .icon { width: 16px; height: 16px; }
+    .pick-art:hover .pick-mark { transform: scale(1.12); }
+    .pick.is-in .pick-art { box-shadow: 0 0 0 2px var(--moss), 0 10px 26px rgba(0, 0, 0, .5); }
+    .pick.is-in .pick-art img { opacity: .5; }
+    .pick.is-in .pick-mark { background: var(--moss); }
+    .pick-name { margin-top: 9px; font-size: .85rem; font-weight: 600; }
+    .pick-why { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; min-height: 21px; }
+    .why { padding: 2px 7px; border-radius: 6px; font-size: .68rem; font-weight: 600; color: var(--bone-2); background: var(--line-soft); border: 1px solid var(--line-soft); white-space: nowrap; }
+    .why.is-syn { color: var(--brass-hi); background: var(--brass-wash); border-color: rgba(212, 168, 75, .26); }
+    .pick-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; min-height: 20px; font-size: .74rem; color: var(--bone-3); }
+    .pick-foot a { display: inline-flex; color: var(--bone-3); }
+    .pick-foot a:hover { color: var(--brass-hi); }
+    .pick-foot .icon { width: 15px; height: 15px; }
+
+    /* Modo: so sugestoes */
+    .sug-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 22px; padding: 16px 20px; }
+    .sug-bar p { margin: 0; color: var(--bone-2); }
+    .jump { position: sticky; top: var(--nav-h); z-index: 20; display: flex; gap: 8px; margin: 18px -8px 0; padding: 12px 8px; overflow-x: auto; background: linear-gradient(180deg, var(--ink-1) 72%, transparent); scrollbar-width: none; }
     .jump::-webkit-scrollbar { display: none; }
-    .jump .chip { padding: 7px 13px; font-size: .8rem; }
+    .jump .chip { padding: 7px 13px; font-size: .8rem; white-space: nowrap; }
     .jump .chip .icon { color: var(--brass); }
+    .shelf { margin-top: 34px; padding-top: 28px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--nav-h) + 62px); }
+    .shelf-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+    .shelf-head h2 { font-size: 1.5rem; }
+    .shelf-head p { flex-basis: 100%; margin: 0; color: var(--bone-2); font-size: .93rem; }
+    .shelf-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 12px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .28); }
+    .shelf-icon .icon { width: 22px; height: 22px; }
+    .shelf-more { margin-top: 20px; }
 
-    .recipe .bars { height: 170px; margin-top: 6px; }
-    .recipe .meter { grid-template-columns: 150px minmax(0, 1fr) 30px; }
-    .recipe .meter .icon { color: var(--brass); margin-right: 6px; }
-    .recipe .meter + .meter { margin-top: 14px; }
+    /* Modo: montar */
+    .work { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; margin-top: 22px; }
+    .work-top { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .work-top .input-icon { flex: 1; min-width: 220px; }
+    .steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+    .step { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-2); color: var(--bone-2); font: inherit; text-align: left; cursor: pointer; transition: border-color .16s, background .16s, color .16s; }
+    .step:hover { color: var(--bone); border-color: #3b4d49; }
+    .step-ico { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px; background: var(--ink-0); color: var(--bone-3); }
+    .step-ico .icon { width: 16px; height: 16px; }
+    .step-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+    .step-txt b { font-size: .84rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .step-txt small { font-size: .74rem; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+    .step.is-done .step-ico { background: var(--moss-wash); color: #a5dcb6; }
+    .step.is-active { border-color: var(--brass); background: var(--brass-wash); color: var(--bone); }
+    .step.is-active .step-ico { background: var(--brass); color: #1a1406; }
+    .step-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 26px 0 18px; }
+    .step-head h2 { font-size: 1.6rem; }
+    .step-head p { margin: 6px 0 0; color: var(--bone-2); max-width: 62ch; }
+    .step-left { display: block; margin-top: 8px; font-size: .86rem; font-weight: 600; color: var(--brass-hi); }
+    .step-left.is-ok { color: #a5dcb6; }
+    .type-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+    .basics { display: flex; gap: 12px 18px; flex-wrap: wrap; align-items: center; margin-bottom: 22px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink-2); }
+    .basic { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: .9rem; }
+    .basic .mana { width: 20px; height: 20px; }
+    .qty { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--ink-0); }
+    .qty button { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--bone-2); cursor: pointer; }
+    .qty button:hover { background: var(--ink-4); color: var(--bone); }
+    .qty .icon { width: 12px; height: 12px; }
+    .qty b { min-width: 22px; text-align: center; font-size: .86rem; font-variant-numeric: tabular-nums; }
 
-    .recipe { margin-top: 12px; scroll-margin-top: calc(var(--nav-h) + 70px); }
+    /* Lista do deck */
+    .deckbox { position: sticky; top: calc(var(--nav-h) + 16px); display: flex; flex-direction: column; max-height: calc(100vh - var(--nav-h) - 32px); background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+    .deckbox-head { padding: 16px 16px 14px; border-bottom: 1px solid var(--line); }
+    .deckbox-head .input { min-height: 40px; font-weight: 600; }
+    .deck-total { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; }
+    .deck-total b { font-size: 1.9rem; line-height: 1; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .deck-total span { color: var(--bone-3); font-size: .86rem; }
+    .deck-total em { margin-left: auto; font-style: normal; font-size: .82rem; font-weight: 600; color: var(--brass-hi); }
+    .deck-total em.is-ok { color: #a5dcb6; }
+    .deck-total em.is-over { color: #f0a093; }
+    .deckbox-head .progress { margin-top: 10px; }
+    .deck-facts { display: flex; gap: 6px 16px; flex-wrap: wrap; margin-top: 10px; font-size: .78rem; color: var(--bone-3); }
+    .deck-facts b { color: var(--bone-2); font-weight: 600; }
+    .deck-curve { display: flex; align-items: flex-end; gap: 4px; height: 46px; margin-top: 12px; }
+    .deck-curve i { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; height: 100%; font-style: normal; font-size: .64rem; color: var(--bone-3); }
+    .deck-curve u { display: block; width: 100%; min-height: 2px; border-radius: 3px 3px 1px 1px; background: linear-gradient(180deg, var(--brass-hi), var(--brass-lo)); text-decoration: none; transition: height .35s var(--ease); }
+    .deckbox-list { flex: 1; min-height: 140px; overflow-y: auto; padding: 6px 8px 12px; }
+    .dgroup { display: flex; justify-content: space-between; margin: 12px 8px 4px; font-size: .68rem; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--bone-3); }
+    .drow { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; border-radius: 8px; font-size: .88rem; }
+    .drow:hover { background: var(--line-soft); }
+    .drow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
+    .drow-name:hover { color: var(--brass-hi); }
+    .drow .mana { width: 14px; height: 14px; }
+    .drow-x { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 0; border-radius: 6px; background: none; color: var(--bone-3); cursor: pointer; }
+    .drow-x:hover { background: var(--blood-wash); color: #f0a093; }
+    .drow-x .icon { width: 13px; height: 13px; }
+    .deck-empty { padding: 34px 18px; text-align: center; color: var(--bone-3); font-size: .9rem; }
+    .deck-empty .icon { width: 34px; height: 34px; color: var(--ink-4); margin-bottom: 8px; }
+    .deckbox-foot { display: grid; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--line); }
+    .deckbox-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .deckbox-tools .btn { padding-left: 8px; padding-right: 8px; }
+    .deckbox-close, .deck-fab { display: none; }
+    .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .7); pointer-events: none; }
+    .work-wait { grid-column: 1 / -1; }
 
-    /* Prateleira: titulo fixo a esquerda, cartas a direita */
-    .shelf { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 36px; margin-top: 46px; padding-top: 34px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--nav-h) + 50px); }
-    .shelf-head { position: sticky; top: calc(var(--nav-h) + 74px); align-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-    .shelf-head h2 { font-size: 1.55rem; }
-    .shelf-head p { margin: 0; color: var(--bone-2); font-size: .92rem; }
-    .shelf-icon { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 12px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .28); }
-    .shelf-icon .icon { width: 23px; height: 23px; }
-    .shelf .card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 18px; }
-    .card-tile .chip { margin-top: 6px; font-size: .7rem; padding: 2px 8px; }
-    .suggest-item .mana { width: 16px; height: 16px; border-radius: 50%; }
-
-    @media (max-width: 1020px) {
-        .shelf { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-        .shelf-head { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
-        .shelf-head p { flex-basis: 100%; }
-        .shelf .card-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+    @media (max-width: 1280px) {
+        .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .popular { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
-    @media (max-width: 820px) {
-        .cmd { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 20px; }
-        .cmd-card { width: min(230px, 64%); margin: 0 auto; }
-        .cmd-bg { -webkit-mask-image: linear-gradient(180deg, #000, transparent 70%); mask-image: linear-gradient(180deg, #000, transparent 70%); }
+    @media (max-width: 1020px) {
+        .ways { grid-template-columns: minmax(0, 1fr); }
+        .way { padding: 20px; }
+        .work { grid-template-columns: minmax(0, 1fr); }
+        .steps { display: flex; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+        .steps::-webkit-scrollbar { display: none; }
+        .step { flex: none; }
+        .deckbox { position: fixed; inset: var(--nav-h) 0 0 0; z-index: 90; max-height: none; border-radius: 0; border-width: 1px 0 0; transform: translateY(104%); visibility: hidden; transition: transform .32s var(--ease), visibility 0s .32s; }
+        .deck-open .deckbox { transform: none; visibility: visible; transition: transform .32s var(--ease); }
+        .deckbox-close { display: inline-flex; }
+        [data-mode="montar"] .deck-fab { position: fixed; left: 50%; bottom: 16px; z-index: 80; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px; border: 0; border-radius: 999px; font: inherit; font-weight: 700; color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); box-shadow: 0 14px 34px rgba(0, 0, 0, .6); cursor: pointer; white-space: nowrap; }
+        [data-mode="montar"] { padding-bottom: 110px; }
+        .peek { display: none; }
     }
     @media (max-width: 720px) {
-        .seek { grid-template-columns: minmax(0, 1fr); }
-        .cmd-stats { gap: 22px; }
-        .shelf .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
-        .recipe .meter { grid-template-columns: 124px minmax(0, 1fr) 26px; }
+        .seek-row { grid-template-columns: minmax(0, 1fr); }
+        .seek-box { padding: 18px; }
+        .popular { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+        .cmd { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; padding: 16px; }
+        .cmd-oracle { grid-column: 1 / -1; font-size: .88rem; }
+        .cmd-main { display: contents; }
+        .cmd-main > .cmd-top { min-width: 0; }
+        .cmd-swap { grid-column: 1 / -1; margin-top: 0; }
+        .pick-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 20px 14px; }
+        .trail li + li::before { width: 10px; }
+        .trail-step { padding-right: 11px; font-size: .8rem; }
+        .step-head .btn { width: 100%; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<main class="page">
+<main class="page page-wide" id="builder" data-mode="{% if commander %}ask{% else %}pick{% endif %}" data-card-url="{% url 'card_detail' 0 %}">
+    {% csrf_token %}
     <header class="page-head">
         <div>
             <div class="eyebrow">Ferramentas</div>
             <h1>Construtor de deck</h1>
-            <p>Escolha o comandante e receba cartas sugeridas para cada função do deck: sinergia, ramp, remoção, compra e proteção.</p>
+            <p>Escolha o comandante, diga como prefere montar e saia com um deck de 99 cartas salvo na sua conta.</p>
         </div>
     </header>
 
-    <section class="panel reveal">
-        <form method="get" id="commanderForm" class="seek">
+    <ol class="trail" aria-label="Passos">
+        <li>
+            {% if commander %}
+            <a class="trail-step is-done" href="/decks/builder/" title="Trocar de comandante"><span class="trail-n">{% icon 'check' %}</span>Comandante</a>
+            {% else %}
+            <span class="trail-step is-now"><span class="trail-n">1</span>Comandante</span>
+            {% endif %}
+        </li>
+        <li><button type="button" class="trail-step" id="trailAsk" {% if not commander %}disabled{% endif %}><span class="trail-n">2</span>Como montar</button></li>
+        <li><span class="trail-step" id="trailDeck"><span class="trail-n">3</span><span id="trailDeckLabel">Deck</span></span></li>
+    </ol>
+
+    {% if error %}
+    <div class="notice notice-error" style="margin-bottom: 20px">{% icon 'warning-circle' %}<span>{{ error }}</span></div>
+    {% endif %}
+
+    {% if not commander %}
+    <section class="panel seek-box reveal">
+        <form method="get" id="commanderForm" class="seek-row">
             <div class="field">
-                <label class="label" for="commanderInput">Comandante</label>
+                <label class="label" for="commanderInput">Quem vai liderar o deck?</label>
                 <div class="suggest">
                     <div class="input-icon">
                         {% icon 'crown' %}
-                        <input class="input" type="text" name="commander" id="commanderInput" value="{{ commander_name }}"
-                               placeholder="Ex.: Atraxa, Praetors' Voice" autocomplete="off" {% if not commander %}autofocus{% endif %}>
+                        <input class="input" type="text" name="commander" id="commanderInput" placeholder="Digite o nome do comandante" autocomplete="off" autofocus>
                     </div>
-                    <div class="suggest-list" id="autocompleteDropdown" role="listbox" hidden></div>
+                    <div class="suggest-list" id="commanderList" role="listbox" hidden></div>
                 </div>
             </div>
-            <button type="submit" class="btn btn-primary btn-lg">{% icon 'magic-wand' %} Gerar sugestões</button>
+            <button type="submit" class="btn btn-primary btn-lg">Continuar {% icon 'arrow-right' %}</button>
         </form>
-    </section>
-
-    {% if commander %}
-    <section class="panel cmd reveal" style="margin-top: 22px; --i: 1">
-        {% if commander.image_normal %}<img class="cmd-bg" src="{{ commander.image_normal|art }}" alt="">{% endif %}
-        <a href="{% url 'card_detail' commander.id %}" class="cmd-card card-art card-hover">
-            {% if commander.image_normal %}
-            <img src="{{ commander.image_normal }}" alt="{{ commander.name }}">
-            {% else %}
-            <span class="card-blank">{% icon 'cards' %}<span>{{ commander.name }}</span></span>
-            {% endif %}
-        </a>
-        <div>
-            <div class="eyebrow">Seu comandante</div>
-            <h2>{{ commander.name }}</h2>
-            <div class="cmd-type">{{ commander.type_line }}</div>
-            <div class="cmd-cost">
-                {% if commander.mana_cost %}<span class="mana-row">{{ commander.mana_cost|mana }}</span>{% endif %}
-                <span class="chip">Identidade <span class="mana-row">{{ color_identity|pips }}</span></span>
-                {% if commander.power %}<span class="chip">{% icon 'sword' %} {{ commander.power }}/{{ commander.toughness }}</span>{% endif %}
-            </div>
-            {% if commander.oracle_text %}
-            <div class="cmd-oracle oracle" data-oracle>{{ commander.oracle_text }}</div>
-            {% endif %}
-            <div class="cmd-stats">
-                <div class="stat"><span class="stat-value">99</span><span class="stat-label">Cartas no deck</span></div>
-                <div class="stat"><span class="stat-value">~36</span><span class="stat-label">Terrenos</span></div>
-                <div class="stat"><span class="stat-value">~63</span><span class="stat-label">Mágicas</span></div>
-                <div class="stat"><span class="stat-value">{{ commander.cmc|floatformat:0 }}</span><span class="stat-label">Custo do comandante</span></div>
-            </div>
-            <div class="cmd-actions">
-                <a href="/decks/mana-base/?commander={{ commander.name|urlencode }}" class="btn btn-ghost btn-sm">{% icon 'mountains' %} Base de mana para ele</a>
-                <a href="/decks/import/" class="btn btn-quiet btn-sm">{% icon 'upload-simple' %} Importar a lista pronta</a>
-            </div>
+        <div class="seek-help">
+            <span>Depois de escolher, eu pergunto como você quer montar.</span>
+            <a href="/cards/commanders/">{% icon 'compass' %} Ainda não sabe? Descubra um comandante</a>
         </div>
     </section>
 
-    <nav class="jump" aria-label="Seções">
-        <a class="chip" href="#receita">{% icon 'chart-bar' %} Receita</a>
-        {% if synergy_cards %}<a class="chip" href="#cat-synergy">{% icon 'sparkle' %} Sinergia</a>{% endif %}
-        {% for cat_id, cat_data in suggestions.items %}
-        <a class="chip" href="#cat-{{ cat_id }}">
-            {% if cat_id == 'ramp' %}{% icon 'leaf' %} Ramp
-            {% elif cat_id == 'removal' %}{% icon 'skull' %} Remoção
-            {% elif cat_id == 'draw' %}{% icon 'cards' %} Compra
-            {% elif cat_id == 'board_wipe' %}{% icon 'fire' %} Limpezas
-            {% elif cat_id == 'protection' %}{% icon 'shield' %} Proteção
-            {% else %}{% icon 'wrench' %} {{ cat_data.name }}{% endif %}
-        </a>
-        {% endfor %}
-    </nav>
-
-    <section class="grid grid-2 recipe" id="receita">
-        <div class="panel">
-            <div class="section-title"><h3>{% icon 'chart-bar' %} Curva de mana ideal</h3><span class="tiny dim">cartas por custo</span></div>
-            <div class="bars">
-                {% for cmc, count in ideal_curve.items %}
-                <div class="bar">
-                    <span class="bar-value">{{ count }}</span>
-                    <span class="bar-fill" style="height: {% widthratio count 14 100 %}%"></span>
-                    <span class="bar-label">{% if cmc == 7 %}7+{% else %}{{ cmc }}{% endif %}</span>
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-        <div class="panel">
-            <div class="section-title"><h3>{% icon 'target' %} Meta por função</h3><span class="tiny dim">quantas cartas levar</span></div>
-            {% for cat_id, cat_data in suggestions.items %}
-            <div class="meter">
-                <span class="truncate">
-                    {% if cat_id == 'ramp' %}{% icon 'leaf' %}Ramp
-                    {% elif cat_id == 'removal' %}{% icon 'skull' %}Remoção
-                    {% elif cat_id == 'draw' %}{% icon 'cards' %}Compra
-                    {% elif cat_id == 'board_wipe' %}{% icon 'fire' %}Limpezas
-                    {% elif cat_id == 'protection' %}{% icon 'shield' %}Proteção
-                    {% else %}{% icon 'wrench' %}{{ cat_data.name }}{% endif %}
-                </span>
-                <span class="progress"><span style="width: {% widthratio cat_data.target 10 100 %}%"></span></span>
-                <span class="meter-value">{{ cat_data.target }}</span>
-            </div>
-            {% endfor %}
-            <p class="hint" style="margin: 18px 0 0">O que sobra vai para o plano do deck: as cartas de sinergia com o comandante e as condições de vitória.</p>
-        </div>
-    </section>
-
-    {% if synergy_cards %}
-    <section class="shelf" id="cat-synergy">
-        <div class="shelf-head">
-            <span class="shelf-icon">{% icon 'sparkle' %}</span>
-            <h2>Sinergia</h2>
-            <span class="chip chip-brass">{{ synergy_cards|length }} carta{{ synergy_cards|length|pluralize }}</span>
-            <p>Cartas que conversam com as mecânicas do texto de {{ commander.name }}.</p>
-        </div>
-        <div class="card-grid">
-            {% for item in synergy_cards %}
-            <a href="{% url 'card_detail' item.card.id %}" class="card-tile" title="{{ item.card.name }}">
-                <span class="card-art">
-                    {% if item.card.image_normal %}
-                    <img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}" loading="lazy">
-                    {% else %}
-                    <span class="card-blank">{% icon 'cards' %}<span>{{ item.card.name }}</span></span>
-                    {% endif %}
-                </span>
-                <div class="card-tile-name truncate">{{ item.card.name }}</div>
-                <span class="chip chip-brass">{{ item.reason }}</span>
+    {% if popular %}
+    <section style="margin-top: 34px">
+        <div class="section-title"><h3>{% icon 'star' %} Os mais jogados</h3><span class="tiny dim">toque para começar</span></div>
+        <div class="popular">
+            {% for item in popular %}
+            <a class="card-tile reveal" style="--i: {{ forloop.counter0 }}" href="/decks/builder/?commander={{ item.id }}" title="Montar com {{ item.name }}">
+                <span class="card-art"><img src="{{ item.image }}" alt="{{ item.name }}" loading="lazy"></span>
+                <div class="card-tile-name truncate">{{ item.name }}</div>
+                <div class="card-tile-meta truncate">{{ item.color_name }}</div>
             </a>
             {% endfor %}
         </div>
     </section>
     {% endif %}
 
-    {% for cat_id, cat_data in suggestions.items %}
-    <section class="shelf" id="cat-{{ cat_id }}">
-        <div class="shelf-head">
-            {% if cat_id == 'ramp' %}
-            <span class="shelf-icon">{% icon 'leaf' %}</span>
-            <h2>Ramp</h2>
-            {% elif cat_id == 'removal' %}
-            <span class="shelf-icon">{% icon 'skull' %}</span>
-            <h2>Remoção</h2>
-            {% elif cat_id == 'draw' %}
-            <span class="shelf-icon">{% icon 'cards' %}</span>
-            <h2>Compra de cartas</h2>
-            {% elif cat_id == 'board_wipe' %}
-            <span class="shelf-icon">{% icon 'fire' %}</span>
-            <h2>Limpezas de mesa</h2>
-            {% elif cat_id == 'protection' %}
-            <span class="shelf-icon">{% icon 'shield' %}</span>
-            <h2>Proteção</h2>
-            {% else %}
-            <span class="shelf-icon">{% icon 'wrench' %}</span>
-            <h2>{{ cat_data.name }}</h2>
-            {% endif %}
-            <span class="chip">{% icon 'target' %} Meta: {{ cat_data.target }} cartas</span>
-            <p>
-                {% if cat_id == 'ramp' %}Aceleração de mana: pedras, buscas de terreno e tesouros.
-                {% elif cat_id == 'removal' %}Respostas pontuais para as ameaças dos outros jogadores.
-                {% elif cat_id == 'draw' %}O que mantém a sua mão cheia ao longo da partida.
-                {% elif cat_id == 'board_wipe' %}Para zerar o campo quando a mesa sai do controle.
-                {% elif cat_id == 'protection' %}Protege o comandante e as peças principais do seu plano.
-                {% else %}{{ cat_data.description }}{% endif %}
-            </p>
-        </div>
-        {% if cat_data.cards %}
-        <div class="card-grid">
-            {% for card in cat_data.cards %}
-            <a href="{% url 'card_detail' card.id %}" class="card-tile" title="{{ card.name }}">
-                <span class="card-art">
-                    {% if card.image_normal %}
-                    <img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy">
-                    {% else %}
-                    <span class="card-blank">{% icon 'cards' %}<span>{{ card.name }}</span></span>
-                    {% endif %}
-                </span>
-                <div class="card-tile-name truncate">{{ card.name }}</div>
-                <div class="card-tile-meta truncate">{{ card.type_line }}</div>
-            </a>
-            {% endfor %}
-        </div>
-        {% else %}
-        <p class="muted">Nenhuma sugestão nesta categoria para as cores do comandante.</p>
-        {% endif %}
-    </section>
-    {% endfor %}
-
-    {% elif commander_name %}
-    <section class="panel empty" style="margin-top: 22px">
-        {% icon 'magnifying-glass' %}
-        <h3>Comandante não encontrado</h3>
-        <p>Não achei uma criatura lendária chamada "{{ commander_name }}". Comece a digitar e escolha um nome da lista.</p>
-    </section>
     {% else %}
-    <section class="panel empty" style="margin-top: 22px">
-        {% icon 'crown' %}
-        <h3>Comece pelo comandante</h3>
-        <p>Digite o nome da criatura lendária que vai liderar o deck. As sugestões respeitam a identidade de cor dela.</p>
+    <section class="panel cmd reveal">
+        {% if commander.image %}<img class="cmd-bg" src="{{ commander.image|art }}" alt="">{% endif %}
+        <a href="{% url 'card_detail' commander.id %}" class="card-art card-hover" target="_blank" rel="noopener">
+            {% if commander.image %}<img src="{{ commander.image }}" alt="{{ commander.name }}">{% else %}<span class="card-blank">{% icon 'cards' %}<span>{{ commander.name }}</span></span>{% endif %}
+        </a>
+        <div class="cmd-main">
+            <div class="cmd-top">
+                <div class="eyebrow">{% if editing %}Editando o deck{% else %}Seu comandante{% endif %}</div>
+                <h2>{{ commander.name }}</h2>
+                <div class="cmd-type">{{ commander.type_line }}</div>
+                <div class="cmd-cost">
+                    {% if commander.mana_cost %}<span class="mana-row">{{ commander.mana_cost|mana }}</span>{% endif %}
+                    <span class="chip">{{ commander.color_name }} <span class="mana-row">{{ commander.identity|pips }}</span></span>
+                    {% for theme in themes|slice:':4' %}{% if theme.on %}<span class="chip chip-brass">{% icon theme.icon %} {{ theme.name }}</span>{% endif %}{% endfor %}
+                </div>
+            </div>
+            {% if commander_card.oracle_text %}<div class="cmd-oracle oracle" data-oracle>{{ commander_card.oracle_text }}</div>{% endif %}
+            <div class="cmd-swap"><a href="/decks/builder/" class="btn btn-quiet btn-sm">{% icon 'shuffle' %} Trocar de comandante</a></div>
+        </div>
     </section>
+
+    <!-- Passo 2: a pergunta -->
+    <section class="ask" id="askMode">
+        <h2 class="ask-title">Como você quer montar esse deck?</h2>
+        <p class="ask-sub">São três caminhos. Dá para trocar de caminho a qualquer momento sem perder a lista.</p>
+
+        <div class="notice draft-note" id="draftNote" hidden>
+            {% icon 'floppy-disk' %}
+            <span class="grow" id="draftText"></span>
+            <button type="button" class="btn btn-primary btn-sm" data-way="guiada">Continuar de onde parei</button>
+            <button type="button" class="btn btn-quiet btn-sm" id="draftDrop">Descartar</button>
+        </div>
+
+        <div class="ways">
+            <button type="button" class="way reveal" data-way="sugestoes" style="--i: 0">
+                <span class="way-tag">Só consulta</span>
+                <span class="way-icon">{% icon 'lightbulb' %}</span>
+                <h3>Quero só sugestões</h3>
+                <p>Veja as melhores cartas para esse comandante, separadas por função. Você monta do seu jeito.</p>
+                <ul>
+                    <li>{% icon 'check' %}Sinergia, ramp, compra, remoção, proteção e terrenos</li>
+                    <li>{% icon 'check' %}Cada carta mostra por que foi indicada</li>
+                </ul>
+                <span class="way-go">Ver sugestões {% icon 'arrow-right' %}</span>
+            </button>
+            <button type="button" class="way reveal" data-way="guiada" style="--i: 1">
+                <span class="way-tag">Mais controle</span>
+                <span class="way-icon">{% icon 'path' %}</span>
+                <h3>Quero ajuda para montar</h3>
+                <p>A lista começa vazia. Eu vou mostrando opções passo a passo e você decide o que entra.</p>
+                <ul>
+                    <li>{% icon 'check' %}Sete passos, com a meta de cartas de cada um</li>
+                    <li>{% icon 'check' %}Um toque adiciona, outro toque tira</li>
+                </ul>
+                <span class="way-go">Começar do zero {% icon 'arrow-right' %}</span>
+            </button>
+            <button type="button" class="way reveal" data-way="pronta" style="--i: 2">
+                <span class="way-tag">Mais rápido</span>
+                <span class="way-icon">{% icon 'magic-wand' %}</span>
+                <h3>Quero a lista pronta</h3>
+                <p>Um deck completo de 99 cartas em segundos. Depois é só trocar o que você quiser.</p>
+                <ul>
+                    <li>{% icon 'check' %}Já vem equilibrado: curva, terrenos e respostas</li>
+                    <li>{% icon 'check' %}Adicione e remova cartas à vontade antes de salvar</li>
+                </ul>
+                <span class="way-go">Gerar a lista {% icon 'arrow-right' %}</span>
+            </button>
+        </div>
+    </section>
+
+    <details class="tune" id="tune">
+        <summary>{% icon 'sliders' %}<span>Tema e orçamento: <b id="tuneSummary"></b></span>{% icon 'caret-down' 'caret' %}</summary>
+        <div class="tune-body">
+            <div>
+                <span class="label">Temas do deck</span>
+                <div class="tune-chips" id="themeChips"></div>
+                <p class="hint" style="margin: 8px 0 0">Os temas marcados decidem o que conta como sinergia. Desmarque o que não interessa ou acrescente outro.</p>
+            </div>
+            <div class="tune-row">
+                <div class="field">
+                    <label class="label" for="themeAdd">Acrescentar tema</label>
+                    <select class="select" id="themeAdd"><option value="">Escolher…</option></select>
+                </div>
+                <div class="field">
+                    <label class="label" for="budget">Preço por carta</label>
+                    <select class="select" id="budget">
+                        {% for value, label in budgets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <label class="check" style="min-height: 44px"><input type="checkbox" id="allowGc" checked> Permitir Game Changers</label>
+            </div>
+        </div>
+    </details>
+
+    <!-- Modo: so sugestoes -->
+    <section id="viewSuggest" hidden>
+        <div class="panel sug-bar">
+            <p>Gostou do que viu? Dá para transformar essas sugestões em um deck.</p>
+            <div class="row-wrap" style="display: flex; gap: 10px; flex-wrap: wrap">
+                <button type="button" class="btn btn-ghost btn-sm" data-way="guiada">{% icon 'path' %} Montar com ajuda</button>
+                <button type="button" class="btn btn-primary btn-sm" data-way="pronta">{% icon 'magic-wand' %} Gerar a lista pronta</button>
+            </div>
+        </div>
+        <nav class="jump" id="sugJump" aria-label="Funções"></nav>
+        <div id="sugBody"><div class="loading">{% icon 'spinner' %}<span>Analisando as cartas para {{ commander.name }}…</span></div></div>
+    </section>
+
+    <!-- Modo: montar (guiada ou lista pronta) -->
+    <section id="viewBuild" class="work" hidden>
+        <div class="work-main">
+            <div class="work-top">
+                <div class="input-icon">
+                    {% icon 'magnifying-glass' %}
+                    <input class="input" type="search" id="cardSearch" placeholder="Procurar qualquer carta pelo nome" autocomplete="off">
+                </div>
+                <button type="button" class="btn btn-ghost" id="autoBtn">{% icon 'magic-wand' %} <span id="autoLabel">Gerar a lista pronta</span></button>
+            </div>
+            <nav class="steps" id="steps" aria-label="Passos da montagem"></nav>
+            <div class="step-head" id="stepHead"></div>
+            <div id="stepExtra"></div>
+            <div id="pickGrid" class="pick-grid"></div>
+        </div>
+
+        <aside class="deckbox" id="deckBox" aria-label="Lista do deck">
+            <div class="deckbox-head">
+                <div style="display: flex; gap: 8px">
+                    <input class="input grow" type="text" id="deckName" maxlength="100" placeholder="Nome do deck" aria-label="Nome do deck">
+                    <button type="button" class="btn btn-quiet btn-icon deckbox-close" id="deckClose" title="Fechar a lista">{% icon 'x' %}</button>
+                </div>
+                <div class="deck-total"><b id="deckCount">0</b><span>de 99 cartas</span><em id="deckLeft"></em></div>
+                <div class="progress"><span id="deckBar" style="width: 0"></span></div>
+                <div class="deck-curve" id="deckCurve" title="Curva de mana (sem os terrenos)"></div>
+                <div class="deck-facts" id="deckFacts"></div>
+            </div>
+            <div class="deckbox-list" id="deckList"></div>
+            <div class="deckbox-foot">
+                <div class="deckbox-tools">
+                    <button type="button" class="btn btn-ghost btn-sm" id="fillBtn" title="Preenche o que falta com as melhores opções">{% icon 'magic-wand' %} Completar</button>
+                    <button type="button" class="btn btn-quiet btn-sm" id="clearBtn">{% icon 'trash' %} Esvaziar</button>
+                </div>
+                <button type="button" class="btn btn-primary" id="saveBtn">{% icon 'floppy-disk' %} <span>{% if editing %}Salvar alterações{% else %}Salvar deck{% endif %}</span></button>
+                <span class="hint" id="saveHint" style="text-align: center"></span>
+            </div>
+        </aside>
+    </section>
+
+    <button type="button" class="deck-fab" id="deckFab">{% icon 'stack' %} <span id="deckFabText">Deck 0/99</span></button>
+
+    <div class="modal" id="confirmModal" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div class="modal-head"><h3 id="confirmTitle"></h3></div>
+            <div class="modal-body"><p id="confirmText" style="margin: 0; color: var(--bone-2)"></p></div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-quiet" id="confirmNo">Cancelar</button>
+                <button type="button" class="btn btn-primary" id="confirmYes">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    {{ config|json_script:'builderConfig' }}
     {% endif %}
 </main>
 {% endblock %}
@@ -276,119 +452,798 @@
 (function () {
     'use strict';
 
+    var E = UI.escapeHtml;
+    var root = document.getElementById('builder');
+    function $(id) { return document.getElementById(id); }
+    function blank(name) { return '<span class="card-blank">' + UI.icon('cards') + '<span>' + E(name || '') + '</span></span>'; }
+
     /* Imagem de carta que nao carrega vira um cartao em branco com o nome */
-    function blankCard(img) {
-        var holder = img.closest('.card-art');
-        if (!holder) return;
-        holder.innerHTML = '<span class="card-blank">' + UI.icon('cards') + '<span>' + UI.escapeHtml(img.alt || '') + '</span></span>';
-    }
     document.addEventListener('error', function (event) {
-        if (event.target && event.target.tagName === 'IMG') blankCard(event.target);
+        var img = event.target;
+        if (!img || img.tagName !== 'IMG') return;
+        var holder = img.closest('.card-art');
+        if (!holder || holder.querySelector('.card-blank')) return;
+        img.insertAdjacentHTML('afterend', blank(img.alt));
+        img.remove();
     }, true);
-    document.querySelectorAll('.card-art img').forEach(function (img) {
-        if (img.complete && !img.naturalWidth) blankCard(img);
-    });
 
-    /* Autocompletar de cartas: sugere pelo nome, navega com as setas, Enter escolhe. */
-    function attachSuggest(input, list, options) {
-        options = options || {};
-        var timer = null;
-        var index = -1;
-        var requestId = 0;
+    /* ------------------------------------------------ passo 1: comandante */
+    var seekInput = $('commanderInput');
+    if (seekInput) {
+        var seekList = $('commanderList');
+        var seekTimer = null;
+        var seekIndex = -1;
+        var seekRequest = 0;
 
-        function items() { return list.querySelectorAll('.suggest-item'); }
-        function close() { list.hidden = true; index = -1; }
-        function pick(name) {
-            input.value = name;
-            close();
-            if (options.onPick) options.onPick(name);
-        }
-        function highlight() {
-            items().forEach(function (item, i) {
-                item.classList.toggle('is-active', i === index);
-                if (i === index) item.scrollIntoView({ block: 'nearest' });
-            });
-        }
+        var closeSeek = function () { seekList.hidden = true; seekIndex = -1; };
+        var seekItems = function () { return seekList.querySelectorAll('.suggest-item'); };
+        var go = function (id) { location.href = '/decks/builder/?commander=' + encodeURIComponent(id); };
 
-        input.addEventListener('input', function () {
-            var query = input.value.trim();
-            clearTimeout(timer);
-            if (query.length < 2) { close(); return; }
-            timer = setTimeout(function () {
-                var current = ++requestId;
-                fetch('/cards/api/autocomplete/?q=' + encodeURIComponent(query))
+        seekInput.addEventListener('input', function () {
+            var query = seekInput.value.trim();
+            clearTimeout(seekTimer);
+            if (query.length < 2) { closeSeek(); return; }
+            seekTimer = setTimeout(function () {
+                var current = ++seekRequest;
+                fetch('/cards/api/autocomplete/?commander=1&q=' + encodeURIComponent(query))
                     .then(function (response) { return response.json(); })
                     .then(function (data) {
-                        if (current !== requestId) return;
-                        var seen = {};
-                        var results = (data.results || []).filter(function (card) {
-                            if (seen[card.name] || (options.filter && !options.filter(card))) return false;
-                            seen[card.name] = true;
-                            return true;
-                        });
-                        if (!results.length) { close(); return; }
-                        list.innerHTML = results.slice(0, 8).map(function (card) {
-                            return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
-                                (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
-                                '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
-                                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
-                                '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
+                        if (current !== seekRequest) return;
+                        var results = (data.results || []).slice(0, 8);
+                        if (!results.length) {
+                            seekList.innerHTML = '<div class="hint" style="padding: 12px">Nenhum comandante com esse nome.</div>';
+                            seekList.hidden = false;
+                            return;
+                        }
+                        seekList.innerHTML = results.map(function (card) {
+                            return '<div class="suggest-item" role="option" data-id="' + E(card.id) + '">' +
+                                (card.image_small ? '<img src="' + E(card.image_small) + '" alt="">' : '') +
+                                '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + E(card.name) + '</span>' +
+                                '<small class="truncate">' + E(card.type_line || '') + '</small></span>' +
+                                '<span class="mana-row">' + UI.pips(card.color_identity) + '</span></div>';
                         }).join('');
-                        index = -1;
-                        list.hidden = false;
+                        seekIndex = -1;
+                        seekList.hidden = false;
                     })
-                    .catch(close);
-            }, 250);
+                    .catch(closeSeek);
+            }, 180);
         });
-
-        list.addEventListener('mousedown', function (event) {
+        seekList.addEventListener('mousedown', function (event) {
             var item = event.target.closest('.suggest-item');
             if (!item) return;
             event.preventDefault();
-            pick(item.dataset.name);
+            go(item.dataset.id);
         });
-
-        input.addEventListener('keydown', function (event) {
-            var all = items();
-            if (event.key === 'Escape') { close(); return; }
-            if (list.hidden || !all.length) return;
-            if (event.key === 'ArrowDown') {
+        seekInput.addEventListener('keydown', function (event) {
+            var all = seekItems();
+            if (event.key === 'Escape') { closeSeek(); return; }
+            if (seekList.hidden || !all.length) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                index = Math.min(index + 1, all.length - 1);
-                highlight();
-            } else if (event.key === 'ArrowUp') {
+                seekIndex = event.key === 'ArrowDown' ? Math.min(seekIndex + 1, all.length - 1) : Math.max(seekIndex - 1, 0);
+                all.forEach(function (item, i) { item.classList.toggle('is-active', i === seekIndex); });
+                all[seekIndex].scrollIntoView({ block: 'nearest' });
+            } else if (event.key === 'Enter') {
                 event.preventDefault();
-                index = Math.max(index - 1, 0);
-                highlight();
-            } else if (event.key === 'Enter' && index >= 0) {
-                event.preventDefault();
-                pick(all[index].dataset.name);
+                go(all[Math.max(seekIndex, 0)].dataset.id);
             }
         });
-
         document.addEventListener('click', function (event) {
-            if (!input.contains(event.target) && !list.contains(event.target)) close();
+            if (!seekInput.contains(event.target) && !seekList.contains(event.target)) closeSeek();
         });
     }
 
-    function isCommander(card) {
-        var type = (card.type_line || '').toLowerCase();
-        return type.indexOf('legendary') !== -1 && type.indexOf('creature') !== -1;
+    var configEl = $('builderConfig');
+    if (!configEl) return;
+
+    /* ------------------------------------------------------------ estado */
+    var CFG = JSON.parse(configEl.textContent);
+    var CATS = CFG.categories;
+    var ROLES = ['ramp', 'draw', 'removal', 'wipe', 'protection'];
+    var CARD_URL = root.dataset.cardUrl;
+    var EDITING = !!CFG.deck;
+    var DRAFT_KEY = 'mtgBuilder:' + CFG.commander.name;
+    var SHORT = CFG.commander.name.split(' // ')[0];
+
+    var known = {};            // toda carta ja vista, pelo id
+    var deck = {};             // id -> carta (com qty)
+    var basicByName = {};
+    CFG.basics.forEach(function (card) { basicByName[card.name] = card; known[card.id] = card; });
+
+    var st = {
+        mode: 'ask',
+        step: CATS[0].id,
+        type: '',
+        sections: null,
+        search: null,
+        waiting: false,
+        themes: CFG.themes.map(function (t) { return { id: t.id, name: t.name, icon: t.icon, desc: t.desc, on: !!t.on }; }),
+        budget: '',
+        gc: true,
+        shown: {},
+    };
+
+    document.querySelectorAll('[data-oracle]').forEach(function (el) {
+        el.innerHTML = E(el.textContent).replace(/\{[^}]+\}/g, function (symbol) { return UI.mana(symbol) || symbol; });
+    });
+
+    function cardUrl(id) { return CARD_URL.replace('/0/', '/' + id + '/'); }
+    function money(value) { return 'US$ ' + Number(value).toFixed(value >= 100 ? 0 : 2); }
+    function cards() { return Object.keys(deck).map(function (id) { return deck[id]; }); }
+    function total() { return cards().reduce(function (sum, card) { return sum + card.qty; }, 0); }
+    function categoryOf(card) {
+        if (card.g === 'land') return 'land';
+        var roles = card.roles || [];
+        for (var i = 0; i < ROLES.length; i++) if (roles.indexOf(ROLES[i]) !== -1) return ROLES[i];
+        return 'synergy';
+    }
+    function counts() {
+        var result = {};
+        cards().forEach(function (card) {
+            var cat = categoryOf(card);
+            result[cat] = (result[cat] || 0) + card.qty;
+        });
+        return result;
     }
 
-    /* Simbolos de mana dentro do texto do comandante */
-    document.querySelectorAll('[data-oracle]').forEach(function (el) {
-        el.innerHTML = UI.escapeHtml(el.textContent).replace(/\{[^}]+\}/g, function (symbol) {
-            return UI.mana(symbol) || symbol;
+    /* --------------------------------------------------------- rascunho */
+    function readDraft() {
+        if (EDITING) return null;
+        try {
+            var saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+            return saved && saved.cards && saved.cards.length ? saved : null;
+        } catch (error) { return null; }
+    }
+    function writeDraft() {
+        if (EDITING) return;
+        try {
+            var list = cards();
+            if (list.length) localStorage.setItem(DRAFT_KEY, JSON.stringify({ name: $('deckName').value, cards: list }));
+            else localStorage.removeItem(DRAFT_KEY);
+        } catch (error) { /* sem armazenamento: so nao guarda o rascunho */ }
+    }
+    function dropDraft() {
+        try { localStorage.removeItem(DRAFT_KEY); } catch (error) { /* nada a fazer */ }
+    }
+
+    /* ------------------------------------------------------------ deck */
+    function canon(card) {
+        var basic = card.basic && basicByName[card.name];
+        if (!basic) return card;
+        var copy = {};
+        Object.keys(basic).forEach(function (key) { copy[key] = basic[key]; });
+        copy.qty = card.qty;
+        return copy;
+    }
+    function put(card, quantity) {
+        card = canon(card);
+        known[card.id] = card;
+        var current = deck[card.id];
+        var wanted = (current ? current.qty : 0) + (quantity || 1);
+        if (!card.basic) wanted = 1;
+        var copy = {};
+        Object.keys(card).forEach(function (key) { copy[key] = card[key]; });
+        copy.qty = Math.min(wanted, 99);
+        deck[card.id] = copy;
+    }
+    function load(list) {
+        deck = {};
+        (list || []).forEach(function (card) { put(card, card.qty || 1); });
+    }
+    function changed(id) {
+        renderDeck();
+        renderSteps();
+        renderStepHead();
+        if (id == null) renderGrid(); else syncTile(id);
+        writeDraft();
+    }
+    function toggle(id) {
+        var card = known[id];
+        if (!card) return;
+        if (deck[id]) delete deck[id]; else put(card, 1);
+        changed(id);
+    }
+    function bump(id, delta) {
+        var card = deck[id] || known[id];
+        if (!card) return;
+        var quantity = (deck[id] ? deck[id].qty : 0) + delta;
+        if (quantity <= 0) delete deck[id];
+        else { delete deck[id]; put(card, quantity); }
+        changed(id);
+        renderExtra();
+    }
+
+    /* ------------------------------------------------------- servidor */
+    function query() {
+        var on = st.themes.filter(function (t) { return t.on; }).map(function (t) { return t.id; });
+        return 'commander=' + CFG.commander.id + '&themes=' + encodeURIComponent(on.join(',')) +
+            '&budget=' + encodeURIComponent(st.budget) + '&gc=' + (st.gc ? '1' : '0');
+    }
+    function api(name, extra) {
+        return fetch(CFG.urls[name] + '?' + query() + (extra || ''), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (response) {
+                if (response.status === 401) { location.href = '/'; throw new Error('Entre de novo para continuar.'); }
+                return response.json();
+            })
+            .then(function (data) {
+                if (data.building) {
+                    if (!st.waiting) { st.waiting = true; renderWaiting(); }
+                    return new Promise(function (resolve) { setTimeout(resolve, 3000); }).then(function () { return api(name, extra); });
+                }
+                st.waiting = false;
+                if (data.error) throw new Error(data.error);
+                return data;
+            });
+    }
+
+    var suggestRequest = 0;
+    function loadSuggestions() {
+        var current = ++suggestRequest;
+        st.sections = null;
+        renderViews();
+        return api('suggest').then(function (data) {
+            if (current !== suggestRequest) return;
+            st.sections = data.sections || [];
+            st.sections.forEach(function (section) {
+                section.cards.forEach(function (card) { known[card.id] = card; });
+            });
+            renderViews();
+        }).catch(function (error) {
+            if (current !== suggestRequest) return;
+            st.sections = [];
+            renderViews();
+            UI.toast(error.message || 'Não consegui carregar as sugestões.', 'error', 6000);
+        });
+    }
+    function ensureSuggestions() { if (st.sections === null && !suggestRequest) loadSuggestions(); }
+
+    function section(id) {
+        return (st.sections || []).filter(function (s) { return s.id === id; })[0] || null;
+    }
+
+    /* Lista pronta: troca tudo (replace) ou so completa o que falta */
+    function autoBuild(replace) {
+        var button = $('autoBtn');
+        button.disabled = $('fillBtn').disabled = true;
+        $('pickGrid').classList.add('is-busy');
+        UI.toast(replace ? 'Montando a lista pronta…' : 'Completando o que falta…', 'info', 2200);
+        return api('auto').then(function (data) {
+            var list = data.cards || [];
+            if (replace) {
+                load(list);
+            } else {
+                var landTarget = list.reduce(function (sum, card) { return sum + (card.g === 'land' ? card.qty || 1 : 0); }, 0);
+                var landsNow = cards().reduce(function (sum, card) { return sum + (card.g === 'land' ? card.qty : 0); }, 0);
+                var landRoom = Math.max(landTarget - landsNow, 0);
+                var spellRoom = Math.max(99 - Math.max(landTarget, landsNow) - (total() - landsNow), 0);
+                list.forEach(function (card) {
+                    var isLand = card.g === 'land';
+                    var room = isLand ? landRoom : spellRoom;
+                    if (room <= 0) return;
+                    var fixed = canon(card);
+                    if (deck[fixed.id] && !fixed.basic) return;
+                    var quantity = Math.min(card.qty || 1, room);
+                    put(card, quantity);
+                    if (isLand) landRoom -= quantity; else spellRoom -= quantity;
+                });
+                var missing = 99 - total();
+                if (missing > 0) addBasics(missing);
+            }
+            changed();
+            UI.toast(replace ? 'Lista pronta com ' + total() + ' cartas. Troque o que quiser.' : 'Deck completado: ' + total() + ' cartas.', 'ok', 4200);
+        }).catch(function (error) {
+            UI.toast(error.message || 'Não consegui montar a lista.', 'error', 6000);
+        }).then(function () {
+            button.disabled = $('fillBtn').disabled = false;
+            $('pickGrid').classList.remove('is-busy');
+        });
+    }
+
+    /* Distribui terrenos basicos pelos simbolos de mana das cartas do deck */
+    function addBasics(amount) {
+        var basics = CFG.basics;
+        if (!basics.length || amount <= 0) return 0;
+        var weight = {};
+        var sum = 0;
+        cards().concat([{ mc: CFG.commander.mc, qty: 3 }]).forEach(function (card) {
+            (String(card.mc || '').match(/\{[^}]+\}/g) || []).forEach(function (symbol) {
+                basics.forEach(function (basic) {
+                    if (basic.color && symbol.indexOf(basic.color) !== -1) {
+                        weight[basic.id] = (weight[basic.id] || 0) + card.qty;
+                        sum += card.qty;
+                    }
+                });
+            });
+        });
+        var left = amount;
+        basics.forEach(function (basic, index) {
+            var share = index === basics.length - 1 ? left
+                : Math.min(left, Math.round(amount * (sum ? (weight[basic.id] || 0) / sum : 1 / basics.length)));
+            if (share > 0) { put(basic, share); left -= share; }
+        });
+        return amount - left;
+    }
+
+    /* ------------------------------------------------------ desenho */
+    function whyChips(card) {
+        var reasons = (card.why || []).slice(0, 3);
+        var strong = card.syn > 0 ? Math.max(reasons.length - (card.roles || []).filter(function (r) { return r !== 'land'; }).length, 1) : 0;
+        return reasons.map(function (reason, index) {
+            return '<span class="why' + (index < strong ? ' is-syn' : '') + '">' + E(reason) + '</span>';
+        }).join('');
+    }
+    function tile(card, readonly) {
+        known[card.id] = card;
+        var inDeck = !!deck[canon(card).id];
+        var art = card.img ? '<img src="' + E(card.img) + '" alt="' + E(card.name) + '" loading="lazy">' : blank(card.name);
+        var facts = [];
+        if (card.price != null) facts.push(money(card.price));
+        if (card.gc) facts.push('Game Changer');
+        var head = readonly
+            ? '<a class="card-art pick-art" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" title="' + E(card.name) + '">' + art + '</a>'
+            : '<button type="button" class="card-art pick-art" data-act="toggle" aria-pressed="' + inDeck + '" title="' + E((inDeck ? 'Tirar ' : 'Adicionar ') + card.name) + '">' +
+              art + '<span class="pick-mark">' + UI.icon(inDeck ? 'check' : 'plus') + '</span></button>';
+        return '<div class="pick' + (inDeck ? ' is-in' : '') + '" data-id="' + card.id + '">' + head +
+            '<div class="pick-name truncate">' + E(card.name) + '</div>' +
+            '<div class="pick-why">' + whyChips(card) + '</div>' +
+            '<div class="pick-foot"><span>' + E(facts.join(' · ')) + '</span>' +
+            (readonly ? '' : '<a href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" title="Abrir a carta">' + UI.icon('arrow-square-out') + '</a>') +
+            '</div></div>';
+    }
+    function syncTile(id) {
+        root.querySelectorAll('#pickGrid .pick[data-id="' + id + '"]').forEach(function (el) {
+            var card = known[id];
+            var inDeck = !!(card && deck[canon(card).id]);
+            el.classList.toggle('is-in', inDeck);
+            var button = el.querySelector('.pick-art');
+            var mark = el.querySelector('.pick-mark');
+            if (mark) mark.innerHTML = UI.icon(inDeck ? 'check' : 'plus');
+            if (button && card) {
+                button.setAttribute('aria-pressed', inDeck);
+                button.title = (inDeck ? 'Tirar ' : 'Adicionar ') + card.name;
+            }
+        });
+    }
+    function waitingHtml() {
+        return '<div class="loading work-wait">' + UI.icon('spinner') + '<span>' +
+            (st.waiting ? 'Preparando o catálogo de sinergia pela primeira vez. Leva cerca de um minuto…'
+                        : 'Analisando as cartas para ' + E(SHORT) + '…') + '</span></div>';
+    }
+    function renderWaiting() {
+        if (st.mode === 'sugestoes') $('sugBody').innerHTML = waitingHtml();
+        if (st.mode === 'montar' && st.sections === null) $('pickGrid').innerHTML = waitingHtml();
+    }
+
+    /* Modo so sugestoes */
+    function renderSuggest() {
+        var body = $('sugBody');
+        var jump = $('sugJump');
+        if (st.sections === null) { body.innerHTML = waitingHtml(); jump.innerHTML = ''; return; }
+        if (!st.sections.length) {
+            body.innerHTML = '<div class="panel empty" style="margin-top: 22px">' + UI.icon('magnifying-glass') + '<h3>Sem sugestões</h3><p>Tente marcar outros temas ou tirar o limite de preço.</p></div>';
+            jump.innerHTML = '';
+            return;
+        }
+        jump.innerHTML = st.sections.map(function (s) {
+            return '<a class="chip" href="#sug-' + s.id + '">' + UI.icon(s.icon) + E(s.name) + '</a>';
+        }).join('');
+        body.innerHTML = st.sections.map(function (s) {
+            var limit = st.shown[s.id] || 18;
+            var visible = s.cards.slice(0, limit);
+            var rest = s.cards.length - visible.length;
+            return '<section class="shelf" id="sug-' + s.id + '"><div class="shelf-head">' +
+                '<span class="shelf-icon">' + UI.icon(s.icon) + '</span><h2>' + E(s.name) + '</h2>' +
+                '<span class="chip">' + UI.icon('target') + ' Leve umas ' + s.target + '</span>' +
+                '<span class="tiny dim">' + s.total + ' opções nas cores dele</span>' +
+                '<p>' + E(s.desc) + '</p></div>' +
+                (visible.length ? '<div class="pick-grid">' + visible.map(function (card) { return tile(card, true); }).join('') + '</div>'
+                                : '<p class="muted">Nada encontrado para essa função com os filtros atuais.</p>') +
+                (rest > 0 ? '<div class="shelf-more"><button type="button" class="btn btn-ghost btn-sm" data-more="' + s.id + '">Ver mais ' + rest + '</button></div>' : '') +
+                '</section>';
+        }).join('');
+    }
+
+    /* Modo montar */
+    function renderSteps() {
+        var have = counts();
+        $('steps').innerHTML = CATS.map(function (cat) {
+            var n = have[cat.id] || 0;
+            var done = n >= cat.target;
+            return '<button type="button" class="step' + (!st.search && st.step === cat.id ? ' is-active' : '') + (done ? ' is-done' : '') +
+                '" data-step="' + cat.id + '"><span class="step-ico">' + UI.icon(done ? 'check' : cat.icon) + '</span>' +
+                '<span class="step-txt"><b>' + E(cat.name) + '</b><small>' + n + ' de ' + cat.target + '</small></span></button>';
+        }).join('');
+    }
+    function renderStepHead() {
+        var head = $('stepHead');
+        if (st.search) {
+            head.innerHTML = '<div><h2>Busca: “' + E(st.search.q) + '”</h2><p>' +
+                (st.search.results === null ? 'Procurando…' : st.search.results.length + ' carta(s) que cabem nas cores do comandante.') + '</p></div>' +
+                '<button type="button" class="btn btn-ghost" data-act="search-close">' + UI.icon('arrow-left') + ' Voltar às sugestões</button>';
+            return;
+        }
+        var index = CATS.map(function (cat) { return cat.id; }).indexOf(st.step);
+        var cat = CATS[index];
+        var n = counts()[cat.id] || 0;
+        var left = cat.target - n;
+        var next = CATS[index + 1];
+        head.innerHTML = '<div><h2>' + E(cat.name) + '</h2><p>' + E(cat.desc) + '</p>' +
+            '<span class="step-left' + (left <= 0 ? ' is-ok' : '') + '">' +
+            (left > 0 ? 'Faltam ' + left + ' para a meta de ' + cat.target + '.' : 'Meta de ' + cat.target + ' batida. Pode seguir.') + '</span></div>' +
+            (next ? '<button type="button" class="btn ' + (left <= 0 ? 'btn-primary' : 'btn-ghost') + '" data-step="' + next.id + '">Próximo: ' + E(next.name) + ' ' + UI.icon('arrow-right') + '</button>'
+                  : '<button type="button" class="btn ' + (total() >= 99 ? 'btn-primary' : 'btn-ghost') + '" data-act="review">' + UI.icon('stack') + ' Revisar a lista</button>');
+    }
+    function renderExtra() {
+        var extra = $('stepExtra');
+        if (st.search || st.sections === null) { extra.innerHTML = ''; return; }
+        if (st.step === 'land') {
+            var missing = 99 - total();
+            extra.innerHTML = '<div class="basics">' + CFG.basics.map(function (basic) {
+                var quantity = deck[basic.id] ? deck[basic.id].qty : 0;
+                return '<span class="basic" data-id="' + basic.id + '">' + (basic.color ? UI.mana('{' + basic.color + '}') : '') + E(basic.label) +
+                    '<span class="qty"><button type="button" data-act="dec" title="Menos um">' + UI.icon('minus') + '</button><b>' + quantity +
+                    '</b><button type="button" data-act="inc" title="Mais um">' + UI.icon('plus') + '</button></span></span>';
+            }).join('') +
+                '<button type="button" class="btn btn-ghost btn-sm" data-act="basics"' + (missing > 0 ? '' : ' disabled') + ' style="margin-left: auto">' + UI.icon('mountains') +
+                (missing > 0 ? ' Completar com ' + missing + ' básicos' : ' Deck sem espaço para básicos') + '</button></div>';
+            return;
+        }
+        var current = section(st.step);
+        var groups = {};
+        (current ? current.cards : []).forEach(function (card) { groups[card.g] = (groups[card.g] || 0) + 1; });
+        var present = CFG.typeGroups.filter(function (group) { return groups[group[0]]; });
+        if (present.length < 2) { extra.innerHTML = ''; return; }
+        extra.innerHTML = '<div class="type-chips"><button type="button" class="chip' + (st.type ? '' : ' is-on') + '" data-type="">Todas</button>' +
+            present.map(function (group) {
+                return '<button type="button" class="chip' + (st.type === group[0] ? ' is-on' : '') + '" data-type="' + group[0] + '">' + E(group[1]) + ' ' + groups[group[0]] + '</button>';
+            }).join('') + '</div>';
+    }
+    function renderGrid() {
+        var grid = $('pickGrid');
+        if (st.search) {
+            if (st.search.results === null) { grid.innerHTML = '<div class="loading work-wait">' + UI.icon('spinner') + '<span>Procurando…</span></div>'; return; }
+            grid.innerHTML = st.search.results.length
+                ? st.search.results.map(function (card) { return tile(card, false); }).join('')
+                : '<div class="empty work-wait">' + UI.icon('magnifying-glass') + '<h3>Nada encontrado</h3><p>Só aparecem cartas que cabem na identidade de cor do comandante e são válidas no Commander.</p></div>';
+            return;
+        }
+        if (st.sections === null) { grid.innerHTML = waitingHtml(); return; }
+        var current = section(st.step);
+        var list = (current ? current.cards : []).filter(function (card) { return !st.type || card.g === st.type; });
+        grid.innerHTML = list.length
+            ? list.map(function (card) { return tile(card, false); }).join('')
+            : '<div class="empty work-wait">' + UI.icon('magnifying-glass') + '<h3>Sem opções aqui</h3><p>Tente outros temas, tire o limite de preço ou procure a carta pelo nome.</p></div>';
+    }
+    function renderDeck() {
+        var list = cards();
+        var sum = total();
+        var left = 99 - sum;
+        $('deckCount').textContent = sum;
+        $('deckBar').style.width = Math.min(sum / 99 * 100, 100) + '%';
+        var leftEl = $('deckLeft');
+        leftEl.textContent = left > 0 ? 'Faltam ' + left : left === 0 ? 'Completo' : 'Sobrando ' + (-left);
+        leftEl.className = left === 0 ? 'is-ok' : left < 0 ? 'is-over' : '';
+        $('deckFabText').textContent = 'Deck ' + sum + '/99';
+        $('trailDeckLabel').textContent = sum ? 'Deck ' + sum + '/99' : 'Deck';
+        $('autoLabel').textContent = sum >= 60 ? 'Gerar outra lista' : 'Gerar a lista pronta';
+        $('fillBtn').disabled = left <= 0;
+        $('clearBtn').disabled = !sum;
+        $('saveHint').textContent = !sum ? 'Adicione cartas para salvar.'
+            : left > 0 ? 'Dá para salvar incompleto e terminar depois.'
+            : left < 0 ? 'Tire ' + (-left) + ' carta(s) para fechar em 99.' : 'Tudo certo: 99 cartas mais o comandante.';
+
+        var curve = [0, 0, 0, 0, 0, 0, 0, 0];
+        var manaSum = 0, spells = 0, lands = 0, price = 0, priced = true;
+        list.forEach(function (card) {
+            if (card.price != null) price += card.price * (card.basic ? 0 : card.qty); else if (!card.basic) priced = false;
+            if (card.g === 'land') { lands += card.qty; return; }
+            curve[Math.min(Math.round(card.cmc || 0), 7)] += card.qty;
+            manaSum += (card.cmc || 0) * card.qty;
+            spells += card.qty;
+        });
+        var top = Math.max.apply(null, curve.concat([1]));
+        $('deckCurve').innerHTML = curve.map(function (n, cmc) {
+            return '<i title="' + n + ' carta(s) de custo ' + (cmc === 7 ? '7 ou mais' : cmc) + '"><u style="height: ' + Math.round(n / top * 100) + '%"></u>' + (cmc === 7 ? '7+' : cmc) + '</i>';
+        }).join('');
+        $('deckFacts').innerHTML = '<span><b>' + lands + '</b> terrenos</span><span><b>' + spells + '</b> mágicas</span>' +
+            '<span>custo médio <b>' + (spells ? (manaSum / spells).toFixed(1) : '0') + '</b></span>' +
+            (sum ? '<span>' + (priced ? '' : 'a partir de ') + '<b>' + money(price) + '</b></span>' : '');
+
+        if (!list.length) {
+            $('deckList').innerHTML = '<div class="deck-empty">' + UI.icon('stack') + '<div>A lista está vazia.<br>Toque nas cartas ao lado para adicionar.</div></div>';
+            return;
+        }
+        $('deckList').innerHTML = CFG.typeGroups.map(function (group) {
+            var rows = list.filter(function (card) { return card.g === group[0]; });
+            if (!rows.length) return '';
+            rows.sort(function (a, b) { return (a.cmc || 0) - (b.cmc || 0) || a.name.localeCompare(b.name); });
+            var amount = rows.reduce(function (n, card) { return n + card.qty; }, 0);
+            return '<div class="dgroup"><span>' + E(group[1]) + '</span><span>' + amount + '</span></div>' + rows.map(function (card) {
+                return '<div class="drow" data-id="' + card.id + '">' +
+                    (card.basic ? '<span class="qty"><button type="button" data-act="dec" title="Menos um">' + UI.icon('minus') + '</button><b>' + card.qty +
+                                  '</b><button type="button" data-act="inc" title="Mais um">' + UI.icon('plus') + '</button></span>' : '') +
+                    '<a class="drow-name" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" data-peek="' + E(card.img || '') + '">' + E(card.basic && basicByName[card.name] ? basicByName[card.name].label : card.name) + '</a>' +
+                    '<span class="mana-row">' + UI.mana(card.mc) + '</span>' +
+                    '<button type="button" class="drow-x" data-act="remove" title="Tirar do deck">' + UI.icon('x') + '</button></div>';
+            }).join('');
+        }).join('');
+    }
+    function renderViews() {
+        if (st.mode === 'sugestoes') renderSuggest();
+        if (st.mode === 'montar') { renderSteps(); renderStepHead(); renderExtra(); renderGrid(); }
+    }
+
+    /* Temas e orcamento */
+    function renderTune() {
+        $('themeChips').innerHTML = st.themes.length ? st.themes.map(function (theme) {
+            return '<button type="button" class="chip' + (theme.on ? ' is-on' : '') + '" data-theme="' + theme.id + '" title="' + E(theme.desc || '') + '" aria-pressed="' + theme.on + '">' +
+                UI.icon(theme.icon) + E(theme.name) + '</button>';
+        }).join('') : '<span class="hint">Nenhum tema detectado no texto dele. Acrescente um abaixo.</span>';
+        var taken = {};
+        st.themes.forEach(function (theme) { taken[theme.id] = true; });
+        var groups = {};
+        var order = [];
+        CFG.allThemes.forEach(function (theme) {
+            if (taken[theme.id]) return;
+            if (!groups[theme.group]) { groups[theme.group] = []; order.push(theme.group); }
+            groups[theme.group].push(theme);
+        });
+        $('themeAdd').innerHTML = '<option value="">Escolher…</option>' + order.map(function (group) {
+            return '<optgroup label="' + E(group) + '">' + groups[group].map(function (theme) {
+                return '<option value="' + theme.id + '">' + E(theme.name) + '</option>';
+            }).join('') + '</optgroup>';
+        }).join('');
+        var on = st.themes.filter(function (theme) { return theme.on; }).map(function (theme) { return theme.name; });
+        var budget = $('budget');
+        $('tuneSummary').textContent = (on.length ? on.join(', ') : 'sem tema marcado') + ' · ' +
+            budget.options[budget.selectedIndex].textContent.toLowerCase() + (st.gc ? '' : ' · sem Game Changers');
+    }
+    var tuneTimer = null;
+    function tuned() {
+        renderTune();
+        clearTimeout(tuneTimer);
+        tuneTimer = setTimeout(function () {
+            st.search = null;
+            $('cardSearch').value = '';
+            if (st.mode === 'ask') { suggestRequest = 0; st.sections = null; } else loadSuggestions();
+        }, 350);
+    }
+
+    /* ------------------------------------------------------ navegacao */
+    var WAY_OF = { sugestoes: 'sugestoes', guiada: 'montar', pronta: 'montar' };
+    function show(mode, way, push) {
+        st.mode = mode;
+        root.dataset.mode = mode;
+        root.classList.remove('deck-open');
+        $('askMode').hidden = mode !== 'ask';
+        $('viewSuggest').hidden = mode !== 'sugestoes';
+        $('viewBuild').hidden = mode !== 'montar';
+        $('trailAsk').className = 'trail-step ' + (mode === 'ask' ? 'is-now' : 'is-done');
+        $('trailAsk').querySelector('.trail-n').innerHTML = mode === 'ask' ? '2' : UI.icon('check');
+        $('trailDeck').className = 'trail-step' + (mode === 'ask' ? '' : ' is-now');
+        if (push !== null) {
+            var url = new URL(location.href);
+            if (mode === 'ask') url.searchParams.delete('modo'); else url.searchParams.set('modo', way);
+            history[push ? 'pushState' : 'replaceState']({}, '', url);
+        }
+        if (mode === 'ask') renderDraftNote(); else { ensureSuggestions(); renderViews(); }
+        if (mode === 'montar') renderDeck();
+        if (push) window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function choose(way) {
+        if (way === 'sugestoes') { show('sugestoes', way, true); return; }
+        if (way === 'guiada') { show('montar', way, true); return; }
+        var amount = total();
+        if (!amount) { show('montar', way, true); autoBuild(true); return; }
+        confirmBox('Trocar a lista atual?', 'A lista tem ' + amount + ' carta(s). Gerar a lista pronta substitui tudo o que está nela.', 'Gerar lista nova', function () {
+            show('montar', way, true);
+            autoBuild(true);
+        });
+    }
+    function renderDraftNote() {
+        var amount = total();
+        $('draftNote').hidden = !amount || EDITING;
+        $('draftText').textContent = 'Você tem um rascunho com ' + amount + ' carta(s) para ' + SHORT + '.';
+    }
+
+    var confirmAction = null;
+    function confirmBox(title, text, yes, action) {
+        $('confirmTitle').textContent = title;
+        $('confirmText').textContent = text;
+        $('confirmYes').textContent = yes;
+        confirmAction = action;
+        $('confirmModal').classList.add('is-open');
+        $('confirmYes').focus();
+    }
+    function closeConfirm() { $('confirmModal').classList.remove('is-open'); confirmAction = null; }
+    $('confirmNo').addEventListener('click', closeConfirm);
+    $('confirmYes').addEventListener('click', function () { var action = confirmAction; closeConfirm(); if (action) action(); });
+    $('confirmModal').addEventListener('click', function (event) { if (event.target === this) closeConfirm(); });
+
+    /* --------------------------------------------------------- eventos */
+    root.addEventListener('click', function (event) {
+        var target = event.target;
+        var way = target.closest('[data-way]');
+        if (way) { choose(way.dataset.way); return; }
+
+        var step = target.closest('[data-step]');
+        if (step) {
+            st.step = step.dataset.step;
+            st.type = '';
+            st.search = null;
+            $('cardSearch').value = '';
+            renderViews();
+            if (step.closest('.step-head')) $('steps').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            var active = $('steps').querySelector('.is-active');
+            if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+            return;
+        }
+
+        var type = target.closest('[data-type]');
+        if (type) { st.type = type.dataset.type; renderExtra(); renderGrid(); return; }
+
+        var more = target.closest('[data-more]');
+        if (more) { st.shown[more.dataset.more] = 999; renderSuggest(); return; }
+
+        var theme = target.closest('[data-theme]');
+        if (theme) {
+            st.themes.forEach(function (item) { if (item.id === theme.dataset.theme) item.on = !item.on; });
+            tuned();
+            return;
+        }
+
+        var act = target.closest('[data-act]');
+        if (!act) return;
+        var holder = act.closest('[data-id]');
+        var id = holder ? holder.dataset.id : null;
+        switch (act.dataset.act) {
+            case 'toggle': toggle(id); break;
+            case 'remove': delete deck[id]; changed(id); renderExtra(); break;
+            case 'inc': bump(id, 1); break;
+            case 'dec': bump(id, -1); break;
+            case 'basics':
+                addBasics(99 - total());
+                changed();
+                renderExtra();
+                break;
+            case 'search-close':
+                st.search = null;
+                $('cardSearch').value = '';
+                renderViews();
+                break;
+            case 'review':
+                root.classList.add('deck-open');
+                $('deckBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                break;
+        }
+    });
+
+    $('trailAsk').addEventListener('click', function () { show('ask', '', true); });
+    $('draftDrop').addEventListener('click', function () {
+        confirmBox('Descartar o rascunho?', 'As cartas escolhidas até aqui serão apagadas.', 'Descartar', function () {
+            deck = {};
+            dropDraft();
+            renderDraftNote();
+            renderDeck();
+        });
+    });
+    $('themeAdd').addEventListener('change', function () {
+        var picked = CFG.allThemes.filter(function (theme) { return theme.id === this.value; }, this)[0];
+        if (picked) st.themes.push({ id: picked.id, name: picked.name, icon: picked.icon, desc: picked.desc, on: true });
+        tuned();
+    });
+    $('budget').addEventListener('change', function () { st.budget = this.value; tuned(); });
+    $('allowGc').addEventListener('change', function () { st.gc = this.checked; tuned(); });
+
+    $('autoBtn').addEventListener('click', function () {
+        var amount = total();
+        if (!amount) { autoBuild(true); return; }
+        confirmBox('Gerar outra lista?', 'A lista tem ' + amount + ' carta(s). A lista nova substitui tudo o que está nela.', 'Gerar lista nova', function () { autoBuild(true); });
+    });
+    $('fillBtn').addEventListener('click', function () { autoBuild(false); });
+    $('clearBtn').addEventListener('click', function () {
+        confirmBox('Esvaziar a lista?', 'Todas as ' + total() + ' cartas saem da lista. O comandante continua.', 'Esvaziar', function () {
+            deck = {};
+            changed();
+            renderExtra();
+        });
+    });
+    $('deckFab').addEventListener('click', function () { root.classList.add('deck-open'); });
+    $('deckClose').addEventListener('click', function () { root.classList.remove('deck-open'); });
+    $('deckName').addEventListener('input', writeDraft);
+
+    var searchTimer = null;
+    var searchRequest = 0;
+    $('cardSearch').addEventListener('input', function () {
+        var text = this.value.trim();
+        clearTimeout(searchTimer);
+        if (text.length < 2) {
+            if (st.search) { st.search = null; renderViews(); }
+            return;
+        }
+        searchTimer = setTimeout(function () {
+            var current = ++searchRequest;
+            st.search = { q: text, results: null };
+            renderViews();
+            api('search', '&q=' + encodeURIComponent(text)).then(function (data) {
+                if (current !== searchRequest || !st.search) return;
+                st.search.results = data.results || [];
+                renderViews();
+            }).catch(function (error) {
+                if (current !== searchRequest || !st.search) return;
+                st.search.results = [];
+                renderViews();
+                UI.toast(error.message || 'A busca falhou.', 'error');
+            });
+        }, 280);
+    });
+
+    $('saveBtn').addEventListener('click', function () {
+        var button = this;
+        var list = cards().map(function (card) { return { id: card.id, qty: card.qty }; });
+        if (!list.length) { UI.toast('A lista está vazia. Adicione pelo menos uma carta.', 'error'); return; }
+        button.disabled = true;
+        fetch(CFG.urls.save, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({ commander: CFG.commander.id, name: $('deckName').value.trim(), cards: list, deck: EDITING ? CFG.deck.id : null }),
+        }).then(function (response) {
+            return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+        }).then(function (result) {
+            if (!result.ok || result.data.error) throw new Error(result.data.error || 'Não foi possível salvar.');
+            dropDraft();
+            location.href = result.data.url;
+        }).catch(function (error) {
+            UI.toast(error.message || 'Não foi possível salvar.', 'error', 7000);
+            button.disabled = false;
         });
     });
 
-    var form = document.getElementById('commanderForm');
-    attachSuggest(
-        document.getElementById('commanderInput'),
-        document.getElementById('autocompleteDropdown'),
-        { filter: isCommander, onPick: function () { form.submit(); } }
-    );
+    /* Previa da carta ao passar o mouse na lista */
+    var peek = null;
+    if (window.matchMedia('(hover: hover)').matches) {
+        $('deckList').addEventListener('mouseover', function (event) {
+            var name = event.target.closest('[data-peek]');
+            if (!name || !name.dataset.peek) return;
+            if (!peek) { peek = document.createElement('img'); peek.className = 'peek'; peek.alt = ''; document.body.appendChild(peek); }
+            var box = $('deckBox').getBoundingClientRect();
+            var row = name.getBoundingClientRect();
+            peek.src = name.dataset.peek;
+            peek.style.left = Math.max(box.left - 266, 8) + 'px';
+            peek.style.top = Math.max(Math.min(row.top - 150, window.innerHeight - 360), 8) + 'px';
+            peek.hidden = false;
+        });
+        $('deckList').addEventListener('mouseout', function (event) {
+            if (peek && event.target.closest('[data-peek]')) peek.hidden = true;
+        });
+    }
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        if ($('confirmModal').classList.contains('is-open')) closeConfirm();
+        else root.classList.remove('deck-open');
+    });
+    window.addEventListener('popstate', function () { start(null); });
+
+    /* ---------------------------------------------------------- inicio */
+    function start(push) {
+        var way = new URL(location.href).searchParams.get('modo') || '';
+        if (EDITING && !WAY_OF[way]) way = 'guiada';
+        show(WAY_OF[way] || 'ask', way, push);
+        if (way === 'pronta' && !total() && push !== null) autoBuild(true);
+    }
+
+    if (EDITING) {
+        load(CFG.deck.cards);
+        $('deckName').value = CFG.deck.name;
+    } else {
+        var draft = readDraft();
+        if (draft) load(draft.cards);
+        $('deckName').value = (draft && draft.name) || SHORT;
+    }
+    renderTune();
+    renderDeck();
+    start(false);
 })();
 </script>
 {% endblock %}

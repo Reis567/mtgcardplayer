@@ -1,11 +1,15 @@
 from django.urls import path
-from . import views
+from . import builder, views
 
 urlpatterns = [
     path('', views.DeckListView.as_view(), name='deck_list'),
     path('import/', views.DeckImportView.as_view(), name='deck_import'),
     path('parse/', views.ParseDecklistView.as_view(), name='deck_parse'),
-    path('builder/', views.DeckBuilderView.as_view(), name='deck_builder'),
+    path('builder/', builder.DeckBuilderView.as_view(), name='deck_builder'),
+    path('builder/api/suggest/', builder.BuilderSuggestView.as_view(), name='deck_builder_suggest'),
+    path('builder/api/auto/', builder.BuilderAutoView.as_view(), name='deck_builder_auto'),
+    path('builder/api/search/', builder.BuilderSearchView.as_view(), name='deck_builder_search'),
+    path('builder/api/save/', builder.BuilderSaveView.as_view(), name='deck_builder_save'),
     path('analyzer/<uuid:deck_id>/', views.DeckAnalyzerView.as_view(), name='deck_analyzer'),
     path('mana-base/', views.ManaBaseGeneratorView.as_view(), name='mana_base_generator'),
     path('compare/', views.CardComparatorView.as_view(), name='card_comparator'),

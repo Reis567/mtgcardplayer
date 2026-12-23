@@ -156,6 +156,7 @@
                     {% if not deck.is_archived %}<a href="{% url 'lobby_list' %}" class="btn btn-primary">{% icon 'sword' %} Levar para a mesa</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
+                    {% if is_owner and not deck.is_archived and not deck.partner_commander %}<a href="/decks/builder/?deck={{ deck.id }}" class="btn btn-ghost">{% icon 'pencil-simple' %} Editar</a>{% endif %}
                     {% if is_owner %}
                     <form method="post" id="deleteForm">
                         {% csrf_token %}
