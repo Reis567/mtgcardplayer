@@ -785,6 +785,12 @@ const minPlayers = {{ lobby.min_players }};
 const csrfToken = '{{ csrf_token }}';
 const tabId = '{{ tab_id|default:"" }}';
 
+// Texto de jogador (apelido, chat, nome de deck) nunca entra cru em HTML
+const HTML_ESCAPES = new Map([['&', '&amp;'], ['<', '&lt;'], ['>', '&gt;'], ['"', '&quot;'], ["'", '&#39;']]);
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES.get(ch));
+}
+
 let ws = null;
 let wsConnected = false;
 let currentState = null;
@@ -883,16 +889,16 @@ function updateUI(state) {
         const commanderLarge = p.commander_image_large || commanderImg;
 
         html += `
-            <div class="player-card ${readyClass} ${meClass}" data-player-id="${p.id}">
-                ${commanderLarge ? `<div class="commander-bg" style="background-image: url('${commanderLarge}')"></div><div class="commander-bg-overlay"></div>` : ''}
+            <div class="player-card ${readyClass} ${meClass}" data-player-id="${escapeHtml(p.id)}">
+                ${commanderLarge ? `<div class="commander-bg" style="background-image: url('${escapeHtml(commanderLarge)}')"></div><div class="commander-bg-overlay"></div>` : ''}
                 <div class="player-card-content">
-                    <div class="player-avatar" style="background-color: ${p.avatar_color || '#e94560'}">
-                        ${p.nickname.charAt(0).toUpperCase()}
+                    <div class="player-avatar" style="background-color: ${escapeHtml(p.avatar_color || '#e94560')}">
+                        ${escapeHtml(p.nickname.charAt(0).toUpperCase())}
                     </div>
-                    <div class="player-name">${p.nickname}</div>
-                    ${commanderImg ? `<img src="${commanderImg}" alt="${p.commander_name}" class="commander-thumb">` : ''}
+                    <div class="player-name">${escapeHtml(p.nickname)}</div>
+                    ${commanderImg ? `<img src="${escapeHtml(commanderImg)}" alt="${escapeHtml(p.commander_name)}" class="commander-thumb">` : ''}
                     <div class="deck-info ${p.commander_name ? '' : 'none'}">
-                        ${p.commander_name || 'Sem deck selecionado'}
+                        ${escapeHtml(p.commander_name || 'Sem deck selecionado')}
                     </div>
                     <span class="ready-badge ${p.is_ready ? 'ready' : 'waiting'}">
                         ${p.is_ready ? 'Pronto!' : 'Aguardando'}
@@ -1030,8 +1036,8 @@ function addChatMsg(sender, message) {
     div.className = 'chat-message';
     div.innerHTML = `
         <span class="time">${time}</span>
-        <span class="sender">${sender}:</span>
-        <span class="text">${message}</span>
+        <span class="sender">${escapeHtml(sender)}:</span>
+        <span class="text">${escapeHtml(message)}</span>
     `;
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;

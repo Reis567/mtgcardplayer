@@ -158,7 +158,9 @@ Aceitável para um grupo fechado de amigos; **não** para um site aberto ao púb
 
 ## 8. Roteiro sugerido
 
-**Etapa 1 — correções rápidas (1 a 2 dias)**
+**Etapa 1 — correções rápidas** (feita em 23/12/2026; testada por protocolo e no Edge.
+Além dos itens abaixo: dados sorteados no servidor, remetente do chat definido pelo servidor,
+validação de zona, fileira, quantidade de tokens e cor do avatar.)
 
 1. Embaralhar a biblioteca de verdade no início da partida.
 2. Escapar todo texto de jogador (chat, apelido, token, log) e parar de montar `onclick` com

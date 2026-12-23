@@ -4,8 +4,13 @@ from django.http import JsonResponse
 from django.conf import settings
 from django.db.models import Count, Q
 from .models import PlayerProfile
+import re
 import uuid
 import random
+
+# O apelido aparece na tela dos outros jogadores: sem caracteres de HTML/JS
+_NICKNAME_UNSAFE = re.compile(r'[<>&"\'`\\\x00-\x1f\x7f]')
+_AVATAR_COLOR = re.compile(r'#[0-9a-fA-F]{6}')
 
 
 # Credenciais globais (pode ser movido para settings.py)
@@ -120,8 +125,10 @@ class ProfileView(View):
         if not tab_id or not request.session.get(f'auth_{tab_id}'):
             return redirect('login')
 
-        nickname = request.POST.get('nickname', '').strip()[:30]
+        nickname = _NICKNAME_UNSAFE.sub('', request.POST.get('nickname', '')).strip()[:30]
         avatar_color = request.POST.get('avatar_color', '#e94560')
+        if not _AVATAR_COLOR.fullmatch(avatar_color):
+            avatar_color = '#e94560'
 
         if not nickname:
             return render(request, 'accounts/profile.html', {

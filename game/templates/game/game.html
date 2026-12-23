@@ -3229,9 +3229,35 @@
         const gameId = '{{ game.id }}';
         const myPlayerId = '{{ player.id }}';
         const mySeat = {{ game_player.seat_position }};
-        const myNickname = '{{ player.nickname }}';
+        const myNickname = '{{ player.nickname|escapejs }}';
         const csrfToken = '{{ csrf_token }}';
         const tabId = '{{ tab_id|default:"" }}';
+
+        // ===== ESCAPE =====
+        // Texto de jogador (apelido, chat, token) ou do banco nunca entra cru em HTML.
+        const HTML_ESCAPES = new Map([['&', '&amp;'], ['<', '&lt;'], ['>', '&gt;'], ['"', '&quot;'], ["'", '&#39;']]);
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES.get(ch));
+        }
+        // Valor usado como argumento de handler inline: onclick="fn(${jsArg(nome)})".
+        // Funciona com apostrofos e aspas no nome da carta.
+        function jsArg(value) {
+            return escapeHtml(JSON.stringify(value ?? ''));
+        }
+
+        // Aviso rapido que nao interrompe a partida (substitui alert)
+        function showToast(text, isError = true) {
+            const msg = document.createElement('div');
+            msg.style.cssText = `
+                position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
+                background: ${isError ? 'rgba(231, 76, 60, 0.95)' : 'rgba(22, 33, 62, 0.95)'};
+                color: white; padding: 12px 24px; border-radius: 8px; font-weight: 600;
+                z-index: 6000; box-shadow: 0 4px 15px rgba(0,0,0,0.3); max-width: 90vw;
+            `;
+            msg.textContent = text;
+            document.body.appendChild(msg);
+            setTimeout(() => msg.remove(), 2500);
+        }
 
         const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat_begin', 'combat_attackers',
                         'combat_blockers', 'combat_damage', 'combat_end', 'main2', 'end', 'cleanup'];
@@ -3242,7 +3268,7 @@
         let selectedCard = null;
         let selectedCards = new Set();
         let reconnectAttempts = 0;
-        const maxReconnectAttempts = 5;
+        let reconnectTimer = null;
         let draggedCard = null;
         let draggedCardData = null;
         let draggedCards = new Set(); // Multiple cards being dragged
@@ -3303,36 +3329,41 @@
 
         // ===== WEBSOCKET =====
         function connectWebSocket() {
+            // Nunca abrir uma segunda conexao por cima de uma viva ou em andamento
+            if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             const params = new URLSearchParams();
             if (tabId) params.set('tab', tabId);
             params.set('player_id', myPlayerId);
             const wsUrl = `${protocol}//${window.location.host}/ws/game/${gameId}/?${params.toString()}`;
-            socket = new WebSocket(wsUrl);
+            const ws = new WebSocket(wsUrl);
+            socket = ws;
 
-            socket.onopen = function() {
+            ws.onopen = function() {
                 reconnectAttempts = 0;
                 updateConnectionStatus(true);
-                socket.send(JSON.stringify({ action: 'get_state' }));
+                ws.send(JSON.stringify({ action: 'get_state' }));
             };
 
-            socket.onclose = function() {
+            ws.onclose = function() {
+                if (socket !== ws) return;  // ja existe uma conexao mais nova
                 updateConnectionStatus(false);
-                if (reconnectAttempts < maxReconnectAttempts) {
-                    reconnectAttempts++;
-                    setTimeout(connectWebSocket, 2000 * reconnectAttempts);
-                }
+                // Tenta de novo sem limite, com espera crescente ate 15s
+                reconnectAttempts++;
+                clearTimeout(reconnectTimer);
+                reconnectTimer = setTimeout(connectWebSocket, Math.min(2000 * reconnectAttempts, 15000));
             };
 
-            socket.onerror = function() { updateConnectionStatus(false); };
-            socket.onmessage = function(e) { handleMessage(JSON.parse(e.data)); };
+            ws.onerror = function() { if (socket === ws) updateConnectionStatus(false); };
+            ws.onmessage = function(e) { if (socket === ws) handleMessage(JSON.parse(e.data)); };
         }
 
         function updateConnectionStatus(connected) {
             const dot = document.getElementById('connectionDot');
             const text = document.getElementById('connectionText');
             dot.classList.toggle('connected', connected);
-            text.textContent = connected ? 'Conectado' : 'Desconectado';
+            text.textContent = connected ? 'Conectado' : 'Reconectando...';
         }
 
         function handleMessage(data) {
@@ -3343,9 +3374,10 @@
                     // Clear pending local actions after render - optimistic updates already happened
                     pendingTaps.clear();
                     pendingRowChanges.clear();
-                    // Clear confirmed removals (cards that are no longer in game state)
+                    // Remocao confirmada: o servidor ja nao mostra a carta no campo.
+                    // (Ela pode existir em outra zona e voltar ao campo depois.)
                     pendingRemovals.forEach(cardId => {
-                        if (!findCardById(cardId)) {
+                        if (findCardZone(cardId) !== 'battlefield') {
                             pendingRemovals.delete(cardId);
                         }
                     });
@@ -3361,7 +3393,7 @@
                     break;
                 case 'action_result':
                     if (!data.result.success && !data.result.private) {
-                        alert(data.result.error || 'Erro ao executar acao');
+                        showToast(data.result.error || 'Erro ao executar acao');
                     }
                     break;
                 case 'private_action':
@@ -3371,9 +3403,11 @@
                     showRevealAnimation(data.card);
                     break;
                 case 'dice_roll':
-                    // Another player rolled dice
-                    if (data.player !== myNickname) {
-                        addDiceToHistory(data.player, data.sides, data.result);
+                    // O resultado e sorteado no servidor, inclusive o da propria rolagem
+                    addDiceToHistory(data.player, data.sides, data.result);
+                    if (data.seat === mySeat) {
+                        showMyDiceResult(data.sides, data.result);
+                    } else {
                         showDiceNotification(data.player, data.sides, data.result);
                     }
                     break;
@@ -3414,7 +3448,7 @@
             if (socket && socket.readyState === WebSocket.OPEN) {
                 socket.send(JSON.stringify({ action, data }));
             } else {
-                alert('Conexao perdida. Reconectando...');
+                showToast('Conexao perdida. Reconectando... tente de novo em instantes.');
                 connectWebSocket();
             }
         }
@@ -3423,7 +3457,7 @@
             const input = document.getElementById('chatInput');
             const message = input.value.trim();
             if (message && socket && socket.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({ action: 'chat', message, sender: myNickname }));
+                socket.send(JSON.stringify({ action: 'chat', message }));
                 input.value = '';
             }
         }
@@ -3432,7 +3466,10 @@
             const container = document.getElementById('chatMessages');
             const div = document.createElement('div');
             div.className = 'chat-message';
-            div.innerHTML = `<span class="sender">${sender}:</span> ${message}`;
+            const senderEl = document.createElement('span');
+            senderEl.className = 'sender';
+            senderEl.textContent = `${sender}:`;
+            div.append(senderEl, ` ${message}`);
             container.appendChild(div);
             container.scrollTop = container.scrollHeight;
         }
@@ -3845,6 +3882,15 @@
                         // Card exists, update its state (counters, tapped, etc.)
                         const cardEl = currentCardsInDom.get(cardId);
                         updateCardElementState(cardEl, card);
+
+                        // Mudou de fileira no servidor: reposiciona (exceto se ha uma
+                        // mudanca local ainda nao confirmada, ou se esta numa pilha)
+                        const currentRow = cardEl.closest('.battlefield-row');
+                        if (currentRow && currentRow.dataset.row !== row
+                                && !pendingRowChanges.has(cardId) && !cardEl.closest('.card-stack')) {
+                            const targetRow = playerArea.querySelector(`.battlefield-row[data-row="${row}"] .cards-container`);
+                            if (targetRow) targetRow.appendChild(cardEl);
+                        }
                     }
                 });
             });
@@ -3896,17 +3942,28 @@
                 cardEl.innerHTML = `
                     <div class="token-visual">
                         <div class="token-name">${escapedName}</div>
-                        <div class="token-type-line">${(card.type_line || '').replace('Token', '').trim()}</div>
-                        ${ptDisplay ? `<div class="token-pt">${ptDisplay}</div>` : ''}
-                        ${abilitiesShort ? `<div class="token-abilities-text">${abilitiesShort}</div>` : ''}
+                        <div class="token-type-line">${escapeHtml((card.type_line || '').replace('Token', '').trim())}</div>
+                        ${ptDisplay ? `<div class="token-pt">${escapeHtml(ptDisplay)}</div>` : ''}
+                        ${abilitiesShort ? `<div class="token-abilities-text">${escapeHtml(abilitiesShort)}</div>` : ''}
                     </div>
                     ${countersHtml}
                 `;
             } else {
                 cardEl.innerHTML = `<img src="${escapedImage}" alt="${escapedName}">${countersHtml}`;
             }
+            setCardHoverPreview(cardEl, card);
 
             return cardEl;
+        }
+
+        // Preview ao passar o mouse: entrar, mover e sair sempre juntos,
+        // senao o preview abre e nunca mais fecha.
+        function setCardHoverPreview(cardEl, card) {
+            const image = card.image_normal || card.image_small;
+            if (card.is_token || !image) return;
+            cardEl.setAttribute('onmouseenter', `showCardHoverPreview(event, ${JSON.stringify(image)})`);
+            cardEl.setAttribute('onmousemove', 'updateCardHoverPosition(event)');
+            cardEl.setAttribute('onmouseleave', 'hideCardHoverPreview()');
         }
 
         // Update an existing card element's state
@@ -3933,10 +3990,7 @@
                     imgEl.src = expectedImage;
                 }
                 // Update hover preview to match current face
-                const hoverImage = card.image_normal || card.image_small;
-                if (hoverImage) {
-                    cardEl.setAttribute('onmouseenter', `showCardHoverPreview(event, '${hoverImage.replace(/'/g, "\\'")}')`);
-                }
+                setCardHoverPreview(cardEl, card);
             }
 
             // Update counters
@@ -3989,11 +4043,11 @@
                      onclick="handlePlayerAreaClick(event, ${player.seat_position})">
                     ${!player.is_alive ? '<div class="dead-overlay">ELIMINADO</div>' : ''}
                     <div class="player-header">
-                        <div class="player-avatar" style="background-color: ${player.avatar_color || '#e94560'}"
+                        <div class="player-avatar" style="background-color: ${escapeHtml(player.avatar_color || '#e94560')}"
                              onclick="event.stopPropagation(); startArrowToPlayer(${player.seat_position})"
-                             title="Clique para apontar seta">${player.nickname.charAt(0).toUpperCase()}</div>
+                             title="Clique para apontar seta">${escapeHtml(player.nickname.charAt(0).toUpperCase())}</div>
                         <div class="player-info">
-                            <div class="name">${player.nickname}${isMe ? ' (Voce)' : ''}</div>
+                            <div class="name">${escapeHtml(player.nickname)}${isMe ? ' (Voce)' : ''}</div>
                             ${zones.command && zones.command.length > 0 ? `
                                 <div class="commander-link" onclick="event.stopPropagation(); showCommanderCards(${player.seat_position})" title="Ver comandante(s)">
                                     👑 ${zones.command.map(c => c.name).join(' + ')}
@@ -4148,7 +4202,7 @@
             const dragStart = isMe ? `ondragstart="handleDragStart(event, '${card.id}', 'battlefield')"` : '';
             const dragEnd = isMe ? `ondragend="handleBattlefieldDragEnd(event)"` : '';
             const dropHandlers = isMe ? `ondragover="handleBattlefieldCardDragOver(event, '${card.id}')" ondragleave="handleBattlefieldCardDragLeave(event)" ondrop="handleBattlefieldCardDrop(event, '${card.id}')"` : '';
-            const contextMenu = `oncontextmenu="showBattlefieldContextMenu(event, ${JSON.stringify(card).replace(/"/g, '&quot;')}, ${isMe}); return false;"`;
+            const contextMenu = `oncontextmenu="showBattlefieldContextMenu(event, ${escapeHtml(JSON.stringify(card))}, ${isMe}); return false;"`;
 
             // Check if this is a token
             const isToken = card.is_token;
@@ -4165,10 +4219,10 @@
                 const abilitiesShort = (card.oracle_text || '').substring(0, 50);
                 cardContent = `
                     <div class="token-visual">
-                        <div class="token-name">${card.name}</div>
-                        <div class="token-type-line">${(card.type_line || '').replace('Token', '').trim()}</div>
-                        ${ptDisplay ? `<div class="token-pt">${ptDisplay}</div>` : ''}
-                        ${abilitiesShort ? `<div class="token-abilities-text">${abilitiesShort}</div>` : ''}
+                        <div class="token-name">${escapeHtml(card.name)}</div>
+                        <div class="token-type-line">${escapeHtml((card.type_line || '').replace('Token', '').trim())}</div>
+                        ${ptDisplay ? `<div class="token-pt">${escapeHtml(ptDisplay)}</div>` : ''}
+                        ${abilitiesShort ? `<div class="token-abilities-text">${escapeHtml(abilitiesShort)}</div>` : ''}
                     </div>
                     ${countersHtml}
                 `;
@@ -4176,7 +4230,7 @@
                 // Regular card with image
                 const hoverPreview = `onmouseenter="showCardHoverPreview(event, '${card.image_normal || card.image_small}')" onmousemove="updateCardHoverPosition(event)" onmouseleave="hideCardHoverPreview()"`;
                 cardContent = `
-                    <img src="${card.image_small}" alt="${card.name}" draggable="false">
+                    <img src="${card.image_small}" alt="${escapeHtml(card.name)}" draggable="false">
                     ${countersHtml}
                 `;
             }
@@ -4211,7 +4265,7 @@
                 const dragStart = isMe ? `ondragstart="handleStackCardDragStart(event, '${card.id}', 'battlefield')"` : '';
                 const dragEnd = isMe ? `ondragend="handleBattlefieldDragEnd(event)"` : '';
                 const dropHandlers = isMe && isTop ? `ondragover="handleBattlefieldCardDragOver(event, '${card.id}')" ondragleave="handleBattlefieldCardDragLeave(event)" ondrop="handleBattlefieldCardDrop(event, '${card.id}')"` : '';
-                const contextMenu = `oncontextmenu="showStackCardContextMenu(event, ${JSON.stringify(card).replace(/"/g, '&quot;')}, ${isMe}, ${stackId}); return false;"`;
+                const contextMenu = `oncontextmenu="showStackCardContextMenu(event, ${escapeHtml(JSON.stringify(card))}, ${isMe}, ${stackId}); return false;"`;
                 const stackedClass = isTop ? 'stack-top' : 'stacked';
 
                 // Check if this is a token
@@ -4230,14 +4284,14 @@
                     const abilitiesShort = (card.oracle_text || '').substring(0, 30);
                     cardContent = `
                         <div class="token-visual">
-                            <div class="token-name">${card.name}</div>
-                            ${ptDisplay ? `<div class="token-pt">${ptDisplay}</div>` : ''}
+                            <div class="token-name">${escapeHtml(card.name)}</div>
+                            ${ptDisplay ? `<div class="token-pt">${escapeHtml(ptDisplay)}</div>` : ''}
                         </div>
                         ${countersHtml}
                     `;
                 } else {
                     cardContent = `
-                        <img src="${card.image_small}" alt="${card.name}" draggable="false">
+                        <img src="${card.image_small}" alt="${escapeHtml(card.name)}" draggable="false">
                         ${countersHtml}
                     `;
                 }
@@ -4322,7 +4376,7 @@
                 lastGraveyardTopId = currentGravTopId;
                 if (zones.graveyard.length > 0) {
                     const top = zones.graveyard[zones.graveyard.length - 1];
-                    gravTop.innerHTML = `<img src="${top.image_small}" alt="${top.name}">`;
+                    gravTop.innerHTML = `<img src="${top.image_small}" alt="${escapeHtml(top.name)}">`;
                 } else gravTop.innerHTML = '';
             }
 
@@ -4333,7 +4387,7 @@
                 lastExileTopId = currentExileTopId;
                 if (zones.exile.length > 0) {
                     const top = zones.exile[zones.exile.length - 1];
-                    exileTop.innerHTML = `<img src="${top.image_small}" alt="${top.name}">`;
+                    exileTop.innerHTML = `<img src="${top.image_small}" alt="${escapeHtml(top.name)}">`;
                 } else exileTop.innerHTML = '';
             }
 
@@ -4344,13 +4398,13 @@
                 document.getElementById('commanderCards').innerHTML = zones.command.map(c => `
                     <div class="card commander" data-id="${c.id}" draggable="true"
                          ondragstart="handleDragStart(event, '${c.id}', 'command')"
-                         onclick="showCard('${c.id}', '${c.image_normal}', '${c.name}', 'command', true)"
+                         onclick="showCard('${c.id}', '${c.image_normal}', ${jsArg(c.name)}, 'command', true)"
                          ondblclick="event.stopPropagation(); moveCard('${c.id}', 'battlefield')"
                          oncontextmenu="showCommandContextMenu(event, '${c.id}'); return false;"
                          onmouseenter="showCardHoverPreview(event, '${c.image_normal}')"
                          onmousemove="updateCardHoverPosition(event)"
                          onmouseleave="hideCardHoverPreview()">
-                        <img src="${c.image_small}" alt="${c.name}">
+                        <img src="${c.image_small}" alt="${escapeHtml(c.name)}">
                     </div>
                 `).join('');
             }
@@ -4469,7 +4523,7 @@
             const container = document.getElementById('actionLog');
             if (!gameState.recent_actions) return;
             container.innerHTML = gameState.recent_actions.map(action => `
-                <div class="log-entry"><span class="turn-num">[T${action.turn_number}]</span> ${action.display_text}</div>
+                <div class="log-entry"><span class="turn-num">[T${Number(action.turn_number)}]</span> ${escapeHtml(action.display_text)}</div>
             `).join('');
         }
 
@@ -5611,14 +5665,15 @@
                 cardEl.innerHTML = `
                     <div class="token-visual">
                         <div class="token-name">${escapedName}</div>
-                        <div class="token-type-line">${(card.type_line || '').replace('Token', '').trim()}</div>
-                        ${ptDisplay ? `<div class="token-pt">${ptDisplay}</div>` : ''}
-                        ${abilitiesShort ? `<div class="token-abilities-text">${abilitiesShort}</div>` : ''}
+                        <div class="token-type-line">${escapeHtml((card.type_line || '').replace('Token', '').trim())}</div>
+                        ${ptDisplay ? `<div class="token-pt">${escapeHtml(ptDisplay)}</div>` : ''}
+                        ${abilitiesShort ? `<div class="token-abilities-text">${escapeHtml(abilitiesShort)}</div>` : ''}
                     </div>
                 `;
             } else {
                 cardEl.innerHTML = `<img src="${escapedImage}" alt="${escapedName}">`;
             }
+            setCardHoverPreview(cardEl, card);
 
             targetRow.appendChild(cardEl);
             pendingAdditions.set(card.id, { card, row, seat });
@@ -6378,7 +6433,7 @@
                      onmouseenter="showCardHoverPreview(event, '${imageUrl}')"
                      onmousemove="updateCardHoverPosition(event)"
                      onmouseleave="hideCardHoverPreview()">
-                    <img src="${imageUrl}" alt="${c.name}">
+                    <img src="${imageUrl}" alt="${escapeHtml(c.name)}">
                 </div>
             `}).join('');
             document.getElementById('scryTopCards').innerHTML = '';
@@ -6408,7 +6463,7 @@
             div.onmouseenter = (ev) => showCardHoverPreview(ev, imageUrl);
             div.onmousemove = (ev) => updateCardHoverPosition(ev);
             div.onmouseleave = () => hideCardHoverPreview();
-            div.innerHTML = `<img src="${imageUrl}" alt="${card.name}">`;
+            div.innerHTML = `<img src="${imageUrl}" alt="${escapeHtml(card.name)}">`;
             targetContainer.appendChild(div);
         }
 
@@ -6669,17 +6724,17 @@
 
             const isMyZone = seat === mySeat;
             document.getElementById('zoneViewerCards').innerHTML = cards.map(c => {
-                const escapedName = (c.name || '').replace(/'/g, "\\'");
+                const nameArg = jsArg(c.name);
                 const escapedImage = (c.image_normal || '').replace(/'/g, "\\'");
                 const contextMenu = isMyZone ? `oncontextmenu="showZoneCardContextMenu(event, '${c.id}', '${zoneName}'); return false;"` : '';
                 const draggable = isMyZone ? `draggable="true" ondragstart="handleZoneViewerDragStart(event, '${c.id}', '${zoneName}')" ondragend="handleZoneViewerDragEnd(event)"` : '';
-                const clickHandler = isMyZone ? `onclick="handleZoneCardClick(event, '${c.id}', '${escapedImage}', '${escapedName}', '${zoneName}')"` : `onclick="showCard('${c.id}', '${escapedImage}', '${escapedName}', '${zoneName}', false)"`;
+                const clickHandler = isMyZone ? `onclick="handleZoneCardClick(event, '${c.id}', '${escapedImage}', ${nameArg}, '${zoneName}')"` : `onclick="showCard('${c.id}', '${escapedImage}', ${nameArg}, '${zoneName}', false)"`;
                 const hoverPreview = `onmouseenter="showCardHoverPreview(event, '${escapedImage}')" onmousemove="updateCardHoverPosition(event)" onmouseleave="hideCardHoverPreview()"`;
                 return `
                     <div class="card" data-id="${c.id}"
                          ${clickHandler}
                          ${contextMenu} ${draggable} ${hoverPreview}>
-                        <img src="${c.image_normal}" alt="${c.name}">
+                        <img src="${c.image_normal}" alt="${escapeHtml(c.name)}">
                     </div>
                 `;
             }).join('');
@@ -6963,12 +7018,12 @@
                 const escapedImage = (c.image_normal || c.image_small || '').replace(/'/g, "\\'");
                 return `
                     <div class="card library-card" data-id="${c.id}"
-                         onclick="showLibraryCardActions('${c.id}', '${c.image_normal}', '${c.name}')"
-                         oncontextmenu="showLibraryCardContextMenu(event, '${c.id}', '${c.name}'); return false;"
+                         onclick="showLibraryCardActions('${c.id}', '${c.image_normal}', ${jsArg(c.name)})"
+                         oncontextmenu="showLibraryCardContextMenu(event, '${c.id}', ${jsArg(c.name)}); return false;"
                          onmouseenter="showCardHoverPreview(event, '${escapedImage}')"
                          onmousemove="updateCardHoverPosition(event)"
                          onmouseleave="hideCardHoverPreview()">
-                        <img src="${c.image_normal || c.image_small}" alt="${c.name}">
+                        <img src="${c.image_normal || c.image_small}" alt="${escapeHtml(c.name)}">
                     </div>
                 `;
             }).join('');
@@ -7181,6 +7236,11 @@
         }
 
         function changeLife(seat, delta) {
+            const target = gameState && gameState.players.find(p => p.seat_position === seat);
+            if (target && target.is_alive && target.life + delta <= 0) {
+                const who = seat === mySeat ? 'Voce fica' : `${target.nickname} fica`;
+                if (!confirm(`${who} com ${target.life + delta} de vida e sai da partida. Confirmar?`)) return;
+            }
             sendAction('change_life', { target_seat: seat, delta });
         }
 
@@ -7201,10 +7261,10 @@
                 } else if (type.startsWith('marker-')) {
                     // Color markers
                     const color = type.replace('marker-', '');
-                    badges.push(`<span class="counter-badge marker-${color}">${count}</span>`);
+                    badges.push(`<span class="counter-badge marker-${escapeHtml(color)}">${Number(count)}</span>`);
                 } else {
                     // Generic counters (loyalty, poison, etc)
-                    badges.push(`<span class="counter-badge generic">${type}: ${count}</span>`);
+                    badges.push(`<span class="counter-badge generic">${escapeHtml(type)}: ${Number(count)}</span>`);
                 }
             }
 
@@ -7251,10 +7311,16 @@
         });
 
         document.addEventListener('keydown', function(e) {
-            if (e.target.matches('input, textarea')) return;
+            if (e.target.matches('input, textarea, select')) return;
+            // Ctrl+R, Ctrl+S etc. sao do navegador, nao atalhos do jogo
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
             switch(e.key.toLowerCase()) {
                 case 'escape':
                     closeModal();
+                    closeLibraryViewer();
+                    closeTokenModal();
+                    closeSettingsModal();
+                    closeAutopayModal();
                     closeZoneViewer();
                     closeScryModal();
                     closeCounterModal();
@@ -7270,12 +7336,12 @@
                 case 'd': drawCard(); break;
                 case 'n': nextPhase(); break;
                 case 'p': nextTurn(); break;
-                case 's': shuffleLibrary(); break;
+                case 's': if (confirm('Embaralhar a sua biblioteca?')) shuffleLibrary(); break;
                 case 'g': showZoneViewer('graveyard'); break;
                 case 'e': showZoneViewer('exile'); break;
                 case 'l': showLibraryMenu(); break;
                 case 'c': toggleSidebar(); break;
-                case 'x': clearAllArrows(); break;
+                case 'x': if (arrows.length > 0 && confirm('Apagar todas as setas da mesa, de todos os jogadores?')) clearAllArrows(); break;
                 case 'h': openGuideModal(); break;
                 case 'k': openKeywordsModal(); break;
                 case 'r': openDiceModal(); break;
@@ -7438,18 +7504,20 @@
 
                 if (rollCount >= maxRolls) {
                     clearInterval(rollInterval);
-                    // Final result
-                    const finalResult = Math.floor(Math.random() * sides) + 1;
-                    resultArea.innerHTML = `
-                        <div class="dice-result">${finalResult}</div>
-                        <div class="dice-result-label">d${sides}</div>
-                    `;
-
-                    // Add to history and broadcast
-                    addDiceToHistory(myNickname, sides, finalResult);
-                    sendAction('roll_dice', { sides, result: finalResult });
+                    // O servidor sorteia e avisa a mesa toda (ver 'dice_roll')
+                    sendAction('roll_dice', { sides });
                 }
             }, 80);
+        }
+
+        // Resultado da minha rolagem, vindo do servidor
+        function showMyDiceResult(sides, result) {
+            const resultArea = document.getElementById('diceResultArea');
+            if (!resultArea) return;
+            resultArea.innerHTML = `
+                <div class="dice-result">${Number(result)}</div>
+                <div class="dice-result-label">d${Number(sides)}</div>
+            `;
         }
 
         function addDiceToHistory(player, sides, result) {
@@ -7462,7 +7530,7 @@
             const container = document.getElementById('diceHistory');
             container.innerHTML = diceHistory.map(h =>
                 `<div class="dice-history-item">
-                    <span class="player">${h.player}</span> rolou d${h.sides}: <span class="result">${h.result}</span>
+                    <span class="player">${escapeHtml(h.player)}</span> rolou d${Number(h.sides)}: <span class="result">${Number(h.result)}</span>
                 </div>`
             ).join('');
         }
@@ -7484,8 +7552,8 @@
                 animation: fadeIn 0.3s ease-out;
             `;
             notif.innerHTML = `
-                <div style="color:#4ecdc4;font-size:0.9rem;margin-bottom:5px;">${player} rolou d${sides}</div>
-                <div style="color:#ffc107;font-size:3rem;font-weight:bold;">${result}</div>
+                <div style="color:#4ecdc4;font-size:0.9rem;margin-bottom:5px;">${escapeHtml(player)} rolou d${Number(sides)}</div>
+                <div style="color:#ffc107;font-size:3rem;font-weight:bold;">${Number(result)}</div>
             `;
             document.body.appendChild(notif);
 
@@ -7523,8 +7591,8 @@
 
                 wheel.innerHTML += `
                     <div class="wheel-player" id="wheelPlayer-${player.seat_position}"
-                         style="left:${x}px; top:${y}px; background:${player.avatar_color};">
-                        <span>${player.nickname.substring(0, 8)}</span>
+                         style="left:${x}px; top:${y}px; background:${escapeHtml(player.avatar_color)};">
+                        <span>${escapeHtml(player.nickname.substring(0, 8))}</span>
                         <span class="roll-value" id="rollValue-${player.seat_position}">-</span>
                     </div>
                 `;
@@ -7632,7 +7700,7 @@
 
             // Show result
             document.getElementById('startResult').innerHTML =
-                `🎉 <strong>${winner.nickname}</strong> comeca! (rolou ${maxRoll})`;
+                `🎉 <strong>${escapeHtml(winner.nickname)}</strong> comeca! (rolou ${maxRoll})`;
             document.getElementById('startResult').style.display = 'block';
 
             // Broadcast the result
@@ -8100,7 +8168,7 @@
                              data-colors="${info.colors.join(',')}"
                              data-free="true"
                              onclick="toggleAutopayLand('${source.id}')">
-                            <img src="${source.image_small}" alt="${source.name}" title="${source.name}">
+                            <img src="${source.image_small}" alt="${escapeHtml(source.name)}" title="${source.name}">
                             <div class="mana-badge">${manaHtml}</div>
                         </div>
                     `;
@@ -8128,7 +8196,7 @@
                              data-produces="${info.manaProduced}"
                              title="${source.name} - ${costInfo}"
                              onclick="toggleAutopayLand('${source.id}')">
-                            <img src="${source.image_small}" alt="${source.name}">
+                            <img src="${source.image_small}" alt="${escapeHtml(source.name)}">
                             <div class="mana-badge">${manaHtml}</div>
                             <div class="pay-badge">💰${info.activationCost}</div>
                         </div>
