@@ -1,0 +1,26 @@
+{% for item in commanders %}
+<article class="cmd-tile reveal" style="--i: {% if forloop.counter0 < 12 %}{{ forloop.counter0 }}{% else %}12{% endif %}">
+    <a href="{% url 'card_detail' card_id=item.id %}" class="card-tile">
+        <div class="tile-art">
+            <span class="card-art">
+                {% if item.image %}<img src="{{ item.image }}" alt="{{ item.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ item.name }}</span>{% endif %}
+            </span>
+            {% if item.position %}<span class="tile-badge tile-badge-tr" title="Posição entre os comandantes pela popularidade da carta no EDHREC">#{{ item.position }}</span>{% endif %}
+            {% if item.legal == 'banned' %}<span class="tile-badge tile-badge-bl cmd-flag-bad">{% icon 'prohibit' %} Banida</span>
+            {% elif item.legal == 'not_legal' %}<span class="tile-badge tile-badge-bl cmd-flag-bad">{% icon 'warning' %} Fora do formato</span>
+            {% elif item.game_changer %}<span class="tile-badge tile-badge-bl cmd-flag-gc" title="Está na lista de Game Changers do Commander">{% icon 'star' %} Game Changer</span>{% endif %}
+        </div>
+        <span class="card-tile-name" title="{{ item.name }}">{{ item.name }}</span>
+        <span class="cmd-guild"><span class="mana-row">{{ item.identity|pips }}</span> {{ item.color_name }}{% if item.power and item.toughness %} &middot; {{ item.power }}/{{ item.toughness }}{% elif item.loyalty %} &middot; lealdade {{ item.loyalty }}{% endif %}</span>
+        <span class="card-tile-meta">{% if item.year %}{{ item.year }}{% endif %}{% if item.price_text %}{% if item.year %} &middot; {% endif %}{{ item.price_text }}{% endif %}{% if item.tribe_text %}{% if item.year or item.price_text %} &middot; {% endif %}{{ item.tribe_text }}{% endif %}</span>
+    </a>
+    {% if item.tribe_note %}<span class="cmd-tribe cmd-tribe-{{ item.tribe_tier }}">{% icon 'paw-print' %} {{ item.tribe_note }}</span>{% endif %}
+    {% if item.tags %}
+    <div class="tile-tags">
+        {% for tag in item.tags %}<span class="tile-tag {% if tag.on %}is-on{% endif %}">{% icon tag.icon %}<span>{{ tag.name }}</span></span>{% endfor %}
+        {% if item.more_tags %}<span class="tile-tag tile-tag-more">+{{ item.more_tags }}</span>{% endif %}
+    </div>
+    {% endif %}
+    <a class="cmd-build" href="/decks/builder/?commander={{ item.name|urlencode }}">{% icon 'wrench' %} Montar deck</a>
+</article>
+{% endfor %}

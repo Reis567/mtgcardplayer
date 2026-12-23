@@ -160,6 +160,7 @@
                     <form method="post" id="deleteForm">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="next" value="{{ came_from }}">
                         <button type="submit" class="btn btn-danger">{% icon 'trash' %} Excluir</button>
                     </form>
                     {% endif %}

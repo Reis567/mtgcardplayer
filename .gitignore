@@ -114,3 +114,6 @@ desktop.ini
 ##############################
 docker-compose.override.yml
 .env.docker
+
+# Indices gerados (comandantes, sinergia)
+/var/

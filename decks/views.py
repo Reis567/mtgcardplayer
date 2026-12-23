@@ -5,7 +5,8 @@ from django.utils.decorators import method_decorator
 from django.http import JsonResponse
 from django.contrib import messages
 import json
-from accounts.views import get_current_player, get_tab_id
+from urllib.parse import urlsplit
+from accounts.views import get_current_player, get_tab_id, _safe_next
 from cards.models import Card
 from .models import Deck, DeckCard
 from engine.validators import parse_decklist, validate_commander_deck
@@ -310,6 +311,7 @@ class DeckDetailView(View):
             'deck_cards': deck_cards,
             'player': player,
             'is_owner': deck.owner_id == player.id and not deck.is_archived,
+            'came_from': self._came_from(request, deck),
             'card_count': deck.card_count(),
             'tab_id': tab_id,
             'cards_by_type': cards_by_type,
@@ -318,6 +320,15 @@ class DeckDetailView(View):
             'color_distribution': color_distribution,
             'total_colored': total_colored,
         })
+
+    @staticmethod
+    def _came_from(request, deck):
+        """De onde o jogador abriu o deck (perfil ou lista), para voltar depois de excluir."""
+        referer = urlsplit(request.META.get('HTTP_REFERER', ''))
+        if referer.netloc == request.get_host() and (
+                referer.path.startswith('/perfis/') or referer.path == '/decks/'):
+            return referer.path
+        return ''
 
     def post(self, request, deck_id):
         """Deletar deck - apenas o dono pode"""
@@ -333,7 +344,7 @@ class DeckDetailView(View):
             name = deck.name
             deck.remove()
             messages.success(request, f'Deck "{name}" excluído.')
-            return redirect('deck_list')
+            return redirect(_safe_next(request, '/decks/'))
 
         redirect_url = f'/decks/{deck_id}/?tab={tab_id}' if tab_id else f'/decks/{deck_id}/'
         return redirect(redirect_url)

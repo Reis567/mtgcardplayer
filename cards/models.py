@@ -41,6 +41,20 @@ class Card(models.Model):
     # Double-Faced Card (DFC) support
     layout = models.CharField(max_length=30, blank=True, default='normal')
 
+    # Dados extras do Scryfall (preenchidos pelo import_cards; vazios ate a
+    # primeira importacao depois da migracao)
+    oracle_id = models.UUIDField(null=True, blank=True, db_index=True)
+    released_at = models.DateField(null=True, blank=True)
+    edhrec_rank = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    # legal, banned, not_legal ou '' (desconhecido)
+    commander_legal = models.CharField(max_length=12, blank=True, default='')
+    keywords = models.CharField(max_length=500, blank=True, default='')
+    price_usd = models.FloatField(null=True, blank=True)
+    game_changer = models.BooleanField(default=False)
+    digital = models.BooleanField(default=False)
+    # Impressao promocional, sem borda, showcase etc. (evitada como imagem padrao)
+    is_variant = models.BooleanField(default=False)
+
     # Back face data (para transform, modal_dfc, flip, etc)
     back_face_name = models.CharField(max_length=255, blank=True, null=True)
     back_face_mana_cost = models.CharField(max_length=100, blank=True, null=True)

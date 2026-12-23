@@ -18,7 +18,34 @@ UPDATE_FIELDS = [
     'back_face_oracle_text', 'back_face_power', 'back_face_toughness',
     'back_face_loyalty', 'back_face_image_small', 'back_face_image_normal',
     'back_face_image_large',
+    'oracle_id', 'released_at', 'edhrec_rank', 'commander_legal', 'keywords',
+    'price_usd', 'game_changer', 'digital', 'is_variant',
 ]
+
+VARIANT_FRAME_EFFECTS = {'showcase', 'extendedart', 'etched', 'inverted', 'shatteredglass', 'textless'}
+VARIANT_SET_TYPES = {'memorabilia', 'promo', 'box', 'masterpiece', 'from_the_vault', 'spellbook', 'premium_deck', 'minigame'}
+
+
+def _price(prices):
+    for key in ('usd', 'usd_foil', 'usd_etched'):
+        value = (prices or {}).get(key)
+        if value:
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
+def _is_variant(card_data):
+    return bool(
+        card_data.get('promo') or card_data.get('full_art') or card_data.get('textless')
+        or card_data.get('oversized') or card_data.get('variation')
+        or card_data.get('border_color') == 'borderless'
+        or card_data.get('set_type') in VARIANT_SET_TYPES
+        or VARIANT_FRAME_EFFECTS.intersection(card_data.get('frame_effects') or [])
+        or card_data.get('lang', 'en') != 'en'
+    )
 
 
 class Command(BaseCommand):
@@ -392,6 +419,15 @@ class Command(BaseCommand):
             back_face_image_small=back_face_image_uris.get('small'),
             back_face_image_normal=back_face_image_uris.get('normal'),
             back_face_image_large=back_face_image_uris.get('large'),
+            oracle_id=card_data.get('oracle_id') or front_face.get('oracle_id') or None,
+            released_at=card_data.get('released_at') or None,
+            edhrec_rank=card_data.get('edhrec_rank') or None,
+            commander_legal=(card_data.get('legalities') or {}).get('commander', '')[:12],
+            keywords=','.join(card_data.get('keywords') or [])[:500],
+            price_usd=_price(card_data.get('prices')),
+            game_changer=bool(card_data.get('game_changer')),
+            digital=bool(card_data.get('digital')),
+            is_variant=_is_variant(card_data),
         )
 
         if existing_pk is None:
