@@ -455,14 +455,15 @@ def _cache_file():
     return Path(settings.BASE_DIR) / 'var' / 'commander-index.pickle'
 
 
-def _load_saved(signature):
+def _load_saved():
+    """(assinatura, indice) gravados pela ultima montagem com este mesmo codigo, ou None."""
     try:
         with open(_cache_file(), 'rb') as handle:
             saved = pickle.load(handle)
     except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError):
         return None
-    if saved.get('signature') == signature and saved.get('code') == _code_version():
-        return saved['index']
+    if saved.get('code') == _code_version():
+        return saved['signature'], saved['index']
     return None
 
 
@@ -478,21 +479,59 @@ def _save(signature, index):
         pass  # sem permissao de escrita: so fica sem o atalho
 
 
+def _build_and_store():
+    signature = _signature()
+    index = build_index()
+    _save(signature, index)
+    _cache.update(index=index, signature=signature, built=time.time())
+    return index
+
+
+def _refresh_in_background():
+    """Refaz o indice sem segurar nenhuma busca: quem chega usa o indice atual."""
+    if _cache.get('building'):
+        return
+    _cache['building'] = True
+
+    def run():
+        try:
+            _build_and_store()
+        except Exception:
+            pass  # fica com o indice anterior e tenta de novo na proxima checagem
+        finally:
+            _cache['building'] = False
+
+    threading.Thread(target=run, name='commander-index', daemon=True).start()
+
+
+CHECK_EVERY = 120        # segundos entre conferencias do catalogo
+REBUILD_EVERY = 600      # no maximo uma remontagem a cada 10 min (o import muda o catalogo o tempo todo)
+
+
 def get_index(force=False):
-    """Indice pronto. Montar leva alguns segundos, entao ele fica em memoria e em disco."""
+    """Indice pronto.
+
+    Montar leva varios segundos, entao ele fica em memoria e em disco. Quando o
+    catalogo muda, as buscas continuam com o indice atual enquanto um novo e
+    montado em segundo plano. So a primeira montagem da vida (sem nada em disco)
+    acontece dentro de uma requisicao.
+    """
     now = time.time()
     index = _cache['index']
-    if index is not None and not force and now - _cache['checked'] < 300:
+    if index is not None and not force and now - _cache['checked'] < CHECK_EVERY:
         return index
     with _lock:
-        signature = _signature()
-        if force or _cache['index'] is None or signature != _cache['signature']:
-            index = None if force else _load_saved(signature)
-            if index is None:
-                index = build_index()
-                _save(signature, index)
-            _cache['index'] = index
-            _cache['signature'] = signature
+        if force:
+            _cache['checked'] = time.time()
+            return _build_and_store()
+        if _cache['index'] is None:
+            saved = _load_saved()
+            if saved:
+                _cache.update(signature=saved[0], index=saved[1], built=0.0)
+        if _cache['index'] is None:
+            _build_and_store()
+        elif _signature() != _cache['signature'] and time.time() - _cache.get('built', 0.0) > REBUILD_EVERY:
+            _refresh_in_background()
         _cache['checked'] = time.time()
         return _cache['index']
 
