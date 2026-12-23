@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}{{ profile.nickname }} - MTG Commander{% endblock %}
+
+{% block extra_css %}
+<style>
+    .hero { --player: {{ profile.avatar_color }}; position: relative; display: flex; align-items: center; gap: 30px; padding: 34px; overflow: hidden; }
+    .hero::before { content: ''; position: absolute; inset: 0; background: radial-gradient(520px 300px at 8% 0%, color-mix(in srgb, var(--player) 26%, transparent), transparent 70%); pointer-events: none; }
+    .hero > * { position: relative; }
+    .hero h1 { font-size: clamp(2rem, 4vw, 3rem); }
+    .hero-stats { display: flex; gap: 38px; margin-left: auto; flex-wrap: wrap; }
+    @media (max-width: 860px) { .hero { flex-direction: column; text-align: center; padding: 26px 18px; } .hero-stats { margin: 0; justify-content: center; gap: 26px; } .hero .page-actions { justify-content: center; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page">
+    <section class="panel hero reveal">
+        {% avatar profile 'xl' %}
+        <div>
+            <div class="eyebrow">{% if profile.is_preset %}Da mesa{% else %}Jogador{% endif %}</div>
+            <h1>{{ profile.nickname }}</h1>
+            {% if is_me %}
+            <div class="page-actions" style="margin-top: 16px">
+                <a href="/perfis/editar/" class="btn btn-ghost btn-sm">{% icon 'pencil-simple' %} Editar perfil</a>
+                <a href="/logout/" class="btn btn-quiet btn-sm">{% icon 'user-switch' %} Trocar de jogador</a>
+            </div>
+            {% endif %}
+        </div>
+        <div class="hero-stats">
+            <div class="stat"><span class="stat-value">{{ stats.total }}</span><span class="stat-label">Partidas</span></div>
+            <div class="stat"><span class="stat-value">{{ stats.won }}</span><span class="stat-label">Vitórias</span></div>
+            <div class="stat"><span class="stat-value">{% if stats.win_rate is not None %}{{ stats.win_rate }}%{% else %}&ndash;{% endif %}</span><span class="stat-label">Aproveitamento</span></div>
+            <div class="stat"><span class="stat-value">{{ decks|length }}</span><span class="stat-label">Decks</span></div>
+        </div>
+    </section>
+
+    <div class="grid grid-side" style="margin-top: 26px">
+        <section>
+            <div class="section-title">
+                <h2>{% icon 'stack' %} Decks</h2>
+                {% if is_me %}<a href="/decks/import/" class="btn btn-ghost btn-sm">{% icon 'plus' %} Importar deck</a>{% endif %}
+            </div>
+            {% if decks %}
+            <div class="grid grid-auto">
+                {% for deck in decks %}
+                {% include 'includes/deck_card.html' with deck=deck i=forloop.counter0 %}
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="panel empty">{% icon 'stack' %}<h3>Nenhum deck ainda</h3><p>{% if is_me %}Importe uma lista do Moxfield, Archidekt ou texto simples para começar.{% else %}{{ profile.nickname }} ainda não importou nenhum deck.{% endif %}</p></div>
+            {% endif %}
+        </section>
+
+        <aside class="panel panel-flush">
+            <div class="panel-head"><h3>{% icon 'clock-counter-clockwise' %} Últimas partidas</h3></div>
+            {% if recent %}
+            <div class="list">
+                {% for seat in recent %}
+                <a class="list-item" href="/game/{{ seat.game_id }}/">
+                    <span class="grow">
+                        <span class="truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }}</span>
+                        <span class="tiny dim">{{ seat.game.created_at|date:"d/m/Y" }} &middot; turno {{ seat.game.turn_number }}</span>
+                    </span>
+                    {% if seat.has_won %}<span class="chip chip-brass">{% icon 'trophy' %} Venceu</span>
+                    {% elif seat.game.status == 'finished' %}<span class="chip">Encerrada</span>
+                    {% else %}<span class="chip chip-moss">Em andamento</span>{% endif %}
+                </a>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty">{% icon 'sword' %}<p>Nenhuma partida registrada.</p></div>
+            {% endif %}
+        </aside>
+    </div>
+</main>
+{% endblock %}

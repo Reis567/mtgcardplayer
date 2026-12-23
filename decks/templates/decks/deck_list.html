@@ -1,696 +1,266 @@
-{% extends 'accounts/base.html' %}
+{% extends 'base.html' %}
 
 {% block title %}Decks - MTG Commander{% endblock %}
 
+{% block navbar %}{% include 'includes/navbar.html' with active_page='decks' %}{% endblock %}
+
 {% block extra_css %}
 <style>
-    .container { display: none; }
-
-    .deck-container {
-        max-width: 1400px;
-        margin: 0 auto;
-        padding: 30px 20px;
-    }
-
-    .page-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 30px;
-        flex-wrap: wrap;
-        gap: 20px;
-    }
-
-    .page-header h1 {
-        font-size: 2rem;
-        color: #fff;
-        margin-bottom: 5px;
-    }
-
-    .page-header .subtitle {
-        color: #888;
-        font-size: 1rem;
-    }
-
-    .btn-import {
-        padding: 14px 28px;
-        background: linear-gradient(135deg, #e94560, #ff6b6b);
-        border-radius: 12px;
-        color: #fff;
-        text-decoration: none;
-        font-weight: 600;
-        font-size: 1rem;
-        transition: all 0.2s;
-    }
-
-    .btn-import:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 25px rgba(233, 69, 96, 0.35);
-    }
-
-    /* Search and Filters */
-    .filters-bar {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        padding: 20px;
-        margin-bottom: 30px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .filters-row {
-        display: flex;
-        gap: 15px;
-        flex-wrap: wrap;
-        align-items: flex-end;
-    }
-
-    .filter-group {
-        flex: 1;
-        min-width: 200px;
-    }
-
-    .filter-group label {
-        display: block;
-        font-size: 0.8rem;
-        color: #888;
-        margin-bottom: 6px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-
-    .filter-group input,
-    .filter-group select {
-        width: 100%;
-        padding: 10px 15px;
-        background: rgba(0, 0, 0, 0.3);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 8px;
-        color: #fff;
-        font-size: 0.95rem;
-    }
-
-    .filter-group input:focus,
-    .filter-group select:focus {
-        outline: none;
-        border-color: #e94560;
-    }
-
-    /* Color Filter */
-    .color-filters {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-    }
-
-    .color-btn {
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        border: 2px solid transparent;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: bold;
-        font-size: 0.85rem;
-        transition: all 0.2s;
-    }
-
-    .color-btn:hover {
-        transform: scale(1.1);
-    }
-
-    .color-btn.selected {
-        border-color: #fff;
-        box-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
-    }
-
-    .color-btn.W { background: linear-gradient(135deg, #f9faf4, #e8e4d4); color: #333; }
-    .color-btn.U { background: linear-gradient(135deg, #0e68ab, #1a8ccd); color: white; }
-    .color-btn.B { background: linear-gradient(135deg, #150b00, #2a1a0a); color: #ccc; }
-    .color-btn.R { background: linear-gradient(135deg, #d3202a, #e94560); color: white; }
-    .color-btn.G { background: linear-gradient(135deg, #00733e, #00a86b); color: white; }
-
-    /* Section Title */
-    .section-title {
-        margin: 30px 0 20px 0;
-        padding-bottom: 10px;
-        border-bottom: 2px solid rgba(255, 255, 255, 0.1);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-
-    .section-title-left {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-
-    .section-title h2 {
-        margin: 0;
-        font-size: 1.4rem;
-    }
-
-    .section-title .count {
-        background: rgba(255, 255, 255, 0.1);
-        padding: 4px 12px;
-        border-radius: 15px;
-        font-size: 0.9rem;
-        color: #888;
-    }
-
-    .section-title.mine h2 { color: #4ecdc4; }
-    .section-title.community h2 { color: #e94560; }
-
-    .view-toggle {
-        display: flex;
-        background: rgba(255, 255, 255, 0.1);
-        border-radius: 8px;
-        overflow: hidden;
-    }
-
-    .view-btn {
-        padding: 8px 14px;
-        background: none;
-        border: none;
-        color: #888;
-        cursor: pointer;
-        font-size: 1rem;
-    }
-
-    .view-btn.active {
-        background: rgba(233, 69, 96, 0.3);
-        color: #fff;
-    }
-
-    /* Deck Grid */
-    .deck-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-        gap: 20px;
-    }
-
-    .deck-grid.compact {
-        grid-template-columns: 1fr;
-    }
-
-    /* Deck Card */
-    .deck-card {
-        position: relative;
-        border-radius: 16px;
-        overflow: hidden;
-        transition: transform 0.3s, box-shadow 0.3s;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        min-height: 200px;
-    }
-
-    .deck-card:hover {
-        transform: translateY(-5px);
-        box-shadow: 0 15px 40px rgba(0, 0, 0, 0.4);
-    }
-
-    .deck-card.mine {
-        border-color: rgba(78, 205, 196, 0.3);
-    }
-
-    .deck-card.mine:hover {
-        border-color: #4ecdc4;
-        box-shadow: 0 15px 40px rgba(78, 205, 196, 0.2);
-    }
-
-    .deck-card a {
-        color: inherit;
-        text-decoration: none;
-        display: block;
-        height: 100%;
-    }
-
-    /* Card Background */
-    .deck-card-bg {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background-size: cover;
-        background-position: center top;
-        opacity: 0.3;
-        transition: opacity 0.3s, transform 0.3s;
-    }
-
-    .deck-card:hover .deck-card-bg {
-        opacity: 0.4;
-        transform: scale(1.05);
-    }
-
-    .deck-card-overlay {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: linear-gradient(180deg, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0.9) 100%);
-    }
-
-    .deck-card-content {
-        position: relative;
-        padding: 20px;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-end;
-    }
-
-    .owner-badge {
-        position: absolute;
-        top: 15px;
-        right: 15px;
-        background: rgba(78, 205, 196, 0.3);
-        color: #4ecdc4;
-        padding: 5px 12px;
-        border-radius: 15px;
-        font-size: 0.75rem;
-        font-weight: bold;
-        backdrop-filter: blur(5px);
-    }
-
-    .deck-card h3 {
-        font-size: 1.3rem;
-        margin-bottom: 8px;
-        color: #fff;
-        text-shadow: 0 2px 4px rgba(0,0,0,0.5);
-    }
-
-    .commander-name {
-        color: #e94560;
-        font-size: 1rem;
-        margin-bottom: 5px;
-        text-shadow: 0 1px 3px rgba(0,0,0,0.5);
-    }
-
-    .deck-meta {
-        display: flex;
-        align-items: center;
-        gap: 15px;
-        margin-top: 10px;
-    }
-
-    .meta-item {
-        color: #aaa;
-        font-size: 0.85rem;
-    }
-
-    .colors {
-        display: flex;
-        gap: 5px;
-    }
-
-    .mana-symbol {
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: bold;
-        font-size: 0.8rem;
-        box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-    }
-
-    .mana-W { background: linear-gradient(135deg, #f9faf4, #e8e4d4); color: #333; }
-    .mana-U { background: linear-gradient(135deg, #0e68ab, #1a8ccd); color: white; }
-    .mana-B { background: linear-gradient(135deg, #150b00, #2a1a0a); color: #ccc; border: 1px solid #444; }
-    .mana-R { background: linear-gradient(135deg, #d3202a, #e94560); color: white; }
-    .mana-G { background: linear-gradient(135deg, #00733e, #00a86b); color: white; }
-    .mana-C { background: linear-gradient(135deg, #666, #888); color: white; }
-
-    .deck-owner {
-        color: #4ecdc4;
-        font-size: 0.85rem;
-        margin-top: 8px;
-    }
-
-    /* Compact View */
-    .deck-grid.compact .deck-card {
-        min-height: auto;
-    }
-
-    .deck-grid.compact .deck-card a {
-        display: flex;
-        align-items: center;
-        gap: 15px;
-    }
-
-    .deck-grid.compact .deck-card-bg {
-        width: 80px;
-        height: 100%;
-        position: relative;
-        flex-shrink: 0;
-        opacity: 1;
-    }
-
-    .deck-grid.compact .deck-card-overlay {
-        display: none;
-    }
-
-    .deck-grid.compact .deck-card-content {
-        flex: 1;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        padding: 15px 20px;
-    }
-
-    .deck-grid.compact .owner-badge {
-        position: static;
-    }
-
-    .deck-grid.compact .deck-meta {
-        margin-top: 0;
-    }
-
-    /* Empty State */
-    .empty-state {
-        text-align: center;
-        padding: 60px 20px;
-        color: #888;
-        background: rgba(255, 255, 255, 0.03);
-        border-radius: 16px;
-        border: 2px dashed rgba(255, 255, 255, 0.1);
-    }
-
-    .empty-state h3 {
-        color: #aaa;
-        margin-bottom: 10px;
-    }
-
-    .empty-state p {
-        margin-bottom: 20px;
-    }
-
-    .empty-state .btn {
-        display: inline-block;
-    }
-
-    /* Stats Bar */
-    .stats-bar {
-        display: flex;
-        gap: 30px;
-        margin-bottom: 20px;
-        padding: 15px 20px;
-        background: rgba(255, 255, 255, 0.03);
-        border-radius: 12px;
-    }
-
-    .stat-item {
-        text-align: center;
-    }
-
-    .stat-value {
-        font-size: 1.5rem;
-        font-weight: bold;
-        color: #e94560;
-    }
-
-    .stat-label {
-        font-size: 0.8rem;
-        color: #888;
-        text-transform: uppercase;
-    }
-
-    @media (max-width: 768px) {
-        .header {
-            flex-direction: column;
-            align-items: flex-start;
-        }
-
-        .filters-row {
-            flex-direction: column;
-        }
-
-        .filter-group {
-            width: 100%;
-        }
-
-        .deck-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .stats-bar {
-            flex-wrap: wrap;
-            gap: 20px;
-        }
+    .deck-tools { display: flex; align-items: center; gap: 14px 18px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 30px; }
+    .deck-tools .input-icon { flex: 1 1 260px; }
+    .deck-tools .select { width: auto; min-width: 170px; }
+    .deck-tools-colors { display: flex; gap: 6px; }
+    .deck-tools .pip-toggle { width: 38px; height: 38px; padding: 0; }
+    .deck-tools .pip-toggle .mana { width: 22px; height: 22px; }
+
+    .deck-section + .deck-section { margin-top: 44px; }
+    .deck-section .section-title { margin-bottom: 18px; }
+    .deck-section .section-title .chip { font-variant-numeric: tabular-nums; }
+
+    .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 20px; }
+    .deck-grid .deck-card-art { height: 150px; }
+    .deck-grid .deck-card-body { padding-bottom: 14px; }
+    .deck-card-foot .mana { width: 17px; height: 17px; }
+    .deck-card-owner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--bone-2); }
+    .deck-card-count { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .deck-card.is-mine { border-color: color-mix(in srgb, var(--player) 38%, var(--line)); }
+
+    /* Modo lista: uma linha por deck */
+    .deck-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .deck-grid.is-list .deck-card { flex-direction: row; align-items: center; border-radius: var(--radius); animation: none; }
+    .deck-grid.is-list .deck-card:hover { transform: none; }
+    .deck-grid.is-list .deck-card-art { width: 170px; height: 66px; flex: none; }
+    .deck-grid.is-list .deck-card-art::after { background: linear-gradient(90deg, rgba(13, 19, 18, .05) 20%, var(--ink-2)); }
+    .deck-grid.is-list .deck-card-art .art-content { display: none; }
+    .deck-grid.is-list .deck-card-body { flex: 1; min-width: 0; margin: 0; padding: 0 6px 0 4px; }
+    .deck-grid.is-list .deck-card-body h3 { font-size: 1.08rem; margin-bottom: 1px; }
+    .deck-grid.is-list .deck-card-foot { flex: none; border: 0; gap: 18px; padding: 0 18px 0 8px; }
+
+    .deck-none { display: none; }
+    .deck-none.is-shown { display: flex; }
+
+    @media (max-width: 720px) {
+        .deck-tools { padding: 12px; }
+        .deck-tools .select { flex: 1; }
+        .deck-grid { grid-template-columns: minmax(0, 1fr); }
+        .deck-grid.is-list .deck-card-art { width: 84px; }
+        .deck-grid.is-list .deck-card-foot { padding-right: 12px; gap: 10px; }
+        .deck-grid.is-list .deck-card-owner, .deck-grid.is-list .deck-card-foot .mana-row { display: none; }
     }
 </style>
 {% endblock %}
 
-{% block navbar %}
-{% include 'includes/navbar.html' with active_page='decks' %}
+{% block content %}
+<main class="page">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Biblioteca da mesa</div>
+            <h1>Decks</h1>
+            <p>Todo deck importado fica disponível para qualquer jogador levar a uma partida.</p>
+        </div>
+        <div class="page-actions">
+            <a href="{% url 'deck_builder' %}" class="btn btn-ghost">{% icon 'magic-wand' %} Construtor</a>
+            <a href="{% url 'deck_import' %}" class="btn btn-primary">{% icon 'plus' %} Importar deck</a>
+        </div>
+    </header>
+
+    {% if my_decks or other_decks %}
+    <div class="panel deck-tools">
+        <div class="input-icon">
+            {% icon 'magnifying-glass' %}
+            <input class="input" type="search" id="searchInput" placeholder="Buscar por deck, comandante ou dono" aria-label="Buscar decks" autocomplete="off">
+        </div>
+        <div class="deck-tools-colors" role="group" aria-label="Filtrar por cor">
+            <button type="button" class="pip-toggle" data-color="W" aria-pressed="false" title="Branco">{{ '{W}'|mana }}</button>
+            <button type="button" class="pip-toggle" data-color="U" aria-pressed="false" title="Azul">{{ '{U}'|mana }}</button>
+            <button type="button" class="pip-toggle" data-color="B" aria-pressed="false" title="Preto">{{ '{B}'|mana }}</button>
+            <button type="button" class="pip-toggle" data-color="R" aria-pressed="false" title="Vermelho">{{ '{R}'|mana }}</button>
+            <button type="button" class="pip-toggle" data-color="G" aria-pressed="false" title="Verde">{{ '{G}'|mana }}</button>
+        </div>
+        <select class="select" id="sortSelect" aria-label="Ordenar">
+            <option value="name">Ordem alfabética</option>
+            <option value="recent">Mais recentes</option>
+            <option value="cards">Mais cartas</option>
+        </select>
+        <div class="tabs" role="group" aria-label="Visualização">
+            <button type="button" class="tab is-active" data-view="grid" title="Grade" aria-label="Grade">{% icon 'squares-four' %}</button>
+            <button type="button" class="tab" data-view="list" title="Lista" aria-label="Lista">{% icon 'list-bullets' %}</button>
+        </div>
+    </div>
+    {% endif %}
+
+    <section class="deck-section">
+        <div class="section-title">
+            <h2>{% icon 'stack' %} Seus decks <span class="chip" id="myDecksCount">{{ my_decks|length }}</span></h2>
+        </div>
+
+        {% if my_decks %}
+        <div class="deck-grid" id="myDecksGrid">
+            {% for deck in my_decks %}
+            <a href="{% url 'deck_detail' deck.id %}" class="deck-card is-mine reveal"
+               style="--i: {{ forloop.counter0 }}; --player: {{ deck.owner.avatar_color }}"
+               data-name="{{ deck.name|lower }}"
+               data-commander="{{ deck.commander.name|lower }} {{ deck.partner_commander.name|default:''|lower }}"
+               data-owner="{{ deck.owner.nickname|lower }}"
+               data-colors="{{ deck.color_identity }}"
+               data-cards="{{ deck.card_count }}"
+               data-created="{{ deck.created_at|date:'U' }}">
+                <div class="art-banner deck-card-art">
+                    {% if deck.commander.image_normal %}<img src="{{ deck.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}
+                    <div class="art-content">
+                        <span></span>
+                        {% if not deck.is_valid %}<span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>{% endif %}
+                    </div>
+                </div>
+                <div class="deck-card-body">
+                    <h3 class="truncate">{{ deck.name }}</h3>
+                    <div class="small muted truncate">{% icon 'crown' 'icon-sm' %} {{ deck.commander.name|default:"Sem comandante" }}{% if deck.partner_commander %} + {{ deck.partner_commander.name }}{% endif %}</div>
+                </div>
+                <div class="deck-card-foot">
+                    <span class="mana-row">{{ deck.color_identity|pips }}</span>
+                    <span class="deck-card-count">{% icon 'cards' %} {{ deck.card_count }} cartas</span>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        <div class="panel empty deck-none" id="myDecksNone">{% icon 'funnel' %}<p>Nenhum dos seus decks bate com o filtro.</p></div>
+        {% else %}
+        <div class="panel empty">
+            {% icon 'stack' %}
+            <h3>Você ainda não tem decks</h3>
+            <p>Cole uma lista exportada do Moxfield, Archidekt ou Liga Magic e ela vira um deck pronto para a mesa.</p>
+            <a href="{% url 'deck_import' %}" class="btn btn-primary" style="margin-top: 6px">{% icon 'plus' %} Importar o primeiro deck</a>
+        </div>
+        {% endif %}
+    </section>
+
+    {% if other_decks %}
+    <section class="deck-section">
+        <div class="section-title">
+            <h2>{% icon 'users' %} Decks da mesa <span class="chip" id="otherDecksCount">{{ other_decks|length }}</span></h2>
+        </div>
+
+        <div class="deck-grid" id="otherDecksGrid">
+            {% for deck in other_decks %}
+            <a href="{% url 'deck_detail' deck.id %}" class="deck-card reveal"
+               style="--i: {{ forloop.counter0 }}"
+               data-name="{{ deck.name|lower }}"
+               data-commander="{{ deck.commander.name|lower }} {{ deck.partner_commander.name|default:''|lower }}"
+               data-owner="{{ deck.owner.nickname|lower }}"
+               data-colors="{{ deck.color_identity }}"
+               data-cards="{{ deck.card_count }}"
+               data-created="{{ deck.created_at|date:'U' }}">
+                <div class="art-banner deck-card-art">
+                    {% if deck.commander.image_normal %}<img src="{{ deck.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}
+                    <div class="art-content">
+                        <span></span>
+                        {% if not deck.is_valid %}<span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>{% endif %}
+                    </div>
+                </div>
+                <div class="deck-card-body">
+                    <h3 class="truncate">{{ deck.name }}</h3>
+                    <div class="small muted truncate">{% icon 'crown' 'icon-sm' %} {{ deck.commander.name|default:"Sem comandante" }}{% if deck.partner_commander %} + {{ deck.partner_commander.name }}{% endif %}</div>
+                </div>
+                <div class="deck-card-foot">
+                    <span class="deck-card-owner">{% avatar deck.owner 'xs' %}<span class="truncate">{{ deck.owner.nickname }}</span></span>
+                    <span class="row" style="gap: 12px">
+                        <span class="mana-row">{{ deck.color_identity|pips }}</span>
+                        <span class="deck-card-count">{{ deck.card_count }} cartas</span>
+                    </span>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        <div class="panel empty deck-none" id="otherDecksNone">{% icon 'funnel' %}<p>Nenhum deck da mesa bate com o filtro.</p></div>
+    </section>
+    {% endif %}
+</main>
 {% endblock %}
 
-{% block content %}
-</div><!-- Close default container -->
-
-<div class="deck-container">
-    <div class="page-header">
-        <div class="page-header-left">
-            <h1>Meus Decks</h1>
-            <p class="subtitle">Gerencie seus decks de Commander</p>
-        </div>
-        <a href="{% url 'deck_import' %}{% if tab_id %}?tab={{ tab_id }}{% endif %}" class="btn-import">+ Importar Deck</a>
-    </div>
-
-
-<!-- Stats Bar -->
-<div class="stats-bar">
-    <div class="stat-item">
-        <div class="stat-value">{{ my_decks|length }}</div>
-        <div class="stat-label">Meus Decks</div>
-    </div>
-    <div class="stat-item">
-        <div class="stat-value">{{ other_decks|length }}</div>
-        <div class="stat-label">Comunidade</div>
-    </div>
-    <div class="stat-item">
-        <div class="stat-value">{{ my_decks|length|add:other_decks|length }}</div>
-        <div class="stat-label">Total</div>
-    </div>
-</div>
-
-<!-- Search and Filters -->
-<div class="filters-bar">
-    <div class="filters-row">
-        <div class="filter-group" style="flex: 2;">
-            <label>Buscar</label>
-            <input type="text" id="searchInput" placeholder="Nome do deck ou comandante..." oninput="filterDecks()">
-        </div>
-        <div class="filter-group">
-            <label>Cores</label>
-            <div class="color-filters">
-                <button type="button" class="color-btn W" data-color="W" onclick="toggleColor(this)">W</button>
-                <button type="button" class="color-btn U" data-color="U" onclick="toggleColor(this)">U</button>
-                <button type="button" class="color-btn B" data-color="B" onclick="toggleColor(this)">B</button>
-                <button type="button" class="color-btn R" data-color="R" onclick="toggleColor(this)">R</button>
-                <button type="button" class="color-btn G" data-color="G" onclick="toggleColor(this)">G</button>
-            </div>
-        </div>
-        <div class="filter-group" style="flex: 0; min-width: auto;">
-            <label>Ordenar</label>
-            <select id="sortSelect" onchange="filterDecks()">
-                <option value="name">Nome</option>
-                <option value="cards">Cartas</option>
-                <option value="recent">Recente</option>
-            </select>
-        </div>
-    </div>
-</div>
-
-<!-- Meus Decks -->
-<div class="section-title mine">
-    <div class="section-title-left">
-        <h2>Meus Decks</h2>
-        <span class="count" id="myDecksCount">{{ my_decks|length }}</span>
-    </div>
-    <div class="view-toggle">
-        <button class="view-btn active" onclick="setView('grid', this)">&#9638;</button>
-        <button class="view-btn" onclick="setView('compact', this)">&#9776;</button>
-    </div>
-</div>
-
-{% if my_decks %}
-<div class="deck-grid" id="myDecksGrid">
-    {% for deck in my_decks %}
-    <div class="deck-card mine"
-         data-name="{{ deck.name|lower }}"
-         data-commander="{{ deck.commander.name|lower }}"
-         data-colors="{{ deck.color_identity }}"
-         data-cards="{{ deck.card_count }}">
-        <a href="{% url 'deck_detail' deck.id %}{% if tab_id %}?tab={{ tab_id }}{% endif %}">
-            {% if deck.commander.image_large %}
-            <div class="deck-card-bg" style="background-image: url('{{ deck.commander.image_large }}')"></div>
-            {% endif %}
-            <div class="deck-card-overlay"></div>
-            <div class="deck-card-content">
-                <span class="owner-badge">MEU</span>
-                <div>
-                    <h3>{{ deck.name }}</h3>
-                    <div class="commander-name">{{ deck.commander.name }}</div>
-                    {% if deck.partner_commander %}
-                    <div class="commander-name">+ {{ deck.partner_commander.name }}</div>
-                    {% endif %}
-                    <div class="deck-meta">
-                        <span class="meta-item">{{ deck.card_count }} cartas</span>
-                        {% if deck.color_identity %}
-                        <div class="colors">
-                            {% for c in deck.color_identity %}
-                            <span class="mana-symbol mana-{{ c }}">{{ c }}</span>
-                            {% endfor %}
-                        </div>
-                        {% else %}
-                        <div class="colors">
-                            <span class="mana-symbol mana-C">C</span>
-                        </div>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-        </a>
-    </div>
-    {% endfor %}
-</div>
-{% else %}
-<div class="empty-state" id="myDecksEmpty">
-    <h3>Nenhum deck ainda</h3>
-    <p>Importe seu primeiro deck para comecar a jogar!</p>
-    <a href="{% url 'deck_import' %}" class="btn">Importar Deck</a>
-</div>
-{% endif %}
-
-<!-- Decks da Comunidade -->
-{% if other_decks %}
-<div class="section-title community">
-    <div class="section-title-left">
-        <h2>Decks da Comunidade</h2>
-        <span class="count" id="otherDecksCount">{{ other_decks|length }}</span>
-    </div>
-</div>
-
-<div class="deck-grid" id="otherDecksGrid">
-    {% for deck in other_decks %}
-    <div class="deck-card"
-         data-name="{{ deck.name|lower }}"
-         data-commander="{{ deck.commander.name|lower }}"
-         data-colors="{{ deck.color_identity }}"
-         data-cards="{{ deck.card_count }}">
-        <a href="{% url 'deck_detail' deck.id %}{% if tab_id %}?tab={{ tab_id }}{% endif %}">
-            {% if deck.commander.image_large %}
-            <div class="deck-card-bg" style="background-image: url('{{ deck.commander.image_large }}')"></div>
-            {% endif %}
-            <div class="deck-card-overlay"></div>
-            <div class="deck-card-content">
-                <div>
-                    <h3>{{ deck.name }}</h3>
-                    <div class="commander-name">{{ deck.commander.name }}</div>
-                    {% if deck.partner_commander %}
-                    <div class="commander-name">+ {{ deck.partner_commander.name }}</div>
-                    {% endif %}
-                    <div class="deck-meta">
-                        <span class="meta-item">{{ deck.card_count }} cartas</span>
-                        {% if deck.color_identity %}
-                        <div class="colors">
-                            {% for c in deck.color_identity %}
-                            <span class="mana-symbol mana-{{ c }}">{{ c }}</span>
-                            {% endfor %}
-                        </div>
-                        {% else %}
-                        <div class="colors">
-                            <span class="mana-symbol mana-C">C</span>
-                        </div>
-                        {% endif %}
-                    </div>
-                    <div class="deck-owner">por {{ deck.owner.nickname }}</div>
-                </div>
-            </div>
-        </a>
-    </div>
-    {% endfor %}
-</div>
-{% endif %}
-
-</div><!-- Close deck-container -->
-
+{% block extra_js %}
 <script>
-    const selectedColors = new Set();
+(function () {
+    var searchInput = document.getElementById('searchInput');
+    if (!searchInput) return;
 
-    function toggleColor(btn) {
-        const color = btn.dataset.color;
-        if (selectedColors.has(color)) {
-            selectedColors.delete(color);
-            btn.classList.remove('selected');
-        } else {
-            selectedColors.add(color);
-            btn.classList.add('selected');
+    var sortSelect = document.getElementById('sortSelect');
+    var selectedColors = new Set();
+    var grids = [
+        { grid: 'myDecksGrid', count: 'myDecksCount', none: 'myDecksNone' },
+        { grid: 'otherDecksGrid', count: 'otherDecksCount', none: 'otherDecksNone' }
+    ];
+
+    function compare(sort) {
+        if (sort === 'cards') {
+            return function (a, b) { return Number(b.dataset.cards) - Number(a.dataset.cards); };
         }
-        filterDecks();
+        if (sort === 'recent') {
+            return function (a, b) { return Number(b.dataset.created) - Number(a.dataset.created); };
+        }
+        return function (a, b) { return a.dataset.name.localeCompare(b.dataset.name, 'pt-BR'); };
+    }
+
+    function applyTo(entry, search, sort) {
+        var grid = document.getElementById(entry.grid);
+        if (!grid) return;
+
+        var cards = Array.prototype.slice.call(grid.querySelectorAll('.deck-card'));
+        var visible = 0;
+
+        cards.sort(compare(sort)).forEach(function (card) {
+            var haystack = card.dataset.name + ' ' + card.dataset.commander + ' ' + card.dataset.owner;
+            var colors = card.dataset.colors || '';
+            var matchesSearch = !search || haystack.indexOf(search) !== -1;
+            var matchesColor = Array.from(selectedColors).every(function (c) { return colors.indexOf(c) !== -1; });
+            var show = matchesSearch && matchesColor;
+            card.hidden = !show;
+            if (show) visible++;
+            grid.appendChild(card);
+        });
+
+        var countEl = document.getElementById(entry.count);
+        if (countEl) countEl.textContent = visible;
+        var noneEl = document.getElementById(entry.none);
+        if (noneEl) noneEl.classList.toggle('is-shown', visible === 0);
+        grid.hidden = visible === 0;
     }
 
     function filterDecks() {
-        const search = document.getElementById('searchInput').value.toLowerCase();
-        const sort = document.getElementById('sortSelect').value;
-
-        filterGrid('myDecksGrid', 'myDecksCount', search);
-        filterGrid('otherDecksGrid', 'otherDecksCount', search);
+        var search = searchInput.value.trim().toLowerCase();
+        grids.forEach(function (entry) { applyTo(entry, search, sortSelect.value); });
     }
 
-    function filterGrid(gridId, countId, search) {
-        const grid = document.getElementById(gridId);
-        if (!grid) return;
-
-        const cards = Array.from(grid.querySelectorAll('.deck-card'));
-        let visibleCount = 0;
-
-        cards.forEach(card => {
-            const name = card.dataset.name;
-            const commander = card.dataset.commander;
-            const colors = card.dataset.colors || '';
-
-            // Search filter
-            const matchesSearch = !search ||
-                name.includes(search) ||
-                commander.includes(search);
-
-            // Color filter
-            let matchesColor = selectedColors.size === 0;
-            if (!matchesColor) {
-                matchesColor = Array.from(selectedColors).every(c => colors.includes(c));
-            }
-
-            if (matchesSearch && matchesColor) {
-                card.style.display = '';
-                visibleCount++;
-            } else {
-                card.style.display = 'none';
-            }
+    function setView(view) {
+        document.querySelectorAll('.deck-grid').forEach(function (grid) {
+            grid.classList.toggle('is-list', view === 'list');
         });
-
-        const countEl = document.getElementById(countId);
-        if (countEl) {
-            countEl.textContent = visibleCount;
-        }
-    }
-
-    function setView(view, btn) {
-        document.querySelectorAll('.deck-grid').forEach(grid => {
-            if (view === 'compact') {
-                grid.classList.add('compact');
-            } else {
-                grid.classList.remove('compact');
-            }
+        document.querySelectorAll('.tab[data-view]').forEach(function (tab) {
+            tab.classList.toggle('is-active', tab.dataset.view === view);
         });
-
-        document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        try { localStorage.setItem('deckView', view); } catch (e) { /* sem armazenamento */ }
     }
+
+    searchInput.addEventListener('input', filterDecks);
+    sortSelect.addEventListener('change', filterDecks);
+
+    document.querySelectorAll('.pip-toggle[data-color]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var color = button.dataset.color;
+            var on = !selectedColors.has(color);
+            if (on) selectedColors.add(color); else selectedColors.delete(color);
+            button.classList.toggle('is-on', on);
+            button.setAttribute('aria-pressed', on ? 'true' : 'false');
+            filterDecks();
+        });
+    });
+
+    document.querySelectorAll('.tab[data-view]').forEach(function (tab) {
+        tab.addEventListener('click', function () { setView(tab.dataset.view); });
+    });
+
+    var savedView = 'grid';
+    try { savedView = localStorage.getItem('deckView') || 'grid'; } catch (e) { /* sem armazenamento */ }
+    if (savedView === 'list') setView('list');
+})();
 </script>
 {% endblock %}

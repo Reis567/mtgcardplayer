@@ -31,26 +31,18 @@ def to_int(value, default, minimum, maximum):
 def resolve_player_id(scope):
     """Identifica o jogador pela sessao (cookie), nunca so pela URL.
 
-    Uma sessao pode ter varios jogadores (um por aba). O `tab` escolhe qual;
-    o `player_id` da URL so e aceito se pertencer a esta mesma sessao.
+    O jogador e o perfil escolhido nesta sessao; o que vier na URL e ignorado.
     Retorna (player_id ou None, tab_id ou None).
     """
     query = parse_qs(scope.get('query_string', b'').decode('utf-8', 'ignore'))
     tab_id = (query.get('tab') or [None])[0]
-    claimed = (query.get('player_id') or [None])[0]
 
     session = scope.get('session')
     if session is None:
         return None, tab_id
 
-    owned = {key: str(value) for key, value in session.items() if key.startswith('player_') and value}
-    if tab_id and f'player_{tab_id}' in owned:
-        return owned[f'player_{tab_id}'], tab_id
-    if claimed and claimed in owned.values():
-        return claimed, tab_id
-    if not tab_id and not claimed and owned:
-        return next(iter(owned.values())), tab_id
-    return None, tab_id
+    current = session.get('player_id')
+    return (str(current) if current else None), tab_id
 
 
 def state_for_seat(state, seat):
@@ -162,32 +154,10 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def get_lobby_state(self):
-        from lobby.models import Lobby, LobbyPlayer
+        from lobby.models import Lobby
+        from lobby.state import build_lobby_state
         try:
-            lobby = Lobby.objects.get(id=self.lobby_id)
-            players = []
-            for lp in lobby.players.select_related('player', 'deck__commander').all():
-                players.append({
-                    'id': str(lp.player.id),
-                    'nickname': lp.player.nickname,
-                    'avatar_color': lp.player.avatar_color or '#e94560',
-                    'is_ready': lp.is_ready,
-                    'deck_name': lp.deck.name if lp.deck else None,
-                    'commander_name': lp.deck.commander.name if lp.deck and lp.deck.commander else None,
-                    'seat_position': lp.seat_position
-                })
-
-            return {
-                'id': str(lobby.id),
-                'name': lobby.name,
-                'status': lobby.status,
-                'player_count': len(players),
-                'min_players': lobby.min_players,
-                'max_players': lobby.max_players,
-                'players': players,
-                'can_start': lobby.can_start(),
-                'game_id': str(lobby.game.id) if lobby.game else None
-            }
+            return build_lobby_state(Lobby.objects.get(id=self.lobby_id))
         except Lobby.DoesNotExist:
             return None
 
@@ -361,7 +331,8 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
                 {
                     'type': 'chat_message',
                     'message': str(content.get('message', ''))[:500],
-                    'sender': self.player_nickname or 'Visitante'
+                    'sender': self.player_nickname or 'Visitante',
+                    'sender_id': self.player_id,
                 }
             )
 
@@ -423,7 +394,8 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({
             'type': 'chat',
             'message': event['message'],
-            'sender': event['sender']
+            'sender': event['sender'],
+            'sender_id': event.get('sender_id'),
         })
 
     async def lobby_update(self, event):
@@ -479,7 +451,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'id': str(gp.id),
                     'player_id': str(gp.player.id),
                     'nickname': gp.player.nickname,
-                    'avatar_color': gp.player.avatar_color or '#e94560',
+                    'photo_url': gp.player.photo_url,
+                    'avatar_color': gp.player.avatar_color or '#c9a24b',
                     'seat_position': gp.seat_position,
                     'life': gp.life,
                     'poison_counters': gp.poison_counters,

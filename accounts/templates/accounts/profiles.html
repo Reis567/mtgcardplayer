@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block title %}Quem vai jogar? - MTG Commander{% endblock %}
+{% block navbar %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .faces { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 22px; width: min(980px, 100%); margin: 44px auto 0; }
+    .face {
+        display: flex; flex-direction: column; align-items: center; gap: 16px; width: 172px; padding: 20px 10px 16px;
+        background: none; border: 1px solid transparent; border-radius: 22px; color: var(--bone); cursor: pointer;
+        transition: background .2s, border-color .2s, transform .25s var(--ease);
+    }
+    .face .avatar { transition: transform .3s var(--ease), box-shadow .3s; }
+    .face:hover, .face:focus-visible { background: color-mix(in srgb, var(--player) 9%, transparent); border-color: color-mix(in srgb, var(--player) 35%, transparent); transform: translateY(-4px); outline: none; }
+    .face:hover .avatar, .face:focus-visible .avatar { transform: scale(1.05); box-shadow: 0 0 0 2px var(--ink-1), 0 0 0 7px var(--player), 0 0 46px color-mix(in srgb, var(--player) 55%, transparent); }
+    .face-name { font-family: var(--font-display); font-size: 1.32rem; line-height: 1.1; }
+    .face-meta { font-size: .78rem; color: var(--bone-3); margin-top: -10px; min-height: 1.2em; }
+    .face-current .face-meta { color: var(--brass); }
+    .face-new .avatar { color: var(--bone-3); transition: color .2s, border-color .2s, transform .3s var(--ease); }
+    .face-new { --player: var(--brass); }
+    .face-new:hover .avatar { box-shadow: none; border-color: var(--brass); color: var(--brass); }
+    .face-new .icon { width: 40px; height: 40px; }
+    .stage-foot { margin-top: 46px; }
+    @media (max-width: 560px) {
+        .faces { gap: 4px 6px; margin-top: 30px; }
+        .face { width: 46%; padding: 16px 6px 12px; }
+        .face .avatar-xl { --size: 104px; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="stage">
+    <div class="eyebrow">MTG Commander</div>
+    <h1>Quem vai jogar?</h1>
+    <p class="stage-sub">Escolha o seu rosto. Seus decks e partidas ficam guardados no seu perfil.</p>
+
+    <form method="post" class="faces">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        {% for profile in profiles %}
+        <button type="submit" name="profile_id" value="{{ profile.id }}" class="face reveal {% if current.id == profile.id %}face-current{% endif %}" style="--player: {{ profile.avatar_color }}; --i: {{ forloop.counter0 }}">
+            {% avatar profile 'xl' %}
+            <span class="face-name">{{ profile.nickname }}</span>
+            <span class="face-meta">{% if current.id == profile.id %}jogando agora{% elif profile.deck_count %}{{ profile.deck_count }} deck{{ profile.deck_count|pluralize }}{% endif %}</span>
+        </button>
+        {% endfor %}
+        <a href="/perfis/novo/" class="face face-new reveal" style="--i: {{ profiles|length }}">
+            <span class="avatar avatar-xl avatar-empty">{% icon 'plus' %}</span>
+            <span class="face-name">Novo perfil</span>
+            <span class="face-meta">para quem chegou agora</span>
+        </a>
+    </form>
+
+    <div class="stage-foot">
+        <a href="/logout/?all=1" class="btn btn-quiet btn-sm">{% icon 'sign-out' %} Sair deste dispositivo</a>
+    </div>
+</main>
+{% endblock %}

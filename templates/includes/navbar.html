@@ -1,0 +1,50 @@
+<nav class="nav" id="mainNav">
+    <div class="nav-inner">
+        <a href="/lobby/" class="brand" aria-label="MTG Commander">
+            <span class="brand-mark">{% icon 'crown-simple' %}</span>
+            <span class="brand-name"><small>MTG</small>Commander</span>
+        </a>
+
+        <div class="nav-links">
+            <a href="/lobby/" class="nav-link {% if active_page == 'dashboard' or active_page == 'lobby' %}is-active{% endif %}">{% icon 'sword' %} Mesas</a>
+            <a href="/decks/" class="nav-link {% if active_page == 'decks' %}is-active{% endif %}">{% icon 'stack' %} Decks</a>
+            <a href="/cards/" class="nav-link {% if active_page == 'cards' %}is-active{% endif %}">{% icon 'cards' %} Cartas</a>
+
+            <details class="menu">
+                <summary class="nav-link {% if active_page == 'assistant' or active_page == 'commanders' or active_page == 'archetypes' %}is-active{% endif %}">{% icon 'compass' %} Descobrir {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel">
+                    <a href="/cards/commanders/" class="menu-item {% if active_page == 'commanders' %}is-active{% endif %}">{% icon 'crown' %}<span>Comandantes<small>Explore comandantes por arquétipo</small></span></a>
+                    <a href="/cards/archetypes/" class="menu-item {% if active_page == 'archetypes' %}is-active{% endif %}">{% icon 'target' %}<span>Arquétipos<small>Cartas por tema e sinergia</small></span></a>
+                    <a href="/cards/assistant/" class="menu-item {% if active_page == 'assistant' %}is-active{% endif %}">{% icon 'magnifying-glass' %}<span>Cartas parecidas<small>Encontre substitutas para uma carta</small></span></a>
+                </div>
+            </details>
+
+            <details class="menu">
+                <summary class="nav-link {% if active_page == 'builder' or active_page == 'manabase' or active_page == 'compare' %}is-active{% endif %}">{% icon 'wrench' %} Ferramentas {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel">
+                    <a href="/decks/builder/" class="menu-item {% if active_page == 'builder' %}is-active{% endif %}">{% icon 'magic-wand' %}<span>Construtor de deck<small>Sugestões a partir do comandante</small></span></a>
+                    <a href="/decks/mana-base/" class="menu-item {% if active_page == 'manabase' %}is-active{% endif %}">{% icon 'mountains' %}<span>Base de mana<small>Calcule os terrenos do deck</small></span></a>
+                    <a href="/decks/compare/" class="menu-item {% if active_page == 'compare' %}is-active{% endif %}">{% icon 'scales' %}<span>Comparador<small>Cartas lado a lado</small></span></a>
+                </div>
+            </details>
+        </div>
+
+        {% if player %}
+        <details class="menu menu-right">
+            <summary class="nav-user">
+                {% avatar player 'sm' %}
+                <span class="nav-user-name">{{ player.nickname }}</span>
+            </summary>
+            <div class="menu-panel">
+                <a href="/perfis/{{ player.slug }}/" class="menu-item">{% icon 'user-circle' %}<span>Meu perfil<small>Decks e histórico</small></span></a>
+                <a href="/perfis/editar/" class="menu-item">{% icon 'pencil-simple' %}<span>Editar perfil<small>Nome, foto e cor</small></span></a>
+                <div class="menu-sep"></div>
+                <a href="/logout/" class="menu-item">{% icon 'user-switch' %}<span>Trocar de jogador</span></a>
+                <a href="/logout/?all=1" class="menu-item menu-item-danger">{% icon 'sign-out' %}<span>Sair deste dispositivo</span></a>
+            </div>
+        </details>
+        {% endif %}
+
+        <button type="button" class="btn btn-ghost btn-icon nav-toggle" aria-label="Menu" onclick="document.getElementById('mainNav').classList.toggle('is-open')">{% icon 'list' %}</button>
+    </div>
+</nav>

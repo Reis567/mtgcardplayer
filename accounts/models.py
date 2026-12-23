@@ -1,14 +1,28 @@
 from django.db import models
+from django.utils.text import slugify
 import uuid
 
 
+def _legacy_session_key():
+    return uuid.uuid4().hex
+
+
 class PlayerProfile(models.Model):
-    """Perfil do jogador apos login global"""
+    """Jogador da mesa. Os pre-definidos (Ze, Reis, Laura...) vem do LifeCounter."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    session_key = models.CharField(max_length=40, unique=True, db_index=True)
+    # Campo antigo (um perfil por aba). Mantido so para nao quebrar dados existentes.
+    session_key = models.CharField(max_length=40, unique=True, db_index=True, default=_legacy_session_key)
     nickname = models.CharField(max_length=30)
+    slug = models.SlugField(max_length=50, unique=True, null=True, blank=True)
+    photo = models.ImageField(upload_to='profiles/', blank=True, null=True)
     avatar_url = models.URLField(blank=True, null=True)
-    avatar_color = models.CharField(max_length=7, default='#e94560')
+    avatar_color = models.CharField(max_length=7, default='#c9a24b')
+    # Perfil pre-definido da mesa (sincronizado do LifeCounter)
+    is_preset = models.BooleanField(default=False)
+    # Perfis inativos nao aparecem na tela de escolha, mas mantem o historico
+    active = models.BooleanField(default=True)
+    lifecounter_id = models.PositiveIntegerField(null=True, blank=True, unique=True)
+    lifecounter_photo = models.URLField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen = models.DateTimeField(auto_now=True)
     is_online = models.BooleanField(default=False)
@@ -17,7 +31,40 @@ class PlayerProfile(models.Model):
     games_won = models.PositiveIntegerField(default=0)
 
     class Meta:
-        ordering = ['-last_seen']
+        ordering = ['-is_preset', 'nickname']
 
     def __str__(self):
         return self.nickname
+
+    @staticmethod
+    def unique_slug(name, exclude_pk=None):
+        base = slugify(name) or 'jogador'
+        slug = base
+        number = 2
+        others = PlayerProfile.objects.all()
+        if exclude_pk:
+            others = others.exclude(pk=exclude_pk)
+        while others.filter(slug=slug).exists():
+            slug = f'{base}-{number}'
+            number += 1
+        return slug
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = PlayerProfile.unique_slug(self.nickname, exclude_pk=self.pk)
+        super().save(*args, **kwargs)
+
+    @property
+    def photo_url(self):
+        if self.photo:
+            return self.photo.url
+        return self.avatar_url or ''
+
+    @property
+    def initials(self):
+        parts = (self.nickname or '').split()
+        if not parts:
+            return '?'
+        if len(parts) == 1:
+            return parts[0][:1].upper()
+        return (parts[0][:1] + parts[-1][:1]).upper()

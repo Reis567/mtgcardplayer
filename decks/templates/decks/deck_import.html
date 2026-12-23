@@ -1,480 +1,271 @@
-{% extends 'accounts/base.html' %}
+{% extends 'base.html' %}
 
-{% block title %}Importar Deck - MTG Commander{% endblock %}
+{% block title %}Importar deck - MTG Commander{% endblock %}
+
+{% block navbar %}{% include 'includes/navbar.html' with active_page='decks' %}{% endblock %}
 
 {% block extra_css %}
 <style>
-    .container { max-width: 900px; }
+    .crumb { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 16px; color: var(--bone-2); font-size: .86rem; }
+    .crumb:hover { color: var(--bone); }
 
-    /* Wizard Steps */
-    .wizard-steps {
-        display: flex;
-        justify-content: center;
-        margin-bottom: 30px;
-        gap: 10px;
+    /* Passos */
+    .steps { display: flex; align-items: center; gap: 0; list-style: none; padding: 0; margin: 0 0 26px; }
+    .step { display: flex; align-items: center; gap: 11px; color: var(--bone-3); font-weight: 600; font-size: .92rem; white-space: nowrap; }
+    .step + .step::before { content: ''; width: clamp(18px, 6vw, 72px); height: 1px; margin: 0 16px; background: var(--line); transition: background .3s; }
+    .step-n {
+        display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%;
+        border: 1px solid var(--line); background: var(--ink-0); color: var(--bone-3);
+        font-variant-numeric: tabular-nums; transition: background .25s, color .25s, border-color .25s;
     }
-    .wizard-step {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 20px;
-        background: rgba(255,255,255,0.05);
-        border-radius: 20px;
-        color: #666;
-        font-size: 0.85rem;
-        transition: all 0.3s;
-    }
-    .wizard-step.active {
-        background: rgba(233, 69, 96, 0.2);
-        color: #e94560;
-    }
-    .wizard-step.completed {
-        background: rgba(78, 205, 196, 0.2);
-        color: #4ecdc4;
-    }
-    .wizard-step .step-number {
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
-        background: currentColor;
-        color: #0f0f1a;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: bold;
-        font-size: 0.75rem;
-    }
-    .wizard-step.completed .step-number::after {
-        content: '✓';
-    }
-    .wizard-step.completed .step-number span { display: none; }
+    .step-n .icon { display: none; width: 15px; height: 15px; }
+    .step.is-active { color: var(--bone); }
+    .step.is-active .step-n { border-color: var(--brass); background: var(--brass); color: var(--ink-0); box-shadow: 0 0 0 4px var(--brass-wash); }
+    .step.is-done { color: var(--bone-2); }
+    .step.is-done .step-n { border-color: var(--brass-lo); color: var(--brass-hi); background: var(--brass-wash); }
+    .step.is-done .step-n b { display: none; }
+    .step.is-done .step-n .icon { display: block; }
+    .step.is-done + .step::before, .step.is-active::before { background: var(--brass-lo); }
+    .step-n b { font-weight: 600; }
 
-    /* Step Panels */
     .step-panel { display: none; }
-    .step-panel.active { display: block; animation: fadeIn 0.3s; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .step-panel.is-active { display: block; animation: rise .35s var(--ease); }
 
-    /* Step 1 - Import Options */
-    .import-options {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px;
-        margin-bottom: 20px;
+    /* Passo 1 */
+    .import-source { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    #decklistText { min-height: 350px; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .88rem; }
+    .drop-zone {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 350px; padding: 30px;
+        border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--ink-0); color: var(--bone-2);
+        text-align: center; cursor: pointer; transition: border-color .2s, background .2s, color .2s;
     }
-    .import-option {
-        background: rgba(255,255,255,0.03);
-        border: 2px solid rgba(255,255,255,0.1);
-        border-radius: 12px;
-        padding: 25px;
-        cursor: pointer;
-        transition: all 0.3s;
-        text-align: center;
-    }
-    .import-option:hover {
-        border-color: rgba(233, 69, 96, 0.5);
-        background: rgba(233, 69, 96, 0.05);
-    }
-    .import-option.selected {
-        border-color: #e94560;
-        background: rgba(233, 69, 96, 0.1);
-    }
-    .import-option .icon {
-        font-size: 2.5rem;
-        margin-bottom: 10px;
-    }
-    .import-option h3 { margin-bottom: 5px; color: #fff; }
-    .import-option p { color: #888; font-size: 0.85rem; }
+    .drop-zone > .icon { width: 46px; height: 46px; color: var(--ink-4); transition: color .2s; }
+    .drop-zone:hover, .drop-zone.is-over { border-color: var(--brass); background: var(--brass-wash); color: var(--bone); }
+    .drop-zone:hover > .icon, .drop-zone.is-over > .icon { color: var(--brass); }
+    .tip { display: flex; gap: 12px; align-items: flex-start; }
+    .tip + .tip { margin-top: 16px; }
+    .tip > .icon { width: 20px; height: 20px; margin-top: 2px; color: var(--brass); }
+    .tip b { display: block; font-weight: 600; }
+    .tip span { color: var(--bone-2); font-size: .88rem; }
+    .tip code { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; color: var(--bone); background: var(--ink-0); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
 
-    textarea {
-        width: 100%;
-        min-height: 300px;
-        padding: 15px;
-        border: 2px solid rgba(255, 255, 255, 0.1);
-        border-radius: 8px;
-        background: rgba(0, 0, 0, 0.3);
-        color: #fff;
-        font-family: monospace;
-        font-size: 0.9rem;
-        resize: vertical;
-    }
-    textarea:focus { outline: none; border-color: #e94560; }
+    .wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
 
-    .file-upload {
-        border: 2px dashed rgba(255,255,255,0.2);
-        border-radius: 12px;
-        padding: 40px;
-        text-align: center;
-        cursor: pointer;
-        transition: all 0.3s;
-    }
-    .file-upload:hover { border-color: #e94560; background: rgba(233,69,96,0.05); }
-    .file-upload.dragover { border-color: #4ecdc4; background: rgba(78,205,196,0.1); }
-    .file-upload input { display: none; }
-    .file-upload .icon { font-size: 3rem; color: #666; margin-bottom: 10px; }
-    .file-upload p { color: #888; }
-    .file-upload .filename { color: #4ecdc4; margin-top: 10px; font-weight: bold; }
+    /* Passo 2 */
+    .pick-tools { display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap; margin-bottom: 20px; }
+    .pick-tools .input-icon { flex: 1 1 260px; }
+    .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 20px 16px; }
+    .pick { position: relative; display: block; padding: 0; background: none; border: 0; text-align: left; color: var(--bone); cursor: pointer; }
+    .pick .card-art { position: relative; transition: transform .25s var(--ease), box-shadow .25s, opacity .2s, filter .2s; }
+    .pick:hover .card-art { transform: translateY(-5px); box-shadow: 0 22px 44px rgba(0, 0, 0, .6); }
+    .pick.is-dim .card-art { opacity: .45; filter: saturate(.6); }
+    .pick.is-dim:hover .card-art { opacity: .85; filter: none; }
+    .pick.is-commander .card-art { box-shadow: 0 0 0 3px var(--brass), 0 18px 40px rgba(212, 168, 75, .3); transform: translateY(-5px); }
+    .pick.is-partner .card-art { box-shadow: 0 0 0 3px var(--sky), 0 18px 40px rgba(111, 168, 220, .28); transform: translateY(-5px); }
+    .pick-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .84rem; border: 1px dashed var(--line); border-radius: inherit; }
+    .pick-blank .icon { width: 30px; height: 30px; color: var(--ink-4); }
+    .pick-badge { position: absolute; top: -9px; left: 50%; z-index: 2; transform: translateX(-50%); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+    .pick.is-commander .pick-badge { background: var(--brass); border-color: var(--brass); color: var(--ink-0); }
+    .pick.is-partner .pick-badge { background: var(--sky); border-color: var(--sky); color: var(--ink-0); }
+    .pick-name { margin-top: 9px; font-size: .86rem; font-weight: 600; line-height: 1.25; }
+    .pick-type { font-size: .74rem; color: var(--bone-3); line-height: 1.3; margin-top: 2px; }
+    .pick-missing { color: var(--blood); }
 
-    /* Step 2 - Commander Selection */
-    .commander-selection {
-        margin-top: 20px;
+    .chosen-bar {
+        position: sticky; bottom: 14px; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+        margin-top: 26px; padding: 12px 14px; background: rgba(19, 27, 25, .94); backdrop-filter: blur(10px);
+        border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
     }
-    .partner-toggle {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 20px;
-        padding: 15px;
-        background: rgba(255,255,255,0.03);
-        border-radius: 8px;
-    }
-    .partner-toggle input[type="checkbox"] {
-        width: 20px;
-        height: 20px;
-        accent-color: #e94560;
-    }
-    .partner-toggle label { color: #ccc; cursor: pointer; }
-    .partner-toggle .help { color: #888; font-size: 0.8rem; margin-left: 10px; }
+    .chosen-list { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; min-width: 0; }
+    .chosen { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .chosen img { width: 40px; border-radius: 4px; flex: none; box-shadow: 0 4px 10px rgba(0, 0, 0, .5); }
+    .chosen small { display: block; font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brass); }
+    .chosen.is-partner small { color: var(--sky); }
+    .chosen span { display: block; font-family: var(--font-display); font-size: 1.05rem; line-height: 1.15; }
 
-    .cards-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-        gap: 10px;
-        max-height: 400px;
-        overflow-y: auto;
-        padding: 10px;
-        background: rgba(0,0,0,0.2);
-        border-radius: 8px;
-    }
-    .card-option {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 10px;
-        background: rgba(255,255,255,0.03);
-        border: 2px solid transparent;
-        border-radius: 8px;
-        cursor: pointer;
-        transition: all 0.2s;
-    }
-    .card-option:hover { border-color: rgba(233,69,96,0.5); }
-    .card-option.selected { border-color: #e94560; background: rgba(233,69,96,0.15); }
-    .card-option.selected-partner { border-color: #4ecdc4; background: rgba(78,205,196,0.15); }
-    .card-option.disabled { opacity: 0.4; pointer-events: none; }
-    .card-option.not-found { border-color: rgba(233,69,96,0.3); background: rgba(233,69,96,0.05); }
-    .card-option.not-found img { opacity: 0.5; }
-    .card-option img {
-        width: 40px;
-        height: 56px;
-        object-fit: cover;
-        border-radius: 4px;
-    }
-    .card-option .card-info { flex: 1; }
-    .card-option .card-name { font-size: 0.85rem; color: #fff; }
-    .card-option .card-type { font-size: 0.7rem; color: #888; }
-    .card-option .selection-badge {
-        padding: 2px 8px;
-        border-radius: 10px;
-        font-size: 0.65rem;
-        font-weight: bold;
-    }
-    .card-option .selection-badge.commander { background: #e94560; color: white; }
-    .card-option .selection-badge.partner { background: #4ecdc4; color: #000; }
+    /* Passo 3 */
+    .confirm { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 30px; align-items: start; }
+    .confirm-cards { display: flex; flex-direction: column; gap: 14px; position: sticky; top: calc(var(--nav-h) + 18px); }
+    .confirm-cards figure { margin: 0; }
+    .confirm-cards figcaption { margin-top: 10px; text-align: center; font-family: var(--font-display); font-size: 1.1rem; }
+    .confirm-cards figcaption small { display: block; font-family: var(--font-body); font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brass); margin-bottom: 2px; }
+    .confirm-cards .is-partner .card-art { width: 78%; margin: 0 auto; }
+    .confirm-cards .is-partner figcaption small { color: var(--sky); }
+    .confirm-stats { display: flex; gap: 34px; flex-wrap: wrap; }
+    .confirm-list { columns: 2 220px; column-gap: 22px; max-height: 420px; overflow: auto; padding: 10px 6px; background: var(--ink-0); border: 1px solid var(--line); border-radius: var(--radius); }
+    .confirm-list .card-row { break-inside: avoid; padding: 5px 10px; font-size: .9rem; }
+    .confirm-list .card-row.is-missing { color: var(--blood); }
+    .confirm-list .card-row.is-missing .card-row-qty { color: inherit; }
 
-    .selected-commanders {
-        margin-top: 20px;
-        padding: 15px;
-        background: rgba(233,69,96,0.1);
-        border-radius: 8px;
-        border: 1px solid rgba(233,69,96,0.3);
-    }
-    .selected-commanders h4 { color: #e94560; margin-bottom: 10px; }
-    .selected-commanders .commander-item {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 8px 0;
-    }
-    .selected-commanders .commander-item img {
-        width: 50px;
-        height: 70px;
-        object-fit: cover;
-        border-radius: 4px;
-    }
+    .import-loading { position: fixed; inset: 0; z-index: 250; display: none; align-items: center; justify-content: center; background: rgba(4, 7, 6, .72); backdrop-filter: blur(5px); }
+    .import-loading.is-shown { display: flex; }
+    .import-loading .loading { padding: 18px 26px; background: var(--ink-2); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-2); color: var(--bone); }
 
-    /* Step 3 - Confirmation */
-    .confirmation-section { margin-bottom: 25px; }
-    .confirmation-section h3 {
-        color: #4ecdc4;
-        margin-bottom: 15px;
-        padding-bottom: 10px;
-        border-bottom: 1px solid rgba(78,205,196,0.3);
+    @media (max-width: 860px) {
+        .confirm { grid-template-columns: minmax(0, 1fr); }
+        .confirm-cards { position: static; flex-direction: row; justify-content: center; align-items: flex-start; }
+        .confirm-cards figure { width: min(46%, 190px); }
+        .confirm-cards .is-partner .card-art { width: 100%; }
     }
-    .deck-preview {
-        display: grid;
-        grid-template-columns: 250px 1fr;
-        gap: 20px;
-    }
-    .commander-preview {
-        text-align: center;
-    }
-    .commander-preview img {
-        width: 200px;
-        border-radius: 12px;
-        box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    }
-    .commander-preview .name { margin-top: 10px; font-weight: bold; color: #e94560; }
-
-    .decklist-preview {
-        max-height: 400px;
-        overflow-y: auto;
-        background: rgba(0,0,0,0.2);
-        border-radius: 8px;
-        padding: 15px;
-    }
-    .decklist-preview .card-row {
-        display: flex;
-        justify-content: space-between;
-        padding: 5px 10px;
-        border-radius: 4px;
-    }
-    .decklist-preview .card-row:hover { background: rgba(255,255,255,0.05); }
-    .decklist-preview .card-row .qty { color: #4ecdc4; width: 30px; }
-    .decklist-preview .card-row .name { flex: 1; }
-    .decklist-preview .card-row.not-found { color: #e94560; }
-
-    .deck-stats {
-        display: flex;
-        gap: 20px;
-        margin-top: 15px;
-        padding: 15px;
-        background: rgba(255,255,255,0.03);
-        border-radius: 8px;
-    }
-    .deck-stats .stat { text-align: center; }
-    .deck-stats .stat .value { font-size: 1.5rem; font-weight: bold; color: #4ecdc4; }
-    .deck-stats .stat .label { font-size: 0.75rem; color: #888; }
-
-    /* Navigation Buttons */
-    .wizard-nav {
-        display: flex;
-        justify-content: space-between;
-        margin-top: 30px;
-        padding-top: 20px;
-        border-top: 1px solid rgba(255,255,255,0.1);
-    }
-    .wizard-nav button {
-        padding: 12px 30px;
-        border: none;
-        border-radius: 8px;
-        cursor: pointer;
-        font-size: 0.95rem;
-        transition: all 0.3s;
-    }
-    .wizard-nav .btn-back {
-        background: rgba(255,255,255,0.1);
-        color: #888;
-    }
-    .wizard-nav .btn-back:hover { background: rgba(255,255,255,0.2); color: #fff; }
-    .wizard-nav .btn-next {
-        background: #e94560;
-        color: white;
-    }
-    .wizard-nav .btn-next:hover { background: #d63850; }
-    .wizard-nav .btn-next:disabled { background: #555; cursor: not-allowed; }
-    .wizard-nav .btn-confirm {
-        background: #4ecdc4;
-        color: #000;
-        font-weight: bold;
-    }
-    .wizard-nav .btn-confirm:hover { background: #3dbdb5; }
-
-    /* Search */
-    .search-box {
-        margin-bottom: 15px;
-    }
-    .search-box input {
-        width: 100%;
-        padding: 10px 15px;
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 8px;
-        background: rgba(0,0,0,0.3);
-        color: white;
-    }
-    .search-box input:focus { outline: none; border-color: #e94560; }
-
-    /* Loading */
-    .loading-overlay {
-        position: fixed;
-        top: 0; left: 0; right: 0; bottom: 0;
-        background: rgba(0,0,0,0.8);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        z-index: 1000;
-    }
-    .loading-overlay.show { display: flex; }
-    .spinner {
-        width: 50px;
-        height: 50px;
-        border: 4px solid rgba(255,255,255,0.1);
-        border-top-color: #e94560;
-        border-radius: 50%;
-        animation: spin 1s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .back-link {
-        display: inline-block;
-        margin-bottom: 20px;
-        color: #888;
-        text-decoration: none;
-    }
-    .back-link:hover { color: #fff; }
-
-    .error-message {
-        background: rgba(233,69,96,0.1);
-        border: 1px solid rgba(233,69,96,0.3);
-        color: #e94560;
-        padding: 15px;
-        border-radius: 8px;
-        margin-bottom: 20px;
+    @media (max-width: 720px) {
+        .step span:last-child { display: none; }
+        .step.is-active span:last-child { display: inline; }
+        #decklistText, .drop-zone { min-height: 300px; }
+        .pick-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px 12px; }
+        .wizard-nav .btn { flex: 1; }
+        .chosen-bar .btn { flex: 1; }
+        .confirm-stats { gap: 22px; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<a href="{% url 'deck_list' %}" class="back-link">&larr; Voltar para Meus Decks</a>
+<main class="page">
+    <a href="{% url 'deck_list' %}" class="crumb">{% icon 'arrow-left' %} Decks</a>
 
-<div class="loading-overlay" id="loadingOverlay">
-    <div class="spinner"></div>
-</div>
-
-<div class="card">
-    <h1>Importar Deck</h1>
-    <p class="subtitle">Importe seu deck do Liga Magic ou outras fontes</p>
-
-    <!-- Wizard Steps Indicator -->
-    <div class="wizard-steps">
-        <div class="wizard-step active" data-step="1">
-            <span class="step-number"><span>1</span></span>
-            <span>Importar Lista</span>
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Novo deck</div>
+            <h1>Importar deck</h1>
+            <p>Cole a lista completa, aponte quem é o comandante e o deck fica pronto para a mesa.</p>
         </div>
-        <div class="wizard-step" data-step="2">
-            <span class="step-number"><span>2</span></span>
-            <span>Escolher Comandante</span>
-        </div>
-        <div class="wizard-step" data-step="3">
-            <span class="step-number"><span>3</span></span>
-            <span>Confirmar</span>
+    </header>
+
+    <ol class="steps" aria-label="Etapas">
+        <li class="step is-active" data-step="1"><span class="step-n"><b>1</b>{% icon 'check' %}</span><span>Lista</span></li>
+        <li class="step" data-step="2"><span class="step-n"><b>2</b>{% icon 'check' %}</span><span>Comandante</span></li>
+        <li class="step" data-step="3"><span class="step-n"><b>3</b>{% icon 'check' %}</span><span>Confirmar</span></li>
+    </ol>
+
+    {% if error or errors %}
+    <div class="notice notice-error server-note" style="margin-bottom: 18px">
+        {% icon 'warning-circle' %}
+        <div>
+            <b>O deck não passou na validação do formato Commander.</b>
+            {% if error %}<div>{{ error }}</div>{% endif %}
+            {% for message in errors %}<div>{{ message.message|default:message }}</div>{% endfor %}
         </div>
     </div>
+    {% endif %}
+    {% if warnings %}
+    <div class="notice server-note" style="margin-bottom: 18px">
+        {% icon 'warning' %}
+        <div>{% for message in warnings %}<div>{{ message.message|default:message }}</div>{% endfor %}</div>
+    </div>
+    {% endif %}
 
-    <div id="errorMessage" class="error-message" style="display:none;"></div>
+    <div id="errorMessage" class="notice notice-error" role="alert" style="margin-bottom: 18px" hidden>{% icon 'warning-circle' %}<span id="errorText"></span></div>
 
-    <!-- Step 1: Import Method -->
-    <div class="step-panel active" id="step1">
-        <h2>Como deseja importar?</h2>
+    <!-- Passo 1: a lista -->
+    <section class="step-panel is-active" id="step1">
+        <div class="grid grid-side">
+            <div class="panel">
+                <div class="import-source">
+                    <h2>De onde vem a lista?</h2>
+                    <div class="tabs" role="tablist">
+                        <button type="button" class="tab is-active" role="tab" data-method="paste">{% icon 'clipboard-text' %} Colar texto</button>
+                        <button type="button" class="tab" role="tab" data-method="file">{% icon 'file-text' %} Arquivo .txt</button>
+                    </div>
+                </div>
 
-        <div class="import-options">
-            <div class="import-option selected" data-method="paste" onclick="selectImportMethod('paste')">
-                <div class="icon">📋</div>
-                <h3>Colar Lista</h3>
-                <p>Cole o texto do deck diretamente</p>
-            </div>
-            <div class="import-option" data-method="file" onclick="selectImportMethod('file')">
-                <div class="icon">📁</div>
-                <h3>Carregar Arquivo</h3>
-                <p>Selecione o arquivo .txt exportado</p>
-            </div>
-        </div>
-
-        <!-- Paste Area -->
-        <div id="pasteArea">
-            <div class="form-group">
-                <label>Cole a lista completa (com comandante)</label>
-                <textarea id="decklistText" placeholder="1 Krenko, Mob Boss
+                <div id="pasteArea">
+                    <textarea class="textarea" id="decklistText" spellcheck="false" aria-label="Lista de cartas" placeholder="1 Krenko, Mob Boss
 1 Sol Ring
 1 Lightning Bolt
 1 Goblin Guide
-...
-
-Dica: No Liga Magic, clique em Exportar > TXT"></textarea>
-            </div>
-        </div>
-
-        <!-- File Upload Area -->
-        <div id="fileArea" style="display:none;">
-            <div class="file-upload" id="fileUpload" onclick="document.getElementById('fileInput').click()">
-                <input type="file" id="fileInput" accept=".txt,.dec,.dek" onchange="handleFileSelect(event)">
-                <div class="icon">📄</div>
-                <p>Clique ou arraste o arquivo .txt aqui</p>
-                <div class="filename" id="fileName"></div>
-            </div>
-        </div>
-
-        <div class="wizard-nav">
-            <div></div>
-            <button type="button" class="btn-next" id="btnToStep2">Proximo: Escolher Comandante &rarr;</button>
-        </div>
-    </div>
-
-    <!-- Step 2: Commander Selection -->
-    <div class="step-panel" id="step2">
-        <h2>Selecione seu Comandante</h2>
-
-        <div class="partner-toggle">
-            <input type="checkbox" id="partnerCheck" onchange="togglePartnerMode()">
-            <label for="partnerCheck">Meus comandantes tem <strong>Partner</strong></label>
-            <span class="help">(permite selecionar 2 comandantes)</span>
-        </div>
-
-        <div class="search-box">
-            <input type="text" id="cardSearch" placeholder="Buscar carta..." oninput="filterCards()">
-        </div>
-
-        <p style="color:#888;margin-bottom:10px;">Clique na carta que sera seu comandante:</p>
-
-        <div class="cards-grid" id="cardsGrid"></div>
-
-        <div class="selected-commanders" id="selectedCommanders" style="display:none;">
-            <h4>Comandante(s) Selecionado(s):</h4>
-            <div id="selectedCommandersList"></div>
-        </div>
-
-        <div class="wizard-nav">
-            <button class="btn-back" onclick="goToStep1()">&larr; Voltar</button>
-            <button class="btn-next" id="btnToStep3" disabled onclick="goToStep3()">Proximo: Confirmar &rarr;</button>
-        </div>
-    </div>
-
-    <!-- Step 3: Confirmation -->
-    <div class="step-panel" id="step3">
-        <h2>Confirme seu Deck</h2>
-
-        <div class="form-group" style="margin-bottom:20px;">
-            <label for="deckName">Nome do Deck</label>
-            <input type="text" id="deckName" placeholder="Ex: Krenko Goblins" value="">
-        </div>
-
-        <div class="deck-preview">
-            <div class="commander-preview" id="commanderPreview"></div>
-            <div>
-                <div class="confirmation-section">
-                    <h3>Deck (99 cartas)</h3>
-                    <div class="decklist-preview" id="decklistPreview"></div>
+30 Mountain
+...">{% if form_data %}{% if form_data.commander %}1 {{ form_data.commander }}
+{% endif %}{% if form_data.partner %}1 {{ form_data.partner }}
+{% endif %}{{ form_data.decklist }}{% endif %}</textarea>
                 </div>
-                <div class="deck-stats" id="deckStats"></div>
+
+                <div id="fileArea" hidden>
+                    <div class="drop-zone" id="fileUpload" role="button" tabindex="0">
+                        <input type="file" id="fileInput" accept=".txt,.dec,.dek,text/plain" hidden>
+                        {% icon 'upload-simple' %}
+                        <div><b>Clique para escolher</b> ou arraste o arquivo para cá</div>
+                        <div class="hint">.txt, .dec ou .dek exportado do seu construtor de decks</div>
+                        <div class="chip chip-brass" id="fileName" hidden></div>
+                    </div>
+                </div>
+
+                <div class="wizard-nav">
+                    <span class="hint" id="lineCount"></span>
+                    <button type="button" class="btn btn-primary" id="btnToStep2">Escolher comandante {% icon 'arrow-right' %}</button>
+                </div>
             </div>
+
+            <aside class="panel">
+                <div class="section-title"><h3>{% icon 'lightbulb' %} Como preparar a lista</h3></div>
+                <div class="tip">{% icon 'list-bullets' %}<div><b>Uma carta por linha</b><span>Quantidade e nome em inglês: <code>1 Sol Ring</code> ou <code>1x Sol Ring</code>.</span></div></div>
+                <div class="tip">{% icon 'crown' %}<div><b>Inclua o comandante</b><span>Ele entra na lista como qualquer carta. No próximo passo você aponta qual é.</span></div></div>
+                <div class="tip">{% icon 'export' %}<div><b>Exportando de outro site</b><span>Moxfield, Archidekt e Liga Magic têm a opção de exportar como texto. É só colar aqui.</span></div></div>
+                <div class="tip">{% icon 'stack' %}<div><b>100 cartas no total</b><span>99 no deck mais o comandante (ou 98 mais dois parceiros).</span></div></div>
+            </aside>
+        </div>
+    </section>
+
+    <!-- Passo 2: o comandante -->
+    <section class="step-panel" id="step2">
+        <div class="pick-tools">
+            <h2 style="flex: 1 1 100%">Quem comanda o deck?</h2>
+            <div class="input-icon">
+                {% icon 'magnifying-glass' %}
+                <input class="input" type="search" id="cardSearch" placeholder="Buscar na lista" aria-label="Buscar na lista" autocomplete="off">
+            </div>
+            <label class="check"><input type="checkbox" id="partnerCheck"> Dois comandantes (Partner, Background)</label>
         </div>
 
-        <div class="wizard-nav">
-            <button class="btn-back" onclick="goToStep2()">&larr; Voltar</button>
-            <button class="btn-confirm" onclick="confirmImport()">✓ Confirmar e Importar</button>
+        <div class="notice" id="allCardsNotice" style="margin-bottom: 18px" hidden>{% icon 'info' %}<span>Nenhuma criatura lendária foi reconhecida na lista. Mostrando todas as cartas para você escolher manualmente.</span></div>
+
+        <div class="pick-grid" id="cardsGrid"></div>
+
+        <div class="chosen-bar">
+            <div class="chosen-list" id="selectedCommanders">
+                <span class="muted" id="selectedHint">Clique na carta que será o comandante.</span>
+                <div class="chosen-list" id="selectedCommandersList"></div>
+            </div>
+            <div class="row">
+                <button type="button" class="btn btn-ghost" id="btnBackTo1">{% icon 'arrow-left' %} Voltar</button>
+                <button type="button" class="btn btn-primary" id="btnToStep3" disabled>Revisar {% icon 'arrow-right' %}</button>
+            </div>
         </div>
-    </div>
+    </section>
+
+    <!-- Passo 3: confirmar -->
+    <section class="step-panel" id="step3">
+        <div class="confirm">
+            <div class="confirm-cards" id="commanderPreview"></div>
+
+            <div class="panel stack" style="gap: 22px">
+                <div class="field">
+                    <label class="label" for="deckName">Nome do deck</label>
+                    <input class="input" type="text" id="deckName" maxlength="100" placeholder="Ex.: Krenko Goblins" value="{{ form_data.name|default:'' }}">
+                </div>
+
+                <div class="confirm-stats" id="deckStats"></div>
+
+                <div class="notice notice-error" id="missingNotice" hidden>{% icon 'warning-circle' %}<span id="missingText"></span></div>
+
+                <div class="field">
+                    <span class="label" id="decklistLabel">Cartas do deck</span>
+                    <div class="confirm-list" id="decklistPreview"></div>
+                </div>
+
+                <div class="wizard-nav" style="margin-top: 0">
+                    <button type="button" class="btn btn-ghost" id="btnBackTo2">{% icon 'arrow-left' %} Voltar</button>
+                    <button type="button" class="btn btn-primary btn-lg" id="btnConfirm">{% icon 'check' %} Salvar deck</button>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<div class="import-loading" id="loadingOverlay" aria-hidden="true">
+    <div class="loading">{% icon 'circle-notch' %}<span id="loadingText">Lendo a lista...</span></div>
 </div>
 
-<form id="importForm" method="post" style="display:none;">
+<form id="importForm" method="post" hidden>
     {% csrf_token %}
     <input type="hidden" name="name" id="formDeckName">
     <input type="hidden" name="commander" id="formCommander">
@@ -485,107 +276,115 @@ Dica: No Liga Magic, clique em Exportar > TXT"></textarea>
 
 {% block extra_js %}
 <script>
-    // Debug: catch all JavaScript errors
-    window.onerror = function(msg, url, line, col, error) {
-        console.error('JavaScript Error:', msg, 'at', url, ':', line, ':', col);
-        console.error('Error object:', error);
-        return false;
-    };
+(function () {
+    var esc = UI.escapeHtml;
+    var csrfToken = '{{ csrf_token }}';
 
-    console.log('Script loaded');
-    const csrfToken = '{{ csrf_token }}';
-    console.log('CSRF Token:', csrfToken ? 'present' : 'MISSING!');
+    // Estado
+    var parsedCards = [];           // [{qty, name, found, type_line, oracle_text, image_small, image_normal, ...}]
+    var selectedCommander = null;
+    var selectedPartner = null;
+    var partnerMode = false;
 
-    // State
-    let importMethod = 'paste';
-    let parsedCards = []; // [{qty, name, found, card_data}]
-    let selectedCommander = null;
-    let selectedPartner = null;
-    let partnerMode = false;
+    var textArea = document.getElementById('decklistText');
+    var grid = document.getElementById('cardsGrid');
+    var searchInput = document.getElementById('cardSearch');
 
-    // Step navigation
+    /* ---------- Navegacao entre passos ---------- */
     function setStep(step) {
-        document.querySelectorAll('.wizard-step').forEach((el, i) => {
-            el.classList.remove('active', 'completed');
-            if (i + 1 < step) el.classList.add('completed');
-            if (i + 1 === step) el.classList.add('active');
+        document.querySelectorAll('.step').forEach(function (el, index) {
+            el.classList.toggle('is-done', index + 1 < step);
+            el.classList.toggle('is-active', index + 1 === step);
         });
-        document.querySelectorAll('.step-panel').forEach(el => el.classList.remove('active'));
-        document.getElementById('step' + step).classList.add('active');
+        document.querySelectorAll('.step-panel').forEach(function (el) { el.classList.remove('is-active'); });
+        document.getElementById('step' + step).classList.add('is-active');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    function showLoading(show, text) {
+        if (text) document.getElementById('loadingText').textContent = text;
+        document.getElementById('loadingOverlay').classList.toggle('is-shown', show);
+    }
+
+    function showError(message) {
+        document.getElementById('errorText').textContent = message;
+        document.getElementById('errorMessage').hidden = false;
+        document.getElementById('errorMessage').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function hideError() {
+        document.getElementById('errorMessage').hidden = true;
+    }
+
+    /* ---------- Passo 1: colar ou carregar ---------- */
     function selectImportMethod(method) {
-        importMethod = method;
-        document.querySelectorAll('.import-option').forEach(el => {
-            el.classList.toggle('selected', el.dataset.method === method);
+        document.querySelectorAll('.tab[data-method]').forEach(function (tab) {
+            tab.classList.toggle('is-active', tab.dataset.method === method);
         });
-        document.getElementById('pasteArea').style.display = method === 'paste' ? 'block' : 'none';
-        document.getElementById('fileArea').style.display = method === 'file' ? 'block' : 'none';
+        document.getElementById('pasteArea').hidden = method !== 'paste';
+        document.getElementById('fileArea').hidden = method !== 'file';
     }
 
-    // File handling
-    function handleFileSelect(event) {
-        const file = event.target.files[0];
-        if (file) {
-            document.getElementById('fileName').textContent = file.name;
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                document.getElementById('decklistText').value = e.target.result;
-            };
-            reader.readAsText(file);
-        }
+    document.querySelectorAll('.tab[data-method]').forEach(function (tab) {
+        tab.addEventListener('click', function () { selectImportMethod(tab.dataset.method); });
+    });
+
+    function updateLineCount() {
+        var lines = textArea.value.split('\n').filter(function (line) { return line.trim(); }).length;
+        document.getElementById('lineCount').textContent = lines ? lines + (lines === 1 ? ' linha' : ' linhas') : '';
+    }
+    textArea.addEventListener('input', updateLineCount);
+    updateLineCount();
+
+    function readFile(file) {
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (event) {
+            textArea.value = event.target.result;
+            updateLineCount();
+            var nameEl = document.getElementById('fileName');
+            nameEl.textContent = file.name;
+            nameEl.hidden = false;
+            selectImportMethod('paste');
+            UI.toast('Arquivo carregado: ' + file.name, 'ok');
+        };
+        reader.onerror = function () { showError('Não consegui ler esse arquivo.'); };
+        reader.readAsText(file);
     }
 
-    // Drag and drop
-    const fileUpload = document.getElementById('fileUpload');
-    fileUpload.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        fileUpload.classList.add('dragover');
+    var fileUpload = document.getElementById('fileUpload');
+    var fileInput = document.getElementById('fileInput');
+    fileUpload.addEventListener('click', function () { fileInput.click(); });
+    fileUpload.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.click(); }
     });
-    fileUpload.addEventListener('dragleave', () => {
-        fileUpload.classList.remove('dragover');
-    });
-    fileUpload.addEventListener('drop', (e) => {
-        e.preventDefault();
-        fileUpload.classList.remove('dragover');
-        const file = e.dataTransfer.files[0];
-        if (file) {
-            document.getElementById('fileInput').files = e.dataTransfer.files;
-            handleFileSelect({target: {files: e.dataTransfer.files}});
-        }
+    fileInput.addEventListener('click', function (event) { event.stopPropagation(); });
+    fileInput.addEventListener('change', function () { readFile(fileInput.files[0]); });
+    fileUpload.addEventListener('dragover', function (event) { event.preventDefault(); fileUpload.classList.add('is-over'); });
+    fileUpload.addEventListener('dragleave', function () { fileUpload.classList.remove('is-over'); });
+    fileUpload.addEventListener('drop', function (event) {
+        event.preventDefault();
+        fileUpload.classList.remove('is-over');
+        readFile(event.dataTransfer.files[0]);
     });
 
-    // Go to Step 2
     async function goToStep2() {
-        console.log('goToStep2 called');
-        const textArea = document.getElementById('decklistText');
-        console.log('textArea element:', textArea);
-        const text = textArea ? textArea.value.trim() : '';
-        console.log('Decklist text length:', text.length);
-        console.log('First 100 chars:', text.substring(0, 100));
-
+        var text = textArea.value.trim();
         if (!text) {
-            showError('Por favor, cole ou carregue uma lista de cartas.');
+            showError('Cole ou carregue uma lista de cartas para continuar.');
             return;
         }
 
-        showLoading(true);
+        showLoading(true, 'Lendo a lista...');
         hideError();
 
         try {
-            console.log('Making fetch request to /decks/parse/');
-            const response = await fetch('/decks/parse/', {
+            var response = await fetch('/decks/parse/', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': csrfToken
-                },
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
                 body: JSON.stringify({ decklist: text })
             });
-
-            console.log('Response status:', response.status);
-            const data = await response.json();
-            console.log('Response data:', data);
+            var data = await response.json();
 
             if (data.error) {
                 showError(data.error);
@@ -594,177 +393,111 @@ Dica: No Liga Magic, clique em Exportar > TXT"></textarea>
             }
 
             parsedCards = data.cards || [];
-            console.log('Parsed cards:', parsedCards);
-            console.log('Found cards:', parsedCards.filter(c => c.found).length);
-            console.log('Not found cards:', parsedCards.filter(c => !c.found).length);
-
             if (parsedCards.length === 0) {
                 showError('Nenhuma carta encontrada na lista.');
                 showLoading(false);
                 return;
             }
 
-            renderCardsGrid();
+            document.querySelectorAll('.server-note').forEach(function (note) { note.hidden = true; });
             selectedCommander = null;
             selectedPartner = null;
+            searchInput.value = '';
+            renderCardsGrid();
             updateSelectedCommanders();
             setStep(2);
         } catch (err) {
-            console.error('Fetch error:', err);
-            showError('Erro ao processar lista: ' + err.message);
+            showError('Erro ao processar a lista: ' + err.message);
         }
 
         showLoading(false);
     }
 
-    function goToStep1() {
-        setStep(1);
+    /* ---------- Passo 2: escolher o comandante ---------- */
+    function isCommanderCandidate(card) {
+        if (!card.found) return false;
+        var typeLine = (card.type_line || '').toLowerCase();
+        var oracleText = (card.oracle_text || '').toLowerCase();
+
+        if (typeLine.includes('legendary') && typeLine.includes('creature')) return true;
+        if (oracleText.includes('can be your commander')) return true;
+        if (oracleText.includes('partner')) return true;
+        if (typeLine.includes('background')) return true;
+        if (typeLine.includes('legendary') && typeLine.includes('planeswalker')) return true;
+        return false;
     }
 
-    // Render cards grid for commander selection
+    function emptyGrid(message) {
+        grid.innerHTML = '<p class="muted" style="grid-column: 1 / -1; margin: 0; padding: 20px 0">' + esc(message) + '</p>';
+    }
+
     function renderCardsGrid() {
-        console.log('renderCardsGrid called, parsedCards length:', parsedCards.length);
+        var notice = document.getElementById('allCardsNotice');
+        notice.hidden = true;
 
-        const grid = document.getElementById('cardsGrid');
-        const searchTerm = document.getElementById('cardSearch').value.toLowerCase();
-
-        // Remove previous notice if exists
-        const existingNotice = document.getElementById('allCardsNotice');
-        if (existingNotice) existingNotice.remove();
-
-        // Check if we have any cards to show
-        if (!parsedCards || parsedCards.length === 0) {
-            grid.innerHTML = '<p style="color:#888;padding:20px;">Nenhuma carta foi parseada. Verifique o formato da lista.</p>';
+        if (!parsedCards.length) {
+            emptyGrid('Nenhuma carta foi lida. Verifique o formato da lista.');
             return;
         }
 
-        // First try to find valid commanders from found cards
-        // Commanders can be: legendary creatures, some planeswalkers, or cards with special text
-        const commanderCandidates = parsedCards.filter(card => {
-            if (!card.found) return false;
-            const typeLine = (card.type_line || '').toLowerCase();
-            const oracleText = (card.oracle_text || '').toLowerCase();
+        var searchTerm = searchInput.value.trim().toLowerCase();
+        var candidates = parsedCards.filter(isCommanderCandidate);
+        var showingAll = candidates.length === 0;
+        var cardsToShow = showingAll ? parsedCards : candidates;
+        var filtered = cardsToShow.filter(function (card) { return card.name.toLowerCase().includes(searchTerm); });
 
-            // Standard legendary creatures
-            if (typeLine.includes('legendary') && typeLine.includes('creature')) return true;
-
-            // Planeswalkers that can be commanders (check oracle text)
-            if (typeLine.includes('planeswalker') && oracleText.includes('can be your commander')) return true;
-
-            // Any card with "can be your commander" text
-            if (oracleText.includes('can be your commander')) return true;
-
-            // Partner commanders (usually have Partner keyword)
-            if (oracleText.includes('partner')) return true;
-
-            // Background cards (from Baldur's Gate)
-            if (typeLine.includes('background')) return true;
-
-            // Legendary planeswalkers (some sets allow them as commanders by default)
-            if (typeLine.includes('legendary') && typeLine.includes('planeswalker')) return true;
-
-            return false;
-        });
-
-        console.log('Commander candidates found:', commanderCandidates.length);
-        console.log('Commander candidates:', commanderCandidates.map(c => ({
-            name: c.name,
-            type_line: c.type_line,
-            oracle_text: (c.oracle_text || '').substring(0, 100)
-        })));
-
-        // Determine what to show:
-        // 1. If we found commander candidates, show them
-        // 2. Otherwise, show ALL cards (found or not) so user can select
-        let cardsToShow;
-        let showingAllCards = false;
-
-        if (commanderCandidates.length > 0) {
-            cardsToShow = commanderCandidates;
-        } else {
-            // Show all cards - user might need to select a commander that wasn't recognized
-            cardsToShow = parsedCards;
-            showingAllCards = true;
+        if (!filtered.length) {
+            emptyGrid(searchTerm ? 'Nenhuma carta com esse nome.' : 'Nenhuma carta disponível para seleção.');
+            return;
         }
 
-        // Apply search filter
-        const filteredCards = cardsToShow.filter(card => card.name.toLowerCase().includes(searchTerm));
+        notice.hidden = !showingAll;
 
-        grid.innerHTML = filteredCards.map(card => {
-            const isSelected = selectedCommander && selectedCommander.name === card.name;
-            const isPartner = selectedPartner && selectedPartner.name === card.name;
-            const isDisabled = !partnerMode && selectedCommander && !isSelected;
+        grid.innerHTML = filtered.map(function (card) {
+            var isCommander = selectedCommander && selectedCommander.name === card.name;
+            var isPartner = selectedPartner && selectedPartner.name === card.name;
+            var isDim = selectedCommander && !isCommander && !isPartner && (!partnerMode || selectedPartner);
 
-            let badge = '';
-            if (isSelected) badge = '<span class="selection-badge commander">Comandante</span>';
-            if (isPartner) badge = '<span class="selection-badge partner">Partner</span>';
+            var badge = '';
+            if (isCommander) badge = '<span class="chip pick-badge">' + UI.icon('crown') + ' Comandante</span>';
+            if (isPartner) badge = '<span class="chip pick-badge">' + UI.icon('crown') + ' Parceiro</span>';
 
-            const notFoundClass = !card.found ? 'not-found' : '';
-            const notFoundBadge = !card.found ? '<span style="color:#e94560;font-size:0.65rem;display:block;">Carta nao encontrada</span>' : '';
+            var image = card.image_normal || card.image_small;
+            var art = image
+                ? '<img src="' + esc(image) + '" alt="" loading="lazy">'
+                : '<span class="pick-blank">' + UI.icon('image') + esc(card.name) + '</span>';
 
-            return `
-                <div class="card-option ${isSelected ? 'selected' : ''} ${isPartner ? 'selected-partner' : ''} ${isDisabled ? 'disabled' : ''} ${notFoundClass}"
-                     onclick="selectCard('${card.name.replace(/'/g, "\\'")}')">
-                    <img src="${card.image_small || '/static/images/card-back.jpg'}" alt="${card.name}">
-                    <div class="card-info">
-                        <div class="card-name">${card.name}</div>
-                        <div class="card-type">${card.type_line || 'Tipo desconhecido'}</div>
-                        ${notFoundBadge}
-                    </div>
-                    ${badge}
-                </div>
-            `;
+            var typeLine = card.found
+                ? '<div class="pick-type">' + esc(card.type_line || 'Tipo desconhecido') + '</div>'
+                : '<div class="pick-type pick-missing">Carta não encontrada</div>';
+
+            return '<button type="button" class="pick ' + (isCommander ? 'is-commander ' : '') + (isPartner ? 'is-partner ' : '') + (isDim ? 'is-dim' : '') +
+                '" data-name="' + esc(card.name) + '" aria-pressed="' + (isCommander || isPartner ? 'true' : 'false') + '">' +
+                badge +
+                '<span class="card-art">' + art + '</span>' +
+                '<div class="pick-name">' + esc(card.name) + '</div>' +
+                typeLine +
+                '</button>';
         }).join('');
-
-        if (filteredCards.length === 0) {
-            if (parsedCards.length === 0) {
-                grid.innerHTML = '<p style="color:#888;padding:20px;">Nenhuma carta foi parseada. Verifique o formato da lista.</p>';
-            } else if (searchTerm) {
-                grid.innerHTML = '<p style="color:#888;padding:20px;">Nenhuma carta encontrada com esse nome.</p>';
-            } else {
-                grid.innerHTML = '<p style="color:#888;padding:20px;">Nenhuma carta disponivel para selecao.</p>';
-            }
-        } else if (showingAllCards && commanderCandidates.length === 0) {
-            // Add a notice that we're showing all cards
-            grid.insertAdjacentHTML('beforebegin',
-                '<p style="color:#f39c12;padding:10px;margin-bottom:10px;background:rgba(243,156,18,0.1);border-radius:8px;font-size:0.85rem;" id="allCardsNotice">' +
-                'Nenhuma criatura lendaria foi identificada automaticamente. Mostrando todas as cartas para selecao manual.</p>'
-            );
-        }
-    }
-
-    function filterCards() {
-        // Only filter if we have cards
-        if (parsedCards && parsedCards.length > 0) {
-            renderCardsGrid();
-        }
     }
 
     function selectCard(cardName) {
-        const card = parsedCards.find(c => c.name === cardName);
+        var card = parsedCards.find(function (c) { return c.name === cardName; });
         if (!card) return;
 
         if (partnerMode) {
             if (selectedCommander && selectedCommander.name === cardName) {
-                // Deselect commander
-                selectedCommander = null;
+                selectedCommander = selectedPartner;
+                selectedPartner = null;
             } else if (selectedPartner && selectedPartner.name === cardName) {
-                // Deselect partner
                 selectedPartner = null;
             } else if (!selectedCommander) {
                 selectedCommander = card;
-            } else if (!selectedPartner) {
-                selectedPartner = card;
             } else {
-                // Both selected, replace partner
                 selectedPartner = card;
             }
         } else {
-            if (selectedCommander && selectedCommander.name === cardName) {
-                selectedCommander = null;
-            } else {
-                selectedCommander = card;
-            }
+            selectedCommander = (selectedCommander && selectedCommander.name === cardName) ? null : card;
             selectedPartner = null;
         }
 
@@ -772,195 +505,135 @@ Dica: No Liga Magic, clique em Exportar > TXT"></textarea>
         updateSelectedCommanders();
     }
 
-    function togglePartnerMode() {
-        partnerMode = document.getElementById('partnerCheck').checked;
-        if (!partnerMode) {
-            selectedPartner = null;
-        }
+    grid.addEventListener('click', function (event) {
+        var pick = event.target.closest('.pick');
+        if (pick) selectCard(pick.dataset.name);
+    });
+
+    searchInput.addEventListener('input', function () {
+        if (parsedCards.length) renderCardsGrid();
+    });
+
+    document.getElementById('partnerCheck').addEventListener('change', function (event) {
+        partnerMode = event.target.checked;
+        if (!partnerMode) selectedPartner = null;
         renderCardsGrid();
         updateSelectedCommanders();
+    });
+
+    function chosenHtml(card, label, extraClass) {
+        var image = card.image_small || card.image_normal;
+        return '<div class="chosen ' + extraClass + '">' +
+            (image ? '<img src="' + esc(image) + '" alt="">' : '') +
+            '<div><small>' + label + '</small><span>' + esc(card.name) + '</span></div></div>';
     }
 
     function updateSelectedCommanders() {
-        const container = document.getElementById('selectedCommanders');
-        const list = document.getElementById('selectedCommandersList');
-        const btn = document.getElementById('btnToStep3');
+        var list = document.getElementById('selectedCommandersList');
+        var hint = document.getElementById('selectedHint');
+        var next = document.getElementById('btnToStep3');
 
         if (!selectedCommander) {
-            container.style.display = 'none';
-            btn.disabled = true;
+            list.innerHTML = '';
+            hint.hidden = false;
+            hint.textContent = partnerMode ? 'Clique nas duas cartas que comandam o deck.' : 'Clique na carta que será o comandante.';
+            next.disabled = true;
             return;
         }
 
-        container.style.display = 'block';
-        btn.disabled = false;
+        hint.hidden = true;
+        next.disabled = false;
+        list.innerHTML = chosenHtml(selectedCommander, 'Comandante', '') +
+            (selectedPartner ? chosenHtml(selectedPartner, 'Parceiro', 'is-partner') : '');
 
-        let html = `
-            <div class="commander-item">
-                <img src="${selectedCommander.image_small || '/static/images/card-back.jpg'}" alt="${selectedCommander.name}">
-                <div>
-                    <div style="color:#e94560;font-weight:bold;">Comandante</div>
-                    <div>${selectedCommander.name}</div>
-                </div>
-            </div>
-        `;
-
-        if (selectedPartner) {
-            html += `
-                <div class="commander-item">
-                    <img src="${selectedPartner.image_small || '/static/images/card-back.jpg'}" alt="${selectedPartner.name}">
-                    <div>
-                        <div style="color:#4ecdc4;font-weight:bold;">Partner</div>
-                        <div>${selectedPartner.name}</div>
-                    </div>
-                </div>
-            `;
-        }
-
-        list.innerHTML = html;
-
-        // Suggest deck name
-        if (!document.getElementById('deckName').value) {
-            document.getElementById('deckName').value = selectedCommander.name.split(',')[0];
-        }
+        var nameInput = document.getElementById('deckName');
+        if (!nameInput.value) nameInput.value = selectedCommander.name.split(',')[0];
     }
 
-    function goToStep2Back() {
-        setStep(2);
+    /* ---------- Passo 3: revisar ---------- */
+    function deckWithoutCommanders() {
+        return parsedCards.filter(function (card) {
+            if (card.name === selectedCommander.name) return false;
+            if (selectedPartner && card.name === selectedPartner.name) return false;
+            return true;
+        });
     }
 
-    // Go to Step 3
+    function figureHtml(card, label, extraClass) {
+        var image = card.image_normal || card.image_small;
+        return '<figure class="' + extraClass + '">' +
+            '<span class="card-art">' + (image ? '<img src="' + esc(image) + '" alt="">' : '') + '</span>' +
+            '<figcaption><small>' + label + '</small>' + esc(card.name) + '</figcaption></figure>';
+    }
+
+    function statHtml(value, label, color) {
+        return '<div class="stat"><span class="stat-value"' + (color ? ' style="color: var(--' + color + ')"' : '') + '>' + value +
+            '</span><span class="stat-label">' + label + '</span></div>';
+    }
+
     function goToStep3() {
         if (!selectedCommander) {
             showError('Selecione um comandante.');
             return;
         }
+        hideError();
 
-        // Build preview
-        const commanderPreview = document.getElementById('commanderPreview');
-        let cmdHtml = `
-            <img src="${selectedCommander.image_normal || selectedCommander.image_small || '/static/images/card-back.jpg'}" alt="${selectedCommander.name}">
-            <div class="name">${selectedCommander.name}</div>
-        `;
-        if (selectedPartner) {
-            cmdHtml += `
-                <div style="margin-top:15px;">
-                    <img src="${selectedPartner.image_normal || selectedPartner.image_small || '/static/images/card-back.jpg'}" alt="${selectedPartner.name}" style="width:150px;">
-                    <div class="name" style="color:#4ecdc4;">${selectedPartner.name}</div>
-                </div>
-            `;
+        document.getElementById('commanderPreview').innerHTML =
+            figureHtml(selectedCommander, 'Comandante', '') +
+            (selectedPartner ? figureHtml(selectedPartner, 'Parceiro', 'is-partner') : '');
+
+        var deckCards = deckWithoutCommanders();
+        document.getElementById('decklistPreview').innerHTML = deckCards.map(function (card) {
+            return '<div class="card-row ' + (card.found ? '' : 'is-missing') + '">' +
+                '<span class="card-row-qty">' + Number(card.qty) + '</span>' +
+                '<span class="card-row-name">' + esc(card.name) + '</span>' +
+                (card.found ? '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' : UI.icon('warning-circle')) +
+                '</div>';
+        }).join('');
+
+        var commanders = selectedPartner ? 2 : 1;
+        var totalCards = deckCards.reduce(function (sum, c) { return sum + c.qty; }, 0);
+        var foundCards = deckCards.filter(function (c) { return c.found; }).reduce(function (sum, c) { return sum + c.qty; }, 0);
+        var missing = totalCards - foundCards;
+        var grandTotal = totalCards + commanders;
+
+        document.getElementById('decklistLabel').textContent = 'Cartas do deck (' + totalCards + ')';
+        document.getElementById('deckStats').innerHTML =
+            statHtml(grandTotal, 'Total com comandante', grandTotal === 100 ? 'moss' : 'brass-hi') +
+            statHtml(totalCards, 'No deck', '') +
+            statHtml(commanders, commanders === 1 ? 'Comandante' : 'Comandantes', '') +
+            (missing > 0 ? statHtml(missing, 'Não encontradas', 'blood') : '');
+
+        var missingNotice = document.getElementById('missingNotice');
+        missingNotice.hidden = missing === 0;
+        if (missing > 0) {
+            document.getElementById('missingText').textContent = missing === 1
+                ? '1 carta não foi encontrada no banco e vai ficar fora do deck. Confira o nome em inglês.'
+                : missing + ' cartas não foram encontradas no banco e vão ficar fora do deck. Confira os nomes em inglês.';
         }
-        commanderPreview.innerHTML = cmdHtml;
-
-        // Build decklist preview
-        const decklistPreview = document.getElementById('decklistPreview');
-        const deckCards = parsedCards.filter(c => {
-            if (c.name === selectedCommander.name) return false;
-            if (selectedPartner && c.name === selectedPartner.name) return false;
-            return true;
-        });
-
-        decklistPreview.innerHTML = deckCards.map(card => `
-            <div class="card-row ${card.found ? '' : 'not-found'}">
-                <span class="qty">${card.qty}x</span>
-                <span class="name">${card.name}</span>
-                ${card.found ? '' : '<span style="color:#e94560;font-size:0.75rem;">(nao encontrada)</span>'}
-            </div>
-        `).join('');
-
-        // Stats
-        const totalCards = deckCards.reduce((sum, c) => sum + c.qty, 0);
-        const foundCards = deckCards.filter(c => c.found).reduce((sum, c) => sum + c.qty, 0);
-        const notFoundCards = totalCards - foundCards;
-
-        document.getElementById('deckStats').innerHTML = `
-            <div class="stat">
-                <div class="value">${totalCards}</div>
-                <div class="label">Cartas no Deck</div>
-            </div>
-            <div class="stat">
-                <div class="value" style="color:#4ecdc4;">${foundCards}</div>
-                <div class="label">Encontradas</div>
-            </div>
-            ${notFoundCards > 0 ? `
-            <div class="stat">
-                <div class="value" style="color:#e94560;">${notFoundCards}</div>
-                <div class="label">Nao Encontradas</div>
-            </div>
-            ` : ''}
-            <div class="stat">
-                <div class="value">${partnerMode && selectedPartner ? 2 : 1}</div>
-                <div class="label">Comandante(s)</div>
-            </div>
-        `;
 
         setStep(3);
     }
 
-    // Confirm import
     function confirmImport() {
-        const deckName = document.getElementById('deckName').value.trim() || selectedCommander.name;
+        var deckName = document.getElementById('deckName').value.trim() || selectedCommander.name;
+        var decklistText = deckWithoutCommanders().map(function (c) { return c.qty + ' ' + c.name; }).join('\n');
 
-        // Build decklist without commander(s)
-        const deckCards = parsedCards.filter(c => {
-            if (c.name === selectedCommander.name) return false;
-            if (selectedPartner && c.name === selectedPartner.name) return false;
-            return true;
-        });
-
-        const decklistText = deckCards.map(c => `${c.qty} ${c.name}`).join('\n');
-
-        // Fill form and submit
         document.getElementById('formDeckName').value = deckName;
         document.getElementById('formCommander').value = selectedCommander.name;
         document.getElementById('formPartner').value = selectedPartner ? selectedPartner.name : '';
         document.getElementById('formDecklist').value = decklistText;
 
-        showLoading(true);
+        showLoading(true, 'Validando e salvando o deck...');
         document.getElementById('importForm').submit();
     }
 
-    // Utilities
-    function showLoading(show) {
-        document.getElementById('loadingOverlay').classList.toggle('show', show);
-    }
-
-    function showError(msg) {
-        const el = document.getElementById('errorMessage');
-        el.textContent = msg;
-        el.style.display = 'block';
-    }
-
-    function hideError() {
-        document.getElementById('errorMessage').style.display = 'none';
-    }
-
-    // Initialize when DOM is ready
-    document.addEventListener('DOMContentLoaded', function() {
-        console.log('DOM loaded');
-
-        // Add click handler for step 2 button
-        const btn = document.getElementById('btnToStep2');
-        if (btn) {
-            console.log('Button found, adding click handler');
-            console.log('goToStep2 is:', typeof goToStep2, goToStep2);
-            btn.addEventListener('click', async function(e) {
-                e.preventDefault();
-                console.log('Button clicked, calling goToStep2...');
-                console.log('typeof goToStep2:', typeof goToStep2);
-                try {
-                    await goToStep2();
-                } catch (err) {
-                    console.error('Error calling goToStep2:', err);
-                }
-            });
-        } else {
-            console.error('Button NOT found!');
-        }
-
-        // Ensure step 1 is active on page load
-        setStep(1);
-        console.log('Step 1 set as active');
-    });
+    /* ---------- Botoes ---------- */
+    document.getElementById('btnToStep2').addEventListener('click', goToStep2);
+    document.getElementById('btnBackTo1').addEventListener('click', function () { setStep(1); });
+    document.getElementById('btnToStep3').addEventListener('click', goToStep3);
+    document.getElementById('btnBackTo2').addEventListener('click', function () { setStep(2); });
+    document.getElementById('btnConfirm').addEventListener('click', confirmImport);
+})();
 </script>
 {% endblock %}

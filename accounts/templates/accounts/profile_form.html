@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+{% block title %}{% if editing %}Editar perfil{% else %}Novo perfil{% endif %} - MTG Commander{% endblock %}
+{% block navbar %}{% if editing %}{% include 'includes/navbar.html' %}{% endif %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .pf { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 34px; align-items: start; text-align: left; }
+    .pf-preview { display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 6px; text-align: center; }
+    .pf-preview .avatar { --size: 168px; }
+    .pf-preview-name { font-family: var(--font-display); font-size: 1.6rem; line-height: 1.1; word-break: break-word; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+    .swatch { position: relative; }
+    .swatch input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+    .swatch span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--c); color: #fff; box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 3px transparent; transition: transform .18s var(--ease), box-shadow .18s; }
+    .swatch span .icon { opacity: 0; width: 18px; height: 18px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .5)); }
+    .swatch input:checked + span { box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--c); transform: scale(1.08); }
+    .swatch input:checked + span .icon { opacity: 1; }
+    .swatch input:focus-visible + span { outline: 2px solid var(--brass-hi); outline-offset: 5px; }
+    .pf-stage { width: min(780px, 100%); }
+    @media (max-width: 720px) { .pf { grid-template-columns: minmax(0, 1fr); gap: 22px; } .pf-preview .avatar { --size: 132px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="{% if editing %}page page-narrow{% else %}stage{% endif %}">
+<div class="{% if not editing %}pf-stage{% endif %}">
+    <div class="{% if editing %}page-head{% else %}center{% endif %}" {% if not editing %}style="margin-bottom: 30px"{% endif %}>
+        <div>
+            <div class="eyebrow">{% if editing %}Seu perfil{% else %}Novo jogador{% endif %}</div>
+            <h1>{% if editing %}Editar perfil{% else %}Como te chamam na mesa?{% endif %}</h1>
+        </div>
+    </div>
+
+    <form method="post" enctype="multipart/form-data" class="panel pf">
+        {% csrf_token %}
+        <div class="pf-preview">
+            <span class="avatar" id="previewAvatar" style="--player: {{ color }}">
+                {% if profile.photo_url %}<img src="{{ profile.photo_url }}" alt="" id="previewImg">{% else %}<span class="avatar-initials" id="previewInitials">{{ profile.initials|default:'?' }}</span>{% endif %}
+            </span>
+            <div class="pf-preview-name" id="previewName">{{ name|default:'Seu nome' }}</div>
+            <div class="row row-wrap" style="justify-content: center">
+                <label class="btn btn-ghost btn-sm">{% icon 'camera' %} <span id="photoLabel">{% if profile.photo_url %}Trocar foto{% else %}Escolher foto{% endif %}</span>
+                    <input type="file" name="photo" id="photoInput" accept="image/*" hidden>
+                </label>
+                <button type="button" class="btn btn-quiet btn-sm" id="removePhoto" {% if not profile.photo_url %}hidden{% endif %}>{% icon 'trash' %} Remover</button>
+            </div>
+            <input type="hidden" name="remove_photo" id="removePhotoField" value="0">
+        </div>
+
+        <div class="stack" style="gap: 22px">
+            {% if error %}
+            <div class="notice notice-error">{% icon 'warning-circle' %}<span>{{ error }}</span></div>
+            {% endif %}
+            <div class="field">
+                <label class="label" for="nameInput">Nome</label>
+                <input class="input" id="nameInput" type="text" name="name" value="{{ name }}" maxlength="30" placeholder="Como aparece para os outros" required {% if not editing %}autofocus{% endif %}>
+            </div>
+            <div class="field">
+                <span class="label">Sua cor na mesa</span>
+                <div class="swatches">
+                    {% for c in colors %}
+                    <label class="swatch" style="--c: {{ c }}"><input type="radio" name="color" value="{{ c }}" {% if c == color %}checked{% endif %}><span>{% icon 'check' %}</span></label>
+                    {% endfor %}
+                    {% if color not in colors %}
+                    <label class="swatch" style="--c: {{ color }}"><input type="radio" name="color" value="{{ color }}" checked><span>{% icon 'check' %}</span></label>
+                    {% endif %}
+                </div>
+                <span class="hint">É o anel em volta da sua foto, no lobby e na partida.</span>
+            </div>
+            <div class="row" style="justify-content: flex-end; margin-top: 6px">
+                <a href="{% if editing %}/perfis/{{ profile.slug }}/{% else %}/perfis/{% endif %}" class="btn btn-quiet">Cancelar</a>
+                <button type="submit" class="btn btn-primary">{% icon 'check' %} {% if editing %}Salvar{% else %}Criar perfil e jogar{% endif %}</button>
+            </div>
+        </div>
+    </form>
+</div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var avatar = document.getElementById('previewAvatar');
+    var nameInput = document.getElementById('nameInput');
+    var previewName = document.getElementById('previewName');
+    var photoInput = document.getElementById('photoInput');
+    var removeButton = document.getElementById('removePhoto');
+    var removeField = document.getElementById('removePhotoField');
+    var photoLabel = document.getElementById('photoLabel');
+
+    function showInitials() {
+        avatar.innerHTML = '<span class="avatar-initials">' + UI.escapeHtml(UI.initials(nameInput.value)) + '</span>';
+    }
+
+    nameInput.addEventListener('input', function () {
+        previewName.textContent = nameInput.value.trim() || 'Seu nome';
+        if (!avatar.querySelector('img')) showInitials();
+    });
+
+    document.querySelectorAll('input[name=color]').forEach(function (radio) {
+        radio.addEventListener('change', function () { avatar.style.setProperty('--player', radio.value); });
+    });
+
+    /* Foto de celular costuma ter varios MB: reduz para 1024px antes de enviar */
+    function shrink(file, done) {
+        var image = new Image();
+        image.onload = function () {
+            var scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.round(image.width * scale);
+            canvas.height = Math.round(image.height * scale);
+            canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(function (blob) {
+                URL.revokeObjectURL(image.src);
+                if (!blob || typeof DataTransfer === 'undefined') return done(file);
+                try {
+                    var transfer = new DataTransfer();
+                    transfer.items.add(new File([blob], 'foto.jpg', { type: 'image/jpeg' }));
+                    photoInput.files = transfer.files;
+                } catch (err) { /* navegador antigo: envia o arquivo original */ }
+                done(photoInput.files[0] || file);
+            }, 'image/jpeg', 0.88);
+        };
+        image.onerror = function () { done(null); };
+        image.src = URL.createObjectURL(file);
+    }
+
+    photoInput.addEventListener('change', function () {
+        var original = photoInput.files[0];
+        if (!original) return;
+        shrink(original, function (file) {
+            if (!file) {
+                UI.toast('Não consegui ler essa imagem', 'error');
+                photoInput.value = '';
+                return;
+            }
+            if (file.size > 8 * 1024 * 1024) {
+                UI.toast('A foto passa de 8 MB', 'error');
+                photoInput.value = '';
+                return;
+            }
+            var preview = document.createElement('img');
+            preview.alt = '';
+            preview.src = URL.createObjectURL(file);
+            avatar.innerHTML = '';
+            avatar.appendChild(preview);
+            removeField.value = '0';
+            removeButton.hidden = false;
+            photoLabel.textContent = 'Trocar foto';
+        });
+    });
+
+    removeButton.addEventListener('click', function () {
+        photoInput.value = '';
+        removeField.value = '1';
+        removeButton.hidden = true;
+        photoLabel.textContent = 'Escolher foto';
+        showInitials();
+    });
+})();
+</script>
+{% endblock %}

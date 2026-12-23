@@ -1,0 +1,13 @@
+<a href="/decks/{{ deck.id }}/" class="deck-card reveal" style="--i: {{ i|default:0 }}">
+    <div class="art-banner deck-card-art">
+        {% if deck.commander.image_normal %}<img src="{{ deck.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}
+        <div class="art-content">
+            <span class="mana-row">{{ deck.color_identity|pips }}</span>
+            {% if not deck.is_valid %}<span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>{% endif %}
+        </div>
+    </div>
+    <div class="deck-card-body">
+        <h3 class="truncate">{{ deck.name }}</h3>
+        <div class="small muted truncate">{% icon 'crown' 'icon-sm' %} {{ deck.commander.name|default:"Sem comandante" }}{% if deck.partner_commander %} + {{ deck.partner_commander.name }}{% endif %}</div>
+    </div>
+</a>

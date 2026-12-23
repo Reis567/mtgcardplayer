@@ -1,0 +1,1 @@
+<span class="avatar avatar-{{ size }} {{ extra_class }}" style="--player: {{ profile.avatar_color|default:'#c9a24b' }}">{% if profile.photo_url %}<img src="{{ profile.photo_url }}" alt="">{% else %}<span class="avatar-initials">{{ profile.initials }}</span>{% endif %}</span>

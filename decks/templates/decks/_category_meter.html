@@ -1,0 +1,15 @@
+<div class="cat {% if count < rec.min %}cat-low{% elif count < rec.ideal %}cat-ok{% else %}cat-good{% endif %}">
+    <div class="cat-head">
+        <span class="cat-name">{% icon icon_name %} {{ label }}</span>
+        <span class="cat-value"><b>{{ count }}</b> / {{ rec.ideal }}</span>
+    </div>
+    <div class="cat-track">
+        <span class="cat-fill" style="width: {% widthratio count rec.ideal 100 %}%"></span>
+        <span class="cat-min" style="left: {% widthratio rec.min rec.ideal 100 %}%" title="Mínimo: {{ rec.min }}"></span>
+    </div>
+    <div class="cat-note">
+        {% if count < rec.min %}Abaixo do mínimo de {{ rec.min }}
+        {% elif count < rec.ideal %}Acima do mínimo, abaixo do ideal
+        {% else %}Dentro do ideal{% endif %}
+    </div>
+</div>

@@ -5,6 +5,8 @@ e testando o fluxo real em produção por script (login, lobby, partida, WebSock
 Os itens de interface **não foram testados em navegador**: "confirmado" abaixo quer dizer
 confirmado lendo o código. As referências de linha são da versão 0.8.0.
 
+> **Atualização:** a interface foi refeita e a entrada por apelido deu lugar a perfis com foto. Veja `docs/VISUAL-E-PERFIS.md`. As descrições de tela abaixo são do app antes disso.
+
 ## 1. O que o app é hoje
 
 Uma **mesa virtual manual** de Commander no navegador, para 2 a 6 jogadores, com:

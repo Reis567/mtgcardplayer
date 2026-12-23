@@ -709,9 +709,12 @@ class CardAssistantView(View):
 
         if similar_to:
             # Buscar o card de referencia
-            selected_card = Card.objects.filter(
-                Q(name__iexact=similar_to) | Q(name__icontains=similar_to)
-            ).first()
+            # Nome exato primeiro; as versoes digitais "A-..." (Alchemy) ficam por ultimo
+            selected_card = (
+                Card.objects.filter(name__iexact=similar_to).first()
+                or Card.objects.filter(name__icontains=similar_to).exclude(name__startswith='A-').first()
+                or Card.objects.filter(name__icontains=similar_to).first()
+            )
 
             if selected_card:
                 # Buscar cards candidatos (excluindo o proprio e duplicatas por nome)

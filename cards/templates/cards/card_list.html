@@ -1,17 +1,46 @@
-{% extends 'cards/base.html' %}
+{% extends 'base.html' %}
+{% block title %}Pesquisa rápida - MTG Commander{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='cards' %}{% endblock %}
 
-{% block title %}MTG Cards - Pesquisa{% endblock %}
+{% block extra_css %}
+<style>
+    .cl-form { display: grid; grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr)) auto; gap: 14px; align-items: end; }
+    .cl-form .row { gap: 8px; }
+    .cl-count { margin: 24px 0 18px; color: var(--bone-2); }
+    .cl-count strong { color: var(--bone); font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 4px; }
+    .cl-noimg { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; font-family: var(--font-display); color: var(--bone-2); border: 1px solid var(--line); border-radius: inherit; }
+    .cl-noimg .icon { width: 30px; height: 30px; color: var(--ink-4); }
+    .cl-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+    .cl-meta .mana { width: 15px; height: 15px; margin: 0 1px; }
+    @media (max-width: 900px) { .cl-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cl-form .cl-wide { grid-column: 1 / -1; } }
+    @media (max-width: 720px) { .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="search-form">
-    <form method="get">
-        <div class="form-group" style="flex: 2;">
-            <label for="search">Pesquisar</label>
-            <input type="text" id="search" name="search" value="{{ search }}" placeholder="Nome, texto ou tipo...">
+<main class="page page-wide">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Cartas</div>
+            <h1>Pesquisa rápida</h1>
+            <p>Busca simples por nome, texto ou tipo. Para filtros completos, use o catálogo.</p>
         </div>
-        <div class="form-group">
-            <label for="color">Cor</label>
-            <select id="color" name="color">
+        <div class="page-actions">
+            <a href="{% url 'card_catalog' %}" class="btn btn-ghost">{% icon 'cards' %} Abrir o catálogo</a>
+        </div>
+    </header>
+
+    <form method="get" class="panel cl-form">
+        <div class="field cl-wide">
+            <label class="label" for="search">Pesquisar</label>
+            <div class="input-icon">
+                {% icon 'magnifying-glass' %}
+                <input class="input" type="text" id="search" name="search" value="{{ search }}" placeholder="Nome, texto ou tipo">
+            </div>
+        </div>
+        <div class="field">
+            <label class="label" for="color">Cor</label>
+            <select class="select" id="color" name="color">
                 <option value="">Todas</option>
                 <option value="W" {% if color == 'W' %}selected{% endif %}>Branco</option>
                 <option value="U" {% if color == 'U' %}selected{% endif %}>Azul</option>
@@ -20,82 +49,80 @@
                 <option value="G" {% if color == 'G' %}selected{% endif %}>Verde</option>
             </select>
         </div>
-        <div class="form-group">
-            <label for="rarity">Raridade</label>
-            <select id="rarity" name="rarity">
+        <div class="field">
+            <label class="label" for="rarity">Raridade</label>
+            <select class="select" id="rarity" name="rarity">
                 <option value="">Todas</option>
-                <option value="common" {% if rarity == 'common' %}selected{% endif %}>Common</option>
-                <option value="uncommon" {% if rarity == 'uncommon' %}selected{% endif %}>Uncommon</option>
-                <option value="rare" {% if rarity == 'rare' %}selected{% endif %}>Rare</option>
-                <option value="mythic" {% if rarity == 'mythic' %}selected{% endif %}>Mythic</option>
+                <option value="common" {% if rarity == 'common' %}selected{% endif %}>Comum</option>
+                <option value="uncommon" {% if rarity == 'uncommon' %}selected{% endif %}>Incomum</option>
+                <option value="rare" {% if rarity == 'rare' %}selected{% endif %}>Rara</option>
+                <option value="mythic" {% if rarity == 'mythic' %}selected{% endif %}>Mítica</option>
             </select>
         </div>
-        <div class="form-group">
-            <label for="set">Set Code</label>
-            <input type="text" id="set" name="set" value="{{ set }}" placeholder="ex: neo, one">
+        <div class="field">
+            <label class="label" for="set">Código da coleção</label>
+            <input class="input" type="text" id="set" name="set" value="{{ set }}" placeholder="ex.: neo, one">
         </div>
-        <button type="submit">Pesquisar</button>
-        <a href="{% url 'card_list' %}"><button type="button" class="btn-secondary">Limpar</button></a>
+        <div class="row cl-wide">
+            <button type="submit" class="btn btn-primary">{% icon 'magnifying-glass' %} Pesquisar</button>
+            <a href="{% url 'card_list' %}" class="btn btn-quiet">Limpar</a>
+        </div>
     </form>
-</div>
 
-<div class="stats">
-    {% if search or color or rarity or set %}
-        Encontradas {{ page_obj.paginator.count }} cartas
-    {% else %}
-        Total de {{ total_cards }} cartas no banco de dados
-    {% endif %}
-</div>
-
-{% if cards %}
-<div class="cards-grid">
-    {% for card in cards %}
-    <div class="card-item">
-        {% if card.image_normal %}
-        <img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy">
+    <div class="cl-count">
+        {% if search or color or rarity or set %}
+        <strong>{{ page_obj.paginator.count }}</strong>carta{{ page_obj.paginator.count|pluralize }} encontrada{{ page_obj.paginator.count|pluralize }}
         {% else %}
-        <div class="no-image">Sem imagem</div>
+        <strong>{{ total_cards }}</strong>cartas na base
         {% endif %}
-        <div class="card-info">
-            <h3 title="{{ card.name }}">{{ card.name }}</h3>
-            <div class="meta">
-                <span class="rarity-{{ card.rarity }}">{{ card.rarity|title }}</span>
-                - {{ card.set_code|upper }}
-            </div>
-            {% if card.mana_cost %}
-            <div class="mana">{{ card.mana_cost }}</div>
-            {% endif %}
-        </div>
     </div>
-    {% endfor %}
-</div>
 
-{% if page_obj.has_other_pages %}
-<div class="pagination">
-    {% if page_obj.has_previous %}
-        <a href="?{% if search %}search={{ search }}&{% endif %}{% if color %}color={{ color }}&{% endif %}{% if rarity %}rarity={{ rarity }}&{% endif %}{% if set %}set={{ set }}&{% endif %}page=1">&laquo; Primeira</a>
-        <a href="?{% if search %}search={{ search }}&{% endif %}{% if color %}color={{ color }}&{% endif %}{% if rarity %}rarity={{ rarity }}&{% endif %}{% if set %}set={{ set }}&{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
+    {% if cards %}
+    <div class="card-grid">
+        {% for card in cards %}
+        <a href="{% url 'card_detail' card_id=card.id %}" class="card-tile" title="{{ card.name }}">
+            <span class="card-art">
+                {% if card.image_normal %}
+                <img src="{{ card.image_normal }}" alt="" loading="lazy">
+                {% else %}
+                <span class="cl-noimg">{% icon 'cards' %}{{ card.name }}</span>
+                {% endif %}
+            </span>
+            <span class="card-tile-name truncate" style="display: block">{{ card.name }}</span>
+            <span class="card-tile-meta cl-meta">
+                <span class="rarity-{{ card.rarity }}">{% if card.rarity == 'common' %}Comum{% elif card.rarity == 'uncommon' %}Incomum{% elif card.rarity == 'rare' %}Rara{% elif card.rarity == 'mythic' %}Mítica{% else %}{{ card.rarity|title }}{% endif %} &middot; {{ card.set_code|upper }}</span>
+                <span>{{ card.mana_cost|mana }}</span>
+            </span>
+        </a>
+        {% endfor %}
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="pager" aria-label="Páginas">
+        {% if page_obj.has_previous %}
+        <a href="?search={{ search|urlencode }}&color={{ color|urlencode }}&rarity={{ rarity|urlencode }}&set={{ set|urlencode }}&page=1" aria-label="Primeira página">{% icon 'caret-double-left' %}</a>
+        <a href="?search={{ search|urlencode }}&color={{ color|urlencode }}&rarity={{ rarity|urlencode }}&set={{ set|urlencode }}&page={{ page_obj.previous_page_number }}" aria-label="Página anterior">{% icon 'caret-left' %}</a>
+        {% endif %}
+        <span class="is-current">{{ page_obj.number }}</span>
+        <span class="is-gap" style="min-width: 0; padding: 0 6px">de {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?search={{ search|urlencode }}&color={{ color|urlencode }}&rarity={{ rarity|urlencode }}&set={{ set|urlencode }}&page={{ page_obj.next_page_number }}" aria-label="Próxima página">{% icon 'caret-right' %}</a>
+        <a href="?search={{ search|urlencode }}&color={{ color|urlencode }}&rarity={{ rarity|urlencode }}&set={{ set|urlencode }}&page={{ page_obj.paginator.num_pages }}" aria-label="Última página">{% icon 'caret-double-right' %}</a>
+        {% endif %}
+    </nav>
     {% endif %}
 
-    <span class="current">
-        Pagina {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
-    </span>
-
-    {% if page_obj.has_next %}
-        <a href="?{% if search %}search={{ search }}&{% endif %}{% if color %}color={{ color }}&{% endif %}{% if rarity %}rarity={{ rarity }}&{% endif %}{% if set %}set={{ set }}&{% endif %}page={{ page_obj.next_page_number }}">Proxima</a>
-        <a href="?{% if search %}search={{ search }}&{% endif %}{% if color %}color={{ color }}&{% endif %}{% if rarity %}rarity={{ rarity }}&{% endif %}{% if set %}set={{ set }}&{% endif %}page={{ page_obj.paginator.num_pages }}">Ultima &raquo;</a>
-    {% endif %}
-</div>
-{% endif %}
-
-{% else %}
-<div class="stats" style="margin-top: 50px;">
-    {% if total_cards == 0 %}
-        <p>Nenhuma carta no banco de dados.</p>
-        <p style="margin-top: 10px;">Execute: <code>python manage.py import_cards</code></p>
     {% else %}
-        <p>Nenhuma carta encontrada com os filtros selecionados.</p>
+    <div class="panel empty">
+        {% icon 'cards' %}
+        {% if total_cards == 0 %}
+        <h3>A base de cartas está vazia</h3>
+        <p>Rode <span class="kbd">python manage.py import_cards</span> no servidor para baixar as cartas da Scryfall.</p>
+        {% else %}
+        <h3>Nenhuma carta encontrada</h3>
+        <p>Tente outro termo ou tire algum filtro.</p>
+        {% endif %}
+    </div>
     {% endif %}
-</div>
-{% endif %}
+</main>
 {% endblock %}

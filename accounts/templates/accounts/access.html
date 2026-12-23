@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Entrar - MTG Commander{% endblock %}
+{% block navbar %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .gate { width: min(440px, 100%); }
+    .gate h1 { white-space: nowrap; font-size: clamp(1.9rem, 6vw, 2.7rem); }
+    .gate form { width: min(380px, 100%); margin-left: auto; margin-right: auto; }
+    .gate .input { text-align: center; font-size: 1.15rem; letter-spacing: .24em; min-height: 54px; }
+    .gate .input::placeholder { letter-spacing: .04em; font-size: .95rem; }
+    .gate-fan { position: relative; width: 260px; height: 128px; margin: 0 auto 26px; }
+    .gate-fan span {
+        position: absolute; left: 50%; bottom: 0; width: 74px; height: 104px; margin-left: -37px;
+        border-radius: 7px; border: 1px solid rgba(212, 168, 75, .45);
+        background: linear-gradient(160deg, #1f2c29, #121a18); box-shadow: 0 10px 24px rgba(0, 0, 0, .5);
+        transform-origin: 50% 260%; display: grid; place-items: start; padding: 9px 0 0 9px; color: var(--brass);
+        animation: fan .9s var(--ease) both;
+    }
+    .gate-fan span:nth-child(1) { --r: -24deg; animation-delay: .05s; }
+    .gate-fan span:nth-child(2) { --r: -12deg; animation-delay: .1s; }
+    .gate-fan span:nth-child(3) { --r: 0deg; animation-delay: .15s; }
+    .gate-fan span:nth-child(4) { --r: 12deg; animation-delay: .2s; }
+    .gate-fan span:nth-child(5) { --r: 24deg; animation-delay: .25s; }
+    .gate-fan .icon { width: 18px; height: 18px; opacity: .9; }
+    @keyframes fan { from { transform: rotate(0deg); opacity: 0; } to { transform: rotate(var(--r)); opacity: 1; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="stage">
+    <div class="gate">
+        <div class="gate-fan" aria-hidden="true">
+            <span>{% icon 'sun' %}</span><span>{% icon 'drop' %}</span><span>{% icon 'skull' %}</span><span>{% icon 'fire' %}</span><span>{% icon 'tree' %}</span>
+        </div>
+        <div class="eyebrow">MTG Commander</div>
+        <h1>A mesa está posta</h1>
+        <p class="stage-sub">Digite o código da mesa. Só pedimos uma vez neste aparelho.</p>
+
+        <form method="post" class="stack" style="margin-top: 28px">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% if error %}
+            <div class="notice notice-error">{% icon 'warning-circle' %}<span>{{ error }}</span></div>
+            {% endif %}
+            <input class="input" type="password" name="code" placeholder="Código da mesa" aria-label="Código da mesa" autocomplete="current-password" required autofocus>
+            <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'door-open' %} Entrar</button>
+        </form>
+    </div>
+</main>
+{% endblock %}

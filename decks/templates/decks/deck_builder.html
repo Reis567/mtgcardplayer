@@ -1,828 +1,394 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Construtor de Deck - MTG Commander</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
-            color: #eee;
-            min-height: 100vh;
-        }
-        .container { max-width: 1400px; margin: 0 auto; padding: 30px 20px; }
+{% extends 'base.html' %}
+{% block title %}Construtor de deck - MTG Commander{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='builder' %}{% endblock %}
 
-        /* Header */
-        .page-header {
-            text-align: center;
-            padding: 40px 20px;
-            background: linear-gradient(135deg, rgba(233, 69, 96, 0.1), rgba(78, 205, 196, 0.1));
-            border-radius: 20px;
-            margin-bottom: 30px;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-        .page-header h1 {
-            font-size: 2.5rem;
-            margin-bottom: 15px;
-            background: linear-gradient(135deg, #fff, #4ecdc4);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-        .page-header p { color: #888; font-size: 1.1rem; }
+{% block extra_css %}
+<style>
+    .seek { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+    .seek .input { min-height: 54px; font-size: 1.05rem; }
+    .seek .btn { min-height: 54px; }
 
-        /* Search Section */
-        .search-section {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 30px;
-            margin-bottom: 30px;
-        }
-        .search-row {
-            display: flex;
-            gap: 15px;
-            align-items: flex-end;
-        }
-        .search-group { flex: 1; position: relative; }
-        .search-group label {
-            display: block;
-            margin-bottom: 8px;
-            color: #888;
-            font-size: 0.9rem;
-        }
-        .search-group input {
-            width: 100%;
-            padding: 14px 18px;
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            border-radius: 10px;
-            background: rgba(0, 0, 0, 0.3);
-            color: #fff;
-            font-size: 1rem;
-            transition: border-color 0.2s;
-        }
-        .search-group input:focus {
-            outline: none;
-            border-color: #4ecdc4;
-        }
+    .cmd { position: relative; display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 32px; padding: 28px; overflow: hidden; }
+    .cmd-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; opacity: .2; filter: saturate(1.15); -webkit-mask-image: linear-gradient(100deg, transparent 18%, #000 75%); mask-image: linear-gradient(100deg, transparent 18%, #000 75%); pointer-events: none; }
+    .cmd > :not(.cmd-bg) { position: relative; }
+    .cmd h2 { font-size: clamp(1.6rem, 3vw, 2.3rem); }
+    .cmd-type { color: var(--bone-2); margin-top: 6px; }
+    .cmd-cost { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
+    .cmd-cost .mana { width: 22px; height: 22px; }
+    .cmd-oracle { margin-top: 16px; padding: 14px 16px; max-width: 68ch; background: rgba(8, 12, 11, .55); border: 1px solid var(--line-soft); border-left: 2px solid var(--brass); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: .93rem; }
+    .cmd-stats { display: flex; gap: 34px; flex-wrap: wrap; margin-top: 22px; }
+    .cmd-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
 
-        /* Autocomplete */
-        .autocomplete-dropdown {
-            position: absolute;
-            top: 100%;
-            left: 0;
-            right: 0;
-            background: #1a1a2e;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 10px;
-            max-height: 350px;
-            overflow-y: auto;
-            z-index: 100;
-            display: none;
-            margin-top: 5px;
-        }
-        .autocomplete-dropdown.active { display: block; }
-        .autocomplete-item {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 12px 15px;
-            cursor: pointer;
-            transition: background 0.2s;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-        }
-        .autocomplete-item:last-child { border-bottom: none; }
-        .autocomplete-item:hover, .autocomplete-item.active {
-            background: rgba(78, 205, 196, 0.15);
-        }
-        .autocomplete-item img {
-            width: 45px;
-            height: 63px;
-            object-fit: cover;
-            border-radius: 4px;
-            flex-shrink: 0;
-        }
-        .autocomplete-item-info { flex: 1; min-width: 0; }
-        .autocomplete-item-name {
-            font-weight: 600;
-            margin-bottom: 3px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .autocomplete-item-type {
-            font-size: 0.8rem;
-            color: #888;
-        }
-        .autocomplete-item-mana {
-            display: flex;
-            gap: 2px;
-            margin-top: 3px;
-        }
-        .autocomplete-item .mana-symbol {
-            width: 18px;
-            height: 18px;
-            font-size: 0.65rem;
-        }
+    .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .82rem; }
+    .card-blank .icon { width: 30px; height: 30px; color: var(--ink-4); }
 
-        /* Buttons */
-        .btn {
-            padding: 14px 30px;
-            border: none;
-            border-radius: 10px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, #4ecdc4, #45b7d1);
-            color: #fff;
-        }
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 25px rgba(78, 205, 196, 0.35);
-        }
+    .jump { position: sticky; top: var(--nav-h); z-index: 20; display: flex; gap: 8px; margin: 26px -8px 0; padding: 12px 8px; overflow-x: auto; background: linear-gradient(180deg, var(--ink-1) 70%, transparent); scrollbar-width: none; }
+    .jump::-webkit-scrollbar { display: none; }
+    .jump .chip { padding: 7px 13px; font-size: .8rem; }
+    .jump .chip .icon { color: var(--brass); }
 
-        /* Commander Display */
-        .commander-section {
-            display: grid;
-            grid-template-columns: 280px 1fr;
-            gap: 30px;
-            background: linear-gradient(135deg, rgba(78, 205, 196, 0.08), rgba(45, 183, 209, 0.05));
-            border: 1px solid rgba(78, 205, 196, 0.25);
-            border-radius: 20px;
-            padding: 25px;
-            margin-bottom: 30px;
-        }
-        .commander-image img {
-            width: 100%;
-            border-radius: 12px;
-            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.5);
-        }
-        .commander-info {
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-        .commander-info h2 {
-            font-size: 1.8rem;
-            background: linear-gradient(135deg, #fff, #4ecdc4);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-        .commander-type {
-            color: #4ecdc4;
-            font-size: 1rem;
-        }
-        .commander-oracle {
-            background: rgba(0, 0, 0, 0.3);
-            padding: 15px;
-            border-radius: 10px;
-            line-height: 1.7;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            flex: 1;
-        }
-        .commander-footer {
-            display: flex;
-            gap: 20px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-        .color-badge {
-            display: inline-flex;
-            gap: 6px;
-            align-items: center;
-            padding: 10px 18px;
-            background: rgba(255, 255, 255, 0.08);
-            border-radius: 25px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .color-badge-label {
-            color: #888;
-            font-size: 0.85rem;
-            margin-right: 5px;
-        }
-        .mana-symbol {
-            width: 24px;
-            height: 24px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.8rem;
-            font-weight: bold;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-        }
-        .ms-w { background: linear-gradient(135deg, #fffdf5, #f0edd0); color: #333; }
-        .ms-u { background: linear-gradient(135deg, #1e90ff, #0066cc); color: white; }
-        .ms-b { background: linear-gradient(135deg, #4a3a2a, #1a1008); color: #ccc; border: 1px solid #555; }
-        .ms-r { background: linear-gradient(135deg, #ff4444, #cc0000); color: white; }
-        .ms-g { background: linear-gradient(135deg, #2ecc71, #006600); color: white; }
-        .ms-c { background: linear-gradient(135deg, #bbb, #888); color: #333; }
-        .ms-generic { background: linear-gradient(135deg, #666, #444); color: #fff; }
+    .recipe .bars { height: 170px; margin-top: 6px; }
+    .recipe .meter { grid-template-columns: 150px minmax(0, 1fr) 30px; }
+    .recipe .meter .icon { color: var(--brass); margin-right: 6px; }
+    .recipe .meter + .meter { margin-top: 14px; }
 
-        /* Stats Cards */
-        .stats-row {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 30px;
-        }
-        .stat-card {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 12px;
-            padding: 20px;
-            text-align: center;
-        }
-        .stat-card-value {
-            font-size: 2rem;
-            font-weight: 700;
-            color: #4ecdc4;
-            margin-bottom: 5px;
-        }
-        .stat-card-label {
-            color: #888;
-            font-size: 0.85rem;
-        }
+    .recipe { margin-top: 12px; scroll-margin-top: calc(var(--nav-h) + 70px); }
 
-        /* Mana Curve Section */
-        .curve-section {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 25px;
-            margin-bottom: 30px;
-        }
-        .curve-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 20px;
-        }
-        .curve-header h3 {
-            color: #fff;
-            font-size: 1.2rem;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .curve-header h3 .icon {
-            width: 24px;
-            height: 24px;
-            background: linear-gradient(135deg, #4ecdc4, #45b7d1);
-            border-radius: 6px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.9rem;
-        }
-        .curve-chart {
-            display: flex;
-            align-items: flex-end;
-            gap: 8px;
-            height: 140px;
-            padding: 0 10px;
-        }
-        .curve-bar {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 8px;
-            max-width: 80px;
-        }
-        .curve-count {
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: #4ecdc4;
-        }
-        .curve-fill {
-            width: 100%;
-            background: linear-gradient(180deg, #4ecdc4, #2d8a85);
-            border-radius: 6px 6px 0 0;
-            min-height: 4px;
-            transition: height 0.3s ease;
-            position: relative;
-        }
-        .curve-fill:hover {
-            filter: brightness(1.2);
-        }
-        .curve-fill::after {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 50%;
-            background: linear-gradient(180deg, rgba(255,255,255,0.2), transparent);
-            border-radius: 6px 6px 0 0;
-        }
-        .curve-label {
-            font-size: 0.85rem;
-            color: #888;
-            font-weight: 500;
-            padding: 6px 12px;
-            background: rgba(255, 255, 255, 0.05);
-            border-radius: 6px;
-        }
+    /* Prateleira: titulo fixo a esquerda, cartas a direita */
+    .shelf { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 36px; margin-top: 46px; padding-top: 34px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--nav-h) + 50px); }
+    .shelf-head { position: sticky; top: calc(var(--nav-h) + 74px); align-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+    .shelf-head h2 { font-size: 1.55rem; }
+    .shelf-head p { margin: 0; color: var(--bone-2); font-size: .92rem; }
+    .shelf-icon { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 12px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .28); }
+    .shelf-icon .icon { width: 23px; height: 23px; }
+    .shelf .card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 18px; }
+    .card-tile .chip { margin-top: 6px; font-size: .7rem; padding: 2px 8px; }
+    .suggest-item .mana { width: 16px; height: 16px; border-radius: 50%; }
 
-        /* Category Section */
-        .category-section {
-            margin-bottom: 35px;
-        }
-        .category-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 15px;
-            padding-bottom: 12px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .category-title {
-            font-size: 1.3rem;
-            color: #fff;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-        .category-icon {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.1rem;
-        }
-        .category-icon.synergy { background: linear-gradient(135deg, #f093fb, #f5576c); }
-        .category-icon.ramp { background: linear-gradient(135deg, #2ecc71, #27ae60); }
-        .category-icon.draw { background: linear-gradient(135deg, #3498db, #2980b9); }
-        .category-icon.removal { background: linear-gradient(135deg, #e74c3c, #c0392b); }
-        .category-icon.board { background: linear-gradient(135deg, #f39c12, #d35400); }
-        .category-icon.protection { background: linear-gradient(135deg, #9b59b6, #8e44ad); }
-        .category-icon.finisher { background: linear-gradient(135deg, #e945a0, #b8246b); }
-        .category-icon.utility { background: linear-gradient(135deg, #1abc9c, #16a085); }
-        .category-target {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 8px 16px;
-            background: rgba(78, 205, 196, 0.15);
-            border-radius: 20px;
-            color: #4ecdc4;
-            font-size: 0.9rem;
-            font-weight: 500;
-        }
-        .category-desc {
-            color: #888;
-            font-size: 0.9rem;
-            margin-bottom: 20px;
-            line-height: 1.5;
-        }
+    @media (max-width: 1020px) {
+        .shelf { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+        .shelf-head { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
+        .shelf-head p { flex-basis: 100%; }
+        .shelf .card-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+    }
+    @media (max-width: 820px) {
+        .cmd { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 20px; }
+        .cmd-card { width: min(230px, 64%); margin: 0 auto; }
+        .cmd-bg { -webkit-mask-image: linear-gradient(180deg, #000, transparent 70%); mask-image: linear-gradient(180deg, #000, transparent 70%); }
+    }
+    @media (max-width: 720px) {
+        .seek { grid-template-columns: minmax(0, 1fr); }
+        .cmd-stats { gap: 22px; }
+        .shelf .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+        .recipe .meter { grid-template-columns: 124px minmax(0, 1fr) 26px; }
+    }
+</style>
+{% endblock %}
 
-        /* Card Grid */
-        .cards-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-            gap: 16px;
-        }
-        .card-item {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 12px;
-            overflow: hidden;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            cursor: pointer;
-            text-decoration: none;
-            color: inherit;
-            display: block;
-        }
-        .card-item:hover {
-            transform: translateY(-8px) scale(1.02);
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
-            border-color: rgba(78, 205, 196, 0.4);
-        }
-        .card-item-image {
-            position: relative;
-            overflow: hidden;
-            aspect-ratio: 488 / 680;
-        }
-        .card-item-image img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
-            transition: transform 0.3s;
-        }
-        .card-item:hover .card-item-image img {
-            transform: scale(1.05);
-        }
-        .card-item-overlay {
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            background: linear-gradient(transparent, rgba(0, 0, 0, 0.9));
-            padding: 30px 10px 10px;
-            opacity: 0;
-            transition: opacity 0.3s;
-        }
-        .card-item:hover .card-item-overlay {
-            opacity: 1;
-        }
-        .card-item-info {
-            padding: 12px;
-            background: rgba(0, 0, 0, 0.2);
-        }
-        .card-item-name {
-            font-size: 0.85rem;
-            font-weight: 600;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            margin-bottom: 4px;
-        }
-        .card-item-type {
-            font-size: 0.75rem;
-            color: #888;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .synergy-reason {
-            font-size: 0.75rem;
-            color: #4ecdc4;
-            margin-top: 6px;
-            display: flex;
-            align-items: center;
-            gap: 4px;
-        }
-        .synergy-reason::before {
-            content: '✦';
-            font-size: 0.7rem;
-        }
-
-        /* No Image Placeholder */
-        .card-no-image {
-            aspect-ratio: 488 / 680;
-            background: linear-gradient(135deg, #1a1a2e, #16213e);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #444;
-            font-size: 2rem;
-        }
-
-        /* Empty State */
-        .empty-state {
-            text-align: center;
-            padding: 80px 20px;
-            color: #666;
-        }
-        .empty-state-icon {
-            font-size: 4rem;
-            margin-bottom: 20px;
-            opacity: 0.5;
-        }
-        .empty-state h3 {
-            color: #888;
-            margin-bottom: 15px;
-            font-size: 1.5rem;
-        }
-        .empty-state p {
-            max-width: 400px;
-            margin: 0 auto;
-            line-height: 1.6;
-        }
-
-        /* Back Link */
-        .back-link {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            color: #4ecdc4;
-            text-decoration: none;
-            margin-bottom: 20px;
-            font-size: 0.95rem;
-            transition: color 0.2s;
-        }
-        .back-link:hover { color: #7ee8e2; }
-
-        /* Responsive */
-        @media (max-width: 768px) {
-            .commander-section {
-                grid-template-columns: 1fr;
-            }
-            .commander-image {
-                display: flex;
-                justify-content: center;
-            }
-            .commander-image img {
-                max-width: 280px;
-            }
-            .search-row { flex-direction: column; }
-            .cards-grid {
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-            }
-            .curve-chart {
-                height: 100px;
-            }
-        }
-    </style>
-</head>
-<body>
-    {% include 'includes/navbar.html' with active_page='decks' %}
-
-    <div class="container">
-        <a href="{% url 'deck_list' %}" class="back-link">← Voltar para Decks</a>
-
-        <div class="page-header">
-            <h1>Construtor de Deck Inteligente</h1>
-            <p>Escolha um comandante e receba sugestoes de cartas para cada categoria do seu deck</p>
+{% block content %}
+<main class="page">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Ferramentas</div>
+            <h1>Construtor de deck</h1>
+            <p>Escolha o comandante e receba cartas sugeridas para cada função do deck: sinergia, ramp, remoção, compra e proteção.</p>
         </div>
+    </header>
 
-        <div class="search-section">
-            <form method="get" id="commanderForm">
-                <div class="search-row">
-                    <div class="search-group">
-                        <label>Nome do Comandante</label>
-                        <input type="text" name="commander" id="commanderInput" value="{{ commander_name }}"
-                               placeholder="Ex: Atraxa, Praetors' Voice" autocomplete="off">
-                        <div class="autocomplete-dropdown" id="autocompleteDropdown"></div>
+    <section class="panel reveal">
+        <form method="get" id="commanderForm" class="seek">
+            <div class="field">
+                <label class="label" for="commanderInput">Comandante</label>
+                <div class="suggest">
+                    <div class="input-icon">
+                        {% icon 'crown' %}
+                        <input class="input" type="text" name="commander" id="commanderInput" value="{{ commander_name }}"
+                               placeholder="Ex.: Atraxa, Praetors' Voice" autocomplete="off" {% if not commander %}autofocus{% endif %}>
                     </div>
-                    <button type="submit" class="btn btn-primary">Gerar Sugestoes</button>
-                </div>
-            </form>
-        </div>
-
-        {% if commander %}
-        <!-- Commander Display -->
-        <div class="commander-section">
-            <div class="commander-image">
-                {% if commander.image_normal %}
-                <img src="{{ commander.image_normal }}" alt="{{ commander.name }}">
-                {% else %}
-                <div class="card-no-image">🎴</div>
-                {% endif %}
-            </div>
-            <div class="commander-info">
-                <h2>{{ commander.name }}</h2>
-                <div class="commander-type">{{ commander.type_line }}</div>
-                {% if commander.oracle_text %}
-                <div class="commander-oracle">{{ commander.oracle_text|linebreaksbr }}</div>
-                {% endif %}
-                <div class="commander-footer">
-                    <div class="color-badge">
-                        <span class="color-badge-label">Cores:</span>
-                        {% for c in color_identity %}
-                        {% if c != ',' %}
-                        <span class="mana-symbol ms-{{ c|lower }}">{{ c }}</span>
-                        {% endif %}
-                        {% endfor %}
-                    </div>
-                    {% if commander.cmc %}
-                    <div class="color-badge">
-                        <span class="color-badge-label">CMC:</span>
-                        <span style="color: #4ecdc4; font-weight: 600;">{{ commander.cmc|floatformat:0 }}</span>
-                    </div>
-                    {% endif %}
+                    <div class="suggest-list" id="autocompleteDropdown" role="listbox" hidden></div>
                 </div>
             </div>
-        </div>
+            <button type="submit" class="btn btn-primary btn-lg">{% icon 'magic-wand' %} Gerar sugestões</button>
+        </form>
+    </section>
 
-        <!-- Stats Row -->
-        <div class="stats-row">
-            <div class="stat-card">
-                <div class="stat-card-value">99</div>
-                <div class="stat-card-label">Cartas no Deck</div>
+    {% if commander %}
+    <section class="panel cmd reveal" style="margin-top: 22px; --i: 1">
+        {% if commander.image_normal %}<img class="cmd-bg" src="{{ commander.image_normal|art }}" alt="">{% endif %}
+        <a href="{% url 'card_detail' commander.id %}" class="cmd-card card-art card-hover">
+            {% if commander.image_normal %}
+            <img src="{{ commander.image_normal }}" alt="{{ commander.name }}">
+            {% else %}
+            <span class="card-blank">{% icon 'cards' %}<span>{{ commander.name }}</span></span>
+            {% endif %}
+        </a>
+        <div>
+            <div class="eyebrow">Seu comandante</div>
+            <h2>{{ commander.name }}</h2>
+            <div class="cmd-type">{{ commander.type_line }}</div>
+            <div class="cmd-cost">
+                {% if commander.mana_cost %}<span class="mana-row">{{ commander.mana_cost|mana }}</span>{% endif %}
+                <span class="chip">Identidade <span class="mana-row">{{ color_identity|pips }}</span></span>
+                {% if commander.power %}<span class="chip">{% icon 'sword' %} {{ commander.power }}/{{ commander.toughness }}</span>{% endif %}
             </div>
-            <div class="stat-card">
-                <div class="stat-card-value">~36</div>
-                <div class="stat-card-label">Terrenos Recomendados</div>
+            {% if commander.oracle_text %}
+            <div class="cmd-oracle oracle" data-oracle>{{ commander.oracle_text }}</div>
+            {% endif %}
+            <div class="cmd-stats">
+                <div class="stat"><span class="stat-value">99</span><span class="stat-label">Cartas no deck</span></div>
+                <div class="stat"><span class="stat-value">~36</span><span class="stat-label">Terrenos</span></div>
+                <div class="stat"><span class="stat-value">~63</span><span class="stat-label">Mágicas</span></div>
+                <div class="stat"><span class="stat-value">{{ commander.cmc|floatformat:0 }}</span><span class="stat-label">Custo do comandante</span></div>
             </div>
-            <div class="stat-card">
-                <div class="stat-card-value">~63</div>
-                <div class="stat-card-label">Nao-Terrenos</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-card-value">{{ color_identity|length }}</div>
-                <div class="stat-card-label">Cores</div>
-            </div>
-        </div>
-
-        <!-- Ideal Mana Curve -->
-        <div class="curve-section">
-            <div class="curve-header">
-                <h3><span class="icon">📊</span> Curva de Mana Ideal para Commander</h3>
-            </div>
-            <div class="curve-chart">
-                {% for cmc, count in ideal_curve.items %}
-                <div class="curve-bar">
-                    <div class="curve-count">{{ count }}</div>
-                    <div class="curve-fill" style="height: {{ count }}0px;"></div>
-                    <div class="curve-label">{% if cmc == 7 %}7+{% else %}{{ cmc }}{% endif %}</div>
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-
-        <!-- Synergy Cards -->
-        {% if synergy_cards %}
-        <div class="category-section">
-            <div class="category-header">
-                <h3 class="category-title">
-                    <span class="category-icon synergy">✨</span>
-                    Cartas com Sinergia
-                </h3>
-                <span class="category-target">{{ synergy_cards|length }} cartas encontradas</span>
-            </div>
-            <p class="category-desc">Cartas que combinam diretamente com as mecanicas e habilidades do seu comandante</p>
-            <div class="cards-grid">
-                {% for item in synergy_cards %}
-                <a href="{% url 'card_detail' item.card.id %}" class="card-item">
-                    <div class="card-item-image">
-                        {% if item.card.image_normal %}
-                        <img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}" loading="lazy">
-                        {% else %}
-                        <div class="card-no-image">🎴</div>
-                        {% endif %}
-                    </div>
-                    <div class="card-item-info">
-                        <div class="card-item-name" title="{{ item.card.name }}">{{ item.card.name }}</div>
-                        <div class="synergy-reason">{{ item.reason }}</div>
-                    </div>
-                </a>
-                {% endfor %}
+            <div class="cmd-actions">
+                <a href="/decks/mana-base/?commander={{ commander.name|urlencode }}" class="btn btn-ghost btn-sm">{% icon 'mountains' %} Base de mana para ele</a>
+                <a href="/decks/import/" class="btn btn-quiet btn-sm">{% icon 'upload-simple' %} Importar a lista pronta</a>
             </div>
         </div>
-        {% endif %}
+    </section>
 
-        <!-- Category Suggestions -->
+    <nav class="jump" aria-label="Seções">
+        <a class="chip" href="#receita">{% icon 'chart-bar' %} Receita</a>
+        {% if synergy_cards %}<a class="chip" href="#cat-synergy">{% icon 'sparkle' %} Sinergia</a>{% endif %}
         {% for cat_id, cat_data in suggestions.items %}
-        <div class="category-section">
-            <div class="category-header">
-                <h3 class="category-title">
-                    <span class="category-icon {% if cat_id == 'ramp' %}ramp{% elif cat_id == 'draw' %}draw{% elif cat_id == 'removal' %}removal{% elif cat_id == 'board_wipes' %}board{% elif cat_id == 'protection' %}protection{% elif cat_id == 'finishers' %}finisher{% else %}utility{% endif %}">
-                        {% if cat_id == 'ramp' %}🌱{% elif cat_id == 'draw' %}🎴{% elif cat_id == 'removal' %}💀{% elif cat_id == 'board_wipes' %}💥{% elif cat_id == 'protection' %}🛡️{% elif cat_id == 'finishers' %}⚔️{% else %}🔧{% endif %}
-                    </span>
-                    {{ cat_data.name }}
-                </h3>
-                <span class="category-target">Meta: {{ cat_data.target }} cartas</span>
-            </div>
-            <p class="category-desc">{{ cat_data.description }}</p>
-            <div class="cards-grid">
-                {% for card in cat_data.cards %}
-                <a href="{% url 'card_detail' card.id %}" class="card-item">
-                    <div class="card-item-image">
-                        {% if card.image_normal %}
-                        <img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy">
-                        {% else %}
-                        <div class="card-no-image">🎴</div>
-                        {% endif %}
-                    </div>
-                    <div class="card-item-info">
-                        <div class="card-item-name" title="{{ card.name }}">{{ card.name }}</div>
-                        <div class="card-item-type">{{ card.type_line|truncatechars:30 }}</div>
-                    </div>
-                </a>
+        <a class="chip" href="#cat-{{ cat_id }}">
+            {% if cat_id == 'ramp' %}{% icon 'leaf' %} Ramp
+            {% elif cat_id == 'removal' %}{% icon 'skull' %} Remoção
+            {% elif cat_id == 'draw' %}{% icon 'cards' %} Compra
+            {% elif cat_id == 'board_wipe' %}{% icon 'fire' %} Limpezas
+            {% elif cat_id == 'protection' %}{% icon 'shield' %} Proteção
+            {% else %}{% icon 'wrench' %} {{ cat_data.name }}{% endif %}
+        </a>
+        {% endfor %}
+    </nav>
+
+    <section class="grid grid-2 recipe" id="receita">
+        <div class="panel">
+            <div class="section-title"><h3>{% icon 'chart-bar' %} Curva de mana ideal</h3><span class="tiny dim">cartas por custo</span></div>
+            <div class="bars">
+                {% for cmc, count in ideal_curve.items %}
+                <div class="bar">
+                    <span class="bar-value">{{ count }}</span>
+                    <span class="bar-fill" style="height: {% widthratio count 14 100 %}%"></span>
+                    <span class="bar-label">{% if cmc == 7 %}7+{% else %}{{ cmc }}{% endif %}</span>
+                </div>
                 {% endfor %}
             </div>
         </div>
-        {% endfor %}
+        <div class="panel">
+            <div class="section-title"><h3>{% icon 'target' %} Meta por função</h3><span class="tiny dim">quantas cartas levar</span></div>
+            {% for cat_id, cat_data in suggestions.items %}
+            <div class="meter">
+                <span class="truncate">
+                    {% if cat_id == 'ramp' %}{% icon 'leaf' %}Ramp
+                    {% elif cat_id == 'removal' %}{% icon 'skull' %}Remoção
+                    {% elif cat_id == 'draw' %}{% icon 'cards' %}Compra
+                    {% elif cat_id == 'board_wipe' %}{% icon 'fire' %}Limpezas
+                    {% elif cat_id == 'protection' %}{% icon 'shield' %}Proteção
+                    {% else %}{% icon 'wrench' %}{{ cat_data.name }}{% endif %}
+                </span>
+                <span class="progress"><span style="width: {% widthratio cat_data.target 10 100 %}%"></span></span>
+                <span class="meter-value">{{ cat_data.target }}</span>
+            </div>
+            {% endfor %}
+            <p class="hint" style="margin: 18px 0 0">O que sobra vai para o plano do deck: as cartas de sinergia com o comandante e as condições de vitória.</p>
+        </div>
+    </section>
 
-        {% elif commander_name %}
-        <div class="empty-state">
-            <div class="empty-state-icon">🔍</div>
-            <h3>Comandante nao encontrado</h3>
-            <p>Verifique se o nome esta correto e tente novamente. Use o autocomplete para facilitar a busca.</p>
+    {% if synergy_cards %}
+    <section class="shelf" id="cat-synergy">
+        <div class="shelf-head">
+            <span class="shelf-icon">{% icon 'sparkle' %}</span>
+            <h2>Sinergia</h2>
+            <span class="chip chip-brass">{{ synergy_cards|length }} carta{{ synergy_cards|length|pluralize }}</span>
+            <p>Cartas que conversam com as mecânicas do texto de {{ commander.name }}.</p>
+        </div>
+        <div class="card-grid">
+            {% for item in synergy_cards %}
+            <a href="{% url 'card_detail' item.card.id %}" class="card-tile" title="{{ item.card.name }}">
+                <span class="card-art">
+                    {% if item.card.image_normal %}
+                    <img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}" loading="lazy">
+                    {% else %}
+                    <span class="card-blank">{% icon 'cards' %}<span>{{ item.card.name }}</span></span>
+                    {% endif %}
+                </span>
+                <div class="card-tile-name truncate">{{ item.card.name }}</div>
+                <span class="chip chip-brass">{{ item.reason }}</span>
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% for cat_id, cat_data in suggestions.items %}
+    <section class="shelf" id="cat-{{ cat_id }}">
+        <div class="shelf-head">
+            {% if cat_id == 'ramp' %}
+            <span class="shelf-icon">{% icon 'leaf' %}</span>
+            <h2>Ramp</h2>
+            {% elif cat_id == 'removal' %}
+            <span class="shelf-icon">{% icon 'skull' %}</span>
+            <h2>Remoção</h2>
+            {% elif cat_id == 'draw' %}
+            <span class="shelf-icon">{% icon 'cards' %}</span>
+            <h2>Compra de cartas</h2>
+            {% elif cat_id == 'board_wipe' %}
+            <span class="shelf-icon">{% icon 'fire' %}</span>
+            <h2>Limpezas de mesa</h2>
+            {% elif cat_id == 'protection' %}
+            <span class="shelf-icon">{% icon 'shield' %}</span>
+            <h2>Proteção</h2>
+            {% else %}
+            <span class="shelf-icon">{% icon 'wrench' %}</span>
+            <h2>{{ cat_data.name }}</h2>
+            {% endif %}
+            <span class="chip">{% icon 'target' %} Meta: {{ cat_data.target }} cartas</span>
+            <p>
+                {% if cat_id == 'ramp' %}Aceleração de mana: pedras, buscas de terreno e tesouros.
+                {% elif cat_id == 'removal' %}Respostas pontuais para as ameaças dos outros jogadores.
+                {% elif cat_id == 'draw' %}O que mantém a sua mão cheia ao longo da partida.
+                {% elif cat_id == 'board_wipe' %}Para zerar o campo quando a mesa sai do controle.
+                {% elif cat_id == 'protection' %}Protege o comandante e as peças principais do seu plano.
+                {% else %}{{ cat_data.description }}{% endif %}
+            </p>
+        </div>
+        {% if cat_data.cards %}
+        <div class="card-grid">
+            {% for card in cat_data.cards %}
+            <a href="{% url 'card_detail' card.id %}" class="card-tile" title="{{ card.name }}">
+                <span class="card-art">
+                    {% if card.image_normal %}
+                    <img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy">
+                    {% else %}
+                    <span class="card-blank">{% icon 'cards' %}<span>{{ card.name }}</span></span>
+                    {% endif %}
+                </span>
+                <div class="card-tile-name truncate">{{ card.name }}</div>
+                <div class="card-tile-meta truncate">{{ card.type_line }}</div>
+            </a>
+            {% endfor %}
         </div>
         {% else %}
-        <div class="empty-state">
-            <div class="empty-state-icon">🎯</div>
-            <h3>Selecione um Comandante</h3>
-            <p>Digite o nome do seu comandante no campo acima para receber sugestoes personalizadas de cartas para construir seu deck.</p>
-        </div>
+        <p class="muted">Nenhuma sugestão nesta categoria para as cores do comandante.</p>
         {% endif %}
-    </div>
+    </section>
+    {% endfor %}
 
-    <script>
-        // Autocomplete for commander input
-        const commanderInput = document.getElementById('commanderInput');
-        const autocompleteDropdown = document.getElementById('autocompleteDropdown');
-        let debounceTimer;
-        let selectedIndex = -1;
+    {% elif commander_name %}
+    <section class="panel empty" style="margin-top: 22px">
+        {% icon 'magnifying-glass' %}
+        <h3>Comandante não encontrado</h3>
+        <p>Não achei uma criatura lendária chamada "{{ commander_name }}". Comece a digitar e escolha um nome da lista.</p>
+    </section>
+    {% else %}
+    <section class="panel empty" style="margin-top: 22px">
+        {% icon 'crown' %}
+        <h3>Comece pelo comandante</h3>
+        <p>Digite o nome da criatura lendária que vai liderar o deck. As sugestões respeitam a identidade de cor dela.</p>
+    </section>
+    {% endif %}
+</main>
+{% endblock %}
 
-        function renderMana(manaString) {
-            if (!manaString) return '';
-            const symbols = manaString.match(/\{([^}]+)\}/g) || [];
-            return symbols.map(sym => {
-                const val = sym.replace(/[{}]/g, '');
-                let cls = 'mana-symbol ';
-                if (['W', 'U', 'B', 'R', 'G'].includes(val)) cls += 'ms-' + val.toLowerCase();
-                else cls += 'ms-generic';
-                return `<span class="${cls}">${val}</span>`;
-            }).join('');
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+
+    /* Imagem de carta que nao carrega vira um cartao em branco com o nome */
+    function blankCard(img) {
+        var holder = img.closest('.card-art');
+        if (!holder) return;
+        holder.innerHTML = '<span class="card-blank">' + UI.icon('cards') + '<span>' + UI.escapeHtml(img.alt || '') + '</span></span>';
+    }
+    document.addEventListener('error', function (event) {
+        if (event.target && event.target.tagName === 'IMG') blankCard(event.target);
+    }, true);
+    document.querySelectorAll('.card-art img').forEach(function (img) {
+        if (img.complete && !img.naturalWidth) blankCard(img);
+    });
+
+    /* Autocompletar de cartas: sugere pelo nome, navega com as setas, Enter escolhe. */
+    function attachSuggest(input, list, options) {
+        options = options || {};
+        var timer = null;
+        var index = -1;
+        var requestId = 0;
+
+        function items() { return list.querySelectorAll('.suggest-item'); }
+        function close() { list.hidden = true; index = -1; }
+        function pick(name) {
+            input.value = name;
+            close();
+            if (options.onPick) options.onPick(name);
         }
-
-        commanderInput.addEventListener('input', function() {
-            const query = this.value.trim();
-            clearTimeout(debounceTimer);
-            selectedIndex = -1;
-
-            if (query.length < 2) {
-                autocompleteDropdown.classList.remove('active');
-                return;
-            }
-
-            debounceTimer = setTimeout(() => {
-                fetch(`/cards/api/autocomplete/?q=${encodeURIComponent(query)}`)
-                    .then(res => res.json())
-                    .then(data => {
-                        // Filter results to show only potential commanders
-                        const commanders = data.results.filter(c =>
-                            c.type_line && (
-                                c.type_line.toLowerCase().includes('legendary') &&
-                                c.type_line.toLowerCase().includes('creature')
-                            )
-                        );
-
-                        if (commanders.length > 0) {
-                            autocompleteDropdown.innerHTML = commanders.slice(0, 10).map((card, idx) => `
-                                <div class="autocomplete-item" data-name="${card.name}" data-index="${idx}">
-                                    ${card.image_small ? `<img src="${card.image_small}" alt="${card.name}">` : ''}
-                                    <div class="autocomplete-item-info">
-                                        <div class="autocomplete-item-name">${card.name}</div>
-                                        <div class="autocomplete-item-type">${card.type_line || ''}</div>
-                                        ${card.mana_cost ? `<div class="autocomplete-item-mana">${renderMana(card.mana_cost)}</div>` : ''}
-                                    </div>
-                                </div>
-                            `).join('');
-                            autocompleteDropdown.classList.add('active');
-
-                            // Add click handlers
-                            autocompleteDropdown.querySelectorAll('.autocomplete-item').forEach(item => {
-                                item.addEventListener('click', function() {
-                                    commanderInput.value = this.dataset.name;
-                                    autocompleteDropdown.classList.remove('active');
-                                    document.getElementById('commanderForm').submit();
-                                });
-                            });
-                        } else {
-                            autocompleteDropdown.classList.remove('active');
-                        }
-                    });
-            }, 300);
-        });
-
-        // Close dropdown when clicking outside
-        document.addEventListener('click', function(e) {
-            if (!commanderInput.contains(e.target) && !autocompleteDropdown.contains(e.target)) {
-                autocompleteDropdown.classList.remove('active');
-            }
-        });
-
-        // Keyboard navigation
-        commanderInput.addEventListener('keydown', function(e) {
-            const items = autocompleteDropdown.querySelectorAll('.autocomplete-item');
-
-            if (!autocompleteDropdown.classList.contains('active') || items.length === 0) return;
-
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                selectedIndex = Math.min(selectedIndex + 1, items.length - 1);
-                updateSelection(items);
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                selectedIndex = Math.max(selectedIndex - 1, 0);
-                updateSelection(items);
-            } else if (e.key === 'Enter') {
-                if (selectedIndex >= 0 && items[selectedIndex]) {
-                    e.preventDefault();
-                    commanderInput.value = items[selectedIndex].dataset.name;
-                    autocompleteDropdown.classList.remove('active');
-                    document.getElementById('commanderForm').submit();
-                }
-            } else if (e.key === 'Escape') {
-                autocompleteDropdown.classList.remove('active');
-                selectedIndex = -1;
-            }
-        });
-
-        function updateSelection(items) {
-            items.forEach((item, idx) => {
-                if (idx === selectedIndex) {
-                    item.classList.add('active');
-                    item.scrollIntoView({ block: 'nearest' });
-                } else {
-                    item.classList.remove('active');
-                }
+        function highlight() {
+            items().forEach(function (item, i) {
+                item.classList.toggle('is-active', i === index);
+                if (i === index) item.scrollIntoView({ block: 'nearest' });
             });
         }
-    </script>
-</body>
-</html>
+
+        input.addEventListener('input', function () {
+            var query = input.value.trim();
+            clearTimeout(timer);
+            if (query.length < 2) { close(); return; }
+            timer = setTimeout(function () {
+                var current = ++requestId;
+                fetch('/cards/api/autocomplete/?q=' + encodeURIComponent(query))
+                    .then(function (response) { return response.json(); })
+                    .then(function (data) {
+                        if (current !== requestId) return;
+                        var seen = {};
+                        var results = (data.results || []).filter(function (card) {
+                            if (seen[card.name] || (options.filter && !options.filter(card))) return false;
+                            seen[card.name] = true;
+                            return true;
+                        });
+                        if (!results.length) { close(); return; }
+                        list.innerHTML = results.slice(0, 8).map(function (card) {
+                            return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
+                                (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
+                                '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
+                                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                                '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
+                        }).join('');
+                        index = -1;
+                        list.hidden = false;
+                    })
+                    .catch(close);
+            }, 250);
+        });
+
+        list.addEventListener('mousedown', function (event) {
+            var item = event.target.closest('.suggest-item');
+            if (!item) return;
+            event.preventDefault();
+            pick(item.dataset.name);
+        });
+
+        input.addEventListener('keydown', function (event) {
+            var all = items();
+            if (event.key === 'Escape') { close(); return; }
+            if (list.hidden || !all.length) return;
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                index = Math.min(index + 1, all.length - 1);
+                highlight();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                index = Math.max(index - 1, 0);
+                highlight();
+            } else if (event.key === 'Enter' && index >= 0) {
+                event.preventDefault();
+                pick(all[index].dataset.name);
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            if (!input.contains(event.target) && !list.contains(event.target)) close();
+        });
+    }
+
+    function isCommander(card) {
+        var type = (card.type_line || '').toLowerCase();
+        return type.indexOf('legendary') !== -1 && type.indexOf('creature') !== -1;
+    }
+
+    /* Simbolos de mana dentro do texto do comandante */
+    document.querySelectorAll('[data-oracle]').forEach(function (el) {
+        el.innerHTML = UI.escapeHtml(el.textContent).replace(/\{[^}]+\}/g, function (symbol) {
+            return UI.mana(symbol) || symbol;
+        });
+    });
+
+    var form = document.getElementById('commanderForm');
+    attachSuggest(
+        document.getElementById('commanderInput'),
+        document.getElementById('autocompleteDropdown'),
+        { filter: isCommander, onPick: function () { form.submit(); } }
+    );
+})();
+</script>
+{% endblock %}

@@ -1,1053 +1,337 @@
-{% extends 'accounts/base.html' %}
-
+{% extends 'base.html' %}
 {% block title %}{{ lobby.name }} - MTG Commander{% endblock %}
 
 {% block extra_css %}
 <style>
-    .container { display: none; }
-
-    .lobby-detail-container {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 20px;
-    }
-
-    .breadcrumb {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 0.9rem;
-        color: #666;
-        margin-bottom: 20px;
-    }
-
-    .breadcrumb a {
-        color: #888;
-        text-decoration: none;
-        transition: color 0.2s;
-    }
-
-    .breadcrumb a:hover {
-        color: #e94560;
-    }
-
-    .breadcrumb-sep {
-        color: #555;
-    }
-
-    /* Lobby Header */
-    .lobby-header {
-        text-align: center;
-        margin-bottom: 30px;
-        padding: 30px;
-        background: linear-gradient(135deg, rgba(233, 69, 96, 0.1), rgba(78, 205, 196, 0.1));
-        border-radius: 20px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .lobby-header h1 {
-        font-size: 2rem;
-        margin-bottom: 15px;
-        color: #fff;
-    }
-
-    .status-row {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        gap: 20px;
-        flex-wrap: wrap;
-    }
-
-    .status-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        padding: 10px 25px;
-        border-radius: 25px;
-        background: rgba(78, 205, 196, 0.2);
-        color: #4ecdc4;
-        font-size: 1.1rem;
-        font-weight: 500;
-    }
-
-    .status-badge.can-start {
-        background: linear-gradient(135deg, rgba(46, 204, 113, 0.3), rgba(39, 174, 96, 0.3));
-        color: #2ecc71;
-        animation: pulse-glow 2s infinite;
-    }
-
-    @keyframes pulse-glow {
-        0%, 100% {
-            box-shadow: 0 0 20px rgba(46, 204, 113, 0.3);
-            transform: scale(1);
-        }
-        50% {
-            box-shadow: 0 0 40px rgba(46, 204, 113, 0.5);
-            transform: scale(1.02);
-        }
-    }
-
-    .connection-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 15px;
-        border-radius: 20px;
-        background: rgba(0, 0, 0, 0.3);
-        font-size: 0.85rem;
-    }
-
-    .connection-dot {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #e74c3c;
-        transition: background 0.3s;
-    }
-
-    .connection-dot.connected {
-        background: #2ecc71;
-        box-shadow: 0 0 10px rgba(46, 204, 113, 0.5);
-    }
-
-    /* Ready Progress */
-    .ready-progress {
-        margin-top: 20px;
-    }
-
-    .progress-bar {
-        height: 8px;
-        background: rgba(255, 255, 255, 0.1);
-        border-radius: 4px;
-        overflow: hidden;
-        margin-bottom: 10px;
-    }
-
-    .progress-fill {
-        height: 100%;
-        background: linear-gradient(90deg, #4ecdc4, #2ecc71);
-        border-radius: 4px;
-        transition: width 0.5s ease-out;
-    }
-
-    .progress-text {
-        font-size: 0.9rem;
-        color: #888;
-    }
-
-    .progress-text span {
-        color: #4ecdc4;
-        font-weight: bold;
-    }
-
-    /* Players Grid */
-    .players-section {
-        margin-bottom: 30px;
-    }
-
-    .section-title {
-        font-size: 1.1rem;
-        color: #888;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        margin-bottom: 15px;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-
-    .players-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-        gap: 20px;
-    }
-
-    /* Player Card */
-    .player-card {
-        position: relative;
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 16px;
-        overflow: hidden;
-        border: 2px solid rgba(255, 255, 255, 0.1);
-        transition: all 0.3s;
-    }
-
-    .player-card:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-    }
-
-    .player-card.ready {
-        border-color: #4ecdc4;
-        background: rgba(78, 205, 196, 0.1);
-    }
-
-    .player-card.ready::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: linear-gradient(135deg, rgba(78, 205, 196, 0.1), transparent);
-        pointer-events: none;
-    }
-
-    .player-card.is-me {
-        border-color: #e94560;
-    }
-
-    .player-card.is-me::before {
-        content: "VOCE";
-        position: absolute;
-        top: 10px;
-        right: 10px;
-        background: rgba(233, 69, 96, 0.3);
-        color: #e94560;
-        padding: 3px 10px;
-        border-radius: 10px;
-        font-size: 0.7rem;
-        font-weight: bold;
-        z-index: 2;
-    }
-
-    .player-card.empty {
-        opacity: 0.4;
-        border-style: dashed;
-        border-color: #333;
-    }
-
-    /* Commander Background */
-    .commander-bg {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 120px;
-        background-size: cover;
-        background-position: center top;
-        opacity: 0.4;
-    }
-
-    .commander-bg-overlay {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 120px;
-        background: linear-gradient(to bottom, transparent, rgba(26, 26, 46, 1));
-    }
-
-    .player-card-content {
-        position: relative;
-        padding: 80px 20px 20px;
-        text-align: center;
-    }
-
-    .player-avatar {
-        width: 70px;
-        height: 70px;
-        border-radius: 50%;
-        margin: 0 auto 12px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 1.8rem;
-        font-weight: bold;
-        color: white;
-        border: 3px solid rgba(255, 255, 255, 0.2);
-        position: relative;
-        z-index: 1;
-    }
-
-    .player-card.ready .player-avatar {
-        border-color: #4ecdc4;
-        box-shadow: 0 0 20px rgba(78, 205, 196, 0.4);
-    }
-
-    .player-name {
-        font-size: 1.15rem;
-        font-weight: 600;
-        margin-bottom: 8px;
-        color: #fff;
-    }
-
-    .deck-info {
-        color: #e94560;
-        font-size: 0.9rem;
-        margin-bottom: 12px;
-        min-height: 22px;
-    }
-
-    .deck-info.none {
-        color: #666;
-        font-style: italic;
-    }
-
-    /* Commander Thumbnail */
-    .commander-thumb {
-        width: 60px;
-        height: 85px;
-        border-radius: 8px;
-        margin: 0 auto 12px;
-        object-fit: cover;
-        border: 2px solid rgba(255, 255, 255, 0.2);
-        display: block;
-    }
-
-    .player-card.ready .commander-thumb {
-        border-color: #4ecdc4;
-    }
-
-    /* Ready Badge */
-    .ready-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 6px 15px;
-        border-radius: 15px;
-        font-size: 0.85rem;
-        font-weight: 500;
-    }
-
-    .ready-badge.ready {
-        background: rgba(78, 205, 196, 0.2);
-        color: #4ecdc4;
-    }
-
-    .ready-badge.ready::before {
-        content: "✓";
-    }
-
-    .ready-badge.waiting {
-        background: rgba(255, 255, 255, 0.1);
-        color: #888;
-    }
-
-    .ready-badge.waiting::before {
-        content: "○";
-    }
-
-    /* Empty Slot */
-    .player-card.empty .player-card-content {
-        padding-top: 40px;
-    }
-
-    .player-card.empty .player-avatar {
-        background: #333;
-        border-style: dashed;
-    }
-
-    /* Controls Grid */
-    .controls-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px;
-        margin-bottom: 30px;
-    }
-
-    @media (max-width: 768px) {
-        .controls-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    .control-panel {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 16px;
-        padding: 25px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .control-panel h3 {
-        margin-bottom: 20px;
-        color: #aaa;
-        font-size: 0.9rem;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    /* Deck Selector */
-    .deck-selector {
-        margin-bottom: 20px;
-    }
-
-    .deck-selector label {
-        display: block;
-        font-size: 0.85rem;
-        color: #888;
-        margin-bottom: 8px;
-    }
-
-    .deck-selector select {
-        width: 100%;
-        padding: 14px 18px;
-        border: 2px solid rgba(255, 255, 255, 0.1);
-        border-radius: 10px;
-        background: rgba(0, 0, 0, 0.3);
-        color: #fff;
-        font-size: 1rem;
-        transition: border-color 0.2s;
-    }
-
-    .deck-selector select:focus {
-        outline: none;
-        border-color: #e94560;
-    }
-
-    .deck-selector select:disabled {
-        opacity: 0.5;
-    }
-
-    /* Action Buttons */
-    .btn-row {
-        display: flex;
-        gap: 12px;
-    }
-
-    .btn-row .btn {
-        flex: 1;
-        padding: 14px 20px;
-        font-size: 1rem;
-    }
-
-    .btn-ready {
-        background: linear-gradient(135deg, #4ecdc4, #45b7d1);
-        position: relative;
-        overflow: hidden;
-    }
-
-    .btn-ready::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: -100%;
-        width: 100%;
-        height: 100%;
-        background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
-        animation: shimmer 2s infinite;
-    }
-
-    @keyframes shimmer {
-        100% { left: 100%; }
-    }
-
-    .btn-unready {
-        background: rgba(255, 193, 7, 0.2);
-        border: 2px solid #ffc107;
-        color: #ffc107;
-    }
-
-    .btn-leave {
-        background: rgba(233, 69, 96, 0.2);
-        border: 2px solid #e94560;
-        color: #e94560;
-    }
-
-    .btn:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
-
-    .btn:disabled::after {
-        display: none;
-    }
-
-    /* Chat Panel */
-    .chat-messages {
-        height: 180px;
-        overflow-y: auto;
-        background: rgba(0, 0, 0, 0.3);
-        border-radius: 10px;
-        padding: 15px;
-        margin-bottom: 15px;
-        scroll-behavior: smooth;
-    }
-
-    .chat-message {
-        padding: 8px 12px;
-        margin-bottom: 8px;
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 8px;
-        font-size: 0.9rem;
-    }
-
-    .chat-message:last-child {
-        margin-bottom: 0;
-    }
-
-    .chat-message .sender {
-        color: #4ecdc4;
-        font-weight: 600;
-        margin-right: 8px;
-    }
-
-    .chat-message .time {
-        color: #555;
-        font-size: 0.75rem;
-        float: right;
-    }
-
-    .chat-message .text {
-        color: #ddd;
-    }
-
-    .chat-empty {
-        color: #555;
-        text-align: center;
-        padding: 30px;
-        font-style: italic;
-    }
-
-    .chat-input-row {
-        display: flex;
-        gap: 10px;
-    }
-
-    .chat-input-row input {
-        flex: 1;
-        padding: 12px 15px;
-        border: 2px solid rgba(255, 255, 255, 0.1);
-        border-radius: 10px;
-        background: rgba(0, 0, 0, 0.3);
-        color: white;
-        font-size: 0.95rem;
-    }
-
-    .chat-input-row input:focus {
-        outline: none;
-        border-color: #4ecdc4;
-    }
-
-    .chat-input-row button {
-        padding: 12px 20px;
-    }
-
-    /* Start Section */
-    .start-section {
-        text-align: center;
-        padding: 30px;
-        background: rgba(255, 255, 255, 0.03);
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .waiting-msg {
-        color: #888;
-        font-size: 1.1rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-    }
-
-    .waiting-msg::before {
-        content: "";
-        width: 20px;
-        height: 20px;
-        border: 2px solid #888;
-        border-top-color: transparent;
-        border-radius: 50%;
-        animation: spin 1s linear infinite;
-    }
-
-    @keyframes spin {
-        100% { transform: rotate(360deg); }
-    }
-
-    .btn-start {
-        background: linear-gradient(135deg, #2ecc71, #27ae60);
-        padding: 18px 50px;
-        font-size: 1.2rem;
-        border-radius: 12px;
-        animation: pulse-glow 2s infinite;
-    }
-
-    /* Ready Animation */
-    .ready-animation {
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        font-size: 3rem;
-        color: #4ecdc4;
-        text-shadow: 0 0 30px rgba(78, 205, 196, 0.5);
-        animation: ready-pop 0.5s ease-out;
-        pointer-events: none;
-        z-index: 1000;
-        display: none;
-    }
-
-    @keyframes ready-pop {
-        0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
-        50% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
-        100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
-    }
-
-    /* Responsive */
-    @media (max-width: 768px) {
-        .lobby-header h1 {
-            font-size: 1.5rem;
-        }
-
-        .players-grid {
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-            gap: 12px;
-        }
-
-        .player-card-content {
-            padding: 60px 15px 15px;
-        }
-
-        .player-avatar {
-            width: 55px;
-            height: 55px;
-            font-size: 1.4rem;
-        }
-    }
+    .seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+    .seat { position: relative; min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--ink-2); transition: border-color .3s, box-shadow .3s, transform .3s var(--ease); }
+    .seat-art { position: absolute; inset: 0; }
+    .seat-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; animation: fade .6s ease; }
+    .seat-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(13, 19, 18, .15) 0%, rgba(13, 19, 18, .55) 45%, rgba(13, 19, 18, .96) 82%); }
+    .seat-body { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 14px 18px; text-align: center; }
+    .seat-name { font-family: var(--font-display); font-size: 1.35rem; line-height: 1.1; margin-top: 6px; }
+    .seat-deck { font-size: .84rem; color: var(--bone-2); min-height: 1.3em; }
+    .seat-deck .icon { color: var(--brass); }
+    .seat.is-ready { border-color: var(--player); box-shadow: 0 0 0 1px var(--player), 0 0 44px color-mix(in srgb, var(--player) 34%, transparent); }
+    .seat.is-me::before { content: 'você'; position: absolute; top: 12px; left: 12px; z-index: 2; padding: 3px 9px; font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #1a1406; background: var(--brass); border-radius: 999px; }
+    .seat-empty { align-items: center; justify-content: center; gap: 12px; border-style: dashed; background: none; color: var(--bone-3); }
+    .seat-empty .icon { width: 40px; height: 40px; color: var(--ink-4); }
+
+    .start { display: flex; align-items: center; gap: 18px; margin: 20px 0 26px; padding: 16px 20px; }
+    .start .progress { flex: 1; max-width: 260px; }
+    .start.can-start { border-color: rgba(212, 168, 75, .55); background: linear-gradient(90deg, var(--brass-wash), transparent 70%), var(--ink-2); }
+
+    .deck-list { display: flex; flex-direction: column; gap: 6px; max-height: 390px; overflow: auto; margin: 0 -8px; padding: 2px 8px; }
+    .deck-pick { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 12px 8px 8px; text-align: left; color: var(--bone); background: var(--ink-0); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: border-color .16s, background .16s, transform .16s var(--ease); }
+    .deck-pick:hover:not(:disabled) { border-color: #3b4d49; transform: translateX(2px); }
+    .deck-pick img, .deck-pick .deck-pick-noart { width: 76px; height: 54px; border-radius: 8px; object-fit: cover; object-position: 50% 20%; flex: none; background: var(--ink-3); }
+    .deck-pick b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 1.08rem; line-height: 1.2; }
+    .deck-pick small { color: var(--bone-3); font-size: .8rem; }
+    .deck-pick .mana { width: 15px; height: 15px; }
+    .deck-pick-check { color: var(--brass); opacity: 0; }
+    .deck-pick.is-on { border-color: var(--brass); background: var(--brass-wash); }
+    .deck-pick.is-on .deck-pick-check { opacity: 1; }
+    .deck-pick:disabled { cursor: default; }
+    .deck-pick:disabled:not(.is-on) { opacity: .4; }
+
+    .chat { display: flex; flex-direction: column; height: 100%; min-height: 380px; }
+    .chat-box { flex: 1; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; max-height: 420px; }
+    .chat-msg { display: flex; gap: 10px; align-items: flex-start; animation: rise .25s var(--ease); }
+    .chat-msg b { color: var(--player); font-weight: 600; margin-right: 6px; }
+    .chat-msg time { color: var(--bone-3); font-size: .72rem; margin-left: 6px; }
+    .chat-msg p { margin: 0; overflow-wrap: anywhere; }
+    .chat-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+    .conn { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; color: var(--bone-3); }
 </style>
 {% endblock %}
 
-{% block navbar %}
-{% include 'includes/navbar.html' with active_page='dashboard' %}
+{% block content %}
+<main class="page">
+    <div class="page-head">
+        <div>
+            <a href="/lobby/" class="eyebrow">{% icon 'arrow-left' %} Mesas</a>
+            <h1>{{ lobby.name }}</h1>
+        </div>
+        <div class="page-actions">
+            <span class="conn"><span class="dot dot-wait" id="wsStatus"></span><span id="wsText">Conectando</span></span>
+            <button type="button" class="btn btn-ghost btn-sm" id="copyLink">{% icon 'link' %} Copiar convite</button>
+            <form method="post" id="leaveForm">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="leave">
+                <button type="submit" class="btn btn-danger btn-sm">{% icon 'sign-out' %} Sair da mesa</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="seats" id="playersGrid"></div>
+
+    <div class="panel start" id="startSection"></div>
+
+    <div class="grid grid-2" style="align-items: start">
+        <section class="panel">
+            <div class="section-title">
+                <h2>{% icon 'stack' %} Seu deck</h2>
+                <a href="/decks/import/" class="btn btn-quiet btn-sm">{% icon 'upload-simple' %} Importar outro</a>
+            </div>
+
+            {% if decks %}
+            <div class="input-icon" style="margin-bottom: 12px">
+                {% icon 'magnifying-glass' %}
+                <input class="input" type="search" id="deckSearch" placeholder="Filtrar por nome ou comandante" autocomplete="off">
+            </div>
+            <div class="deck-list" id="deckList">
+                {% for deck in decks %}
+                <button type="button" class="deck-pick {% if lobby_player.deck_id == deck.id %}is-on{% endif %}" data-deck-id="{{ deck.id }}" data-search="{{ deck.name|lower }} {{ deck.commander.name|lower }} {{ deck.owner.nickname|lower }}">
+                    {% if deck.commander.image_normal %}<img src="{{ deck.commander.image_normal|art }}" alt="" loading="lazy">{% else %}<span class="deck-pick-noart"></span>{% endif %}
+                    <span class="grow">
+                        <b class="truncate">{{ deck.name }}</b>
+                        <small class="truncate" style="display: block">{{ deck.commander.name }} &middot; de {{ deck.owner.nickname }}</small>
+                    </span>
+                    <span class="mana-row">{{ deck.color_identity|pips }}</span>
+                    {% icon 'check-circle' 'deck-pick-check icon-lg' %}
+                </button>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty">{% icon 'stack' %}<h3>Nenhum deck pronto</h3><p>Importe um deck para poder sentar à mesa.</p></div>
+            {% endif %}
+
+            <form method="post" id="deckForm" hidden>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="select_deck">
+                <input type="hidden" name="deck_id" id="deckIdField" value="{{ lobby_player.deck_id|default:'' }}">
+            </form>
+            <form method="post" id="readyForm" style="margin-top: 18px">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="toggle_ready">
+                <button type="submit" id="readyBtn" class="btn btn-primary btn-lg btn-block" disabled></button>
+            </form>
+        </section>
+
+        <section class="panel panel-flush chat">
+            <div class="panel-head"><h3>{% icon 'chats-circle' %} Conversa da mesa</h3></div>
+            <div class="chat-box" id="chatBox">
+                <div class="empty chat-empty" style="padding: 30px 10px">{% icon 'chat-circle' %}<p>Ninguém falou nada ainda.</p></div>
+            </div>
+            <form class="chat-form" id="chatForm">
+                <input class="input" type="text" id="chatInput" maxlength="500" placeholder="Escreva para a mesa" autocomplete="off">
+                <button type="submit" class="btn btn-primary btn-icon" aria-label="Enviar">{% icon 'paper-plane-right' %}</button>
+            </form>
+        </section>
+    </div>
+
+    <form method="post" id="startForm" hidden>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="start_game">
+    </form>
+</main>
+{{ initial_state|json_script:"initialState" }}
 {% endblock %}
 
-{% block content %}
-</div><!-- Close default container -->
-
-<div class="lobby-detail-container">
-    <!-- Breadcrumb -->
-    <div class="breadcrumb">
-        <a href="/lobby/{% if tab_id %}?tab={{ tab_id }}{% endif %}">Dashboard</a>
-        <span class="breadcrumb-sep">/</span>
-        <span>{{ lobby.name }}</span>
-    </div>
-
-<!-- Ready Animation Overlay -->
-<div class="ready-animation" id="readyAnimation">PRONTO!</div>
-
-<!-- Lobby Header -->
-<div class="lobby-header">
-    <h1>{{ lobby.name }}</h1>
-    <div class="status-row">
-        <div class="status-badge" id="statusBadge">
-            <span id="playerCount">{{ players|length }}</span>/{{ lobby.max_players }} jogadores
-        </div>
-        <div class="connection-badge">
-            <div class="connection-dot" id="wsStatus"></div>
-            <span id="wsText">Conectando...</span>
-        </div>
-    </div>
-
-    <!-- Ready Progress -->
-    <div class="ready-progress">
-        <div class="progress-bar">
-            <div class="progress-fill" id="readyProgress" style="width: 0%"></div>
-        </div>
-        <div class="progress-text">
-            <span id="readyCount">0</span> de <span id="totalPlayers">{{ players|length }}</span> jogadores prontos
-        </div>
-    </div>
-</div>
-
-<!-- Players Section -->
-<div class="players-section">
-    <div class="section-title">Jogadores na Sala</div>
-    <div class="players-grid" id="playersGrid">
-        {% for lp in players %}
-        <div class="player-card {% if lp.is_ready %}ready{% endif %} {% if lp.player.id == player.id %}is-me{% endif %}"
-             data-player-id="{{ lp.player.id }}">
-            {% if lp.deck and lp.deck.commander.image_large %}
-            <div class="commander-bg" style="background-image: url('{{ lp.deck.commander.image_large }}')"></div>
-            <div class="commander-bg-overlay"></div>
-            {% endif %}
-            <div class="player-card-content">
-                <div class="player-avatar" style="background-color: {{ lp.player.avatar_color|default:'#e94560' }}">
-                    {{ lp.player.nickname|slice:":1"|upper }}
-                </div>
-                <div class="player-name">{{ lp.player.nickname }}</div>
-                {% if lp.deck and lp.deck.commander.image_small %}
-                <img src="{{ lp.deck.commander.image_small }}" alt="{{ lp.deck.commander.name }}" class="commander-thumb">
-                {% endif %}
-                <div class="deck-info {% if not lp.deck %}none{% endif %}">
-                    {% if lp.deck and lp.deck.commander %}
-                        {{ lp.deck.commander.name }}
-                    {% else %}
-                        Sem deck selecionado
-                    {% endif %}
-                </div>
-                <span class="ready-badge {% if lp.is_ready %}ready{% else %}waiting{% endif %}">
-                    {% if lp.is_ready %}Pronto!{% else %}Aguardando{% endif %}
-                </span>
-            </div>
-        </div>
-        {% endfor %}
-
-        {% for i in "123456"|make_list %}
-            {% if forloop.counter > players|length and forloop.counter <= lobby.max_players %}
-            <div class="player-card empty">
-                <div class="player-card-content">
-                    <div class="player-avatar" style="background-color: #333;">?</div>
-                    <div class="player-name" style="color: #555;">Aguardando jogador...</div>
-                </div>
-            </div>
-            {% endif %}
-        {% endfor %}
-    </div>
-</div>
-
-<!-- Controls -->
-<div class="controls-grid">
-    <div class="control-panel">
-        <h3>Seus Controles</h3>
-
-        <div class="deck-selector">
-            <form method="post" id="deckForm">
-                {% csrf_token %}
-                {% if tab_id %}<input type="hidden" name="tab_id" value="{{ tab_id }}">{% endif %}
-                <input type="hidden" name="action" value="select_deck">
-                <label>Selecione seu Deck</label>
-                <select name="deck_id" id="deckSelect" onchange="selectDeck(this.value)">
-                    <option value="">-- Escolha um deck --</option>
-                    {% for deck in player_decks %}
-                    <option value="{{ deck.id }}"
-                            data-commander-img="{{ deck.commander.image_small }}"
-                            {% if lobby_player.deck and deck.id == lobby_player.deck.id %}selected{% endif %}>
-                        {{ deck.name }} - {{ deck.commander.name }}
-                    </option>
-                    {% endfor %}
-                </select>
-            </form>
-        </div>
-
-        <div class="btn-row">
-            <form method="post" id="readyForm" style="flex:1;">
-                {% csrf_token %}
-                {% if tab_id %}<input type="hidden" name="tab_id" value="{{ tab_id }}">{% endif %}
-                <input type="hidden" name="action" value="toggle_ready">
-                <button type="submit" id="readyBtn" class="btn {% if lobby_player.is_ready %}btn-unready{% else %}btn-ready{% endif %}"
-                        {% if not lobby_player.deck %}disabled{% endif %}
-                        onclick="return toggleReady(event)">
-                    {% if lobby_player.is_ready %}Cancelar{% else %}Estou Pronto!{% endif %}
-                </button>
-            </form>
-
-            <form method="post" style="flex:1;">
-                {% csrf_token %}
-                {% if tab_id %}<input type="hidden" name="tab_id" value="{{ tab_id }}">{% endif %}
-                <input type="hidden" name="action" value="leave">
-                <button type="submit" class="btn btn-leave" onclick="return confirm('Sair da partida?')">Sair</button>
-            </form>
-        </div>
-    </div>
-
-    <div class="control-panel">
-        <h3>Chat da Sala</h3>
-        <div class="chat-messages" id="chatBox">
-            <div class="chat-empty">Nenhuma mensagem ainda...</div>
-        </div>
-        <div class="chat-input-row">
-            <input type="text" id="chatInput" placeholder="Digite sua mensagem..."
-                   onkeypress="if(event.key==='Enter')sendChat()">
-            <button class="btn btn-ready" onclick="sendChat()">Enviar</button>
-        </div>
-    </div>
-</div>
-
-<!-- Start Section -->
-<div class="start-section" id="startSection">
-    {% if lobby.can_start %}
-    <form method="post" id="startForm">
-        {% csrf_token %}
-        {% if tab_id %}<input type="hidden" name="tab_id" value="{{ tab_id }}">{% endif %}
-        <input type="hidden" name="action" value="start_game">
-        <button type="submit" class="btn btn-start" onclick="return startGame(event)">
-            Iniciar Partida!
-        </button>
-    </form>
-    {% else %}
-    <p class="waiting-msg" id="waitingMsg">Aguardando todos ficarem prontos...</p>
-    {% endif %}
-</div>
-
-</div><!-- Close lobby-detail-container -->
-
+{% block extra_js %}
 <script>
 const lobbyId = '{{ lobby.id }}';
 const myPlayerId = '{{ player.id }}';
-const myNickname = '{{ player.nickname }}';
 const maxPlayers = {{ lobby.max_players }};
-const minPlayers = {{ lobby.min_players }};
-const csrfToken = '{{ csrf_token }}';
-const tabId = '{{ tab_id|default:"" }}';
-
-// Texto de jogador (apelido, chat, nome de deck) nunca entra cru em HTML
-const HTML_ESCAPES = new Map([['&', '&amp;'], ['<', '&lt;'], ['>', '&gt;'], ['"', '&quot;'], ["'", '&#39;']]);
-function escapeHtml(value) {
-    return String(value ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES.get(ch));
-}
 
 let ws = null;
 let wsConnected = false;
-let currentState = null;
-let previousReadyCount = 0;
+let currentState = JSON.parse(document.getElementById('initialState').textContent);
+let leaving = false;
 
-// Estado inicial do servidor
-let isReady = {{ lobby_player.is_ready|yesno:"true,false" }};
-let hasDeck = {{ lobby_player.deck|yesno:"true,false" }};
+const escapeHtml = UI.escapeHtml;
+
+function me() {
+    return currentState.players.find(p => p.id === myPlayerId) || null;
+}
+
+function setConnection(state) {
+    const dot = document.getElementById('wsStatus');
+    dot.className = 'dot ' + (state === 'on' ? 'dot-on' : state === 'off' ? 'dot-off' : 'dot-wait');
+    document.getElementById('wsText').textContent = state === 'on' ? 'Conectado' : state === 'off' ? 'Reconectando' : 'Conectando';
+}
 
 function connectWS() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const params = new URLSearchParams();
-    if (tabId) params.set('tab', tabId);
-    params.set('player_id', myPlayerId);
-    const queryStr = params.toString();
-    ws = new WebSocket(`${protocol}//${location.host}/ws/lobby/${lobbyId}/?${queryStr}`);
+    ws = new WebSocket(`${protocol}//${location.host}/ws/lobby/${lobbyId}/`);
 
     ws.onopen = () => {
         wsConnected = true;
-        document.getElementById('wsStatus').classList.add('connected');
-        document.getElementById('wsText').textContent = 'Conectado';
+        setConnection('on');
         ws.send(JSON.stringify({action: 'get_state'}));
     };
-
     ws.onclose = () => {
         wsConnected = false;
-        document.getElementById('wsStatus').classList.remove('connected');
-        document.getElementById('wsText').textContent = 'Reconectando...';
+        if (leaving) return;
+        setConnection('off');
         setTimeout(connectWS, 3000);
     };
-
     ws.onerror = (e) => console.error('WS Error:', e);
-
-    ws.onmessage = (e) => {
-        const data = JSON.parse(e.data);
-        console.log('[WS Received]', data);
-        handleMessage(data);
-    };
+    ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
 }
 
 function handleMessage(data) {
     if (data.type === 'lobby_state' && data.data) {
+        const before = currentState.players.filter(p => p.is_ready).length;
         currentState = data.data;
-        updateUI(data.data);
+        render();
+        const after = currentState.players.filter(p => p.is_ready).length;
+        if (currentState.can_start && after > before) UI.toast('Todos prontos. Pode iniciar a partida.', 'ok');
     } else if (data.type === 'chat') {
-        addChatMsg(data.sender, data.message);
+        addChatMsg(data.sender, data.message, data.sender_id);
     } else if (data.type === 'game_starting') {
-        window.location.href = '/game/' + data.game_id + '/' + (tabId ? '?tab=' + tabId : '');
+        leaving = true;
+        window.location.href = '/game/' + data.game_id + '/';
     } else if (data.type === 'error') {
-        alert(data.message);
+        UI.toast(data.message, 'error');
     }
 }
 
-function updateUI(state) {
-    // Update status badge
-    const badge = document.getElementById('statusBadge');
-    if (state.can_start) {
-        badge.classList.add('can-start');
-        badge.innerHTML = `<span id="playerCount">${state.players.length}</span>/${maxPlayers} - Pronto para iniciar!`;
-    } else {
-        badge.classList.remove('can-start');
-        badge.innerHTML = `<span id="playerCount">${state.players.length}</span>/${maxPlayers} jogadores`;
-    }
-
-    // Count ready players
-    const readyCount = state.players.filter(p => p.is_ready).length;
-    const totalPlayers = state.players.length;
-
-    // Update progress bar
-    const progressPercent = totalPlayers > 0 ? (readyCount / totalPlayers) * 100 : 0;
-    document.getElementById('readyProgress').style.width = progressPercent + '%';
-    document.getElementById('readyCount').textContent = readyCount;
-    document.getElementById('totalPlayers').textContent = totalPlayers;
-
-    // Show animation if someone just got ready
-    if (readyCount > previousReadyCount && previousReadyCount > 0) {
-        showReadyAnimation();
-    }
-    previousReadyCount = readyCount;
-
-    // Update players grid
-    const grid = document.getElementById('playersGrid');
-    let html = '';
-
-    for (const p of state.players) {
-        const isMe = p.id === myPlayerId;
-        const readyClass = p.is_ready ? 'ready' : '';
-        const meClass = isMe ? 'is-me' : '';
-
-        if (isMe) {
-            isReady = p.is_ready;
-            hasDeck = !!p.commander_name;
-        }
-
-        const commanderImg = p.commander_image || '';
-        const commanderLarge = p.commander_image_large || commanderImg;
-
-        html += `
-            <div class="player-card ${readyClass} ${meClass}" data-player-id="${escapeHtml(p.id)}">
-                ${commanderLarge ? `<div class="commander-bg" style="background-image: url('${escapeHtml(commanderLarge)}')"></div><div class="commander-bg-overlay"></div>` : ''}
-                <div class="player-card-content">
-                    <div class="player-avatar" style="background-color: ${escapeHtml(p.avatar_color || '#e94560')}">
-                        ${escapeHtml(p.nickname.charAt(0).toUpperCase())}
-                    </div>
-                    <div class="player-name">${escapeHtml(p.nickname)}</div>
-                    ${commanderImg ? `<img src="${escapeHtml(commanderImg)}" alt="${escapeHtml(p.commander_name)}" class="commander-thumb">` : ''}
-                    <div class="deck-info ${p.commander_name ? '' : 'none'}">
-                        ${escapeHtml(p.commander_name || 'Sem deck selecionado')}
-                    </div>
-                    <span class="ready-badge ${p.is_ready ? 'ready' : 'waiting'}">
-                        ${p.is_ready ? 'Pronto!' : 'Aguardando'}
-                    </span>
-                </div>
+function seatHtml(p) {
+    const isMe = p.id === myPlayerId;
+    const art = UI.art(p.commander_image);
+    const color = /^#[0-9a-fA-F]{6}$/.test(p.avatar_color || '') ? p.avatar_color : '#c9a24b';
+    return `
+        <div class="seat ${p.is_ready ? 'is-ready' : ''} ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(p.id)}" style="--player: ${color}">
+            ${art ? `<div class="seat-art"><img src="${escapeHtml(art)}" alt=""></div>` : ''}
+            <div class="seat-body">
+                ${UI.avatar(p, 'lg')}
+                <div class="seat-name">${escapeHtml(p.nickname)}</div>
+                <div class="seat-deck">${p.commander_name ? UI.icon('crown', 'icon-sm') + ' ' + escapeHtml(p.commander_name) : 'Escolhendo o deck'}</div>
+                ${p.is_ready
+                    ? `<span class="chip chip-moss ready-badge ready">${UI.icon('check-circle')} Pronto</span>`
+                    : `<span class="chip ready-badge waiting">${UI.icon('hourglass')} Aguardando</span>`}
             </div>
-        `;
-    }
+        </div>`;
+}
 
-    // Empty slots
+function render() {
+    const state = currentState;
+    let html = state.players.map(seatHtml).join('');
     for (let i = state.players.length; i < maxPlayers; i++) {
-        html += `
-            <div class="player-card empty">
-                <div class="player-card-content">
-                    <div class="player-avatar" style="background-color: #333;">?</div>
-                    <div class="player-name" style="color: #555;">Aguardando jogador...</div>
-                </div>
-            </div>
-        `;
+        html += `<div class="seat seat-empty">${UI.icon('armchair')}<span>Lugar vago</span></div>`;
     }
+    document.getElementById('playersGrid').innerHTML = html;
 
-    grid.innerHTML = html;
-    updateReadyBtn();
-
-    // Update start section
-    const startSection = document.getElementById('startSection');
+    const ready = state.players.filter(p => p.is_ready).length;
+    const total = state.players.length;
+    const start = document.getElementById('startSection');
+    start.classList.toggle('can-start', !!state.can_start);
     if (state.can_start) {
-        startSection.innerHTML = `
-            <form method="post" id="startForm">
-                <input type="hidden" name="csrfmiddlewaretoken" value="${csrfToken}">
-                ${tabId ? `<input type="hidden" name="tab_id" value="${tabId}">` : ''}
-                <input type="hidden" name="action" value="start_game">
-                <button type="submit" class="btn btn-start" onclick="return startGame(event)">
-                    Iniciar Partida!
-                </button>
-            </form>
-        `;
+        start.innerHTML = `
+            ${UI.icon('seal-check', 'icon-lg')}
+            <span class="grow"><strong>Todos prontos.</strong> <span class="muted">Qualquer um da mesa pode iniciar.</span></span>
+            <button type="button" class="btn btn-primary btn-lg btn-start" onclick="startGame()">${UI.icon('play')} Iniciar partida</button>`;
     } else {
-        startSection.innerHTML = '<p class="waiting-msg">Aguardando todos ficarem prontos...</p>';
+        const need = total < state.min_players
+            ? `Faltam jogadores: a mesa precisa de pelo menos ${state.min_players}.`
+            : 'A partida começa quando todos marcarem pronto.';
+        start.innerHTML = `
+            ${UI.icon('hourglass', 'icon-lg')}
+            <span class="grow"><strong><span id="readyCount">${ready}</span> de <span id="totalPlayers">${total}</span> prontos.</strong> <span class="muted waiting-msg">${need}</span></span>
+            <div class="progress"><span style="width: ${total ? Math.round(100 * ready / total) : 0}%"></span></div>`;
     }
-}
 
-function showReadyAnimation() {
-    const anim = document.getElementById('readyAnimation');
-    anim.style.display = 'block';
-    setTimeout(() => anim.style.display = 'none', 500);
-}
+    const mine = me();
+    const isReady = !!(mine && mine.is_ready);
+    const deckId = mine ? mine.deck_id : null;
+    document.querySelectorAll('.deck-pick').forEach(btn => {
+        btn.classList.toggle('is-on', btn.dataset.deckId === deckId);
+        btn.disabled = isReady;
+    });
 
-function updateReadyBtn() {
     const btn = document.getElementById('readyBtn');
-    const select = document.getElementById('deckSelect');
-
-    if (isReady) {
-        btn.textContent = 'Cancelar';
-        btn.className = 'btn btn-unready';
-        btn.disabled = false;
-        select.disabled = true;
-    } else {
-        btn.textContent = 'Estou Pronto!';
-        btn.className = 'btn btn-ready';
-        btn.disabled = !select.value;
-        select.disabled = false;
-    }
+    btn.disabled = !deckId;
+    btn.className = 'btn btn-lg btn-block ' + (isReady ? 'btn-ghost btn-unready' : 'btn-primary btn-ready');
+    btn.innerHTML = isReady
+        ? UI.icon('x') + ' Cancelar pronto'
+        : UI.icon('check') + (deckId ? ' Estou pronto' : ' Escolha um deck para ficar pronto');
 }
 
 function selectDeck(deckId) {
-    if (!deckId) {
-        hasDeck = false;
-        updateReadyBtn();
-        return;
-    }
-
-    hasDeck = true;
-
+    const mine = me();
+    if (!deckId || (mine && mine.is_ready)) return;
     if (wsConnected) {
-        ws.send(JSON.stringify({
-            action: 'select_deck',
-            player_id: myPlayerId,
-            deck_id: deckId
-        }));
+        ws.send(JSON.stringify({action: 'select_deck', deck_id: deckId}));
     } else {
+        document.getElementById('deckIdField').value = deckId;
         document.getElementById('deckForm').submit();
     }
-
-    updateReadyBtn();
 }
 
-function toggleReady(event) {
+function startGame() {
     if (wsConnected) {
-        event.preventDefault();
-        ws.send(JSON.stringify({
-            action: 'toggle_ready',
-            player_id: myPlayerId
-        }));
-        return false;
-    }
-    return true;
-}
-
-function startGame(event) {
-    if (wsConnected) {
-        event.preventDefault();
         ws.send(JSON.stringify({action: 'start_game'}));
-        return false;
+    } else {
+        document.getElementById('startForm').submit();
     }
-    return true;
 }
 
 function sendChat() {
     const input = document.getElementById('chatInput');
     const msg = input.value.trim();
     if (!msg) return;
-
-    if (wsConnected) {
-        ws.send(JSON.stringify({
-            action: 'chat',
-            message: msg,
-            sender: myNickname
-        }));
+    if (!wsConnected) {
+        UI.toast('Sem conexão com a mesa. Tentando reconectar.', 'error');
+        return;
     }
+    ws.send(JSON.stringify({action: 'chat', message: msg}));
     input.value = '';
 }
 
-function addChatMsg(sender, message) {
+function addChatMsg(sender, message, senderId) {
     const box = document.getElementById('chatBox');
-
-    // Remove empty message
     const empty = box.querySelector('.chat-empty');
     if (empty) empty.remove();
 
-    const now = new Date();
-    const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const player = currentState.players.find(p => p.id === senderId) || {nickname: sender};
+    const time = new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+    const color = /^#[0-9a-fA-F]{6}$/.test(player.avatar_color || '') ? player.avatar_color : '#c9a24b';
 
     const div = document.createElement('div');
-    div.className = 'chat-message';
-    div.innerHTML = `
-        <span class="time">${time}</span>
-        <span class="sender">${escapeHtml(sender)}:</span>
-        <span class="text">${escapeHtml(message)}</span>
-    `;
+    div.className = 'chat-msg chat-message';
+    div.style.setProperty('--player', color);
+    div.innerHTML = `${UI.avatar(player, 'sm')}<p><b class="sender">${escapeHtml(sender)}</b><span class="text">${escapeHtml(message)}</span><time>${time}</time></p>`;
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
 }
 
-// Initialize
-connectWS();
-updateReadyBtn();
+document.getElementById('deckList')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.deck-pick');
+    if (btn && !btn.disabled) selectDeck(btn.dataset.deckId);
+});
 
-// Initial ready count
-previousReadyCount = {{ players|length }};
+document.getElementById('deckSearch')?.addEventListener('input', (event) => {
+    const term = event.target.value.trim().toLowerCase();
+    document.querySelectorAll('.deck-pick').forEach(btn => { btn.hidden = !!term && !btn.dataset.search.includes(term); });
+});
+
+document.getElementById('readyForm').addEventListener('submit', (event) => {
+    if (!wsConnected) return;
+    event.preventDefault();
+    ws.send(JSON.stringify({action: 'toggle_ready'}));
+});
+
+document.getElementById('chatForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendChat();
+});
+
+document.getElementById('leaveForm').addEventListener('submit', (event) => {
+    if (!confirm('Sair desta mesa?')) { event.preventDefault(); return; }
+    leaving = true;
+});
+
+document.getElementById('copyLink').addEventListener('click', async () => {
+    try {
+        await navigator.clipboard.writeText(location.href);
+        UI.toast('Link da mesa copiado', 'ok');
+    } catch (err) {
+        UI.toast('Copie o endereço da barra do navegador', 'info');
+    }
+});
+
+render();
+connectWS();
 </script>
 {% endblock %}

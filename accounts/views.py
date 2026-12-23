@@ -1,231 +1,265 @@
-from django.shortcuts import render, redirect
-from django.views import View
-from django.http import JsonResponse
-from django.conf import settings
-from django.db.models import Count, Q
-from .models import PlayerProfile
+import hmac
 import re
 import uuid
-import random
 
-# O apelido aparece na tela dos outros jogadores: sem caracteres de HTML/JS
-_NICKNAME_UNSAFE = re.compile(r'[<>&"\'`\\\x00-\x1f\x7f]')
-_AVATAR_COLOR = re.compile(r'#[0-9a-fA-F]{6}')
+from django.conf import settings
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views import View
 
+from .models import PlayerProfile
+from .photos import MAX_UPLOAD_BYTES, process_photo
 
-# Credenciais globais (pode ser movido para settings.py)
-GLOBAL_USERNAME = 'mtgplayer'
-GLOBAL_PASSWORD = 'commander2024'
+ACCESS_SESSION_KEY = 'table_access'
+PLAYER_SESSION_KEY = 'player_id'
 
+# O nome aparece na tela dos outros jogadores: sem caracteres de HTML/JS
+_NAME_UNSAFE = re.compile(r'[<>&"\'`\\\x00-\x1f\x7f]')
+_COLOR = re.compile(r'#[0-9a-fA-F]{6}')
 
-class HomeView(View):
-    """Home page com estatísticas e conteúdo em destaque"""
-
-    def get(self, request):
-        from cards.models import Card
-        from decks.models import Deck
-        from lobby.models import Lobby
-        from game.models import Game
-
-        # Estatísticas
-        stats = {
-            'total_cards': Card.objects.count(),
-            'total_decks': Deck.objects.count(),
-            'total_players': PlayerProfile.objects.count(),
-            'players_online': PlayerProfile.objects.filter(is_online=True).count(),
-            'games_played': Game.objects.count(),
-            'active_lobbies': Lobby.objects.filter(status__in=['waiting', 'ready']).count(),
-        }
-
-        # Commanders populares (mais usados em decks)
-        popular_commanders = Card.objects.filter(
-            decks_as_commander__isnull=False
-        ).annotate(
-            deck_count=Count('decks_as_commander')
-        ).order_by('-deck_count')[:8]
-
-        # Se não tiver commanders populares, pegar alguns legendários aleatórios
-        if not popular_commanders.exists():
-            legendary_creatures = list(Card.objects.filter(
-                type_line__icontains='Legendary Creature',
-                image_normal__isnull=False
-            ).exclude(image_normal='')[:50])
-
-            if legendary_creatures:
-                popular_commanders = random.sample(
-                    legendary_creatures,
-                    min(8, len(legendary_creatures))
-                )
-
-        # Cartas em destaque (míticas aleatórias)
-        featured_cards = list(Card.objects.filter(
-            rarity='mythic',
-            image_normal__isnull=False
-        ).exclude(image_normal='')[:30])
-
-        if featured_cards:
-            featured_cards = random.sample(featured_cards, min(6, len(featured_cards)))
-
-        # Lobbies recentes aguardando jogadores
-        recent_lobbies = Lobby.objects.filter(
-            status='waiting'
-        ).prefetch_related('players', 'players__player', 'players__deck')[:4]
-
-        # Top jogadores (por vitórias)
-        top_players = PlayerProfile.objects.filter(
-            games_won__gt=0
-        ).order_by('-games_won')[:5]
-
-        return render(request, 'accounts/home.html', {
-            'stats': stats,
-            'popular_commanders': popular_commanders,
-            'featured_cards': featured_cards,
-            'recent_lobbies': recent_lobbies,
-            'top_players': top_players,
-        })
+PROFILE_COLORS = [
+    '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#6366f1',
+    '#3b82f6', '#14b8a6', '#22c55e', '#84cc16', '#c9a24b',
+]
 
 
-class LoginView(View):
-    """Pagina de login"""
-
-    def get(self, request):
-        return render(request, 'accounts/login.html')
-
-    def post(self, request):
-        username = request.POST.get('username', '')
-        password = request.POST.get('password', '')
-
-        if username == GLOBAL_USERNAME and password == GLOBAL_PASSWORD:
-            # Gerar um ID único para esta "sessão de aba"
-            tab_id = uuid.uuid4().hex[:12]
-            request.session[f'auth_{tab_id}'] = True
-            return redirect(f'/profile/?tab={tab_id}')
-
-        return render(request, 'accounts/login.html', {
-            'error': 'Credenciais invalidas'
-        })
+def parse_uuid(value):
+    """UUID vindo do navegador, ou None se nao for um UUID."""
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        return None
 
 
-class ProfileView(View):
-    """Configurar perfil (nickname e avatar)"""
-
-    def get(self, request):
-        tab_id = request.GET.get('tab')
-        if not tab_id or not request.session.get(f'auth_{tab_id}'):
-            return redirect('login')
-
-        return render(request, 'accounts/profile.html', {
-            'profile': None,
-            'tab_id': tab_id,
-            'colors': ['#e94560', '#4ecdc4', '#45b7d1', '#96ceb4', '#ffeaa7', '#dfe6e9', '#fd79a8', '#6c5ce7']
-        })
-
-    def post(self, request):
-        tab_id = request.POST.get('tab_id') or request.GET.get('tab')
-        if not tab_id or not request.session.get(f'auth_{tab_id}'):
-            return redirect('login')
-
-        nickname = _NICKNAME_UNSAFE.sub('', request.POST.get('nickname', '')).strip()[:30]
-        avatar_color = request.POST.get('avatar_color', '#e94560')
-        if not _AVATAR_COLOR.fullmatch(avatar_color):
-            avatar_color = '#e94560'
-
-        if not nickname:
-            return render(request, 'accounts/profile.html', {
-                'error': 'Digite um nickname',
-                'tab_id': tab_id,
-                'colors': ['#e94560', '#4ecdc4', '#45b7d1', '#96ceb4', '#ffeaa7', '#dfe6e9', '#fd79a8', '#6c5ce7']
-            })
-
-        # Verificar se ja existe um jogador com este nickname
-        # Preferir perfil que tenha decks associados (para recuperar decks antigos)
-        from django.db.models import Count
-        existing_profile = PlayerProfile.objects.filter(
-            nickname__iexact=nickname
-        ).annotate(
-            deck_count=Count('decks')
-        ).order_by('-deck_count', '-last_seen').first()
-
-        if existing_profile:
-            # Reutilizar perfil existente, apenas atualizar session_key e cor
-            existing_profile.session_key = f"tab_{tab_id}"
-            existing_profile.avatar_color = avatar_color
-            existing_profile.is_online = True
-            existing_profile.save()
-            profile = existing_profile
-        else:
-            # Criar novo jogador com session_key única
-            unique_key = f"tab_{tab_id}"
-
-            profile = PlayerProfile.objects.create(
-                session_key=unique_key,
-                nickname=nickname,
-                avatar_color=avatar_color
-            )
-
-        # Salvar o ID do jogador associado a este tab_id
-        request.session[f'player_{tab_id}'] = str(profile.id)
-
-        return redirect(f'/lobby/?tab={tab_id}')
-
-
-class LogoutView(View):
-    """Logout"""
-
-    def get(self, request):
-        tab_id = request.GET.get('tab')
-        if tab_id:
-            player_id = request.session.get(f'player_{tab_id}')
-            if player_id:
-                try:
-                    profile = PlayerProfile.objects.get(id=player_id)
-                    profile.is_online = False
-                    profile.save()
-                except PlayerProfile.DoesNotExist:
-                    pass
-                # Limpar apenas esta aba
-                request.session.pop(f'player_{tab_id}', None)
-                request.session.pop(f'auth_{tab_id}', None)
-        else:
-            # Logout completo
-            request.session.flush()
-
-        return redirect('login')
+def has_table_access(request):
+    return bool(request.session.get(ACCESS_SESSION_KEY))
 
 
 def get_current_player(request):
-    """Helper para obter jogador atual da sessao/tab"""
-    # Tentar pegar tab_id da URL
-    tab_id = request.GET.get('tab') or request.POST.get('tab_id')
-
-    print(f"[get_current_player] tab_id from request: {tab_id}")
-
-    if tab_id:
-        player_id = request.session.get(f'player_{tab_id}')
-        print(f"[get_current_player] Got player_id from session with tab: {player_id}")
-    else:
-        # Fallback: procurar qualquer player_id na sessão
-        player_id = None
-        print(f"[get_current_player] No tab_id, searching session...")
-        for key in request.session.keys():
-            if key.startswith('player_'):
-                player_id = request.session[key]
-                print(f"[get_current_player] Found fallback player_id: {player_id} from key {key}")
-                break
-
+    """Perfil escolhido nesta sessao, ou None."""
+    player_id = parse_uuid(request.session.get(PLAYER_SESSION_KEY))
     if not player_id:
-        print(f"[get_current_player] No player_id found!")
         return None
-
-    try:
-        player = PlayerProfile.objects.get(id=player_id)
-        print(f"[get_current_player] Returning player: {player.nickname} (id={player.id})")
-        return player
-    except PlayerProfile.DoesNotExist:
-        print(f"[get_current_player] Player not found in DB!")
-        return None
+    return PlayerProfile.objects.filter(id=player_id, active=True).first()
 
 
 def get_tab_id(request):
-    """Helper para obter tab_id do request"""
-    return request.GET.get('tab') or request.POST.get('tab_id')
+    """Antes havia um jogador por aba (?tab=). Hoje o perfil e o da sessao."""
+    return None
+
+
+def _safe_next(request, fallback):
+    target = request.POST.get('next') or request.GET.get('next') or ''
+    if target and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()},
+                                                  require_https=request.is_secure()):
+        return target
+    return fallback
+
+
+def _select_profile(request, profile):
+    # Remove chaves do esquema antigo (auth_<aba>, player_<aba>)
+    for key in [k for k in request.session.keys() if k.startswith(('auth_', 'player_'))]:
+        del request.session[key]
+    request.session[PLAYER_SESSION_KEY] = str(profile.id)
+    profile.is_online = True
+    profile.save(update_fields=['is_online', 'last_seen'])
+
+
+class HomeView(View):
+    """A raiz leva para onde o jogador precisa estar."""
+
+    def get(self, request):
+        if not has_table_access(request):
+            return redirect('login')
+        if not get_current_player(request):
+            return redirect('profiles')
+        return redirect('lobby_list')
+
+
+class AccessView(View):
+    """Codigo da mesa: pedido uma vez por dispositivo."""
+
+    def get(self, request):
+        if has_table_access(request):
+            return redirect('profiles')
+        return render(request, 'accounts/access.html', {'next': request.GET.get('next', '')})
+
+    def post(self, request):
+        code = request.POST.get('code', '').strip()
+        if hmac.compare_digest(code.encode(), settings.MTG_ACCESS_CODE.encode()):
+            request.session[ACCESS_SESSION_KEY] = True
+            return redirect(_safe_next(request, '/perfis/'))
+        return render(request, 'accounts/access.html', {
+            'error': 'Código incorreto',
+            'next': request.POST.get('next', ''),
+        })
+
+
+class ProfilePickerView(View):
+    """Quem vai jogar? Escolha pelo rosto, sem digitar nada."""
+
+    def get(self, request):
+        if not has_table_access(request):
+            return redirect('login')
+        profiles = PlayerProfile.objects.filter(active=True).annotate(deck_count=Count('decks'))
+        return render(request, 'accounts/profiles.html', {
+            'profiles': profiles,
+            'current': get_current_player(request),
+            'next': request.GET.get('next', ''),
+        })
+
+    def post(self, request):
+        if not has_table_access(request):
+            return redirect('login')
+        profile = get_object_or_404(PlayerProfile, id=parse_uuid(request.POST.get('profile_id')), active=True)
+        _select_profile(request, profile)
+        return redirect(_safe_next(request, '/lobby/'))
+
+
+class ProfileFormView(View):
+    """Criar um perfil novo ou editar o perfil em uso."""
+    editing = False
+
+    def _context(self, request, profile, error=None, values=None):
+        values = values or {}
+        return {
+            'editing': self.editing,
+            'profile': profile,
+            'colors': PROFILE_COLORS,
+            'name': values.get('name', profile.nickname if profile else ''),
+            'color': values.get('color', profile.avatar_color if profile else PROFILE_COLORS[0]),
+            'error': error,
+        }
+
+    def _target(self, request):
+        if not has_table_access(request):
+            return None, redirect('login')
+        if not self.editing:
+            return None, None
+        profile = get_current_player(request)
+        if not profile:
+            return None, redirect('profiles')
+        return profile, None
+
+    def get(self, request):
+        profile, response = self._target(request)
+        if response:
+            return response
+        return render(request, 'accounts/profile_form.html', self._context(request, profile))
+
+    def post(self, request):
+        profile, response = self._target(request)
+        if response:
+            return response
+
+        name = _NAME_UNSAFE.sub('', request.POST.get('name', '')).strip()[:30]
+        color = request.POST.get('color', '')
+        if not _COLOR.fullmatch(color):
+            color = PROFILE_COLORS[0]
+        values = {'name': name, 'color': color}
+
+        if not name:
+            return render(request, 'accounts/profile_form.html',
+                          self._context(request, profile, 'Digite um nome', values))
+
+        same_name = PlayerProfile.objects.filter(nickname__iexact=name)
+        if profile:
+            same_name = same_name.exclude(pk=profile.pk)
+        if same_name.exists():
+            return render(request, 'accounts/profile_form.html',
+                          self._context(request, profile, 'Já existe um perfil com esse nome', values))
+
+        photo = request.FILES.get('photo')
+        processed = None
+        if photo:
+            if photo.size > MAX_UPLOAD_BYTES:
+                return render(request, 'accounts/profile_form.html',
+                              self._context(request, profile, 'A foto passa de 8 MB', values))
+            try:
+                processed = process_photo(photo)
+            except ValueError:
+                return render(request, 'accounts/profile_form.html',
+                              self._context(request, profile, 'Não consegui ler essa imagem', values))
+
+        if profile is None:
+            profile = PlayerProfile()
+        profile.nickname = name
+        profile.avatar_color = color
+        if not profile.slug:
+            profile.slug = PlayerProfile.unique_slug(name, exclude_pk=profile.pk)
+        if processed:
+            if profile.photo:
+                profile.photo.delete(save=False)
+            profile.photo.save(f'{profile.slug}.jpg', processed, save=False)
+        elif request.POST.get('remove_photo') == '1' and profile.photo:
+            profile.photo.delete(save=False)
+        profile.save()
+
+        if not self.editing:
+            _select_profile(request, profile)
+            return redirect('lobby_list')
+        return redirect('profile_detail', slug=profile.slug)
+
+
+class ProfileCreateView(ProfileFormView):
+    editing = False
+
+
+class ProfileEditView(ProfileFormView):
+    editing = True
+
+
+class ProfileDetailView(View):
+    """Pagina do jogador: decks e historico."""
+
+    def get(self, request, slug):
+        if not has_table_access(request):
+            return redirect('login')
+        from decks.models import Deck
+        from game.models import GamePlayer
+
+        profile = get_object_or_404(PlayerProfile, slug=slug)
+        seats = GamePlayer.objects.filter(player=profile)
+        stats = seats.aggregate(
+            played=Count('id', filter=Q(game__status='finished')),
+            won=Count('id', filter=Q(game__status='finished', has_won=True)),
+            total=Count('id'),
+        )
+        stats['win_rate'] = round(100 * stats['won'] / stats['played']) if stats['played'] else None
+
+        decks = Deck.objects.filter(owner=profile).select_related('commander', 'partner_commander')
+        recent = seats.select_related('game', 'deck__commander').order_by('-game__created_at')[:8]
+        current = get_current_player(request)
+        return render(request, 'accounts/profile_detail.html', {
+            'profile': profile,
+            'stats': stats,
+            'decks': decks,
+            'recent': recent,
+            'is_me': bool(current and current.pk == profile.pk),
+            'active_page': 'profile',
+        })
+
+
+class LogoutView(View):
+    """Trocar de jogador (mantem o acesso a mesa) ou sair de vez (?all=1)."""
+
+    def get(self, request):
+        player = get_current_player(request)
+        if player:
+            player.is_online = False
+            player.save(update_fields=['is_online', 'last_seen'])
+
+        if request.GET.get('all') == '1':
+            request.session.flush()
+            return redirect('login')
+
+        request.session.pop(PLAYER_SESSION_KEY, None)
+        return redirect('profiles')
+
+
+class LegacyProfileView(View):
+    """/profile/ era a tela de digitar apelido."""
+
+    def get(self, request):
+        return redirect('profiles')

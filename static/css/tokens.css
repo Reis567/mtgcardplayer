@@ -1,0 +1,86 @@
+/* ==========================================================================
+   MTG Commander - base visual compartilhada
+   Tokens, icones, simbolos de mana e avatares. Carregado em todas as telas,
+   inclusive na mesa de jogo (que tem a propria folha de estilos).
+   ========================================================================== */
+
+:root {
+    --ink-0: #080c0b;
+    --ink-1: #0d1312;
+    --ink-2: #131b19;
+    --ink-3: #1a2522;
+    --ink-4: #23312e;
+    --line: #2a3936;
+    --line-soft: rgba(236, 229, 212, .07);
+
+    --bone: #ece5d4;
+    --bone-2: #b8b5a7;
+    --bone-3: #7d857e;
+
+    --brass: #d4a84b;
+    --brass-hi: #efcd80;
+    --brass-lo: #8c6c28;
+    --brass-wash: rgba(212, 168, 75, .12);
+
+    --blood: #cf5645;
+    --blood-wash: rgba(207, 86, 69, .14);
+    --moss: #66b57f;
+    --moss-wash: rgba(102, 181, 127, .14);
+    --sky: #6fa8dc;
+    --sky-wash: rgba(111, 168, 220, .14);
+
+    --player: var(--brass);
+
+    --font-display: 'Marcellus', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+    --font-body: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+
+    --radius-sm: 8px;
+    --radius: 12px;
+    --radius-lg: 18px;
+
+    --shadow-1: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .28);
+    --shadow-2: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 24px 60px rgba(0, 0, 0, .5);
+
+    --nav-h: 64px;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ---------- Icones ---------- */
+.icon { width: 1.15em; height: 1.15em; flex: none; fill: currentColor; vertical-align: -.2em; }
+.icon-sm { width: .95em; height: .95em; }
+.icon-lg { width: 1.6em; height: 1.6em; }
+.icon-xl { width: 2.6rem; height: 2.6rem; }
+.icon-spin { animation: spin 1s linear infinite; }
+
+/* Simbolos de mana (SVG oficial da Scryfall) */
+.mana { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin: 0 .06em; border-radius: 50%; box-shadow: 0 1px 0 rgba(0, 0, 0, .55); }
+.mana-row { display: inline-flex; align-items: center; gap: 2px; }
+.mana-lg { width: 1.6em; height: 1.6em; }
+
+/* ---------- Avatares: a foto com o anel da cor do jogador ---------- */
+.avatar {
+    --size: 44px;
+    position: relative; display: inline-grid; place-items: center; flex: none;
+    width: var(--size); height: var(--size); border-radius: 50%;
+    background: color-mix(in srgb, var(--player) 30%, var(--ink-3));
+    box-shadow: 0 0 0 2px var(--ink-1), 0 0 0 calc(2px + max(2px, var(--size) / 26)) var(--player);
+    overflow: hidden; isolation: isolate;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-initials { font-family: var(--font-display); font-size: calc(var(--size) * .42); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); line-height: 1; }
+.avatar-xs { --size: 24px; }
+.avatar-sm { --size: 32px; }
+.avatar-md { --size: 44px; }
+.avatar-lg { --size: 72px; }
+.avatar-xl { --size: 132px; }
+.avatar-empty { background: transparent; box-shadow: none; border: 1.5px dashed var(--line); color: var(--bone-3); }
+
+.avatar-stack { display: inline-flex; padding-left: 8px; }
+.avatar-stack .avatar { margin-left: -8px; }
+
+/* ---------- Animacoes ---------- */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--player) 60%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }

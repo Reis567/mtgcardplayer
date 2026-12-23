@@ -1,1383 +1,587 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Catalogo de Cards - MTG Commander</title>
-    <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
-            color: #eee;
-            min-height: 100vh;
-        }
-
-        /* ===== NAVBAR ===== */
-        .main-navbar {
-            background: rgba(15, 15, 26, 0.95);
-            backdrop-filter: blur(20px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-            padding: 15px 0;
-            position: sticky;
-            top: 0;
-            z-index: 100;
-        }
-
-        .main-navbar-content {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            max-width: 1600px;
-            margin: 0 auto;
-            padding: 0 20px;
-        }
-
-        .main-navbar-brand {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            text-decoration: none;
-        }
-
-        .main-navbar-logo {
-            width: 45px;
-            height: 45px;
-            background: linear-gradient(135deg, #e94560, #4ecdc4);
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: #fff;
-        }
-
-        .main-navbar-title {
-            font-size: 1.3rem;
-            font-weight: 700;
-            color: #fff;
-        }
-
-        .main-navbar-title span {
-            color: #e94560;
-        }
-
-        .main-navbar-nav {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .main-nav-link {
-            padding: 10px 18px;
-            border-radius: 10px;
-            color: #888;
-            text-decoration: none;
-            font-size: 0.95rem;
-            font-weight: 500;
-            transition: all 0.2s;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .main-nav-link:hover {
-            background: rgba(255, 255, 255, 0.05);
-            color: #fff;
-        }
-
-        .main-nav-link.active {
-            background: rgba(233, 69, 96, 0.15);
-            color: #e94560;
-        }
-
-        .main-nav-icon {
-            font-size: 1.1rem;
-        }
-
-        .main-navbar-guest {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .main-btn-login {
-            padding: 10px 25px;
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-            border-radius: 10px;
-            color: #fff;
-            text-decoration: none;
-            font-weight: 600;
-            font-size: 0.95rem;
-            transition: all 0.2s;
-        }
-
-        .main-btn-login:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 5px 20px rgba(233, 69, 96, 0.35);
-        }
-
-        .main-navbar-user {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .main-user-avatar {
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 700;
-            color: #fff;
-            font-size: 1.1rem;
-            border: 2px solid rgba(255, 255, 255, 0.2);
-        }
-
-        .main-user-info {
-            text-align: right;
-        }
-
-        .main-user-name {
-            font-weight: 600;
-            color: #fff;
-            font-size: 0.95rem;
-        }
-
-        .main-btn-logout {
-            padding: 8px 15px;
-            background: rgba(233, 69, 96, 0.15);
-            border: 1px solid rgba(233, 69, 96, 0.3);
-            border-radius: 8px;
-            color: #e94560;
-            text-decoration: none;
-            font-size: 0.85rem;
-            transition: all 0.2s;
-        }
-
-        .main-btn-logout:hover {
-            background: rgba(233, 69, 96, 0.25);
-        }
-
-        @media (max-width: 768px) {
-            .main-navbar-nav {
-                display: none;
-            }
-
-            .main-navbar-title {
-                display: none;
-            }
-
-            .main-user-info {
-                display: none;
-            }
-        }
-
-        /* Header */
-        .header {
-            background: rgba(0, 0, 0, 0.4);
-            backdrop-filter: blur(10px);
-            border-bottom: 1px solid rgba(233, 69, 96, 0.3);
-            padding: 15px 20px;
-        }
-
-        .header-content {
-            max-width: 1600px;
-            margin: 0 auto;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 20px;
-        }
-
-        .logo {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            text-decoration: none;
-        }
-
-        .logo-icon {
-            width: 40px;
-            height: 40px;
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
-        }
-
-        .logo h1 {
-            font-size: 1.4rem;
-            color: #fff;
-        }
-
-        .logo span {
-            color: #e94560;
-        }
-
-        /* Search Bar Principal */
-        .search-main {
-            flex: 1;
-            max-width: 600px;
-            position: relative;
-        }
-
-        .search-main input {
-            width: 100%;
-            padding: 12px 20px 12px 45px;
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            border-radius: 25px;
-            background: rgba(0, 0, 0, 0.3);
-            color: #fff;
-            font-size: 1rem;
-            transition: all 0.3s;
-        }
-
-        .search-main input:focus {
-            outline: none;
-            border-color: #e94560;
-            background: rgba(0, 0, 0, 0.5);
-        }
-
-        .search-main::before {
-            content: "";
-            position: absolute;
-            left: 18px;
-            top: 50%;
-            transform: translateY(-50%);
-            width: 18px;
-            height: 18px;
-            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23888' viewBox='0 0 24 24'%3E%3Cpath d='M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'/%3E%3C/svg%3E") no-repeat center;
-        }
-
-        .nav-links {
-            display: flex;
-            gap: 10px;
-        }
-
-        .nav-links a {
-            padding: 10px 18px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 8px;
-            color: #fff;
-            text-decoration: none;
-            font-size: 0.9rem;
-            transition: all 0.2s;
-        }
-
-        .nav-links a:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-
-        .nav-links a.primary {
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-        }
-
-        /* Layout Principal */
-        .main-layout {
-            display: flex;
-            max-width: 1600px;
-            margin: 0 auto;
-            min-height: calc(100vh - 150px);
-        }
-
-        /* Sidebar de Filtros */
-        .filters-sidebar {
-            width: 280px;
-            background: rgba(0, 0, 0, 0.3);
-            border-right: 1px solid rgba(255, 255, 255, 0.1);
-            padding: 20px;
-            overflow-y: auto;
-            position: sticky;
-            top: 75px;
-            height: calc(100vh - 75px);
-            align-self: flex-start;
-        }
-
-        .filter-section {
-            margin-bottom: 25px;
-        }
-
-        .filter-section h3 {
-            font-size: 0.85rem;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            color: #888;
-            margin-bottom: 12px;
-            padding-bottom: 8px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        }
-
-        /* Mana Colors Filter */
-        .mana-filters {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-bottom: 12px;
-        }
-
-        .mana-btn {
-            width: 38px;
-            height: 38px;
-            border-radius: 50%;
-            border: 3px solid transparent;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: bold;
-            font-size: 1rem;
-            transition: all 0.2s;
-            position: relative;
-        }
-
-        .mana-btn:hover {
-            transform: scale(1.1);
-        }
-
-        .mana-btn.selected {
-            border-color: #fff;
-            box-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
-        }
-
-        .mana-W { background: linear-gradient(135deg, #f9faf4, #e8e4d4); color: #333; }
-        .mana-U { background: linear-gradient(135deg, #0e68ab, #1a8ccd); color: white; }
-        .mana-B { background: linear-gradient(135deg, #150b00, #2a1a0a); color: #ccc; border: 2px solid #444; }
-        .mana-R { background: linear-gradient(135deg, #d3202a, #e94560); color: white; }
-        .mana-G { background: linear-gradient(135deg, #00733e, #00a86b); color: white; }
-        .mana-C { background: linear-gradient(135deg, #888, #aaa); color: #333; }
-
-        .color-mode-selector {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .color-mode-selector label {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 0.85rem;
-            color: #aaa;
-            cursor: pointer;
-        }
-
-        .color-mode-selector input[type="radio"] {
-            accent-color: #e94560;
-        }
-
-        /* Form Elements */
-        .filter-input,
-        .filter-select {
-            width: 100%;
-            padding: 10px 12px;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 8px;
-            background: rgba(0, 0, 0, 0.3);
-            color: #fff;
-            font-size: 0.9rem;
-            margin-bottom: 10px;
-        }
-
-        .filter-input:focus,
-        .filter-select:focus {
-            outline: none;
-            border-color: #e94560;
-        }
-
-        .filter-row {
-            display: flex;
-            gap: 8px;
-        }
-
-        .filter-row .filter-input {
-            flex: 1;
-        }
-
-        /* Checkboxes para raridade */
-        .rarity-filters {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-
-        .rarity-checkbox {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            cursor: pointer;
-        }
-
-        .rarity-checkbox input {
-            display: none;
-        }
-
-        .rarity-badge {
-            padding: 5px 12px;
-            border-radius: 15px;
-            font-size: 0.8rem;
-            font-weight: 500;
-            transition: all 0.2s;
-            border: 2px solid transparent;
-        }
-
-        .rarity-checkbox input:checked + .rarity-badge {
-            border-color: #fff;
-        }
-
-        .rarity-common { background: rgba(170, 170, 170, 0.2); color: #aaa; }
-        .rarity-uncommon { background: rgba(192, 192, 192, 0.2); color: #c0c0c0; }
-        .rarity-rare { background: rgba(255, 215, 0, 0.2); color: #ffd700; }
-        .rarity-mythic { background: rgba(255, 107, 107, 0.2); color: #ff6b6b; }
-
-        /* Type Pills */
-        .type-pills {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-        }
-
-        .type-pill {
-            padding: 6px 12px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 15px;
-            font-size: 0.8rem;
-            cursor: pointer;
-            transition: all 0.2s;
-            border: 1px solid transparent;
-        }
-
-        .type-pill:hover,
-        .type-pill.selected {
-            background: rgba(233, 69, 96, 0.3);
-            border-color: #e94560;
-        }
-
-        /* Filter Actions */
-        .filter-actions {
-            display: flex;
-            gap: 10px;
-            margin-top: 20px;
-            padding-top: 20px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
-        }
-
-        .btn-filter {
-            flex: 1;
-            padding: 12px;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-size: 0.9rem;
-            font-weight: 500;
-            transition: all 0.2s;
-        }
-
-        .btn-apply {
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-            color: white;
-        }
-
-        .btn-clear {
-            background: rgba(255, 255, 255, 0.1);
-            color: #aaa;
-        }
-
-        .btn-filter:hover {
-            transform: translateY(-2px);
-        }
-
-        /* Content Area */
-        .content-area {
-            flex: 1;
-            padding: 20px;
-        }
-
-        /* Results Header */
-        .results-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-            gap: 15px;
-        }
-
-        .results-info {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .results-count {
-            font-size: 1.1rem;
-            color: #888;
-        }
-
-        .results-count strong {
-            color: #e94560;
-        }
-
-        .view-toggle {
-            display: flex;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 8px;
-            overflow: hidden;
-        }
-
-        .view-btn {
-            padding: 8px 15px;
-            background: none;
-            border: none;
-            color: #888;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .view-btn.active {
-            background: rgba(233, 69, 96, 0.3);
-            color: #fff;
-        }
-
-        .sort-controls {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-        }
-
-        .sort-controls select {
-            padding: 8px 12px;
-            background: rgba(0, 0, 0, 0.3);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 8px;
-            color: #fff;
-            font-size: 0.9rem;
-        }
-
-        /* Cards Grid */
-        .cards-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-            gap: 20px;
-        }
-
-        .cards-grid.list-view {
-            grid-template-columns: 1fr;
-        }
-
-        .card-item {
-            background: rgba(255, 255, 255, 0.05);
-            border-radius: 12px;
-            overflow: hidden;
-            transition: all 0.3s;
-            border: 1px solid transparent;
-            cursor: pointer;
-            text-decoration: none;
-            color: inherit;
-            display: block;
-        }
-
-        .card-item:hover {
-            transform: translateY(-5px);
-            border-color: rgba(233, 69, 96, 0.5);
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-        }
-
-        .card-image-container {
-            position: relative;
-            overflow: hidden;
-        }
-
-        .card-image {
-            width: 100%;
-            height: auto;
-            display: block;
-            transition: transform 0.3s;
-        }
-
-        .card-item:hover .card-image {
-            transform: scale(1.05);
-        }
-
-        .no-image {
-            width: 100%;
-            height: 280px;
-            background: linear-gradient(135deg, #1a1a2e, #16213e);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #555;
-            font-size: 0.9rem;
-        }
-
-        .card-overlay {
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            padding: 15px;
-            background: linear-gradient(transparent, rgba(0, 0, 0, 0.9));
-            opacity: 0;
-            transition: opacity 0.3s;
-        }
-
-        .card-item:hover .card-overlay {
-            opacity: 1;
-        }
-
-        .card-info {
-            padding: 12px;
-        }
-
-        .card-name {
-            font-size: 0.9rem;
-            font-weight: 600;
-            margin-bottom: 6px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .card-meta {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 0.8rem;
-        }
-
-        .card-type {
-            color: #888;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 60%;
-        }
-
-        .card-mana {
-            display: flex;
-            gap: 2px;
-        }
-
-        .mana-pip {
-            width: 18px;
-            height: 18px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.65rem;
-            font-weight: bold;
-            flex-shrink: 0;
-        }
-
-        .mana-pip.mana-W { background: linear-gradient(135deg, #f9faf4, #e8e4d4); color: #333; }
-        .mana-pip.mana-U { background: linear-gradient(135deg, #0e68ab, #1a8ccd); color: white; }
-        .mana-pip.mana-B { background: linear-gradient(135deg, #150b00, #2a1a0a); color: #ccc; border: 1px solid #444; }
-        .mana-pip.mana-R { background: linear-gradient(135deg, #d3202a, #e94560); color: white; }
-        .mana-pip.mana-G { background: linear-gradient(135deg, #00733e, #00a86b); color: white; }
-        .mana-pip.mana-C { background: linear-gradient(135deg, #888, #aaa); color: #333; }
-        .mana-pip.mana-generic { background: linear-gradient(135deg, #666, #888); color: white; }
-        .mana-pip.mana-X { background: linear-gradient(135deg, #666, #888); color: white; }
-
-        /* List View Styles */
-        .cards-grid.list-view .card-item {
-            display: flex;
-            align-items: center;
-            padding: 10px 15px;
-        }
-
-        .cards-grid.list-view .card-image-container {
-            width: 60px;
-            flex-shrink: 0;
-        }
-
-        .cards-grid.list-view .card-image {
-            width: 60px;
-            height: auto;
-            border-radius: 4px;
-        }
-
-        .cards-grid.list-view .card-info {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            gap: 20px;
-        }
-
-        .cards-grid.list-view .card-name {
-            flex: 1;
-            margin: 0;
-        }
-
-        .cards-grid.list-view .card-type {
-            width: 200px;
-        }
-
-        /* Rarity badges in cards */
-        .rarity-indicator {
-            position: absolute;
-            top: 8px;
-            right: 8px;
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-        }
-
-        .rarity-indicator.common { background: #aaa; }
-        .rarity-indicator.uncommon { background: #c0c0c0; }
-        .rarity-indicator.rare { background: #ffd700; }
-        .rarity-indicator.mythic { background: #ff6b6b; }
-
-        /* Pagination */
-        .pagination {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 8px;
-            margin-top: 30px;
-            flex-wrap: wrap;
-        }
-
-        .pagination a,
-        .pagination span {
-            padding: 10px 16px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 8px;
-            color: #fff;
-            text-decoration: none;
-            transition: all 0.2s;
-        }
-
-        .pagination a:hover {
-            background: rgba(233, 69, 96, 0.3);
-        }
-
-        .pagination .current {
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-        }
-
-        .pagination .dots {
-            background: none;
-            color: #888;
-        }
-
-        /* Empty State */
-        .empty-state {
-            text-align: center;
-            padding: 60px 20px;
-            color: #888;
-        }
-
-        .empty-state h3 {
-            font-size: 1.5rem;
-            margin-bottom: 10px;
-            color: #aaa;
-        }
-
-        .empty-state p {
-            margin-bottom: 20px;
-        }
-
-        /* Quick Actions */
-        .quick-actions {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 20px;
-        }
-
-        .quick-btn {
-            padding: 8px 15px;
-            background: rgba(78, 205, 196, 0.2);
-            border: 1px solid rgba(78, 205, 196, 0.3);
-            border-radius: 20px;
-            color: #4ecdc4;
-            font-size: 0.85rem;
-            cursor: pointer;
-            text-decoration: none;
-            transition: all 0.2s;
-        }
-
-        .quick-btn:hover {
-            background: rgba(78, 205, 196, 0.3);
-            border-color: #4ecdc4;
-        }
-
-        /* Mobile Filters Toggle */
-        .filters-toggle {
-            display: none;
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            width: 56px;
-            height: 56px;
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-            border-radius: 50%;
-            border: none;
-            color: white;
-            font-size: 1.5rem;
-            cursor: pointer;
-            box-shadow: 0 4px 20px rgba(233, 69, 96, 0.4);
-            z-index: 99;
-        }
-
-        /* Responsive */
-        @media (max-width: 1024px) {
-            .filters-sidebar {
-                position: fixed;
-                left: -300px;
-                top: 0;
-                height: 100vh;
-                z-index: 200;
-                transition: left 0.3s;
-            }
-
-            .filters-sidebar.open {
-                left: 0;
-            }
-
-            .filters-toggle {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-            }
-
-            .filters-overlay {
-                display: none;
-                position: fixed;
-                top: 0;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                background: rgba(0, 0, 0, 0.7);
-                z-index: 199;
-            }
-
-            .filters-overlay.open {
-                display: block;
-            }
-        }
-
-        @media (max-width: 768px) {
-            .header-content {
-                flex-wrap: wrap;
-            }
-
-            .search-main {
-                order: 3;
-                max-width: 100%;
-                width: 100%;
-                margin-top: 10px;
-            }
-
-            .nav-links {
-                gap: 5px;
-            }
-
-            .nav-links a {
-                padding: 8px 12px;
-                font-size: 0.8rem;
-            }
-
-            .cards-grid {
-                grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-                gap: 12px;
-            }
-
-            .results-header {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-        }
-
-        /* Active filters badges */
-        .active-filters {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-bottom: 15px;
-        }
-
-        .filter-badge {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            padding: 5px 12px;
-            background: rgba(233, 69, 96, 0.2);
-            border: 1px solid rgba(233, 69, 96, 0.3);
-            border-radius: 15px;
-            font-size: 0.8rem;
-            color: #e94560;
-        }
-
-        .filter-badge button {
-            background: none;
-            border: none;
-            color: #e94560;
-            cursor: pointer;
-            font-size: 1rem;
-            line-height: 1;
-            padding: 0;
-        }
-    </style>
-</head>
-<body>
-    {% include 'includes/navbar.html' with active_page='cards' %}
-
-    <!-- Search Header -->
-    <header class="header">
-        <div class="header-content">
-            <form method="get" class="search-main" id="searchForm">
-                <!-- Manter outros parametros -->
-                {% for key, value in current_params.items %}
-                    {% if key != 'q' and key != 'page' %}
-                        {% if value.0 %}
-                            {% for v in value %}
-                                <input type="hidden" name="{{ key }}" value="{{ v }}">
-                            {% endfor %}
-                        {% else %}
-                            <input type="hidden" name="{{ key }}" value="{{ value }}">
-                        {% endif %}
-                    {% endif %}
-                {% endfor %}
-                <input type="text" name="q" value="{{ q }}" placeholder="Buscar cards por nome ou texto...">
-            </form>
-
-            <nav class="nav-links">
-                <a href="{% url 'card_random' %}">Aleatorio</a>
-            </nav>
+{% extends 'base.html' %}
+{% block title %}Cartas - MTG Commander{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='cards' %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Busca principal */
+    .cat-search { display: flex; gap: 10px; }
+    .cat-search .suggest { flex: 1; min-width: 0; }
+    .cat-search .input { min-height: 54px; font-size: 1.04rem; padding-left: 48px; border-radius: 14px; }
+    .cat-search .input-icon > .icon { left: 17px; width: 1.25em; height: 1.25em; }
+    .cat-search .btn { border-radius: 14px; min-height: 54px; }
+    .cat-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 30px; }
+    .cat-shortcuts .tiny { letter-spacing: .16em; text-transform: uppercase; font-weight: 600; margin-right: 4px; }
+
+    /* Duas colunas: filtros + resultados */
+    .cat-layout { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 30px; align-items: start; }
+    .cat-filters { position: sticky; top: calc(var(--nav-h) + 18px); max-height: calc(100vh - var(--nav-h) - 36px); display: flex; flex-direction: column; }
+    .cat-filters-scroll { overflow-y: auto; flex: 1; min-height: 0; }
+    .cat-filter { padding: 16px 18px; border-bottom: 1px solid var(--line-soft); }
+    .cat-filter:last-child { border-bottom: 0; }
+    .cat-filter > .label { display: block; margin-bottom: 10px; }
+    .cat-filters-foot { display: flex; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--line); background: var(--ink-2); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+    .cat-filters-close { display: none; }
+
+    .pip-row { display: flex; gap: 6px; }
+    .pip-row .pip-toggle { width: 37px; height: 37px; }
+    .pip-row .pip-toggle .mana { width: 23px; height: 23px; opacity: .6; filter: saturate(.65); }
+
+    /* Seletor de 3 opcoes */
+    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; margin-top: 12px; background: var(--ink-0); border: 1px solid var(--line); border-radius: 10px; }
+    .seg label { position: relative; padding: 6px 2px; text-align: center; font-size: .76rem; font-weight: 600; color: var(--bone-3); border-radius: 7px; cursor: pointer; transition: background .16s, color .16s; }
+    .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+    .seg label:hover { color: var(--bone); }
+    .seg label:has(input:checked) { background: var(--ink-4); color: var(--bone); }
+    .seg label:has(input:focus-visible) { outline: 2px solid var(--brass-hi); }
+
+    /* Opcoes em forma de etiqueta (radio/checkbox escondido) */
+    .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .opt { position: relative; cursor: pointer; }
+    .opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+    .opt .chip { transition: background .16s, color .16s, border-color .16s; }
+    .opt:hover .chip { color: var(--bone); border-color: var(--bone-3); }
+    .opt input:checked + .chip { color: var(--ink-0); background: var(--brass); border-color: var(--brass); }
+    .opt input:focus-visible + .chip { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+    .gem { width: 8px; height: 8px; border-radius: 2px; transform: rotate(45deg); background: currentColor; flex: none; }
+    .opt input:checked + .chip .gem { color: var(--ink-0); }
+
+    .range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+    .range + .range { margin-top: 8px; }
+    .range .input { min-height: 38px; padding: 7px 10px; text-align: center; }
+    .range-tag { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 8px; }
+    .range-tag + .range-tag { margin-top: 8px; }
+    .range-tag > span { font-size: .8rem; color: var(--bone-2); }
+    .range input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+    .range input[type=number]::-webkit-inner-spin-button, .range input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .cat-filter .select, .cat-filter > .input { min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
+
+    /* Cabecalho dos resultados */
+    .cat-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+    .cat-count { font-size: 1.02rem; color: var(--bone-2); }
+    .cat-count strong { font-size: 1.5rem; font-weight: 600; color: var(--bone); letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-right: 4px; }
+    .cat-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .cat-tools .select { width: auto; min-height: 40px; padding-top: 8px; padding-bottom: 8px; font-size: .88rem; }
+    .cat-tools .tab { padding: 8px 11px; }
+    .cat-open-filters { display: none; }
+    .cat-active { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 20px; }
+    .cat-active .chip { padding-right: 4px; }
+    .cat-active .chip .mana { width: 15px; height: 15px; margin: 0; }
+    .chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; opacity: .7; transition: opacity .14s, background .14s; }
+    .chip-x:hover { opacity: 1; background: var(--line-soft); }
+    .chip-x .icon { width: 11px; height: 11px; }
+
+    /* Carta no catalogo: grade (padrao) */
+    .cat-card .card-art { position: relative; }
+    .cat-noimg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; font-family: var(--font-display); font-size: .95rem; color: var(--bone-2); border: 1px solid var(--line); border-radius: inherit; }
+    .cat-noimg .icon { width: 30px; height: 30px; color: var(--ink-4); }
+    .cat-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; margin-top: 10px; align-items: center; }
+    .cat-info .card-tile-name { margin: 0; }
+    .cat-mana { display: inline-flex; align-items: center; }
+    .cat-mana .mana { width: 15px; height: 15px; margin: 0 1px; }
+    .cat-type { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; }
+    .cat-extra { display: none; }
+
+    /* Carta no catalogo: lista */
+    .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
+    .is-list .cat-card { display: flex; align-items: center; gap: 14px; padding: 7px 16px; border-bottom: 1px solid var(--line-soft); transition: background .14s; }
+    .is-list .cat-card:last-child { border-bottom: 0; }
+    .is-list .cat-card:hover { background: var(--line-soft); }
+    .is-list .card-art { width: 34px; flex: none; box-shadow: none; }
+    .is-list .cat-card:hover .card-art { transform: none; box-shadow: none; }
+    .is-list .cat-noimg { font-size: 0; padding: 0; gap: 0; border: 0; }
+    .is-list .cat-noimg .icon { width: 16px; height: 16px; }
+    .is-list .cat-info { flex: 1; min-width: 0; margin: 0; grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) 120px minmax(0, 3fr); gap: 14px; }
+    .is-list .cat-info .card-tile-name { grid-column: 1; grid-row: 1; }
+    .is-list .cat-type { grid-column: 2; grid-row: 1; }
+    .is-list .cat-mana { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+    .is-list .cat-extra { display: block; grid-column: 4; grid-row: 1; text-align: right; }
+
+    .cat-preview { position: fixed; z-index: 90; width: 244px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+    .cat-preview.is-on { opacity: 1; }
+
+    .cat-overlay { display: none; }
+
+    @media (max-width: 1020px) {
+        .cat-layout { grid-template-columns: minmax(0, 1fr); }
+        .cat-open-filters { display: inline-flex; }
+        .cat-filters { position: fixed; z-index: 120; top: var(--nav-h); bottom: 0; left: 0; width: min(340px, 88vw); max-height: none; border-radius: 0; border-width: 0 1px 0 0; transform: translateX(-102%); transition: transform .3s var(--ease); }
+        .cat-filters.open { transform: none; box-shadow: var(--shadow-2); }
+        .cat-filters-foot { border-radius: 0; }
+        .cat-filters-close { display: inline-flex; }
+        .cat-overlay { display: block; position: fixed; inset: var(--nav-h) 0 0 0; z-index: 110; background: rgba(4, 7, 6, .7); opacity: 0; pointer-events: none; transition: opacity .25s; }
+        .cat-overlay.open { opacity: 1; pointer-events: auto; }
+        .cat-preview { display: none; }
+    }
+
+    @media (max-width: 720px) {
+        .cat-search .btn span { display: none; }
+        .cat-search .btn { width: 54px; padding: 0; }
+        .card-grid:not(.is-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+        .cat-head { align-items: stretch; flex-direction: column; }
+        .cat-tools .select { flex: 1 1 0; min-width: 0; }
+        .is-list .cat-info { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; }
+        .is-list .cat-type { grid-column: 1; grid-row: 2; }
+        .is-list .cat-mana { grid-column: 2; grid-row: 1; }
+        .is-list .cat-extra { grid-column: 2; grid-row: 2; }
+        .is-list .cat-card { padding: 8px 12px; gap: 11px; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page page-wide">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Catálogo</div>
+            <h1>Cartas</h1>
+            <p><span class="js-num">{{ total_cards }}</span> cartas na base, atualizadas pela Scryfall.</p>
+        </div>
+        <div class="page-actions">
+            <a href="{% url 'card_random' %}" class="btn btn-ghost">{% icon 'dice-five' %} Carta aleatória</a>
         </div>
     </header>
 
-    <div class="main-layout">
-        <!-- Sidebar de Filtros -->
-        <aside class="filters-sidebar" id="filtersSidebar">
-            <form method="get" id="filtersForm">
-                <!-- Manter a busca -->
-                <input type="hidden" name="q" value="{{ q }}">
+    <div class="cat-search">
+        <div class="suggest input-icon">
+            {% icon 'magnifying-glass' %}
+            <input class="input" type="text" inputmode="search" enterkeyhint="search" name="q" id="searchInput" form="filtersForm" value="{{ q }}" placeholder="Buscar por nome ou texto da carta" aria-label="Buscar cartas" autocomplete="off">
+            <div class="suggest-list" id="searchSuggest" hidden></div>
+        </div>
+        <button type="submit" form="filtersForm" class="btn btn-primary" aria-label="Buscar">{% icon 'magnifying-glass' %} <span>Buscar</span></button>
+    </div>
 
-                <!-- Filtro de Cores -->
-                <div class="filter-section">
-                    <h3>Identidade de Cor</h3>
-                    <div class="mana-filters">
-                        <button type="button" class="mana-btn mana-W {% if 'W' in selected_colors %}selected{% endif %}" data-color="W" title="Branco">W</button>
-                        <button type="button" class="mana-btn mana-U {% if 'U' in selected_colors %}selected{% endif %}" data-color="U" title="Azul">U</button>
-                        <button type="button" class="mana-btn mana-B {% if 'B' in selected_colors %}selected{% endif %}" data-color="B" title="Preto">B</button>
-                        <button type="button" class="mana-btn mana-R {% if 'R' in selected_colors %}selected{% endif %}" data-color="R" title="Vermelho">R</button>
-                        <button type="button" class="mana-btn mana-G {% if 'G' in selected_colors %}selected{% endif %}" data-color="G" title="Verde">G</button>
-                        <button type="button" class="mana-btn mana-C {% if 'C' in selected_colors %}selected{% endif %}" data-color="C" title="Incolor">C</button>
+    <div class="cat-shortcuts">
+        <span class="tiny dim">Atalhos</span>
+        <a href="?type=Legendary" class="chip">{% icon 'crown' 'icon-sm' %} Lendárias</a>
+        <a href="?type=Creature" class="chip">{% icon 'paw-print' 'icon-sm' %} Criaturas</a>
+        <a href="?type=Instant" class="chip">{% icon 'lightning' 'icon-sm' %} Instantâneas</a>
+        <a href="?type=Planeswalker" class="chip">{% icon 'sparkle' 'icon-sm' %} Planeswalkers</a>
+        <a href="?type=Land" class="chip">{% icon 'mountains' 'icon-sm' %} Terrenos</a>
+        <a href="?rarity=mythic" class="chip"><span class="gem rarity-mythic"></span> Míticas</a>
+    </div>
+
+    <div class="cat-layout">
+        <!-- Filtros -->
+        <aside class="panel panel-flush cat-filters" id="filtersSidebar">
+            <div class="panel-head">
+                <h3>{% icon 'funnel' %} Filtros</h3>
+                <button type="button" class="btn btn-quiet btn-sm btn-icon cat-filters-close" id="filtersClose" aria-label="Fechar filtros">{% icon 'x' %}</button>
+            </div>
+            <form method="get" id="filtersForm" class="cat-filters-scroll">
+                {% if view_mode == 'list' %}<input type="hidden" name="view" id="viewInput" value="list">{% else %}<input type="hidden" name="view" id="viewInput" value="" disabled>{% endif %}
+
+                <div class="cat-filter">
+                    <span class="label">Identidade de cor</span>
+                    <div class="pip-row">
+                        <label class="pip-toggle" title="Branco"><input type="checkbox" name="color" value="W" {% if 'W' in selected_colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/W.svg" alt="Branco"></label>
+                        <label class="pip-toggle" title="Azul"><input type="checkbox" name="color" value="U" {% if 'U' in selected_colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/U.svg" alt="Azul"></label>
+                        <label class="pip-toggle" title="Preto"><input type="checkbox" name="color" value="B" {% if 'B' in selected_colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/B.svg" alt="Preto"></label>
+                        <label class="pip-toggle" title="Vermelho"><input type="checkbox" name="color" value="R" {% if 'R' in selected_colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/R.svg" alt="Vermelho"></label>
+                        <label class="pip-toggle" title="Verde"><input type="checkbox" name="color" value="G" {% if 'G' in selected_colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/G.svg" alt="Verde"></label>
+                        <label class="pip-toggle" title="Incolor"><input type="checkbox" name="color" value="C" {% if 'C' in selected_colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/C.svg" alt="Incolor"></label>
                     </div>
-                    <!-- Hidden inputs for colors -->
-                    <div id="colorInputs"></div>
-
-                    <div class="color-mode-selector">
-                        <label>
-                            <input type="radio" name="color_mode" value="include" {% if color_mode == 'include' %}checked{% endif %}>
-                            Inclui estas cores
-                        </label>
-                        <label>
-                            <input type="radio" name="color_mode" value="exact" {% if color_mode == 'exact' %}checked{% endif %}>
-                            Exatamente estas cores
-                        </label>
-                        <label>
-                            <input type="radio" name="color_mode" value="at_most" {% if color_mode == 'at_most' %}checked{% endif %}>
-                            No maximo estas cores
-                        </label>
+                    <div class="seg" role="radiogroup" aria-label="Como combinar as cores">
+                        <label title="A carta tem todas estas cores"><input type="radio" name="color_mode" value="include" {% if color_mode != 'exact' and color_mode != 'at_most' %}checked{% endif %}>Inclui</label>
+                        <label title="A carta tem exatamente estas cores"><input type="radio" name="color_mode" value="exact" {% if color_mode == 'exact' %}checked{% endif %}>Exatamente</label>
+                        <label title="A carta cabe nestas cores (para montar deck)"><input type="radio" name="color_mode" value="at_most" {% if color_mode == 'at_most' %}checked{% endif %}>No máximo</label>
                     </div>
                 </div>
 
-                <!-- Filtro de Tipo -->
-                <div class="filter-section">
-                    <h3>Tipo de Carta</h3>
-                    <div class="type-pills">
+                <div class="cat-filter">
+                    <span class="label">Tipo</span>
+                    <div class="opts" id="typeOpts">
                         {% for type in card_types %}
-                        <span class="type-pill {% if selected_type == type %}selected{% endif %}"
-                              data-type="{{ type }}">{{ type }}</span>
+                        <label class="opt"><input type="radio" name="type" value="{{ type }}" {% if selected_type == type %}checked{% endif %}><span class="chip">{% if type == 'Creature' %}Criatura{% elif type == 'Instant' %}Instantânea{% elif type == 'Sorcery' %}Feitiço{% elif type == 'Enchantment' %}Encantamento{% elif type == 'Artifact' %}Artefato{% elif type == 'Land' %}Terreno{% elif type == 'Legendary' %}Lendária{% else %}{{ type }}{% endif %}</span></label>
                         {% endfor %}
                     </div>
-                    <input type="hidden" name="type" id="typeInput" value="{{ selected_type }}">
                 </div>
 
-                <!-- Filtro de Subtipo -->
-                <div class="filter-section">
-                    <h3>Subtipo</h3>
-                    <select name="subtype" class="filter-select">
-                        <option value="">Todos</option>
+                <div class="cat-filter">
+                    <label class="label" for="subtypeSelect">Subtipo</label>
+                    <select name="subtype" id="subtypeSelect" class="select">
+                        <option value="">Qualquer</option>
                         {% for sub in subtypes %}
                         <option value="{{ sub }}" {% if selected_subtype == sub %}selected{% endif %}>{{ sub }}</option>
                         {% endfor %}
                     </select>
                 </div>
 
-                <!-- Filtro de CMC -->
-                <div class="filter-section">
-                    <h3>Custo de Mana (CMC)</h3>
-                    <div class="filter-row">
-                        <input type="number" name="cmc_min" class="filter-input" placeholder="Min" min="0" max="20" value="{{ cmc_min }}">
-                        <input type="number" name="cmc_max" class="filter-input" placeholder="Max" min="0" max="20" value="{{ cmc_max }}">
+                <div class="cat-filter">
+                    <span class="label">Valor de mana</span>
+                    <div class="range">
+                        <input type="number" name="cmc_min" class="input" placeholder="mín." aria-label="Valor de mana mínimo" min="0" max="20" value="{{ cmc_min }}">
+                        <span class="dim">a</span>
+                        <input type="number" name="cmc_max" class="input" placeholder="máx." aria-label="Valor de mana máximo" min="0" max="20" value="{{ cmc_max }}">
                     </div>
                 </div>
 
-                <!-- Filtro de Poder/Resistencia -->
-                <div class="filter-section">
-                    <h3>Poder / Resistencia</h3>
-                    <div class="filter-row">
-                        <input type="number" name="power_min" class="filter-input" placeholder="Poder Min" min="0" value="{{ power_min }}">
-                        <input type="number" name="power_max" class="filter-input" placeholder="Poder Max" min="0" value="{{ power_max }}">
+                <div class="cat-filter">
+                    <span class="label">Poder e resistência</span>
+                    <div class="range-tag">
+                        <span>Poder</span>
+                        <div class="range">
+                            <input type="number" name="power_min" class="input" placeholder="mín." aria-label="Poder mínimo" min="0" value="{{ power_min }}">
+                            <span class="dim">a</span>
+                            <input type="number" name="power_max" class="input" placeholder="máx." aria-label="Poder máximo" min="0" value="{{ power_max }}">
+                        </div>
                     </div>
-                    <div class="filter-row">
-                        <input type="number" name="tough_min" class="filter-input" placeholder="Resist Min" min="0" value="{{ tough_min }}">
-                        <input type="number" name="tough_max" class="filter-input" placeholder="Resist Max" min="0" value="{{ tough_max }}">
-                    </div>
-                </div>
-
-                <!-- Filtro de Raridade -->
-                <div class="filter-section">
-                    <h3>Raridade</h3>
-                    <div class="rarity-filters">
-                        <label class="rarity-checkbox">
-                            <input type="checkbox" name="rarity" value="common" {% if 'common' in selected_rarities %}checked{% endif %}>
-                            <span class="rarity-badge rarity-common">Common</span>
-                        </label>
-                        <label class="rarity-checkbox">
-                            <input type="checkbox" name="rarity" value="uncommon" {% if 'uncommon' in selected_rarities %}checked{% endif %}>
-                            <span class="rarity-badge rarity-uncommon">Uncommon</span>
-                        </label>
-                        <label class="rarity-checkbox">
-                            <input type="checkbox" name="rarity" value="rare" {% if 'rare' in selected_rarities %}checked{% endif %}>
-                            <span class="rarity-badge rarity-rare">Rare</span>
-                        </label>
-                        <label class="rarity-checkbox">
-                            <input type="checkbox" name="rarity" value="mythic" {% if 'mythic' in selected_rarities %}checked{% endif %}>
-                            <span class="rarity-badge rarity-mythic">Mythic Rare</span>
-                        </label>
+                    <div class="range-tag">
+                        <span>Resistência</span>
+                        <div class="range">
+                            <input type="number" name="tough_min" class="input" placeholder="mín." aria-label="Resistência mínima" min="0" value="{{ tough_min }}">
+                            <span class="dim">a</span>
+                            <input type="number" name="tough_max" class="input" placeholder="máx." aria-label="Resistência máxima" min="0" value="{{ tough_max }}">
+                        </div>
                     </div>
                 </div>
 
-                <!-- Filtro de Set -->
-                <div class="filter-section">
-                    <h3>Colecao / Set</h3>
-                    <select name="set" class="filter-select">
+                <div class="cat-filter">
+                    <span class="label">Raridade</span>
+                    <div class="opts">
+                        <label class="opt"><input type="checkbox" name="rarity" value="common" {% if 'common' in selected_rarities %}checked{% endif %}><span class="chip"><span class="gem rarity-common"></span> Comum</span></label>
+                        <label class="opt"><input type="checkbox" name="rarity" value="uncommon" {% if 'uncommon' in selected_rarities %}checked{% endif %}><span class="chip"><span class="gem rarity-uncommon"></span> Incomum</span></label>
+                        <label class="opt"><input type="checkbox" name="rarity" value="rare" {% if 'rare' in selected_rarities %}checked{% endif %}><span class="chip"><span class="gem rarity-rare"></span> Rara</span></label>
+                        <label class="opt"><input type="checkbox" name="rarity" value="mythic" {% if 'mythic' in selected_rarities %}checked{% endif %}><span class="chip"><span class="gem rarity-mythic"></span> Mítica</span></label>
+                    </div>
+                </div>
+
+                <div class="cat-filter">
+                    <label class="label" for="setSelect">Coleção</label>
+                    <select name="set" id="setSelect" class="select">
                         <option value="">Todas</option>
                         {% for s in available_sets %}
-                        <option value="{{ s.set_code }}" {% if selected_set == s.set_code %}selected{% endif %}>
-                            {{ s.set_name }} ({{ s.set_code|upper }})
-                        </option>
+                        <option value="{{ s.set_code }}" {% if selected_set == s.set_code %}selected{% endif %}>{{ s.set_name }} ({{ s.set_code|upper }})</option>
                         {% endfor %}
                     </select>
                 </div>
 
-                <!-- Busca no Oracle -->
-                <div class="filter-section">
-                    <h3>Texto do Oracle</h3>
-                    <input type="text" name="oracle" class="filter-input" placeholder="Ex: Flying, Trample..." value="{{ oracle }}">
-                </div>
-
-                <!-- Botoes -->
-                <div class="filter-actions">
-                    <button type="submit" class="btn-filter btn-apply">Aplicar Filtros</button>
-                    <a href="{% url 'card_catalog' %}" class="btn-filter btn-clear" style="text-align: center; text-decoration: none;">Limpar</a>
+                <div class="cat-filter">
+                    <label class="label" for="oracleInput">Texto de regras</label>
+                    <input type="text" name="oracle" id="oracleInput" class="input" placeholder="Flying, Trample, draw a card" value="{{ oracle }}">
+                    <span class="hint" style="display: block; margin-top: 7px">Em inglês, como impresso na carta.</span>
                 </div>
             </form>
+            <div class="cat-filters-foot">
+                <button type="submit" form="filtersForm" class="btn btn-primary grow">{% icon 'check' %} Aplicar</button>
+                <a href="{% url 'card_catalog' %}" class="btn btn-ghost">Limpar</a>
+            </div>
         </aside>
 
-        <!-- Overlay para mobile -->
-        <div class="filters-overlay" id="filtersOverlay"></div>
+        <div class="cat-overlay" id="filtersOverlay"></div>
 
-        <!-- Area de Conteudo -->
-        <main class="content-area">
-            <!-- Quick Actions -->
-            <div class="quick-actions">
-                <a href="{% url 'card_random' %}" class="quick-btn">Carta Aleatoria</a>
-                <a href="?type=Creature" class="quick-btn">Criaturas</a>
-                <a href="?type=Instant" class="quick-btn">Instants</a>
-                <a href="?type=Planeswalker" class="quick-btn">Planeswalkers</a>
-                <a href="?rarity=mythic" class="quick-btn">Miticas</a>
+        <!-- Resultados -->
+        <section>
+            <div class="cat-head">
+                <div class="cat-count">
+                    <strong class="js-num">{{ result_count }}</strong>{% if result_count == 1 %}carta{% else %}cartas{% endif %}
+                </div>
+                <div class="cat-tools">
+                    <button type="button" class="btn btn-ghost btn-sm cat-open-filters" id="filtersToggle">{% icon 'funnel' %} Filtros</button>
+                    <select id="sortOrder" name="order" form="filtersForm" class="select" aria-label="Ordenar por">
+                        <option value="name" {% if order == 'name' %}selected{% endif %}>Nome</option>
+                        <option value="cmc" {% if order == 'cmc' %}selected{% endif %}>Valor de mana</option>
+                        <option value="power" {% if order == 'power' %}selected{% endif %}>Poder</option>
+                        <option value="rarity" {% if order == 'rarity' %}selected{% endif %}>Raridade</option>
+                        <option value="set" {% if order == 'set' %}selected{% endif %}>Coleção</option>
+                    </select>
+                    <select id="sortDir" name="dir" form="filtersForm" class="select" aria-label="Direção">
+                        <option value="asc" {% if dir != 'desc' %}selected{% endif %}>Crescente</option>
+                        <option value="desc" {% if dir == 'desc' %}selected{% endif %}>Decrescente</option>
+                    </select>
+                    <div class="tabs" role="group" aria-label="Modo de exibição">
+                        <button type="button" class="tab view-btn {% if view_mode != 'list' %}is-active{% endif %}" data-view="grid" title="Grade" aria-label="Grade">{% icon 'squares-four' %}</button>
+                        <button type="button" class="tab view-btn {% if view_mode == 'list' %}is-active{% endif %}" data-view="list" title="Lista" aria-label="Lista">{% icon 'list' %}</button>
+                    </div>
+                </div>
             </div>
 
-            <!-- Active Filters -->
-            {% if q or selected_colors or selected_type or selected_rarities or selected_set %}
-            <div class="active-filters">
-                {% if q %}
-                <span class="filter-badge">
-                    Busca: "{{ q }}"
-                    <button type="button" onclick="removeFilter('q')">&times;</button>
-                </span>
-                {% endif %}
-                {% for color in selected_colors %}
-                <span class="filter-badge">
-                    Cor: {{ color }}
-                    <button type="button" onclick="removeColorFilter('{{ color }}')">&times;</button>
-                </span>
-                {% endfor %}
-                {% if selected_type %}
-                <span class="filter-badge">
-                    Tipo: {{ selected_type }}
-                    <button type="button" onclick="removeFilter('type')">&times;</button>
-                </span>
-                {% endif %}
-                {% for r in selected_rarities %}
-                <span class="filter-badge">
-                    {{ r|title }}
-                    <button type="button" onclick="removeRarityFilter('{{ r }}')">&times;</button>
-                </span>
-                {% endfor %}
-                {% if selected_set %}
-                <span class="filter-badge">
-                    Set: {{ selected_set|upper }}
-                    <button type="button" onclick="removeFilter('set')">&times;</button>
-                </span>
-                {% endif %}
+            {% if q or selected_colors or selected_type or selected_subtype or cmc_min or cmc_max or power_min or power_max or tough_min or tough_max or selected_rarities or selected_set or oracle %}
+            <div class="cat-active" id="activeFilters">
+                {% if q %}<span class="chip chip-brass">{% icon 'magnifying-glass' 'icon-sm' %} {{ q }} <button type="button" class="chip-x" data-remove="q" aria-label="Remover busca">{% icon 'x' %}</button></span>{% endif %}
+                {% for color in selected_colors %}<span class="chip chip-brass"><img class="mana" src="https://svgs.scryfall.io/card-symbols/{{ color }}.svg" alt="{{ color }}"> {% if color == 'W' %}Branco{% elif color == 'U' %}Azul{% elif color == 'B' %}Preto{% elif color == 'R' %}Vermelho{% elif color == 'G' %}Verde{% else %}Incolor{% endif %} <button type="button" class="chip-x" data-remove="color" data-remove-value="{{ color }}" aria-label="Remover cor">{% icon 'x' %}</button></span>{% endfor %}
+                {% if selected_type %}<span class="chip chip-brass">Tipo: {% if selected_type == 'Creature' %}Criatura{% elif selected_type == 'Instant' %}Instantânea{% elif selected_type == 'Sorcery' %}Feitiço{% elif selected_type == 'Enchantment' %}Encantamento{% elif selected_type == 'Artifact' %}Artefato{% elif selected_type == 'Land' %}Terreno{% elif selected_type == 'Legendary' %}Lendária{% else %}{{ selected_type }}{% endif %} <button type="button" class="chip-x" data-remove="type" aria-label="Remover tipo">{% icon 'x' %}</button></span>{% endif %}
+                {% if selected_subtype %}<span class="chip chip-brass">Subtipo: {{ selected_subtype }} <button type="button" class="chip-x" data-remove="subtype" aria-label="Remover subtipo">{% icon 'x' %}</button></span>{% endif %}
+                {% if cmc_min or cmc_max %}<span class="chip chip-brass">Valor de mana {% if cmc_min %}de {{ cmc_min }}{% endif %} {% if cmc_max %}até {{ cmc_max }}{% endif %} <button type="button" class="chip-x" data-remove="cmc_min,cmc_max" aria-label="Remover valor de mana">{% icon 'x' %}</button></span>{% endif %}
+                {% if power_min or power_max %}<span class="chip chip-brass">Poder {% if power_min %}de {{ power_min }}{% endif %} {% if power_max %}até {{ power_max }}{% endif %} <button type="button" class="chip-x" data-remove="power_min,power_max" aria-label="Remover poder">{% icon 'x' %}</button></span>{% endif %}
+                {% if tough_min or tough_max %}<span class="chip chip-brass">Resistência {% if tough_min %}de {{ tough_min }}{% endif %} {% if tough_max %}até {{ tough_max }}{% endif %} <button type="button" class="chip-x" data-remove="tough_min,tough_max" aria-label="Remover resistência">{% icon 'x' %}</button></span>{% endif %}
+                {% for r in selected_rarities %}<span class="chip chip-brass">{% if r == 'common' %}Comum{% elif r == 'uncommon' %}Incomum{% elif r == 'rare' %}Rara{% elif r == 'mythic' %}Mítica{% else %}{{ r }}{% endif %} <button type="button" class="chip-x" data-remove="rarity" data-remove-value="{{ r }}" aria-label="Remover raridade">{% icon 'x' %}</button></span>{% endfor %}
+                {% if selected_set %}<span class="chip chip-brass">Coleção: {{ selected_set|upper }} <button type="button" class="chip-x" data-remove="set" aria-label="Remover coleção">{% icon 'x' %}</button></span>{% endif %}
+                {% if oracle %}<span class="chip chip-brass">Texto: {{ oracle }} <button type="button" class="chip-x" data-remove="oracle" aria-label="Remover texto">{% icon 'x' %}</button></span>{% endif %}
+                <a href="{% url 'card_catalog' %}{% if view_mode == 'list' %}?view=list{% endif %}" class="btn btn-quiet btn-sm">Limpar tudo</a>
             </div>
             {% endif %}
 
-            <!-- Results Header -->
-            <div class="results-header">
-                <div class="results-info">
-                    <span class="results-count">
-                        <strong>{{ result_count }}</strong> cards encontrados
-                        {% if result_count != total_cards %}
-                        de {{ total_cards }} no total
+            {% if cards %}
+            <div class="card-grid {% if view_mode == 'list' %}is-list{% endif %}" id="cardsGrid">
+                {% for card in cards %}
+                <a href="{% url 'card_detail' card_id=card.id %}" class="card-tile cat-card" title="{{ card.name }}" {% if card.image_normal %}data-preview="{{ card.image_normal }}"{% endif %}>
+                    <span class="card-art">
+                        {% if card.image_normal %}
+                        <img src="{{ card.image_normal }}" alt="" loading="lazy">
+                        {% else %}
+                        <span class="cat-noimg">{% icon 'cards' %}{{ card.name }}</span>
                         {% endif %}
                     </span>
-
-                    <div class="view-toggle">
-                        <button type="button" class="view-btn {% if view_mode == 'grid' %}active{% endif %}" data-view="grid" title="Grade">
-                            &#9638;
-                        </button>
-                        <button type="button" class="view-btn {% if view_mode == 'list' %}active{% endif %}" data-view="list" title="Lista">
-                            &#9776;
-                        </button>
-                    </div>
-                </div>
-
-                <div class="sort-controls">
-                    <span style="color: #888; font-size: 0.9rem;">Ordenar:</span>
-                    <select id="sortOrder" onchange="updateSort()">
-                        <option value="name" {% if order == 'name' %}selected{% endif %}>Nome</option>
-                        <option value="cmc" {% if order == 'cmc' %}selected{% endif %}>CMC</option>
-                        <option value="power" {% if order == 'power' %}selected{% endif %}>Poder</option>
-                        <option value="rarity" {% if order == 'rarity' %}selected{% endif %}>Raridade</option>
-                        <option value="set" {% if order == 'set' %}selected{% endif %}>Set</option>
-                    </select>
-                    <select id="sortDir" onchange="updateSort()">
-                        <option value="asc" {% if dir == 'asc' %}selected{% endif %}>A-Z / Menor</option>
-                        <option value="desc" {% if dir == 'desc' %}selected{% endif %}>Z-A / Maior</option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- Cards Grid -->
-            {% if cards %}
-            <div class="cards-grid {% if view_mode == 'list' %}list-view{% endif %}" id="cardsGrid">
-                {% for card in cards %}
-                <a href="{% url 'card_detail' card_id=card.id %}" class="card-item">
-                    <div class="card-image-container">
-                        {% if card.image_normal %}
-                        <img src="{{ card.image_normal }}" alt="{{ card.name }}" class="card-image" loading="lazy">
-                        {% else %}
-                        <div class="no-image">Sem imagem</div>
-                        {% endif %}
-                        <span class="rarity-indicator {{ card.rarity }}"></span>
-                    </div>
-                    <div class="card-info">
-                        <div class="card-name" title="{{ card.name }}">{{ card.name }}</div>
-                        <div class="card-meta">
-                            <span class="card-type" title="{{ card.type_line }}">{{ card.type_line|truncatechars:25 }}</span>
-                            {% if card.mana_cost %}
-                            <span class="card-mana" data-mana="{{ card.mana_cost }}"></span>
-                            {% endif %}
-                        </div>
-                    </div>
+                    <span class="cat-info">
+                        <span class="card-tile-name truncate">{{ card.name }}</span>
+                        <span class="cat-mana">{{ card.mana_cost|mana }}</span>
+                        <span class="card-tile-meta cat-type"><span class="gem rarity-{{ card.rarity }}" title="{{ card.rarity|title }}"></span><span class="truncate">{{ card.type_line }}</span></span>
+                        <span class="card-tile-meta cat-extra truncate">{{ card.set_code|upper }}{% if card.power and card.toughness %} &middot; {{ card.power }}/{{ card.toughness }}{% elif card.loyalty %} &middot; lealdade {{ card.loyalty }}{% endif %}</span>
+                    </span>
                 </a>
                 {% endfor %}
             </div>
 
-            <!-- Pagination -->
             {% if page_obj.has_other_pages %}
-            <div class="pagination">
+            <nav class="pager" aria-label="Páginas">
                 {% if page_obj.has_previous %}
-                <a href="?{{ current_params.urlencode }}&page=1">&laquo;</a>
-                <a href="?{{ current_params.urlencode }}&page={{ page_obj.previous_page_number }}">&lsaquo; Anterior</a>
+                <a href="?{{ current_params.urlencode }}&page={{ page_obj.previous_page_number }}" aria-label="Página anterior">{% icon 'caret-left' %}</a>
                 {% endif %}
-
                 {% for num in page_obj.paginator.page_range %}
                     {% if num == page_obj.number %}
-                    <span class="current">{{ num }}</span>
+                    <span class="is-current" aria-current="page">{{ num }}</span>
                     {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
                     <a href="?{{ current_params.urlencode }}&page={{ num }}">{{ num }}</a>
                     {% elif num == 1 or num == page_obj.paginator.num_pages %}
                     <a href="?{{ current_params.urlencode }}&page={{ num }}">{{ num }}</a>
                     {% elif num == page_obj.number|add:'-3' or num == page_obj.number|add:'3' %}
-                    <span class="dots">...</span>
+                    <span class="is-gap">&hellip;</span>
                     {% endif %}
                 {% endfor %}
-
                 {% if page_obj.has_next %}
-                <a href="?{{ current_params.urlencode }}&page={{ page_obj.next_page_number }}">Proxima &rsaquo;</a>
-                <a href="?{{ current_params.urlencode }}&page={{ page_obj.paginator.num_pages }}">&raquo;</a>
+                <a href="?{{ current_params.urlencode }}&page={{ page_obj.next_page_number }}" aria-label="Próxima página">{% icon 'caret-right' %}</a>
                 {% endif %}
-            </div>
+            </nav>
             {% endif %}
 
             {% else %}
-            <div class="empty-state">
-                <h3>Nenhum card encontrado</h3>
-                <p>Tente ajustar os filtros ou realizar uma nova busca.</p>
-                <a href="{% url 'card_catalog' %}" class="quick-btn">Limpar Filtros</a>
+            <div class="panel empty">
+                {% icon 'cards' %}
+                <h3>Nenhuma carta encontrada</h3>
+                <p>Tente tirar algum filtro ou buscar por outro termo. Nomes e textos estão em inglês, como nas cartas.</p>
+                <a href="{% url 'card_catalog' %}" class="btn btn-ghost btn-sm">{% icon 'arrow-counter-clockwise' %} Limpar filtros</a>
             </div>
             {% endif %}
-        </main>
+        </section>
     </div>
+</main>
 
-    <!-- Mobile Filters Toggle -->
-    <button class="filters-toggle" id="filtersToggle">
-        &#9776;
-    </button>
+<div class="cat-preview card-art" id="listPreview" aria-hidden="true"><img src="" alt=""></div>
+{% endblock %}
 
-    <script>
-        // Mana cost rendering
-        function renderManaCost(manaString) {
-            if (!manaString) return '';
-            const symbols = manaString.match(/\{[^}]+\}/g) || [];
-            return symbols.map(sym => {
-                const value = sym.replace(/[{}]/g, '');
-                let cssClass = 'mana-pip ';
-                if (['W', 'U', 'B', 'R', 'G', 'C'].includes(value)) {
-                    cssClass += 'mana-' + value;
-                } else if (value === 'X') {
-                    cssClass += 'mana-X';
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+
+    var form = document.getElementById('filtersForm');
+    var grid = document.getElementById('cardsGrid');
+
+    // Numeros com separador de milhar
+    document.querySelectorAll('.js-num').forEach(function (el) {
+        var n = parseInt(el.textContent, 10);
+        if (!isNaN(n)) el.textContent = n.toLocaleString('pt-BR');
+    });
+
+    // ----- Formulario: URL limpa (sem campos vazios nem padroes) -----
+    function formFields() {
+        return document.querySelectorAll('#filtersForm [name], [form="filtersForm"][name]');
+    }
+
+    form.addEventListener('submit', function () {
+        var hasColor = !!form.querySelector('input[name="color"]:checked');
+        var order = document.getElementById('sortOrder');
+        var dir = document.getElementById('sortDir');
+        var defaultSort = order.value === 'name' && dir.value === 'asc';
+        formFields().forEach(function (field) {
+            if (field.type === 'checkbox' || field.type === 'radio') {
+                if (field.name === 'color_mode' && (!hasColor || field.value === 'include')) field.disabled = true;
+                return;
+            }
+            if (field.value === '') field.disabled = true;
+            if (defaultSort && (field === order || field === dir)) field.disabled = true;
+        });
+    });
+
+    // Ao voltar pelo historico, os campos desativados no envio voltam a funcionar
+    window.addEventListener('pageshow', function () {
+        formFields().forEach(function (field) {
+            if (field.id === 'viewInput') { field.disabled = field.value === ''; return; }
+            field.disabled = false;
+        });
+    });
+
+    function submitForm() {
+        if (form.requestSubmit) form.requestSubmit(); else form.submit();
+    }
+
+    document.getElementById('sortOrder').addEventListener('change', submitForm);
+    document.getElementById('sortDir').addEventListener('change', submitForm);
+
+    // Tipo: clicar de novo na opcao marcada desmarca
+    var checkedType = document.querySelector('#typeOpts input:checked');
+    document.querySelectorAll('#typeOpts input').forEach(function (radio) {
+        radio.addEventListener('click', function () {
+            if (checkedType === radio) {
+                radio.checked = false;
+                checkedType = null;
+            } else {
+                checkedType = radio;
+            }
+        });
+    });
+
+    // ----- Filtros ativos: remover um a um -----
+    var active = document.getElementById('activeFilters');
+    if (active) {
+        active.addEventListener('click', function (event) {
+            var button = event.target.closest('[data-remove]');
+            if (!button) return;
+            var url = new URL(window.location.href);
+            var value = button.getAttribute('data-remove-value');
+            button.getAttribute('data-remove').split(',').forEach(function (param) {
+                if (value === null) {
+                    url.searchParams.delete(param);
                 } else {
-                    cssClass += 'mana-generic';
+                    var kept = url.searchParams.getAll(param).filter(function (v) { return v !== value; });
+                    url.searchParams.delete(param);
+                    kept.forEach(function (v) { url.searchParams.append(param, v); });
                 }
-                return `<span class="${cssClass}">${value}</span>`;
-            }).join('');
-        }
-
-        // Render all mana costs on page load
-        document.querySelectorAll('.card-mana[data-mana]').forEach(el => {
-            el.innerHTML = renderManaCost(el.dataset.mana);
+            });
+            url.searchParams.delete('page');
+            window.location.href = url.toString();
         });
+    }
 
-        // Color filters
-        const selectedColors = new Set({{ selected_colors|safe }});
+    // ----- Grade / lista -----
+    var viewInput = document.getElementById('viewInput');
+    document.querySelectorAll('.view-btn').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var view = button.dataset.view;
+            document.querySelectorAll('.view-btn').forEach(function (b) { b.classList.toggle('is-active', b === button); });
+            if (grid) grid.classList.toggle('is-list', view === 'list');
+            viewInput.value = view === 'list' ? 'list' : '';
+            viewInput.disabled = view !== 'list';
 
-        document.querySelectorAll('.mana-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const color = btn.dataset.color;
-                if (selectedColors.has(color)) {
-                    selectedColors.delete(color);
-                    btn.classList.remove('selected');
-                } else {
-                    selectedColors.add(color);
-                    btn.classList.add('selected');
-                }
-                updateColorInputs();
+            var url = new URL(window.location.href);
+            if (view === 'list') url.searchParams.set('view', 'list'); else url.searchParams.delete('view');
+            history.replaceState({}, '', url);
+
+            // os links de pagina e atalhos acompanham o modo escolhido
+            document.querySelectorAll('.pager a').forEach(function (link) {
+                var target = new URL(link.href);
+                if (view === 'list') target.searchParams.set('view', 'list'); else target.searchParams.delete('view');
+                link.href = target.toString();
             });
         });
+    });
 
-        function updateColorInputs() {
-            const container = document.getElementById('colorInputs');
-            container.innerHTML = '';
-            selectedColors.forEach(color => {
-                const input = document.createElement('input');
-                input.type = 'hidden';
-                input.name = 'color';
-                input.value = color;
-                container.appendChild(input);
-            });
-        }
-
-        // Initialize color inputs
-        updateColorInputs();
-
-        // Type pills
-        document.querySelectorAll('.type-pill').forEach(pill => {
-            pill.addEventListener('click', () => {
-                document.querySelectorAll('.type-pill').forEach(p => p.classList.remove('selected'));
-                pill.classList.add('selected');
-                document.getElementById('typeInput').value = pill.dataset.type;
-            });
+    // Previa da carta ao passar o mouse na lista
+    var preview = document.getElementById('listPreview');
+    var previewImg = preview.querySelector('img');
+    if (grid) {
+        grid.addEventListener('mousemove', function (event) {
+            var row = grid.classList.contains('is-list') && event.target.closest('.cat-card[data-preview]');
+            if (!row) { preview.classList.remove('is-on'); return; }
+            if (previewImg.getAttribute('src') !== row.dataset.preview) previewImg.src = row.dataset.preview;
+            var width = 244, height = 340;
+            var x = event.clientX + 26;
+            if (x + width > window.innerWidth - 10) x = event.clientX - width - 26;
+            var y = Math.min(Math.max(10, event.clientY - height / 2), window.innerHeight - height - 10);
+            preview.style.left = x + 'px';
+            preview.style.top = y + 'px';
+            preview.classList.add('is-on');
         });
+        grid.addEventListener('mouseleave', function () { preview.classList.remove('is-on'); });
+    }
 
-        // View toggle
-        document.querySelectorAll('.view-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const view = btn.dataset.view;
-                const grid = document.getElementById('cardsGrid');
+    // ----- Gaveta de filtros (telas menores) -----
+    var sidebar = document.getElementById('filtersSidebar');
+    var overlay = document.getElementById('filtersOverlay');
 
-                document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
+    function setDrawer(open) {
+        sidebar.classList.toggle('open', open);
+        overlay.classList.toggle('open', open);
+        document.body.style.overflow = open ? 'hidden' : '';
+    }
 
-                if (view === 'list') {
-                    grid.classList.add('list-view');
-                } else {
-                    grid.classList.remove('list-view');
-                }
+    document.getElementById('filtersToggle').addEventListener('click', function () { setDrawer(!sidebar.classList.contains('open')); });
+    document.getElementById('filtersClose').addEventListener('click', function () { setDrawer(false); });
+    overlay.addEventListener('click', function () { setDrawer(false); });
 
-                // Update URL
-                const url = new URL(window.location);
-                url.searchParams.set('view', view);
-                history.replaceState({}, '', url);
-            });
+    // ----- Sugestoes de nome na busca -----
+    var input = document.getElementById('searchInput');
+    var list = document.getElementById('searchSuggest');
+    var timer = null;
+    var lastQuery = '';
+    var activeIndex = -1;
+
+    function closeSuggest() {
+        list.hidden = true;
+        activeIndex = -1;
+    }
+
+    function highlight(index) {
+        var items = list.querySelectorAll('.suggest-item');
+        if (!items.length) return;
+        activeIndex = (index + items.length) % items.length;
+        items.forEach(function (item, i) { item.classList.toggle('is-active', i === activeIndex); });
+        items[activeIndex].scrollIntoView({ block: 'nearest' });
+    }
+
+    // A API devolve uma linha por impressao: fica so a primeira de cada nome
+    function uniqueByName(results) {
+        var seen = {};
+        return results.filter(function (card) {
+            var key = String(card.name).toLowerCase();
+            if (seen[key]) return false;
+            seen[key] = true;
+            return true;
         });
+    }
 
-        // Sort
-        function updateSort() {
-            const order = document.getElementById('sortOrder').value;
-            const dir = document.getElementById('sortDir').value;
-            const url = new URL(window.location);
-            url.searchParams.set('order', order);
-            url.searchParams.set('dir', dir);
-            window.location = url;
+    function renderSuggest(results) {
+        results = uniqueByName(results);
+        if (!results.length) { closeSuggest(); return; }
+        list.innerHTML = results.map(function (card) {
+            return '<a class="suggest-item" href="/cards/card/' + encodeURIComponent(card.id) + '/">' +
+                (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
+                '<span class="grow truncate">' + UI.escapeHtml(card.name) +
+                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                '<span class="mana-row">' + UI.mana((card.mana_cost || '').replace(/[^{}A-Za-z0-9\/]/g, '')) + '</span></a>';
+        }).join('');
+        activeIndex = -1;
+        list.hidden = false;
+    }
+
+    input.addEventListener('input', function () {
+        var query = input.value.trim();
+        clearTimeout(timer);
+        if (query.length < 2) { closeSuggest(); return; }
+        timer = setTimeout(function () {
+            lastQuery = query;
+            fetch('/cards/api/autocomplete/?q=' + encodeURIComponent(query))
+                .then(function (response) { return response.json(); })
+                .then(function (data) { if (lastQuery === query) renderSuggest(data.results || []); })
+                .catch(closeSuggest);
+        }, 220);
+    });
+
+    input.addEventListener('keydown', function (event) {
+        if (list.hidden) return;
+        if (event.key === 'ArrowDown') { event.preventDefault(); highlight(activeIndex + 1); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); highlight(activeIndex - 1); }
+        else if (event.key === 'Escape') { closeSuggest(); }
+        else if (event.key === 'Enter' && activeIndex >= 0) {
+            event.preventDefault();
+            window.location.href = list.querySelectorAll('.suggest-item')[activeIndex].href;
         }
+    });
 
-        // Remove filter functions
-        function removeFilter(param) {
-            const url = new URL(window.location);
-            url.searchParams.delete(param);
-            window.location = url;
-        }
-
-        function removeColorFilter(color) {
-            const url = new URL(window.location);
-            const colors = url.searchParams.getAll('color').filter(c => c !== color);
-            url.searchParams.delete('color');
-            colors.forEach(c => url.searchParams.append('color', c));
-            window.location = url;
-        }
-
-        function removeRarityFilter(rarity) {
-            const url = new URL(window.location);
-            const rarities = url.searchParams.getAll('rarity').filter(r => r !== rarity);
-            url.searchParams.delete('rarity');
-            rarities.forEach(r => url.searchParams.append('rarity', r));
-            window.location = url;
-        }
-
-        // Mobile filters toggle
-        const sidebar = document.getElementById('filtersSidebar');
-        const overlay = document.getElementById('filtersOverlay');
-        const toggle = document.getElementById('filtersToggle');
-
-        toggle.addEventListener('click', () => {
-            sidebar.classList.toggle('open');
-            overlay.classList.toggle('open');
-        });
-
-        overlay.addEventListener('click', () => {
-            sidebar.classList.remove('open');
-            overlay.classList.remove('open');
-        });
-    </script>
-</body>
-</html>
+    document.addEventListener('click', function (event) {
+        if (!event.target.closest('.cat-search .suggest')) closeSuggest();
+    });
+})();
+</script>
+{% endblock %}

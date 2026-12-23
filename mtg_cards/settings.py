@@ -83,6 +83,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'accounts.middleware.TableAccessMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -91,7 +92,7 @@ ROOT_URLCONF = 'mtg_cards.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -99,6 +100,10 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'accounts.context_processors.player',
+            ],
+            'builtins': [
+                'accounts.templatetags.ui',
             ],
         },
     },
@@ -143,7 +148,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'America/Sao_Paulo'
 
 USE_I18N = True
 
@@ -153,8 +158,25 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = os.environ.get('DJANGO_STATIC_ROOT', BASE_DIR / 'staticfiles')
+
+# Muda a cada alteracao de CSS/JS/icones para furar o cache do navegador
+ASSET_VERSION = '20261223a'
+
+# Fotos de perfil (fora do repositorio)
+MEDIA_URL = '/media/'
+MEDIA_ROOT = os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media')
+
+# O acesso a mesa e lembrado por um ano em cada dispositivo
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 365
+
+# Codigo unico de acesso a mesa (pedido uma vez por dispositivo)
+MTG_ACCESS_CODE = os.environ.get('MTG_ACCESS_CODE', 'commander2024')
+
+# De onde vem os perfis de jogador (nome, cor e foto)
+LIFECOUNTER_API = os.environ.get('LIFECOUNTER_API', 'https://lifecounter.mreis.site/api')
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field

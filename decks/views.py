@@ -485,7 +485,7 @@ class DeckBuilderView(View):
                 pattern_q |= Q(oracle_text__icontains=simple)
 
         cards = Card.objects.filter(base_q & pattern_q).exclude(
-            Q(type_line__icontains='Basic Land') | Q(id__in=exclude_ids)
+            Q(type_line__icontains='Basic Land') | Q(id__in=exclude_ids) | Q(name__startswith='A-')
         )
 
         unique_ids = cards.values('name').annotate(
@@ -704,7 +704,8 @@ class ManaBaseGeneratorView(View):
     def get_player_context(self, request):
         tab_id = get_tab_id(request)
         player = get_current_player(request)
-        return {'player': player, 'tab_id': tab_id}
+        saved_decks = Deck.objects.filter(commander__isnull=False).select_related('owner').order_by('name')
+        return {'player': player, 'tab_id': tab_id, 'saved_decks': saved_decks}
 
     def calculate_color_needs(self, deck_cards, commander):
         color_pips = {'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0}
@@ -850,7 +851,7 @@ class ManaBaseGeneratorView(View):
             deck = Deck.objects.filter(id=deck_id).first()
             if deck:
                 commander = deck.commander
-                colors = [c.strip() for c in (deck.color_identity or '').split(',') if c.strip()]
+                colors = [c for c in 'WUBRG' if c in (deck.color_identity or '').upper()]
                 deck_cards = deck.cards.select_related('card').all()
                 color_pips = self.calculate_color_needs(deck_cards, commander)
                 suggestions = self.suggest_lands(colors, color_pips, total_lands)
@@ -1029,8 +1030,8 @@ class CardComparatorView(View):
             insights.append({
                 'type': 'efficiency',
                 'icon': '&#9889;',
-                'title': 'Eficiencia de Mana',
-                'text': f"<strong>{', '.join(cheapest)}</strong> e mais barato com CMC {int(min_cmc)}",
+                'title': 'Eficiência de mana',
+                'text': f"<strong>{', '.join(cheapest)}</strong>: menor custo, CMC {int(min_cmc)}",
                 'winner': cheapest[0]
             })
 
@@ -1043,7 +1044,7 @@ class CardComparatorView(View):
                     'type': 'abilities',
                     'icon': '&#11088;',
                     'title': 'Habilidades',
-                    'text': f"<strong>{most_keywords['card'].name}</strong> tem mais keywords: {', '.join(most_keywords['keywords'][:4])}",
+                    'text': f"<strong>{most_keywords['card'].name}</strong> tem mais palavras-chave: {', '.join(most_keywords['keywords'][:4])}",
                     'winner': most_keywords['card'].name
                 })
 
@@ -1055,8 +1056,8 @@ class CardComparatorView(View):
                 insights.append({
                     'type': 'combat',
                     'icon': '&#9876;',
-                    'title': 'Poder de Combate',
-                    'text': f"<strong>{', '.join(strongest)}</strong> tem maior power: {max_power}",
+                    'title': 'Poder de combate',
+                    'text': f"<strong>{', '.join(strongest)}</strong>: maior poder ({max_power})",
                     'winner': strongest[0]
                 })
 
@@ -1068,8 +1069,8 @@ class CardComparatorView(View):
                 insights.append({
                     'type': 'defense',
                     'icon': '&#128737;',
-                    'title': 'Resistencia',
-                    'text': f"<strong>{', '.join(toughest)}</strong> tem maior toughness: {max_tough}",
+                    'title': 'Resistência',
+                    'text': f"<strong>{', '.join(toughest)}</strong>: maior resistência ({max_tough})",
                     'winner': toughest[0]
                 })
 
@@ -1080,8 +1081,8 @@ class CardComparatorView(View):
             insights.append({
                 'type': 'advantage',
                 'icon': '&#128214;',
-                'title': 'Card Advantage',
-                'text': f"<strong>{', '.join(names)}</strong> oferece compra de cartas",
+                'title': 'Vantagem de cartas',
+                'text': f"<strong>{', '.join(names)}</strong>: compra cartas",
                 'winner': names[0]
             })
 
@@ -1092,8 +1093,8 @@ class CardComparatorView(View):
             insights.append({
                 'type': 'removal',
                 'icon': '&#128165;',
-                'title': 'Remocao',
-                'text': f"<strong>{', '.join(names)}</strong> pode remover ameacas",
+                'title': 'Remoção',
+                'text': f"<strong>{', '.join(names)}</strong>: remove ameaças",
                 'winner': names[0]
             })
 
@@ -1110,8 +1111,8 @@ class CardComparatorView(View):
                 insights.append({
                     'type': 'casting',
                     'icon': '&#127775;',
-                    'title': 'Facilidade de Conjuracao',
-                    'text': f"<strong>{easiest[0]}</strong> e mais facil de conjurar ({easiest[2]} pips coloridos)",
+                    'title': 'Facilidade de conjuração',
+                    'text': f"<strong>{easiest[0]}</strong> é a mais fácil de conjurar ({easiest[2]} símbolo{'s' if easiest[2] != 1 else ''} colorido{'s' if easiest[2] != 1 else ''})",
                     'winner': easiest[0]
                 })
 
@@ -1142,7 +1143,7 @@ class CardComparatorView(View):
             cmcs = [a['cmc'] for a in analyzed_cards]
             min_cmc = min(cmcs)
             comparison_table.append({
-                'label': 'Custo de Mana (CMC)',
+                'label': 'Custo de mana (CMC)',
                 'values': [{'value': int(c) if c == int(c) else c, 'best': c == min_cmc} for c in cmcs],
                 'best_idx': cmcs.index(min_cmc)
             })
@@ -1163,7 +1164,7 @@ class CardComparatorView(View):
                     if p == max_power and p >= 0:
                         display_powers[i]['best'] = True
                 comparison_table.append({
-                    'label': 'Power',
+                    'label': 'Poder',
                     'values': display_powers,
                     'best_idx': powers.index(max_power) if max_power in powers else -1
                 })
@@ -1184,7 +1185,7 @@ class CardComparatorView(View):
                     if t == max_tough and t >= 0:
                         display_toughs[i]['best'] = True
                 comparison_table.append({
-                    'label': 'Toughness',
+                    'label': 'Resistência',
                     'values': display_toughs,
                     'best_idx': toughnesses.index(max_tough) if max_tough in toughnesses else -1
                 })
@@ -1194,7 +1195,7 @@ class CardComparatorView(View):
             if any(k > 0 for k in kw_counts):
                 max_kw = max(kw_counts)
                 comparison_table.append({
-                    'label': 'Keywords/Habilidades',
+                    'label': 'Palavras-chave',
                     'values': [{'value': k, 'best': k == max_kw and k > 0} for k in kw_counts],
                     'best_idx': kw_counts.index(max_kw)
                 })
@@ -1203,7 +1204,7 @@ class CardComparatorView(View):
             pips = [a['total_pips'] for a in analyzed_cards]
             min_pips = min(pips)
             comparison_table.append({
-                'label': 'Pips Coloridos',
+                'label': 'Símbolos coloridos',
                 'values': [{'value': p, 'best': p == min_pips} for p in pips],
                 'best_idx': pips.index(min_pips)
             })

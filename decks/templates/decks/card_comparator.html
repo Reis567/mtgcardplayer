@@ -1,553 +1,196 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Comparador de Cartas - MTG Commander</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
-            color: #eee;
-            min-height: 100vh;
-        }
-        .container { max-width: 1400px; margin: 0 auto; padding: 30px 20px; }
+{% extends 'base.html' %}
+{% block title %}Comparador de cartas - MTG Commander{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='compare' %}{% endblock %}
 
-        .page-header {
-            text-align: center;
-            padding: 30px 20px;
-            background: linear-gradient(135deg, rgba(233, 69, 96, 0.1), rgba(78, 205, 196, 0.1));
-            border-radius: 20px;
-            margin-bottom: 25px;
-        }
-        .page-header h1 {
-            font-size: 2rem;
-            margin-bottom: 10px;
-            background: linear-gradient(135deg, #fff, #e94560);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .page-header p { color: #888; font-size: 0.95rem; }
+{% block extra_css %}
+<style>
+    .slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .slot-label { display: flex; align-items: center; gap: 8px; }
+    .slot-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--brass-wash); color: var(--brass-hi); font-size: .72rem; letter-spacing: 0; }
+    .slot.is-missing .input { border-color: var(--blood); box-shadow: 0 0 0 3px var(--blood-wash); }
+    .slot-miss { display: none; color: var(--blood); }
+    .slot.is-missing .slot-miss { display: inline; }
+    .slots-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
 
-        /* Search Section */
-        .search-section {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 25px;
-            margin-bottom: 25px;
-        }
-        .search-section h3 {
-            color: #4ecdc4;
-            margin-bottom: 15px;
-            font-size: 1rem;
-        }
-        .inputs-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 12px;
-            margin-bottom: 15px;
-        }
-        @media (max-width: 900px) {
-            .inputs-grid { grid-template-columns: repeat(2, 1fr); }
-        }
-        @media (max-width: 500px) {
-            .inputs-grid { grid-template-columns: 1fr; }
-        }
-        .input-group {
-            position: relative;
-        }
-        .card-input {
-            padding: 12px 15px;
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            border-radius: 10px;
-            background: rgba(0, 0, 0, 0.3);
-            color: #fff;
-            font-size: 0.95rem;
-            width: 100%;
-        }
-        .card-input:focus {
-            outline: none;
-            border-color: #4ecdc4;
-        }
-        .card-input::placeholder { color: #555; }
+    .verdict { position: relative; display: flex; align-items: center; gap: 22px; padding: 26px 28px; overflow: hidden; border-color: rgba(212, 168, 75, .45); }
+    .verdict ~ .verdict { display: none; }
+    .verdict-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; opacity: .26; -webkit-mask-image: linear-gradient(270deg, #000, transparent 70%); mask-image: linear-gradient(270deg, #000, transparent 70%); pointer-events: none; }
+    .verdict > :not(.verdict-bg) { position: relative; }
+    .verdict-medal { display: grid; place-items: center; width: 64px; height: 64px; flex: none; color: #1a1406; background: linear-gradient(160deg, var(--brass-hi), var(--brass) 60%, var(--brass-lo)); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+    .verdict-medal .icon { width: 30px; height: 30px; }
+    .verdict h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); }
 
-        /* Autocomplete */
-        .autocomplete-list {
-            position: absolute;
-            top: 100%;
-            left: 0;
-            right: 0;
-            background: #1a1a2e;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 8px;
-            max-height: 250px;
-            overflow-y: auto;
-            z-index: 100;
-            display: none;
-            margin-top: 4px;
-        }
-        .autocomplete-list.active { display: block; }
-        .autocomplete-option {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 12px;
-            cursor: pointer;
-            transition: background 0.15s;
-            font-size: 0.85rem;
-        }
-        .autocomplete-option:hover { background: rgba(78, 205, 196, 0.15); }
-        .autocomplete-option img {
-            width: 30px;
-            height: 42px;
-            object-fit: cover;
-            border-radius: 3px;
-        }
-        .autocomplete-option-name { font-weight: 500; }
+    .duel { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
+    .duel-col { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); min-width: 0; }
+    .duel-col.is-best { border-color: rgba(212, 168, 75, .6); box-shadow: var(--shadow-1), 0 0 0 1px rgba(212, 168, 75, .25), 0 18px 50px rgba(212, 168, 75, .08); }
+    .duel-art { width: min(100%, 260px); margin: 0 auto; }
+    .duel-name { font-family: var(--font-display); font-size: 1.22rem; line-height: 1.15; }
+    .duel-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .duel-cost .mana { width: 19px; height: 19px; }
+    .duel-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .duel-stats > div { padding: 10px 6px; text-align: center; background: var(--ink-0); border: 1px solid var(--line-soft); border-radius: 10px; }
+    .duel-stats b { display: block; font-size: 1.3rem; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .duel-stats small { font-size: .64rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--bone-3); }
+    .duel-col .oracle { font-size: .88rem; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+    .suggest-item .mana { width: 16px; height: 16px; border-radius: 50%; }
+    .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .82rem; }
+    .card-blank .icon { width: 30px; height: 30px; color: var(--ink-4); }
 
-        .btn {
-            padding: 12px 30px;
-            border: none;
-            border-radius: 10px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, #e94560, #ff6b6b);
-            color: #fff;
-        }
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 25px rgba(233, 69, 96, 0.35);
-        }
+    .versus { overflow-x: auto; }
+    .versus .table { min-width: 460px; }
+    .versus th:not(:first-child), .versus td:not(:first-child) { text-align: center; }
+    .versus td:first-child { color: var(--bone-2); white-space: nowrap; }
+    .versus td { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .versus td.is-best { color: var(--brass-hi); background: var(--brass-wash); }
+    .versus td.is-best .icon { width: .85em; height: .85em; margin-left: 4px; }
 
-        /* Cards Grid - Side by Side */
-        .cards-comparison {
-            display: grid;
-            grid-template-columns: repeat({{ cards|length }}, 1fr);
-            gap: 20px;
-            margin-bottom: 25px;
-        }
-        @media (max-width: 900px) {
-            .cards-comparison { grid-template-columns: repeat(2, 1fr); }
-        }
-        @media (max-width: 600px) {
-            .cards-comparison { grid-template-columns: 1fr; }
-        }
+    .insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .insight { display: flex; gap: 14px; padding: 16px; background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius); }
+    .insight-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 11px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .28); }
+    .insight-icon .icon { width: 21px; height: 21px; }
+    .insight h3 { font-size: 1.02rem; margin-bottom: 4px; }
+    .insight p { margin: 0; color: var(--bone-2); font-size: .9rem; }
+    .insight p strong { color: var(--bone); font-weight: 600; }
 
-        .card-column {
-            background: rgba(255, 255, 255, 0.03);
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            overflow: hidden;
-            transition: all 0.3s;
-        }
-        .card-column.winner {
-            border-color: rgba(78, 205, 196, 0.6);
-            box-shadow: 0 0 30px rgba(78, 205, 196, 0.2);
-        }
-        .card-column.winner .card-header {
-            background: linear-gradient(135deg, rgba(78, 205, 196, 0.2), rgba(69, 183, 209, 0.1));
-        }
+    @media (max-width: 1020px) {
+        .slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .duel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 720px) {
+        .verdict { padding: 20px 18px; gap: 16px; }
+        .verdict-medal { width: 52px; height: 52px; }
+        .duel { gap: 10px; }
+        .duel-col { padding: 12px; gap: 11px; border-radius: 14px; }
+        .duel-name { font-size: 1.02rem; }
+        .duel-top { flex-direction: column; }
+        .duel-stats { gap: 5px; }
+        .duel-stats > div { padding: 8px 2px; }
+        .duel-stats b { font-size: 1.1rem; }
+        .duel-stats small { font-size: .56rem; letter-spacing: .06em; }
+        .duel-col .oracle { font-size: .8rem; line-height: 1.5; }
+    }
+    @media (max-width: 480px) {
+        .slots { grid-template-columns: minmax(0, 1fr); }
+    }
+</style>
+{% endblock %}
 
-        .card-header {
-            padding: 15px;
-            background: rgba(0, 0, 0, 0.2);
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-        .card-header img {
-            width: 60px;
-            height: 84px;
-            object-fit: cover;
-            border-radius: 6px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
-        }
-        .card-header-info { flex: 1; }
-        .card-header-name {
-            font-size: 1rem;
-            font-weight: 700;
-            margin-bottom: 4px;
-            line-height: 1.2;
-        }
-        .card-header-type {
-            font-size: 0.8rem;
-            color: #4ecdc4;
-        }
-        .winner-badge {
-            background: linear-gradient(135deg, #4ecdc4, #45b7d1);
-            color: #fff;
-            padding: 4px 10px;
-            border-radius: 12px;
-            font-size: 0.7rem;
-            font-weight: 700;
-            text-transform: uppercase;
-        }
-
-        .card-body { padding: 15px; }
-
-        .card-mana-display {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 12px;
-        }
-        .mana-label {
-            font-size: 0.75rem;
-            color: #888;
-            text-transform: uppercase;
-        }
-        .mana-symbols {
-            display: flex;
-            gap: 3px;
-        }
-        .mana-symbol {
-            width: 22px;
-            height: 22px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.75rem;
-            font-weight: bold;
-        }
-        .ms-w { background: #f9faf4; color: #333; }
-        .ms-u { background: #0e68ab; color: white; }
-        .ms-b { background: #2a1a0a; color: #ccc; border: 1px solid #444; }
-        .ms-r { background: #d3202a; color: white; }
-        .ms-g { background: #00733e; color: white; }
-        .ms-c { background: #888; color: white; }
-        .ms-generic { background: #666; color: white; }
-
-        .card-oracle {
-            background: rgba(0, 0, 0, 0.25);
-            padding: 12px;
-            border-radius: 8px;
-            font-size: 0.8rem;
-            line-height: 1.5;
-            color: #bbb;
-            max-height: 120px;
-            overflow-y: auto;
-            margin-bottom: 12px;
-        }
-
-        .card-keywords {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            margin-bottom: 12px;
-        }
-        .keyword-tag {
-            padding: 4px 10px;
-            background: rgba(78, 205, 196, 0.15);
-            border: 1px solid rgba(78, 205, 196, 0.3);
-            border-radius: 12px;
-            font-size: 0.7rem;
-            color: #4ecdc4;
-        }
-
-        .card-stats-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 8px;
-        }
-        .stat-box {
-            background: rgba(255, 255, 255, 0.05);
-            padding: 10px;
-            border-radius: 8px;
-            text-align: center;
-        }
-        .stat-box.highlight {
-            background: rgba(78, 205, 196, 0.15);
-            border: 1px solid rgba(78, 205, 196, 0.3);
-        }
-        .stat-value {
-            font-size: 1.3rem;
-            font-weight: 700;
-            color: #fff;
-        }
-        .stat-box.highlight .stat-value { color: #4ecdc4; }
-        .stat-label {
-            font-size: 0.65rem;
-            color: #888;
-            text-transform: uppercase;
-            margin-top: 2px;
-        }
-
-        /* Comparison Table */
-        .comparison-section {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 25px;
-            margin-bottom: 25px;
-        }
-        .comparison-section h3 {
-            color: #e94560;
-            margin-bottom: 20px;
-            font-size: 1.1rem;
-        }
-
-        .comparison-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        .comparison-table th,
-        .comparison-table td {
-            padding: 12px 15px;
-            text-align: center;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-        }
-        .comparison-table th {
-            background: rgba(0, 0, 0, 0.2);
-            font-size: 0.85rem;
-            font-weight: 600;
-            color: #aaa;
-        }
-        .comparison-table th:first-child {
-            text-align: left;
-            color: #888;
-        }
-        .comparison-table td:first-child {
-            text-align: left;
-            color: #888;
-            font-size: 0.9rem;
-        }
-        .comparison-table td {
-            font-size: 1rem;
-            font-weight: 500;
-        }
-        .comparison-table .best-cell {
-            color: #4ecdc4;
-            font-weight: 700;
-            background: rgba(78, 205, 196, 0.1);
-        }
-
-        /* Insights Section */
-        .insights-section {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 25px;
-        }
-        .insights-section h3 {
-            color: #4ecdc4;
-            margin-bottom: 20px;
-            font-size: 1.1rem;
-        }
-
-        .insights-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 15px;
-        }
-        .insight-card {
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 12px;
-            padding: 15px;
-            display: flex;
-            gap: 12px;
-            align-items: flex-start;
-        }
-        .insight-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.2rem;
-            flex-shrink: 0;
-        }
-        .insight-icon.efficiency { background: rgba(255, 193, 7, 0.2); }
-        .insight-icon.abilities { background: rgba(156, 39, 176, 0.2); }
-        .insight-icon.combat { background: rgba(244, 67, 54, 0.2); }
-        .insight-icon.defense { background: rgba(33, 150, 243, 0.2); }
-        .insight-icon.advantage { background: rgba(76, 175, 80, 0.2); }
-        .insight-icon.removal { background: rgba(233, 69, 96, 0.2); }
-        .insight-icon.casting { background: rgba(78, 205, 196, 0.2); }
-        .insight-content { flex: 1; }
-        .insight-title {
-            font-size: 0.8rem;
-            color: #888;
-            text-transform: uppercase;
-            margin-bottom: 4px;
-        }
-        .insight-text {
-            font-size: 0.9rem;
-            line-height: 1.4;
-            color: #ccc;
-        }
-        .insight-text strong { color: #4ecdc4; }
-
-        /* Overall Winner */
-        .overall-winner {
-            background: linear-gradient(135deg, rgba(78, 205, 196, 0.15), rgba(69, 183, 209, 0.1));
-            border: 2px solid rgba(78, 205, 196, 0.3);
-            border-radius: 16px;
-            padding: 20px;
-            text-align: center;
-            margin-bottom: 25px;
-        }
-        .overall-winner-label {
-            font-size: 0.85rem;
-            color: #888;
-            text-transform: uppercase;
-            margin-bottom: 8px;
-        }
-        .overall-winner-name {
-            font-size: 1.5rem;
-            font-weight: 700;
-            color: #4ecdc4;
-        }
-
-        .empty-state {
-            text-align: center;
-            padding: 60px 20px;
-            color: #666;
-        }
-        .empty-state h3 { color: #888; margin-bottom: 15px; }
-    </style>
-</head>
-<body>
-    {% include 'includes/navbar.html' with active_page='decks' %}
-
-    <div class="container">
-        <div class="page-header">
-            <h1>Comparador de Cartas</h1>
-            <p>Compare ate 4 cartas lado a lado para decidir qual usar no seu deck</p>
+{% block content %}
+<main class="page">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Ferramentas</div>
+            <h1>Comparador de cartas</h1>
+            <p>Ponha até quatro cartas lado a lado para decidir qual delas merece a vaga no deck.</p>
         </div>
+    </header>
 
-        <div class="search-section">
-            <h3>&#128269; Selecione as Cartas</h3>
-            <form method="get" id="compareForm">
-                <div class="inputs-grid">
-                    <div class="input-group">
-                        <input type="text" name="card" class="card-input autocomplete-input"
-                               value="{% if card_names.0 %}{{ card_names.0 }}{% endif %}"
-                               placeholder="Carta 1" autocomplete="off">
-                        <div class="autocomplete-list"></div>
-                    </div>
-                    <div class="input-group">
-                        <input type="text" name="card" class="card-input autocomplete-input"
-                               value="{% if card_names.1 %}{{ card_names.1 }}{% endif %}"
-                               placeholder="Carta 2" autocomplete="off">
-                        <div class="autocomplete-list"></div>
-                    </div>
-                    <div class="input-group">
-                        <input type="text" name="card" class="card-input autocomplete-input"
-                               value="{% if card_names.2 %}{{ card_names.2 }}{% endif %}"
-                               placeholder="Carta 3 (opcional)" autocomplete="off">
-                        <div class="autocomplete-list"></div>
-                    </div>
-                    <div class="input-group">
-                        <input type="text" name="card" class="card-input autocomplete-input"
-                               value="{% if card_names.3 %}{{ card_names.3 }}{% endif %}"
-                               placeholder="Carta 4 (opcional)" autocomplete="off">
-                        <div class="autocomplete-list"></div>
+    <section class="panel reveal">
+        <form method="get" id="compareForm">
+            <div class="slots">
+                <div class="field slot">
+                    <label class="label slot-label" for="slot1"><span class="slot-n">1</span> Carta <span class="slot-miss">não encontrada</span></label>
+                    <div class="suggest">
+                        <input class="input autocomplete-input" id="slot1" type="text" name="card" value="{{ card_names.0|default:'' }}" placeholder="Nome da carta" autocomplete="off">
+                        <div class="suggest-list" role="listbox" hidden></div>
                     </div>
                 </div>
-                <button type="submit" class="btn btn-primary">Comparar Cartas</button>
-            </form>
-        </div>
-
-        {% if cards and cards|length >= 2 %}
-
-        <!-- Overall Winner -->
-        {% if overall_winner %}
-        <div class="overall-winner">
-            <div class="overall-winner-label">Vencedor Geral</div>
-            <div class="overall-winner-name">{{ overall_winner }}</div>
-        </div>
-        {% endif %}
-
-        <!-- Cards Side by Side -->
-        <div class="cards-comparison" style="grid-template-columns: repeat({{ cards|length }}, 1fr);">
-            {% for data in analyzed_cards %}
-            <div class="card-column {% if data.card.name == overall_winner %}winner{% endif %}">
-                <div class="card-header">
-                    {% if data.card.image_small %}
-                    <img src="{{ data.card.image_small }}" alt="{{ data.card.name }}">
-                    {% endif %}
-                    <div class="card-header-info">
-                        <div class="card-header-name">{{ data.card.name }}</div>
-                        <div class="card-header-type">{{ data.type_line|truncatechars:40 }}</div>
+                <div class="field slot">
+                    <label class="label slot-label" for="slot2"><span class="slot-n">2</span> Carta <span class="slot-miss">não encontrada</span></label>
+                    <div class="suggest">
+                        <input class="input autocomplete-input" id="slot2" type="text" name="card" value="{{ card_names.1|default:'' }}" placeholder="Nome da carta" autocomplete="off">
+                        <div class="suggest-list" role="listbox" hidden></div>
                     </div>
-                    {% if data.card.name == overall_winner %}
-                    <span class="winner-badge">Melhor</span>
-                    {% endif %}
                 </div>
-                <div class="card-body">
-                    <!-- Mana Cost -->
-                    <div class="card-mana-display">
-                        <span class="mana-label">Custo:</span>
-                        <div class="mana-symbols" data-mana="{{ data.card.mana_cost }}"></div>
+                <div class="field slot">
+                    <label class="label slot-label" for="slot3"><span class="slot-n">3</span> Carta <span class="slot-miss">não encontrada</span></label>
+                    <div class="suggest">
+                        <input class="input autocomplete-input" id="slot3" type="text" name="card" value="{{ card_names.2|default:'' }}" placeholder="Opcional" autocomplete="off">
+                        <div class="suggest-list" role="listbox" hidden></div>
                     </div>
-
-                    <!-- Oracle Text -->
-                    {% if data.card.oracle_text %}
-                    <div class="card-oracle">{{ data.card.oracle_text }}</div>
-                    {% endif %}
-
-                    <!-- Keywords -->
-                    {% if data.keywords %}
-                    <div class="card-keywords">
-                        {% for kw in data.keywords %}
-                        <span class="keyword-tag">{{ kw }}</span>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
-
-                    <!-- Stats -->
-                    <div class="card-stats-grid">
-                        <div class="stat-box">
-                            <div class="stat-value">{{ data.cmc|floatformat:0 }}</div>
-                            <div class="stat-label">CMC</div>
-                        </div>
-                        {% if data.power is not None %}
-                        <div class="stat-box">
-                            <div class="stat-value">{% if data.power == -1 %}*{% else %}{{ data.power }}{% endif %}</div>
-                            <div class="stat-label">Power</div>
-                        </div>
-                        {% else %}
-                        <div class="stat-box">
-                            <div class="stat-value">-</div>
-                            <div class="stat-label">Power</div>
-                        </div>
-                        {% endif %}
-                        {% if data.toughness is not None %}
-                        <div class="stat-box">
-                            <div class="stat-value">{% if data.toughness == -1 %}*{% else %}{{ data.toughness }}{% endif %}</div>
-                            <div class="stat-label">Tough</div>
-                        </div>
-                        {% else %}
-                        <div class="stat-box">
-                            <div class="stat-value">-</div>
-                            <div class="stat-label">Tough</div>
-                        </div>
-                        {% endif %}
+                </div>
+                <div class="field slot">
+                    <label class="label slot-label" for="slot4"><span class="slot-n">4</span> Carta <span class="slot-miss">não encontrada</span></label>
+                    <div class="suggest">
+                        <input class="input autocomplete-input" id="slot4" type="text" name="card" value="{{ card_names.3|default:'' }}" placeholder="Opcional" autocomplete="off">
+                        <div class="suggest-list" role="listbox" hidden></div>
                     </div>
                 </div>
             </div>
-            {% endfor %}
-        </div>
+            <div class="slots-foot">
+                <span class="hint">Os nomes são os originais, em inglês. Comece a digitar e escolha da lista.</span>
+                <div class="row">
+                    {% if cards %}<a href="/decks/compare/" class="btn btn-quiet">{% icon 'eraser' %} Limpar</a>{% endif %}
+                    <button type="submit" class="btn btn-primary">{% icon 'scales' %} Comparar</button>
+                </div>
+            </div>
+        </form>
+    </section>
 
-        <!-- Comparison Table -->
-        {% if comparison_table %}
-        <div class="comparison-section">
-            <h3>&#128202; Tabela Comparativa</h3>
-            <table class="comparison-table">
+    {% if cards and cards|length >= 2 %}
+
+    {% if overall_winner %}
+    {% for data in analyzed_cards %}{% if data.card.name == overall_winner %}
+    <section class="panel verdict reveal" style="margin-top: 22px; --i: 1">
+        {% if data.card.image_normal %}<img class="verdict-bg" src="{{ data.card.image_normal|art }}" alt="">{% endif %}
+        <span class="verdict-medal">{% icon 'trophy' %}</span>
+        <div>
+            <div class="eyebrow">Veredito</div>
+            <h2>{{ overall_winner }}</h2>
+            <div class="muted small" style="margin-top: 6px">Levou mais critérios entre as {{ cards|length }} cartas comparadas. O contexto do seu deck ainda decide.</div>
+        </div>
+    </section>
+    {% endif %}{% endfor %}
+    {% endif %}
+
+    <section class="duel" id="duel" style="--cols: {{ cards|length }}">
+        {% for data in analyzed_cards %}
+        <article class="duel-col reveal {% if data.card.name == overall_winner %}is-best{% endif %}" data-card-name="{{ data.card.name }}" style="--i: {{ forloop.counter }}">
+            <a href="/cards/card/{{ data.card.id }}/" class="duel-art card-art card-hover">
+                {% if data.card.image_normal %}
+                <img src="{{ data.card.image_normal }}" alt="{{ data.card.name }}" loading="lazy">
+                {% else %}
+                <span class="card-blank">{% icon 'cards' %}<span>{{ data.card.name }}</span></span>
+                {% endif %}
+            </a>
+            <div class="duel-top">
+                <div style="min-width: 0">
+                    <div class="duel-name">{{ data.card.name }}</div>
+                    <div class="small muted">{{ data.type_line }}</div>
+                </div>
+                {% if data.card.name == overall_winner %}<span class="chip chip-brass">{% icon 'trophy' %} Melhor</span>{% endif %}
+            </div>
+            <div class="duel-cost mana-row">{% if data.card.mana_cost %}{{ data.card.mana_cost|mana }}{% else %}<span class="tiny dim">Sem custo de mana</span>{% endif %}</div>
+            <div class="duel-stats">
+                <div><b>{{ data.cmc|floatformat:"-1" }}</b><small>CMC</small></div>
+                <div><b>{% if data.power is None %}&ndash;{% elif data.power == -1 %}*{% else %}{{ data.power }}{% endif %}</b><small>Poder</small></div>
+                <div><b>{% if data.toughness is None %}&ndash;{% elif data.toughness == -1 %}*{% else %}{{ data.toughness }}{% endif %}</b><small>Resist.</small></div>
+            </div>
+            {% if data.keywords or data.draws_cards or data.has_removal or data.has_ramp or data.has_protection %}
+            <div class="row row-wrap" style="gap: 6px">
+                {% for kw in data.keywords %}<span class="chip">{{ kw }}</span>{% endfor %}
+                {% if data.draws_cards %}<span class="chip chip-sky">{% icon 'cards' %} Compra</span>{% endif %}
+                {% if data.has_removal %}<span class="chip chip-blood">{% icon 'skull' %} Remoção</span>{% endif %}
+                {% if data.has_ramp %}<span class="chip chip-moss">{% icon 'leaf' %} Ramp</span>{% endif %}
+                {% if data.has_protection %}<span class="chip">{% icon 'shield' %} Proteção</span>{% endif %}
+            </div>
+            {% endif %}
+            {% if data.card.oracle_text %}
+            <div class="oracle" data-oracle>{{ data.card.oracle_text }}</div>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </section>
+
+    {% if comparison_table %}
+    <section class="panel panel-flush" style="margin-top: 26px">
+        <div class="panel-head"><h3>{% icon 'table' %} Número por número</h3><span class="tiny dim">em destaque, o melhor de cada linha</span></div>
+        <div class="versus">
+            <table class="table">
                 <thead>
                     <tr>
                         <th>Atributo</th>
-                        {% for data in analyzed_cards %}
-                        <th>{{ data.card.name|truncatechars:20 }}</th>
-                        {% endfor %}
+                        {% for data in analyzed_cards %}<th>{{ data.card.name|truncatechars:24 }}</th>{% endfor %}
                     </tr>
                 </thead>
                 <tbody>
@@ -555,124 +198,189 @@
                     <tr>
                         <td>{{ row.label }}</td>
                         {% for val in row.values %}
-                        <td class="{% if val.best %}best-cell{% endif %}">{{ val.value }}</td>
+                        <td class="{% if val.best %}is-best{% endif %}">{{ val.value }}{% if val.best %}{% icon 'check' %}{% endif %}</td>
                         {% endfor %}
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
-        {% endif %}
+    </section>
+    {% endif %}
 
-        <!-- Insights -->
-        {% if insights %}
-        <div class="insights-section">
-            <h3>&#128161; Insights e Analise</h3>
-            <div class="insights-grid">
-                {% for insight in insights %}
-                <div class="insight-card">
-                    <div class="insight-icon {{ insight.type }}">{{ insight.icon|safe }}</div>
-                    <div class="insight-content">
-                        <div class="insight-title">{{ insight.title }}</div>
-                        <div class="insight-text">{{ insight.text|safe }}</div>
-                    </div>
+    {% if insights %}
+    <section style="margin-top: 34px">
+        <div class="section-title"><h2>{% icon 'lightbulb' %} Leitura da comparação</h2></div>
+        <div class="insights">
+            {% for insight in insights %}
+            <div class="insight">
+                <span class="insight-icon">
+                    {% if insight.type == 'efficiency' %}{% icon 'lightning' %}
+                    {% elif insight.type == 'abilities' %}{% icon 'star' %}
+                    {% elif insight.type == 'combat' %}{% icon 'sword' %}
+                    {% elif insight.type == 'defense' %}{% icon 'shield' %}
+                    {% elif insight.type == 'advantage' %}{% icon 'cards' %}
+                    {% elif insight.type == 'removal' %}{% icon 'skull' %}
+                    {% elif insight.type == 'casting' %}{% icon 'drop' %}
+                    {% else %}{% icon 'lightbulb' %}{% endif %}
+                </span>
+                <div>
+                    <h3>{{ insight.title }}</h3>
+                    <p>{{ insight.text|safe }}</p>
                 </div>
-                {% endfor %}
             </div>
+            {% endfor %}
         </div>
-        {% endif %}
+    </section>
+    {% endif %}
 
-        {% elif cards|length == 1 %}
-        <div class="empty-state">
-            <h3>Adicione mais uma carta</h3>
-            <p>Voce precisa de pelo menos 2 cartas para comparar.</p>
-        </div>
-        {% else %}
-        <div class="empty-state">
-            <h3>Adicione Cartas para Comparar</h3>
-            <p>Digite o nome de pelo menos 2 cartas nos campos acima para iniciar a comparacao.</p>
-        </div>
-        {% endif %}
-    </div>
+    {% elif cards|length == 1 %}
+    <section class="panel empty" style="margin-top: 22px">
+        {% icon 'scales' %}
+        <h3>Falta a adversária</h3>
+        <p>Achei {{ cards.0.name }}. Informe pelo menos mais uma carta para comparar.</p>
+    </section>
+    {% else %}
+    <section class="panel empty" style="margin-top: 22px">
+        {% icon 'scales' %}
+        <h3>Duas cartas, uma vaga</h3>
+        <p>Digite o nome de pelo menos duas cartas acima. A comparação mostra custo, corpo, palavras-chave e o que cada uma faz pelo deck.</p>
+    </section>
+    {% endif %}
 
-    <script>
-        // Mana symbol rendering
-        function renderMana(manaString) {
-            if (!manaString) return '';
-            const symbols = manaString.match(/\{([^}]+)\}/g) || [];
-            return symbols.map(sym => {
-                const val = sym.replace(/[{}]/g, '').toUpperCase();
-                let cls = 'mana-symbol ';
-                if (val === 'W') cls += 'ms-w';
-                else if (val === 'U') cls += 'ms-u';
-                else if (val === 'B') cls += 'ms-b';
-                else if (val === 'R') cls += 'ms-r';
-                else if (val === 'G') cls += 'ms-g';
-                else if (val === 'C') cls += 'ms-c';
-                else cls += 'ms-generic';
-                return `<span class="${cls}">${val}</span>`;
-            }).join('');
+    <div id="foundCards" hidden>{% for card in cards %}<span data-name="{{ card.name }}"></span>{% endfor %}</div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+
+    /* Imagem de carta que nao carrega vira um cartao em branco com o nome */
+    function blankCard(img) {
+        var holder = img.closest('.card-art');
+        if (!holder) return;
+        holder.innerHTML = '<span class="card-blank">' + UI.icon('cards') + '<span>' + UI.escapeHtml(img.alt || '') + '</span></span>';
+    }
+    document.addEventListener('error', function (event) {
+        if (event.target && event.target.tagName === 'IMG') blankCard(event.target);
+    }, true);
+    document.querySelectorAll('.card-art img').forEach(function (img) {
+        if (img.complete && !img.naturalWidth) blankCard(img);
+    });
+
+    /* Simbolos de mana dentro do texto das cartas */
+    document.querySelectorAll('[data-oracle]').forEach(function (el) {
+        el.innerHTML = UI.escapeHtml(el.textContent).replace(/\{[^}]+\}/g, function (symbol) {
+            return UI.mana(symbol) || symbol;
+        });
+    });
+
+    /* Autocompletar de cartas: sugere pelo nome, navega com as setas, Enter escolhe. */
+    function attachSuggest(input, list, options) {
+        options = options || {};
+        var timer = null;
+        var index = -1;
+        var requestId = 0;
+
+        function items() { return list.querySelectorAll('.suggest-item'); }
+        function close() { list.hidden = true; index = -1; }
+        function pick(name) {
+            input.value = name;
+            close();
+            if (options.onPick) options.onPick(name);
+        }
+        function highlight() {
+            items().forEach(function (item, i) {
+                item.classList.toggle('is-active', i === index);
+                if (i === index) item.scrollIntoView({ block: 'nearest' });
+            });
         }
 
-        // Render all mana costs
-        document.querySelectorAll('[data-mana]').forEach(el => {
-            el.innerHTML = renderMana(el.dataset.mana);
-        });
-
-        // Autocomplete functionality
-        let debounceTimers = {};
-
-        document.querySelectorAll('.autocomplete-input').forEach((input, idx) => {
-            const list = input.parentElement.querySelector('.autocomplete-list');
-
-            input.addEventListener('input', function() {
-                const query = this.value.trim();
-                clearTimeout(debounceTimers[idx]);
-
-                if (query.length < 2) {
-                    list.classList.remove('active');
-                    return;
-                }
-
-                debounceTimers[idx] = setTimeout(() => {
-                    fetch(`/cards/api/autocomplete/?q=${encodeURIComponent(query)}`)
-                        .then(res => res.json())
-                        .then(data => {
-                            if (data.results.length > 0) {
-                                list.innerHTML = data.results.slice(0, 8).map(card => `
-                                    <div class="autocomplete-option" data-name="${card.name}">
-                                        ${card.image_small ? `<img src="${card.image_small}" alt="">` : ''}
-                                        <span class="autocomplete-option-name">${card.name}</span>
-                                    </div>
-                                `).join('');
-                                list.classList.add('active');
-
-                                list.querySelectorAll('.autocomplete-option').forEach(opt => {
-                                    opt.addEventListener('click', function() {
-                                        input.value = this.dataset.name;
-                                        list.classList.remove('active');
-                                    });
-                                });
-                            } else {
-                                list.classList.remove('active');
-                            }
+        input.addEventListener('input', function () {
+            var query = input.value.trim();
+            clearTimeout(timer);
+            if (query.length < 2) { close(); return; }
+            timer = setTimeout(function () {
+                var current = ++requestId;
+                fetch('/cards/api/autocomplete/?q=' + encodeURIComponent(query))
+                    .then(function (response) { return response.json(); })
+                    .then(function (data) {
+                        if (current !== requestId) return;
+                        var seen = {};
+                        var results = (data.results || []).filter(function (card) {
+                            if (seen[card.name] || (options.filter && !options.filter(card))) return false;
+                            seen[card.name] = true;
+                            return true;
                         });
-                }, 250);
-            });
-
-            input.addEventListener('keydown', function(e) {
-                if (e.key === 'Escape') {
-                    list.classList.remove('active');
-                }
-            });
+                        if (!results.length) { close(); return; }
+                        list.innerHTML = results.slice(0, 8).map(function (card) {
+                            return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
+                                (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
+                                '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
+                                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                                '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
+                        }).join('');
+                        index = -1;
+                        list.hidden = false;
+                    })
+                    .catch(close);
+            }, 250);
         });
 
-        // Close autocomplete on click outside
-        document.addEventListener('click', function(e) {
-            if (!e.target.closest('.input-group')) {
-                document.querySelectorAll('.autocomplete-list').forEach(l => l.classList.remove('active'));
+        list.addEventListener('mousedown', function (event) {
+            var item = event.target.closest('.suggest-item');
+            if (!item) return;
+            event.preventDefault();
+            pick(item.dataset.name);
+        });
+
+        input.addEventListener('keydown', function (event) {
+            var all = items();
+            if (event.key === 'Escape') { close(); return; }
+            if (list.hidden || !all.length) return;
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                index = Math.min(index + 1, all.length - 1);
+                highlight();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                index = Math.max(index - 1, 0);
+                highlight();
+            } else if (event.key === 'Enter' && index >= 0) {
+                event.preventDefault();
+                pick(all[index].dataset.name);
             }
         });
-    </script>
-</body>
-</html>
+
+        document.addEventListener('click', function (event) {
+            if (!input.contains(event.target) && !list.contains(event.target)) close();
+        });
+    }
+
+    var inputs = Array.prototype.slice.call(document.querySelectorAll('.autocomplete-input'));
+    inputs.forEach(function (input, i) {
+        attachSuggest(input, input.parentElement.querySelector('.suggest-list'), {
+            onPick: function () {
+                input.closest('.slot').classList.remove('is-missing');
+                var next = inputs[i + 1];
+                if (next && !next.value.trim()) next.focus();
+            }
+        });
+        input.addEventListener('input', function () { input.closest('.slot').classList.remove('is-missing'); });
+    });
+
+    /* Marca os campos cujo nome nao bateu com nenhuma carta */
+    var found = Array.prototype.map.call(document.querySelectorAll('#foundCards [data-name]'), function (el) {
+        return el.dataset.name.toLowerCase();
+    });
+    inputs.forEach(function (input) {
+        var typed = input.value.trim().toLowerCase();
+        if (!typed) return;
+        var ok = found.some(function (name) { return name === typed || name.indexOf(typed + ' //') === 0; });
+        if (!ok) input.closest('.slot').classList.add('is-missing');
+    });
+})();
+</script>
+{% endblock %}

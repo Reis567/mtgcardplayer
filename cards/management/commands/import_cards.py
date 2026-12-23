@@ -45,12 +45,19 @@ class Command(BaseCommand):
             action='store_true',
             help='So insere cartas novas, sem atualizar as que ja existem'
         )
+        parser.add_argument(
+            '--keep-missing',
+            action='store_true',
+            help='Nao remove as cartas que deixaram de existir no Scryfall'
+        )
 
     def handle(self, *args, **options):
         batch_size = options['batch_size']
         self._update_existing = not options['no_update']
         self._pending_updates = []
         self._updated = 0
+        self._keep_missing = options['keep_missing']
+        self._seen = set()
 
         if options['clear']:
             self.stdout.write('Limpando cartas existentes...')
@@ -151,6 +158,9 @@ class Command(BaseCommand):
             inserted += len(cards_to_create)
 
         self._flush_updates()
+
+        if not self._keep_missing:
+            self._remove_missing(existing_ids)
 
         total_in_db = Card.objects.count()
         self.stdout.write(
@@ -263,6 +273,47 @@ class Command(BaseCommand):
         if self._updated % 10000 < 500:
             self.stdout.write(f'Atualizadas {self._updated} cartas existentes...')
 
+    def _remove_missing(self, existing_ids):
+        """Remove cartas que o Scryfall deixou de publicar (ex.: as "A-..." do Alchemy).
+
+        Elas ficam sem imagem (a URL antiga passa a dar 404). Cartas usadas em algum
+        deck ou partida sao mantidas.
+        """
+        missing = [pk for scryfall_id, pk in existing_ids.items() if scryfall_id not in self._seen]
+        if not missing:
+            return
+
+        # Arquivo truncado ou parcial nao pode apagar o catalogo
+        if len(self._seen) < 0.9 * len(existing_ids):
+            self.stdout.write(self.style.WARNING(
+                f'Arquivo com {len(self._seen)} cartas para {len(existing_ids)} no banco: '
+                f'parece incompleto, nenhuma carta antiga foi removida.'
+            ))
+            return
+
+        from decks.models import Deck, DeckCard
+        from game.models import CommanderDamage, GameObject
+
+        in_use = set()
+        for queryset, field in (
+            (DeckCard.objects, 'card_id'),
+            (Deck.objects, 'commander_id'),
+            (Deck.objects, 'partner_commander_id'),
+            (GameObject.objects, 'card_id'),
+            (CommanderDamage.objects, 'commander_card_id'),
+        ):
+            in_use.update(pk for pk in queryset.values_list(field, flat=True).distinct() if pk)
+
+        removable = [pk for pk in missing if pk not in in_use]
+        kept = len(missing) - len(removable)
+        for start in range(0, len(removable), 500):
+            Card.objects.filter(pk__in=removable[start:start + 500]).delete()
+
+        self.stdout.write(
+            f'Fora do Scryfall: {len(missing)} cartas. Removidas: {len(removable)}, '
+            f'mantidas por estarem em deck ou partida: {kept}'
+        )
+
     def _process_card(self, card_data, existing_ids):
         """Processa uma carta e retorna o objeto Card ou None/skip"""
         # Pular tipos indesejados
@@ -275,6 +326,8 @@ class Command(BaseCommand):
             card_uuid = UUID(card_data['id'])
         except (ValueError, KeyError):
             return 'skip'
+
+        self._seen.add(card_uuid)
 
         existing_pk = existing_ids.get(card_uuid)
         if existing_pk is not None and not self._update_existing:

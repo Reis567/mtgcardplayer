@@ -1,0 +1,84 @@
+{# Estilos comuns as tres paginas de "Descobrir" (cartas parecidas, comandantes, arquetipos). So tokens do app.css. #}
+<style>
+    /* Faixa de busca em destaque */
+    .finder { position: relative; padding: 24px; }
+    .finder-main { display: flex; gap: 12px; align-items: stretch; }
+    .finder-main .suggest, .finder-main .input-icon { flex: 1; min-width: 0; }
+    .finder-main .input { min-height: 54px; font-size: 1.05rem; border-radius: 12px; }
+    .finder-main .input-icon > .icon { left: 17px; width: 1.25em; height: 1.25em; }
+    .finder-main .input-icon > .input { padding-left: 50px; }
+    .finder-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px 26px; }
+    .finder-row + .finder-row, .finder-main + .finder-row { margin-top: 20px; }
+    .finder-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+
+    .pip-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Faixa numerica "de X a Y" */
+    .range { display: flex; align-items: center; gap: 8px; }
+    .range .input { width: 78px; min-width: 0; padding-left: 10px; padding-right: 6px; text-align: center; }
+    .range span { color: var(--bone-3); font-size: .82rem; }
+
+    /* Etiqueta marcavel: <label class="chip chip-check"><input type="checkbox">Texto</label> */
+    .chip-check { position: relative; cursor: pointer; user-select: none; padding: 6px 12px; font-size: .8rem; transition: background .16s, color .16s, border-color .16s, transform .16s var(--ease); }
+    .chip-check input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+    .chip-check:hover { color: var(--bone); border-color: var(--bone-3); }
+    .chip-check:has(input:checked) { color: var(--ink-0); background: var(--brass); border-color: var(--brass); }
+    .chip-check:has(input:focus-visible) { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 7px; }
+
+    /* Filtros extras recolhidos */
+    .more { margin-top: 18px; }
+    .more > summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: var(--bone-2); font-weight: 600; font-size: .88rem; padding: 6px 2px; transition: color .16s; }
+    .more > summary::-webkit-details-marker { display: none; }
+    .more > summary:hover { color: var(--bone); }
+    .more > summary .icon:first-child { color: var(--brass); }
+    .more > summary .caret { width: .75em; height: .75em; color: var(--bone-3); transition: transform .2s var(--ease); }
+    .more[open] > summary .caret { transform: rotate(180deg); }
+    .more-body { padding-top: 16px; }
+    .more-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--brass); color: var(--ink-0); font-size: .72rem; font-weight: 700; }
+
+    /* Cabecalho dos resultados */
+    .results { margin-top: 34px; scroll-margin-top: calc(var(--nav-h) + 18px); }
+    .results-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+    .results-head h2 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .results-head h2 .num { font-size: 1.5rem; color: var(--brass-hi); }
+    .results-sort { display: flex; align-items: center; gap: 10px; color: var(--bone-3); font-size: .84rem; }
+    .results-sort .select { width: auto; min-height: 38px; padding-top: 7px; padding-bottom: 7px; }
+
+    /* Carta com selos por cima da arte */
+    .tile-art { position: relative; }
+    .tile-badge { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink-0) 86%, transparent); border: 1px solid var(--line); color: var(--bone); font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums; backdrop-filter: blur(4px); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+    .tile-badge-tr { top: 9%; right: -7px; }
+    .tile-badge-bl { bottom: 7px; left: 7px; }
+    .tile-badge .mana { width: 15px; height: 15px; margin: 0; }
+    .tile-noart { display: grid; place-items: center; width: 100%; height: 100%; color: var(--bone-3); font-size: .8rem; text-align: center; padding: 12px; }
+    .card-tile-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card-tile-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tile-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .tile-tag { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: var(--line-soft); color: var(--bone-2); font-size: .72rem; line-height: 1.5; }
+    .tile-tag .icon { width: 12px; height: 12px; color: var(--brass); }
+    .tile-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tile-break { flex-basis: 100%; height: 0; }
+    .tile-tags { align-items: flex-start; }
+    .tile-tag .mana { width: 12px; height: 12px; }
+
+    @media (max-width: 720px) {
+        .finder { padding: 16px; }
+        .finder-main { flex-direction: column; }
+        .finder-main .btn { width: 100%; }
+        .finder-row { gap: 16px 18px; }
+        .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+        .tile-badge-tr { right: -4px; }
+        .results-head { align-items: flex-start; flex-direction: column; }
+        .finder-foot .btn { flex: 1; }
+    }
+</style>
+<script>
+/* Imagem que nao carrega vira o nome da carta no lugar da arte */
+function tileNoArt(img) {
+    var holder = document.createElement('span');
+    holder.className = 'tile-noart';
+    holder.textContent = img.alt || 'Sem imagem';
+    img.replaceWith(holder);
+}
+</script>

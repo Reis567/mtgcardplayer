@@ -1,872 +1,454 @@
-{% extends 'accounts/base.html' %}
+{% extends 'base.html' %}
 
 {% block title %}{{ deck.name }} - MTG Commander{% endblock %}
 
+{% block navbar %}{% include 'includes/navbar.html' with active_page='decks' %}{% endblock %}
+
 {% block extra_css %}
 <style>
-    .container { display: none; }
-
-    .deck-detail-container {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 20px;
-    }
-
-    .breadcrumb {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 0.9rem;
-        color: #666;
-        margin-bottom: 20px;
-    }
-
-    .breadcrumb a {
-        color: #888;
-        text-decoration: none;
-        transition: color 0.2s;
-    }
-
-    .breadcrumb a:hover {
-        color: #e94560;
-    }
-
-    .breadcrumb-sep {
-        color: #555;
-    }
-
-    /* Hero Section */
-    .deck-hero {
-        position: relative;
-        background: linear-gradient(135deg, rgba(233, 69, 96, 0.1), rgba(78, 205, 196, 0.1));
-        border-radius: 16px;
-        overflow: hidden;
-        margin-bottom: 30px;
-    }
-
-    .hero-bg {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background-size: cover;
-        background-position: center;
-        opacity: 0.15;
-        filter: blur(5px);
-    }
-
-    .hero-content {
-        position: relative;
-        display: flex;
-        gap: 30px;
-        padding: 30px;
-    }
-
-    @media (max-width: 768px) {
-        .hero-content {
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-        }
-    }
-
-    .commander-images {
-        display: flex;
-        gap: 15px;
-        flex-shrink: 0;
-    }
-
-    .commander-image {
-        width: 200px;
-        border-radius: 12px;
-        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-        transition: transform 0.3s;
-    }
-
-    .commander-image:hover {
-        transform: scale(1.05) rotate(2deg);
-    }
-
-    .commander-image.partner {
-        width: 180px;
-    }
-
-    .deck-info {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-    }
-
-    .deck-info h1 {
-        font-size: 2rem;
-        margin-bottom: 10px;
-    }
-
-    .commander-name {
-        color: #e94560;
-        font-size: 1.2rem;
-        margin-bottom: 5px;
-    }
-
-    .deck-meta {
-        color: #888;
-        margin-bottom: 15px;
-    }
-
-    .deck-owner {
-        color: #4ecdc4;
-    }
-
-    .colors {
-        display: flex;
-        gap: 8px;
-        margin-bottom: 20px;
-    }
-
-    @media (max-width: 768px) {
-        .colors { justify-content: center; }
-    }
-
-    .mana-symbol {
-        width: 35px;
-        height: 35px;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: bold;
-        font-size: 1rem;
-        transition: transform 0.2s;
-    }
-
-    .mana-symbol:hover {
-        transform: scale(1.15);
-    }
-
-    .mana-W { background: linear-gradient(135deg, #f9faf4, #e8e4d4); color: #333; }
-    .mana-U { background: linear-gradient(135deg, #0e68ab, #1a8ccd); color: white; }
-    .mana-B { background: linear-gradient(135deg, #150b00, #2a1a0a); color: #ccc; border: 1px solid #444; }
-    .mana-R { background: linear-gradient(135deg, #d3202a, #e94560); color: white; }
-    .mana-G { background: linear-gradient(135deg, #00733e, #00a86b); color: white; }
-
-    .actions {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-    }
-
-    @media (max-width: 768px) {
-        .actions { justify-content: center; }
-    }
-
-    .actions .btn {
-        width: auto;
-        padding: 10px 20px;
-    }
-
-    .btn-danger {
-        background: rgba(233, 69, 96, 0.2);
-        border: 1px solid #e94560;
-    }
-
-    .btn-secondary {
-        background: rgba(255, 255, 255, 0.1);
-    }
-
-    /* Tabs Navigation */
-    .tabs-nav {
-        display: flex;
-        gap: 5px;
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        padding: 5px;
-        margin-bottom: 25px;
-        overflow-x: auto;
-    }
-
-    .tab-btn {
-        padding: 12px 24px;
-        background: none;
-        border: none;
-        color: #888;
-        font-size: 0.95rem;
-        cursor: pointer;
-        border-radius: 8px;
-        transition: all 0.2s;
-        white-space: nowrap;
-    }
-
-    .tab-btn:hover {
-        color: #fff;
-        background: rgba(255, 255, 255, 0.05);
-    }
-
-    .tab-btn.active {
-        background: linear-gradient(135deg, #e94560, #ff6b6b);
-        color: white;
-    }
-
-    .tab-content {
-        display: none;
-    }
-
-    .tab-content.active {
-        display: block;
-    }
-
-    /* Stats Cards */
-    .stats-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 15px;
-        margin-bottom: 30px;
-    }
-
-    .stat-card {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        padding: 20px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .stat-label {
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        color: #888;
-        margin-bottom: 8px;
-    }
-
-    .stat-value {
-        font-size: 1.8rem;
-        font-weight: bold;
-        color: #e94560;
-    }
-
-    /* Charts Container */
-    .charts-row {
-        display: grid;
-        grid-template-columns: 2fr 1fr;
-        gap: 20px;
-        margin-bottom: 30px;
-    }
-
-    @media (max-width: 768px) {
-        .charts-row {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    .chart-card {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        padding: 20px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .chart-title {
-        font-size: 1rem;
-        margin-bottom: 20px;
-        color: #aaa;
-    }
-
-    /* Mana Curve Chart */
-    .mana-curve {
-        display: flex;
-        align-items: flex-end;
-        gap: 8px;
-        height: 150px;
-    }
-
-    .curve-bar-container {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .curve-bar {
-        width: 100%;
-        background: linear-gradient(to top, #e94560, #ff6b6b);
-        border-radius: 6px 6px 0 0;
-        transition: height 0.5s ease-out;
-        min-height: 4px;
-        position: relative;
-    }
-
-    .curve-bar:hover {
-        filter: brightness(1.2);
-    }
-
-    .curve-count {
-        position: absolute;
-        top: -25px;
-        left: 50%;
-        transform: translateX(-50%);
-        font-size: 0.8rem;
-        font-weight: bold;
-        color: #fff;
-    }
-
-    .curve-label {
-        font-size: 0.85rem;
-        color: #888;
-    }
-
-    /* Color Distribution */
-    .color-distribution {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-    }
-
-    .color-bar-container {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-
-    .color-icon {
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: bold;
-        font-size: 0.8rem;
-        flex-shrink: 0;
-    }
-
-    .color-bar-wrapper {
-        flex: 1;
-        height: 20px;
-        background: rgba(255, 255, 255, 0.1);
-        border-radius: 10px;
-        overflow: hidden;
-    }
-
-    .color-bar {
-        height: 100%;
-        border-radius: 10px;
-        transition: width 0.5s ease-out;
-    }
-
-    .color-bar.W { background: linear-gradient(90deg, #f9faf4, #e8e4d4); }
-    .color-bar.U { background: linear-gradient(90deg, #0e68ab, #1a8ccd); }
-    .color-bar.B { background: linear-gradient(90deg, #2a1a0a, #444); }
-    .color-bar.R { background: linear-gradient(90deg, #d3202a, #e94560); }
-    .color-bar.G { background: linear-gradient(90deg, #00733e, #00a86b); }
-    .color-bar.C { background: linear-gradient(90deg, #666, #888); }
-
-    .color-count {
-        font-size: 0.85rem;
-        color: #aaa;
-        width: 40px;
-        text-align: right;
-    }
-
-    /* Card Type Sections */
-    .type-section {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        margin-bottom: 20px;
-        overflow: hidden;
-    }
-
-    .type-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 15px 20px;
-        background: rgba(255, 255, 255, 0.05);
-        cursor: pointer;
-    }
-
-    .type-header:hover {
-        background: rgba(255, 255, 255, 0.08);
-    }
-
-    .type-name {
-        font-size: 1.1rem;
-        font-weight: 600;
-    }
-
-    .type-count {
-        background: rgba(233, 69, 96, 0.2);
-        color: #e94560;
-        padding: 4px 12px;
-        border-radius: 12px;
-        font-size: 0.85rem;
-    }
-
-    .type-cards {
-        padding: 15px 20px;
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-        gap: 10px;
-    }
-
-    .type-cards.collapsed {
-        display: none;
-    }
-
-    /* Card Item */
-    .card-item {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 10px 15px;
-        background: rgba(255, 255, 255, 0.03);
-        border-radius: 8px;
-        transition: all 0.2s;
-        cursor: pointer;
-        text-decoration: none;
-        color: inherit;
-    }
-
-    .card-item:hover {
-        background: rgba(233, 69, 96, 0.1);
-        transform: translateX(5px);
-    }
-
-    .card-qty {
-        color: #e94560;
-        font-weight: bold;
-        min-width: 25px;
-    }
-
-    .card-name-text {
-        flex: 1;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .card-mana {
-        display: flex;
-        gap: 2px;
-        flex-shrink: 0;
-    }
-
-    .mana-pip {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.65rem;
-        font-weight: bold;
-        flex-shrink: 0;
-    }
-
-    .mana-pip.mana-W { background: linear-gradient(135deg, #f9faf4, #e8e4d4); color: #333; }
-    .mana-pip.mana-U { background: linear-gradient(135deg, #0e68ab, #1a8ccd); color: white; }
-    .mana-pip.mana-B { background: linear-gradient(135deg, #150b00, #2a1a0a); color: #ccc; border: 1px solid #444; }
-    .mana-pip.mana-R { background: linear-gradient(135deg, #d3202a, #e94560); color: white; }
-    .mana-pip.mana-G { background: linear-gradient(135deg, #00733e, #00a86b); color: white; }
-    .mana-pip.mana-C { background: linear-gradient(135deg, #888, #aaa); color: #333; }
-    .mana-pip.mana-generic { background: linear-gradient(135deg, #666, #888); color: white; }
-    .mana-pip.mana-X { background: linear-gradient(135deg, #666, #888); color: white; }
-
-    /* Card Preview Tooltip */
-    .card-preview {
-        position: fixed;
-        pointer-events: none;
-        z-index: 1000;
-        transition: opacity 0.15s;
-        opacity: 0;
-    }
-
-    .card-preview.visible {
-        opacity: 1;
-    }
-
-    .card-preview img {
-        width: 250px;
-        border-radius: 12px;
-        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-    }
-
-    /* Full Card List Tab */
-    .full-card-list {
-        columns: 2;
-        column-gap: 30px;
-    }
-
-    @media (max-width: 768px) {
-        .full-card-list {
-            columns: 1;
-        }
-    }
-
-    .full-card-list .card-item {
-        break-inside: avoid;
-        margin-bottom: 8px;
-    }
-
-    /* Back Link */
-    .back-link {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 20px;
-        color: #888;
-        text-decoration: none;
-    }
-
-    .back-link:hover {
-        color: #fff;
-    }
-
-    /* Copy Deck Section */
-    .copy-section {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        padding: 20px;
-        margin-top: 20px;
-    }
-
-    .copy-section h3 {
-        margin-bottom: 15px;
-        color: #aaa;
-    }
-
-    .copy-textarea {
-        width: 100%;
-        height: 200px;
-        background: rgba(0, 0, 0, 0.3);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 8px;
-        padding: 15px;
-        color: #fff;
-        font-family: monospace;
-        font-size: 0.9rem;
-        resize: vertical;
-        margin-bottom: 15px;
-    }
-
-    .copy-btn {
-        padding: 10px 20px;
-        background: linear-gradient(135deg, #4ecdc4, #45b7d1);
-        color: white;
-        border: none;
-        border-radius: 8px;
-        cursor: pointer;
-        font-size: 0.9rem;
-    }
-
-    .copy-btn:hover {
-        filter: brightness(1.1);
+    .deck-page {
+        --mana-w: #e6dfc0; --mana-u: #5d9fdb; --mana-b: #8d7f93; --mana-r: #dc6650; --mana-g: #5fa873; --mana-c: #9aa5a1;
+        --player: {{ deck.owner.avatar_color|default:'#c9a24b' }};
+    }
+
+    .crumb { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; color: var(--bone-3); font-size: .86rem; }
+    .crumb a { display: inline-flex; align-items: center; gap: 6px; color: var(--bone-2); }
+    .crumb a:hover { color: var(--bone); }
+
+    /* Cabecalho: a arte do comandante ocupa o painel inteiro */
+    .deck-hero { position: relative; padding: 0; overflow: hidden; }
+    .deck-hero-art { position: absolute; inset: 0; }
+    .deck-hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; filter: saturate(.9); }
+    .deck-hero-art::after {
+        content: ''; position: absolute; inset: 0;
+        background:
+            linear-gradient(90deg, var(--ink-2) 0%, rgba(19, 27, 25, .93) 34%, rgba(19, 27, 25, .55) 68%, rgba(19, 27, 25, .2) 100%),
+            linear-gradient(180deg, transparent 45%, var(--ink-2) 100%);
+    }
+    .deck-hero-inner { position: relative; display: flex; align-items: center; gap: 38px; padding: 34px 38px; }
+    .deck-hero-cards { position: relative; flex: none; display: flex; }
+    .deck-hero-cards .card-art { width: 220px; transform: rotate(-2.5deg); transition: transform .35s var(--ease); }
+    .deck-hero-cards .card-art + .card-art { width: 190px; margin-left: -96px; margin-top: 34px; transform: rotate(5deg); }
+    .deck-hero-cards:hover .card-art { transform: rotate(0deg) translateY(-4px); }
+    .deck-hero-cards:hover .card-art + .card-art { transform: rotate(3deg) translate(26px, -4px); }
+    .deck-hero-info { min-width: 0; flex: 1; }
+    .deck-hero-info h1 { font-size: clamp(2rem, 4.2vw, 3.2rem); overflow-wrap: anywhere; }
+    .deck-commander { display: flex; align-items: center; gap: 9px; margin-top: 10px; font-family: var(--font-display); font-size: 1.22rem; color: var(--brass-hi); }
+    .deck-commander .icon { color: var(--brass); width: 1em; height: 1em; }
+    .deck-commander + .deck-commander { margin-top: 4px; }
+    .deck-hero-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin-top: 18px; color: var(--bone-2); }
+    .deck-hero-meta .mana { width: 22px; height: 22px; }
+    .deck-owner { display: inline-flex; align-items: center; gap: 9px; color: var(--bone-2); }
+    .deck-owner:hover { color: var(--bone); }
+    .deck-hero-numbers { display: flex; gap: 34px; margin-top: 24px; }
+    .deck-hero .page-actions { margin-top: 26px; }
+
+    .deck-body { margin-top: 26px; }
+    .deck-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+    .deck-toolbar .input-icon { flex: 0 1 280px; }
+
+    .tab-panel { display: none; }
+    .tab-panel.is-active { display: block; animation: fade .2s ease; }
+
+    /* Lista em colunas, como uma decklist impressa */
+    .decklist { columns: 3 250px; column-gap: 30px; padding: 20px 14px; }
+    .decklist-flat { padding: 14px; }
+    .type-block { margin-bottom: 20px; }
+    .type-head {
+        display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 12px 8px; margin-bottom: 2px;
+        background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--bone);
+        font-family: var(--font-display); font-size: 1.06rem; text-align: left; cursor: pointer; break-after: avoid;
+    }
+    .type-head > .icon { color: var(--brass); }
+    .type-head .type-count { margin-left: auto; font-family: var(--font-body); font-size: .8rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+    .type-head .caret { width: .7em; height: .7em; color: var(--bone-3); transition: transform .2s var(--ease); }
+    .type-block.is-collapsed .caret { transform: rotate(-90deg); }
+    .type-block.is-collapsed .type-rows { display: none; }
+    .card-row { break-inside: avoid; }
+    .card-row .mana-row { flex: none; }
+    .decklist-none { padding: 34px 20px; text-align: center; color: var(--bone-3); }
+
+    /* Coluna lateral: numeros do deck */
+    .side-stack { display: flex; flex-direction: column; gap: 18px; position: sticky; top: calc(var(--nav-h) + 18px); }
+    .side-stack .bars { height: 138px; }
+    .color-meter { display: grid; grid-template-columns: 22px minmax(0, 1fr) 30px; align-items: center; gap: 12px; }
+    .color-meter + .color-meter { margin-top: 11px; }
+    .color-meter .mana { width: 22px; height: 22px; margin: 0; }
+    .color-meter .progress > span { background: var(--c); }
+    .color-meter b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; font-size: .88rem; }
+    .type-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: .92rem; }
+    .type-line:last-child { border-bottom: 0; padding-bottom: 0; }
+    .type-line:first-child { padding-top: 0; }
+    .type-line .icon { color: var(--brass); }
+    .type-line b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .export-box .textarea { min-height: 380px; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .86rem; }
+
+    .card-preview { position: fixed; z-index: 300; width: 250px; pointer-events: none; opacity: 0; transform: scale(.97); transition: opacity .12s, transform .12s; }
+    .card-preview.is-visible { opacity: 1; transform: none; }
+    .card-preview img { width: 100%; display: block; border-radius: 4.6% / 3.3%; box-shadow: 0 24px 60px rgba(0, 0, 0, .7); }
+
+    @media (max-width: 1020px) {
+        .side-stack { position: static; }
+    }
+    @media (max-width: 760px) {
+        .deck-hero-art::after { background: linear-gradient(180deg, rgba(19, 27, 25, .55) 0%, rgba(19, 27, 25, .92) 46%, var(--ink-2) 100%); }
+        .deck-hero-inner { flex-direction: column; align-items: flex-start; gap: 22px; padding: 22px 18px; }
+        .deck-hero-cards .card-art { width: 150px; }
+        .deck-hero-cards .card-art + .card-art { width: 130px; margin-left: -60px; margin-top: 22px; }
+        .deck-hero-numbers { gap: 24px; }
+        .deck-hero .page-actions .btn { flex: 1 1 auto; }
+        .decklist { padding: 14px 4px; }
+        .deck-toolbar .input-icon { flex: 1 1 100%; }
     }
 </style>
 {% endblock %}
 
-{% block navbar %}
-{% include 'includes/navbar.html' with active_page='decks' %}
-{% endblock %}
-
 {% block content %}
-</div><!-- Close default container -->
+<main class="page deck-page">
+    <nav class="crumb" aria-label="Você está em">
+        <a href="{% url 'deck_list' %}">{% icon 'arrow-left' %} Decks</a>
+        <span>/</span>
+        <span class="truncate">{{ deck.name }}</span>
+    </nav>
 
-<div class="deck-detail-container">
-    <!-- Breadcrumb -->
-    <div class="breadcrumb">
-        <a href="/decks/{% if tab_id %}?tab={{ tab_id }}{% endif %}">Decks</a>
-        <span class="breadcrumb-sep">/</span>
-        <span>{{ deck.name }}</span>
-    </div>
-
-<!-- Hero Section -->
-<div class="deck-hero">
-    {% if deck.commander.image_large %}
-    <div class="hero-bg" style="background-image: url('{{ deck.commander.image_large }}')"></div>
-    {% endif %}
-    <div class="hero-content">
-        <div class="commander-images">
+    <section class="panel deck-hero reveal">
+        {% if deck.commander.image_normal %}
+        <div class="deck-hero-art"><img src="{{ deck.commander.image_normal|art }}" alt=""></div>
+        {% endif %}
+        <div class="deck-hero-inner">
             {% if deck.commander.image_normal %}
-            <img src="{{ deck.commander.image_normal }}" alt="{{ deck.commander.name }}" class="commander-image">
-            {% endif %}
-            {% if deck.partner_commander.image_normal %}
-            <img src="{{ deck.partner_commander.image_normal }}" alt="{{ deck.partner_commander.name }}" class="commander-image partner">
-            {% endif %}
-        </div>
-        <div class="deck-info">
-            <h1>{{ deck.name }}</h1>
-            <div class="commander-name">{{ deck.commander.name }}</div>
-            {% if deck.partner_commander %}
-            <div class="commander-name">+ {{ deck.partner_commander.name }}</div>
-            {% endif %}
-            <div class="deck-meta">
-                <span>{{ card_count }} cartas</span>
-                <span class="deck-owner">por {{ deck.owner.nickname }}{% if is_owner %} (voce){% endif %}</span>
-            </div>
-
-            {% if deck.color_identity %}
-            <div class="colors">
-                {% for c in deck.color_identity %}
-                <span class="mana-symbol mana-{{ c }}">{{ c }}</span>
-                {% endfor %}
-            </div>
-            {% endif %}
-
-            <div class="actions">
-                <a href="{% url 'lobby_list' %}{% if tab_id %}?tab={{ tab_id }}{% endif %}" class="btn">Ir para Lobby</a>
-                <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-secondary" style="background: rgba(78, 205, 196, 0.2); border: 1px solid #4ecdc4;">Analisar Deck</a>
-                <button class="btn btn-secondary" onclick="showTab('export')">Exportar Deck</button>
-                {% if is_owner %}
-                <form method="post" style="display: inline;">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="delete">
-                    <button type="submit" class="btn btn-danger" onclick="return confirm('Tem certeza que deseja excluir este deck?')">Excluir Deck</button>
-                </form>
+            <div class="deck-hero-cards">
+                <a class="card-art" href="/cards/card/{{ deck.commander.id }}/"><img src="{{ deck.commander.image_normal }}" alt="{{ deck.commander.name }}"></a>
+                {% if deck.partner_commander.image_normal %}
+                <a class="card-art" href="/cards/card/{{ deck.partner_commander.id }}/"><img src="{{ deck.partner_commander.image_normal }}" alt="{{ deck.partner_commander.name }}"></a>
                 {% endif %}
             </div>
-        </div>
-    </div>
-</div>
+            {% endif %}
 
-<!-- Tabs Navigation -->
-<div class="tabs-nav">
-    <button class="tab-btn active" onclick="showTab('overview')">Visao Geral</button>
-    <button class="tab-btn" onclick="showTab('cards')">Lista de Cartas</button>
-    <button class="tab-btn" onclick="showTab('by-type')">Por Tipo</button>
-    <button class="tab-btn" onclick="showTab('stats')">Estatisticas</button>
-    <button class="tab-btn" onclick="showTab('export')">Exportar</button>
-</div>
+            <div class="deck-hero-info">
+                <div class="eyebrow">Deck de Commander</div>
+                <h1>{{ deck.name }}</h1>
+                <div class="deck-commander">{% icon 'crown' %} {{ deck.commander.name|default:"Sem comandante" }}</div>
+                {% if deck.partner_commander %}
+                <div class="deck-commander">{% icon 'crown' %} {{ deck.partner_commander.name }}</div>
+                {% endif %}
 
-<!-- Overview Tab -->
-<div id="tab-overview" class="tab-content active">
-    <!-- Stats Cards -->
-    <div class="stats-grid">
-        <div class="stat-card">
-            <div class="stat-label">Total de Cartas</div>
-            <div class="stat-value">{{ card_count }}</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Criaturas</div>
-            <div class="stat-value">{% for type_name, type_cards in cards_by_type.items %}{% if type_name == 'Creatures' %}{{ type_cards|length }}{% endif %}{% endfor %}</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Lands</div>
-            <div class="stat-value">{% for type_name, type_cards in cards_by_type.items %}{% if type_name == 'Lands' %}{{ type_cards|length }}{% endif %}{% endfor %}</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Tipos de Cartas</div>
-            <div class="stat-value">{{ cards_by_type|length }}</div>
-        </div>
-    </div>
-
-    <!-- Charts -->
-    <div class="charts-row">
-        <!-- Mana Curve -->
-        <div class="chart-card">
-            <h3 class="chart-title">Curva de Mana</h3>
-            <div class="mana-curve">
-                {% for cmc, count in mana_curve.items %}
-                <div class="curve-bar-container">
-                    <div class="curve-bar" style="height: {% widthratio count max_mana_curve 130 %}px;">
-                        {% if count > 0 %}
-                        <span class="curve-count">{{ count }}</span>
-                        {% endif %}
-                    </div>
-                    <span class="curve-label">{% if cmc == 7 %}7+{% else %}{{ cmc }}{% endif %}</span>
+                <div class="deck-hero-meta">
+                    <span class="mana-row">{{ deck.color_identity|pips }}</span>
+                    <a class="deck-owner" href="/perfis/{{ deck.owner.slug }}/">{% avatar deck.owner 'xs' %}<span>{% if is_owner %}Seu deck{% else %}de {{ deck.owner.nickname }}{% endif %}</span></a>
+                    {% if deck.is_valid %}
+                    <span class="chip chip-moss">{% icon 'seal-check' %} Pronto para jogar</span>
+                    {% else %}
+                    <span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>
+                    {% endif %}
                 </div>
-                {% endfor %}
+
+                <div class="deck-hero-numbers">
+                    <div class="stat"><span class="stat-value">{{ card_count }}</span><span class="stat-label">Cartas</span></div>
+                    <div class="stat"><span class="stat-value" data-type-total="Creatures">{{ cards_by_type.Creatures|length }}</span><span class="stat-label">Criaturas</span></div>
+                    <div class="stat"><span class="stat-value" data-type-total="Lands">{{ cards_by_type.Lands|length }}</span><span class="stat-label">Terrenos</span></div>
+                </div>
+
+                <div class="page-actions">
+                    <a href="{% url 'lobby_list' %}" class="btn btn-primary">{% icon 'sword' %} Levar para a mesa</a>
+                    <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
+                    <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
+                    {% if is_owner %}
+                    <form method="post" id="deleteForm">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete">
+                        <button type="submit" class="btn btn-danger">{% icon 'trash' %} Excluir</button>
+                    </form>
+                    {% endif %}
+                </div>
             </div>
         </div>
+    </section>
 
-        <!-- Color Distribution -->
-        <div class="chart-card">
-            <h3 class="chart-title">Distribuicao de Cores</h3>
-            <div class="color-distribution">
+    {% if not deck.is_valid and deck.validation_errors %}
+    <div class="notice notice-error" style="margin-top: 18px">
+        {% icon 'warning-circle' %}
+        <div>{% for message in deck.validation_errors %}<div>{{ message.message|default:message }}</div>{% endfor %}</div>
+    </div>
+    {% endif %}
+
+    <div class="grid grid-side deck-body">
+        <section>
+            <div class="deck-toolbar">
+                <div class="tabs" role="tablist">
+                    <button type="button" class="tab is-active" role="tab" data-tab="by-type">{% icon 'squares-four' %} Por tipo</button>
+                    <button type="button" class="tab" role="tab" data-tab="cards">{% icon 'list-bullets' %} A&ndash;Z</button>
+                    <button type="button" class="tab" role="tab" data-tab="export">{% icon 'export' %} Exportar</button>
+                </div>
+                <div class="input-icon" id="cardFilterWrap">
+                    {% icon 'magnifying-glass' %}
+                    <input class="input" type="search" id="cardFilter" placeholder="Filtrar cartas do deck" aria-label="Filtrar cartas do deck" autocomplete="off">
+                </div>
+            </div>
+
+            <!-- Por tipo -->
+            <div id="tab-by-type" class="tab-panel is-active">
+                {% if cards_by_type %}
+                <div class="panel panel-flush">
+                    <div class="decklist">
+                        {% for type_name, type_cards in cards_by_type.items %}
+                        <div class="type-block" data-type="{{ type_name }}">
+                            <button type="button" class="type-head" aria-expanded="true">
+                                {% if type_name == 'Creatures' %}{% icon 'paw-print' %} Criaturas
+                                {% elif type_name == 'Instants' %}{% icon 'lightning' %} Mágicas instantâneas
+                                {% elif type_name == 'Sorceries' %}{% icon 'magic-wand' %} Feitiços
+                                {% elif type_name == 'Enchantments' %}{% icon 'sparkle' %} Encantamentos
+                                {% elif type_name == 'Artifacts' %}{% icon 'gear' %} Artefatos
+                                {% elif type_name == 'Planeswalkers' %}{% icon 'shield-star' %} Planeswalkers
+                                {% elif type_name == 'Lands' %}{% icon 'mountains' %} Terrenos
+                                {% else %}{% icon 'cards' %} Outras{% endif %}
+                                <span class="type-count" data-type-total="{{ type_name }}">{{ type_cards|length }}</span>
+                                {% icon 'caret-down' 'caret' %}
+                            </button>
+                            <div class="type-rows">
+                                {% for dc in type_cards %}
+                                <a href="/cards/card/{{ dc.card.id }}/" class="card-row" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
+                                    <span class="card-row-qty">{{ dc.quantity }}</span>
+                                    <span class="card-row-name">{{ dc.card.name }}</span>
+                                    {% if dc.card.mana_cost %}<span class="mana-row">{{ dc.card.mana_cost|mana }}</span>{% endif %}
+                                </a>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <div class="decklist-none" hidden>Nenhuma carta com esse nome neste deck.</div>
+                </div>
+                {% else %}
+                <div class="panel empty">{% icon 'cards' %}<h3>Deck sem cartas</h3><p>Só o comandante foi salvo. Importe a lista novamente para completar as 99.</p></div>
+                {% endif %}
+            </div>
+
+            <!-- A-Z -->
+            <div id="tab-cards" class="tab-panel">
+                <div class="panel panel-flush">
+                    <div class="decklist decklist-flat">
+                        {% for dc in deck_cards %}
+                        <a href="/cards/card/{{ dc.card.id }}/" class="card-row" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
+                            <span class="card-row-qty">{{ dc.quantity }}</span>
+                            <span class="card-row-name">{{ dc.card.name }}</span>
+                            {% if dc.card.mana_cost %}<span class="mana-row">{{ dc.card.mana_cost|mana }}</span>{% endif %}
+                        </a>
+                        {% endfor %}
+                    </div>
+                    <div class="decklist-none" hidden>Nenhuma carta com esse nome neste deck.</div>
+                </div>
+            </div>
+
+            <!-- Exportar -->
+            <div id="tab-export" class="tab-panel">
+                <div class="panel export-box stack">
+                    <div class="row row-between row-wrap">
+                        <h3>{% icon 'clipboard-text' %} Lista em texto</h3>
+                        <label class="check"><input type="checkbox" id="includeCommander" checked> Incluir comandante no topo</label>
+                    </div>
+                    <textarea class="textarea" id="deckListText" readonly spellcheck="false"></textarea>
+                    <textarea id="commanderLines" hidden readonly>1 {{ deck.commander.name }}{% if deck.partner_commander %}
+1 {{ deck.partner_commander.name }}{% endif %}</textarea>
+                    <textarea id="mainLines" hidden readonly>{% for dc in deck_cards %}{{ dc.quantity }} {{ dc.card.name }}
+{% endfor %}</textarea>
+                    <div class="row row-wrap">
+                        <button type="button" class="btn btn-primary" id="copyButton">{% icon 'copy' %} <span>Copiar lista</span></button>
+                        <button type="button" class="btn btn-ghost" id="downloadButton">{% icon 'download-simple' %} Baixar .txt</button>
+                        <span class="hint">Formato aceito por Moxfield, Archidekt, Liga Magic e pelo importador daqui.</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <aside class="side-stack">
+            <div class="panel">
+                <div class="section-title"><h3>{% icon 'chart-bar' %} Curva de mana</h3><span class="tiny dim">sem terrenos</span></div>
+                <div class="bars">
+                    {% for cmc, count in mana_curve.items %}
+                    <div class="bar">
+                        <span class="bar-value">{% if count %}{{ count }}{% endif %}</span>
+                        <span class="bar-fill" style="height: {% widthratio count max_mana_curve 100 %}%"></span>
+                        <span class="bar-label">{% if cmc == 7 %}7+{% else %}{{ cmc }}{% endif %}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="section-title"><h3>{% icon 'palette' %} Cores das cartas</h3></div>
                 {% for color, count in color_distribution.items %}
                 {% if count > 0 %}
-                <div class="color-bar-container">
-                    <div class="color-icon mana-{{ color }}">{{ color }}</div>
-                    <div class="color-bar-wrapper">
-                        <div class="color-bar {{ color }}" style="width: {% widthratio count total_colored 100 %}%;"></div>
-                    </div>
-                    <span class="color-count">{{ count }}</span>
+                <div class="color-meter" style="--c: var(--mana-{{ color|lower }})">
+                    {{ color|pips }}
+                    <div class="progress"><span style="width: {% widthratio count total_colored 100 %}%"></span></div>
+                    <b>{{ count }}</b>
                 </div>
                 {% endif %}
                 {% endfor %}
             </div>
-        </div>
-    </div>
-</div>
 
-<!-- Cards List Tab -->
-<div id="tab-cards" class="tab-content">
-    <div class="chart-card">
-        <h3 class="chart-title">Todas as Cartas ({{ deck_cards.count }})</h3>
-        <div class="full-card-list">
-            {% for dc in deck_cards %}
-            <a href="/cards/card/{{ dc.card.id }}/" class="card-item" data-image="{{ dc.card.image_normal }}">
-                <span class="card-qty">{{ dc.quantity }}x</span>
-                <span class="card-name-text">{{ dc.card.name }}</span>
-                {% if dc.card.mana_cost %}
-                <span class="card-mana" data-mana="{{ dc.card.mana_cost }}"></span>
-                {% endif %}
-            </a>
-            {% endfor %}
-        </div>
-    </div>
-</div>
-
-<!-- By Type Tab -->
-<div id="tab-by-type" class="tab-content">
-    {% for type_name, type_cards in cards_by_type.items %}
-    <div class="type-section">
-        <div class="type-header" onclick="toggleSection(this)">
-            <span class="type-name">{{ type_name }}</span>
-            <span class="type-count">{{ type_cards|length }}</span>
-        </div>
-        <div class="type-cards">
-            {% for dc in type_cards %}
-            <a href="/cards/card/{{ dc.card.id }}/" class="card-item" data-image="{{ dc.card.image_normal }}">
-                <span class="card-qty">{{ dc.quantity }}x</span>
-                <span class="card-name-text">{{ dc.card.name }}</span>
-                {% if dc.card.mana_cost %}
-                <span class="card-mana" data-mana="{{ dc.card.mana_cost }}"></span>
-                {% endif %}
-            </a>
-            {% endfor %}
-        </div>
-    </div>
-    {% endfor %}
-</div>
-
-<!-- Stats Tab -->
-<div id="tab-stats" class="tab-content">
-    <div class="charts-row" style="grid-template-columns: 1fr;">
-        <div class="chart-card">
-            <h3 class="chart-title">Curva de Mana Detalhada</h3>
-            <div class="mana-curve" style="height: 200px;">
-                {% for cmc, count in mana_curve.items %}
-                <div class="curve-bar-container">
-                    <div class="curve-bar" style="height: {% widthratio count max_mana_curve 180 %}px;">
-                        {% if count > 0 %}
-                        <span class="curve-count">{{ count }}</span>
-                        {% endif %}
-                    </div>
-                    <span class="curve-label">{% if cmc == 7 %}7+{% else %}{{ cmc }}{% endif %}</span>
+            {% if cards_by_type %}
+            <div class="panel">
+                <div class="section-title"><h3>{% icon 'stack' %} Composição</h3></div>
+                {% for type_name, type_cards in cards_by_type.items %}
+                <div class="type-line">
+                    {% if type_name == 'Creatures' %}{% icon 'paw-print' %} Criaturas
+                    {% elif type_name == 'Instants' %}{% icon 'lightning' %} Instantâneas
+                    {% elif type_name == 'Sorceries' %}{% icon 'magic-wand' %} Feitiços
+                    {% elif type_name == 'Enchantments' %}{% icon 'sparkle' %} Encantamentos
+                    {% elif type_name == 'Artifacts' %}{% icon 'gear' %} Artefatos
+                    {% elif type_name == 'Planeswalkers' %}{% icon 'shield-star' %} Planeswalkers
+                    {% elif type_name == 'Lands' %}{% icon 'mountains' %} Terrenos
+                    {% else %}{% icon 'cards' %} Outras{% endif %}
+                    <b data-type-total="{{ type_name }}">{{ type_cards|length }}</b>
                 </div>
                 {% endfor %}
             </div>
-        </div>
+            {% endif %}
+        </aside>
     </div>
+</main>
 
-    <div class="stats-grid">
-        {% for type_name, type_cards in cards_by_type.items %}
-        <div class="stat-card">
-            <div class="stat-label">{{ type_name }}</div>
-            <div class="stat-value">{{ type_cards|length }}</div>
-        </div>
-        {% endfor %}
-    </div>
-</div>
+<div class="card-preview" id="cardPreview" aria-hidden="true"><img src="" alt=""></div>
+{{ deck.name|slugify|json_script:'deckFileName' }}
+{% endblock %}
 
-<!-- Export Tab -->
-<div id="tab-export" class="tab-content">
-    <div class="copy-section">
-        <h3>Exportar Lista de Cartas</h3>
-        <textarea class="copy-textarea" id="deckListText" readonly>{% for dc in deck_cards %}{{ dc.quantity }} {{ dc.card.name }}
-{% endfor %}</textarea>
-        <button class="copy-btn" onclick="copyDeckList()">Copiar Lista</button>
-    </div>
-
-    <div class="copy-section" style="margin-top: 20px;">
-        <h3>Comandante</h3>
-        <textarea class="copy-textarea" style="height: 80px;" readonly>1 {{ deck.commander.name }}{% if deck.partner_commander %}
-1 {{ deck.partner_commander.name }}{% endif %}</textarea>
-    </div>
-</div>
-
-</div><!-- Close deck-detail-container -->
-
-<!-- Card Preview Tooltip -->
-<div class="card-preview" id="cardPreview">
-    <img src="" alt="Card Preview">
-</div>
-
+{% block extra_js %}
 <script>
-    // Mana cost rendering
-    function renderManaCost(manaString) {
-        if (!manaString) return '';
-        const symbols = manaString.match(/\{[^}]+\}/g) || [];
-        return symbols.map(sym => {
-            const value = sym.replace(/[{}]/g, '');
-            let cssClass = 'mana-pip ';
-            if (['W', 'U', 'B', 'R', 'G', 'C'].includes(value)) {
-                cssClass += 'mana-' + value;
-            } else if (value === 'X') {
-                cssClass += 'mana-X';
-            } else {
-                cssClass += 'mana-generic';
-            }
-            return `<span class="${cssClass}">${value}</span>`;
-        }).join('');
-    }
-
-    // Render all mana costs on page load
-    document.querySelectorAll('.card-mana[data-mana]').forEach(el => {
-        el.innerHTML = renderManaCost(el.dataset.mana);
+(function () {
+    /* ---- Totais por tipo: soma as quantidades (30 Forest valem 30, nao 1) ---- */
+    document.querySelectorAll('.type-block[data-type]').forEach(function (block) {
+        var total = 0;
+        block.querySelectorAll('.card-row-qty').forEach(function (qty) { total += Number(qty.textContent) || 0; });
+        document.querySelectorAll('[data-type-total="' + block.dataset.type + '"]').forEach(function (el) { el.textContent = total; });
     });
 
-    // Tabs
-    function showTab(tabName) {
-        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
-        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-        document.getElementById('tab-' + tabName).classList.add('active');
-        event.target.classList.add('active');
-    }
+    /* ---- Abas ---- */
+    var filterWrap = document.getElementById('cardFilterWrap');
 
-    // Type Section Toggle
-    function toggleSection(header) {
-        const cards = header.nextElementSibling;
-        cards.classList.toggle('collapsed');
-    }
-
-    // Copy Deck List
-    function copyDeckList() {
-        const textarea = document.getElementById('deckListText');
-        textarea.select();
-        document.execCommand('copy');
-
-        const btn = event.target;
-        const originalText = btn.textContent;
-        btn.textContent = 'Copiado!';
-        setTimeout(() => btn.textContent = originalText, 2000);
-    }
-
-    // Card Preview on Hover
-    const preview = document.getElementById('cardPreview');
-    const previewImg = preview.querySelector('img');
-
-    document.querySelectorAll('.card-item[data-image]').forEach(item => {
-        item.addEventListener('mouseenter', (e) => {
-            const imgUrl = item.dataset.image;
-            if (imgUrl) {
-                previewImg.src = imgUrl;
-                preview.classList.add('visible');
-            }
+    function showTab(name) {
+        document.querySelectorAll('.tab-panel').forEach(function (panel) {
+            panel.classList.toggle('is-active', panel.id === 'tab-' + name);
         });
-
-        item.addEventListener('mousemove', (e) => {
-            const x = e.clientX + 20;
-            const y = Math.min(e.clientY - 100, window.innerHeight - 380);
-            preview.style.left = x + 'px';
-            preview.style.top = Math.max(10, y) + 'px';
+        document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
+            var on = tab.dataset.tab === name;
+            tab.classList.toggle('is-active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
         });
+        filterWrap.style.visibility = name === 'export' ? 'hidden' : '';
+    }
 
-        item.addEventListener('mouseleave', () => {
-            preview.classList.remove('visible');
+    document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
+        tab.addEventListener('click', function () { showTab(tab.dataset.tab); });
+    });
+    document.querySelectorAll('[data-open-tab]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            showTab(button.dataset.openTab);
+            document.querySelector('.deck-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
     });
+
+    /* ---- Recolher um tipo ---- */
+    document.querySelectorAll('.type-head').forEach(function (head) {
+        head.addEventListener('click', function () {
+            var collapsed = head.parentElement.classList.toggle('is-collapsed');
+            head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        });
+    });
+
+    /* ---- Filtro por nome ---- */
+    var cardFilter = document.getElementById('cardFilter');
+    cardFilter.addEventListener('input', function () {
+        var term = cardFilter.value.trim().toLowerCase();
+        document.querySelectorAll('.tab-panel .decklist').forEach(function (list) {
+            var shown = 0;
+            list.querySelectorAll('.card-row').forEach(function (row) {
+                var match = !term || row.dataset.name.indexOf(term) !== -1;
+                row.hidden = !match;
+                if (match) shown++;
+            });
+            list.querySelectorAll('.type-block').forEach(function (block) {
+                block.hidden = !block.querySelector('.card-row:not([hidden])');
+            });
+            var none = list.parentElement.querySelector('.decklist-none');
+            if (none) none.hidden = shown > 0;
+            list.hidden = shown === 0;
+        });
+    });
+
+    /* ---- Exportar ---- */
+    var output = document.getElementById('deckListText');
+    var includeCommander = document.getElementById('includeCommander');
+    var commanderLines = document.getElementById('commanderLines').value.trim();
+    var mainLines = document.getElementById('mainLines').value.trim();
+
+    function buildExport() {
+        output.value = (includeCommander.checked ? commanderLines + '\n' : '') + mainLines + '\n';
+    }
+    includeCommander.addEventListener('change', buildExport);
+    buildExport();
+
+    function fallbackCopy() {
+        output.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        window.getSelection().removeAllRanges();
+        return ok;
+    }
+
+    document.getElementById('copyButton').addEventListener('click', function () {
+        var done = function (ok) { UI.toast(ok ? 'Lista copiada' : 'Não consegui copiar. Selecione o texto e copie manualmente.', ok ? 'ok' : 'error'); };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(output.value).then(function () { done(true); }, function () { done(fallbackCopy()); });
+        } else {
+            done(fallbackCopy());
+        }
+    });
+
+    document.getElementById('downloadButton').addEventListener('click', function () {
+        var blob = new Blob([output.value], { type: 'text/plain;charset=utf-8' });
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = (JSON.parse(document.getElementById('deckFileName').textContent) || 'deck') + '.txt';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+    });
+
+    /* ---- Excluir ---- */
+    var deleteForm = document.getElementById('deleteForm');
+    if (deleteForm) {
+        deleteForm.addEventListener('submit', function (event) {
+            if (!confirm('Excluir este deck? Isso não pode ser desfeito.')) event.preventDefault();
+        });
+    }
+
+    /* ---- Previa da carta ao passar o mouse ---- */
+    var preview = document.getElementById('cardPreview');
+    var previewImg = preview.querySelector('img');
+    var canHover = window.matchMedia('(hover: hover)').matches;
+
+    if (canHover) {
+        document.querySelectorAll('.card-row[data-image]').forEach(function (row) {
+            row.addEventListener('mouseenter', function () {
+                if (!row.dataset.image) return;
+                previewImg.src = row.dataset.image;
+                preview.classList.add('is-visible');
+            });
+            row.addEventListener('mousemove', function (event) {
+                var width = 250, height = 350;
+                var x = event.clientX + 22;
+                if (x + width > window.innerWidth - 10) x = event.clientX - width - 22;
+                var y = Math.min(event.clientY - 110, window.innerHeight - height - 10);
+                preview.style.left = x + 'px';
+                preview.style.top = Math.max(10, y) + 'px';
+            });
+            row.addEventListener('mouseleave', function () { preview.classList.remove('is-visible'); });
+        });
+    }
+})();
 </script>
 {% endblock %}
