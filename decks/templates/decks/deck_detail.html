@@ -137,7 +137,9 @@
                 <div class="deck-hero-meta">
                     <span class="mana-row">{{ deck.color_identity|pips }}</span>
                     <a class="deck-owner" href="/perfis/{{ deck.owner.slug }}/">{% avatar deck.owner 'xs' %}<span>{% if is_owner %}Seu deck{% else %}de {{ deck.owner.nickname }}{% endif %}</span></a>
-                    {% if deck.is_valid %}
+                    {% if deck.is_archived %}
+                    <span class="chip">{% icon 'archive' %} Excluído pelo dono, guardado pelo histórico de partidas</span>
+                    {% elif deck.is_valid %}
                     <span class="chip chip-moss">{% icon 'seal-check' %} Pronto para jogar</span>
                     {% else %}
                     <span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>
@@ -151,7 +153,7 @@
                 </div>
 
                 <div class="page-actions">
-                    <a href="{% url 'lobby_list' %}" class="btn btn-primary">{% icon 'sword' %} Levar para a mesa</a>
+                    {% if not deck.is_archived %}<a href="{% url 'lobby_list' %}" class="btn btn-primary">{% icon 'sword' %} Levar para a mesa</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}
@@ -422,7 +424,7 @@
     var deleteForm = document.getElementById('deleteForm');
     if (deleteForm) {
         deleteForm.addEventListener('submit', function (event) {
-            if (!confirm('Excluir este deck? Isso não pode ser desfeito.')) event.preventDefault();
+            if (!confirm('Excluir este deck? Ele sai das listas e não pode mais ser escolhido na mesa.')) event.preventDefault();
         });
     }
 

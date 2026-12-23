@@ -28,11 +28,42 @@ class Deck(models.Model):
     is_valid = models.BooleanField(default=False)
     validation_errors = models.JSONField(default=list, blank=True)
 
+    # Exclusao pelo dono: o deck some das listas, mas continua guardado (com as
+    # cartas) para as partidas em que foi usado.
+    is_archived = models.BooleanField(default=False, db_index=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-updated_at']
+
+    @classmethod
+    def visible(cls):
+        """Decks que aparecem nas listas e podem ser escolhidos na mesa."""
+        return cls.objects.filter(is_archived=False)
+
+    def remove(self):
+        """Exclui o deck. Se ja foi usado em partida, so arquiva (a partida guarda a copia).
+
+        Retorna 'archived' ou 'deleted'.
+        """
+        from django.utils import timezone
+        from lobby.models import LobbyPlayer
+        from game.models import GamePlayer
+
+        # Quem estava com este deck escolhido numa sala de espera volta a escolher
+        LobbyPlayer.objects.filter(deck=self).update(deck=None, is_ready=False)
+
+        if GamePlayer.objects.filter(deck=self).exists():
+            self.is_archived = True
+            self.archived_at = timezone.now()
+            self.save(update_fields=['is_archived', 'archived_at'])
+            return 'archived'
+
+        self.delete()
+        return 'deleted'
 
     def __str__(self):
         return f"{self.name} ({self.owner.nickname})"

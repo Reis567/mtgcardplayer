@@ -171,7 +171,7 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
             player = PlayerProfile.objects.get(id=player_id)
             print(f"[WS select_deck] Found player: {player.nickname}")
             # Permitir selecionar qualquer deck válido (compartilhado)
-            deck = Deck.objects.get(id=deck_id, is_valid=True)
+            deck = Deck.visible().get(id=deck_id, is_valid=True)
             print(f"[WS select_deck] Found deck: {deck.name}")
             lp = LobbyPlayer.objects.get(lobby_id=self.lobby_id, player=player)
             lp.deck = deck

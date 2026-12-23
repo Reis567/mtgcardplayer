@@ -3,6 +3,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django.http import JsonResponse
+from django.contrib import messages
 import json
 from accounts.views import get_current_player, get_tab_id
 from cards.models import Card
@@ -82,7 +83,7 @@ class DeckListView(View):
             return redirect('login')
 
         # Mostrar todos os decks, com os do jogador atual primeiro
-        decks = Deck.objects.all().select_related('commander', 'partner_commander', 'owner')
+        decks = Deck.visible().select_related('commander', 'partner_commander', 'owner')
 
         # Separar decks próprios e de outros
         my_decks = [d for d in decks if d.owner_id == player.id]
@@ -308,7 +309,7 @@ class DeckDetailView(View):
             'deck': deck,
             'deck_cards': deck_cards,
             'player': player,
-            'is_owner': deck.owner_id == player.id,
+            'is_owner': deck.owner_id == player.id and not deck.is_archived,
             'card_count': deck.card_count(),
             'tab_id': tab_id,
             'cards_by_type': cards_by_type,
@@ -326,12 +327,13 @@ class DeckDetailView(View):
             return redirect('login')
 
         # Apenas o dono pode deletar
-        deck = get_object_or_404(Deck, id=deck_id, owner=player)
+        deck = get_object_or_404(Deck, id=deck_id, owner=player, is_archived=False)
 
         if request.POST.get('action') == 'delete':
-            deck.delete()
-            redirect_url = f'/decks/?tab={tab_id}' if tab_id else '/decks/'
-            return redirect(redirect_url)
+            name = deck.name
+            deck.remove()
+            messages.success(request, f'Deck "{name}" excluído.')
+            return redirect('deck_list')
 
         redirect_url = f'/decks/{deck_id}/?tab={tab_id}' if tab_id else f'/decks/{deck_id}/'
         return redirect(redirect_url)
@@ -704,7 +706,7 @@ class ManaBaseGeneratorView(View):
     def get_player_context(self, request):
         tab_id = get_tab_id(request)
         player = get_current_player(request)
-        saved_decks = Deck.objects.filter(commander__isnull=False).select_related('owner').order_by('name')
+        saved_decks = Deck.visible().filter(commander__isnull=False).select_related('owner').order_by('name')
         return {'player': player, 'tab_id': tab_id, 'saved_decks': saved_decks}
 
     def calculate_color_needs(self, deck_cards, commander):

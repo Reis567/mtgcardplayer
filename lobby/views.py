@@ -12,7 +12,7 @@ from .state import build_lobby_state
 
 def decks_for(player):
     """Todos os decks validos (a mesa compartilha), com os do jogador primeiro."""
-    return Deck.objects.filter(is_valid=True).select_related('commander', 'owner').annotate(
+    return Deck.visible().filter(is_valid=True).select_related('commander', 'owner').annotate(
         mine=Case(When(owner=player, then=Value(0)), default=Value(1), output_field=IntegerField()),
     ).order_by('mine', 'name')
 
@@ -60,7 +60,7 @@ class LobbyListView(View):
         return render(request, 'lobby/lobby_list.html', {
             'lobbies': lobbies,
             'player': player,
-            'has_decks': Deck.objects.filter(is_valid=True).exists(),
+            'has_decks': Deck.visible().filter(is_valid=True).exists(),
             'my_seats': my_seats,
             'ranking': ranking,
             'recent_games': recent_games,
@@ -132,7 +132,7 @@ class LobbyDetailView(View):
         action = request.POST.get('action')
 
         if action == 'select_deck':
-            deck = Deck.objects.filter(id=parse_uuid(request.POST.get('deck_id')), is_valid=True).first()
+            deck = Deck.visible().filter(id=parse_uuid(request.POST.get('deck_id')), is_valid=True).first()
             if deck:
                 lobby_player.deck = deck
                 lobby_player.is_ready = False

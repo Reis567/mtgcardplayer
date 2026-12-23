@@ -270,7 +270,7 @@ class CardDetailView(View):
 
         # Decks que usam este card
         from decks.models import DeckCard
-        decks_using = DeckCard.objects.filter(card=card).select_related('deck', 'deck__owner', 'deck__commander')[:10]
+        decks_using = DeckCard.objects.filter(card=card, deck__is_archived=False).select_related('deck', 'deck__owner', 'deck__commander')[:10]
 
         # Verificar legalidade (simplificado - baseado em se o card existe)
         formats_legal = {

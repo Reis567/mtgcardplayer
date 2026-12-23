@@ -8,6 +8,14 @@
 <body class="{% block body_class %}{% endblock %}">
     {% block navbar %}{% include 'includes/navbar.html' %}{% endblock %}
     {% block content %}{% endblock %}
+    {% if messages %}
+    <script>
+    window.addEventListener('DOMContentLoaded', function () {
+        {% for message in messages %}UI.toast('{{ message|escapejs }}', '{% if message.tags == "error" %}error{% else %}ok{% endif %}');
+        {% endfor %}
+    });
+    </script>
+    {% endif %}
     {% block extra_js %}{% endblock %}
 </body>
 </html>

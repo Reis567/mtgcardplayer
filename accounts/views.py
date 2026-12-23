@@ -228,7 +228,7 @@ class ProfileDetailView(View):
         )
         stats['win_rate'] = round(100 * stats['won'] / stats['played']) if stats['played'] else None
 
-        decks = Deck.objects.filter(owner=profile).select_related('commander', 'partner_commander')
+        decks = Deck.visible().filter(owner=profile).select_related('commander', 'partner_commander')
         recent = seats.select_related('game', 'deck__commander').order_by('-game__created_at')[:8]
         current = get_current_player(request)
         return render(request, 'accounts/profile_detail.html', {
