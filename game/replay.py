@@ -10,6 +10,7 @@ a quantidade; carta virada para baixo no campo entra sem dizer qual e.
 """
 import json
 import logging
+import re
 import time
 import zlib
 from datetime import timedelta
@@ -270,6 +271,28 @@ def _row_of(type_line):
     return 'enchantments'
 
 
+# O registro da mesa escreve as zonas com o nome interno ("moveu Forest de hand para
+# battlefield"). No replay a lista de jogadas e o que se le: as zonas vao em portugues.
+_ZONE_FROM = {
+    'hand': 'da mão', 'battlefield': 'do campo', 'graveyard': 'do cemitério', 'exile': 'do exílio',
+    'library': 'da biblioteca', 'command': 'da zona de comando', 'stack': 'da pilha',
+}
+_ZONE_TO = {
+    'hand': 'a mão', 'battlefield': 'o campo', 'graveyard': 'o cemitério', 'exile': 'o exílio',
+    'library': 'a biblioteca', 'command': 'a zona de comando', 'stack': 'a pilha',
+}
+_MOVE_TEXT = re.compile(r'^(.* moveu .*) de (%s) para (%s)$' % ('|'.join(_ZONE_FROM), '|'.join(_ZONE_TO)), re.S)
+
+
+def play_text(text):
+    """Texto de uma jogada como a pagina de replay mostra."""
+    text = text or ''
+    move = _MOVE_TEXT.match(text)
+    if move:
+        return f'{move.group(1)} {_ZONE_FROM[move.group(2)]} para {_ZONE_TO[move.group(3)]}'
+    return text
+
+
 def replay_data(game, seats, rows):
     """Tudo o que a pagina de replay desenha, pronto para virar JSON.
 
@@ -291,7 +314,7 @@ def replay_data(game, seats, rows):
         seat = by_id.get(player_id)
         data = data if isinstance(data, dict) else {}
         turn = max(int(turn or 1), 1)
-        entry = [seat.seat_position if seat else None, text or '', int(timestamp.timestamp() * 1000), '', None]
+        entry = [seat.seat_position if seat else None, play_text(text), int(timestamp.timestamp() * 1000), '', None]
         if action_type == 'turn_change':
             active = next((s for name, s in by_name.items() if (text or '').endswith(f' - {name}')), None)
             if active:

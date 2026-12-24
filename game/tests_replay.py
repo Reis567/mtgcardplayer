@@ -1,5 +1,6 @@
 """REPLAY: testes dos retratos da mesa (o que e gravado e o que nunca e) e da pagina de replay."""
 import json
+import re
 import time
 from datetime import timedelta
 
@@ -262,6 +263,23 @@ class ReplayPageTests(ReplayBase):
         self.assertContains(response, 'Voltar para a mesa')
         # As jogadas de cada turno vem do registro, na ordem
         self.assertTrue(any('5' in play[1] and play[4] == 0 for play in data['turns'][1]['plays']))
+
+    def test_jogadas_mostram_as_zonas_em_portugues(self):
+        """O registro da mesa diz "de hand para battlefield"; no replay isso vai escrito para gente ler."""
+        card = self.play()
+        self.assertTrue(self.act(self.a, 'move_card', {'object_id': str(card.id), 'zone': 'graveyard'})['success'])
+        self.login(self.a.player)
+        data = self.data(self.client.get(reverse('game_replay', args=[self.game.id])))
+        texts = [play[1] for turn in data['turns'] for play in turn['plays']]
+        nick = self.a.player.nickname
+        self.assertIn(f'{nick} moveu {card.card.name} da mão para o campo', texts)
+        self.assertIn(f'{nick} moveu {card.card.name} do campo para o cemitério', texts)
+        self.assertFalse([text for text in texts if re.search(r'\b(hand|battlefield|graveyard|library|exile)\b', text)], texts)
+        # O texto que nao e de mudanca de zona passa como esta
+        self.assertEqual(replay.play_text('Ana: 40 -> 35'), 'Ana: 40 -> 35')
+        self.assertEqual(replay.play_text('Ana moveu Hand of Vecna de command para stack'),
+                         'Ana moveu Hand of Vecna da zona de comando para a pilha')
+        self.assertEqual(replay.play_text(None), '')
 
     def test_partida_terminada_destaca_eliminacao_e_vencedor(self):
         self.play()
