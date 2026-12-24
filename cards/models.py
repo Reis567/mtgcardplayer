@@ -111,3 +111,35 @@ class Card(models.Model):
             return 'Colorless'
         color_map = {'W': 'White', 'U': 'Blue', 'B': 'Black', 'R': 'Red', 'G': 'Green'}
         return ', '.join(color_map.get(c, c) for c in self.colors.split(',') if c)
+
+
+class CardUsage(models.Model):
+    """Dados de uso real no Commander (o que e jogado junto com um comandante ou com
+    uma carta), buscados na fonte externa por cards.usage e guardados aqui.
+
+    Uma linha por pagina da fonte. `payload` ja vem enxuto (so nomes e numeros).
+    Resposta ruim nunca apaga um `payload` bom: so conta em `failures`.
+    """
+    COMMANDER, CARD, PARTNERS, TOP = 'commander', 'card', 'partners', 'top'
+    KIND_CHOICES = [
+        (COMMANDER, 'Comandante'), (CARD, 'Carta'), (PARTNERS, 'Parceiros'), (TOP, 'Mais jogados'),
+    ]
+    OK, MISSING = 'ok', 'missing'
+
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES)
+    # Endereco da pagina na fonte (so letras, numeros e hifens, feito do nome da carta)
+    key = models.CharField(max_length=220)
+    name = models.CharField(max_length=255, blank=True, default='')
+    # ok: tem dados. missing: a fonte nao conhece esta carta.
+    status = models.CharField(max_length=8, default=OK)
+    payload = models.JSONField(default=dict, blank=True)
+    # Ultima resposta aproveitada (dados ou "nao existe") e ultima tentativa
+    fetched_at = models.DateTimeField(null=True, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    failures = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['kind', 'key'], name='card_usage_kind_key')]
+
+    def __str__(self):
+        return f'{self.kind}:{self.key} ({self.status})'
