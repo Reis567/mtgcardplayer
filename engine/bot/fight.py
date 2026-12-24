@@ -182,7 +182,8 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
     free = [row['name'] for row in rows if not row['blockers']]
     if free:
         parts.append('sem bloqueio: ' + short_list(free, 6))
-    text = 'Combate: %s atacou %s. %s.' % (attacker_name, defender.nickname, '; '.join(parts[:7]))
+    detail = '; '.join(parts[:7])
+    text = 'Combate: %s atacou %s. %s.' % (attacker_name, defender.nickname, detail[:1].upper() + detail[1:])
     if outcome.player_damage:
         text += ' %s levou %d de dano (%d -> %d)' % (defender.nickname, outcome.player_damage, life_before,
                                                       life_before - outcome.player_damage)

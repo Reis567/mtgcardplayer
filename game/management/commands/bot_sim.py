@@ -1,7 +1,8 @@
 """BOT: partidas bot contra bot sem navegador, em massa.
 
     manage.py bot_sim --plan massa            conferencia de robustez: os quatro niveis, mesas de 2 e de 4
-    manage.py bot_sim --plan ordem            duelos entre niveis, decks espelhados e assentos alternados
+    manage.py bot_sim --plan ordem            duelos entre niveis, decks espelhados e assentos alternados;
+                                              cada sorteio e jogado duas vezes, com os niveis trocados
     manage.py bot_sim --levels hard,noob      um confronto so, repetido --games vezes
 
 Cada partida usa o mesmo codigo do bot ao vivo (engine/bot/turn.py) e e conferida a cada passo
@@ -55,12 +56,18 @@ def plan_massa(decks, games):
     return matches
 
 
-def plan_ordem(decks, rounds):
+def plan_ordem(decks, rounds, only=None):
     """Para cada par de niveis: cada par de decks jogado duas vezes, trocando quem fica com qual deck
-    e quem senta primeiro. Assim nem o deck nem o assento favorecem um dos niveis."""
+    e quem senta primeiro. Assim nem o deck nem o assento favorecem um dos niveis.
+
+    As partidas saem de duas em duas (indices 2k e 2k+1): mesmos decks nos mesmos assentos, niveis
+    trocados. O comando da a mesma semente as duas, entao as bibliotecas comecam na mesma ordem e
+    cada nivel joga os dois lados do mesmo sorteio. only: pares a manter, como {('hard', 'bom')}."""
     matches = []
     deck_pairs = list(itertools.combinations_with_replacement(decks, 2))
     for strong, weak in itertools.combinations(reversed(LEVELS), 2):
+        if only and (strong, weak) not in only and (weak, strong) not in only:
+            continue
         for _ in range(rounds):
             for first, second in deck_pairs:
                 matches.append(([strong, weak], [first, second]))
@@ -80,6 +87,7 @@ class Command(BaseCommand):
         parser.add_argument('--decks', default='', help='nomes de decks separados por ;')
         parser.add_argument('--games', type=int, default=20, help='partidas (plano massa ou confronto so)')
         parser.add_argument('--rounds', type=int, default=1, help='voltas do plano ordem')
+        parser.add_argument('--only', default='', help='plano ordem: so estes pares, como hard-bom,bom-medio')
         parser.add_argument('--max-turns', type=int, default=30)
         parser.add_argument('--seed', type=int, default=1)
         parser.add_argument('--shard', default='1/1')
@@ -94,7 +102,15 @@ class Command(BaseCommand):
         if options['plan'] == 'massa':
             matches = plan_massa(decks, options['games'])
         elif options['plan'] == 'ordem':
-            matches = plan_ordem(decks, options['rounds'])
+            only = set()
+            for pair in options['only'].split(','):
+                names = tuple(name.strip() for name in pair.split('-') if name.strip())
+                if not names:
+                    continue
+                if len(names) != 2 or any(name not in LEVELS for name in names):
+                    raise CommandError('--only e uma lista de pares como hard-bom,bom-medio')
+                only.add(names)
+            matches = plan_ordem(decks, options['rounds'], only)
         else:
             levels = [level.strip() for level in options['levels'].split(',') if level.strip()]
             if len(levels) < 2 or any(level not in LEVELS for level in levels):
@@ -112,9 +128,12 @@ class Command(BaseCommand):
         totals = {'games': 0, 'won': 0, 'limit': 0, 'bad': 0, 'problems': 0, 'seconds': 0.0}
         try:
             for index, (levels, match_decks) in chosen:
+                # no plano ordem as duas partidas de cada dupla (niveis trocados) usam o mesmo sorteio
+                deal = index // 2 if options['plan'] == 'ordem' else index
                 result = sim.play_game(levels, match_decks, max_turns=options['max_turns'],
-                                       seed=options['seed'] * 100003 + index, check=not options['no_check'])
+                                       seed=options['seed'] * 100003 + deal, check=not options['no_check'])
                 result['index'] = index
+                result['deal'] = deal
                 result.pop('trace', None) if not result.get('error') else None
                 totals['games'] += 1
                 totals['seconds'] += result['seconds']

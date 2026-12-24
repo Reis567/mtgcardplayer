@@ -133,7 +133,8 @@ def public_state(game, table, players):
         seats[key] = {
             'level': level, 'level_name': level_name(level),
             # start, main1, combat, blocks (esperando os bloqueios do humano), main2, end; '' fora da vez dele
-            'stage': (saved.get('stage') or '') if mine and saved.get('turn') == game.turn_number else '',
+            # (a vez acabou de chegar e ele ainda nao deu o primeiro passo: ja e 'start')
+            'stage': '' if not mine else (saved.get('stage') or 'start') if saved.get('turn') == game.turn_number else 'start',
             'thinking': bool(mine and started and humans_alive and not state.get('paused') and combat is None
                              and player.get('is_alive')),
         }

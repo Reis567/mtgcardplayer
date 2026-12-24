@@ -25,9 +25,9 @@ LEVELS = ('noob', 'medio', 'bom', 'hard')
 LEVEL_NAMES = {'noob': 'Noob', 'medio': 'Médio', 'bom': 'Bom', 'hard': 'Hard'}
 LEVEL_NOTES = {
     'noob': 'Joga quase ao acaso, esquece de atacar e bloqueia mal.',
-    'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer.',
+    'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
     'bom': 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave.',
-    'hard': 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados e checagem de letal.',
+    'hard': 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados, checagem de letal e relógio da corrida.',
 }
 MAX_BOTS = 3
 
