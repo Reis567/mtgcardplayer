@@ -229,3 +229,15 @@ class ReadDecklistTests(SimpleTestCase):
         cards, ignored = parse_decklist('Commander\n1 Chefe\n\nDeck\n2 Forest\n\nSideboard\n1 Naturalize')
         self.assertEqual(cards, [(1, 'Chefe'), (2, 'Forest')])
         self.assertEqual(ignored, [])
+
+
+class PrintCodeTests(SimpleTestCase):
+    def test_codigo_da_arte_no_texto_exportado(self):
+        line = read_decklist('1 Sol Ring (SLD) ^arte:1A2b3c4d^').lines[0]
+        self.assertEqual((line.name, line.set_code, line.print_code), ('Sol Ring', 'sld', '1a2b3c4d'))
+        line = read_decklist('2 Fire // Ice ^arte:deadbeef^').lines[0]
+        self.assertEqual((line.quantity, line.name, line.set_code, line.print_code), (2, 'Fire // Ice', '', 'deadbeef'))
+
+    def test_etiqueta_de_outro_site_nao_vira_codigo(self):
+        line = read_decklist('1x Sol Ring (c21) 263 [Ramp] ^Have,#37d67a^').lines[0]
+        self.assertEqual((line.name, line.set_code, line.number, line.print_code), ('Sol Ring', 'c21', '263', ''))

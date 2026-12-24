@@ -287,7 +287,7 @@ def forget_names():
 
 
 # -------------------------------------------------------------- impressões
-PRINT_FIELDS = ('id', 'name', 'set_code', 'image_normal', 'digital', 'is_variant', 'released_at', 'layout')
+PRINT_FIELDS = ('id', 'name', 'set_code', 'image_normal', 'digital', 'is_variant', 'released_at', 'layout', 'scryfall_id')
 
 
 def print_order(row):
@@ -302,11 +302,13 @@ def print_order(row):
 def find_cards(wanted):
     """Acha as cartas de uma lista em poucas consultas.
 
-    wanted: [(texto do nome, código da edição ou '')]. Retorna uma lista na mesma
-    ordem com a Card escolhida (a impressão da edição pedida, quando existe) ou None.
+    wanted: [(texto do nome, código da edição ou '')], com um terceiro item opcional:
+    o código da impressão exata, que o texto exportado daqui traz. Retorna uma lista
+    na mesma ordem com a Card escolhida (a impressão pedida, quando existe) ou None.
     """
+    wanted = [(tuple(item) + ('', ''))[:3] for item in wanted]
     index = name_index()
-    names = [index.find(text) for text, _set in wanted]
+    names = [index.find(text) for text, _set, _code in wanted]
     prints = {}
     known = {name for name in names if name}
     if known:
@@ -314,14 +316,15 @@ def find_cards(wanted):
             prints.setdefault(row['name'], []).append(row)
 
     picked = []
-    for name, (_text, set_code) in zip(names, wanted):
+    for name, (_text, set_code, print_code) in zip(names, wanted):
         rows = prints.get(name)
         if not rows:
             picked.append(None)
             continue
         code = (set_code or '').lower()
         in_set = [row for row in rows if code and row['set_code'].lower() == code]
-        picked.append(min(in_set or rows, key=print_order)['id'])
+        exact = [row for row in rows if print_code and row['scryfall_id'].hex.startswith(print_code.lower())]
+        picked.append(min(exact or in_set or rows, key=print_order)['id'])
 
     cards = Card.objects.in_bulk({card_id for card_id in picked if card_id})
     return [cards.get(card_id) if card_id else None for card_id in picked]
@@ -479,10 +482,10 @@ def read_list(text, fixes=None):
             wanted.append((str(fix), ''))
         elif line.alt_name and index.find(line.alt_name):
             lines.append(line)
-            wanted.append((line.alt_name, ''))      # o "(xxx)" fazia parte do nome
+            wanted.append((line.alt_name, '', line.print_code))      # o "(xxx)" fazia parte do nome
         else:
             lines.append(line)
-            wanted.append((line.name, line.set_code))
+            wanted.append((line.name, line.set_code, line.print_code))
 
     by_key = {}
     for line, card in zip(lines, find_cards(wanted)):
@@ -543,3 +546,47 @@ def printings(card):
         'image_small': row['image_small'] or '', 'image_normal': row['image_normal'] or '',
         'variant': row['is_variant'], 'digital': row['digital'],
     } for row in rows if row['image_normal'] or row['id'] == card.id]
+
+
+# ------------------------------------------------------------------ exportar
+_SET_CODE = re.compile(r'^[A-Za-z0-9]{2,6}$')
+
+
+def deck_text(deck, deck_cards=None, commander=True, sections=True, sets=True, exact=False):
+    """O deck em texto, do jeito que a importação daqui lê de volta igual.
+
+    commander: os comandantes entram na lista. sections: eles vêm sob o título
+    "Commander" e o resto sob "Deck" (formato do Arena). sets: cada linha traz a
+    edição, "(CMM)". exact: quando só a edição não basta para voltar na mesma
+    arte, a linha traz também "^arte:código^", que só a importação daqui entende.
+    """
+    if deck_cards is None:
+        deck_cards = list(deck.cards.select_related('card').order_by('card__name'))
+    leaders = [(1, card) for card in (deck.commander, deck.partner_commander) if card] if commander else []
+    main = [(deck_card.quantity, deck_card.card) for deck_card in deck_cards]
+
+    def edition(card):
+        return card.set_code if sets and _SET_CODE.match(card.set_code or '') else ''
+
+    codes = {}
+    if exact:
+        entries = leaders + main
+        back = find_cards([(card.name, edition(card)) for _quantity, card in entries])
+        codes = {card.id: card.scryfall_id.hex[:8]
+                 for (_quantity, card), found in zip(entries, back) if found is None or found.id != card.id}
+
+    def line(quantity, card):
+        text = '%d %s' % (quantity, card.name)
+        if edition(card):
+            text += ' (%s)' % edition(card).upper()
+        if card.id in codes:
+            text += ' ^arte:%s^' % codes[card.id]
+        return text
+
+    leader_lines = [line(quantity, card) for quantity, card in leaders]
+    main_lines = [line(quantity, card) for quantity, card in main]
+    if leader_lines and sections:
+        blocks = ['Commander'] + leader_lines + ['', 'Deck'] + main_lines
+    else:
+        blocks = leader_lines + main_lines
+    return '\n'.join(blocks) + '\n'

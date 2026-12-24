@@ -8,6 +8,7 @@ urlpatterns = [
     path('api/cards/', views.DeckCardSearchView.as_view(), name='deck_card_search'),
     path('api/check/', views.DeckCheckView.as_view(), name='deck_check'),
     path('api/printings/', views.DeckPrintingsView.as_view(), name='deck_printings'),
+    path('<uuid:deck_id>/exportar/', views.DeckExportView.as_view(), name='deck_export'),
     path('builder/', builder.DeckBuilderView.as_view(), name='deck_builder'),
     path('builder/api/suggest/', builder.BuilderSuggestView.as_view(), name='deck_builder_suggest'),
     path('builder/api/auto/', builder.BuilderAutoView.as_view(), name='deck_builder_auto'),

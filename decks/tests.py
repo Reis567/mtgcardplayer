@@ -875,3 +875,115 @@ class ManaBaseTests(CatalogTestCase):
         self.assertEqual(response.context['suggestions']['basics'], {'Plains': 12, 'Forest': 12})
         response = self.client.get(self.url, {'commander': 'ninguem'})
         self.assertIsNone(response.context['commander'])
+
+
+class ExportTests(CatalogTestCase):
+    """O texto exportado tem de voltar igual pela importação: cartas, quantidades, dupla e impressões."""
+
+    def setUp(self):
+        super().setUp()
+        partner = 'Partner (You can have two commanders if both have partner.)'
+        self.first = print_card('Dupla Verde', 'Legendary Creature \u2014 Elf', set_code='cmr', color_identity='G',
+                                oracle_text=partner, commander_legal='legal')
+        print_card('Dupla Verde', 'Legendary Creature \u2014 Elf', set_code='new', color_identity='G',
+                   oracle_text=partner, commander_legal='legal', released_at='2026-01-01', image_normal='https://img/new.jpg')
+        self.second = print_card('Dupla Azul', 'Legendary Creature \u2014 Merfolk', set_code='cmr', color_identity='U',
+                                 oracle_text=partner, commander_legal='legal')
+        oracle = uuid.uuid4()
+        Card.objects.filter(id=self.ring.id).update(oracle_id=oracle)
+        # Duas artes do Sol Ring na mesma edição: só o código da edição não diz qual é
+        self.ring_default = print_card('Sol Ring', 'Artifact', set_code='sld', oracle_id=oracle, commander_legal='legal',
+                                       released_at='2025-01-01', image_normal='https://img/sld1.jpg')
+        self.ring_other = print_card('Sol Ring', 'Artifact', set_code='sld', oracle_id=oracle, commander_legal='legal',
+                                     released_at='2024-01-01', image_normal='https://img/sld2.jpg', is_variant=True)
+        self.island = print_card('Island', 'Basic Land \u2014 Island', set_code='old', color_identity='U', commander_legal='legal')
+        self.new_forest = print_card('Forest', 'Basic Land \u2014 Forest', set_code='blb', color_identity='G', commander_legal='legal',
+                                     released_at='2024-08-02', image_normal='https://img/blb.jpg')
+        self.deck, check = store_deck(self.ana, 'Dupla', self.first, self.second, [
+            (self.ring_other, 1), (self.vault, 1), (self.goldbug, 1), (self.forest, 50), (self.island, 45)])
+        self.assertTrue(check.is_valid, check.messages)
+        self.login(self.ana)
+
+    def export(self, deck=None, **options):
+        response = self.client.get(reverse('deck_export', args=[(deck or self.deck).id]), options)
+        self.assertEqual((response.status_code, response['Content-Type']), (200, 'text/plain; charset=utf-8'))
+        return response.content.decode('utf-8')
+
+    def reimport(self, text, name='Volta'):
+        """O caminho da tela: ler a lista, conferir e gravar com os ids que voltaram."""
+        data = self.parse(text).json()
+        self.assertEqual(data['missing'], [])
+        ids = {card['name']: card['id'] for card in data['cards']}
+        leaders = [ids[name] for name in data['commanders']]
+        body = {'name': name, 'commander': leaders[0], 'partner': leaders[1] if len(leaders) > 1 else None, 'source': text,
+                'cards': [{'id': card['id'], 'qty': card['qty']} for card in data['cards'] if card['section'] != 'commander']}
+        saved = self.client.post(reverse('deck_import'), data=json.dumps(body), content_type='application/json').json()
+        self.assertTrue(saved['valid'], saved)
+        return Deck.objects.get(name=name)
+
+    def printings(self, deck):
+        return {dc.card_id: dc.quantity for dc in deck.cards.all()}
+
+    def editions(self, deck):
+        return {(dc.card.name, dc.card.set_code): dc.quantity for dc in deck.cards.select_related('card')}
+
+    def test_texto_padrao_tem_secoes_e_edicao(self):
+        self.assertEqual(self.export().split('\n')[:7], [
+            'Commander', '1 Dupla Verde (CMR)', '1 Dupla Azul (CMR)', '', 'Deck', '50 Forest (OLD)',
+            "1 Goldbug, Humanity's Ally // Goldbug, Scrappy Scout (TST)"])
+        self.assertContains(self.client.get(reverse('deck_detail', args=[self.deck.id])), '1 Dupla Azul (CMR)')
+
+    def test_ida_e_volta_com_dupla_de_comandantes(self):
+        back = self.reimport(self.export(art='0'))
+        self.assertEqual((back.commander, back.partner_commander), (self.first, self.second))
+        self.assertEqual((back.color_identity, back.is_valid, back.card_count()), (self.deck.color_identity, True, 100))
+        self.assertEqual(self.editions(back), self.editions(self.deck))
+        # A edição desempata o comandante e o Forest, mas não as duas artes do Sol Ring na SLD
+        self.assertEqual(self.printings(back).keys() ^ self.printings(self.deck).keys(), {self.ring_other.id, self.ring_default.id})
+
+    def test_ida_e_volta_com_a_arte_exata(self):
+        text = self.export()
+        # O código só aparece na linha em que a edição não basta
+        self.assertEqual([line for line in text.split('\n') if '^' in line],
+                         ['1 Sol Ring (SLD) ^arte:%s^' % self.ring_other.scryfall_id.hex[:8]])
+        back = self.reimport(text)
+        self.assertEqual(self.printings(back), self.printings(self.deck))
+        self.assertEqual((back.commander_id, back.partner_commander_id), (self.first.id, self.second.id))
+        # Exportar de novo dá o mesmo texto
+        self.assertEqual(self.export(back), text)
+        self.assertEqual(self.client.get(reverse('deck_detail', args=[back.id])).context['export_text'], text)
+
+    def test_arte_exata_sem_a_edicao(self):
+        text = self.export(sets='0', art='1')
+        self.assertIn('1 Dupla Verde ^arte:%s^' % self.first.scryfall_id.hex[:8], text)
+        self.assertNotIn('(', text.replace('(TST)', ''))
+        back = self.reimport(text)
+        self.assertEqual(self.printings(back), self.printings(self.deck))
+        self.assertEqual((back.commander_id, back.partner_commander_id), (self.first.id, self.second.id))
+
+    def test_lista_simples_volta_com_as_mesmas_cartas(self):
+        text = self.export(sections='0', sets='0', art='0')
+        self.assertEqual(text.split('\n')[:3], ['1 Dupla Verde', '1 Dupla Azul', '50 Forest'])
+        self.assertNotIn('Commander', text)
+        # Sem seção, a importação pelo formulário recebe os comandantes pelo nome
+        response = self.import_post(text, commander='Dupla Verde', partner='Dupla Azul', name='Simples')
+        back = Deck.objects.get(name='Simples')
+        self.assertRedirects(response, reverse('deck_detail', args=[back.id]))
+        self.assertEqual(self.contents(back), self.contents(self.deck))
+        self.assertEqual((back.commander.name, back.partner_commander.name, back.is_valid), ('Dupla Verde', 'Dupla Azul', True))
+
+    def test_sem_comandante_nao_tem_titulo(self):
+        text = self.export(commander='0')
+        self.assertEqual(text.split('\n')[0], '50 Forest (OLD)')
+        self.assertNotIn('Dupla', text)
+
+    def test_formulario_le_as_secoes_do_texto_exportado(self):
+        response = self.import_post(self.export(art='1'), commander='', name='Pelo formulario')
+        back = Deck.objects.get(name='Pelo formulario')
+        self.assertRedirects(response, reverse('deck_detail', args=[back.id]))
+        self.assertEqual(self.printings(back), self.printings(self.deck))
+        self.assertEqual((back.commander_id, back.partner_commander_id), (self.first.id, self.second.id))
+
+    def test_exportar_pede_perfil(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('deck_export', args=[self.deck.id])).status_code, 302)

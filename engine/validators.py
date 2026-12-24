@@ -62,6 +62,7 @@ class DeckLine:
     raw: str = ''
     line: int = 0
     alt_name: str = ''          # o nome com o "(xxx)" do fim, caso ele faca parte do nome
+    print_code: str = ''        # "^arte:1a2b3c4d^": a impressao exata, no texto exportado daqui
     counted: bool = True        # a linha trazia a quantidade
 
 
@@ -92,6 +93,7 @@ _HEADING = re.compile(r'^([^\d()\[\]*]+?)\s*(?:\(\s*\d+\s*\))?\s*:?$')
 _COUNTED = re.compile(r'^(\d{1,3})x?\s+(\S.*)$', re.IGNORECASE)
 _SIDE_PREFIX = re.compile(r'^SB:\s*', re.IGNORECASE)
 _LABEL = re.compile(r'\s*\^[^^]*\^$')                            # ^Have,#37d67a^ (Archidekt)
+_ART = re.compile(r'\^\s*arte\s*[:=]\s*([0-9a-fA-F]{6,32})\s*\^$')   # ^arte:1a2b3c4d^ (exportado daqui)
 _TRAILING_NOTE = re.compile(r'\s+#\s*(.*)$')                      # "# !Commander" (Deckstats)
 _FOIL = re.compile(r'\s*(?:\*[A-Za-z-]{1,8}\*|\((?:F|foil)\))$', re.IGNORECASE)   # *F*, *E*, (F)
 _BRACKET = re.compile(r'\s*\[([^\]]*)\]$')                        # [Ramp,Draw] ou [CMM]
@@ -113,6 +115,9 @@ def _read_card(text: str) -> DeckLine:
     rest = text.strip()
     while True:
         before = rest
+        art = _ART.search(rest)
+        if art and not card.print_code:
+            card.print_code = art.group(1).lower()
         rest = _LABEL.sub('', rest)
         note = _TRAILING_NOTE.search(rest)
         if note:

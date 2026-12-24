@@ -2,7 +2,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.urls import reverse
@@ -16,7 +16,7 @@ from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
 from .service import (
     TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards, legal_status, name_index,
-    printings, read_list, revalidate, rows_from_payload, search_cards, store_deck,
+    deck_text, printings, read_list, revalidate, rows_from_payload, search_cards, store_deck,
 )
 
 # Uma lista de deck não passa disso nem com comentários e edição em cada linha
@@ -376,6 +376,7 @@ class DeckDetailView(View):
         return render(request, 'decks/deck_detail.html', {
             'deck': deck,
             'deck_cards': deck_cards,
+            'export_text': deck_text(deck, deck_cards, exact=True),
             'check': check,
             'commander_marks': [
                 (card.name, check.marks[card.name]) for card in (deck.commander, deck.partner_commander)
@@ -453,6 +454,23 @@ class DeckDetailView(View):
 
         redirect_url = f'/decks/{deck_id}/?tab={tab_id}' if tab_id else f'/decks/{deck_id}/'
         return redirect(redirect_url)
+
+
+class DeckExportView(View):
+    """O deck em texto, com as opções da aba Exportar. Qualquer perfil pode ver qualquer deck."""
+
+    def get(self, request, deck_id):
+        _player, denied = need_player(request)
+        if denied:
+            return denied
+        deck = get_object_or_404(Deck.objects.select_related('commander', 'partner_commander'), id=deck_id)
+
+        def on(name, default):
+            return request.GET.get(name, default) not in ('0', '', 'false', 'off')
+
+        text = deck_text(deck, commander=on('commander', '1'), sections=on('sections', '1'),
+                         sets=on('sets', '1'), exact=on('art', '1'))
+        return HttpResponse(text, content_type='text/plain; charset=utf-8')
 
 
 class DeckEditView(View):

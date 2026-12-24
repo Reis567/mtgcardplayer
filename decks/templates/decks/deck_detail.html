@@ -151,6 +151,8 @@
     .more-link > .icon:last-child { margin-left: auto; flex: none; }
     .more-link b { display: block; color: var(--bone); font-weight: 600; }
 
+    .export-options { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+    .export-options .check:has(input:disabled) { opacity: .5; cursor: default; }
     .export-box .textarea { min-height: 380px; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .86rem; }
 
     .card-preview { position: fixed; z-index: 300; width: 250px; pointer-events: none; opacity: 0; transform: scale(.97); transition: opacity .12s, transform .12s; }
@@ -529,20 +531,19 @@
             <!-- Exportar -->
             <div id="tab-export" class="tab-panel">
                 <div class="panel export-box stack">
-                    <div class="row row-between row-wrap">
-                        <h3>{% icon 'clipboard-text' %} Lista em texto</h3>
-                        <label class="check"><input type="checkbox" id="includeCommander" checked> Incluir comandante no topo</label>
+                    <h3>{% icon 'clipboard-text' %} Lista em texto</h3>
+                    <div class="export-options" id="exportOptions" data-url="{% url 'deck_export' deck.id %}">
+                        <label class="check"><input type="checkbox" id="includeCommander" data-option="commander" checked> Comandante no topo</label>
+                        <label class="check"><input type="checkbox" id="exportSections" data-option="sections" checked> Títulos Commander e Deck</label>
+                        <label class="check"><input type="checkbox" id="exportSets" data-option="sets" checked> Edição de cada carta</label>
+                        <label class="check"><input type="checkbox" id="exportArt" data-option="art" checked> Arte exata, para reimportar aqui</label>
                     </div>
-                    <textarea class="textarea" id="deckListText" readonly spellcheck="false"></textarea>
-                    <textarea id="commanderLines" hidden readonly>1 {{ deck.commander.name }}{% if deck.partner_commander %}
-1 {{ deck.partner_commander.name }}{% endif %}</textarea>
-                    <textarea id="mainLines" hidden readonly>{% for dc in deck_cards %}{{ dc.quantity }} {{ dc.card.name }}
-{% endfor %}</textarea>
+                    <textarea class="textarea" id="deckListText" readonly spellcheck="false">{{ export_text }}</textarea>
                     <div class="row row-wrap">
                         <button type="button" class="btn btn-primary" id="copyButton">{% icon 'copy' %} <span>Copiar lista</span></button>
                         <button type="button" class="btn btn-ghost" id="downloadButton">{% icon 'download-simple' %} Baixar .txt</button>
-                        <span class="hint">Formato aceito por Moxfield, Archidekt, Liga Magic e pelo importador daqui.</span>
                     </div>
+                    <p class="hint" style="margin: 0">Colada em <a href="{% url 'deck_import' %}">Importar deck</a>, esta lista volta igual: mesmas cartas, quantidades, comandantes, edições e artes. Quando a edição tem mais de uma arte da carta, a linha leva um código no fim (<code>^arte:...^</code>) que só vale aqui. Para colar em outro site, desmarque "Arte exata"; se ele estranhar os títulos ou a edição, desmarque também.</p>
                 </div>
             </div>
         </section>
@@ -700,15 +701,26 @@
 
     /* ---- Exportar ---- */
     var output = document.getElementById('deckListText');
-    var includeCommander = document.getElementById('includeCommander');
-    var commanderLines = document.getElementById('commanderLines').value.trim();
-    var mainLines = document.getElementById('mainLines').value.trim();
+    var exportOptions = document.getElementById('exportOptions');
+    var exportRequest = 0;
 
+    // O texto é montado no servidor, pelo mesmo código que a importação lê de volta
     function buildExport() {
-        output.value = (includeCommander.checked ? commanderLines + '\n' : '') + mainLines + '\n';
+        var sections = document.getElementById('exportSections');
+        sections.disabled = !document.getElementById('includeCommander').checked;
+        var query = Array.prototype.map.call(exportOptions.querySelectorAll('[data-option]'), function (box) {
+            return box.dataset.option + '=' + (box.checked && !box.disabled ? '1' : '0');
+        }).join('&');
+        var current = ++exportRequest;
+        fetch(exportOptions.dataset.url + '?' + query, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (response) {
+                if (!response.ok) throw new Error('export');
+                return response.text();
+            })
+            .then(function (text) { if (current === exportRequest) output.value = text; })
+            .catch(function () { if (current === exportRequest) UI.toast('Não consegui montar a lista. Tente de novo.', 'error'); });
     }
-    includeCommander.addEventListener('change', buildExport);
-    buildExport();
+    exportOptions.addEventListener('change', buildExport);
 
     function fallbackCopy() {
         output.select();
