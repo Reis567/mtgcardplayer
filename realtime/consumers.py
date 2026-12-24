@@ -274,6 +274,40 @@ def clean_arrow(raw, seat):
     return arrow
 
 
+# PENDENCIAS: setas guardadas na partida (table_state['arrows']). Antes o servidor so
+# repassava e quem recarregava a pagina perdia as setas que os outros continuavam vendo.
+ARROWS_KEPT = 60
+
+
+def _arrow_key(arrow):
+    """Mesma comparacao que a tela faz para tirar uma seta."""
+    return (arrow.get('sourceCardId'), arrow.get('targetType'), arrow.get('targetId'))
+
+
+def change_arrows(table, op, payload=None):
+    """Aplica em table (o table_state da partida) o que um jogador fez com as setas."""
+    saved = [a for a in (table.get('arrows') or []) if isinstance(a, dict)]
+    if op == 'add':
+        for arrow in payload or []:
+            same = any(_arrow_key(a) == _arrow_key(arrow) and a.get('targetXPercent') == arrow.get('targetXPercent')
+                       for a in saved)
+            if not same:
+                saved.append(arrow)
+    elif op == 'remove':
+        saved = [a for a in saved if _arrow_key(a) != _arrow_key(payload)]
+    elif op == 'remove_from_card':
+        saved = [a for a in saved if a.get('sourceCardId') != payload]
+    elif op == 'clear':
+        saved = []
+    table['arrows'] = saved[-ARROWS_KEPT:]
+
+
+def shown_arrows(table, on_field):
+    """Setas que ainda fazem sentido: as que saem de uma carta que continua no campo."""
+    return [a for a in (table.get('arrows') or [])
+            if isinstance(a, dict) and a.get('sourceCardId') in on_field][-ARROWS_KEPT:]
+
+
 def presence_signature(seats):
     """O que muda a tela dos outros (a contagem de ausencia cada tela faz sozinha)."""
     return tuple(sorted(
@@ -1231,7 +1265,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     str(seat): clean_stacks(((game.table_state or {}).get('stacks') or {}).get(str(seat)), field_ids.get(seat, set()))
                     for seat in zones_data
                 },
-                'winner_id': str(game.winner_id) if game.winner_id else None
+                'winner_id': str(game.winner_id) if game.winner_id else None,
+                # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
+                'arrows': shown_arrows(table_now, on_field),
             }
         except Game.DoesNotExist:
             return None
@@ -1327,6 +1363,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # As pilhas sao arrumacao de cada jogador: ficam como estao agora
                 table = dict(game.table_state or {})
                 table['stacks'] = current['stacks']
+                game.table_state = table
+                game.save(update_fields=['table_state'])
+            # PENDENCIAS: as setas tambem ficam como estao agora (as telas nao voltam as antigas)
+            if (game.table_state or {}).get('arrows') != current.get('arrows'):
+                table = dict(game.table_state or {})
+                table['arrows'] = current.get('arrows') or []
                 game.table_state = table
                 game.save(update_fields=['table_state'])
         stack.pop()
@@ -2818,6 +2860,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         game.current_phase = 'untap'
         save_game(game)
         clock_turn_change(game.id, old_seat)
+        # PENDENCIAS: as setas valem para o turno em que foram desenhadas
+        update_table(game.id, lambda table: change_arrows(table, 'clear'))
 
         # Reset lands played
         game.players.update(lands_played_this_turn=0)
@@ -2947,6 +2991,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             new_arrows = [a for a in (clean_arrow(item, self.seat) for item in (raw if isinstance(raw, list) else [])[:40]) if a]
             if not new_arrows:
                 return
+            await self.save_arrows('add', new_arrows)   # PENDENCIAS
             await self.channel_layer.group_send(
                 self.group_name,
                 {
@@ -2961,6 +3006,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             arrow = clean_arrow((content.get('data') or {}).get('arrow'), self.seat)
             if not arrow:
                 return
+            await self.save_arrows('remove', arrow)   # PENDENCIAS
             await self.channel_layer.group_send(
                 self.group_name,
                 {
@@ -2975,6 +3021,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             source = (content.get('data') or {}).get('sourceCardId')
             if not isinstance(source, str) or len(source) > 64:
                 return
+            await self.save_arrows('remove_from_card', clean_text(source, 64))   # PENDENCIAS
             await self.channel_layer.group_send(
                 self.group_name,
                 {
@@ -2986,6 +3033,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             )
 
         elif action == 'clear_arrows':
+            await self.save_arrows('clear')   # PENDENCIAS
             await self.channel_layer.group_send(
                 self.group_name,
                 {
@@ -3284,6 +3332,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             'type': 'arrows_update',
             **data
         })
+
+    # PENDENCIAS: grava as setas na partida, para quem recarregar ou entrar depois
+    @database_sync_to_async
+    def save_arrows(self, op, payload=None):
+        if self.seat is None or not self.player_id:
+            return
+        update_table(self.game_id, lambda table: change_arrows(table, op, payload))
 
     @database_sync_to_async
     def save_stacks(self, raw):

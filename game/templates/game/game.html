@@ -9322,6 +9322,26 @@
             if (e.target === this) closeAutopayModal();
         });
 
+        // ===== PENDENCIAS: setas que sobrevivem a recarga =====
+        // O servidor guarda as setas da mesa e manda junto com o estado. A tela usa as dele
+        // ao conectar (recarga, queda de conexao) e quando o turno muda (ele limpa as setas
+        // na passagem do turno); no resto do tempo valem os recados de seta, como antes.
+        const handleMessageBase = handleMessage;
+        handleMessage = function(data) {
+            const wasFresh = NET.fresh;
+            const turnBefore = gameState ? gameState.turn_number : null;
+            handleMessageBase(data);
+            if (data && data.type === 'game_state' && gameState === data.state) {
+                if ((wasFresh || gameState.turn_number !== turnBefore) && Array.isArray(gameState.arrows)) {
+                    const fromServer = gameState.arrows.map(arrow => ({ ...arrow }));
+                    if (JSON.stringify(fromServer) !== JSON.stringify(arrows)) {
+                        arrows = fromServer;
+                        renderGame();
+                    }
+                }
+            }
+        };
+
         // Initialize local stack references
         updateLocalStackRefs();
 

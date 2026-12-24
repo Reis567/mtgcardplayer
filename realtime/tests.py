@@ -422,3 +422,98 @@ class ActionSafetyTests(TransactionTestCase):
         self.assertTrue(self.act(self.b, 'set_starting_player', {'seat': 1, 'roll': 20})['success'])
         self.act(self.b, 'next_turn')
         self.assertFalse(self.act(self.a, 'set_starting_player', {'seat': 0, 'roll': 20})['success'])
+
+
+# PENDENCIAS: setas guardadas na partida
+class ArrowMemoryTests(TransactionTestCase):
+    """As setas desenhadas ficam na partida: quem recarrega ou entra depois ve as mesmas."""
+
+    setUp = GameSocketTests.setUp
+    cookie = GameSocketTests.cookie
+    socket = GameSocketTests.socket
+    read_until = GameSocketTests.read_until
+    enter = GameSocketTests.enter
+    run_async = GameSocketTests.run_async
+
+    def field_card(self, gp):
+        obj = GameObject.objects.filter(game=self.game, owner=gp, zone='hand').first()
+        obj.zone = 'battlefield'
+        obj.battlefield_row = 'creatures'
+        obj.save()
+        return str(obj.id)
+
+    async def first_state(self, gp):
+        comm = self.socket(self.cookies[gp.id])
+        await comm.connect()
+        return comm, (await self.read_until(comm, 'game_state'))['state']
+
+    def test_seta_chega_no_estado_de_quem_recarrega_e_some_quando_e_tirada(self):
+        a_gp, b_gp = self.seats
+        source = self.field_card(a_gp)
+
+        async def body():
+            a = await self.enter(a_gp)
+            b = await self.enter(b_gp)
+            await a.send_json_to({'action': 'create_arrows', 'data': {'arrows': [
+                {'sourceCardId': source, 'targetType': 'player', 'targetId': 1, 'html': '<b>x</b>'},
+                {'sourceCardId': 'carta-que-nao-esta-no-campo', 'targetType': 'player', 'targetId': 1}]}})
+            await self.read_until(b, 'arrows_update')
+            # B recarrega a pagina: o estado inicial ja traz a seta, so com os campos conhecidos
+            await b.disconnect()
+            b, state = await self.first_state(b_gp)
+            self.assertEqual(state['arrows'], [{'sourceCardId': source, 'targetType': 'player', 'targetId': 1, 'creatorSeat': 0}])
+            # Quem desenhou tambem recebe de volta ao recarregar
+            await a.disconnect()
+            a, state = await self.first_state(a_gp)
+            self.assertEqual(len(state['arrows']), 1)
+            # Tirar a seta apaga do que e guardado
+            await a.send_json_to({'action': 'remove_arrow', 'data': {'arrow': state['arrows'][0]}})
+            await self.read_until(b, 'arrows_update', lambda m: m['action'] == 'remove_arrow')
+            _, state = await self.first_state(b_gp)
+            self.assertEqual(state['arrows'], [])
+        self.run_async(body)
+
+    def test_passar_o_turno_limpa_as_setas_e_ha_limite(self):
+        a_gp, b_gp = self.seats
+        source = self.field_card(a_gp)
+
+        async def body():
+            a = await self.enter(a_gp)
+            for start in (0, 40, 80):
+                await a.send_json_to({'action': 'create_arrows', 'data': {'arrows': [
+                    {'sourceCardId': source, 'targetType': 'position', 'targetSeat': 1,
+                     'targetXPercent': start + index, 'targetYPercent': 10} for index in range(40)]}})
+            await a.send_json_to({'action': 'ping', 't': 1})
+            await self.read_until(a, 'pong')
+            _, state = await self.first_state(b_gp)
+            self.assertEqual(len(state['arrows']), consumers.ARROWS_KEPT)
+            self.assertEqual(state['arrows'][-1]['targetXPercent'], 119)
+            await a.send_json_to({'action': 'next_turn', 'data': {}, 'cid': 'turno0-1'})
+            done = await self.read_until(a, 'action_result')
+            self.assertTrue(done['result']['success'])
+            _, state = await self.first_state(b_gp)
+            self.assertEqual(state['arrows'], [])
+        self.run_async(body)
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.table_state.get('arrows'), [])
+
+    def test_apagar_todas_e_apagar_as_de_uma_carta(self):
+        a_gp, b_gp = self.seats
+        first, second = self.field_card(a_gp), self.field_card(a_gp)
+
+        async def body():
+            a = await self.enter(a_gp)
+            await a.send_json_to({'action': 'create_arrows', 'data': {'arrows': [
+                {'sourceCardId': first, 'targetType': 'player', 'targetId': 1},
+                {'sourceCardId': second, 'targetType': 'card', 'targetId': first}]}})
+            await a.send_json_to({'action': 'remove_arrows', 'data': {'sourceCardId': first}})
+            await a.send_json_to({'action': 'ping', 't': 1})
+            await self.read_until(a, 'pong')
+            _, state = await self.first_state(b_gp)
+            self.assertEqual([arrow['sourceCardId'] for arrow in state['arrows']], [second])
+            await a.send_json_to({'action': 'clear_arrows'})
+            await a.send_json_to({'action': 'ping', 't': 2})
+            await self.read_until(a, 'pong', lambda m: m['t'] == 2)
+            _, state = await self.first_state(b_gp)
+            self.assertEqual(state['arrows'], [])
+        self.run_async(body)
