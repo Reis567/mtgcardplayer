@@ -127,6 +127,7 @@
     .row-flag.is-soft { color: var(--bone-2); background: var(--ink-3); }
     .side-review { display: flex; flex-direction: column; gap: 18px; }
     .side-review .confirm-list { max-height: 240px; }
+    .side-flags { display: contents; }
     .side-review .label small { margin-left: 6px; color: var(--bone-3); font-weight: 500; letter-spacing: 0; text-transform: none; }
     .rule-list { margin: 6px 0 0; padding: 0; list-style: none; }
     .rule-list li + li { margin-top: 3px; }
@@ -146,6 +147,9 @@
         .confirm-cards .is-partner .card-art { width: 100%; }
     }
     @media (max-width: 720px) {
+        /* No celular o aviso da carta lateral desce para a linha de baixo: o nome não some */
+        .side-review .card-row { flex-wrap: wrap; }
+        .side-flags { display: flex; flex-wrap: wrap; gap: 6px; order: 9; flex: 0 0 100%; padding-left: calc(1.6em + 10px); }
         .step span:last-child { display: none; }
         .step.is-active span:last-child { display: inline; }
         #decklistText, .drop-zone { min-height: 300px; }
@@ -851,7 +855,7 @@ Sideboard
                     if ((card.color_identity || '').split('').some(function (color) { return colors.indexOf(color) === -1; })) marks.push('Fora da cor');
                     return '<div class="card-row"><span class="card-row-qty">' + Number(card.qty) + '</span>' +
                         '<span class="card-row-name">' + esc(card.name) + '</span>' +
-                        marks.map(function (mark) { return '<span class="row-flag is-soft">' + UI.icon('warning') + ' ' + esc(mark) + '</span>'; }).join('') +
+                        (marks.length ? '<span class="side-flags">' + marks.map(function (mark) { return '<span class="row-flag is-soft">' + UI.icon('warning') + ' ' + esc(mark) + '</span>'; }).join('') + '</span>' : '') +
                         '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
                 }).join('') + '</div></div>';
             }).join('');

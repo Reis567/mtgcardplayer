@@ -88,14 +88,15 @@
        Desligado (o normal), a página fica como a de qualquer jogador: nada se move por um toque sem querer. */
     .deck-tools { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
     .deck-tools .input-icon { flex: 0 1 280px; }
-    .deck-tools .is-off { visibility: hidden; }
+    /* Em Partidas e Exportar não há carta para filtrar nem mover: a faixa some inteira, sem deixar buraco */
+    .deck-tools.is-off, .move-hint.is-off { display: none; }
     #moveToggle { flex: none; }
     #moveToggle[aria-pressed="true"] { --btn-bg: var(--w); --btn-fg: #111216; --btn-line: var(--tinta); }
     .move-hint { display: none; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 14px; padding: 11px 16px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); color: var(--bone-2); font-size: .86rem; }
     .move-hint b { color: var(--bone); font-weight: 600; }
     .move-hint span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .move-hint .icon { width: 14px; height: 14px; color: var(--brass); }
-    .is-moving .move-hint { display: flex; }
+    .is-moving .move-hint:not(.is-off) { display: flex; }
     .card-line { display: flex; align-items: center; border-radius: 8px; break-inside: avoid; }
     .card-line:hover, .card-line:focus-within { background: var(--ink-3); }
     .card-line .card-row { flex: 1; min-width: 0; }
@@ -214,7 +215,6 @@
         .deck-toolbar .input-icon.is-off { display: none; }
         .deck-tools { flex: 1 1 100%; }
         .deck-tools .input-icon { flex: 1 1 auto; }
-        .deck-tools .is-off { display: none; }
         .row-moves { padding-right: 4px; }
         .row-move { width: 32px; height: 32px; }
         .is-moving .card-line .card-row { padding-right: 6px; }
@@ -723,9 +723,10 @@
             tab.classList.toggle('is-active', on);
             tab.setAttribute('aria-selected', on ? 'true' : 'false');
         });
-        filterWrap.classList.toggle('is-off', name === 'export' || name === 'matches');
-        var mover = document.getElementById('moveToggle');
-        if (mover) mover.classList.toggle('is-off', name === 'export' || name === 'matches');
+        var noCards = name === 'export' || name === 'matches';
+        filterWrap.parentNode.classList.toggle('is-off', noCards);
+        var hint = document.getElementById('moveHint');
+        if (hint) hint.classList.toggle('is-off', noCards);
     }
 
     document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {

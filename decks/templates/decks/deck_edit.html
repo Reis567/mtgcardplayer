@@ -81,7 +81,9 @@
     .elist-note { display: flex; align-items: center; gap: 9px; padding: 12px 18px; border-bottom: 2px solid var(--line); color: var(--bone-2); font-size: .86rem; }
     .elist-note .icon { flex: none; color: var(--brass); }
     .row-flag.is-soft { color: var(--bone-2); background: var(--ink-3); }
-    .erow-flags { display: contents; }
+    /* O aviso da carta (banida, fora da cor) fica na linha de baixo: o nome não é cortado por ele */
+    .erow { flex-wrap: wrap; }
+    .erow-flags { display: flex; flex-wrap: wrap; gap: 6px; order: 9; flex: 0 0 100%; padding: 0 0 5px calc(1.7em + 8px); }
     .erow-moves { display: none; flex: none; gap: 4px; }
     .erow-move {
         display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none;
@@ -168,9 +170,8 @@
         .cmd-slot { min-height: 0; }
         .edit-name .input { font-size: 1.2rem; }
         .elist { padding: 10px 4px; }
-        .erow { gap: 5px; padding-left: 4px; flex-wrap: wrap; }
-        /* O aviso da carta (banida, fora da cor) desce para a linha de baixo: o nome não some */
-        .erow-flags { display: flex; flex-wrap: wrap; gap: 6px; order: 9; flex: 0 0 100%; padding: 0 0 5px calc(1.7em + 5px); }
+        .erow { gap: 5px; padding-left: 4px; }
+        .erow-flags { padding-left: calc(1.7em + 5px); }
         .erow .mana-row, .erow-set { display: none; }
         .edit-boards .tabs { width: 100%; }
         .edit-boards .tab { flex: 1 1 auto; justify-content: center; padding-left: 8px; padding-right: 8px; }
