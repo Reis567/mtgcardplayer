@@ -310,6 +310,45 @@ def shown_arrows(table, on_field):
             if isinstance(a, dict) and a.get('sourceCardId') in on_field][-ARROWS_KEPT:]
 
 
+# PENDENCIAS: arte das fichas oficiais. A tela busca a ficha no Scryfall e manda o endereco da
+# imagem; como esse endereco vai para a tela de todos, so entra o que for do proprio Scryfall.
+# Fica em table_state['token_art'] ({id da ficha: {'n': normal, 's': pequena}}), sem coluna nova.
+TOKEN_ART_DOMAINS = ('scryfall.io', 'scryfall.com')
+TOKEN_ART_KEPT = 400
+_TOKEN_ART_RE = re.compile(r'https://([a-z0-9.-]+)/[A-Za-z0-9/_.-]+\.(?:jpg|jpeg|png|webp)(?:\?[0-9]{1,12})?')
+
+
+def clean_token_image(value):
+    """Devolve o endereco se for uma imagem https de um dominio do Scryfall; senao, ''."""
+    if not isinstance(value, str) or len(value) > 300:
+        return ''
+    match = _TOKEN_ART_RE.fullmatch(value)
+    if not match:
+        return ''
+    host = match.group(1)
+    if '..' in value or not any(host == domain or host.endswith('.' + domain) for domain in TOKEN_ART_DOMAINS):
+        return ''
+    return value
+
+
+def token_art_of(table, object_id):
+    art = ((table or {}).get('token_art') or {}).get(str(object_id))
+    if not isinstance(art, dict) or not clean_token_image(art.get('n')):
+        return None
+    return {'n': art['n'], 's': clean_token_image(art.get('s')) or art['n']}
+
+
+def save_token_art(game_id, object_ids, art):
+    def change(table):
+        saved = dict(table.get('token_art') or {})
+        for object_id in object_ids:
+            saved[str(object_id)] = art
+        while len(saved) > TOKEN_ART_KEPT:
+            saved.pop(next(iter(saved)))
+        table['token_art'] = saved
+    update_table(game_id, change)
+
+
 # PENDENCIAS: espectadores. Quem tem o acesso da mesa e um perfil, mas nao esta sentado
 # nesta partida, entra so para assistir: recebe o estado que qualquer um pode ver (sem mao,
 # sem biblioteca, sem carta virada para baixo) e nao envia jogada nenhuma.
@@ -1231,6 +1270,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         # Ficha de copia: tem a carta inteira (imagem e texto), mas e ficha
                         obj_data['is_token'] = True
                         obj_data['is_copy'] = True
+                    elif obj.is_token:
+                        # PENDENCIAS: ficha oficial com arte. Para a tela e desenhada como a de copia
+                        # (pela imagem), sem o selo de copia
+                        art = token_art_of(game.table_state, obj.id)
+                        if art:
+                            obj_data.update(image_small=art['s'], image_normal=art['n'], is_copy=True, is_art_token=True)
                     zones_data[seat][obj.zone].append(obj_data)
                     if obj.zone == 'battlefield':
                         field_ids.setdefault(seat, set()).add(str(obj.id))
@@ -1248,6 +1293,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     table['attach'] = {c: h for c, h in (table.get('attach') or {}).items() if c in on_field and h in on_field}
                     table['notes'] = {c: t for c, t in (table.get('notes') or {}).items() if c in on_field}
                 update_table(game.id, prune)
+            # PENDENCIAS: arte de ficha que ja nao existe sai do que e guardado
+            saved_art = table_now.get('token_art') or {}
+            if saved_art:
+                alive = {str(obj.id) for obj in objects if obj.is_token}
+                if any(key not in alive for key in saved_art):
+                    update_table(game.id, lambda table: table.update(
+                        token_art={k: v for k, v in (table.get('token_art') or {}).items() if k in alive}))
 
             # Ações recentes
             recent_actions = []
@@ -2790,6 +2842,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     ).id)
                     for _ in range(count)
                 ]
+                # PENDENCIAS: copia de ficha oficial leva a arte junto
+                source_art = token_art_of(game.table_state, source.id) if copied_card is None else None
+                if source_art:
+                    save_token_art(game.id, created, source_art)
                 count_text = f"{count}x " if count > 1 else ""
                 GameAction.objects.create(
                     game=game,
@@ -2838,6 +2894,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         is_tapped=is_tapped
                     )
                     created_tokens.append(str(token.id))
+
+                # PENDENCIAS: arte da ficha oficial (so endereco de imagem do Scryfall)
+                token_image = clean_token_image(data.get('token_image'))
+                if token_image:
+                    save_token_art(game.id, created_tokens, {
+                        'n': token_image, 's': clean_token_image(data.get('token_image_small')) or token_image})
 
                 count_text = f"{count}x " if count > 1 else ""
                 GameAction.objects.create(

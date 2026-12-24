@@ -1412,6 +1412,30 @@
         /* ===== PENDENCIAS: ficha virada para baixo (quem controla ve o texto, apagado) ===== */
         .card.is-face-down.sees-face .token-visual { opacity: .4; }
 
+        /* ===== PENDENCIAS: fichas oficiais (busca no Scryfall) ===== */
+        .token-official { margin: -4px 0 14px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-0); }
+        .token-official .to-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--ink-2); }
+        .token-official .to-search:focus-within { border-color: var(--brass); box-shadow: 0 0 0 3px var(--brass-wash); }
+        .token-official .to-search .icon { width: 15px; height: 15px; flex: none; color: var(--bone-3); }
+        .token-official .to-search input { flex: 1; min-width: 0; min-height: 36px; border: 0; outline: 0; background: transparent; color: var(--bone); font: inherit; font-size: .86rem; }
+        .token-official .to-status { margin-top: 7px; font-size: .76rem; color: var(--bone-3); }
+        .token-official .to-status.is-error { color: var(--blood); }
+        .token-official .to-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 250px; margin-top: 8px; overflow-y: auto; }
+        .token-official .to-results:empty { display: none; }
+        .token-official .to-item { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 5px 4px 6px; color: var(--bone-2); font: inherit; font-size: .7rem; line-height: 1.2; text-align: center; background: var(--ink-2); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+        .token-official .to-item:hover, .token-official .to-item:focus-visible { border-color: var(--brass); color: var(--bone); outline: 0; }
+        .token-official .to-item.selected { border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi); }
+        .token-official .to-item img { width: 100%; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 5px; background: var(--ink-3); }
+        .token-official .to-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); font-weight: 600; }
+        .token-official .to-type { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .token-official .to-pt { color: var(--brass-hi); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .token-preview .token-art { display: none; flex-direction: column; align-items: center; gap: 8px; }
+        .token-preview.has-art .token-art { display: flex; }
+        .token-preview.has-art .token-preview-card { display: none; }
+        .token-preview .token-art img { width: 150px; border-radius: 8px; box-shadow: 0 10px 24px rgba(0, 0, 0, .55); }
+        .token-preview .token-art button { min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--bone-2); font: inherit; font-size: .76rem; cursor: pointer; }
+        .token-preview .token-art button:hover { color: var(--bone); border-color: var(--brass); }
+
         /* ===== PENDENCIAS: quem esta assistindo ===== */
         .watch-top { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 300px; padding: 3px 10px; border: 1px solid var(--ink-4); border-radius: 999px; font-size: .74rem; color: var(--bone-3); white-space: nowrap; }
         .watch-top[hidden] { display: none; }
@@ -7834,7 +7858,7 @@
             gameState.players.forEach(player => {
                 const zones = gameState.zones_data[player.seat_position];
                 ((zones && zones.battlefield) || []).forEach(card => {
-                    if (!card.is_copy) return;
+                    if (!card.is_copy || card.is_art_token) return;   // PENDENCIAS: ficha oficial tem imagem mas nao e copia
                     const el = document.querySelector(`.player-battlefield .card[data-id="${card.id}"]`);
                     if (!el) return;
                     el.classList.add('is-copy');
@@ -9362,6 +9386,188 @@
                     }
                 }
             }
+        };
+
+        // ===== PENDENCIAS: fichas oficiais =====
+        // Busca de fichas direto no Scryfall (o banco daqui nao tem fichas). Vai so o termo
+        // digitado: sem cookie, sem endereco de origem e nada do jogador ou da partida.
+        const OFFICIAL_TOKEN_API = 'https://api.scryfall.com/cards/search';
+        const officialTokens = { timer: null, abort: null, cache: new Map(), shown: [], art: null, term: '' };
+
+        (function buildOfficialTokenSearch() {
+            const presets = document.querySelector('#tokenModal .token-presets');
+            const preview = document.querySelector('#tokenModal .token-preview');
+            if (!presets || !preview) return;
+            const box = document.createElement('div');
+            box.className = 'token-official';
+            box.innerHTML = `
+                <label class="to-search" title="Busca fichas oficiais no Scryfall, com a arte">${UI.icon('magnifying-glass')}
+                    <input type="search" id="tokenOfficialInput" maxlength="40" autocomplete="off" spellcheck="false"
+                           placeholder="Buscar ficha oficial com imagem (em inglês): goblin, treasure..."></label>
+                <div class="to-status" id="tokenOfficialStatus" role="status" aria-live="polite"></div>
+                <div class="to-results" id="tokenOfficialResults"></div>`;
+            presets.insertAdjacentElement('afterend', box);
+            box.querySelector('input').addEventListener('input', e => queueOfficialTokenSearch(e.target.value));
+            box.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchOfficialTokens(e.target.value); } });
+            box.querySelector('.to-results').addEventListener('click', e => {
+                const item = e.target.closest('.to-item');
+                if (item) pickOfficialToken(Number(item.dataset.index));
+            });
+            const art = document.createElement('div');
+            art.className = 'token-art';
+            art.innerHTML = '<img id="tokenArtImage" alt=""><button type="button" onclick="setTokenArt(null)">Usar sem a imagem</button>';
+            preview.appendChild(art);
+        })();
+
+        function officialTokenStatus(text, isError = false) {
+            const el = document.getElementById('tokenOfficialStatus');
+            if (!el) return;
+            el.textContent = text;
+            el.classList.toggle('is-error', isError);
+        }
+
+        function queueOfficialTokenSearch(value) {
+            clearTimeout(officialTokens.timer);
+            // Espera a pessoa parar de digitar: uma consulta por termo, nao uma por tecla
+            officialTokens.timer = setTimeout(() => searchOfficialTokens(value), 450);
+        }
+
+        // Um resultado do Scryfall vira os campos da ficha; so imagem de dominio do Scryfall entra
+        function officialTokenFrom(card) {
+            const face = (card.card_faces && card.card_faces[0]) || {};
+            const images = card.image_uris || face.image_uris || {};
+            const safe = url => (typeof url === 'string' && /^https:\/\/([a-z0-9-]+\.)*scryfall\.(io|com)\/[A-Za-z0-9/_.-]+\.(jpg|jpeg|png|webp)(\?[0-9]{1,12})?$/.test(url)) ? url : '';
+            const normal = safe(images.normal) || safe(images.large) || safe(images.small);
+            if (!normal) return null;
+            const pick = key => (card[key] !== undefined && card[key] !== null ? card[key] : face[key]);
+            const colors = pick('colors');
+            return {
+                name: String(pick('name') || card.name || 'Token').split(' // ')[0].slice(0, 100),
+                type: String(pick('type_line') || 'Token').split(' // ')[0].slice(0, 100),
+                power: String(pick('power') ?? '').slice(0, 10),
+                toughness: String(pick('toughness') ?? '').slice(0, 10),
+                colors: Array.isArray(colors) && colors.length ? colors.filter(c => 'WUBRG'.includes(c)).join('') : 'C',
+                abilities: String(pick('oracle_text') || '').slice(0, 480),
+                small: safe(images.small) || normal,
+                normal,
+            };
+        }
+
+        function renderOfficialTokens(list, term) {
+            officialTokens.shown = list;
+            const box = document.getElementById('tokenOfficialResults');
+            if (!box) return;
+            box.innerHTML = list.map((token, index) => `
+                <button type="button" class="to-item" data-index="${index}" title="${escapeHtml(token.abilities || token.type)}">
+                    <img src="${escapeHtml(token.small)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+                    <span class="to-name">${escapeHtml(token.name)}</span>
+                    <span class="to-type">${escapeHtml(token.type.replace(/^Token\s+/i, ''))}</span>
+                    ${token.power !== '' ? `<span class="to-pt">${escapeHtml(token.power)}/${escapeHtml(token.toughness)}</span>` : ''}
+                </button>`).join('');
+            if (term) officialTokenStatus(list.length ? `${list.length} ${list.length === 1 ? 'ficha encontrada' : 'fichas encontradas'}. Clique em uma para usar.` : `Nenhuma ficha oficial com "${term}". O nome é em inglês; ou crie à mão abaixo.`);
+        }
+
+        async function searchOfficialTokens(value) {
+            clearTimeout(officialTokens.timer);
+            const term = String(value || '').replace(/[^A-Za-z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+            officialTokens.term = term;
+            if (officialTokens.abort) officialTokens.abort.abort();
+            if (term.length < 2) {
+                renderOfficialTokens([], '');
+                officialTokenStatus(term ? 'Digite pelo menos 2 letras.' : '');
+                return;
+            }
+            if (officialTokens.cache.has(term)) {
+                renderOfficialTokens(officialTokens.cache.get(term), term);
+                return;
+            }
+            officialTokenStatus('Buscando no Scryfall...');
+            const control = new AbortController();
+            officialTokens.abort = control;
+            const giveUp = setTimeout(() => control.abort(), 9000);
+            try {
+                const url = `${OFFICIAL_TOKEN_API}?q=${encodeURIComponent('t:token ' + term)}&unique=cards&order=name`;
+                const response = await fetch(url, {
+                    signal: control.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'default',
+                    headers: { Accept: 'application/json' },
+                });
+                if (officialTokens.term !== term) return;       // a pessoa ja digitou outra coisa
+                if (response.status === 404) {                    // o Scryfall responde 404 quando nada casa
+                    officialTokens.cache.set(term, []);
+                    renderOfficialTokens([], term);
+                    return;
+                }
+                if (response.status === 429) throw new Error('muitas consultas');
+                if (!response.ok) throw new Error('resposta ' + response.status);
+                const payload = await response.json();
+                const list = (Array.isArray(payload.data) ? payload.data : []).map(officialTokenFrom).filter(Boolean).slice(0, 36);
+                if (officialTokens.term !== term) return;
+                officialTokens.cache.set(term, list);
+                renderOfficialTokens(list, term);
+            } catch (error) {
+                if (officialTokens.term !== term) return;
+                renderOfficialTokens([], '');
+                officialTokenStatus(error && error.message === 'muitas consultas'
+                    ? 'O Scryfall pediu para esperar um pouco. Tente de novo em alguns segundos, ou crie a ficha à mão.'
+                    : 'Não deu para consultar o Scryfall agora. Tente de novo, ou crie a ficha à mão abaixo.', true);
+            } finally {
+                clearTimeout(giveUp);
+            }
+        }
+
+        function setTokenArt(art) {
+            officialTokens.art = art;
+            const preview = document.querySelector('#tokenModal .token-preview');
+            if (preview) preview.classList.toggle('has-art', !!art);
+            const image = document.getElementById('tokenArtImage');
+            if (image) { image.src = art ? art.normal : ''; image.alt = art ? art.name : ''; }
+            if (!art) document.querySelectorAll('#tokenOfficialResults .to-item.selected').forEach(el => el.classList.remove('selected'));
+        }
+
+        function pickOfficialToken(index) {
+            const token = officialTokens.shown[index];
+            if (!token) return;
+            document.getElementById('tokenName').value = token.name;
+            document.getElementById('tokenType').value = token.type;
+            document.getElementById('tokenPower').value = token.power;
+            document.getElementById('tokenToughness').value = token.toughness;
+            document.getElementById('tokenAbilities').value = token.abilities;
+            selectedTokenColors.clear();
+            document.querySelectorAll('.token-color').forEach(el => {
+                const on = token.colors.includes(el.dataset.color);
+                el.classList.toggle('selected', on);
+                if (on) selectedTokenColors.add(el.dataset.color);
+            });
+            document.querySelectorAll('.token-preset').forEach(el => el.classList.remove('selected'));
+            updateTokenPreview();
+            setTokenArt({ small: token.small, normal: token.normal, name: token.name });
+            document.querySelectorAll('#tokenOfficialResults .to-item').forEach(el => el.classList.toggle('selected', Number(el.dataset.index) === index));
+        }
+
+        // Escolher um modelo pronto ou fechar a janela larga a arte escolhida
+        const selectTokenPresetBase = selectTokenPreset;
+        selectTokenPreset = function(presetKey) {
+            setTokenArt(null);
+            return selectTokenPresetBase(presetKey);
+        };
+        const closeTokenModalBase = closeTokenModal;
+        closeTokenModal = function() {
+            setTokenArt(null);
+            return closeTokenModalBase();
+        };
+        // A arte segue junto no pedido de criar a ficha
+        let tokenArtForCreate = null;
+        const createTokenBase = createToken;
+        createToken = function() {
+            tokenArtForCreate = officialTokens.art;
+            try { return createTokenBase(); } finally { tokenArtForCreate = null; }
+        };
+        const sendActionBeforeTokenArt = sendAction;
+        sendAction = function(action, data = {}) {
+            if (action === 'create_token' && tokenArtForCreate) {
+                data = { ...data, token_image: tokenArtForCreate.normal, token_image_small: tokenArtForCreate.small };
+            }
+            return sendActionBeforeTokenArt(action, data);
         };
 
         // ===== PENDENCIAS: quem esta assistindo =====

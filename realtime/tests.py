@@ -789,3 +789,72 @@ class TokenFaceDownTests(TransactionTestCase):
         self.assertFalse(result['is_face_down'])
         self.assertIn('Espiao Secreto', json.dumps(self.state_for(1)['zones_data']))
         self.assertTrue(any('mostrou a face de Espiao Secreto' in text for text in self.log_texts()))
+
+
+# PENDENCIAS: fichas oficiais com arte
+class TokenArtTests(TransactionTestCase):
+    setUp = ActionSafetyTests.setUp
+    act = ActionSafetyTests.act
+    state_for = TokenFaceDownTests.state_for
+
+    GOOD = 'https://cards.scryfall.io/normal/front/6/1/6139a45d-ebc7-4bca-8c13-73c85ea5fe0d.jpg?1783904325'
+    SMALL = 'https://cards.scryfall.io/small/front/6/1/6139a45d-ebc7-4bca-8c13-73c85ea5fe0d.jpg?1783904325'
+
+    def field(self, seat=0, viewer=0):
+        return self.state_for(viewer)['zones_data'][seat]['battlefield']
+
+    def test_so_imagem_do_scryfall_entra(self):
+        for bad in ('http://cards.scryfall.io/normal/front/a/b/x.jpg', 'https://evil.example/normal/x.jpg',
+                    'https://cards.scryfall.io.evil.example/x.jpg', 'https://evilscryfall.io/x.jpg',
+                    'https://cards.scryfall.io@evil.example/x.jpg', 'https://cards.scryfall.io/x.jpg" onerror="alert(1)',
+                    'https://cards.scryfall.io/x.svg', 'https://cards.scryfall.io/a/../b.jpg', 'javascript:alert(1)',
+                    'data:image/png;base64,AAAA', '//cards.scryfall.io/x.jpg', 'https://cards.scryfall.io/x.jpg?a=<b>',
+                    'https://user:pw@cards.scryfall.io/x.jpg', 'https://cards.scryfall.io:8443/x.jpg', {'a': 1}, 5, None,
+                    'https://cards.scryfall.io/' + 'a' * 400 + '.jpg'):
+            self.assertEqual(consumers.clean_token_image(bad), '', bad)
+        for good in (self.GOOD, self.SMALL, 'https://cards.scryfall.io/png/front/a/b/c.png', 'https://c1.scryfall.com/file/x.jpg?1'):
+            self.assertEqual(consumers.clean_token_image(good), good)
+
+    def test_ficha_oficial_leva_a_arte_e_a_copia_tambem(self):
+        made = self.act(self.a, 'create_token', {
+            'token_name': 'Goblin', 'token_type': 'Token Creature — Goblin', 'token_power': '1', 'token_toughness': '1',
+            'token_colors': 'R', 'token_abilities': 'Haste', 'count': 2, 'token_image': self.GOOD, 'token_image_small': self.SMALL})
+        self.assertTrue(made['success'])
+        for viewer in (0, 1, None):
+            cards = self.field(viewer=viewer)
+            self.assertEqual(len(cards), 2)
+            for card in cards:
+                self.assertEqual((card['image_normal'], card['image_small']), (self.GOOD, self.SMALL))
+                self.assertEqual((card['is_token'], card['is_copy'], card['is_art_token'], card['card_id']), (True, True, True, None))
+                self.assertEqual((card['name'], card['power'], card['oracle_text']), ('Goblin', '1', 'Haste'))
+        # O outro jogador copia a ficha: a copia tem a mesma arte
+        self.assertTrue(self.act(self.b, 'copy_object', {'object_id': made['token_ids'][0]})['success'])
+        copy = self.field(seat=1)[0]
+        self.assertEqual((copy['image_normal'], copy['is_art_token'], copy['name']), (self.GOOD, True, 'Goblin'))
+        # A ficha sai do campo e deixa de existir: a arte guardada sai junto
+        for token_id in made['token_ids']:
+            self.act(self.a, 'move_card', {'object_id': token_id, 'zone': 'graveyard'})
+        self.state_for(0)
+        self.game.refresh_from_db()
+        self.assertEqual(len(self.game.table_state['token_art']), 1)
+
+    def test_imagem_de_fora_e_ignorada_e_a_ficha_sai_sem_arte(self):
+        made = self.act(self.a, 'create_token', {
+            'token_name': 'Goblin', 'token_image': 'https://evil.example/x.jpg', 'token_image_small': '"><script>x</script>'})
+        self.assertTrue(made['success'])
+        card = self.field()[0]
+        self.assertEqual((card['image_normal'], card['image_small'], card['is_token']), ('', '', True))
+        self.assertNotIn('is_copy', card)
+        self.game.refresh_from_db()
+        self.assertNotIn('evil', json.dumps(self.game.table_state))
+        # Imagem boa com a pequena ruim: a pequena cai para a normal
+        self.act(self.a, 'create_token', {'token_name': 'Elf', 'token_image': self.GOOD, 'token_image_small': 'https://evil.example/s.jpg'})
+        elf = next(c for c in self.field() if c['name'] == 'Elf')
+        self.assertEqual((elf['image_normal'], elf['image_small']), (self.GOOD, self.GOOD))
+
+    def test_desfazer_a_criacao_tira_a_ficha_e_a_arte(self):
+        self.act(self.a, 'create_token', {'token_name': 'Goblin', 'token_image': self.GOOD})
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.field(), [])
+        self.game.refresh_from_db()
+        self.assertFalse(self.game.table_state.get('token_art'))
