@@ -206,10 +206,31 @@ def reference_payload(plan):
     }
 
 
+def floors_payload(plan):
+    """Minimo de cartas por funcao que a lista pronta deste comandante respeita.
+
+    E o piso do motor: com decks o bastante do proprio comandante ele acompanha o que
+    esses decks jogam (goblins quase nao levam limpeza de mesa), senao e o piso padrao.
+    """
+    floors = dict(deckplan.ROLE_FLOORS)
+    if not plan.data:
+        return floors
+    try:
+        lands = (plan.data.get('types') or {}).get('land') or deckplan.LANDS_DEFAULT
+        low, high = deckplan.lands_range(plan)
+        spells = [deckplan._item(plan, *hit) for hit in plan.pool() if not hit[0][synergy.R_FLAGS] & synergy.F_LAND]
+        floors.update(deckplan.role_floors(plan, spells, plan.size - max(low, min(lands, high))))
+    except Exception:  # noqa: BLE001 - sem isso o resumo so compara com o piso padrao
+        import logging
+        logging.getLogger(__name__).exception('Falha ao calcular as cotas de %s', plan.short)
+    return floors
+
+
 def usage_payload(plan):
-    """De onde vem as sugestoes (plan.summary) mais o deck medio do comandante."""
+    """De onde vem as sugestoes (plan.summary), o deck medio do comandante e as cotas por funcao."""
     summary = plan.summary()
     summary['reference'] = reference_payload(plan)
+    summary['floors'] = floors_payload(plan)
     return summary
 
 
