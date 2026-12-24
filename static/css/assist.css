@@ -162,6 +162,8 @@ button.ap-flag:hover { background: #ffd669; }
 .ap-btn.is-main:hover:not(:disabled) { background: #ffd669; }
 .ap-btn:disabled { cursor: default; color: #7d828e; background: transparent; border-color: #3a3f4a; box-shadow: none; }
 .ap-foot kbd { font-size: .62rem; padding: 0 4px; border-radius: 4px; }
+.ap-btn.is-main kbd { color: #111216; background: rgba(0, 0, 0, .1); border: 1.5px solid rgba(0, 0, 0, .35); }
+.ap-btn.is-main:disabled kbd { display: none; }
 
 /* editor da reserva */
 .ap-pool-list { padding: 2px 9px; background: #101114; border: 2px solid #050506; border-radius: 11px; }

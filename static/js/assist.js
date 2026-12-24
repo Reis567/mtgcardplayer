@@ -434,6 +434,8 @@ const AP = (function () {
 
     function planRows(preview) {
         const plan = preview.plan;
+        // Busca cortada sem achar pagamento: o Auto-Pay nao sabe se falta mana, entao nao mostra plano pela metade
+        if (!plan.payable && plan.exhaustive === false) return missingNote(preview);
         const rows = [];
         if (Object.keys(plan.pool_used || {}).length) {
             rows.push(`<li class="ap-tap"><span class="ap-pic is-pool">${UI.icon('drop')}</span>
@@ -453,11 +455,18 @@ const AP = (function () {
         const title = preview.mode === 'custom' ? 'Sua escolha' : (preview.mode === 'few' ? 'Com menos permanentes' : 'Pagamento sugerido');
         let html = rows.length ? `<div><p class="ap-label">${title}</p><div class="ap-box"><ul class="ap-taps">${rows.join('')}</ul></div></div>` : '';
         if (!plan.payable) html += missingNote(preview);
+        else if (plan.exhaustive === false) {
+            html += note('Há fontes diferentes demais na mesa e o Auto-Pay parou de procurar: este pagamento vale, mas pode haver um melhor. Confira antes de confirmar.');
+        }
         return html;
     }
 
     function missingNote(preview) {
         const plan = preview.plan;
+        if (plan.exhaustive === false && !plan.life_short) {
+            return note(`<b>O Auto-Pay não conseguiu calcular este pagamento: há fontes diferentes demais na mesa.</b>
+                Ele não sabe dizer se falta mana. ${preview.mode === 'custom' ? 'Marque só as fontes que você vai usar' : 'Escolha as fontes em “Alterar pagamento”'} ou pague à mão.`, true);
+        }
         const missing = UI.mana((plan.missing || []).join(''));
         const tapped = preview.tapped_sources ? ` ${plural(preview.tapped_sources, 'fonte sua já está virada', 'fontes suas já estão viradas')}.` : '';
         const custom = preview.mode === 'custom' ? ' Marque mais fontes ou volte à sugestão.' : ' Você ainda pode pagar à mão.';
@@ -469,12 +478,16 @@ const AP = (function () {
         // pode estar na mesa. Nao e erro, e limite dele.
         const blind = preview.unrecognized || [];
         const half = preview.partial || [];
-        if (blind.length || half.length) {
+        // Aura ou carta de nome escolhido que pode estar numa fonte minha: ela ficou fora da sugestao
+        const held = preview.mode === 'custom' ? [] : (preview.held || []);
+        if (blind.length || half.length || held.length) {
             const parts = [];
+            if (held.length) parts.push(`deixou de fora as fontes que <b>${esc(held.join(', '))}</b> pode ter atingido (a mesa não sabe em que permanente ${held.length > 1 ? 'estão' : 'está'})`);
             if (blind.length) parts.push(`não usa <b>${esc(blind.join(', '))}</b> (sacrifício, custo para ativar ou texto que ele não lê)`);
             if (half.length) parts.push(`só lê uma parte da mana de <b>${esc(half.join(', '))}</b>`);
             return note(`<b>O Auto-Pay não fecha esta conta sozinho: falta ${missing || 'mana'}.</b>${tapped}
-                Ele ${parts.join(' e ')}. Se essa mana resolve, vire à mão e use “Pagar à mão”.`, true);
+                Ele ${parts.join(' e ')}. ${held.length ? 'Em “Alterar pagamento”, marque as fontes que não foram atingidas; ou vire à mão e use “Pagar à mão”.'
+                    : 'Se essa mana resolve, vire à mão e use “Pagar à mão”.'}`, true);
         }
         return note(`<b>Não dá para pagar: falta ${missing || 'mana'}.</b>${tapped}${custom}`, true);
     }
@@ -564,8 +577,13 @@ const AP = (function () {
         if (!told && (preview.partial || []).length) {
             html += note(`Têm outra habilidade de mana que o Auto-Pay não lê (ele só usa a que entende): <b>${esc(preview.partial.join(', '))}</b>.`);
         }
+        if (!told && (preview.held || []).length) {
+            const many = preview.held.length > 1;
+            html += note(`<b>${esc(preview.held.join(', '))}</b> no campo pode${many ? 'm' : ''} desligar ou trocar a mana de uma permanente, e a mesa não sabe de qual.
+                O Auto-Pay deixou de fora da sugestão as suas fontes que podem ter sido atingidas: em “Alterar pagamento”, marque as que não foram.`, true);
+        }
         if ((preview.warnings || []).length) {
-            html += note(`O Auto-Pay não calcula o efeito de <b>${esc(preview.warnings.join(', '))}</b> na mana. Se ele muda as suas fontes (aura, carta com nome escolhido, mana a mais), altere o pagamento ou pague à mão.`);
+            html += note(`O Auto-Pay não calcula o efeito de <b>${esc(preview.warnings.join(', '))}</b> na mana. Se ele muda as suas fontes (mana a mais, efeito de uma habilidade já usada), altere o pagamento ou pague à mão.`);
         }
         return html;
     }
@@ -631,10 +649,10 @@ const AP = (function () {
             </div>`;
         }
         return `<div class="ap-foot">
-            <button type="button" class="ap-btn is-main" data-act="confirm" ${ready ? '' : 'disabled'}>${UI.icon(pay.busy ? 'circle-notch' : 'check', pay.busy ? 'icon-spin' : '')}<span>${pay.busy ? 'Pagando...' : 'Confirmar pagamento'}</span></button>
+            <button type="button" class="ap-btn is-main" data-act="confirm" ${ready ? '' : 'disabled'}>${UI.icon(pay.busy ? 'circle-notch' : 'check', pay.busy ? 'icon-spin' : '')}<span>${pay.busy ? 'Pagando...' : 'Confirmar pagamento'}</span>${pay.busy ? '' : '<kbd>Enter</kbd>'}</button>
             <button type="button" class="ap-btn" data-act="edit" ${lock} aria-pressed="${pay.edit}">${pay.edit ? 'Ver o resumo' : 'Alterar pagamento'}</button>
             <button type="button" class="ap-btn" data-act="manual" ${lock}>Pagar à mão</button>
-            <button type="button" class="ap-btn" data-act="cancel">Cancelar</button>
+            <button type="button" class="ap-btn" data-act="cancel" title="Cancelar (Esc)">Cancelar</button>
         </div>`;
     }
 
@@ -660,23 +678,42 @@ const AP = (function () {
         return el ? el.getBoundingClientRect() : null;
     }
 
-    // Computador: ao lado da carta, encostado embaixo, sem cobrir a carta. Celular: folha de baixo.
+    // Computador: perto da carta, em pe sobre a doca da mao (as outras cartas da mao continuam a
+    // vista) e ao lado do total de vida do jogador, sem cobri-lo. Celular: folha de baixo.
     function place(root, shade, rect) {
         const sheet = sheetMode();
         root.classList.toggle('is-sheet', sheet);
         if (shade) shade.classList.toggle('is-sheet', sheet);
         if (sheet) {
-            root.style.left = '';
+            root.style.left = root.style.bottom = root.style.maxHeight = '';
             return;
         }
         const width = root.offsetWidth || 396;
         const gap = 14;
-        let left = window.innerWidth - width - 24;
-        if (rect && rect.width) {
-            left = rect.right + gap;
-            if (left + width > window.innerWidth - 12) left = rect.left - gap - width;
+        const dock = document.getElementById('myHandContainer');
+        const dockBox = dock && dock.getClientRects().length ? dock.getBoundingClientRect() : null;
+        let bottom = 12;
+        let maxLeft = window.innerWidth - width - 12;
+        if (dockBox && dockBox.height && dockBox.top > 380) {
+            bottom = Math.max(12, Math.round(window.innerHeight - dockBox.top + 8));
+            maxLeft = Math.min(maxLeft, Math.round(dockBox.right) - width);
         }
-        root.style.left = Math.max(12, Math.min(left, window.innerWidth - width - 12)) + 'px';
+        root.style.bottom = bottom + 'px';
+        root.style.maxHeight = `calc(100dvh - ${bottom + 12}px)`;
+        const clamp = value => Math.max(12, Math.min(value, maxLeft));
+        let left = clamp(rect && rect.width ? rect.left + rect.width / 2 - width / 2 : maxLeft);
+        // o total de vida do jogador fica a vista: o painel vai para o lado dele (de preferencia o
+        // direito, que as fontes de mana ficam do lado esquerdo das fileiras)
+        const lifeEl = document.querySelector('.player-area.is-me .player-life');
+        const life = lifeEl ? lifeEl.getBoundingClientRect() : null;
+        const covers = value => life && life.width && life.bottom < window.innerHeight - bottom
+            && value < life.right + gap && value + width > life.left - gap;
+        if (covers(left)) {
+            const right = clamp(life.right + gap);
+            const other = clamp(life.left - gap - width);
+            left = !covers(right) ? right : (!covers(other) ? other : left);
+        }
+        root.style.left = Math.round(left) + 'px';
     }
 
     // Enquanto o painel esta aberto, as fontes do plano ficam marcadas no campo
@@ -917,6 +954,9 @@ const AP = (function () {
     document.addEventListener('keydown', function (e) {
         if (!pay && !poolBox) return;
         if (cfDialogNow || asking) return;   // a pergunta de confirmacao esta por cima
+        // Escrevendo na conversa (ou em outro campo da mesa): as teclas sao do campo, nao do painel
+        const field = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+        if (field && !field.closest('.ap-panel')) return;
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
