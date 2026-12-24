@@ -1,0 +1,910 @@
+/* AUTOPAY: Assistente de Jogo na mesa: Auto-Pay (painel de pagamento) e reserva de mana.
+
+   Carregado depois do script da partida (game.html) e usa o que ele ja tem: gameState, mySeat,
+   sendAction, moveCard, showToast, askConfirm, UI... Aqui fica SO a tela. Quem le as cartas,
+   calcula e confere o pagamento e o servidor (engine/assist e as acoes autopay_* do consumer):
+   nada do que a tela manda e aceito sem ser recalculado la.
+
+   Com o Auto-Pay ligado, jogar da mao ou da zona de comando uma carta que nao e terreno abre
+   antes o painel; nada muda na mesa ate o jogador confirmar. Desligado, este arquivo nao muda
+   nenhuma jogada: so desenha a reserva de mana de quem tiver mana nela. */
+const AP = (function () {
+    'use strict';
+
+    const TYPES = ['W', 'U', 'B', 'R', 'G', 'C'];
+    const MANA_NAMES = { W: 'Branca', U: 'Azul', B: 'Preta', R: 'Vermelha', G: 'Verde', C: 'Incolor' };
+    const CAST_ZONES = ['hand', 'command'];
+    const esc = escapeHtml;
+
+    let pay = null;          // painel de pagamento aberto
+    let poolBox = null;      // editor da reserva aberto
+    let reqSeq = 0;          // numero de cada pedido: resposta de pedido antigo e descartada
+    let batch = null;        // jogadas para o campo interceptadas no mesmo instante (arrasto de varias cartas)
+    let touchedAt = 0;       // quando o jogador mexeu na caixa das configuracoes
+
+    // ---------------------------------------------------------------- leitura do estado
+    function seatAssist(seat) {
+        return (((gameState && gameState.assist) || {}).seats || {})[seat] || {};
+    }
+
+    function enabled() {
+        return !IS_SPECTATOR && seatAssist(mySeat).autopay === true;
+    }
+
+    function poolOf(seat) {
+        const saved = ((gameState && gameState.mana_pool) || {})[seat] || {};
+        const pool = {};
+        TYPES.forEach(mana => { pool[mana] = Math.max(0, Number(saved[mana]) || 0); });
+        return pool;
+    }
+
+    function poolTotal(pool) {
+        return TYPES.reduce((total, mana) => total + (pool[mana] || 0), 0);
+    }
+
+    // A carta, se estiver na minha mao ou na minha zona de comando
+    function myCard(id) {
+        const zones = gameState && gameState.zones_data && gameState.zones_data[mySeat];
+        if (!zones) return null;
+        for (const zone of CAST_ZONES) {
+            const card = (zones[zone] || []).find(item => item.id === id);
+            if (card) return { card, zone };
+        }
+        return null;
+    }
+
+    function isLand(card) {
+        return /\bland\b/i.test(String(card.type_line || '').split(' // ')[0]);
+    }
+
+    function online() {
+        return NET.online && socket && socket.readyState === WebSocket.OPEN;
+    }
+
+    function sheetMode() {
+        return document.body.classList.contains('tq') || window.innerWidth <= 700;
+    }
+
+    function symbols(list) {
+        return UI.mana((list || []).map(mana => `{${mana}}`).join(''));
+    }
+
+    function poolSymbols(pool) {
+        return TYPES.filter(mana => pool[mana] > 0).map(mana =>
+            `<span class="ap-m">${symbols([mana])}${pool[mana] > 1 ? `<b>${Number(pool[mana])}</b>` : ''}</span>`).join('');
+    }
+
+    function plural(count, one, many) {
+        return `${count} ${count === 1 ? one : many}`;
+    }
+
+    // ---------------------------------------------------------------- interceptar a jogada
+    // So com o Auto-Pay ligado; so carta minha, da mao ou do comando, que nao seja terreno, indo
+    // para o MEU campo e de face para cima. Todo o resto segue como sempre.
+    function wants(id, data) {
+        if (!enabled() || !gameState || typeof id !== 'string') return null;
+        if (data && data.face_down) return null;
+        if (data && data.target_seat !== undefined && data.target_seat !== null && Number(data.target_seat) !== mySeat) return null;
+        const found = myCard(id);
+        if (!found || isLand(found.card)) return null;
+        return found;
+    }
+
+    const moveCardBase = moveCard;
+    moveCard = function (objId, zone, targetSeat = null, row = null) {
+        if (zone === 'battlefield' && online() && wants(objId, { target_seat: targetSeat })) {
+            closeModal();
+            closeZoneViewer();
+            open(objId, { row });
+            return;
+        }
+        return moveCardBase(objId, zone, targetSeat, row);
+    };
+
+    const sendActionBase = sendAction;
+    sendAction = function (action, data = {}) {
+        if (action === 'move_card' && data && data.zone === 'battlefield' && online() && wants(data.object_id, data)) {
+            // Soltar varias cartas de uma vez manda uma jogada por carta: espera o fim do gesto
+            if (!batch) {
+                batch = [];
+                setTimeout(flushBatch, 0);
+            }
+            batch.push(data);
+            return true;
+        }
+        return sendActionBase(action, data);
+    };
+
+    function flushBatch() {
+        const moves = batch || [];
+        batch = null;
+        if (moves.length === 1) {
+            open(moves[0].object_id, { row: moves[0].row || null, move: moves[0] });
+            return;
+        }
+        moves.forEach(data => sendActionBase('move_card', data));
+        if (moves.length) showToast('Várias cartas de uma vez: o Auto-Pay não abre. Jogue uma por vez para ele ajudar.', false, 3800);
+    }
+
+    // O "Auto-Pay (beta)" antigo adivinhava as fontes no navegador. As entradas dele (menu da
+    // carta e botao da janela da carta) agora abrem este painel, que e conferido pelo servidor.
+    openAutopayModal = function (card) {
+        if (card && card.id) open(card.id, {});
+    };
+
+    // ---------------------------------------------------------------- painel de pagamento
+    function newKey() {
+        return 'ap' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    }
+
+    function open(id, opts) {
+        if (IS_SPECTATOR || !gameState) return;
+        const found = myCard(id);
+        if (!found) {
+            showToast('Essa carta não está na sua mão nem na zona de comando.');
+            return;
+        }
+        if (!online()) {
+            warnOffline();
+            return;
+        }
+        close();
+        closePool();
+        closeModal();
+        hideContextMenu();
+        hideCardHoverPreview();
+        const root = document.createElement('div');
+        root.className = 'ap-panel';
+        root.id = 'apPanel';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-label', 'Auto-Pay: pagamento de ' + (found.card.name || 'carta'));
+        const shade = document.createElement('div');
+        shade.className = 'ap-shade';
+        shade.addEventListener('click', () => close());
+        root.addEventListener('click', onPanelClick);
+        pay = {
+            id, card: found.card, zone: found.zone, row: (opts && opts.row) || null, move: (opts && opts.move) || null,
+            key: newKey(), root, shade,
+            request: { face: 0, x: 0, adjust: 0, phyrexian: [], sources: null, choices: {}, prefer: 'safe' },
+            preview: null, req: 0, confirmReq: 0, loading: true, busy: false, edit: false, note: '', error: '', timer: null,
+        };
+        document.body.appendChild(shade);
+        document.body.appendChild(root);
+        ask(false);
+        if (!sheetMode()) {
+            const main = root.querySelector('.ap-btn.is-main');
+            if (main) main.focus({ preventScroll: true });
+        }
+    }
+
+    function close() {
+        if (!pay) return;
+        clearTimeout(pay.timer);
+        pay.root.remove();
+        pay.shade.remove();
+        pay = null;
+        markSources();
+    }
+
+    function ask(quiet) {
+        if (!pay) return;
+        pay.req = ++reqSeq;
+        pay.quiet = !!quiet;
+        if (!quiet) pay.loading = true;
+        const sent = sendActionBase('autopay_preview', Object.assign({ object_id: pay.id, req: pay.req }, pay.request));
+        if (!sent) {
+            pay.loading = false;
+            pay.error = 'Sem conexão: não deu para calcular o pagamento.';
+        }
+        paint();
+    }
+
+    function takePreview(preview) {
+        pay.preview = preview;
+        const asked = preview.request || {};
+        pay.request = {
+            face: preview.face || 0, x: asked.x || 0, adjust: asked.adjust || 0, phyrexian: asked.phyrexian || [],
+            sources: Array.isArray(asked.sources) ? asked.sources : null, choices: asked.choices || {},
+            prefer: asked.prefer === 'few' ? 'few' : 'safe',
+        };
+        pay.loading = false;
+    }
+
+    function onPreview(result) {
+        if (!pay || result.req !== pay.req) return;
+        if (!result.success) {
+            if (result.code === 'gone') {
+                close();
+                showToast(result.error || 'Essa carta não está mais na sua mão.');
+                return;
+            }
+            pay.loading = false;
+            pay.error = result.error || 'Não foi possível calcular o pagamento.';
+            paint();
+            return;
+        }
+        const before = pay.preview && pay.preview.sig;
+        takePreview(result.preview);
+        pay.error = '';
+        if (pay.quiet && before && before !== result.preview.sig) pay.note = 'A mesa mudou: o pagamento foi recalculado.';
+        paint();
+    }
+
+    function onConfirm(result) {
+        if (!pay || result.req !== pay.confirmReq) return;
+        if (result.success) {
+            close();
+            return;
+        }
+        pay.busy = false;
+        if (result.code === 'duplicate') {
+            close();
+            return;
+        }
+        if (result.code === 'gone') {
+            close();
+            showToast(result.error || 'Essa carta não está mais na sua mão.');
+            return;
+        }
+        if (result.preview) takePreview(result.preview);
+        if (result.code === 'stale') {
+            pay.note = 'A mesa mudou antes da confirmação. Nada foi pago: confira o pagamento de novo.';
+            pay.error = '';
+        } else {
+            pay.error = result.error || 'Não foi possível concluir o pagamento. Nada foi alterado.';
+        }
+        paint();
+    }
+
+    function confirmPay() {
+        if (!pay || pay.busy || pay.loading || !pay.preview || pay.preview.manual) return;
+        const plan = pay.preview.plan;
+        if (!plan || !plan.payable || (pay.preview.invalid_sources || []).length) return;
+        const send = lethalOk => {
+            if (!pay || !pay.busy) return;
+            pay.confirmReq = ++reqSeq;
+            const data = Object.assign({
+                object_id: pay.id, req: pay.confirmReq, rev: pay.preview.rev, sig: pay.preview.sig, key: pay.key,
+                row: pay.row, lethal_ok: lethalOk,
+            }, pay.request);
+            pay.busy = sendActionBase('autopay_confirm', data);
+            if (!pay.busy) {
+                pay.error = 'Sem conexão: o pagamento não foi enviado.';
+                paint();
+            }
+        };
+        const go = lethalOk => {
+            if (!pay || pay.busy) return;
+            pay.busy = true;      // o botao trava ja: um segundo clique nao manda outro pedido
+            pay.note = '';
+            pay.error = '';
+            paint();
+            send(lethalOk);
+        };
+        if (plan.lethal) {
+            askConfirm('Pagar e ficar sem vida?',
+                `Este pagamento custa ${plan.life_loss} de vida: você fica com ${plan.life_after} e sai da partida.`,
+                'Pagar assim mesmo', true).then(ok => { if (ok) go(true); });
+            return;
+        }
+        go(false);
+    }
+
+    // "Pagar a mao": a carta vai para o campo exatamente como iria sem o assistente
+    function payByHand() {
+        if (!pay || pay.busy) return;
+        const { id, row, move } = pay;
+        close();
+        if (move) sendActionBase('move_card', move);
+        else moveCardBase(id, 'battlefield', null, row);
+    }
+
+    function change(patch) {
+        if (!pay || pay.busy) return;
+        Object.assign(pay.request, patch);
+        pay.note = '';
+        pay.error = '';
+        ask(false);
+    }
+
+    // Fontes marcadas agora (as do plano, enquanto o jogador nao escolheu a dedo)
+    function chosenSources() {
+        if (Array.isArray(pay.request.sources)) return pay.request.sources.slice();
+        const plan = pay.preview && pay.preview.plan;
+        return plan ? plan.taps.map(tap => tap.id) : [];
+    }
+
+    function onPanelClick(e) {
+        const el = e.target.closest('[data-act]');
+        if (!el || !pay || el.disabled) return;
+        const act = el.dataset.act;
+        if (act === 'close' || act === 'cancel') close();
+        else if (act === 'confirm') confirmPay();
+        else if (act === 'manual') payByHand();
+        else if (act === 'edit') { pay.edit = !pay.edit; paint(); }
+        else if (act === 'face') change({ face: Number(el.dataset.face) || 0, x: 0, adjust: 0, phyrexian: [], sources: null, choices: {}, prefer: 'safe' });
+        // (sobre o pedido, nao sobre a previa: dois cliques seguidos somam dois)
+        else if (act === 'x') change({ x: Math.max(0, Math.min(99, (pay.request.x || 0) + Number(el.dataset.step))) });
+        else if (act === 'adjust') change({ adjust: Math.max(-30, Math.min(30, (pay.request.adjust || 0) + Number(el.dataset.step))) });
+        else if (act === 'phy') {
+            const index = Number(el.dataset.index);
+            const others = pay.request.phyrexian.filter(item => item !== index);
+            change({ phyrexian: el.dataset.life === '1' ? others.concat(index).sort((a, b) => a - b) : others });
+        }
+        else if (act === 'prefer') change({ prefer: el.dataset.prefer === 'few' ? 'few' : 'safe', sources: null, choices: {} });
+        else if (act === 'suggest') change({ prefer: 'safe', sources: null, choices: {} });
+        else if (act === 'src') {
+            const id = el.dataset.id;
+            const now = chosenSources();
+            const choices = Object.assign({}, pay.request.choices);
+            if (now.includes(id)) {
+                delete choices[id];
+                change({ sources: now.filter(item => item !== id), choices });
+            } else change({ sources: now.concat(id), choices });
+        }
+        else if (act === 'opt') {
+            const id = el.dataset.id;
+            const now = chosenSources();
+            const choices = Object.assign({}, pay.request.choices);
+            const option = Number(el.dataset.option);
+            if (choices[id] === option && now.includes(id)) delete choices[id];   // de novo na mesma: solta a escolha
+            else choices[id] = option;
+            change({ sources: now.includes(id) ? now : now.concat(id), choices });
+        }
+    }
+
+    // ---------------------------------------------------------------- desenho do painel
+    function stepper(act, value, canDown, canUp, label) {
+        return `<span class="ap-step">
+            <button type="button" class="ap-mini" data-act="${act}" data-step="-1" ${canDown ? '' : 'disabled'} aria-label="${label}: menos 1">${UI.icon('minus')}</button>
+            <b>${value}</b>
+            <button type="button" class="ap-mini" data-act="${act}" data-step="1" ${canUp ? '' : 'disabled'} aria-label="${label}: mais 1">${UI.icon('plus')}</button>
+        </span>`;
+    }
+
+    function note(text, bad, icon) {
+        return `<div class="ap-note${bad ? ' is-bad' : ''}">${UI.icon(icon || (bad ? 'warning-circle' : 'info'))}<div>${text}</div></div>`;
+    }
+
+    function generic(amount) {
+        const sign = amount < 0 ? '−' : '+';
+        return `${sign} ${UI.mana(`{${Math.abs(amount)}}`)}`;
+    }
+
+    function costRows(preview) {
+        const cost = preview.cost;
+        const rows = [];
+        if (cost.x_count) {
+            const max = cost.x_max;
+            const hint = max === undefined ? '' : `<small>com as fontes sugeridas, até ${Number(max)}</small>`;
+            rows.push(`<div class="ap-line"><span>Valor de X${cost.x_count > 1 ? ` (pago ${cost.x_count} vezes)` : ''}${hint}</span>${stepper('x', Number(cost.x), cost.x > 0, cost.x < 99, 'X')}</div>`);
+        }
+        (cost.phyrexian || []).forEach(item => {
+            rows.push(`<div class="ap-line"><span>${UI.mana(item.symbol)} mana phyrexiana</span>
+                <span class="ap-seg">
+                    <button type="button" class="ap-mini${item.life ? '' : ' is-on'}" data-act="phy" data-index="${Number(item.index)}" data-life="0" aria-pressed="${!item.life}">mana</button>
+                    <button type="button" class="ap-mini is-life${item.life ? ' is-on' : ''}" data-act="phy" data-index="${Number(item.index)}" data-life="1" aria-pressed="${!!item.life}">2 de vida</button>
+                </span></div>`);
+        });
+        if (cost.tax) rows.push(`<div class="ap-line"><span>Imposto do comandante</span><span class="ap-amount">${generic(cost.tax)}</span></div>`);
+        (cost.rules || []).forEach(rule => {
+            rows.push(`<div class="ap-line"><span>${esc(rule.name)}</span><span class="ap-amount">${generic(rule.amount)}</span></div>`);
+        });
+        const adjust = Number(cost.adjust) || 0;
+        const shown = adjust > 0 ? `+${adjust}` : (adjust < 0 ? `−${Math.abs(adjust)}` : '0');
+        rows.push(`<div class="ap-line"><span>Ajuste do genérico<small>para custo a mais ou a menos que a mesa não calcula</small></span>${stepper('adjust', shown, adjust > -30, adjust < 30, 'Ajuste do genérico')}</div>`);
+        return `<div><p class="ap-label">Custo</p><div class="ap-box">${rows.join('')}</div></div>`;
+    }
+
+    function hurtText(item) {
+        const parts = [];
+        if (item.damage) parts.push(`causa ${Number(item.damage)} de dano a você`);
+        if (item.life) parts.push(`custa ${Number(item.life)} de vida`);
+        return parts.length ? `<span class="ap-hurt">${parts.join(' e ')}</span>` : '';
+    }
+
+    function pic(image) {
+        return image ? `<img class="ap-pic" src="${esc(image)}" alt="" loading="lazy">` : '<span class="ap-pic"></span>';
+    }
+
+    function planRows(preview) {
+        const plan = preview.plan;
+        const rows = [];
+        if (Object.keys(plan.pool_used || {}).length) {
+            rows.push(`<li class="ap-tap"><span class="ap-pic is-pool">${UI.icon('drop')}</span>
+                <div class="ap-tap-text"><b>Reserva de mana</b><span>usar ${poolSymbols(plan.pool_used)}</span></div></li>`);
+        }
+        plan.taps.forEach(tap => {
+            const extra = (tap.notes || []).map(text => `<span class="ap-dim">${esc(text)}</span>`).join('');
+            rows.push(`<li class="ap-tap">${pic(tap.image)}
+                <div class="ap-tap-text"><b>${esc(tap.name)}</b><span>virar para gerar ${symbols(tap.mana)}</span>
+                ${hurtText(tap)}${tap.warn ? `<span class="ap-warn">${esc(tap.warn)}</span>` : ''}${extra}</div></li>`);
+        });
+        (plan.life_parts || []).filter(part => part.kind === 'phyrexian').forEach(part => {
+            rows.push(`<li class="ap-tap"><span class="ap-pic is-life">${UI.icon('heart')}</span>
+                <div class="ap-tap-text"><b>Mana phyrexiana</b><span class="ap-hurt">pagar ${Number(part.amount)} de vida no lugar da mana</span></div></li>`);
+        });
+        if (!rows.length && plan.payable) rows.push('<li class="ap-tap"><div class="ap-tap-text"><span>Nada a pagar: o custo é zero.</span></div></li>');
+        const title = preview.mode === 'custom' ? 'Sua escolha' : (preview.mode === 'few' ? 'Com menos permanentes' : 'Pagamento sugerido');
+        let html = rows.length ? `<div><p class="ap-label">${title}</p><div class="ap-box"><ul class="ap-taps">${rows.join('')}</ul></div></div>` : '';
+        if (!plan.payable) html += missingNote(preview);
+        return html;
+    }
+
+    function missingNote(preview) {
+        const plan = preview.plan;
+        const missing = UI.mana((plan.missing || []).join(''));
+        const tapped = preview.tapped_sources ? ` ${plural(preview.tapped_sources, 'fonte sua já está virada', 'fontes suas já estão viradas')}.` : '';
+        const custom = preview.mode === 'custom' ? ' Marque mais fontes ou volte à sugestão.' : ' Você ainda pode pagar à mão.';
+        // Fontes que o Auto-Pay nao le (ou le pela metade): a mana pode estar na mesa. Nao e erro, e limite dele.
+        const unread = [...(preview.partial || []), ...(preview.unrecognized || [])];
+        if (unread.length) {
+            return note(`<b>O Auto-Pay não fecha esta conta sozinho: falta ${missing || 'mana'}.</b>${tapped}
+                Ele não lê toda a mana de <b>${esc(unread.join(', '))}</b>: se ela resolve, vire à mão e use “Pagar à mão”.`, true);
+        }
+        return note(`<b>Não dá para pagar: falta ${missing || 'mana'}.</b>${tapped}${custom}`, true);
+    }
+
+    function sourceRows(preview) {
+        const chosen = new Set(chosenSources());
+        const used = {};
+        ((preview.plan && preview.plan.taps) || []).forEach(tap => { used[tap.id] = tap.option; });
+        const pinned = pay.request.choices || {};
+        const invalid = new Set(preview.invalid_sources || []);
+        if (!preview.sources.length) return note('Nenhuma permanente sua foi reconhecida como fonte de mana.', false);
+        const rows = preview.sources.map(source => {
+            const usable = !source.tapped && source.options.length > 0;
+            const on = chosen.has(source.id) && usable;
+            let state = '';
+            if (source.tapped) state = '<span class="ap-dim">já virada</span>';
+            else if (!source.options.length) state = `<span class="ap-dim">${esc(source.blocked || 'não paga esta carta')}</span>`;
+            const options = usable ? source.options.map(option => {
+                const active = on && used[source.id] === option.i;
+                const hurt = option.damage || option.life;
+                const title = [hurt ? `perde ${Number(option.damage) + Number(option.life)} de vida` : '', option.spend || ''].filter(Boolean).join(' · ');
+                return `<button type="button" class="ap-mini${active ? ' is-on' : ''}${hurt ? ' is-hurt' : ''}" data-act="opt" data-id="${esc(source.id)}" data-option="${Number(option.i)}"
+                    aria-pressed="${active}" title="${esc(title || 'gerar esta mana')}">${symbols(option.mana)}</button>`;
+            }).join('') : '';
+            const hurts = usable && source.options.every(option => option.damage || option.life)
+                ? `<span class="ap-hurt">virar custa vida</span>` : (usable && source.options.some(option => option.damage || option.life) ? '<span class="ap-dim">contorno vermelho: essa mana custa vida</span>' : '');
+            const notes = (source.notes || []).map(text => `<span class="ap-dim">${esc(text)}</span>`).join('')
+                + (source.partial ? '<span class="ap-dim">tem outra habilidade de mana que o Auto-Pay não lê</span>' : '');
+            const pin = on && pinned[source.id] !== undefined ? '<span class="ap-dim">mana escolhida por você</span>' : '';
+            return `<li class="ap-tap${usable ? '' : ' is-off'}">
+                <button type="button" class="ap-check${on ? ' is-on' : ''}" data-act="src" data-id="${esc(source.id)}" ${usable ? '' : 'disabled'}
+                    aria-pressed="${on}" aria-label="${on ? 'Tirar' : 'Usar'} ${esc(source.name)}">${UI.icon('check')}</button>
+                ${pic(source.image)}
+                <div class="ap-tap-text"><b>${esc(source.name)}</b>${state}${options ? `<div class="ap-opts">${options}</div>` : ''}
+                ${hurts}${source.warn ? `<span class="ap-warn">${esc(source.warn)}</span>` : ''}${invalid.has(source.id) ? '<span class="ap-hurt">não pode ser usada agora</span>' : ''}${notes}${pin}</div></li>`;
+        }).join('');
+        let html = `<div><p class="ap-label">Suas fontes de mana: marque as que vai virar</p><div class="ap-box"><ul class="ap-taps">${rows}</ul></div></div>`;
+        if (preview.plan && !preview.plan.payable) html += missingNote(preview);
+        return html;
+    }
+
+    function summary(preview) {
+        const plan = preview.plan;
+        const life = plan.life_loss
+            ? `<span class="ap-v is-bad">−${Number(plan.life_loss)} <small>(${Number(preview.life)} → ${Number(plan.life_after)})</small></span>`
+            : '<span class="ap-v">sem perda</span>';
+        const effects = (plan.effects || []).map(text => `<li>${esc(text)}</li>`).join('');
+        const lethal = plan.lethal ? '<li><b>Você fica sem vida e sai da partida.</b></li>' : '';
+        return `<div class="ap-sum">
+            <span class="ap-k">Mana</span><span class="ap-v">${UI.mana(plan.mana_used)}</span>
+            <span class="ap-k">Viradas</span><span class="ap-v">${plural(plan.taps.length, 'permanente', 'permanentes')}</span>
+            <span class="ap-k">Vida</span>${life}
+            ${effects || lethal ? `<ul class="ap-effects">${lethal}${effects}</ul>` : ''}
+        </div>`;
+    }
+
+    function alternatives(preview) {
+        let html = '';
+        (preview.alternatives || []).forEach(alt => {
+            const plan = alt.plan;
+            const life = plan.life_loss ? `, <i>−${Number(plan.life_loss)} de vida</i>` : ', sem perder vida';
+            html += `<button type="button" class="ap-alt" data-act="prefer" data-prefer="${alt.prefer === 'few' ? 'few' : 'safe'}">${UI.icon('swap')}
+                <span>${esc(alt.label)}<small>${plural(plan.taps.length, 'permanente', 'permanentes')}${life}</small></span></button>`;
+        });
+        if (preview.mode === 'custom') {
+            html += `<button type="button" class="ap-alt" data-act="suggest">${UI.icon('magic-wand')}<span>Voltar à sugestão do Auto-Pay</span></button>`;
+        }
+        return html;
+    }
+
+    function warnings(preview) {
+        let html = '';
+        (preview.notes || []).forEach(item => {
+            html += note(`${esc(item.text)} <b>O Auto-Pay não cobra isso:</b> use o ajuste do genérico ou pague à mão.`);
+        });
+        if ((preview.cost_warnings || []).length) {
+            html += note(`Pode mudar o custo e a mesa não calcula: <b>${esc(preview.cost_warnings.join(', '))}</b>. Use o ajuste do genérico.`);
+        }
+        if ((preview.alt_costs || []).length) {
+            html += note(`Há outro jeito de pagar na mesa: <b>${esc(preview.alt_costs.join(', '))}</b>. O Auto-Pay cobra o custo de mana normal; para usar o outro jeito, escolha “Pagar à mão”.`);
+        }
+        // Quando a conta nao fecha, o aviso de "falta mana" ja cita essas fontes: nao repetir
+        const told = !!(preview.plan && !preview.plan.payable);
+        if (!told && (preview.unrecognized || []).length) {
+            html += note(`Fontes que o Auto-Pay não usa sozinho (vire à mão): <b>${esc(preview.unrecognized.join(', '))}</b>.`);
+        }
+        if (!told && (preview.partial || []).length) {
+            html += note(`Têm outra habilidade de mana que o Auto-Pay não lê (ele só usa a que entende): <b>${esc(preview.partial.join(', '))}</b>.`);
+        }
+        if ((preview.warnings || []).length) {
+            html += note(`Efeitos de mana que a mesa não calcula: <b>${esc(preview.warnings.join(', '))}</b>. Confira o pagamento.`);
+        }
+        return html;
+    }
+
+    function headHtml() {
+        const preview = pay.preview;
+        const face = preview && preview.faces[preview.face];
+        const name = face ? face.name : (pay.card.name || 'Carta');
+        const image = pay.card.image_small || pay.card.image_normal || '';
+        let cost = '';
+        if (preview && preview.cost && !preview.manual) {
+            const text = preview.cost.text || '';
+            cost = `<span>Custo ${UI.mana(text)}</span>`;
+            if (preview.cost.final !== text) cost += `${UI.icon('arrow-right', 'ap-arrow')}<span>a pagar <b>${UI.mana(preview.cost.final)}</b></span>`;
+        } else if (preview && face && face.mana_cost) cost = `<span>Custo ${UI.mana(face.mana_cost)}</span>`;
+        return `<div class="ap-head">
+            ${image ? `<img class="ap-thumb" src="${esc(image)}" alt="">` : '<span class="ap-thumb"></span>'}
+            <div class="ap-title"><div class="ap-kicker">Auto-Pay</div><h3>${esc(name)}</h3><div class="ap-cost">${cost}</div></div>
+            <button type="button" class="ap-x" data-act="close" aria-label="Cancelar" title="Cancelar (Esc)">${UI.icon('x')}</button>
+        </div>`;
+    }
+
+    function facesHtml(preview) {
+        if (!preview.faces || preview.faces.length < 2) return '';
+        return `<div><p class="ap-label">Qual face ou metade</p><div class="ap-faces">${preview.faces.map(face =>
+            `<button type="button" class="ap-mini${face.index === preview.face ? ' is-on' : ''}" data-act="face" data-face="${Number(face.index)}" aria-pressed="${face.index === preview.face}">
+                <span>${esc(face.name)}</span>${face.is_land ? '<small>terreno</small>' : UI.mana(face.mana_cost)}</button>`).join('')}</div></div>`;
+    }
+
+    function bodyHtml() {
+        const preview = pay.preview;
+        if (!preview) {
+            return pay.error ? note(esc(pay.error), true)
+                : `<div class="ap-loading">${UI.icon('circle-notch', 'icon-spin')}<span>Calculando o pagamento...</span></div>`;
+        }
+        let html = '';
+        if (pay.note) html += note(esc(pay.note), false, 'arrows-clockwise');
+        if (pay.error) html += note(esc(pay.error), true);
+        html += facesHtml(preview);
+        if (preview.manual) {
+            html += note(`<b>${esc(preview.manual.text)}</b>`, false, 'hand-palm');
+            (preview.notes || []).forEach(item => { html += note(esc(item.text)); });
+            return html;
+        }
+        html += costRows(preview);
+        html += pay.edit ? sourceRows(preview) : planRows(preview);
+        if (preview.plan.payable) html += summary(preview);
+        html += alternatives(preview);
+        html += warnings(preview);
+        return html;
+    }
+
+    function footHtml() {
+        const preview = pay.preview;
+        const manual = !preview || !!preview.manual;
+        const plan = preview && preview.plan;
+        const ready = !manual && plan && plan.payable && !(preview.invalid_sources || []).length && !pay.loading && !pay.busy;
+        const lock = pay.busy ? 'disabled' : '';
+        if (manual) {
+            return `<div class="ap-foot is-two">
+                <button type="button" class="ap-btn is-main" data-act="manual" ${preview ? lock : 'disabled'}>${UI.icon('hand-palm')}<span>Pagar à mão</span></button>
+                <button type="button" class="ap-btn" data-act="cancel" style="grid-column: 1 / -1">Cancelar<kbd>Esc</kbd></button>
+            </div>`;
+        }
+        return `<div class="ap-foot">
+            <button type="button" class="ap-btn is-main" data-act="confirm" ${ready ? '' : 'disabled'}>${UI.icon(pay.busy ? 'circle-notch' : 'check', pay.busy ? 'icon-spin' : '')}<span>${pay.busy ? 'Pagando...' : 'Confirmar pagamento'}</span></button>
+            <button type="button" class="ap-btn" data-act="edit" ${lock} aria-pressed="${pay.edit}">${pay.edit ? 'Ver o resumo' : 'Alterar pagamento'}</button>
+            <button type="button" class="ap-btn" data-act="manual" ${lock}>Pagar à mão</button>
+            <button type="button" class="ap-btn" data-act="cancel">Cancelar</button>
+        </div>`;
+    }
+
+    function paint() {
+        if (!pay) return;
+        const root = pay.root;
+        const old = root.querySelector('.ap-body');
+        const scroll = old ? old.scrollTop : 0;
+        const focused = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+        root.innerHTML = `${headHtml()}<div class="ap-body">${bodyHtml()}</div>${footHtml()}`;
+        const body = root.querySelector('.ap-body');
+        if (body) body.scrollTop = pay.note || pay.error ? 0 : scroll;
+        if (focused) {
+            const again = root.querySelector(`.ap-foot [data-act="${focused}"]:not(:disabled)`);
+            if (again) again.focus({ preventScroll: true });
+        }
+        place(root, pay.shade, anchorOf(pay.id));
+        markSources();
+    }
+
+    function anchorOf(id) {
+        const el = document.querySelector(`#myHand .card[data-id="${id}"]`) || document.querySelector(`#commanderCards .card[data-id="${id}"]`);
+        return el ? el.getBoundingClientRect() : null;
+    }
+
+    // Computador: ao lado da carta, encostado embaixo, sem cobrir a carta. Celular: folha de baixo.
+    function place(root, shade, rect) {
+        const sheet = sheetMode();
+        root.classList.toggle('is-sheet', sheet);
+        if (shade) shade.classList.toggle('is-sheet', sheet);
+        if (sheet) {
+            root.style.left = '';
+            return;
+        }
+        const width = root.offsetWidth || 396;
+        const gap = 14;
+        let left = window.innerWidth - width - 24;
+        if (rect && rect.width) {
+            left = rect.right + gap;
+            if (left + width > window.innerWidth - 12) left = rect.left - gap - width;
+        }
+        root.style.left = Math.max(12, Math.min(left, window.innerWidth - width - 12)) + 'px';
+    }
+
+    // Enquanto o painel esta aberto, as fontes do plano ficam marcadas no campo
+    function markSources() {
+        document.querySelectorAll('.card.ap-src, .card.ap-casting').forEach(el => el.classList.remove('ap-src', 'ap-src-hurt', 'ap-casting'));
+        if (!pay) return;
+        const plan = pay.preview && pay.preview.plan;
+        ((plan && plan.taps) || []).forEach(tap => {
+            document.querySelectorAll(`.player-battlefield .card[data-id="${tap.id}"]`).forEach(el => {
+                el.classList.add('ap-src');
+                if (tap.damage || tap.life) el.classList.add('ap-src-hurt');
+            });
+        });
+        document.querySelectorAll(`#myHand .card[data-id="${pay.id}"], #commanderCards .card[data-id="${pay.id}"]`).forEach(el => el.classList.add('ap-casting'));
+    }
+
+    // A mesa mudou com o painel aberto: refaz a conta (ou fecha, se a carta saiu da mao)
+    function onState() {
+        if (!pay) return;
+        if (!myCard(pay.id)) {
+            const waiting = pay.busy;
+            close();
+            if (!waiting) showToast('A carta saiu da mão: o pagamento foi fechado.', false);
+            return;
+        }
+        if (pay.busy || pay.loading) return;
+        clearTimeout(pay.timer);
+        pay.timer = setTimeout(() => { if (pay && !pay.busy) ask(true); }, 160);
+    }
+
+    // ---------------------------------------------------------------- reserva de mana
+    function drawRows() {
+        if (!gameState || !gameState.players) return;
+        gameState.players.forEach(player => {
+            const seat = player.seat_position;
+            const area = document.getElementById(`playerArea-${seat}`);
+            const header = area && area.querySelector('.player-header');
+            if (!header) return;
+            const mine = seat === mySeat && !IS_SPECTATOR;
+            const pool = poolOf(seat);
+            const total = poolTotal(pool);
+            const on = mine && enabled();
+            let html = '';
+            if (on) {
+                html += `<button type="button" class="ap-flag" data-ap="settings" title="Auto-Pay ligado: ao jogar uma carta, a mesa sugere o pagamento. Clique para abrir o Assistente de Jogo.">${UI.icon('magic-wand')}Auto-Pay ligado</button>`;
+            }
+            if (mine && (on || total)) {
+                html += `<button type="button" class="ap-pool" data-ap="pool" title="Sua reserva de mana (todos veem). Clique para ajustar; ela esvazia ao passar o turno.">
+                    <span>Reserva</span>${total ? poolSymbols(pool) : '<em>vazia</em>'}${UI.icon('pencil-simple')}</button>`;
+            } else if (total) {
+                html += `<span class="ap-pool is-readonly" title="Reserva de mana de ${esc(player.nickname)}"><span>Reserva</span>${poolSymbols(pool)}</span>`;
+            }
+            let row = area.querySelector('.ap-row');
+            if (!row) {
+                if (!html) return;
+                row = document.createElement('div');
+                row.className = 'ap-row';
+                row.addEventListener('click', onRowClick);
+                header.after(row);
+            }
+            if (row.dataset.sig !== html) {
+                row.dataset.sig = html;
+                row.innerHTML = html;
+            }
+        });
+    }
+
+    function onRowClick(e) {
+        const el = e.target.closest('[data-ap]');
+        if (!el) return;
+        e.stopPropagation();
+        if (el.dataset.ap === 'settings') openSettings();
+        else if (el.dataset.ap === 'pool') openPool(el);
+    }
+
+    function openPool(anchor) {
+        if (IS_SPECTATOR) return;
+        if (poolBox) { closePool(); return; }
+        close();
+        hideContextMenu();
+        const root = document.createElement('div');
+        root.className = 'ap-panel is-pool';
+        root.id = 'apPool';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-label', 'Reserva de mana');
+        const shade = document.createElement('div');
+        shade.className = 'ap-shade';
+        shade.addEventListener('click', closePool);
+        root.addEventListener('click', onPoolClick);
+        poolBox = { root, shade, rect: anchor ? anchor.getBoundingClientRect() : null };
+        document.body.appendChild(shade);
+        document.body.appendChild(root);
+        paintPool();
+    }
+
+    function closePool() {
+        if (!poolBox) return;
+        poolBox.root.remove();
+        poolBox.shade.remove();
+        poolBox = null;
+    }
+
+    function paintPool() {
+        if (!poolBox) return;
+        const pool = poolOf(mySeat);
+        const total = poolTotal(pool);
+        const rows = TYPES.map(mana => `<div class="ap-line"><span>${symbols([mana])}${MANA_NAMES[mana]}</span>
+            <span class="ap-step">
+                <button type="button" class="ap-mini" data-mana="${mana}" data-step="-1" ${pool[mana] > 0 ? '' : 'disabled'} aria-label="${MANA_NAMES[mana]}: menos 1">${UI.icon('minus')}</button>
+                <b>${pool[mana]}</b>
+                <button type="button" class="ap-mini" data-mana="${mana}" data-step="1" ${pool[mana] < 99 ? '' : 'disabled'} aria-label="${MANA_NAMES[mana]}: mais 1">${UI.icon('plus')}</button>
+            </span></div>`).join('');
+        poolBox.root.innerHTML = `
+            <div class="ap-head">
+                <div class="ap-title"><div class="ap-kicker">Reserva de mana</div><div class="ap-cost"><span>Todos veem. Esvazia ao passar o turno.</span></div></div>
+                <button type="button" class="ap-x" data-close="1" aria-label="Fechar">${UI.icon('x')}</button>
+            </div>
+            <div class="ap-body"><div class="ap-pool-list">${rows}</div></div>
+            <div class="ap-foot is-two">
+                <button type="button" class="ap-btn" data-clear="1" ${total ? '' : 'disabled'}>${UI.icon('eraser')}Esvaziar</button>
+                <button type="button" class="ap-btn" data-close="1">Fechar</button>
+            </div>`;
+        const root = poolBox.root;
+        const sheet = sheetMode();
+        root.classList.toggle('is-sheet', sheet);
+        poolBox.shade.classList.toggle('is-sheet', sheet);
+        // No computador a sombra nao aparece, mas um clique fora fecha (ver o ouvinte do documento)
+        if (sheet) {
+            root.style.left = root.style.top = root.style.bottom = '';
+            return;
+        }
+        const rect = poolBox.rect;
+        const width = root.offsetWidth || 268;
+        const height = root.offsetHeight || 330;
+        let left = rect ? rect.left : window.innerWidth - width - 24;
+        let top = rect ? rect.bottom + 8 : 80;
+        if (top + height > window.innerHeight - 12) {
+            top = Math.max(12, window.innerHeight - 12 - height);
+            if (rect) left = rect.right + 10;
+        }
+        root.style.left = Math.max(12, Math.min(left, window.innerWidth - width - 12)) + 'px';
+        root.style.top = top + 'px';
+        root.style.bottom = 'auto';
+    }
+
+    function onPoolClick(e) {
+        const el = e.target.closest('button');
+        if (!el || el.disabled) return;
+        if (el.dataset.close) closePool();
+        else if (el.dataset.clear) sendActionBase('mana_pool', { clear: true });
+        else if (el.dataset.mana) sendActionBase('mana_pool', { mana: el.dataset.mana, delta: Number(el.dataset.step) });
+    }
+
+    document.addEventListener('mousedown', function (e) {
+        if (poolBox && !sheetMode() && !poolBox.root.contains(e.target) && !e.target.closest('.ap-pool')) closePool();
+    }, true);
+
+    // ---------------------------------------------------------------- configuracoes
+    function settingsHtml() {
+        const modules = ((gameState && gameState.assist) || {}).modules || [];
+        return `<h3>${UI.icon('magic-wand', 'icon-sm')} Assistente de Jogo</h3>
+            <p class="ap-set-note">Ajuda opcional, só para você, e vale em qualquer aparelho. A mesa continua manual: o assistente sugere e você confirma.</p>
+            ${modules.map(module => module.available ? `
+                <label class="settings-check">
+                    <input type="checkbox" id="apModule-${esc(module.key)}" onchange="AP.toggle('${esc(module.key)}', this)">
+                    <span><b>${esc(module.name)}</b> · ${esc(module.title)}</span>
+                </label>
+                <p class="cf-settings-note">${esc(module.description)}</p>` : `
+                <label class="settings-check is-soon">
+                    <input type="checkbox" disabled>
+                    <span>${esc(module.title)}<i class="ap-soon">em breve</i></span>
+                </label>`).join('')}`;
+    }
+
+    function syncSettings() {
+        const content = document.querySelector('#settingsModal .settings-content');
+        if (!content || IS_SPECTATOR) return;
+        let section = document.getElementById('apSettings');
+        if (!section) {
+            section = document.createElement('div');
+            section.className = 'settings-section';
+            section.id = 'apSettings';
+            content.insertBefore(section, content.querySelector('.settings-section'));
+        }
+        const html = settingsHtml();
+        if (section.dataset.sig !== html) {
+            section.dataset.sig = html;
+            section.innerHTML = html;
+        }
+        // Logo depois de marcar, espera o servidor confirmar em vez de piscar de volta
+        if (Date.now() - touchedAt > 1500) {
+            const mine = seatAssist(mySeat);
+            section.querySelectorAll('input[id^="apModule-"]').forEach(box => { box.checked = mine[box.id.slice(9)] === true; });
+        }
+    }
+
+    function toggle(module, box) {
+        if (sendActionBase('assist_set', { module, value: box.checked })) {
+            touchedAt = Date.now();
+            if (module === 'autopay') {
+                showToast(box.checked
+                    ? 'Auto-Pay ligado: ao jogar uma carta, a mesa sugere o pagamento e espera você confirmar.'
+                    : 'Auto-Pay desligado: as cartas voltam a ir direto para o campo.', false, 3600);
+                if (!box.checked) close();
+            }
+        } else box.checked = !box.checked;
+    }
+
+    function openSettings() {
+        if (IS_SPECTATOR) return;
+        syncSettings();
+        openSettingsModal();
+        const section = document.getElementById('apSettings');
+        if (!section) return;
+        section.scrollIntoView({ block: 'nearest' });
+        section.classList.add('ap-flash');
+        setTimeout(() => section.classList.remove('ap-flash'), 1400);
+    }
+
+    // ---------------------------------------------------------------- ganchos da mesa
+    cfAfterRender.push(function () {
+        drawRows();
+        syncSettings();
+        paintPool();
+        markSources();
+    });
+
+    const handleMessageBase = handleMessage;
+    handleMessage = function (data) {
+        handleMessageBase(data);
+        try {
+            if (data && data.type === 'action_result' && data.result) {
+                if (data.action === 'autopay_preview') onPreview(data.result);
+                else if (data.action === 'autopay_confirm') onConfirm(data.result);
+            } else if (data && data.type === 'game_state') onState();
+        } catch (err) { console.error(err); }
+    };
+
+    // Teclas, antes dos atalhos da mesa: Esc cancela, Enter confirma; os atalhos do jogo nao
+    // valem enquanto o painel esta aberto (nada acontece na mesa por engano no meio do pagamento)
+    document.addEventListener('keydown', function (e) {
+        if (!pay && !poolBox) return;
+        if (cfDialogNow) return;   // a pergunta de confirmacao esta por cima
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (poolBox) closePool();
+            else close();
+            return;
+        }
+        if (!pay || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab') return;
+        e.stopPropagation();
+        if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button, input, textarea, select'))) {
+            e.preventDefault();
+            confirmPay();
+        }
+    }, true);
+
+    window.addEventListener('resize', function () {
+        if (pay) place(pay.root, pay.shade, anchorOf(pay.id));
+        if (poolBox) paintPool();
+    });
+
+    return { open, close, toggle, openSettings, openPool, enabled };
+})();
