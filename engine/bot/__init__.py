@@ -1,0 +1,46 @@
+"""BOT: partida contra a maquina.
+
+O bot e um jogador sentado sem navegador. Ele age no SERVIDOR pelas mesmas acoes de mesa que
+um jogador usa (comprar, mover carta, virar, mudar vida, passar o turno...), por isso registro,
+desfazer, replay e sincronizacao funcionam sem nada especial. A mesa continua manual para os
+humanos: nada aqui aplica regra de Magic as jogadas deles.
+
+Arquivos:
+    cards.py    le a carta por padroes estritos do texto Oracle (sem Django): tipo, papel, efeitos claros
+    combat.py   conta de combate com palavras-chave (sem Django)
+    view.py     le a mesa do banco: o que o bot pode ver (a propria mao e o que e publico)
+    actor.py    executa as acoes de mesa em nome do assento do bot
+    effects.py  aplica na mesa os efeitos que cards.py reconheceu
+    brains.py   os quatro niveis (Noob, Medio, Bom, Hard): decisoes diferentes de verdade
+    turn.py     o turno do bot, um passo por vez (o mesmo codigo roda ao vivo e na simulacao)
+    fight.py    protocolo de combate: bot ataca humano, humano ataca bot, bot contra bot
+    runner.py   ritmo ao vivo: uma tarefa por partida, pausa, forcar passar, retomada apos reinicio
+    setup.py    cria a partida solo (perfis de sistema dos bots, assentos, mulligans)
+    sim.py      partidas bot contra bot sem navegador, com conferencia de estado
+
+O que o bot NAO faz esta escrito em LIMITS (mostrado na tela de entrada) e no relatorio.
+"""
+
+LEVELS = ('noob', 'medio', 'bom', 'hard')
+LEVEL_NAMES = {'noob': 'Noob', 'medio': 'Médio', 'bom': 'Bom', 'hard': 'Hard'}
+LEVEL_NOTES = {
+    'noob': 'Joga quase ao acaso, esquece de atacar e bloqueia mal.',
+    'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
+    'bom': 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave.',
+    'hard': 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados, checagem de letal e relógio da corrida.',
+}
+MAX_BOTS = 3
+
+# O que o bot nao sabe fazer nesta versao (texto unico: tela de entrada e relatorio)
+LIMITS = (
+    'Não anula mágicas e não joga nada no turno dos outros: remoção e truques só no turno dele.',
+    'Não ativa habilidades (fora gerar mana e equipar) nem usa planeswalkers: não os joga.',
+    'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
+    '(entrar em campo com efeito simples, bônus de equipamento e aura). O resto aparece no registro para você aplicar.',
+    'Não joga mágicas de custo X, com custo adicional ou alternativo, nem cartas que não entende.',
+    'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
+)
+
+
+def level_name(level):
+    return LEVEL_NAMES.get(level, 'Bot')

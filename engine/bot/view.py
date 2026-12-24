@@ -1,0 +1,276 @@
+"""BOT: o que o bot ve da mesa, lido do banco agora.
+
+Sem trapaca: do que e escondido o bot so le a PROPRIA mao. Das maos e bibliotecas dos outros
+entra apenas a quantidade (que e publica na mesa). A biblioteca do bot so e lida por effects.py
+quando uma carta manda procurar nela.
+"""
+from dataclasses import dataclass, field
+
+from . import cards as C
+from .combat import Unit
+
+BOT_KEY = 'bot'            # onde o estado dos bots mora em Game.table_state
+_PLUS, _MINUS = '+1/+1', '-1/-1'
+
+
+@dataclass
+class Perm:
+    """Uma carta ou ficha, com o que vale agora (marcadores, anexos e bonus ja somados)."""
+    id: str
+    name: str
+    info: C.CardInfo
+    seat: int                 # quem controla
+    owner_seat: int
+    zone: str = 'battlefield'
+    tapped: bool = False
+    counters: dict = field(default_factory=dict)
+    is_commander: bool = False
+    is_token: bool = False
+    face_down: bool = False
+    power: int = 0
+    toughness: int = 0
+    keywords: frozenset = frozenset()
+    fresh: bool = False       # entrou neste turno (enjoo de invocacao), so se sabe das cartas dos bots
+    locked: bool = False      # aura do tipo Pacifism presa nela
+    attached_to: str = ''
+    attachments: list = field(default_factory=list)
+    image: str = ''
+    tax: int = 0              # imposto de comandante (na zona de comando)
+    card_id: object = None
+    colors: str = ''
+
+    @property
+    def is_creature(self):
+        return self.face_down or self.info.is_creature
+
+    @property
+    def is_land(self):
+        return not self.face_down and self.info.is_land
+
+    def has(self, keyword):
+        return keyword in self.keywords
+
+    @property
+    def can_attack(self):
+        return (self.is_creature and not self.tapped and not self.locked and not self.has('defender')
+                and (not self.fresh or self.has('haste')) and self.power > 0)
+
+    @property
+    def can_block(self):
+        return self.is_creature and not self.tapped and not self.locked and not self.has('cant_block')
+
+    def unit(self, value=0.0):
+        return Unit(id=self.id, name=self.name, power=self.power, toughness=self.toughness, keywords=self.keywords,
+                    seat=self.seat, tapped=self.tapped, is_commander=self.is_commander, is_token=self.is_token,
+                    value=value, can_attack=self.can_attack, can_block=self.can_block, image=self.image)
+
+
+@dataclass
+class Seat:
+    seat: int
+    gp: object                # GamePlayer
+    nickname: str
+    life: int
+    alive: bool
+    is_bot: bool
+    level: str = ''
+    hand_count: int = 0
+    library_count: int = 0
+    commander_damage: dict = field(default_factory=dict)   # id do comandante -> dano recebido
+
+    @property
+    def worst_commander_damage(self):
+        return max(self.commander_damage.values(), default=0)
+
+
+@dataclass
+class Table:
+    game: object
+    turn: int
+    phase: str
+    active_seat: int
+    seats: dict                # assento -> Seat
+    field: list                # todas as permanentes do campo (Perm)
+    me: int = None             # assento de quem olha
+    hand: list = field(default_factory=list)       # so a mao de `me`
+    command: list = field(default_factory=list)
+    graveyard: list = field(default_factory=list)
+    state: dict = field(default_factory=dict)      # table_state['bot']
+    hand_has_play: bool = False                    # ha carta na mao que a mana do turno paga (quem preenche e turn.py)
+
+    @property
+    def turn_of_mine(self):
+        """Em que turno proprio o jogador esta (1, 2, 3...)."""
+        return (max(self.turn, 1) - 1) // max(1, len(self.seats)) + 1
+
+    def of(self, seat):
+        return [perm for perm in self.field if perm.seat == seat]
+
+    def creatures(self, seat):
+        return [perm for perm in self.field if perm.seat == seat and perm.is_creature]
+
+    def lands(self, seat):
+        return [perm for perm in self.field if perm.seat == seat and perm.is_land]
+
+    def opponents(self, seat=None):
+        seat = self.me if seat is None else seat
+        return [other for other in self.seats.values() if other.seat != seat and other.alive]
+
+    def perm(self, perm_id):
+        perm_id = str(perm_id)
+        return next((perm for perm in self.field if perm.id == perm_id), None)
+
+    @property
+    def my(self):
+        return self.seats[self.me]
+
+    def seat_state(self, seat=None):
+        seat = self.me if seat is None else seat
+        return ((self.state.get('seats') or {}).get(str(seat))) or {}
+
+
+def bot_state(table_state):
+    saved = (table_state or {}).get(BOT_KEY)
+    return saved if isinstance(saved, dict) else {}
+
+
+def _token_info(obj):
+    return C.read_token(obj.token_name, obj.token_type, obj.token_abilities, obj.token_power, obj.token_toughness,
+                        obj.token_colors)
+
+
+def info_of(obj, card=None):
+    """CardInfo da face que esta valendo para este objeto."""
+    card = card if card is not None else obj.card
+    if card is None:
+        return _token_info(obj)
+    if obj.is_token and obj.token_type:
+        # Ficha de copia: a mesa guarda nome, tipo e texto da face copiada
+        return C.read(obj.token_name or card.name, obj.token_type, obj.token_abilities or '', '', 0,
+                      obj.token_power, obj.token_toughness, obj.token_colors or '')
+    back = bool(obj.is_transformed and card.is_double_faced() and card.back_face_name)
+    return C.read_card(card, back=back)
+
+
+_FACE_DOWN = C.read('Carta virada para baixo', 'Creature', '', '', 0, '2', '2')
+
+
+def read_table(game, me=None, cards=None):
+    """Monta a Table. `me` e o assento do bot que vai decidir (so a mao dele entra)."""
+    from django.db.models import Count
+    from game.models import GameObject
+
+    table_state = game.table_state or {}
+    state = bot_state(table_state)
+    seat_states = state.get('seats') or {}
+    seats, seat_of = {}, {}
+    for gp in game.players.select_related('player').all():
+        profile = gp.player
+        seats[gp.seat_position] = Seat(
+            seat=gp.seat_position, gp=gp, nickname=profile.nickname, life=gp.life, alive=gp.is_alive,
+            is_bot=bool(getattr(profile, 'is_bot', False)), level=getattr(profile, 'bot_level', '') or '',
+            commander_damage={key: int(value or 0) for key, value in
+                              ((table_state.get('cmd_damage') or {}).get(str(gp.seat_position)) or {}).items()},
+        )
+        seat_of[gp.id] = gp.seat_position
+    for row in GameObject.objects.filter(game=game, zone__in=('hand', 'library')).values(
+            'owner_id', 'zone').annotate(total=Count('id')):
+        seat = seats.get(seat_of.get(row['owner_id']))
+        if seat is not None:
+            if row['zone'] == 'hand':
+                seat.hand_count = row['total']
+            else:
+                seat.library_count = row['total']
+
+    objects = list(GameObject.objects.filter(game=game, zone='battlefield'))
+    mine = []
+    if me is not None and me in seats:
+        mine = list(GameObject.objects.filter(game=game, owner=seats[me].gp, zone__in=('hand', 'command', 'graveyard')))
+    if cards is None:
+        from realtime.consumers import cached_cards   # o mesmo guardado de cartas que a mesa usa
+        cards = cached_cards(obj.card_id for obj in objects + mine)
+
+    links = table_state.get('attach') or {}
+    fresh = {str(seat): set(saved.get('fresh') or ()) for seat, saved in seat_states.items() if isinstance(saved, dict)}
+    temp = {str(seat): saved.get('temp') for seat, saved in seat_states.items()
+            if isinstance(saved, dict) and isinstance(saved.get('temp'), dict)
+            and saved['temp'].get('turn') == game.turn_number}
+
+    def make(obj):
+        card = cards.get(obj.card_id) if obj.card_id else None
+        face_down = bool(obj.is_face_down and obj.zone == 'battlefield')
+        info = _FACE_DOWN if face_down else info_of(obj, card)
+        seat = seat_of.get(obj.controller_id)
+        image = ''
+        if card is not None and not face_down:
+            back = bool(obj.is_transformed and card.is_double_faced() and card.back_face_name)
+            image = (card.back_face_image_small if back else card.image_small) or ''
+        return Perm(
+            id=str(obj.id), name='Carta virada para baixo' if face_down else info.name, info=info, seat=seat,
+            owner_seat=seat_of.get(obj.owner_id, seat), zone=obj.zone, tapped=obj.is_tapped,
+            counters=dict(obj.counters or {}), is_commander=bool(obj.is_commander and not face_down),
+            is_token=obj.is_token, face_down=face_down, power=info.power, toughness=info.toughness,
+            keywords=info.keywords, image=image, card_id=obj.card_id, colors=info.colors,
+            tax=2 * int(obj.commander_cast_count or 0) if obj.is_commander else 0,
+        )
+
+    field_perms = [perm for perm in (make(obj) for obj in objects) if perm.seat is not None]
+    by_id = {perm.id: perm for perm in field_perms}
+    for child, host in links.items():
+        if child in by_id and host in by_id:
+            by_id[child].attached_to = host
+            by_id[host].attachments.append(by_id[child])
+    # Hinos ("Creatures you control get +1/+1"), por quem controla
+    anthems = {}
+    for perm in field_perms:
+        info = perm.info
+        if perm.face_down or not (info.anthem_power or info.anthem_toughness or info.anthem_keywords):
+            continue
+        anthems.setdefault(perm.seat, []).append(perm)
+    for perm in field_perms:
+        if not perm.is_creature:
+            continue
+        power, toughness = perm.power, perm.toughness
+        keywords = set(perm.keywords)
+        plus = _count(perm.counters.get(_PLUS)) - _count(perm.counters.get(_MINUS))
+        power += plus
+        toughness += plus
+        for extra in perm.attachments:
+            power += extra.info.attach_power
+            toughness += extra.info.attach_toughness
+            keywords.update(extra.info.attach_keywords)
+            if extra.info.attach_lock:
+                perm.locked = True
+        for source in anthems.get(perm.seat, ()):
+            if source.info.anthem_others and source.id == perm.id:
+                continue
+            power += source.info.anthem_power
+            toughness += source.info.anthem_toughness
+            keywords.update(source.info.anthem_keywords)
+        bonus = temp.get(str(perm.seat))
+        if bonus:
+            power += int(bonus.get('power') or 0)
+            toughness += int(bonus.get('toughness') or 0)
+            keywords.update(bonus.get('keywords') or ())
+        perm.power, perm.toughness, perm.keywords = max(0, power), toughness, frozenset(keywords)
+        perm.fresh = perm.id in fresh.get(str(perm.seat), ())
+
+    table = Table(game=game, turn=game.turn_number, phase=game.current_phase, active_seat=game.active_player_seat,
+                  seats=seats, field=field_perms, me=me, state=state)
+    for obj in mine:
+        perm = make(obj)
+        perm.seat = me
+        if obj.zone == 'hand':
+            table.hand.append(perm)
+        elif obj.zone == 'command':
+            table.command.append(perm)
+        else:
+            table.graveyard.append(perm)
+    return table
+
+
+def _count(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
