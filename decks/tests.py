@@ -987,3 +987,57 @@ class ExportTests(CatalogTestCase):
     def test_exportar_pede_perfil(self):
         self.client.logout()
         self.assertEqual(self.client.get(reverse('deck_export', args=[self.deck.id])).status_code, 302)
+
+
+class BuilderSaveTests(CatalogTestCase):
+    """O construtor grava pelo mesmo critério da importação e do editor."""
+
+    def setUp(self):
+        super().setUp()
+        self.login(self.ana)
+        entry = {'id': self.chief.id, 'identity': 'G', 'name': self.chief.name}
+        patcher = mock.patch('decks.builder.find_commander', return_value=entry)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def save(self, cards, **extra):
+        body = dict(commander=self.chief.id, name='Do construtor', cards=[{'id': card.id, 'qty': qty} for card, qty in cards], **extra)
+        return self.client.post(reverse('deck_builder_save'), data=json.dumps(body), content_type='application/json')
+
+    def test_grava_deck_completo(self):
+        response = self.save([(self.ring, 1), (self.forest, 98)])
+        deck = Deck.objects.get(name='Do construtor')
+        self.assertEqual(response.json(), {'url': '/decks/%s/' % deck.id, 'valid': True, 'count': 100})
+        self.assertEqual((deck.owner, deck.is_valid, deck.card_count(), deck.color_identity), (self.ana, True, 100, 'G'))
+
+    def test_carta_banida_fica_no_deck_como_pendencia(self):
+        response = self.save([(self.banned, 1), (self.forest, 98)])
+        self.assertEqual((response.status_code, response.json()['valid']), (200, False))
+        deck = Deck.objects.get(name='Do construtor')
+        self.assertEqual(deck.validation_errors, ['"Anel Proibido" está banida no Commander.'])
+        page = self.client.get(reverse('deck_detail', args=[deck.id]))
+        self.assertContains(page, 'id="deckProblems"')
+        self.assertNotContains(page, 'id="playButton"')
+
+    def test_fora_da_identidade_nao_grava(self):
+        response = self.save([(self.fire, 1), (self.forest, 98)])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Fire // Ice', response.json()['error'])
+        self.assertFalse(Deck.objects.filter(name='Do construtor').exists())
+
+    def test_grava_por_cima_do_proprio_deck_e_so_dele(self):
+        deck, _check = store_deck(self.ana, 'Elfos', self.chief, None, [(self.forest, 99)])
+        response = self.save([(self.ring, 1), (self.forest, 98)], deck=str(deck.id))
+        self.assertEqual(response.json()['url'], '/decks/%s/' % deck.id)
+        self.assertEqual(self.contents(Deck.objects.get(id=deck.id)), {'Sol Ring': 1, 'Forest': 98})
+        self.login(self.bia)
+        self.assertEqual(self.save([(self.forest, 99)], deck=str(deck.id)).status_code, 404)
+
+
+class PlayButtonTests(CatalogTestCase):
+    def test_so_deck_pronto_oferece_levar_para_a_mesa(self):
+        self.login(self.ana)
+        ready, _check = store_deck(self.ana, 'Pronto', self.chief, None, [(self.forest, 99)])
+        short, _check = store_deck(self.ana, 'Curto', self.chief, None, [(self.forest, 50)])
+        self.assertContains(self.client.get(reverse('deck_detail', args=[ready.id])), 'id="playButton"')
+        self.assertNotContains(self.client.get(reverse('deck_detail', args=[short.id])), 'id="playButton"')

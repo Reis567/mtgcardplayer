@@ -246,7 +246,7 @@
                 </div>
 
                 <div class="page-actions">
-                    {% if not deck.is_archived %}<a href="{% url 'lobby_list' %}" class="btn btn-primary">{% icon 'sword' %} Levar para a mesa</a>{% endif %}
+                    {% if not deck.is_archived and check.is_valid %}<a href="{% url 'lobby_list' %}" class="btn btn-primary" id="playButton">{% icon 'sword' %} Levar para a mesa</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
