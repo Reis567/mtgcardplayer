@@ -692,6 +692,23 @@ class DeckPlanTests(CatalogCase):
         self.assertIn('47.765', summary['text'])
         self.assertIn('infect', [theme['slug'] for theme in summary['themes']])
 
+    def test_rampa_nao_passa_muito_do_que_os_decks_do_comandante_usam(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        usual = plan.summary()['usual']['ramp']
+        ramp = sum(1 for item in deckplan.autobuild(plan) if not item['record'][S.R_FLAGS] & S.F_LAND
+                   and 'ramp' in plan.roles_of(item['record'], item['tag']))
+        self.assertLessEqual(ramp, max(deckplan.RAMP_CEILING_MIN, usual + deckplan.RAMP_OVER_USUAL))
+
+    def test_resumo_diz_quanto_de_cada_funcao_um_deck_medio_tem(self):
+        usual = self.plan("Atraxa, Praetors' Voice").summary()['usual']
+        self.assertEqual(set(usual), set(S.ROLE_ORDER))
+        self.assertGreater(usual['ramp'], 3)
+        self.assertTrue(all(isinstance(amount, int) for amount in usual.values()))
+        self.source.down = True
+        related.forget()
+        CardUsage.objects.all().delete()
+        self.assertEqual(self.plan("Atraxa, Praetors' Voice").summary()['usual'], {})
+
     def test_tema_que_a_fonte_nao_tem_volta_para_todos_os_decks(self):
         plan = self.plan("Atraxa, Praetors' Voice", theme='tema-inventado')
         self.assertEqual((plan.source, plan.theme), ('usage', ''))
