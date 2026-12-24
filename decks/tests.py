@@ -473,6 +473,12 @@ class ImportTests(CatalogTestCase):
 
 
 class ParseApiTests(CatalogTestCase):
+    MOXFIELD = (
+        'Commander\n1 Chefe Verde (CMM) 12 *F*\n\n'
+        'Deck\n1 Sol Ring (CMM) 410 *F*\n1x Lim-Dul\'s Vault (c21) 263 [Draw]\n1 Sol Rng\n2 Forest (OLD) 300\n3 forest\n'
+        '1 Anel Proibido\nIsto nao e carta\n\n'
+        'Sideboard\n1 Solar Ring of Fire\n1 Carta Que Nao Existe\n\nMaybeboard\n2 Fire // Ice\n')
+
     def test_precisa_de_perfil(self):
         self.assertEqual(self.parse('1 Sol Ring').status_code, 302)     # sem o código da mesa
         session = self.client.session
@@ -480,18 +486,131 @@ class ParseApiTests(CatalogTestCase):
         session.save()
         self.assertIn(self.parse('1 Sol Ring').status_code, (302, 401))     # com o código, sem perfil
 
-    def test_devolve_achadas_e_nao_achadas(self):
+    def test_lista_do_moxfield_com_secoes_e_linhas_erradas(self):
         self.login(self.ana)
-        data = self.parse('1 sol ring\n2 Forest\n3 forest\n1 Ring\n1 Anel Proibido').json()
+        data = self.parse(self.MOXFIELD).json()
         cards = {card['name']: card for card in data['cards']}
-        self.assertEqual(cards['Forest']['qty'], 5)
-        self.assertEqual((cards['Sol Ring']['found'], cards['Sol Ring']['id']), (True, self.ring.id))
-        self.assertFalse(cards['Ring']['found'])
+        self.assertEqual(sorted(cards), ['Anel Proibido', 'Chefe Verde', 'Forest', "Lim-D\u00fbl's Vault", 'Sol Ring'])
+        self.assertEqual((cards['Forest']['qty'], cards['Forest']['lines']), (5, 2))
+        self.assertEqual((cards['Sol Ring']['id'], cards['Sol Ring']['set_code']), (self.ring.id, 'cmm'))
         self.assertEqual(cards['Anel Proibido']['legal'], 'banned')
-        self.assertEqual(len(data['cards']), 4)
+        self.assertEqual((cards['Chefe Verde']['section'], data['commanders']), ('commander', ['Chefe Verde']))
+
+        # O que não casou não vira carta: volta com sugestões para o jogador escolher
+        missing = {item['text']: item for item in data['missing']}
+        self.assertEqual(sorted(missing), ['Isto nao e carta', 'Sol Rng'])
+        self.assertEqual([card['name'] for card in missing['Sol Rng']['suggestions']][0], 'Sol Ring')
+        self.assertEqual((missing['Sol Rng']['line'], missing['Sol Rng']['qty']), (7, 1))
+        self.assertFalse(missing['Isto nao e carta']['counted'])
+
+        # Sideboard e maybeboard ficam fora, achados ou não
+        outside = {group['section']: group for group in data['outside']}
+        self.assertEqual((outside['sideboard']['label'], outside['sideboard']['count']), ('Sideboard', 2))
+        self.assertEqual(outside['maybeboard']['cards'], [{'qty': 2, 'name': 'Fire // Ice'}])
+
+    def test_correcoes_do_jogador(self):
+        self.login(self.ana)
+        response = self.client.post(reverse('deck_parse'), content_type='application/json', data=json.dumps({
+            'decklist': self.MOXFIELD, 'fixes': {'7': 'Solar Ring of Fire', '11': ''}}))
+        data = response.json()
+        self.assertEqual(data['missing'], [])
+        self.assertIn('Solar Ring of Fire', [card['name'] for card in data['cards']])
+        self.assertEqual(data['ignored'], ['Isto nao e carta'])
+
+    def test_titulo_de_categoria_nao_vira_carta(self):
+        make_card('Ramp', 'Sorcery')        # existe uma carta com o nome da categoria
+        service.forget_names()
+        self.login(self.ana)
+        data = self.parse('Commander\n1x Chefe Verde\n\nRamp\n1x Sol Ring\n\nLands\n97x Forest\n').json()
+        self.assertEqual(sorted(card['name'] for card in data['cards']), ['Chefe Verde', 'Forest', 'Sol Ring'])
+        self.assertEqual((data['missing'], data['ignored']), ([], ['Ramp', 'Lands']))
+
+    def test_parenteses_no_nome_da_carta(self):
+        suit = make_card('Hazmat Suit (Used)', 'Artifact')
+        service.forget_names()
+        self.login(self.ana)
+        data = self.parse('1 Hazmat Suit (Used)\n1 Sol Ring (CMM)').json()
+        self.assertEqual(sorted(card['id'] for card in data['cards']), sorted([suit.id, self.ring.id]))
 
     def test_lista_vazia_ou_estragada(self):
         self.login(self.ana)
         self.assertIn('error', self.parse('   ').json())
+        self.assertIn('error', self.parse('// so um comentario\n\nSideboard\n').json())
         response = self.client.post(reverse('deck_parse'), data='{nada', content_type='application/json')
         self.assertIn('error', response.json())
+
+
+class ReviewedImportTests(CatalogTestCase):
+    """O que a tela de importar manda depois de o jogador revisar: cartas pelo id."""
+
+    def save(self, **body):
+        return self.client.post(reverse('deck_import'), data=json.dumps(body), content_type='application/json')
+
+    def check(self, **body):
+        return self.client.post(reverse('deck_check'), data=json.dumps(body), content_type='application/json')
+
+    def test_salva_o_deck_revisado(self):
+        self.login(self.ana)
+        response = self.save(name='Revisado', commander=self.chief.id, partner=None, source='texto colado',
+                             cards=[{'id': self.ring.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}])
+        deck = Deck.objects.get(name='Revisado')
+        self.assertEqual(response.json(), {'url': reverse('deck_detail', args=[deck.id]), 'valid': True})
+        self.assertEqual((deck.owner, deck.raw_decklist, deck.card_count()), (self.ana, 'texto colado', 100))
+
+    def test_deck_com_pendencia_e_salvo_e_avisa(self):
+        self.login(self.ana)
+        body = dict(name='Pendente', commander=self.chief.id, cards=[{'id': self.banned.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}])
+        check = self.check(**body).json()
+        self.assertFalse(check['valid'])
+        self.assertEqual([error['code'] for error in check['errors']], ['BANNED_CARD'])
+        self.assertEqual(check['marks'], {'Anel Proibido': ['Banida']})
+        self.assertFalse(self.save(**body).json()['valid'])
+        self.assertEqual(Deck.objects.get(name='Pendente').validation_errors, ['"Anel Proibido" está banida no Commander.'])
+
+    def test_conferir_nao_grava(self):
+        self.login(self.ana)
+        data = self.check(commander=self.chief.id, cards=[{'id': self.forest.id, 'qty': 99}]).json()
+        self.assertEqual((data['valid'], data['count'], data['identity']), (True, 100, 'G'))
+        self.assertFalse(Deck.objects.exists())
+
+    def test_pedido_estragado(self):
+        self.login(self.ana)
+        for body in ({}, {'commander': 999999, 'cards': []}, {'commander': self.chief.id, 'cards': [{'id': 'x'}]},
+                     {'commander': self.chief.id, 'cards': [{'id': 999999, 'qty': 1}]},
+                     {'commander': self.chief.id, 'cards': 'nada'}):
+            self.assertEqual(self.save(**body).status_code, 400, body)
+            self.assertEqual(self.check(**body).status_code, 400, body)
+        self.assertEqual(self.client.post(reverse('deck_import'), data='[1]', content_type='application/json').status_code, 400)
+        self.assertFalse(Deck.objects.exists())
+
+    def test_formulario_usa_a_secao_commander_da_lista(self):
+        self.login(self.ana)
+        self.import_post('Commander\n1 Chefe Verde\n\nDeck\n1 Sol Ring\n98 Forest\n\nSideboard\n5 Solar Ring of Fire\n', commander='', name='')
+        deck = Deck.objects.get()
+        self.assertEqual((deck.commander, deck.name, deck.card_count(), deck.is_valid), (self.chief, 'Chefe Verde', 100, True))
+        self.assertNotIn('Solar Ring of Fire', self.contents(deck))
+
+
+class CardSearchTests(CatalogTestCase):
+    def search(self, text, **extra):
+        return [card['name'] for card in self.client.get(reverse('deck_card_search'), dict(extra, q=text)).json()['results']]
+
+    def test_busca_pelo_nome(self):
+        self.login(self.ana)
+        self.assertEqual(self.search('sol'), ['Sol Ring', 'Solar Ring of Fire'])
+        self.assertEqual(self.search('ring'), ['Sol Ring', 'Solar Ring of Fire'])     # começo de palavra
+        self.assertEqual(self.search('lim-dul'), ["Lim-D\u00fbl's Vault"])
+        self.assertEqual(self.search('s'), [])
+        self.assertEqual(self.search('zzz'), [])
+
+    def test_so_quem_pode_comandar(self):
+        self.login(self.ana)
+        self.assertEqual(self.search('o', commander='1'), [])
+        self.assertEqual(self.search('ch', commander='1'), ['Chefe Verde'])
+
+    def test_resultado_traz_legalidade_e_limite_de_copias(self):
+        self.login(self.ana)
+        banned = self.client.get(reverse('deck_card_search'), {'q': 'anel proibido'}).json()['results'][0]
+        forest = self.client.get(reverse('deck_card_search'), {'q': 'forest'}).json()['results'][0]
+        self.assertEqual((banned['legal'], banned['max'], banned['group']), ('banned', 1, 'artifact'))
+        self.assertEqual((forest['max'], forest['group'], forest['color_identity']), (0, 'land', 'G'))

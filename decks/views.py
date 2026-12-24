@@ -5,82 +5,132 @@ from django.utils.decorators import method_decorator
 from django.http import JsonResponse
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.urls import reverse
 from django.db.models import Min
 import json
 from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
 from cards.models import Card
 from .models import Deck, DeckCard
-from engine.validators import parse_decklist, can_pair, pair_needs
-from .service import DeckError, card_info, find_cards, legal_status, revalidate, store_deck
+from engine.validators import can_pair, pair_needs
+from .service import (
+    DeckError, arrange, card_info, card_payload, check_cards, find_cards, legal_status, name_index,
+    read_list, revalidate, rows_from_payload, search_cards, store_deck,
+)
 
 # Uma lista de deck não passa disso nem com comentários e edição em cada linha
 MAX_LIST_CHARS = 60000
 
 
-def card_payload(card, status=''):
-    """Carta no formato que as telas de importar e de editar usam."""
-    return {
-        'id': card.id,
-        'name': card.name,
-        'type_line': card.type_line or '',
-        'oracle_text': card.oracle_text or '',
-        'mana_cost': card.mana_cost or '',
-        'color_identity': card.color_identity or '',
-        'image_small': card.image_small or '',
-        'image_normal': card.image_normal or '',
-        'set_code': card.set_code or '',
-        'legal': status,
-    }
+def json_body(request):
+    """Corpo JSON do pedido como dict, ou None."""
+    try:
+        data = json.loads(request.body or b'{}')
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def need_player(request):
+    """(perfil, None) ou (None, resposta 401) para as chamadas JSON."""
+    player = get_current_player(request)
+    if player:
+        return player, None
+    return None, JsonResponse({'error': 'Escolha um perfil para continuar.'}, status=401)
 
 
 class ParseDecklistView(View):
-    """Lê a lista colada e devolve as cartas achadas e as que não existem no catálogo"""
+    """Lê a lista colada e devolve as cartas achadas e o que não existe no catálogo"""
+
+    SUGGEST_FOR = 15        # sugestões só para as primeiras linhas não encontradas (cada uma custa uma busca)
 
     def post(self, request):
-        if not get_current_player(request):
-            return JsonResponse({'error': 'Escolha um perfil para continuar.'}, status=401)
-        try:
-            data = json.loads(request.body)
-        except ValueError:
+        _player, denied = need_player(request)
+        if denied:
+            return denied
+        data = json_body(request)
+        if data is None:
             return JsonResponse({'error': 'Pedido inválido.'})
-        decklist_text = str(data.get('decklist') or '').strip() if isinstance(data, dict) else ''
-        if not decklist_text:
+        text = str(data.get('decklist') or '').strip()
+        if not text:
             return JsonResponse({'error': 'A lista está vazia.'})
-        if len(decklist_text) > MAX_LIST_CHARS:
+        if len(text) > MAX_LIST_CHARS:
             return JsonResponse({'error': 'A lista é grande demais para um deck.'})
+        fixes = data.get('fixes') if isinstance(data.get('fixes'), dict) else None
 
-        parsed, ignored = parse_decklist(decklist_text)
-        if not parsed:
+        reading = read_list(text, fixes)
+        if not reading.entries and not reading.missing:
             return JsonResponse({'error': 'Não achei nenhuma carta na lista.'})
 
-        found = find_cards([(name, '') for _qty, name in parsed])
+        found = [entry['card'] for entry in reading.entries]
         status = legal_status(found)
+        cards = [dict(card_payload(entry['card'], status.get(entry['card'].id, '')),
+                      qty=entry['qty'], found=True, section=entry['section'], lines=entry['lines'])
+                 for entry in reading.entries]
 
-        # Duas linhas que dão na mesma carta viram uma só, com as quantidades somadas
-        cards, by_name = [], {}
-        for (qty, name), card in zip(parsed, found):
-            if card is None:
-                cards.append({'qty': qty, 'name': name, 'found': False})
-            elif card.name in by_name:
-                by_name[card.name]['qty'] += qty
-            else:
-                entry = dict(card_payload(card, status.get(card.id, '')), qty=qty, found=True)
-                by_name[card.name] = entry
-                cards.append(entry)
+        # O que não casou exatamente: nada entra sozinho, o jogador escolhe entre as sugestões
+        index = name_index()
+        missing = []
+        for position, line in enumerate(reading.missing):
+            names = index.suggest(line.name) if position < self.SUGGEST_FOR else []
+            options = [card for card in find_cards([(name, '') for name in names]) if card]
+            option_status = legal_status(options)
+            missing.append({
+                'line': line.line, 'text': line.name, 'raw': line.raw, 'qty': line.quantity,
+                'counted': line.counted, 'section': line.section,
+                'suggestions': [card_payload(card, option_status.get(card.id, '')) for card in options],
+            })
 
         # Quem pode dividir o comando com quem, entre as cartas da lista
-        infos = {card.name: card_info(card) for card in found if card}
+        infos = {card.name: card_info(card) for card in found}
         needs = {name: pair_needs(info) for name, info in infos.items()}
         able = [name for name, value in needs.items() if value]
         pairs = {
             name: [other for other in able if other != name and can_pair(infos[name], infos[other])]
             for name in able
         }
-        for entry in by_name.values():
+        for entry in cards:
             entry['pair_needs'] = needs.get(entry['name'], [])
 
-        return JsonResponse({'cards': cards, 'pairs': pairs, 'ignored': ignored, 'total': len(cards)})
+        return JsonResponse({
+            'name': reading.name,
+            'cards': cards,
+            'missing': missing,
+            'outside': [{'section': section, 'label': label, 'count': sum(line.quantity for line in lines),
+                         'cards': [{'qty': line.quantity, 'name': line.name} for line in lines]}
+                        for section, label, lines in reading.outside],
+            'ignored': reading.ignored,
+            'commanders': [card.name for card in reading.commanders][:2],
+            'pairs': pairs,
+            'total': len(cards),
+        })
+
+
+class DeckCardSearchView(View):
+    """Busca de carta pelo nome para acrescentar ao deck ou corrigir uma linha"""
+
+    def get(self, request):
+        _player, denied = need_player(request)
+        if denied:
+            return denied
+        query = request.GET.get('q', '').strip()[:80]
+        if len(query) < 2:
+            return JsonResponse({'results': []})
+        return JsonResponse({'results': search_cards(query, commanders=request.GET.get('commander') == '1')})
+
+
+class DeckCheckView(View):
+    """Valida um deck que ainda está na tela (importação ou edição), sem gravar"""
+
+    def post(self, request):
+        _player, denied = need_player(request)
+        if denied:
+            return denied
+        try:
+            commander, partner, rows = arrange(*rows_from_payload(json_body(request)))
+        except DeckError as problem:
+            return JsonResponse({'error': str(problem)}, status=400)
+        return JsonResponse(check_cards(commander, partner, rows).as_json())
 
 
 class DeckListView(View):
@@ -122,12 +172,15 @@ class DeckImportView(View):
         })
 
     def post(self, request):
+        if request.content_type == 'application/json':
+            return self.save_reviewed(request)
+
         tab_id = get_tab_id(request)
         player = get_current_player(request)
         if not player:
             return redirect('login')
 
-        deck_name = request.POST.get('name', 'Meu Deck').strip()[:100]
+        deck_name = request.POST.get('name', '').strip()[:100]
         commander_name = request.POST.get('commander', '').strip()
         partner_name = request.POST.get('partner', '').strip()
         decklist_text = request.POST.get('decklist', '').strip()
@@ -138,22 +191,24 @@ class DeckImportView(View):
                 'decklist': decklist_text,
             }))
 
-        if not commander_name:
-            return again(error='Diga quem é o comandante do deck.')
         if not decklist_text:
             return again(error='Cole a lista de cartas do deck.')
         if len(decklist_text) > MAX_LIST_CHARS:
             return again(error='A lista é grande demais para um deck.')
 
-        parsed, _ = parse_decklist(decklist_text)
-        wanted = [(commander_name, '')] + ([(partner_name, '')] if partner_name else []) + [(name, '') for _qty, name in parsed]
-        found = find_cards(wanted)
-        commander = found[0]
-        partner = found[1] if partner_name else None
-        cards = found[2 if partner_name else 1:]
+        reading = read_list(decklist_text)
+        # Comandante: o que veio no formulário ou, sem ele, a seção Commander da lista
+        if commander_name:
+            chosen = find_cards([(commander_name, '')] + ([(partner_name, '')] if partner_name else []))
+            commander, partner = chosen[0], chosen[1] if partner_name else None
+        else:
+            listed = reading.commanders
+            commander, partner = (listed + [None, None])[:2]
+            if commander is None:
+                return again(error='Diga quem é o comandante do deck.')
 
         # Nada de carta "parecida": o que não existe no catálogo volta para o jogador corrigir
-        missing = [name for (_qty, name), card in zip(parsed, cards) if card is None]
+        missing = [line.name for line in reading.missing]
         if commander is None:
             missing.insert(0, commander_name)
         if partner_name and partner is None:
@@ -163,14 +218,27 @@ class DeckImportView(View):
                          + (['E mais %d que não encontrei.' % (len(missing) - 12)] if len(missing) > 12 else []))
 
         try:
-            deck, _check = store_deck(
-                player, deck_name, commander, partner,
-                [(card, qty) for (qty, _name), card in zip(parsed, cards)], source=decklist_text)
+            deck, _check = store_deck(player, deck_name or reading.name, commander, partner, reading.rows,
+                                      source=decklist_text)
         except DeckError as problem:
             return again(error=str(problem))
 
         redirect_url = f'/decks/{deck.id}/?tab={tab_id}' if tab_id else f'/decks/{deck.id}/'
         return redirect(redirect_url)
+
+    def save_reviewed(self, request):
+        """Grava o deck que o jogador revisou na tela: as cartas chegam pelo id."""
+        player, denied = need_player(request)
+        if denied:
+            return denied
+        data = json_body(request)
+        try:
+            commander, partner, rows = rows_from_payload(data)
+            deck, check = store_deck(player, str(data.get('name') or ''), commander, partner, rows,
+                                     source=str(data.get('source') or '')[:MAX_LIST_CHARS])
+        except DeckError as problem:
+            return JsonResponse({'error': str(problem)}, status=400)
+        return JsonResponse({'url': reverse('deck_detail', args=[deck.id]), 'valid': check.is_valid})
 
 
 MATCH_PAGE = 12

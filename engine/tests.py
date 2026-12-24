@@ -1,6 +1,6 @@
 from django.test import SimpleTestCase
 
-from .validators import copy_limit, is_basic_land, validate_commander_deck
+from .validators import copy_limit, is_basic_land, parse_decklist, read_decklist, validate_commander_deck
 
 
 def card(name, type_line='Creature', text='', identity='', **extra):
@@ -139,3 +139,93 @@ class LegalityTests(SimpleTestCase):
 
     def test_sem_informacao_de_legalidade_nao_acusa(self):
         self.assertTrue(validate_commander_deck(filled([(1, 'Sol Ring')]), 'Chefe Verde', self.catalog(sol_ring='')).is_valid)
+
+
+def lines(text):
+    return [(line.quantity, line.name, line.section) for line in read_decklist(text).lines]
+
+
+class ReadDecklistTests(SimpleTestCase):
+    def test_formato_simples(self):
+        self.assertEqual(lines('1 Sol Ring\n1x Arcane Signet\n30 Forest\nCommand Tower\n'), [
+            (1, 'Sol Ring', 'main'), (1, 'Arcane Signet', 'main'), (30, 'Forest', 'main'), (1, 'Command Tower', 'main')])
+
+    def test_moxfield_com_edicao_numero_e_foil(self):
+        parsed = read_decklist('1 Sol Ring (CMM) 410 *F*\n1 Arcane Signet (ELD) 331\n1 Jeweled Lotus (CMR) 319 *E*\n1 Forest (MH3) 310p')
+        ring, signet, lotus, forest = parsed.lines
+        self.assertEqual((ring.name, ring.set_code, ring.number, ring.foil), ('Sol Ring', 'cmm', '410', True))
+        self.assertEqual((signet.name, signet.set_code, signet.number, signet.foil), ('Arcane Signet', 'eld', '331', False))
+        self.assertEqual((lotus.name, lotus.foil), ('Jeweled Lotus', True))
+        self.assertEqual((forest.name, forest.set_code, forest.number), ('Forest', 'mh3', '310p'))
+
+    def test_arena_com_secoes(self):
+        text = ('About\nName Elfos da Ana\n\nCommander\n1 Ezuri, Renegade Leader (CMM) 281\n\n'
+                'Deck\n1 Sol Ring (CMM) 410\n97 Forest (MH3) 310\n\nSideboard\n1 Naturalize\n\nCompanion\n1 Jegantha, the Wellspring\n')
+        parsed = read_decklist(text)
+        self.assertEqual(parsed.name, 'Elfos da Ana')
+        self.assertEqual(lines(text), [
+            (1, 'Ezuri, Renegade Leader', 'commander'), (1, 'Sol Ring', 'main'), (97, 'Forest', 'main'),
+            (1, 'Naturalize', 'sideboard'), (1, 'Jegantha, the Wellspring', 'companion')])
+        self.assertEqual(parsed.ignored, [])
+
+    def test_titulos_com_dois_pontos_contagem_e_comentario(self):
+        text = 'COMMANDER:\n1 Chefe\nDeck (98)\n1 Sol Ring\n// Sideboard\n1 Naturalize\n# Maybeboard\n1 Mana Crypt\nMainboard\n1 Forest'
+        self.assertEqual(lines(text), [
+            (1, 'Chefe', 'commander'), (1, 'Sol Ring', 'main'), (1, 'Naturalize', 'sideboard'),
+            (1, 'Mana Crypt', 'maybeboard'), (1, 'Forest', 'main')])
+
+    def test_archidekt_com_categorias(self):
+        text = ('1x Sol Ring (c21) 263 [Ramp]\n'
+                '1x Tymna the Weaver (c16) 48 *F* [Commander{top}] ^Have,#37d67a^\n'
+                "1x Kodama's Reach (c21) 199 [Maybeboard{noDeck}{noPrice},Ramp]\n"
+                '1x Naturalize (m19) 190 [Sideboard{noDeck}]\n')
+        parsed = read_decklist(text)
+        self.assertEqual(lines(text), [
+            (1, 'Sol Ring', 'main'), (1, 'Tymna the Weaver', 'commander'),
+            (1, "Kodama's Reach", 'maybeboard'), (1, 'Naturalize', 'sideboard')])
+        self.assertEqual(parsed.lines[0].tags, ('Ramp',))
+        self.assertEqual((parsed.lines[1].set_code, parsed.lines[1].foil), ('c16', True))
+
+    def test_archidekt_com_titulos_de_categoria(self):
+        text = 'Commander\n1x Chefe\n\nRamp\n1x Sol Ring\n1x Cultivate\n\nMaybeboard\n1x Mana Crypt\n\nLands\n30x Forest\n'
+        parsed = read_decklist(text)
+        self.assertEqual(lines(text), [
+            (1, 'Chefe', 'commander'), (1, 'Sol Ring', 'main'), (1, 'Cultivate', 'main'),
+            (1, 'Mana Crypt', 'maybeboard'), (30, 'Forest', 'main')])
+        self.assertEqual(parsed.ignored, ['Ramp', 'Lands'])
+
+    def test_liga_magic_e_mtgo(self):
+        text = '1 Sol Ring [CMM]\n4 Forest [M10]\nSB: 1 Naturalize\n\nSIDEBOARD:\n1 Krosan Grip\n'
+        parsed = read_decklist(text)
+        self.assertEqual(lines(text), [
+            (1, 'Sol Ring', 'main'), (4, 'Forest', 'main'), (1, 'Naturalize', 'sideboard'), (1, 'Krosan Grip', 'sideboard')])
+        self.assertEqual([line.set_code for line in parsed.lines[:2]], ['cmm', 'm10'])
+
+    def test_comandante_marcado_no_fim_da_linha(self):
+        self.assertEqual(lines('1 Thrasios, Triton Hero # !Commander\n1 Sol Ring # ramp'), [
+            (1, 'Thrasios, Triton Hero', 'commander'), (1, 'Sol Ring', 'main')])
+
+    def test_duas_faces_e_nomes_com_acento(self):
+        text = '1 Delver of Secrets // Insectile Aberration (MID) 47\n1 Fire /// Ice\n1 Lim-D\u00fbl\'s Vault\n1 Nazg\u00fbl (LTR) 100\n'
+        self.assertEqual([name for _qty, name, _section in lines(text)], [
+            'Delver of Secrets // Insectile Aberration', 'Fire /// Ice', "Lim-D\u00fbl's Vault", 'Nazg\u00fbl'])
+
+    def test_parenteses_que_fazem_parte_do_nome(self):
+        plain, with_set = read_decklist('1 Hazmat Suit (Used)\n1 Hazmat Suit (Used) (UST) 57').lines
+        self.assertEqual((plain.name, plain.alt_name), ('Hazmat Suit', 'Hazmat Suit (Used)'))
+        self.assertEqual((with_set.name, with_set.set_code, with_set.number), ('Hazmat Suit (Used)', 'ust', '57'))
+
+    def test_o_que_nao_e_carta(self):
+        parsed = read_decklist('\ufeff// lista da Ana\n# 2026\n\n0 Sol Ring\n1 Forest\n   \n1996 World Champion\n')
+        self.assertEqual([(line.quantity, line.name, line.counted) for line in parsed.lines],
+                         [(1, 'Forest', True), (1, '1996 World Champion', False)])
+        self.assertEqual(parsed.ignored, ['0 Sol Ring'])
+
+    def test_numero_da_linha_e_texto_original(self):
+        line = read_decklist('Deck\n\n1x Sol Rng (cmm) 410 [Ramp]').lines[0]
+        self.assertEqual((line.line, line.raw, line.name), (3, '1x Sol Rng (cmm) 410 [Ramp]', 'Sol Rng'))
+
+    def test_parse_decklist_deixa_sideboard_de_fora(self):
+        cards, ignored = parse_decklist('Commander\n1 Chefe\n\nDeck\n2 Forest\n\nSideboard\n1 Naturalize')
+        self.assertEqual(cards, [(1, 'Chefe'), (2, 'Forest')])
+        self.assertEqual(ignored, [])

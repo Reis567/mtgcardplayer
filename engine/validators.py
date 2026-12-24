@@ -2,7 +2,7 @@
 
 import re
 from typing import List, Dict, Tuple, Optional, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 BASIC_LANDS = {
@@ -49,37 +49,196 @@ class ValidationResult:
     card_count: int = 0
 
 
+@dataclass
+class DeckLine:
+    """Uma linha de carta da lista colada"""
+    quantity: int
+    name: str
+    section: str = 'main'       # main, commander, sideboard, maybeboard ou companion
+    set_code: str = ''
+    number: str = ''
+    foil: bool = False
+    tags: Tuple[str, ...] = ()
+    raw: str = ''
+    line: int = 0
+    alt_name: str = ''          # o nome com o "(xxx)" do fim, caso ele faca parte do nome
+    counted: bool = True        # a linha trazia a quantidade
+
+
+@dataclass
+class ParsedList:
+    lines: List[DeckLine] = field(default_factory=list)
+    ignored: List[str] = field(default_factory=list)    # titulos de categoria e linhas que nao sao carta
+    name: str = ''                                      # nome do deck, quando a lista traz
+
+
+# Secoes que contam no deck (as outras ficam fora das 100 cartas)
+DECK_SECTIONS = ('main', 'commander')
+SECTION_LABELS = {'sideboard': 'Sideboard', 'maybeboard': 'Maybeboard', 'companion': 'Companion'}
+
+_SECTION_NAMES = {
+    'commander': 'commander', 'commanders': 'commander', 'comandante': 'commander', 'comandantes': 'commander',
+    'command zone': 'commander',
+    'deck': 'main', 'main': 'main', 'mainboard': 'main', 'maindeck': 'main', 'main deck': 'main',
+    'main board': 'main', 'principal': 'main', 'lista': 'main',
+    'sideboard': 'sideboard', 'side board': 'sideboard', 'side': 'sideboard', 'sb': 'sideboard', 'reserva': 'sideboard',
+    'maybeboard': 'maybeboard', 'maybe board': 'maybeboard', 'maybe': 'maybeboard', 'considering': 'maybeboard',
+    'talvez': 'maybeboard',
+    'companion': 'companion', 'companheiro': 'companion',
+    'about': 'about',
+    'tokens': 'tokens', 'tokens & extras': 'tokens',
+}
+_HEADING = re.compile(r'^([^\d()\[\]*]+?)\s*(?:\(\s*\d+\s*\))?\s*:?$')
+_COUNTED = re.compile(r'^(\d{1,3})x?\s+(\S.*)$', re.IGNORECASE)
+_SIDE_PREFIX = re.compile(r'^SB:\s*', re.IGNORECASE)
+_LABEL = re.compile(r'\s*\^[^^]*\^$')                            # ^Have,#37d67a^ (Archidekt)
+_TRAILING_NOTE = re.compile(r'\s+#\s*(.*)$')                      # "# !Commander" (Deckstats)
+_FOIL = re.compile(r'\s*(?:\*[A-Za-z-]{1,8}\*|\((?:F|foil)\))$', re.IGNORECASE)   # *F*, *E*, (F)
+_BRACKET = re.compile(r'\s*\[([^\]]*)\]$')                        # [Ramp,Draw] ou [CMM]
+_SET = re.compile(r'\s*\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9\u2605\u2020-]{1,10}))?$')    # (CMM) 410
+_SET_LIKE = re.compile(r'^[A-Za-z0-9]{2,5}$')
+_TAG_FLAGS = re.compile(r'\{[^}]*\}')
+
+
+def _section_of(text: str) -> Optional[str]:
+    """Secao que o titulo abre ('Sideboard:', 'Deck (99)'), ou None se nao e um titulo conhecido"""
+    match = _HEADING.match(text.strip())
+    return _SECTION_NAMES.get(match.group(1).strip().lower()) if match else None
+
+
+def _read_card(text: str) -> DeckLine:
+    """Separa o nome do que os sites penduram depois dele: edicao, numero, foil, categorias"""
+    card = DeckLine(1, '')
+    section = None
+    rest = text.strip()
+    while True:
+        before = rest
+        rest = _LABEL.sub('', rest)
+        note = _TRAILING_NOTE.search(rest)
+        if note:
+            if 'commander' in note.group(1).lower():
+                section = 'commander'
+            rest = rest[:note.start()]
+        if _FOIL.search(rest):
+            card.foil = True
+            rest = _FOIL.sub('', rest)
+        bracket = _BRACKET.search(rest)
+        if bracket:
+            tags = [_TAG_FLAGS.sub('', tag).strip() for tag in bracket.group(1).split(',')]
+            tags = [tag for tag in tags if tag]
+            for tag in tags:
+                known = _SECTION_NAMES.get(tag.lower())
+                if known in ('commander', 'sideboard', 'maybeboard'):
+                    section = section or known
+            if len(tags) == 1 and _SET_LIKE.match(tags[0]) and not card.set_code and section is None:
+                card.set_code = tags[0].lower()     # Liga Magic: "1 Sol Ring [CMM]"
+            card.tags = tuple(tags) + card.tags
+            rest = rest[:bracket.start()]
+        edition = _SET.search(rest)
+        if edition and not card.number:
+            card.alt_name = rest[:edition.end(1) + 1].strip()
+            card.set_code = edition.group(1).lower()
+            card.number = edition.group(2) or ''
+            rest = rest[:edition.start()]
+        rest = rest.strip()
+        if rest == before:
+            break
+    card.name = rest
+    if card.alt_name == card.name or not card.name:
+        card.alt_name = ''
+    if section:
+        card.section = section
+    return card
+
+
+def read_decklist(raw_text: str) -> ParsedList:
+    """
+    Le a lista colada, no formato do proprio app ou no exportado por Moxfield,
+    Archidekt, Arena/MTGO e Liga Magic:
+
+        1 Sol Ring                          1x Sol Ring
+        1 Sol Ring (CMM) 410 *F*            1x Sol Ring (c21) 263 [Ramp]
+        1 Sol Ring [CMM]                    SB: 1 Sol Ring
+
+    Titulos como Commander, Deck, Sideboard, Maybeboard e Companion abrem secoes;
+    '//' e '#' sao comentarios. Nao consulta o catalogo: so separa o texto.
+    """
+    parsed = ParsedList()
+    rows = [(number, text.strip().lstrip('\ufeff').strip())
+            for number, text in enumerate((raw_text or '').replace('\r', '').split('\n'), 1)]
+    section = 'main'
+    after_blank = True
+
+    for position, (number, text) in enumerate(rows):
+        if not text:
+            after_blank = True
+            continue
+
+        if text.startswith('//') or text.startswith('#'):
+            opened = _section_of(text.lstrip('/# '))
+            if opened:
+                section = opened
+            continue
+
+        forced = None
+        if _SIDE_PREFIX.match(text):
+            forced, text = 'sideboard', _SIDE_PREFIX.sub('', text)
+
+        opened = _section_of(text) if not forced else None
+        if opened:
+            section, after_blank = opened, False
+            continue
+
+        if section == 'about':
+            # Arena: "About" seguido de "Name Meu Deck"
+            if text.lower().startswith('name '):
+                parsed.name = text[5:].strip()
+            after_blank = False
+            continue
+
+        counted = _COUNTED.match(text)
+        if not counted:
+            # Titulo de categoria (Archidekt: "Ramp", "Lands"): linha sem quantidade,
+            # depois de uma linha em branco e seguida de uma carta com quantidade
+            following = next((later for _n, later in rows[position + 1:position + 2] if later), '')
+            if after_blank and _COUNTED.match(following):
+                parsed.ignored.append(text)
+                section, after_blank = 'main', False
+                continue
+        after_blank = False
+
+        if section == 'tokens':
+            parsed.ignored.append(text)
+            continue
+
+        card = _read_card(counted.group(2) if counted else text)
+        if not card.name:
+            parsed.ignored.append(text)
+            continue
+        card.quantity = int(counted.group(1)) if counted else 1
+        card.counted = bool(counted)
+        card.raw, card.line = text, number
+        if card.quantity <= 0:
+            parsed.ignored.append(text)
+            continue
+        if forced:
+            card.section = forced
+        elif card.section == 'main':
+            card.section = section
+        parsed.lines.append(card)
+
+    return parsed
+
+
 def parse_decklist(raw_text: str) -> Tuple[List[Tuple[int, str]], List[str]]:
     """
     Parseia texto do deck.
-    Retorna: (lista de (quantidade, nome), linhas ignoradas)
+    Retorna: (lista de (quantidade, nome) do deck, linhas ignoradas).
+    Sideboard, maybeboard e companion ficam de fora.
     """
-    cards = []
-    ignored = []
-
-    for line in raw_text.strip().split('\n'):
-        line = line.strip()
-        if not line or line.startswith('#') or line.startswith('//'):
-            continue
-
-        # Formatos suportados:
-        # "1 Lightning Bolt"
-        # "1x Lightning Bolt"
-        # "Lightning Bolt"
-
-        parts = line.split(' ', 1)
-        if len(parts) == 1:
-            cards.append((1, parts[0]))
-        else:
-            qty_str = parts[0].rstrip('x')
-            try:
-                qty = int(qty_str)
-                cards.append((qty, parts[1].strip()))
-            except ValueError:
-                # Nao eh numero, assume nome completo
-                cards.append((1, line))
-
-    return cards, ignored
+    parsed = read_decklist(raw_text)
+    cards = [(line.quantity, line.name) for line in parsed.lines if line.section in DECK_SECTIONS]
+    return cards, parsed.ignored
 
 
 def _types(card: dict) -> str:

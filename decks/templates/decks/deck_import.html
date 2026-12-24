@@ -51,6 +51,34 @@
 
     .wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
 
+    /* Passo 1b: linhas que não existem no catálogo */
+    .fix-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+    .fix-head p { margin: 6px 0 0; color: var(--bone-2); max-width: 62ch; }
+    .fix-list { margin-top: 18px; border-top: 1px solid var(--line-soft); }
+    .fix-row { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 10px 22px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+    .fix-what { min-width: 0; }
+    .fix-text { display: block; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .92rem; color: var(--bone); overflow-wrap: anywhere; }
+    .fix-what small { display: block; margin-top: 3px; color: var(--bone-3); font-size: .76rem; }
+    .fix-how { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+    .fix-sug { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--bone-2); font-size: .86rem; }
+    .fix-sug .chip { padding-left: 4px; }
+    .fix-sug .chip img { width: 22px; border-radius: 2px; }
+    .fix-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .fix-tools .suggest { flex: 1 1 240px; }
+    .fix-result { display: inline-flex; align-items: center; gap: 9px; color: var(--bone-2); }
+    .fix-result b { color: var(--bone); font-weight: 600; }
+    .fix-row.is-done .fix-result .icon { color: var(--moss); }
+    .fix-row.is-skip .fix-text { text-decoration: line-through; color: var(--bone-3); }
+    .fix-done { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .suggest-item .row-flag { margin-left: auto; }
+
+    .row-flag {
+        flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px;
+        font-size: .66rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+        color: #f0a093; background: var(--blood-wash); border: 1px solid rgba(207, 86, 69, .32);
+    }
+    .row-flag .icon { width: 11px; height: 11px; }
+
     /* Passo 2 */
     .pick-tools { display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap; margin-bottom: 20px; }
     .pick-tools .input-icon { flex: 1 1 260px; }
@@ -94,8 +122,13 @@
     .confirm-stats { display: flex; gap: 34px; flex-wrap: wrap; }
     .confirm-list { columns: 2 220px; column-gap: 22px; max-height: 420px; overflow: auto; padding: 10px 6px; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: var(--radius); }
     .confirm-list .card-row { break-inside: avoid; padding: 5px 10px; font-size: .9rem; }
-    .confirm-list .card-row.is-missing { color: var(--blood); }
-    .confirm-list .card-row.is-missing .card-row-qty { color: inherit; }
+    .confirm-list .card-row.is-flagged .card-row-name { color: #f0a093; }
+    .rule-list { margin: 6px 0 0; padding: 0; list-style: none; }
+    .rule-list li + li { margin-top: 3px; }
+    .left-out { color: var(--bone-2); font-size: .88rem; }
+    .left-out summary { cursor: pointer; color: var(--bone-2); }
+    .left-out summary:hover { color: var(--bone); }
+    .left-out p { margin: 8px 0 0; color: var(--bone-3); line-height: 1.6; }
 
     .import-loading { position: fixed; inset: 0; z-index: 250; display: none; align-items: center; justify-content: center; background: rgba(23, 19, 43, .66); }
     .import-loading.is-shown { display: flex; }
@@ -115,6 +148,10 @@
         .wizard-nav .btn { flex: 1; }
         .chosen-bar .btn { flex: 1; }
         .confirm-stats { gap: 22px; }
+        .fix-row { grid-template-columns: minmax(0, 1fr); }
+        .fix-tools .btn { flex: 1; }
+        #stepFix .wizard-nav { flex-wrap: wrap; }
+        #stepFix .wizard-nav .hint { order: -1; flex: 1 1 100%; text-align: right; }
     }
 </style>
 {% endblock %}
@@ -127,7 +164,7 @@
         <div>
             <div class="eyebrow">Novo deck</div>
             <h1>Importar deck</h1>
-            <p>Cole a lista completa, aponte quem é o comandante e o deck fica pronto para a mesa.</p>
+            <p>Cole a lista do jeito que o seu site exporta, confira quem é o comandante e o deck fica pronto para a mesa.</p>
         </div>
     </header>
 
@@ -171,10 +208,12 @@
                 <div id="pasteArea">
                     <textarea class="textarea" id="decklistText" spellcheck="false" aria-label="Lista de cartas" placeholder="1 Krenko, Mob Boss
 1 Sol Ring
-1 Lightning Bolt
-1 Goblin Guide
+1 Lightning Bolt (CMM) 410
+1x Goblin Guide
 30 Mountain
-...">{% if form_data %}{% if form_data.commander %}1 {{ form_data.commander }}
+
+Sideboard
+1 Blood Moon">{% if form_data %}{% if form_data.commander %}1 {{ form_data.commander }}
 {% endif %}{% if form_data.partner %}1 {{ form_data.partner }}
 {% endif %}{{ form_data.decklist }}{% endif %}</textarea>
                 </div>
@@ -191,17 +230,37 @@
 
                 <div class="wizard-nav">
                     <span class="hint" id="lineCount"></span>
-                    <button type="button" class="btn btn-primary" id="btnToStep2">Escolher comandante {% icon 'arrow-right' %}</button>
+                    <button type="button" class="btn btn-primary" id="btnToStep2">Ler a lista {% icon 'arrow-right' %}</button>
                 </div>
             </div>
 
             <aside class="panel">
-                <div class="section-title"><h3>{% icon 'lightbulb' %} Como preparar a lista</h3></div>
-                <div class="tip">{% icon 'list-bullets' %}<div><b>Uma carta por linha</b><span>Quantidade e nome em inglês: <code>1 Sol Ring</code> ou <code>1x Sol Ring</code>.</span></div></div>
-                <div class="tip">{% icon 'crown' %}<div><b>Inclua o comandante</b><span>Ele entra na lista como qualquer carta. No próximo passo você aponta qual é.</span></div></div>
-                <div class="tip">{% icon 'export' %}<div><b>Exportando de outro site</b><span>Moxfield, Archidekt e Liga Magic têm a opção de exportar como texto. É só colar aqui.</span></div></div>
-                <div class="tip">{% icon 'stack' %}<div><b>100 cartas no total</b><span>99 no deck mais o comandante (ou 98 mais dois parceiros).</span></div></div>
+                <div class="section-title"><h3>{% icon 'lightbulb' %} O que dá para colar</h3></div>
+                <div class="tip">{% icon 'export' %}<div><b>Direto de outro site</b><span>Exportação em texto do Moxfield, Archidekt, Arena, MTGO e Liga Magic: <code>1 Sol Ring (CMM) 410 *F*</code>, <code>1x Sol Ring [Ramp]</code>, <code>1 Sol Ring [CMM]</code>.</span></div></div>
+                <div class="tip">{% icon 'crown' %}<div><b>Comandante</b><span>Se a lista tiver a seção <code>Commander</code>, ele já vem marcado. Senão, você aponta no próximo passo.</span></div></div>
+                <div class="tip">{% icon 'tray' %}<div><b>Sideboard e maybeboard</b><span>O que estiver em <code>Sideboard</code>, <code>Maybeboard</code> ou <code>Companion</code> fica fora das 100 cartas.</span></div></div>
+                <div class="tip">{% icon 'magnifying-glass' %}<div><b>Nome que não bate</b><span>Nenhuma carta é trocada por uma parecida. O que eu não achar aparece para você corrigir antes de salvar.</span></div></div>
+                <div class="tip">{% icon 'stack' %}<div><b>100 cartas no total</b><span>99 no deck mais o comandante (ou 98 mais dois).</span></div></div>
             </aside>
+        </div>
+    </section>
+
+    <!-- Passo 1b: o que não achei -->
+    <section class="step-panel" id="stepFix">
+        <div class="panel">
+            <div class="fix-head">
+                <div>
+                    <h2 id="fixTitle">Não encontrei algumas linhas</h2>
+                    <p>Essas linhas não batem com nenhuma carta do catálogo. Escolha a carta certa ou deixe a linha de fora. Nada entra no deck sem você escolher.</p>
+                </div>
+                <button type="button" class="btn btn-quiet btn-sm" id="fixSkipAll">{% icon 'x' %} Deixar todas de fora</button>
+            </div>
+            <div class="fix-list" id="fixList"></div>
+            <div class="wizard-nav">
+                <button type="button" class="btn btn-ghost" id="fixBack">{% icon 'arrow-left' %} Voltar e editar a lista</button>
+                <span class="hint" id="fixLeft" style="margin-left: auto"></span>
+                <button type="button" class="btn btn-primary" id="fixNext" disabled>Continuar {% icon 'arrow-right' %}</button>
+            </div>
         </div>
     </section>
 
@@ -246,7 +305,12 @@
 
                 <div class="confirm-stats" id="deckStats"></div>
 
-                <div class="notice notice-error" id="missingNotice" hidden>{% icon 'warning-circle' %}<span id="missingText"></span></div>
+                <div class="notice" id="checkBox" role="status">{% icon 'circle-notch' %}<div id="checkText">Conferindo as regras do Commander...</div></div>
+
+                <details class="left-out" id="leftOut" hidden>
+                    <summary id="leftOutSummary"></summary>
+                    <p id="leftOutText"></p>
+                </details>
 
                 <div class="field">
                     <span class="label" id="decklistLabel">Cartas do deck</span>
@@ -255,7 +319,7 @@
 
                 <div class="wizard-nav" style="margin-top: 0">
                     <button type="button" class="btn btn-ghost" id="btnBackTo2">{% icon 'arrow-left' %} Voltar</button>
-                    <button type="button" class="btn btn-primary btn-lg" id="btnConfirm">{% icon 'check' %} Salvar deck</button>
+                    <button type="button" class="btn btn-primary btn-lg" id="btnConfirm">{% icon 'check' %} <span id="btnConfirmText">Salvar deck</span></button>
                 </div>
             </div>
         </div>
@@ -266,56 +330,66 @@
     <div class="loading">{% icon 'circle-notch' %}<span id="loadingText">Lendo a lista...</span></div>
 </div>
 
-<form id="importForm" method="post" hidden>
-    {% csrf_token %}
-    <input type="hidden" name="name" id="formDeckName">
-    <input type="hidden" name="commander" id="formCommander">
-    <input type="hidden" name="partner" id="formPartner">
-    <input type="hidden" name="decklist" id="formDecklist">
-</form>
+{% csrf_token %}
 {% endblock %}
 
 {% block extra_js %}
 <script>
 (function () {
     var esc = UI.escapeHtml;
-    var csrfToken = '{{ csrf_token }}';
 
     // Estado
-    var parsedCards = [];           // [{qty, name, found, type_line, oracle_text, image_small, image_normal, ...}]
+    var reading = null;             // o que o servidor leu da lista: cartas, não encontradas, seções de fora
+    var parsedCards = [];           // cartas do deck, já achadas no catálogo
+    var fixState = {};              // {número da linha: {card: carta escolhida, skip: fica de fora}}
+    var optionCards = {};           // cartas oferecidas como correção, pelo id
     var selectedCommander = null;
     var selectedPartner = null;
     var partnerMode = false;
     var pairMap = {};               // {nome: [nomes que podem comandar junto]}
+    var checkRequest = 0;
 
     var textArea = document.getElementById('decklistText');
     var grid = document.getElementById('cardsGrid');
     var searchInput = document.getElementById('cardSearch');
+    var fixList = document.getElementById('fixList');
+
+    function $(id) { return document.getElementById(id); }
+
+    function send(url, body) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify(body)
+        }).then(function (response) {
+            if (response.status === 401 || response.redirected) { location.href = '/'; throw new Error('Entre de novo para continuar.'); }
+            return response.json();
+        });
+    }
 
     /* ---------- Navegacao entre passos ---------- */
-    function setStep(step) {
+    function showPanel(panelId, step) {
         document.querySelectorAll('.step').forEach(function (el, index) {
             el.classList.toggle('is-done', index + 1 < step);
             el.classList.toggle('is-active', index + 1 === step);
         });
-        document.querySelectorAll('.step-panel').forEach(function (el) { el.classList.remove('is-active'); });
-        document.getElementById('step' + step).classList.add('is-active');
+        document.querySelectorAll('.step-panel').forEach(function (el) { el.classList.toggle('is-active', el.id === panelId); });
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function showLoading(show, text) {
-        if (text) document.getElementById('loadingText').textContent = text;
-        document.getElementById('loadingOverlay').classList.toggle('is-shown', show);
+        if (text) $('loadingText').textContent = text;
+        $('loadingOverlay').classList.toggle('is-shown', show);
     }
 
     function showError(message) {
-        document.getElementById('errorText').textContent = message;
-        document.getElementById('errorMessage').hidden = false;
-        document.getElementById('errorMessage').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('errorText').textContent = message;
+        $('errorMessage').hidden = false;
+        $('errorMessage').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function hideError() {
-        document.getElementById('errorMessage').hidden = true;
+        $('errorMessage').hidden = true;
     }
 
     /* ---------- Passo 1: colar ou carregar ---------- */
@@ -323,8 +397,8 @@
         document.querySelectorAll('.tab[data-method]').forEach(function (tab) {
             tab.classList.toggle('is-active', tab.dataset.method === method);
         });
-        document.getElementById('pasteArea').hidden = method !== 'paste';
-        document.getElementById('fileArea').hidden = method !== 'file';
+        $('pasteArea').hidden = method !== 'paste';
+        $('fileArea').hidden = method !== 'file';
     }
 
     document.querySelectorAll('.tab[data-method]').forEach(function (tab) {
@@ -333,7 +407,7 @@
 
     function updateLineCount() {
         var lines = textArea.value.split('\n').filter(function (line) { return line.trim(); }).length;
-        document.getElementById('lineCount').textContent = lines ? lines + (lines === 1 ? ' linha' : ' linhas') : '';
+        $('lineCount').textContent = lines ? lines + (lines === 1 ? ' linha' : ' linhas') : '';
     }
     textArea.addEventListener('input', updateLineCount);
     updateLineCount();
@@ -344,7 +418,7 @@
         reader.onload = function (event) {
             textArea.value = event.target.result;
             updateLineCount();
-            var nameEl = document.getElementById('fileName');
+            var nameEl = $('fileName');
             nameEl.textContent = file.name;
             nameEl.hidden = false;
             selectImportMethod('paste');
@@ -354,8 +428,8 @@
         reader.readAsText(file);
     }
 
-    var fileUpload = document.getElementById('fileUpload');
-    var fileInput = document.getElementById('fileInput');
+    var fileUpload = $('fileUpload');
+    var fileInput = $('fileInput');
     fileUpload.addEventListener('click', function () { fileInput.click(); });
     fileUpload.addEventListener('keydown', function (event) {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.click(); }
@@ -370,62 +444,201 @@
         readFile(event.dataTransfer.files[0]);
     });
 
-    async function goToStep2() {
+    /* Lê a lista. Na segunda vez (withFixes) vai junto o que o jogador decidiu para cada linha não encontrada. */
+    function readList(withFixes) {
         var text = textArea.value.trim();
         if (!text) {
             showError('Cole ou carregue uma lista de cartas para continuar.');
             return;
         }
+        var fixes = {};
+        if (withFixes) {
+            Object.keys(fixState).forEach(function (line) {
+                var state = fixState[line];
+                if (state.skip) fixes[line] = '';
+                else if (state.card) fixes[line] = state.card.name;
+            });
+        } else {
+            fixState = {};
+        }
 
         showLoading(true, 'Lendo a lista...');
         hideError();
-
-        try {
-            var response = await fetch('/decks/parse/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-                body: JSON.stringify({ decklist: text })
-            });
-            var data = await response.json();
-
-            if (data.error) {
-                showError(data.error);
-                showLoading(false);
-                return;
-            }
-
-            parsedCards = data.cards || [];
-            pairMap = data.pairs || {};
-            if (parsedCards.length === 0) {
-                showError('Nenhuma carta encontrada na lista.');
-                showLoading(false);
-                return;
-            }
-
+        send('/decks/parse/', { decklist: text, fixes: fixes }).then(function (data) {
+            showLoading(false);
+            if (data.error) { showError(data.error); return; }
+            reading = data;
             document.querySelectorAll('.server-note').forEach(function (note) { note.hidden = true; });
-            selectedCommander = null;
-            selectedPartner = null;
-            searchInput.value = '';
-            renderCardsGrid();
-            updateSelectedCommanders();
-            setStep(2);
-        } catch (err) {
-            showError('Erro ao processar a lista: ' + err.message);
-        }
-
-        showLoading(false);
+            if (data.missing.length) {
+                renderFix();
+                showPanel('stepFix', 1);
+                return;
+            }
+            if (!data.cards.length) {
+                showError('Nenhuma carta da lista ficou no deck.');
+                showPanel('step1', 1);
+                return;
+            }
+            startCommanderStep();
+        }).catch(function (err) {
+            showLoading(false);
+            showError('Não consegui ler a lista: ' + err.message);
+        });
     }
 
+    /* ---------- Passo 1b: linhas que não existem no catálogo ---------- */
+    function flagHtml(card) {
+        if (card.legal === 'banned') return '<span class="row-flag">' + UI.icon('prohibit') + ' Banida</span>';
+        if (card.legal === 'not_legal') return '<span class="row-flag">' + UI.icon('prohibit') + ' Não vale no Commander</span>';
+        return '';
+    }
+
+    function fixRowHtml(item) {
+        var state = fixState[item.line] || {};
+        var where = 'linha ' + item.line + (item.section === 'commander' ? ' · seção Commander' : '');
+        var what = '<div class="fix-what"><span class="fix-text">' + (item.counted ? Number(item.qty) + ' ' : '') + esc(item.text) + '</span><small>' + where + '</small></div>';
+        var how;
+        if (state.card) {
+            how = '<div class="fix-done"><span class="fix-result">' + UI.icon('check-circle') + '<span>Entra como <b>' + esc(state.card.name) + '</b></span>' + flagHtml(state.card) + '</span>' +
+                '<button type="button" class="btn btn-quiet btn-sm" data-undo>' + UI.icon('arrow-counter-clockwise') + ' Desfazer</button></div>';
+        } else if (state.skip) {
+            how = '<div class="fix-done"><span class="fix-result">' + UI.icon('x-circle') + '<span>Fica de fora do deck</span></span>' +
+                '<button type="button" class="btn btn-quiet btn-sm" data-undo>' + UI.icon('arrow-counter-clockwise') + ' Desfazer</button></div>';
+        } else {
+            var options = item.suggestions || [];
+            options.forEach(function (card) { optionCards[card.id] = card; });
+            how = '<div class="fix-sug">' + (options.length
+                ? '<span>Você quis dizer:</span>' + options.map(function (card) {
+                    return '<button type="button" class="chip" data-pick="' + card.id + '">' +
+                        (card.image_small ? '<img src="' + esc(card.image_small) + '" alt="">' : '') + esc(card.name) + '</button>';
+                }).join('')
+                : '<span>Não achei nenhum nome parecido. Procure a carta abaixo ou deixe a linha de fora.</span>') + '</div>' +
+                '<div class="fix-tools"><div class="input-icon suggest">' + UI.icon('magnifying-glass') +
+                '<input class="input" type="search" data-search placeholder="Procurar a carta certa" aria-label="Procurar a carta certa para ' + esc(item.text) + '" autocomplete="off">' +
+                '<div class="suggest-list" hidden></div></div>' +
+                '<button type="button" class="btn btn-quiet btn-sm" data-skip>' + UI.icon('x') + ' Deixar de fora</button></div>';
+        }
+        return '<div class="fix-row' + (state.card ? ' is-done' : state.skip ? ' is-skip' : '') + '" data-line="' + Number(item.line) + '">' +
+            what + '<div class="fix-how">' + how + '</div></div>';
+    }
+
+    function renderFix() {
+        var items = reading.missing;
+        var left = items.filter(function (item) { var state = fixState[item.line] || {}; return !state.card && !state.skip; }).length;
+        $('fixTitle').textContent = items.length === 1 ? 'Não encontrei 1 linha da lista' : 'Não encontrei ' + items.length + ' linhas da lista';
+        fixList.innerHTML = items.map(fixRowHtml).join('');
+        $('fixLeft').textContent = left ? (left === 1 ? 'Falta decidir 1 linha' : 'Falta decidir ' + left + ' linhas') : 'Tudo decidido';
+        $('fixNext').disabled = left > 0;
+        $('fixSkipAll').hidden = left < 2;
+    }
+
+    function setFix(line, state) {
+        if (state) fixState[line] = state; else delete fixState[line];
+        renderFix();
+    }
+
+    fixList.addEventListener('click', function (event) {
+        var row = event.target.closest('.fix-row');
+        if (!row) return;
+        var line = row.dataset.line;
+        var pick = event.target.closest('[data-pick]');
+        if (pick && optionCards[pick.dataset.pick]) { setFix(line, { card: optionCards[pick.dataset.pick] }); return; }
+        if (event.target.closest('[data-skip]')) { setFix(line, { skip: true }); return; }
+        if (event.target.closest('[data-undo]')) { setFix(line, null); }
+    });
+
+    /* Busca da carta certa: uma lista de resultados embaixo do campo */
+    var seekTimer = null;
+    var seekRequest = 0;
+    fixList.addEventListener('input', function (event) {
+        var input = event.target.closest('[data-search]');
+        if (!input) return;
+        var list = input.parentElement.querySelector('.suggest-list');
+        var text = input.value.trim();
+        clearTimeout(seekTimer);
+        if (text.length < 2) { list.hidden = true; return; }
+        seekTimer = setTimeout(function () {
+            var current = ++seekRequest;
+            fetch('/decks/api/cards/?q=' + encodeURIComponent(text), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (current !== seekRequest) return;
+                    var results = data.results || [];
+                    results.forEach(function (card) { optionCards[card.id] = card; });
+                    list.innerHTML = results.length ? results.map(function (card) {
+                        return '<div class="suggest-item" role="option" data-pick="' + card.id + '">' +
+                            (card.image_small ? '<img src="' + esc(card.image_small) + '" alt="">' : '') +
+                            '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + esc(card.name) + '</span>' +
+                            '<small class="truncate">' + esc(card.type_line) + '</small></span>' + flagHtml(card) + '</div>';
+                    }).join('') : '<div class="hint" style="padding: 12px">Nenhuma carta com esse nome.</div>';
+                    list.hidden = false;
+                })
+                .catch(function () { list.hidden = true; });
+        }, 220);
+    });
+    fixList.addEventListener('mousedown', function (event) {
+        var item = event.target.closest('.suggest-item[data-pick]');
+        if (!item) return;
+        event.preventDefault();
+        var row = item.closest('.fix-row');
+        if (optionCards[item.dataset.pick]) setFix(row.dataset.line, { card: optionCards[item.dataset.pick] });
+    });
+    fixList.addEventListener('keydown', function (event) {
+        var input = event.target.closest('[data-search]');
+        if (!input) return;
+        var list = input.parentElement.querySelector('.suggest-list');
+        if (event.key === 'Escape') { list.hidden = true; return; }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            var first = list.hidden ? null : list.querySelector('.suggest-item[data-pick]');
+            if (first && optionCards[first.dataset.pick]) setFix(input.closest('.fix-row').dataset.line, { card: optionCards[first.dataset.pick] });
+        }
+    });
+    document.addEventListener('click', function (event) {
+        fixList.querySelectorAll('.suggest-list').forEach(function (list) {
+            if (!list.parentElement.contains(event.target)) list.hidden = true;
+        });
+    });
+
+    $('fixSkipAll').addEventListener('click', function () {
+        reading.missing.forEach(function (item) {
+            var state = fixState[item.line] || {};
+            if (!state.card && !state.skip) fixState[item.line] = { skip: true };
+        });
+        renderFix();
+    });
+    $('fixBack').addEventListener('click', function () { showPanel('step1', 1); });
+    $('fixNext').addEventListener('click', function () { readList(true); });
+
     /* ---------- Passo 2: escolher o comandante ---------- */
+    function startCommanderStep() {
+        parsedCards = reading.cards;
+        pairMap = reading.pairs || {};
+        var byName = {};
+        parsedCards.forEach(function (card) { byName[card.name] = card; });
+
+        // A lista já dizia quem comanda (seção Commander): vem marcado, é só conferir
+        var listed = (reading.commanders || []).map(function (name) { return byName[name]; }).filter(Boolean);
+        selectedCommander = listed[0] || null;
+        selectedPartner = listed[1] || null;
+        partnerMode = !!selectedPartner;
+        $('partnerCheck').checked = partnerMode;
+
+        var nameInput = $('deckName');
+        if (!nameInput.value && reading.name) nameInput.value = reading.name;
+
+        searchInput.value = '';
+        renderCardsGrid();
+        updateSelectedCommanders();
+        showPanel('step2', 2);
+    }
+
     function isCommanderCandidate(card) {
-        if (!card.found) return false;
+        if (card.can_command) return true;
         var typeLine = (card.type_line || '').toLowerCase();
         var oracleText = (card.oracle_text || '').toLowerCase();
 
-        if (typeLine.includes('legendary') && typeLine.includes('creature')) return true;
-        if (oracleText.includes('can be your commander')) return true;
         if (oracleText.includes('partner')) return true;
-        if (typeLine.includes('background')) return true;
         if (typeLine.includes('legendary') && typeLine.includes('planeswalker')) return true;
         return false;
     }
@@ -435,7 +648,7 @@
     }
 
     function renderCardsGrid() {
-        var notice = document.getElementById('allCardsNotice');
+        var notice = $('allCardsNotice');
         notice.hidden = true;
 
         if (!parsedCards.length) {
@@ -471,16 +684,13 @@
                 ? '<img src="' + esc(image) + '" alt="" loading="lazy">'
                 : '<span class="pick-blank">' + UI.icon('image') + esc(card.name) + '</span>';
 
-            var typeLine = card.found
-                ? '<div class="pick-type">' + esc(card.type_line || 'Tipo desconhecido') + '</div>'
-                : '<div class="pick-type pick-missing">Carta não encontrada</div>';
-
             return '<button type="button" class="pick ' + (isCommander ? 'is-commander ' : '') + (isPartner ? 'is-partner ' : '') + (isDim ? 'is-dim' : '') +
                 '" data-name="' + esc(card.name) + '" aria-pressed="' + (isCommander || isPartner ? 'true' : 'false') + '">' +
                 badge +
                 '<span class="card-art">' + art + '</span>' +
                 '<div class="pick-name">' + esc(card.name) + '</div>' +
-                typeLine +
+                '<div class="pick-type">' + esc(card.type_line || 'Tipo desconhecido') + '</div>' +
+                (flagHtml(card) ? '<div style="margin-top: 4px">' + flagHtml(card) + '</div>' : '') +
                 '</button>';
         }).join('');
     }
@@ -538,7 +748,7 @@
         if (parsedCards.length) renderCardsGrid();
     });
 
-    document.getElementById('partnerCheck').addEventListener('change', function (event) {
+    $('partnerCheck').addEventListener('change', function (event) {
         partnerMode = event.target.checked;
         if (!partnerMode) selectedPartner = null;
         if (partnerMode && selectedCommander && !(selectedCommander.pair_needs || []).length) {
@@ -556,11 +766,11 @@
     }
 
     function updateSelectedCommanders() {
-        var list = document.getElementById('selectedCommandersList');
-        var hint = document.getElementById('selectedHint');
-        var next = document.getElementById('btnToStep3');
+        var list = $('selectedCommandersList');
+        var hint = $('selectedHint');
+        var next = $('btnToStep3');
 
-        var pairHint = document.getElementById('pairHint');
+        var pairHint = $('pairHint');
         pairHint.hidden = true;
 
         if (!selectedCommander) {
@@ -590,7 +800,7 @@
             pairHint.hidden = !text;
         }
 
-        var nameInput = document.getElementById('deckName');
+        var nameInput = $('deckName');
         if (!nameInput.value) nameInput.value = selectedCommander.name.split(',')[0];
     }
 
@@ -601,6 +811,14 @@
             if (selectedPartner && card.name === selectedPartner.name) return false;
             return true;
         });
+    }
+
+    function deckPayload() {
+        return {
+            commander: selectedCommander.id,
+            partner: selectedPartner ? selectedPartner.id : null,
+            cards: deckWithoutCommanders().map(function (card) { return { id: card.id, qty: card.qty }; })
+        };
     }
 
     function figureHtml(card, label, extraClass) {
@@ -615,6 +833,49 @@
             '</span><span class="stat-label">' + label + '</span></div>';
     }
 
+    function renderDeckRows(marks) {
+        $('decklistPreview').innerHTML = deckWithoutCommanders().map(function (card) {
+            var flags = (marks[card.name] || []).map(function (mark) {
+                return '<span class="row-flag">' + UI.icon('prohibit') + ' ' + esc(mark) + '</span>';
+            }).join('');
+            return '<div class="card-row' + (flags ? ' is-flagged' : '') + '">' +
+                '<span class="card-row-qty">' + Number(card.qty) + '</span>' +
+                '<span class="card-row-name">' + esc(card.name) + '</span>' + flags +
+                '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' +
+                '</div>';
+        }).join('');
+    }
+
+    function setCheck(kind, html) {
+        var box = $('checkBox');
+        box.className = 'notice' + (kind === 'ok' ? ' notice-ok' : kind === 'error' ? ' notice-error' : '');
+        box.querySelector('.icon').outerHTML = UI.icon(kind === 'ok' ? 'seal-check' : kind === 'error' ? 'warning-circle' : 'circle-notch');
+        $('checkText').innerHTML = html;
+    }
+
+    /* Pergunta ao servidor o que o formato Commander acha do deck como está na tela */
+    function checkDeck() {
+        var current = ++checkRequest;
+        setCheck('wait', 'Conferindo as regras do Commander...');
+        $('btnConfirmText').textContent = 'Salvar deck';
+        send('/decks/api/check/', deckPayload()).then(function (data) {
+            if (current !== checkRequest) return;
+            if (data.error) { setCheck('error', esc(data.error)); return; }
+            renderDeckRows(data.marks || {});
+            if (data.valid) {
+                setCheck('ok', '<b>Tudo certo.</b> 100 cartas dentro das regras do Commander: o deck sai pronto para jogar.');
+                return;
+            }
+            setCheck('error', '<b>O deck vai ser salvo com pendências</b> e só vai para a mesa depois de acertar:' +
+                '<ul class="rule-list">' + data.errors.map(function (error) { return '<li>' + esc(error.message) + '</li>'; }).join('') + '</ul>' +
+                '<div style="margin-top: 8px">Dá para voltar e arrumar a lista agora, ou salvar assim e acertar depois em Editar.</div>');
+            $('btnConfirmText').textContent = 'Salvar com pendências';
+        }).catch(function () {
+            if (current !== checkRequest) return;
+            setCheck('error', 'Não consegui conferir as regras agora. Dá para salvar mesmo assim: a página do deck mostra o que faltar.');
+        });
+    }
+
     function goToStep3() {
         if (!selectedCommander) {
             showError('Selecione um comandante.');
@@ -622,64 +883,63 @@
         }
         hideError();
 
-        document.getElementById('commanderPreview').innerHTML =
+        $('commanderPreview').innerHTML =
             figureHtml(selectedCommander, 'Comandante', '') +
             (selectedPartner ? figureHtml(selectedPartner, 'Parceiro', 'is-partner') : '');
 
-        var deckCards = deckWithoutCommanders();
-        document.getElementById('decklistPreview').innerHTML = deckCards.map(function (card) {
-            return '<div class="card-row ' + (card.found ? '' : 'is-missing') + '">' +
-                '<span class="card-row-qty">' + Number(card.qty) + '</span>' +
-                '<span class="card-row-name">' + esc(card.name) + '</span>' +
-                (card.found ? '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' : UI.icon('warning-circle')) +
-                '</div>';
-        }).join('');
+        renderDeckRows({});
 
         var commanders = selectedPartner ? 2 : 1;
-        var totalCards = deckCards.reduce(function (sum, c) { return sum + c.qty; }, 0);
-        var foundCards = deckCards.filter(function (c) { return c.found; }).reduce(function (sum, c) { return sum + c.qty; }, 0);
-        var missing = totalCards - foundCards;
+        var totalCards = deckWithoutCommanders().reduce(function (sum, c) { return sum + c.qty; }, 0);
         var grandTotal = totalCards + commanders;
 
-        document.getElementById('decklistLabel').textContent = 'Cartas do deck (' + totalCards + ')';
-        document.getElementById('deckStats').innerHTML =
-            statHtml(grandTotal, 'Total com comandante', grandTotal === 100 ? 'moss' : 'brass-hi') +
+        $('decklistLabel').textContent = 'Cartas do deck (' + totalCards + ')';
+        $('deckStats').innerHTML =
+            statHtml(grandTotal, 'Total com comandante', grandTotal === 100 ? 'moss' : 'blood') +
             statHtml(totalCards, 'No deck', '') +
-            statHtml(commanders, commanders === 1 ? 'Comandante' : 'Comandantes', '') +
-            (missing > 0 ? statHtml(missing, 'Não encontradas', 'blood') : '');
+            statHtml(commanders, commanders === 1 ? 'Comandante' : 'Comandantes', '');
 
-        var missingNotice = document.getElementById('missingNotice');
-        missingNotice.hidden = missing === 0;
-        if (missing > 0) {
-            document.getElementById('missingText').textContent = missing === 1
-                ? '1 carta não foi encontrada no banco e vai ficar fora do deck. Confira o nome em inglês.'
-                : missing + ' cartas não foram encontradas no banco e vão ficar fora do deck. Confira os nomes em inglês.';
+        // O que ficou de fora: sideboard, maybeboard e linhas que não são carta
+        var parts = (reading.outside || []).map(function (group) {
+            return '<b>' + esc(group.label) + ' (' + Number(group.count) + ')</b>: ' +
+                group.cards.map(function (card) { return Number(card.qty) + ' ' + esc(card.name); }).join(', ');
+        });
+        if ((reading.ignored || []).length) {
+            parts.push('<b>Linhas que não são carta (' + reading.ignored.length + ')</b>: ' + reading.ignored.map(esc).join(', '));
         }
+        var outsideCount = (reading.outside || []).reduce(function (sum, group) { return sum + group.count; }, 0);
+        $('leftOut').hidden = !parts.length;
+        $('leftOutSummary').textContent = 'Ficaram de fora das 100: ' + [
+            outsideCount ? outsideCount + (outsideCount === 1 ? ' carta de sideboard ou maybeboard' : ' cartas de sideboard ou maybeboard') : '',
+            (reading.ignored || []).length ? reading.ignored.length + (reading.ignored.length === 1 ? ' linha ignorada' : ' linhas ignoradas') : ''
+        ].filter(Boolean).join(' e ');
+        $('leftOutText').innerHTML = parts.join('<br>');
 
-        setStep(3);
+        showPanel('step3', 3);
+        checkDeck();
     }
 
     function confirmImport() {
-        var deckName = document.getElementById('deckName').value.trim() || selectedCommander.name;
-        // Só o que existe no catálogo: as não encontradas ficam de fora, como a tela avisou
-        var decklistText = deckWithoutCommanders().filter(function (c) { return c.found; })
-            .map(function (c) { return c.qty + ' ' + c.name; }).join('\n');
+        var body = deckPayload();
+        body.name = $('deckName').value.trim() || selectedCommander.name.split(' // ')[0];
+        body.source = textArea.value;
 
-        document.getElementById('formDeckName').value = deckName;
-        document.getElementById('formCommander').value = selectedCommander.name;
-        document.getElementById('formPartner').value = selectedPartner ? selectedPartner.name : '';
-        document.getElementById('formDecklist').value = decklistText;
-
-        showLoading(true, 'Validando e salvando o deck...');
-        document.getElementById('importForm').submit();
+        showLoading(true, 'Salvando o deck...');
+        send('/decks/import/', body).then(function (data) {
+            if (data.error || !data.url) { showLoading(false); showError(data.error || 'Não foi possível salvar o deck.'); return; }
+            location.href = data.url;
+        }).catch(function (err) {
+            showLoading(false);
+            showError('Não foi possível salvar o deck: ' + err.message);
+        });
     }
 
     /* ---------- Botoes ---------- */
-    document.getElementById('btnToStep2').addEventListener('click', goToStep2);
-    document.getElementById('btnBackTo1').addEventListener('click', function () { setStep(1); });
-    document.getElementById('btnToStep3').addEventListener('click', goToStep3);
-    document.getElementById('btnBackTo2').addEventListener('click', function () { setStep(2); });
-    document.getElementById('btnConfirm').addEventListener('click', confirmImport);
+    $('btnToStep2').addEventListener('click', function () { readList(false); });
+    $('btnBackTo1').addEventListener('click', function () { showPanel('step1', 1); });
+    $('btnToStep3').addEventListener('click', goToStep3);
+    $('btnBackTo2').addEventListener('click', function () { showPanel('step2', 2); });
+    $('btnConfirm').addEventListener('click', confirmImport);
 })();
 </script>
 {% endblock %}

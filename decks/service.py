@@ -6,10 +6,13 @@ import time
 import unicodedata
 
 from django.db import transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Min
 
 from cards.models import Card
-from engine.validators import is_background, validate_commander_deck
+from engine.validators import (
+    DECK_SECTIONS, SECTION_LABELS, copy_limit, is_background, is_valid_commander, read_decklist,
+    validate_commander_deck,
+)
 
 from .models import Deck, DeckCard
 
@@ -60,6 +63,42 @@ def card_info(card, status=''):
     }
 
 
+TYPE_GROUPS = [
+    ('creature', 'Criaturas'), ('instant', 'Mágicas instantâneas'), ('sorcery', 'Feitiços'),
+    ('enchantment', 'Encantamentos'), ('artifact', 'Artefatos'), ('planeswalker', 'Planeswalkers'),
+    ('land', 'Terrenos'), ('other', 'Outras'),
+]
+
+
+def type_group(type_line):
+    """Em que bloco da lista a carta aparece (o mesmo critério da página do deck)."""
+    lowered = (type_line or '').split(' // ')[0].lower()
+    return next((group for group, _label in TYPE_GROUPS if group in lowered), 'other')
+
+
+def card_payload(card, status=''):
+    """Carta no formato que as telas de importar e de editar usam."""
+    info = card_info(card, status)
+    limit = copy_limit(info)
+    return {
+        'id': card.id,
+        'name': card.name,
+        'type_line': card.type_line or '',
+        'oracle_text': card.oracle_text or '',
+        'mana_cost': card.mana_cost or '',
+        'cmc': card.cmc or 0,
+        'color_identity': ''.join(c for c in 'WUBRG' if c in (card.color_identity or '')),
+        'image_small': card.image_small or '',
+        'image_normal': card.image_normal or '',
+        'set_code': card.set_code or '',
+        'set_name': card.set_name or '',
+        'group': type_group(card.type_line),
+        'legal': status,
+        'max': 0 if limit is None else limit,           # 0 = quantas quiser
+        'can_command': is_valid_commander(info) or is_background(info),
+    }
+
+
 class Check:
     """Resultado da validação de um deck já com as cartas do catálogo."""
 
@@ -83,6 +122,14 @@ class Check:
     def only_count(self):
         """O único problema é a quantidade de cartas."""
         return bool(self.errors) and all(error.code in COUNT_ERRORS for error in self.errors)
+
+    def as_json(self):
+        return {
+            'valid': self.is_valid, 'count': self.count, 'identity': self.color_identity,
+            'only_count': self.only_count, 'marks': self.marks,
+            'errors': [{'code': error.code, 'message': error.message, 'card': error.card_name} for error in self.errors],
+            'warnings': list(self.result.warnings),
+        }
 
 
 def check_cards(commander, partner, rows):
@@ -306,6 +353,52 @@ def merge_rows(rows, skip=()):
     return [(card, min(quantity, 99)) for card, quantity in merged.values()]
 
 
+def arrange(commander, partner, rows):
+    """Deixa o deck na forma em que é gravado: comandantes fora das 99 e linhas repetidas somadas."""
+    if commander is None:
+        raise DeckError('Escolha o comandante do deck.')
+    if partner is not None and (partner.oracle_id or partner.name) == (commander.oracle_id or commander.name):
+        partner = None
+    # O Background sempre fica como segundo comandante
+    if partner is not None and is_background(card_info(commander)) and not is_background(card_info(partner)):
+        commander, partner = partner, commander
+    return commander, partner, merge_rows(rows, skip=(commander, partner))
+
+
+def rows_from_payload(data):
+    """(comandante, parceiro, [(Card, quantidade)]) a partir dos ids que a tela manda."""
+    if not isinstance(data, dict):
+        raise DeckError('Pedido inválido.')
+
+    def as_id(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    items = data.get('cards') or []
+    if not isinstance(items, list) or len(items) > 400:
+        raise DeckError('Lista de cartas inválida.')
+    quantities = {}
+    for item in items:
+        try:
+            card_id, quantity = int(item.get('id')), int(item.get('qty', 1))
+        except (TypeError, ValueError, AttributeError):
+            raise DeckError('Lista de cartas inválida.')
+        if quantity > 0:
+            quantities[card_id] = min(quantities.get(card_id, 0) + quantity, 99)
+
+    commander_id, partner_id = as_id(data.get('commander')), as_id(data.get('partner'))
+    cards = Card.objects.in_bulk(set(quantities) | {card_id for card_id in (commander_id, partner_id) if card_id})
+    if commander_id not in cards:
+        raise DeckError('Escolha o comandante do deck.')
+    if partner_id and partner_id not in cards:
+        raise DeckError('Não encontrei o segundo comandante. Escolha de novo.')
+    if any(card_id not in cards for card_id in quantities):
+        raise DeckError('Alguma carta da lista não existe mais no catálogo. Recarregue a página.')
+    return cards[commander_id], cards.get(partner_id), [(cards[card_id], quantity) for card_id, quantity in quantities.items()]
+
+
 def store_deck(owner, name, commander, partner, rows, deck=None, source=''):
     """Grava o deck inteiro de uma vez, ou nada. Retorna (deck, Check).
 
@@ -313,15 +406,7 @@ def store_deck(owner, name, commander, partner, rows, deck=None, source=''):
     troca o conteúdo de um deck que já existe (o dono é conferido por quem chama).
     Problemas de regra não impedem gravar: o deck fica marcado como pendente.
     """
-    if commander is None:
-        raise DeckError('Escolha o comandante do deck.')
-    if partner is not None and partner.id == commander.id:
-        partner = None
-    # O Background sempre fica como segundo comandante
-    if partner is not None and is_background(card_info(commander)) and not is_background(card_info(partner)):
-        commander, partner = partner, commander
-
-    rows = merge_rows(rows, skip=(commander, partner))
+    commander, partner, rows = arrange(commander, partner, rows)
     check = check_cards(commander, partner, rows)
     name = (name or '').strip()[:100] or commander.name.split(' // ')[0][:100]
 
@@ -340,3 +425,103 @@ def store_deck(owner, name, commander, partner, rows, deck=None, source=''):
         deck.save()
         DeckCard.objects.bulk_create([DeckCard(deck=deck, card=card, quantity=quantity) for card, quantity in rows])
     return deck, check
+
+
+# ------------------------------------------------------------ ler uma lista
+class Reading:
+    """Lista colada já conferida com o catálogo."""
+
+    def __init__(self):
+        self.name = ''
+        self.entries = []       # [{'card', 'qty', 'section', 'lines'}] do deck, uma por carta
+        self.missing = []       # linhas (DeckLine) do deck que não existem no catálogo
+        self.outside = []       # [(seção, rótulo, [DeckLine])] que ficam fora das 100
+        self.ignored = []       # títulos de categoria e linhas que não são carta
+
+    @property
+    def commanders(self):
+        return [entry['card'] for entry in self.entries if entry['section'] == 'commander']
+
+    @property
+    def rows(self):
+        return [(entry['card'], entry['qty']) for entry in self.entries]
+
+
+def read_list(text, fixes=None):
+    """Lê a lista de qualquer um dos formatos aceitos e procura cada carta no catálogo.
+
+    fixes: {número da linha: nome certo, ou '' para deixar a linha de fora}, as
+    correções que o jogador fez para as linhas não encontradas.
+    """
+    parsed = read_decklist(text)
+    fixes = {str(key): value for key, value in (fixes or {}).items()}
+    reading = Reading()
+    reading.name = parsed.name
+    reading.ignored = list(parsed.ignored)
+
+    index = name_index()
+    lines, wanted = [], []
+    outside = {}
+    for line in parsed.lines:
+        if line.section not in DECK_SECTIONS:
+            outside.setdefault(line.section, []).append(line)
+            continue
+        fix = fixes.get(str(line.line))
+        if fix is not None:
+            if not str(fix).strip():
+                reading.ignored.append(line.raw)
+                continue
+            lines.append(line)
+            wanted.append((str(fix), ''))
+        elif line.alt_name and index.find(line.alt_name):
+            lines.append(line)
+            wanted.append((line.alt_name, ''))      # o "(xxx)" fazia parte do nome
+        else:
+            lines.append(line)
+            wanted.append((line.name, line.set_code))
+
+    by_key = {}
+    for line, card in zip(lines, find_cards(wanted)):
+        if card is None:
+            reading.missing.append(line)
+            continue
+        key = card.oracle_id or fold(card.name)
+        entry = by_key.get(key)
+        if entry is None:
+            entry = by_key[key] = {'card': card, 'qty': 0, 'section': 'main', 'lines': 0}
+            reading.entries.append(entry)
+        entry['qty'] += line.quantity
+        entry['lines'] += 1
+        if line.section == 'commander':
+            entry['section'] = 'commander'
+    reading.outside = [(section, SECTION_LABELS.get(section, section.capitalize()), found)
+                       for section, found in outside.items()]
+    return reading
+
+
+def search_cards(text, limit=20, commanders=False):
+    """Cartas cujo nome bate com o texto, as mais jogadas primeiro. Uma por nome."""
+    names = [name for name in name_index().search(text, limit=120) if not name.startswith('A-')]
+    if not names:
+        return []
+    place = {name: position for position, name in enumerate(names)}
+    ranks = dict(Card.objects.filter(name__in=names).order_by().values('name').annotate(
+        rank=Min('edhrec_rank')).values_list('name', 'rank'))
+    starts = fold(text)
+    names.sort(key=lambda name: (
+        fold(name) != starts, not fold(name).startswith(starts), ranks.get(name) is None, ranks.get(name) or 0,
+        place[name]))
+    cards, seen = [], set()
+    for card in find_cards([(name, '') for name in names[:limit * 3]]):
+        # "Sol Ring // Sol Ring" (impressão reversível) é a mesma carta que "Sol Ring"
+        key = card.oracle_id or card.name if card else None
+        if card and key not in seen:
+            seen.add(key)
+            cards.append(card)
+    status = legal_status(cards)
+    results = [card_payload(card, status.get(card.id, '')) for card in cards]
+    if commanders:
+        results = [card for card in results if card['can_command']]
+    # O que não vale no formato (planos, esquemas, cartas de brincadeira) vai para o fim
+    results.sort(key=lambda card: card['legal'] == 'not_legal')
+    return results[:limit]
