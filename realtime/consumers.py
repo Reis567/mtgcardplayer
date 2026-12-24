@@ -8,6 +8,8 @@ from urllib.parse import parse_qs
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
 from django.db import transaction
+from django.db.models import Count, F
+from django.utils import timezone
 import random
 
 
@@ -161,6 +163,62 @@ def presence_snapshot(game_id):
             }
             for seat, entry in _presence.get(str(game_id), {}).items()
         }
+
+
+# Envio do estado para a mesa: varias jogadas em sequencia viram um envio so.
+# Partida -> instante do ultimo pedido de envio (enquanto houver um envio em curso).
+_broadcast_pending = {}
+BROADCAST_QUIET = 0.03   # espera depois da ultima jogada antes de montar o estado
+BROADCAST_MAX_WAIT = 0.15  # numa rajada longa, a mesa recebe algo pelo menos a cada 150 ms
+
+# Numero de ordem das jogadas. Cada resposta de jogada leva o seu e cada estado leva o da ultima
+# jogada que ele ja contem: a tela descarta um estado mais velho do que a resposta que ja recebeu
+# (ele chegaria atrasado e desfaria por um instante o que o jogador acabou de fazer).
+# Comeca na hora atual para continuar crescendo depois de um reinicio do servidor.
+_rev = [int(time.time() * 1000)]
+
+# Cartas ja lidas do banco. O texto e a imagem de uma carta nao mudam durante a partida,
+# e reler as cem cartas da mesa a cada jogada era o que mais pesava para montar o estado.
+_card_cache = {}
+_card_cache_at = [0.0]
+CARD_CACHE_SECONDS = 900
+CARD_CACHE_MAX = 8000
+
+
+def cached_cards(card_ids):
+    """Devolve {id: Card} para os ids pedidos, lendo do banco so os que faltam."""
+    from cards.models import Card
+    now = time.monotonic()
+    if now - _card_cache_at[0] > CARD_CACHE_SECONDS or len(_card_cache) > CARD_CACHE_MAX:
+        _card_cache.clear()
+        _card_cache_at[0] = now
+    missing = [card_id for card_id in set(card_ids) if card_id and card_id not in _card_cache]
+    for start in range(0, len(missing), 400):
+        for card in Card.objects.filter(id__in=missing[start:start + 400]):
+            _card_cache[card.id] = card
+    return _card_cache
+
+
+def clock_turn_change(game_id, old_seat):
+    """Fecha o tempo de quem estava na vez e comeca a contar o turno seguinte."""
+    from game.models import Game
+    with _table_lock(game_id):
+        fresh = Game.objects.filter(id=game_id).first()
+        if fresh is None:
+            return
+        table = dict(fresh.table_state or {})
+        clock = dict(table.get('clock') or {})
+        totals = dict(clock.get('totals') or {})
+        now = time.time()
+        started = clock.get('turn_started')
+        if started and old_seat is not None:
+            spent = max(0.0, now - float(started))
+            totals[str(old_seat)] = round(float(totals.get(str(old_seat)) or 0) + spent, 1)
+        clock['turn_started'] = now
+        clock['totals'] = totals
+        table['clock'] = clock
+        fresh.table_state = table
+        fresh.save(update_fields=['table_state'])
 
 
 def save_game(game):
@@ -628,11 +686,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
     def get_game_state(self):
         from game.models import Game, GamePlayer, GameObject, GameAction, CommanderDamage
         try:
+            rev = _rev[0]
             game = Game.objects.get(id=self.game_id)
             players = []
             zones_data = {}
+            seat_of = {}
 
             for gp in game.players.select_related('player', 'deck__commander').all():
+                seat_of[gp.id] = gp.seat_position
                 players.append({
                     'id': str(gp.id),
                     'player_id': str(gp.player.id),
@@ -659,21 +720,32 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             field_ids = {}
             commanders = []
             # Organizar objetos por zona
-            for obj in GameObject.objects.filter(game=game).select_related('card', 'owner', 'controller'):
-                seat = obj.controller.seat_position
-                if obj.is_commander and obj.card:
-                    # Quem sao os comandantes e publico, esteja a carta onde estiver
+            # A biblioteca so entra na contagem: as cartas dela (a maior parte da partida) nao sao carregadas
+            for counted in GameObject.objects.filter(game=game, zone='library').values('controller__seat_position').annotate(total=Count('id')):
+                if counted['controller__seat_position'] in zones_data:
+                    zones_data[counted['controller__seat_position']]['library_count'] = counted['total']
+            # Quem sao os comandantes e publico, esteja a carta onde estiver
+            for obj in GameObject.objects.filter(game=game, is_commander=True, is_token=False).select_related('card', 'owner'):
+                if obj.card:
                     commanders.append({
                         'id': str(obj.id),
                         'name': obj.card.name,
                         'image_small': obj.card.image_small or '',
                         'owner_seat': obj.owner.seat_position,
                     })
+            # Dono e controlador saem do mapa de assentos e a carta do cache: uma consulta so
+            objects = list(GameObject.objects.filter(game=game).exclude(zone='library'))
+            cards = cached_cards(obj.card_id for obj in objects)
+            for obj in objects:
+                seat = seat_of.get(obj.controller_id)
+                if seat is None:
+                    continue
+                owner_seat = seat_of.get(obj.owner_id, seat)
                 if obj.zone == 'library':
                     zones_data[seat]['library_count'] += 1
                 elif obj.zone in zones_data[seat]:
                     # Handle tokens vs regular cards
-                    if obj.is_token:
+                    if obj.is_token and not obj.card_id:
                         obj_data = {
                             'id': str(obj.id),
                             'card_id': None,
@@ -690,13 +762,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'is_commander': False,
                             'zone': obj.zone,
                             'battlefield_row': obj.battlefield_row,
-                            'owner_seat': obj.owner.seat_position,
-                            'controller_seat': obj.controller.seat_position,
+                            'owner_seat': owner_seat,
+                            'controller_seat': seat,
                             'is_token': True,
                             'token_colors': obj.token_colors
                         }
                     else:
-                        card = obj.card
+                        card = cards.get(obj.card_id)
                         is_dfc = card.is_double_faced() if card else False
 
                         # Se transformada e tem dados da face traseira, usar esses dados
@@ -737,8 +809,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'commander_cast_count': obj.commander_cast_count if obj.is_commander else 0,
                             'zone': obj.zone,
                             'battlefield_row': obj.battlefield_row,
-                            'owner_seat': obj.owner.seat_position,
-                            'controller_seat': obj.controller.seat_position,
+                            'owner_seat': owner_seat,
+                            'controller_seat': seat,
                             'is_token': False,
                             # DFC support
                             'is_double_faced': is_dfc,
@@ -767,6 +839,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             } if is_dfc else None
                         }
                     obj_data['is_face_down'] = bool(obj.is_face_down and obj.zone == 'battlefield' and not obj.is_token)
+                    if obj.is_token and obj.card_id:
+                        # Ficha de copia: tem a carta inteira (imagem e texto), mas e ficha
+                        obj_data['is_token'] = True
+                        obj_data['is_copy'] = True
                     zones_data[seat][obj.zone].append(obj_data)
                     if obj.zone == 'battlefield':
                         field_ids.setdefault(seat, set()).add(str(obj.id))
@@ -797,6 +873,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     break
 
             return {
+                'rev': rev,
                 'game_id': str(game.id),
                 'status': game.status,
                 'turn_number': game.turn_number,
@@ -812,12 +889,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Dano de comandante por alvo e por comandante, e quem tem cada titulo da mesa
                 'commander_damage': (game.table_state or {}).get('cmd_damage') or {},
                 'titles': (game.table_state or {}).get('titles') or {},
+                # Relogio: inicio da partida, inicio do turno e tempo somado de cada jogador
+                'clock': {
+                    'now': time.time(),
+                    'started': game.created_at.timestamp() if game.created_at else None,
+                    'finished': game.finished_at.timestamp() if game.finished_at else None,
+                    'turn_started': ((game.table_state or {}).get('clock') or {}).get('turn_started'),
+                    'totals': ((game.table_state or {}).get('clock') or {}).get('totals') or {},
+                },
                 # So as pilhas cujas cartas continuam no campo daquele jogador
                 'stacks': {
                     str(seat): clean_stacks(((game.table_state or {}).get('stacks') or {}).get(str(seat)), field_ids.get(seat, set()))
                     for seat in zones_data
                 },
-                'winner_id': str(game.winner.id) if game.winner else None
+                'winner_id': str(game.winner_id) if game.winner_id else None
             }
         except Game.DoesNotExist:
             return None
@@ -850,6 +935,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def execute_game_action(self, action, data):
+        # Uma transacao por jogada: embaralhar ou devolver carta ao topo grava cem cartas,
+        # e antes cada uma ia sozinha para o disco (era o que mais travava a mesa)
+        with transaction.atomic():
+            result = self._execute_game_action(action, data)
+        _rev[0] += 1
+        if isinstance(result, dict):
+            result['rev'] = _rev[0]
+        return result
+
+    def _execute_game_action(self, action, data):
         from game.models import Game, GamePlayer, GameObject, GameAction, CommanderDamage
         from accounts.models import PlayerProfile
         import random
@@ -1284,6 +1379,22 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 )
                 return {'success': True, 'milled': len(names)}
 
+            elif action == 'close_game':
+                # Encerrar a partida sem vencedor (mesa abandonada, partida de teste...)
+                if game.status != 'finished':
+                    game.status = 'finished'
+                    game.finished_at = timezone.now()
+                    save_game(game)
+                    GameAction.objects.create(
+                        game=game,
+                        action_type='manual',
+                        player=game_player,
+                        display_text=f"{game_player.player.nickname} encerrou a partida",
+                        turn_number=game.turn_number,
+                        phase=game.current_phase
+                    )
+                return {'success': True, 'broadcast_closed': True, 'by': game_player.player.nickname}
+
             elif action == 'face_down':
                 # Vira a carta do campo para baixo (os outros param de ver) ou mostra a face
                 obj = GameObject.objects.filter(id=data.get('object_id'), game=game, zone='battlefield').select_related('card').first()
@@ -1497,7 +1608,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 random.shuffle(library_cards)
                 for i, card in enumerate(library_cards):
                     card.zone_position = i
-                    card.save()
+                GameObject.objects.bulk_update(library_cards, ['zone_position'])
                 zone_name = {'graveyard': 'o cemitério', 'exile': 'o exílio', 'hand': 'a mão'}[zone]
                 GameAction.objects.create(
                     game=game,
@@ -1519,7 +1630,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 random.shuffle(library_cards)
                 for i, card in enumerate(library_cards):
                     card.zone_position = i
-                    card.save()
+                GameObject.objects.bulk_update(library_cards, ['zone_position'])
 
                 GameAction.objects.create(
                     game=game,
@@ -1646,9 +1757,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     zone='library'
                 ).exclude(id=obj_id).order_by('zone_position')
 
-                for i, card in enumerate(library_cards):
-                    card.zone_position = i + 1
-                    card.save()
+                library_cards.update(zone_position=F('zone_position') + 1)
 
                 # Place the card at position 0 (top)
                 obj.zone = 'library'
@@ -1830,7 +1939,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 random.shuffle(library_cards)
                 for i, card in enumerate(library_cards):
                     card.zone_position = i
-                    card.save()
+                GameObject.objects.bulk_update(library_cards, ['zone_position'])
 
                 GameAction.objects.create(
                     game=game,
@@ -1881,8 +1990,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Place remaining library cards
                 for card in remaining_cards:
                     card.zone_position = new_position
-                    card.save()
                     new_position += 1
+                GameObject.objects.bulk_update(remaining_cards, ['zone_position'])
 
                 # Place bottom cards last
                 for item in bottom_cards:
@@ -1996,6 +2105,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 game.active_player_seat = seat
                 save_game(game)
+                clock_turn_change(game.id, None)
 
                 starting_player = GamePlayer.objects.filter(game=game, seat_position=seat).first()
                 player_name = starting_player.player.nickname if starting_player else 'Desconhecido'
@@ -2030,7 +2140,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return {'success': False, 'error': 'Essa carta está virada para baixo: não dá para copiar sem ela ser revelada.'}
                 count = to_int(data.get('count'), 1, 1, 20)
 
-                if source.is_token:
+                copied_card = None if (source.is_token and not source.card_id) else source.card
+                if copied_card is None:
                     fields = {
                         'token_name': source.token_name, 'token_type': source.token_type,
                         'token_power': source.token_power, 'token_toughness': source.token_toughness,
@@ -2051,8 +2162,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 created = [
                     str(GameObject.objects.create(
-                        game=game, card=None, is_token=True, owner=game_player, controller=game_player,
-                        zone='battlefield', battlefield_row=row, **fields
+                        game=game, card=copied_card, is_token=True, owner=game_player, controller=game_player,
+                        zone='battlefield', battlefield_row=row,
+                        is_transformed=bool(copied_card and source.is_transformed), **fields
                     ).id)
                     for _ in range(count)
                 ]
@@ -2062,7 +2174,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     action_type='create_token',
                     player=game_player,
                     data={'token_name': fields['token_name'], 'count': count, 'copy_of': str(source.id)},
-                    display_text=f"{game_player.player.nickname} copiou {count_text}{fields['token_name']}",
+                    display_text=(
+                        f"{game_player.player.nickname} criou {count_text}ficha de cópia de {fields['token_name']}"
+                        if copied_card else f"{game_player.player.nickname} copiou {count_text}{fields['token_name']}"
+                    ),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -2157,10 +2272,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         active = alive_players[(current_idx + 1) % len(alive_players)]
 
+        old_seat = game.active_player_seat
         game.active_player_seat = active.seat_position
         game.turn_number += 1
         game.current_phase = 'untap'
         save_game(game)
+        clock_turn_change(game.id, old_seat)
 
         # Reset lands played
         game.players.update(lands_played_this_turn=0)
@@ -2308,7 +2425,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
                         'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
                         'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
-                        'face_down', 'commander_damage', 'poison', 'set_title']:
+                        'face_down', 'commander_damage', 'poison', 'set_title', 'close_game']:
             result = await self.execute_game_action(action, content.get('data', {}))
 
             # Send action result to the sender
@@ -2335,6 +2452,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'type': 'card_revealed',
                             'card': result['revealed_card']
                         }
+                    )
+                    await self.broadcast_game_state()
+                elif result.get('broadcast_closed'):
+                    await self.channel_layer.group_send(
+                        self.group_name, {'type': 'game_closed', 'by': result.get('by', '')}
                     )
                     await self.broadcast_game_state()
                 # Mao revelada: todos recebem as cartas; a mesa nao muda
@@ -2379,6 +2501,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     # Normal broadcast to all players
                     await self.broadcast_game_state()
 
+    async def send(self, text_data=None, bytes_data=None, close=False):
+        try:
+            await super().send(text_data=text_data, bytes_data=bytes_data, close=close)
+        except RuntimeError as err:
+            # Recado da mesa para uma aba que acabou de fechar ou recarregar: nao ha para quem mandar
+            if 'closed protocol' not in str(err):
+                raise
+
     async def send_game_state(self):
         state = await self.get_game_state()
         if state:
@@ -2388,15 +2518,54 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             })
 
     async def broadcast_game_state(self):
+        # Jogadas em rajada (descartar a mao, virar vinte cartas) pedem vinte envios seguidos.
+        # Montar o estado ocupa o mesmo fio que grava as jogadas, entao cada envio a mais
+        # atrasa a jogada seguinte: o estado so e montado quando a rajada assenta
+        # (30 ms sem jogada nova) ou, se ela for longa, a cada 150 ms.
+        key = str(self.game_id)
+        running = key in _broadcast_pending
+        _broadcast_pending[key] = time.monotonic()
+        if not running:
+            asyncio.ensure_future(self._flush_game_state(key))
+
+    async def _flush_game_state(self, key):
+        try:
+            waiting_since = time.monotonic()
+            while True:
+                await asyncio.sleep(BROADCAST_QUIET)
+                asked_at = _broadcast_pending.get(key, 0.0)
+                now = time.monotonic()
+                if now - asked_at < BROADCAST_QUIET and now - waiting_since < BROADCAST_MAX_WAIT:
+                    continue
+                try:
+                    payloads = await self.game_state_payloads()
+                    if payloads:
+                        await self.channel_layer.group_send(
+                            self.group_name,
+                            {
+                                'type': 'game_state_update',
+                                'payloads': payloads
+                            }
+                        )
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception('falha ao enviar o estado da partida')
+                if _broadcast_pending.get(key) == asked_at:
+                    # Nenhuma jogada chegou enquanto o estado era montado: nada mais a mandar
+                    break
+                waiting_since = time.monotonic()
+        finally:
+            _broadcast_pending.pop(key, None)
+
+    async def game_state_payloads(self):
+        """O estado ja em texto, um por assento (cada um so ve a propria mao) e um para quem assiste."""
         state = await self.get_game_state()
-        if state:
-            await self.channel_layer.group_send(
-                self.group_name,
-                {
-                    'type': 'game_state_update',
-                    'state': state
-                }
-            )
+        if not state:
+            return None
+        payloads = {'': json.dumps({'type': 'game_state', 'state': state_for_seat(state, None)})}
+        for seat in state['zones_data']:
+            payloads[str(seat)] = json.dumps({'type': 'game_state', 'state': state_for_seat(state, seat)})
+        return payloads
 
     async def chat_message(self, event):
         await self.send_json({
@@ -2415,6 +2584,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         })
 
     async def game_state_update(self, event):
+        payloads = event.get('payloads')
+        if payloads:
+            # O texto ja vem pronto: nada de copiar e serializar o estado em cada conexao
+            await self.send(text_data=payloads.get(str(self.seat)) or payloads[''])
+            return
         await self.send_json({
             'type': 'game_state',
             'state': state_for_seat(event['state'], self.seat)
@@ -2426,6 +2600,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             'type': 'reveal',
             'card': event['card']
         })
+
+    async def game_closed(self, event):
+        # Vem daqui (acao close_game) ou da pagina que encerra partidas pela lista
+        await self.send_json({'type': 'game_closed', 'by': event.get('by', '')})
 
     async def hand_revealed(self, event):
         await self.send_json({
@@ -2480,7 +2658,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         from game.models import Game, GameObject
         if self.seat is None or not self.player_id:
             return None
-        with _table_lock(self.game_id):
+        with transaction.atomic(), _table_lock(self.game_id):
             game = Game.objects.filter(id=self.game_id).first()
             if game is None:
                 return None

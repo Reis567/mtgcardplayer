@@ -119,7 +119,12 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': os.environ.get('DJANGO_DB_PATH', BASE_DIR / 'db.sqlite3'),
-        'OPTIONS': {'timeout': 20},
+        # IMMEDIATE: cada transacao ja comeca com a vez de gravar, e as outras esperam na fila
+        # (sem isso, duas jogadas ao mesmo tempo podem falhar com "database is locked")
+        'OPTIONS': {'timeout': 20, 'transaction_mode': 'IMMEDIATE'},
+        # A conexao fica aberta entre uma jogada e outra: reabrir o arquivo a cada jogada
+        # custava mais do que a propria jogada
+        'CONN_MAX_AGE': 600,
     }
 }
 

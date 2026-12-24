@@ -559,6 +559,86 @@
         .card.token.color-R, .modal-token-display.color-R, .token-preview-card.color-R { --tk: var(--blood); }
         .card.token.color-G, .modal-token-display.color-G, .token-preview-card.color-G { --tk: var(--moss); }
 
+        /* Relogio da partida */
+        .clock-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--ink-4); background: var(--ink-3);
+            color: var(--bone-3); font-size: .76rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .clock-chip .icon { width: 12px; height: 12px; }
+        .clock-chip b { color: var(--bone); font-weight: 600; }
+        .clock-chip .clock-turn { color: var(--brass-hi); }
+        .mini-clock b { min-width: 3.2ch; text-align: right; }
+        .player-area.active-turn .mini-clock { color: var(--brass-hi); border-color: rgba(212, 168, 75, .4); }
+        .player-area.active-turn .mini-clock .icon { color: var(--brass-hi); }
+        @media (max-width: 900px) { .clock-chip .clock-label { display: none; } }
+
+        /* Eliminados saem da mesa e viram um aviso no topo */
+        .player-area.is-collapsed { display: none !important; }
+        #eliminatedStrip { margin-left: auto; flex: none; }
+        #eliminatedStrip:empty { display: none; }
+        #eliminatedStrip:not(:empty) + .phase-next-btn { margin-left: 8px; }
+        .elim-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px dashed var(--bone-3); background: transparent;
+            color: var(--bone-3); font: inherit; font-size: .76rem; cursor: pointer; white-space: nowrap; }
+        .elim-chip .icon { width: 12px; height: 12px; }
+        .elim-chip b { color: var(--bone-2); font-weight: 600; }
+        .elim-chip:hover { color: var(--bone); border-color: var(--bone-2); }
+
+        /* Ficha de copia */
+        .card.is-copy { outline: 1px dashed var(--brass); outline-offset: -2px; }
+        .card .copy-tag { position: absolute; top: 3px; right: 3px; z-index: 5; padding: 1px 5px; border-radius: 4px; font-size: .5rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+            color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); pointer-events: none; }
+
+        /* Botao de dano de comandante ao lado do deck */
+        .cmd-quick { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; padding: 6px 2px 5px; border-radius: 8px; border: 1px solid var(--ink-4);
+            background: var(--ink-3); color: var(--bone-2); font: inherit; cursor: pointer; }
+        .cmd-quick .icon { width: 15px; height: 15px; color: var(--brass-hi); }
+        .cmd-quick b { font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--bone); line-height: 1.1; }
+        .cmd-quick:hover { border-color: var(--brass); }
+        .cmd-quick.is-warn { border-color: rgba(240, 160, 90, .6); }
+        .cmd-quick.is-lethal { border-color: var(--blood); background: rgba(207, 86, 69, .3); }
+
+        /* Folha de dano de comandante */
+        .th-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+        .th-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; }
+        .th-head h3 .icon { width: 18px; height: 18px; color: var(--brass-hi); }
+        .th-players { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; }
+        .th-players button { display: flex; align-items: center; gap: 7px; padding: 4px 11px 4px 4px; border-radius: 999px; border: 1px solid var(--ink-4); background: var(--ink-3);
+            color: var(--bone-2); font: inherit; font-size: .82rem; cursor: pointer; white-space: nowrap; flex: none; }
+        .th-players button b { font-variant-numeric: tabular-nums; color: var(--bone); }
+        .th-players button.is-on { border-color: var(--player); background: color-mix(in srgb, var(--player) 24%, var(--ink-3)); color: var(--bone); }
+        .th-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: 10px; background: var(--ink-1); border: 1px solid var(--ink-4); }
+        .th-seg button { min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--bone-3); font: inherit; font-size: .8rem; cursor: pointer; }
+        .th-seg button.is-on { background: var(--ink-4); color: var(--bone); }
+        .cmd-rows { display: flex; flex-direction: column; gap: 7px; }
+        .th-row.cmd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who meter" "btns btns"; gap: 7px 10px; align-items: center; padding: 9px 10px;
+            border: 0; border-radius: 12px; background: var(--ink-3); }
+        .cmd-row.is-warn { background: color-mix(in srgb, var(--blood) 14%, var(--ink-3)); }
+        .cmd-row.is-lethal { background: color-mix(in srgb, var(--blood) 34%, var(--ink-3)); }
+        .cmd-who { grid-area: who; display: flex; align-items: center; gap: 9px; min-width: 0; }
+        .cmd-who > .icon { width: 22px; height: 22px; color: #8fd18a; flex: none; }
+        .cmd-meter { grid-area: meter; display: flex; align-items: center; gap: 9px; }
+        .cmd-bar { width: 90px; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+        .cmd-bar span { display: block; height: 100%; border-radius: 999px; background: var(--player, var(--brass)); transition: width .16s ease; }
+        .cmd-val { min-width: 3.3rem; text-align: right; font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--bone); }
+        .cmd-val small { font-size: .65rem; font-weight: 700; color: var(--bone-3); }
+        .cmd-btns { grid-area: btns; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+        .cmd-btns.two { grid-template-columns: repeat(2, 1fr); }
+        .cmd-btns button { display: grid; place-items: center; height: 42px; border-radius: 10px; border: 1px solid var(--ink-4); background: var(--ink-2); color: var(--bone);
+            font: inherit; font-size: 1.02rem; font-weight: 800; cursor: pointer; }
+        .cmd-btns button.plus { background: color-mix(in srgb, var(--player, var(--brass)) 28%, var(--ink-2)); border-color: color-mix(in srgb, var(--player, var(--brass)) 45%, var(--ink-4)); }
+        .cmd-btns button:hover { filter: brightness(1.2); }
+        .cmd-btns button.is-off { opacity: .35; }
+        .cmd-btns button .icon { width: 14px; height: 14px; }
+        .cmd-row .th-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* Aviso de partida encerrada */
+        .closed-overlay { position: fixed; inset: 0; z-index: 3100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; background: rgba(4, 7, 6, .9); }
+        .closed-overlay .icon { width: 44px; height: 44px; color: var(--brass-hi); }
+        .closed-overlay h3 { margin: 0; font-family: var(--font-display); font-size: 1.9rem; color: var(--bone); }
+        .closed-overlay p { margin: 0 0 8px; color: var(--bone-2); }
+        .closed-overlay .co-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+        .closed-overlay a, .closed-overlay button { display: inline-flex; align-items: center; min-height: 42px; padding: 0 20px; border-radius: 8px; border: 1px solid var(--brass); background: transparent;
+            color: var(--brass-hi); font: inherit; text-decoration: none; cursor: pointer; }
+        .closed-overlay a { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
+
         /* Dano de comandante e veneno no cabecalho do jogador */
         .threat-chips { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums;
             color: var(--bone-2); background: var(--ink-3); border: 1px solid var(--ink-4); border-radius: 999px; cursor: pointer; }
@@ -577,7 +657,7 @@
 
         /* Janela de dano de comandante, veneno e titulos */
         .threat-modal { position: fixed; inset: 0; z-index: 2600; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 7, 6, .8); }
-        .threat-box { width: min(460px, 96vw); max-height: 88vh; overflow: auto; padding: 16px 18px 18px; border: 1px solid var(--ink-4); border-radius: 12px; background: var(--ink-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+        .threat-box { width: min(520px, 96vw); max-height: 88vh; overflow: auto; padding: 16px 18px 18px; border: 1px solid var(--ink-4); border-radius: 12px; background: var(--ink-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
         .threat-box h3 { margin: 0 0 2px; font-family: var(--font-display); font-size: 1.3rem; color: var(--bone); }
         .threat-box .th-sub { margin: 0 0 12px; font-size: .8rem; color: var(--bone-3); }
         .threat-box h4 { margin: 14px 0 6px; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--bone-3); }
@@ -1262,6 +1342,7 @@
                 <span class="turn" id="turnNumber">Turno 1</span>
                 <span class="active" id="activePlayer">-</span>
                 <span class="phase-now" id="phaseNow"></span>
+                <span class="clock-chip" id="clockChip" title="Tempo de partida e tempo do turno atual">{% icon 'timer' %}<span class="clock-label">Partida</span><b id="matchClock">0:00</b><span class="clock-label">Turno</span><b class="clock-turn" id="turnClock">--</b></span>
             </div>
             <div class="connection-status">
                 <div class="connection-dot" id="connectionDot"></div>
@@ -1315,6 +1396,7 @@
                 <button class="phase-btn" data-phase="end" onclick="goToPhase('end')">Etapa final</button>
                 <button class="phase-btn" data-phase="cleanup" onclick="goToPhase('cleanup')">Limpeza</button>
             </div>
+            <span id="eliminatedStrip"></span>
             <button class="phase-next-btn" onclick="nextPhase()" title="Próxima fase (N)">Próxima fase {% icon 'arrow-right' %}<kbd>N</kbd></button>
         </div>
 
@@ -1323,6 +1405,8 @@
 
         <!-- Minhas zonas -->
         <div class="my-zones-row">
+            <button type="button" class="cmd-quick" id="cmdQuickBtn" onclick="openThreatModal(mySeat)"
+                    title="Dano de comandante, veneno, monarca e iniciativa">{% icon 'sword' %}<b id="cmdQuickValue">0</b><span class="zone-label">Dano cmd</span></button>
             <div class="zone-stack library-zone" id="myLibrary" title="Biblioteca (L). Arraste para tirar a carta do topo. Solte uma carta aqui para colocá-la no topo, no fundo ou embaralhada."
                  draggable="true" ondragstart="handlePileDragStart(event, 'library')" ondragend="handleBattlefieldDragEnd(event)"
                  ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropToLibrary(event)"
@@ -1448,6 +1532,13 @@
                 <h3>{% icon 'lightning' 'icon-sm' %} Ações rápidas</h3>
                 <button class="settings-action" onclick="untapAll(); closeSettingsModal();">
                     {% icon 'arrow-counter-clockwise' %} Desvirar todas as permanentes
+                </button>
+            </div>
+
+            <div class="settings-section">
+                <h3>{% icon 'flag' 'icon-sm' %} Partida</h3>
+                <button class="settings-action" id="closeGameBtn" onclick="closeGameForAll()">
+                    {% icon 'stop' %} Encerrar a partida para todos
                 </button>
             </div>
 
@@ -2046,6 +2137,7 @@
 
             ws.onopen = function() {
                 reconnectAttempts = 0;
+                lastResultRev = 0;
                 updateConnectionStatus(true);
                 ws.send(JSON.stringify({ action: 'get_state' }));
                 // Conexao nova: o servidor nao sabe mais o que eu silenciei nem o que estou olhando
@@ -2074,10 +2166,28 @@
             text.textContent = connected ? 'Conectado' : 'Reconectando...';
         }
 
+        // Ordem das jogadas: o servidor numera cada resposta e cada estado.
+        // Um estado mais velho do que a ultima resposta recebida chegou atrasado e e descartado
+        // (o proximo ja vem a caminho); se nao vier, a mesa pede o estado de novo.
+        let lastResultRev = 0;
+        let staleStateTimer = null;
+
         function handleMessage(data) {
             switch (data.type) {
                 case 'game_state':
+                    if (data.state && data.state.rev && data.state.rev < lastResultRev) {
+                        if (!staleStateTimer) {
+                            staleStateTimer = setTimeout(() => {
+                                staleStateTimer = null;
+                                if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ action: 'get_state' }));
+                            }, 400);
+                        }
+                        break;
+                    }
+                    clearTimeout(staleStateTimer);
+                    staleStateTimer = null;
                     gameState = data.state;
+                    syncClock();
                     syncStacksFromState();
                     renderGame();
                     // Clear pending local actions after render - optimistic updates already happened
@@ -2101,6 +2211,7 @@
                     addChatMessage(data.sender, data.message);
                     break;
                 case 'action_result':
+                    if (data.result && data.result.rev > lastResultRev) lastResultRev = data.result.rev;
                     if (data.action === 'player_counter') settleCounter(data.result);
                     if (!data.result.success && !data.result.private) {
                         showToast(data.result.error || 'Não foi possível executar a ação.');
@@ -2144,6 +2255,9 @@
                     if (data.seat !== mySeat) {
                         applyRemoteStacks(data.seat, data.stacks);
                     }
+                    break;
+                case 'game_closed':
+                    showClosedNotice(data.by || '');
                     break;
                 case 'presence':
                     presence = data.seats || {};
@@ -2559,17 +2673,45 @@
             return mine > 0 ? players.slice(mine).concat(players.slice(0, mine)) : players;
         }
 
+        let showEliminated = false;
+
+        function toggleEliminated() {
+            showEliminated = !showEliminated;
+            placeSeats();
+        }
+
         function placeSeats() {
             if (!gameState || !gameState.players) return;
             const order = turnOrderFromMe();
-            const cells = seatCells(order.length, tableColumns(order.length));
-            order.forEach((player, index) => {
+            const alive = order.filter(player => player.is_alive);
+            const dead = order.filter(player => !player.is_alive);
+            // Quem foi eliminado sai da mesa (vira um aviso no topo) e os outros ocupam o espaco.
+            // Com a partida decidida (um vivo ou nenhum) todos voltam a aparecer.
+            const hideDead = dead.length > 0 && alive.length >= 2;
+            const seated = hideDead && !showEliminated ? alive : order;
+            const container = document.getElementById('playersGrid');
+            if (container) container.setAttribute('data-players', seated.length);
+            const cells = seatCells(seated.length, tableColumns(seated.length));
+            order.forEach(player => {
                 const area = document.getElementById(`playerArea-${player.seat_position}`);
+                if (!area) return;
+                const index = seated.indexOf(player);
+                area.classList.toggle('is-collapsed', index < 0);
                 const cell = cells[index];
-                if (!area || !cell) return;
+                if (!cell) return;
                 area.style.gridRow = String(cell.row);
                 area.style.gridColumn = cell.span > 1 ? `${cell.col} / span ${cell.span}` : String(cell.col);
             });
+            const strip = document.getElementById('eliminatedStrip');
+            if (strip) {
+                const html = hideDead
+                    ? `<button type="button" class="elim-chip" onclick="toggleEliminated()" title="Jogadores eliminados. Clique para ${showEliminated ? 'tirar o campo deles da mesa' : 'ver o campo deles de novo'}.">${UI.icon('skull')}<span>${dead.map(p => escapeHtml(p.nickname)).join(', ')}</span><b>${showEliminated ? 'ocultar' : 'ver campo'}</b></button>`
+                    : '';
+                if (strip.dataset.sig !== html) {
+                    strip.dataset.sig = html;
+                    strip.innerHTML = html;
+                }
+            }
         }
 
         if (narrowTable.addEventListener) narrowTable.addEventListener('change', placeSeats);
@@ -2686,7 +2828,7 @@
             const hasArrow = arrows.some(a => a.sourceCardId === card.id);
 
             // Check if this is a token
-            const isToken = card.is_token;
+            const isToken = card.is_token && !card.is_copy;
             let tokenColorClass = '';
             if (isToken && card.token_colors) {
                 const firstColor = card.token_colors[0];
@@ -2741,7 +2883,7 @@
         // senao o preview abre e nunca mais fecha.
         function setCardHoverPreview(cardEl, card) {
             const image = card.image_normal || card.image_small;
-            if (card.is_token || !image) return;
+            if ((card.is_token && !card.is_copy) || !image) return;
             cardEl.setAttribute('onmouseenter', `showCardHoverPreview(event, ${JSON.stringify(image)})`);
             cardEl.setAttribute('onmousemove', 'updateCardHoverPosition(event)');
             cardEl.setAttribute('onmouseleave', 'hideCardHoverPreview()');
@@ -2858,6 +3000,7 @@
                             <span class="mini-zone" title="Mão">${UI.icon('hand')}<b>${zones.hand.length}</b></span>
                             <span class="mini-zone clickable" title="Cemitério" onclick="event.stopPropagation(); showOpponentZone(${player.seat_position}, 'graveyard')">${UI.icon('skull')}<b>${zones.graveyard.length}</b></span>
                             <span class="mini-zone clickable" title="Exílio" onclick="event.stopPropagation(); showOpponentZone(${player.seat_position}, 'exile')">${UI.icon('prohibit')}<b>${zones.exile.length}</b></span>
+                            <span class="mini-zone mini-clock" id="playerClock-${player.seat_position}" title="Tempo de jogo deste jogador (soma dos turnos dele)">${UI.icon('hourglass')}<b>0:00</b></span>
                         </div>
                     </div>
                     <div class="player-battlefield" onclick="clearSelectionIfOutside(event)">
@@ -2996,7 +3139,7 @@
             const contextMenu = `oncontextmenu="showBattlefieldContextMenu(event, ${escapeHtml(JSON.stringify(card))}, ${isMe}); return false;"`;
 
             // Check if this is a token
-            const isToken = card.is_token;
+            const isToken = card.is_token && !card.is_copy;
             let tokenColorClass = '';
             if (isToken && card.token_colors) {
                 const firstColor = card.token_colors[0];
@@ -3060,7 +3203,7 @@
                 const stackedClass = isTop ? 'stack-top' : 'stacked';
 
                 // Check if this is a token
-                const isToken = card.is_token;
+                const isToken = card.is_token && !card.is_copy;
                 let tokenColorClass = '';
                 if (isToken && card.token_colors) {
                     const firstColor = card.token_colors[0];
@@ -4626,7 +4769,7 @@
             const escapedImage = (card.image_small || card.image_normal || '').replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;');
 
             // Check if this is a token
-            const isToken = card.is_token;
+            const isToken = card.is_token && !card.is_copy;
             let tokenColorClass = '';
             if (isToken && card.token_colors) {
                 const firstColor = card.token_colors[0];
@@ -5248,6 +5391,7 @@
                 { label: 'Devolver ao fundo', action: `sendToLibrary(['${card.id}'], 'bottom');` },
                 { label: 'Embaralhar na biblioteca', action: `sendToLibrary(['${card.id}'], 'shuffle');` },
                 { divider: true },
+                ...tokenMenuItems(card),
                 { label: 'A mão toda', submenu: true, icon: 'hand', action: `showWholeHandMenu(event);` },
             ], true); // openUpward = true for hand cards
         }
@@ -5275,7 +5419,10 @@
             // Ver carta option (always single card) - use helper for tokens
             items.push({ label: 'Ver carta', action: `showBattlefieldCardModal();` });
             // Vale para carta de qualquer jogador: a copia entra como ficha no seu campo
-            items.push({ label: 'Copiar para o meu campo', action: `sendAction('copy_object', {object_id: '${card.id}'}); hideContextMenu();` });
+            items.push({ label: 'Criar ficha de cópia', icon: 'copy', action: `sendAction('copy_object', {object_id: '${card.id}'}); hideContextMenu();` });
+            items.push({ label: 'Criar várias cópias...', icon: 'copy', action: `promptCopies('${card.id}'); hideContextMenu();` });
+            // Fichas que o texto da carta manda criar
+            tokenMenuItems(card).forEach(item => items.push(item));
 
             if (isMe) {
                 items.push({ divider: true });
@@ -5412,6 +5559,7 @@
                 { label: 'Enviar para Cemitério', action: `moveCard('${cardId}', 'graveyard'); hideContextMenu();` },
                 { label: 'Exilar', action: `moveCard('${cardId}', 'exile'); hideContextMenu();` },
                 { label: 'Colocar na biblioteca', submenu: true, icon: 'stack', action: `showToLibraryMenu(event, '${cardId}');` },
+                ...tokenMenuItems(findCardById(cardId) || {}),
             ]);
         }
 
@@ -6254,7 +6402,7 @@
             const modalTokenDisplay = document.getElementById('modalTokenDisplay');
 
             // Check if this is a token (no image or cardData says it's a token)
-            const isToken = cardData?.is_token || (!imageUrl && cardData);
+            const isToken = (cardData?.is_token && !cardData?.is_copy) || (!imageUrl && cardData);
 
             if (isToken && cardData) {
                 // Show token display, hide image
@@ -6889,6 +7037,13 @@
                     }
                 }
             });
+            const quick = document.getElementById('cmdQuickBtn');
+            if (quick) {
+                const mine = Math.max(0, ...Object.values(commanderDamageOn(mySeat)).map(Number));
+                document.getElementById('cmdQuickValue').textContent = mine;
+                quick.classList.toggle('is-lethal', mine >= 21);
+                quick.classList.toggle('is-warn', mine >= 15 && mine < 21);
+            }
             if (threatSeat !== null) renderThreatModal();
         }
 
@@ -6902,6 +7057,13 @@
             document.querySelectorAll('.threat-modal').forEach(el => el.remove());
         }
 
+        let threatMode = 'in';
+
+        function setThreatMode(mode) {
+            threatMode = mode === 'out' ? 'out' : 'in';
+            renderThreatModal();
+        }
+
         function renderThreatModal() {
             const player = gameState.players.find(p => p.seat_position === threatSeat);
             if (!player) { closeThreatModal(); return; }
@@ -6913,53 +7075,80 @@
                 document.body.appendChild(modal);
             }
             const seat = player.seat_position;
-            const taken = commanderDamageOn(seat);
+            const all = gameState.commander_damage || {};
+            const damageOn = (targetSeat, commanderId) => Number((all[targetSeat] || all[String(targetSeat)] || {})[commanderId]) || 0;
             const titles = gameState.titles || {};
-            const step = (value, cls, down, up) => `
-                <span class="th-step">
-                    <button type="button" title="Tirar 1" onclick="${down}">${UI.icon('minus')}</button>
-                    <span class="th-value ${cls}">${value}</span>
-                    <button type="button" title="Somar 1" onclick="${up}">${UI.icon('plus')}</button>
-                </span>`;
+            const commanders = gameState.commanders || [];
             const level = (value, lethal, warn) => value >= lethal ? 'is-lethal' : (value >= warn ? 'is-warn' : '');
-            const rows = (gameState.commanders || []).filter(c => c.owner_seat !== seat).map(c => {
-                const owner = gameState.players.find(p => p.seat_position === c.owner_seat);
-                const value = Number(taken[c.id]) || 0;
-                return `<div class="th-row" data-commander="${c.id}">
-                    <span class="th-dot" style="--player: ${owner ? playerColor(owner) : 'var(--brass)'}"></span>
-                    <span class="th-name"><b>${escapeHtml(c.name)}</b><small>de ${escapeHtml(owner ? owner.nickname : '?')}</small></span>
-                    ${step(value, level(value, 21, 15), `changeCommanderDamage('${c.id}', -1)`, `changeCommanderDamage('${c.id}', 1)`)}
+            const bar = (value, max) => `<div class="cmd-bar"><span style="width:${Math.min(100, Math.round(100 * value / max))}%"></span></div>`;
+            // Uma linha por comandante: quem bate (cor da barra), o valor de 21 e os botoes
+            const row = (who, title, sub, color, targetSeat, commanderId, value) => `
+                <div class="th-row cmd-row ${level(value, 21, 15)}" data-commander="${commanderId}" data-target="${targetSeat}" style="--player: ${color}">
+                    <div class="cmd-who">${UI.avatar(who, 'sm')}<div class="th-name"><b>${escapeHtml(title)}</b><small>${escapeHtml(sub)}</small></div></div>
+                    <div class="cmd-meter">${bar(value, 21)}<div class="cmd-val"><span class="th-value">${value}</span><small>/21</small></div></div>
+                    <div class="cmd-btns">
+                        <button type="button" title="Tirar 1" class="${value <= 0 ? 'is-off' : ''}" onclick="changeCommanderDamage(${targetSeat}, '${commanderId}', -1)">${UI.icon('minus')}</button>
+                        <button type="button" class="plus" title="Somar 1" onclick="changeCommanderDamage(${targetSeat}, '${commanderId}', 1)">+1</button>
+                        <button type="button" class="plus" title="Somar 3" onclick="changeCommanderDamage(${targetSeat}, '${commanderId}', 3)">+3</button>
+                        <button type="button" class="plus" title="Somar 5" onclick="changeCommanderDamage(${targetSeat}, '${commanderId}', 5)">+5</button>
+                    </div>
                 </div>`;
-            }).join('');
+            let rows = '';
+            if (threatMode === 'in') {
+                rows = commanders.filter(c => c.owner_seat !== seat).map(c => {
+                    const owner = findPlayerBySeat(c.owner_seat) || player;
+                    return row(owner, c.name, 'de ' + owner.nickname, playerColor(owner), seat, c.id, damageOn(seat, c.id));
+                }).join('');
+            } else {
+                const mine = commanders.filter(c => c.owner_seat === seat);
+                rows = gameState.players.filter(p => p.seat_position !== seat).map(p =>
+                    mine.map(c => row(p, p.nickname, 'pelo ' + c.name, playerColor(player), p.seat_position, c.id, damageOn(p.seat_position, c.id))).join('')
+                ).join('');
+            }
             const poison = Number(player.poison_counters) || 0;
             const titleButton = (key, icon, label) => `<button type="button" class="${titles[key] === seat ? 'is-on' : ''}" data-title="${key}"
                 onclick="toggleTitle('${key}')">${UI.icon(icon)}${titles[key] === seat ? 'É ' + label : 'Tornar ' + label}</button>`;
+            const scroll = modal.querySelector('.threat-box') ? modal.querySelector('.threat-box').scrollTop : 0;
             modal.innerHTML = `
                 <div class="threat-box">
-                    <h3>${escapeHtml(player.nickname)}</h3>
-                    <p class="th-sub">Vida ${Number(player.life)}. Dano de comandante: 21 do mesmo comandante é derrota.</p>
-                    <h4>Dano de comandante recebido</h4>
-                    ${rows || '<div class="th-empty">Nenhum comandante de outro jogador nesta partida.</div>'}
+                    <div class="th-head">
+                        <h3>${UI.icon('sword')}Dano de comandante</h3>
+                        <button type="button" class="th-close" onclick="closeThreatModal()">Fechar</button>
+                    </div>
+                    <div class="th-players">
+                        ${gameState.players.map(p => `<button type="button" class="${p.seat_position === seat ? 'is-on' : ''}" style="--player: ${playerColor(p)}"
+                            onclick="openThreatModal(${p.seat_position})" title="Vida ${Number(p.life)}">${UI.avatar(p, 'sm')}<span>${escapeHtml(p.nickname)}</span><b>${Number(p.life)}</b></button>`).join('')}
+                    </div>
+                    <div class="th-seg">
+                        <button type="button" class="${threatMode === 'in' ? 'is-on' : ''}" onclick="setThreatMode('in')">Recebido por ${escapeHtml(player.nickname)}</button>
+                        <button type="button" class="${threatMode === 'out' ? 'is-on' : ''}" onclick="setThreatMode('out')">Causado pelo comandante dele</button>
+                    </div>
+                    <div class="cmd-rows">
+                        ${rows || '<div class="th-empty">Nenhum comandante para mostrar aqui.</div>'}
+                    </div>
                     ${rows ? `<label class="th-check"><input type="checkbox" id="threatAffectsLife" ${threatAffectsLife ? 'checked' : ''}
                         onchange="threatAffectsLife = this.checked"> Descontar também da vida</label>` : ''}
-                    <h4>Veneno</h4>
-                    <div class="th-row" data-poison>
-                        <span class="th-dot" style="--player: #8fd18a"></span>
-                        <span class="th-name"><b>Marcadores de veneno</b><small>10 é derrota</small></span>
-                        ${step(poison, level(poison, 10, 7), 'changePoison(-1)', 'changePoison(1)')}
+                    <p class="th-sub" style="margin: 8px 0 0">21 de dano do mesmo comandante é derrota.</p>
+                    <h4>Veneno de ${escapeHtml(player.nickname)}</h4>
+                    <div class="th-row cmd-row ${level(poison, 10, 7)}" data-poison style="--player: #8fd18a">
+                        <div class="cmd-who">${UI.icon('drop')}<div class="th-name"><b>Marcadores de veneno</b><small>10 é derrota</small></div></div>
+                        <div class="cmd-meter">${bar(poison, 10)}<div class="cmd-val"><span class="th-value">${poison}</span><small>/10</small></div></div>
+                        <div class="cmd-btns two">
+                            <button type="button" title="Tirar 1" class="${poison <= 0 ? 'is-off' : ''}" onclick="changePoison(-1)">${UI.icon('minus')}</button>
+                            <button type="button" class="plus" title="Somar 1" onclick="changePoison(1)">+1</button>
+                        </div>
                     </div>
                     <h4>Títulos da mesa</h4>
                     <div class="th-titles">
                         ${titleButton('monarch', 'crown-simple', 'monarca')}
                         ${titleButton('initiative', 'castle-turret', 'dono da iniciativa')}
                     </div>
-                    <div class="th-foot"><button type="button" class="th-close" onclick="closeThreatModal()">Fechar</button></div>
                 </div>`;
+            modal.querySelector('.threat-box').scrollTop = scroll;
         }
 
-        function changeCommanderDamage(commanderId, delta) {
-            if (threatSeat === null) return;
-            sendAction('commander_damage', { target_seat: threatSeat, commander_id: commanderId, delta, affect_life: threatAffectsLife });
+        function changeCommanderDamage(targetSeat, commanderId, delta) {
+            sendAction('commander_damage', { target_seat: targetSeat, commander_id: commanderId, delta, affect_life: threatAffectsLife });
         }
 
         function changePoison(delta) {
@@ -6974,8 +7163,212 @@
         }
 
         // A mesa e redesenhada a cada jogada: os avisos voltam para as cartas logo depois
+        // ===== FICHAS PELO TEXTO DA CARTA =====
+        // Le o texto de regras (em ingles, como vem do banco de cartas) e descobre que fichas a carta cria
+        const TOKEN_COUNT_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+        const TOKEN_COLOR_WORDS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: 'C' };
+        const TOKEN_TYPE_WORDS = ['legendary', 'snow', 'artifact', 'enchantment', 'creature', 'land'];
+        const KNOWN_TOKENS = {
+            Treasure: ['Artifact', '{T}, Sacrifice this artifact: Add one mana of any color.'],
+            Food: ['Artifact', '{2}, {T}, Sacrifice this artifact: You gain 3 life.'],
+            Clue: ['Artifact', '{2}, Sacrifice this artifact: Draw a card.'],
+            Blood: ['Artifact', '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.'],
+            Map: ['Artifact', '{1}, {T}, Sacrifice this artifact: Target creature you control explores. Activate only as a sorcery.'],
+            Powerstone: ['Artifact', "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."],
+            Gold: ['Artifact', 'Sacrifice this artifact: Add one mana of any color.'],
+            Junk: ['Artifact', '{T}, Sacrifice this artifact: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.'],
+            Lander: ['Artifact', '{2}, {T}, Sacrifice this artifact: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'],
+            Incubator: ['Artifact', '{2}: Transform this artifact.'],
+            Shard: ['Enchantment', '{2}, Sacrifice this enchantment: Scry 1, then draw a card.'],
+            Walker: ['Creature', ''],
+        };
+
+        function tokensFromText(text) {
+            const source = String(text || '').replace(/\([^)]*\)/g, ' ');
+            const counts = 'a number of|that many|twice that many|an|a|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+';
+            const re = new RegExp(`\\b(${counts}) ((?:(?!creates?\\b|tokens?\\b)[A-Za-z0-9/*'’-]+,? ){1,12}?)tokens?\\b(?: named [A-Z][A-Za-z'’-]*(?: [A-Z][A-Za-z'’-]*)*)?(?: with ("[^"]*"|[^.;"]*))?`, 'gi');
+            const found = [];
+            const seen = new Set();
+            let m;
+            while ((m = re.exec(source))) {
+                // Precisa haver um "create" antes, na mesma frase (senao e "sacrifice a Food token")
+                const sentenceStart = Math.max(source.lastIndexOf('.', m.index), source.lastIndexOf('\n', m.index)) + 1;
+                if (!/\bcreates?\b/i.test(source.slice(sentenceStart, m.index))) continue;
+                const words = m[2].trim().split(/\s+/);
+                if (words.some(w => /^(copy|copies)$/i.test(w))) continue;
+                const pt = m[2].match(/(\d+|X|\*)\/(\d+|X|\*)/i);
+                const colors = [];
+                const types = [];
+                const nameWords = [];
+                let tapped = false;
+                words.forEach(raw => {
+                    const word = raw.replace(/,$/, '');
+                    const low = word.toLowerCase();
+                    if (low === 'tapped') tapped = true;
+                    else if (TOKEN_COLOR_WORDS[low]) colors.push(TOKEN_COLOR_WORDS[low]);
+                    else if (TOKEN_TYPE_WORDS.includes(low)) types.push(low);
+                    else if (/^[A-Z][A-Za-z'’-]+$/.test(word) && word !== 'X') nameWords.push(word);
+                });
+                const name = nameWords.join(' ');
+                if (!name && !pt) continue;
+                const known = KNOWN_TOKENS[name];
+                const countWord = m[1].toLowerCase();
+                const count = TOKEN_COUNT_WORDS[countWord] || parseInt(countWord, 10) || 0;
+                let abilities = (m[3] || '').trim().replace(/^"|"$/g, '');
+                abilities = abilities.replace(/\s+(that('s| are| is)|for each|where|until|at the|under|onto|if|then|unless)\b.*$/i, '').replace(/[,\s]+$/, '');
+                if (abilities) abilities = abilities.charAt(0).toUpperCase() + abilities.slice(1);
+                if (known && !abilities) abilities = known[1];
+                const isCreature = types.includes('creature') || (!!pt && !types.includes('artifact') && !types.includes('enchantment'));
+                const typeNames = types.filter(t => t !== 'legendary' && t !== 'snow').map(t => t.charAt(0).toUpperCase() + t.slice(1));
+                if (!typeNames.length) typeNames.push(known ? known[0] : (pt ? 'Creature' : 'Artifact'));
+                const token = {
+                    count,                         // 0 = quantidade variavel (X): a mesa pergunta
+                    name: name || 'Token',
+                    type: `${types.includes('legendary') ? 'Legendary ' : ''}${typeNames.join(' ')} Token${name ? ' — ' + name : ''}`,
+                    power: pt ? pt[1].toUpperCase() : '',
+                    toughness: pt ? pt[2].toUpperCase() : '',
+                    colors: (colors.length ? colors : (known ? ['C'] : [])).join(''),
+                    abilities: abilities.slice(0, 480),
+                    tapped,
+                    row: isCreature ? 'creatures' : (types.includes('land') ? 'lands' : 'enchantments'),
+                };
+                const key = `${token.name}|${token.power}/${token.toughness}|${token.colors}|${token.abilities}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                found.push(token);
+            }
+            return found.slice(0, 6);
+        }
+
+        // Itens de menu "Criar ficha: ..." para a carta clicada
+        function tokenMenuItems(card) {
+            if (!card) return [];
+            const texts = [card.oracle_text];
+            if (card.back_face) texts.push(card.back_face.oracle_text);
+            if (card.front_face) texts.push(card.front_face.oracle_text);
+            const tokens = [];
+            const seen = new Set();
+            texts.forEach(text => tokensFromText(text).forEach(token => {
+                const key = token.name + token.power + token.toughness + token.colors;
+                if (seen.has(key)) return;
+                seen.add(key);
+                tokens.push(token);
+            }));
+            window._cardTokens = tokens;
+            return tokens.map((token, index) => {
+                const size = token.power !== '' ? ` ${token.power}/${token.toughness}` : '';
+                const amount = token.count > 1 ? `${token.count}x ` : (token.count === 0 ? 'X ' : '');
+                return { label: `Criar ficha: ${amount}${escapeHtml(token.name)}${size}`, icon: 'sparkle', action: `createTokenFromText(${index});` };
+            });
+        }
+
+        function createTokenFromText(index) {
+            const token = (window._cardTokens || [])[index];
+            hideContextMenu();
+            if (!token) return;
+            let count = token.count;
+            if (!count) {
+                count = parseInt(prompt(`Quantas fichas ${token.name}?`, '1'), 10);
+                if (!(count > 0)) return;
+            }
+            sendAction('create_token', {
+                token_name: token.name,
+                token_type: token.type,
+                token_power: token.power,
+                token_toughness: token.toughness,
+                token_colors: token.colors,
+                token_abilities: token.abilities,
+                count: Math.min(count, 50),
+                is_tapped: token.tapped,
+                row: token.row
+            });
+        }
+
+        // ===== FICHA DE COPIA =====
+        function promptCopies(cardId) {
+            const count = parseInt(prompt('Quantas cópias criar?', '2'), 10);
+            if (count > 0) sendAction('copy_object', { object_id: cardId, count: Math.min(count, 20) });
+        }
+
+        function applyCopyMarks() {
+            document.querySelectorAll('.copy-tag').forEach(el => el.remove());
+            document.querySelectorAll('.card.is-copy').forEach(el => el.classList.remove('is-copy'));
+            gameState.players.forEach(player => {
+                const zones = gameState.zones_data[player.seat_position];
+                ((zones && zones.battlefield) || []).forEach(card => {
+                    if (!card.is_copy) return;
+                    const el = document.querySelector(`.player-battlefield .card[data-id="${card.id}"]`);
+                    if (!el) return;
+                    el.classList.add('is-copy');
+                    const tag = document.createElement('span');
+                    tag.className = 'copy-tag';
+                    tag.title = `Ficha de cópia de ${card.full_name || card.name}. Deixa de existir ao sair do campo.`;
+                    tag.textContent = 'Cópia';
+                    el.appendChild(tag);
+                });
+            });
+        }
+
+        // ===== RELOGIO DA PARTIDA =====
+        let clockOffset = 0;
+
+        function syncClock() {
+            const clock = gameState && gameState.clock;
+            if (clock && clock.now) clockOffset = clock.now - Date.now() / 1000;
+        }
+
+        function formatClock(seconds) {
+            const total = Math.max(0, Math.floor(seconds));
+            const hours = Math.floor(total / 3600);
+            const minutes = Math.floor((total % 3600) / 60);
+            const rest = String(total % 60).padStart(2, '0');
+            return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+        }
+
+        function tickClock() {
+            const clock = gameState && gameState.clock;
+            if (!clock) return;
+            const now = clock.finished || (Date.now() / 1000 + clockOffset);
+            const running = !!clock.turn_started && !clock.finished;
+            const matchEl = document.getElementById('matchClock');
+            const turnEl = document.getElementById('turnClock');
+            if (matchEl) matchEl.textContent = clock.started ? formatClock(now - clock.started) : '--';
+            if (turnEl) turnEl.textContent = running ? formatClock(now - clock.turn_started) : '--';
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const el = document.querySelector(`#playerClock-${seat} b`);
+                if (!el) return;
+                let total = Number((clock.totals || {})[seat]) || 0;
+                if (running && seat === gameState.active_player_seat) total += now - clock.turn_started;
+                el.textContent = formatClock(total);
+            });
+        }
+        setInterval(tickClock, 1000);
+
+        // ===== ENCERRAR A PARTIDA =====
+        let closedNoticeShown = false;
+
+        function closeGameForAll() {
+            if (!confirm('Encerrar a partida para todos os jogadores? Ela sai da lista de partidas em andamento e fica sem vencedor.')) return;
+            closeSettingsModal();
+            sendAction('close_game');
+        }
+
+        function showClosedNotice(by) {
+            if (closedNoticeShown) return;
+            closedNoticeShown = true;
+            const box = document.createElement('div');
+            box.className = 'closed-overlay';
+            box.innerHTML = `${UI.icon('flag')}<h3>Partida encerrada</h3><p></p>
+                <div class="co-actions"><a href="/">Voltar ao início</a><button type="button">Continuar olhando a mesa</button></div>`;
+            box.querySelector('p').textContent = by ? `${by} encerrou a partida para todos.` : 'Esta partida foi encerrada sem vencedor.';
+            box.querySelector('button').addEventListener('click', () => box.remove());
+            document.body.appendChild(box);
+        }
+
         const renderPlayersGridBase = renderPlayersGrid;
         let lastFaceDownSignature = '';
+        let lastAliveSignature = '';
         renderPlayersGrid = function(forceRender = false) {
             // Carta virou para baixo ou para cima: redesenha tudo, para os menus e a imagem acompanharem
             const faceSignature = faceDownSignature();
@@ -6983,8 +7376,22 @@
                 lastFaceDownSignature = faceSignature;
                 forceRender = true;
             }
+            // Alguem foi eliminado (ou voltou): a mesa se reorganiza
+            const aliveSignature = gameState.players.map(p => `${p.seat_position}${p.is_alive ? 'v' : 'x'}`).join('');
+            if (aliveSignature !== lastAliveSignature) {
+                lastAliveSignature = aliveSignature;
+                forceRender = true;
+            }
             const result = renderPlayersGridBase(forceRender);
-            try { applyFaceDown(); applyThreats(); applyPresence(); } catch (err) { console.error(err); }
+            try {
+                placeSeats();
+                applyFaceDown();
+                applyCopyMarks();
+                applyThreats();
+                applyPresence();
+                tickClock();
+                if (gameState.status === 'finished' && !gameState.winner_id) showClosedNotice('');
+            } catch (err) { console.error(err); }
             return result;
         };
 
