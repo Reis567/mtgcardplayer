@@ -1186,6 +1186,29 @@
         .card.drawing { animation: cardDraw .25s ease-out; }
         .zone-stack.shuffling .card-back { animation: shuffle .1s ease-in-out 5; }
 
+        /* ===== CONFORTO: pacote "conforto de jogo" (tudo que e novo dele fica neste bloco) ===== */
+        /* CONFORTO: janelas de pergunta e confirmacao, no lugar de prompt() e confirm() */
+        .cf-dialog { position: fixed; inset: 0; z-index: 5000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 7, 6, .74); animation: fade .16s ease; }
+        .cf-box { width: min(430px, 94vw); padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: 14px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, .028), transparent 120px), var(--ink-2); box-shadow: var(--shadow-pop); animation: rise .22s var(--ease); }
+        .cf-box h3 { margin: 0 0 6px; font-size: 1.25rem; line-height: 1.2; color: var(--bone); overflow-wrap: anywhere; }
+        .cf-text { margin: 0 0 12px; font-size: .92rem; color: var(--bone-2); overflow-wrap: anywhere; }
+        .cf-text:empty { display: none; }
+        .cf-input { width: 100%; height: 44px; padding: 0 12px; font-size: 1.1rem; font-variant-numeric: tabular-nums; color: var(--bone); background: var(--ink-0); border: 1px solid var(--line); border-radius: 9px; }
+        .cf-input:focus { outline: none; border-color: var(--brass); box-shadow: 0 0 0 3px var(--brass-wash); }
+        .cf-hint { min-height: 1.3em; margin: 6px 0 0; font-size: .78rem; color: var(--bone-3); }
+        .cf-hint.is-error { color: #f0a093; }
+        .cf-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .cf-actions button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; font-weight: 600; color: var(--bone-2); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px; transition: filter .14s, border-color .14s, color .14s; }
+        .cf-actions button:hover { color: var(--bone); border-color: #3b4d49; }
+        .cf-actions button kbd { font-size: .68rem; opacity: .75; }
+        .cf-actions .cf-ok { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); border-color: var(--brass-hi); }
+        .cf-actions .cf-ok:hover { color: #1a1406; filter: brightness(1.08); }
+        .cf-actions .cf-ok kbd { color: #1a1406; background: rgba(26, 20, 6, .14); border-color: rgba(26, 20, 6, .3); }
+        .cf-dialog.is-danger .cf-ok { color: #fff; background: linear-gradient(180deg, #dd6a59, var(--blood)); border-color: var(--blood); }
+        .cf-dialog.is-danger .cf-ok kbd { color: #fff; background: rgba(0, 0, 0, .18); border-color: rgba(0, 0, 0, .3); }
+        /* ===== CONFORTO: fim do bloco ===== */
+
         /* Avisos rapidos */
         .g-toast {
             position: fixed; top: 106px; left: 50%; transform: translateX(-50%); z-index: 6000;
@@ -1528,7 +1551,7 @@
                 <button class="hd-icon" onclick="openKeywordsModal()" title="Keywords (K)">{% icon 'book-open' %}</button>
                 <button class="hd-icon" onclick="openSettingsModal()" title="Configurações">{% icon 'gear' %}</button>
                 <button class="hd-icon" onclick="toggleFullscreen()" title="Tela cheia (F11)" id="fullscreenBtn">{% icon 'arrows-out' %}</button>
-                <button class="hd-danger" onclick="if(confirm('Conceder a partida?')) sendAction('concede')" title="Conceder a partida">{% icon 'flag' %}<span>Conceder</span></button>
+                <button class="hd-danger" onclick="confirmConcede()" title="Conceder a partida">{% icon 'flag' %}<span>Conceder</span></button>
             </div>
         </div>
 
@@ -2846,9 +2869,9 @@
         function passAbsentTurn() {
             const active = findPlayerBySeat(gameState.active_player_seat);
             if (!active || !canPassAbsentTurn()) return;
-            if (confirm(`${active.nickname} está sem conexão. Passar o turno de ${active.nickname}? Ninguém sai da partida: quando voltar, joga normalmente.`)) {
-                sendAction('next_turn', { absent: true });
-            }
+            // CONFORTO: pergunta na propria mesa
+            askConfirm(`Passar o turno de ${active.nickname}?`, `${active.nickname} está sem conexão. Ninguém sai da partida: quando voltar, joga normalmente.`, 'Passar o turno')
+                .then(ok => { if (ok && canPassAbsentTurn()) sendAction('next_turn', { absent: true }); });
         }
 
         function addChatMessage(sender, message) {
@@ -5706,22 +5729,18 @@
 
         // Triturar (mill): do topo da sua biblioteca direto para o cemiterio
         function promptMill() {
-            const answer = prompt('Quantas cartas do topo vão para o cemitério?', '3');
-            if (answer === null) return;
-            const count = parseInt(answer);
-            if (!isNaN(count) && count > 0) sendAction('mill', { count: Math.min(count, 100) });
+            // CONFORTO: pergunta na propria mesa
+            askNumber('Triturar', 'Quantas cartas do topo vão para o cemitério?', { value: 3, okLabel: 'Triturar' })
+                .then(count => { if (count) sendAction('mill', { count }); });
         }
 
         function promptDrawCards() {
-            const count = prompt('Quantas cartas deseja comprar?', '1');
-            if (count !== null) {
-                const num = parseInt(count);
-                if (!isNaN(num) && num > 0) {
-                    for (let i = 0; i < num; i++) {
-                        sendAction('draw_card');
-                    }
+            // CONFORTO: pergunta na propria mesa
+            askNumber('Comprar cartas', 'Quantas cartas deseja comprar?', { value: 1, max: 30, okLabel: 'Comprar' }).then(num => {
+                for (let i = 0; i < (num || 0); i++) {
+                    sendAction('draw_card');
                 }
-            }
+            });
         }
 
         // ===== MULLIGAN SYSTEM =====
@@ -5872,15 +5891,18 @@
         }
 
         function promptDiscardRandom() {
-            const answer = prompt('Quantas cartas descartar ao acaso?', '2');
-            const count = parseInt(answer, 10);
-            if (count > 0) sendAction('discard_random', { count });
+            // CONFORTO: pergunta na propria mesa
+            askNumber('Descartar ao acaso', 'Quantas cartas descartar ao acaso?', { value: 2, okLabel: 'Descartar' })
+                .then(count => { if (count) sendAction('discard_random', { count }); });
         }
 
         function shuffleHandIntoLibrary() {
-            if (!confirm('Embaralhar a mão inteira na sua biblioteca?')) return;
-            sendAction('zone_to_library', { zone: 'hand' });
-            animateShuffle();
+            // CONFORTO: pergunta na propria mesa
+            askConfirm('Embaralhar a mão na biblioteca?', 'A mão inteira volta para a sua biblioteca, que é embaralhada.', 'Embaralhar').then(ok => {
+                if (!ok) return;
+                sendAction('zone_to_library', { zone: 'hand' });
+                animateShuffle();
+            });
         }
 
         function discardHand() {
@@ -6218,11 +6240,9 @@
         }
 
         function promptScry() {
-            const count = prompt('Quantas cartas? (1-10)', '3');
-            const num = parseInt(count);
-            if (num && num >= 1 && num <= 10) {
-                sendAction('scry', { count: num });
-            }
+            // CONFORTO: pergunta na propria mesa
+            askNumber('Vidência', 'Quantas cartas do topo você quer olhar?', { value: 3, max: 10, okLabel: 'Olhar' })
+                .then(num => { if (num) sendAction('scry', { count: num }); });
         }
 
         // ===== MODALS =====
@@ -6833,10 +6853,13 @@
             const zone = currentZoneViewer.zone;
             if (currentZoneViewer.seat !== mySeat || (zone !== 'graveyard' && zone !== 'exile')) return;
             const name = zone === 'graveyard' ? 'o cemitério' : 'o exílio';
-            if (!confirm(`Embaralhar ${name} inteiro na sua biblioteca?`)) return;
-            sendAction('zone_to_library', { zone });
-            animateShuffle();
-            closeZoneViewer();
+            // CONFORTO: pergunta na propria mesa
+            askConfirm(`Embaralhar ${name} na biblioteca?`, `Todas as cartas saem de lá e a sua biblioteca é embaralhada.`, 'Embaralhar').then(ok => {
+                if (!ok) return;
+                sendAction('zone_to_library', { zone });
+                animateShuffle();
+                closeZoneViewer();
+            });
         }
 
         // Library Viewer
@@ -7102,7 +7125,11 @@
             const target = gameState && gameState.players.find(p => p.seat_position === seat);
             if (target && target.is_alive && target.life + delta <= 0) {
                 const who = seat === mySeat ? 'Você fica' : `${target.nickname} fica`;
-                if (!confirm(`${who} com ${target.life + delta} de vida e sai da partida. Confirmar?`)) return;
+                // CONFORTO: pergunta na propria mesa
+                askConfirm(seat === mySeat ? 'Sair da partida?' : `Tirar ${target.nickname} da partida?`,
+                    `${who} com ${target.life + delta} de vida e sai da partida.`, 'Confirmar', true)
+                    .then(ok => { if (ok) sendAction('change_life', { target_seat: seat, delta }); });
+                return;
             }
             sendAction('change_life', { target_seat: seat, delta });
         }
@@ -7203,12 +7230,12 @@
                 case 'd': drawCard(); break;
                 case 'n': nextPhase(); break;
                 case 'p': nextTurn(); break;
-                case 's': if (confirm('Embaralhar a sua biblioteca?')) shuffleLibrary(); break;
+                case 's': e.preventDefault(); askConfirm('Embaralhar a sua biblioteca?', '', 'Embaralhar').then(ok => { if (ok) shuffleLibrary(); }); break;  // CONFORTO: pergunta na propria mesa
                 case 'g': showZoneViewer('graveyard'); break;
                 case 'e': showZoneViewer('exile'); break;
                 case 'l': showLibraryMenu(); break;
                 case 'c': toggleSidebar(); break;
-                case 'x': if (arrows.length > 0 && confirm('Apagar todas as setas da mesa, de todos os jogadores?')) clearAllArrows(); break;
+                case 'x': if (arrows.length > 0) askConfirm('Apagar todas as setas?', 'Somem as setas da mesa inteira, de todos os jogadores.', 'Apagar').then(ok => { if (ok) clearAllArrows(); }); break;  // CONFORTO: pergunta na propria mesa
                 case 'h': openGuideModal(); break;
                 case 'k': e.preventDefault(); openKeywordsModal(); break;
                 case 'r': openDiceModal(); break;
@@ -7948,8 +7975,14 @@
             if (!token) return;
             let count = token.count;
             if (!count) {
-                count = parseInt(prompt(`Quantas fichas ${token.name}?`, '1'), 10);
-                if (!(count > 0)) return;
+                // CONFORTO: pergunta na propria mesa e volta aqui com a quantidade
+                askNumber('Criar fichas', `Quantas fichas ${token.name}?`, { value: 1, max: 50, okLabel: 'Criar' }).then(amount => {
+                    if (!amount) return;
+                    (window._cardTokens || [])[index] = { ...token, count: amount };
+                    createTokenFromText(index);
+                    (window._cardTokens || [])[index] = token;
+                });
+                return;
             }
             sendAction('create_token', {
                 token_name: token.name,
@@ -7966,8 +7999,9 @@
 
         // ===== FICHA DE COPIA =====
         function promptCopies(cardId) {
-            const count = parseInt(prompt('Quantas cópias criar?', '2'), 10);
-            if (count > 0) sendAction('copy_object', { object_id: cardId, count: Math.min(count, 20) });
+            // CONFORTO: pergunta na propria mesa
+            askNumber('Criar cópias', 'Quantas cópias criar?', { value: 2, max: 20, okLabel: 'Criar' })
+                .then(count => { if (count) sendAction('copy_object', { object_id: cardId, count }); });
         }
 
         function applyCopyMarks() {
@@ -8029,9 +8063,12 @@
         let closedNoticeShown = false;
 
         function closeGameForAll() {
-            if (!confirm('Encerrar a partida para todos os jogadores? Ela sai da lista de partidas em andamento e fica sem vencedor.')) return;
-            closeSettingsModal();
-            sendAction('close_game');
+            // CONFORTO: pergunta na propria mesa
+            askConfirm('Encerrar a partida para todos?', 'Ela sai da lista de partidas em andamento e fica sem vencedor.', 'Encerrar', true).then(ok => {
+                if (!ok) return;
+                closeSettingsModal();
+                sendAction('close_game');
+            });
         }
 
         function showClosedNotice(by) {
@@ -8152,9 +8189,14 @@
         // ===== ANOTACAO NA CARTA =====
         function promptNote(cardId) {
             const current = (gameState.notes || {})[cardId] || '';
-            const text = prompt('Anotação na carta, vista por todos (deixe vazio para apagar):', current);
-            if (text === null) return;
-            sendAction('card_note', { object_id: cardId, text: text.trim().slice(0, 60) });
+            // CONFORTO: pergunta na propria mesa
+            cfDialog({
+                title: 'Anotação na carta', text: 'Fica à vista de todos. Deixe vazio para apagar.', okLabel: 'Gravar',
+                input: { value: current, maxLength: 60, placeholder: 'Ex.: alvo do Leo, vira 4/4' },
+            }).then(text => {
+                if (text === null) return;
+                sendAction('card_note', { object_id: cardId, text: text.trim().slice(0, 60) });
+            });
         }
 
         // ===== DIA E NOITE =====
@@ -8469,6 +8511,120 @@
             // Always add to chat (even if muted, so you can see history)
             addChatMessage(sender, emote);
         }
+
+        // ===== CONFORTO: pacote "conforto de jogo" (tudo que e novo dele fica neste bloco) =====
+        // CONFORTO: perguntas e confirmacoes na propria mesa, no lugar de prompt() e confirm().
+        // Enter confirma, Esc cancela; com a janela aberta os atalhos do jogo nao valem.
+        let cfDialogNow = null;   // { overlay, finish }
+
+        // options: title, text, okLabel, cancelLabel, danger, input {type, value, min, max, maxLength, placeholder},
+        // hint, validate(valor) -> mensagem de erro ou ''. Resolve com o texto digitado (ou true) e com null ao cancelar.
+        function cfDialog(options) {
+            const opts = options || {};
+            if (cfDialogNow) cfDialogNow.finish(null);
+            hideContextMenu();
+            return new Promise(resolve => {
+                const overlay = document.createElement('div');
+                overlay.className = 'cf-dialog' + (opts.danger ? ' is-danger' : '');
+                overlay.setAttribute('role', 'dialog');
+                overlay.setAttribute('aria-modal', 'true');
+                overlay.innerHTML = `
+                    <div class="cf-box">
+                        <h3></h3>
+                        <p class="cf-text"></p>
+                        ${opts.input ? '<input class="cf-input" autocomplete="off">' : ''}
+                        <p class="cf-hint"></p>
+                        <div class="cf-actions">
+                            <button type="button" class="cf-cancel"><span></span><kbd>Esc</kbd></button>
+                            <button type="button" class="cf-ok"><span></span><kbd>Enter</kbd></button>
+                        </div>
+                    </div>`;
+                overlay.querySelector('h3').textContent = opts.title || '';
+                overlay.querySelector('.cf-text').textContent = opts.text || '';
+                overlay.querySelector('.cf-cancel span').textContent = opts.cancelLabel || 'Cancelar';
+                overlay.querySelector('.cf-ok span').textContent = opts.okLabel || 'Confirmar';
+                overlay.setAttribute('aria-label', opts.title || 'Confirmação');
+                const hint = overlay.querySelector('.cf-hint');
+                hint.textContent = opts.hint || '';
+                const input = overlay.querySelector('.cf-input');
+                if (input) {
+                    const conf = opts.input;
+                    input.type = conf.type === 'number' ? 'number' : 'text';
+                    if (conf.type === 'number') input.inputMode = 'numeric';
+                    ['min', 'max', 'maxLength', 'placeholder'].forEach(key => { if (conf[key] !== undefined) input[key] = conf[key]; });
+                    input.value = conf.value !== undefined && conf.value !== null ? conf.value : '';
+                    input.addEventListener('input', () => { hint.textContent = opts.hint || ''; hint.classList.remove('is-error'); });
+                }
+                const previousFocus = document.activeElement;
+                const finish = value => {
+                    if (!cfDialogNow || cfDialogNow.overlay !== overlay) return;
+                    cfDialogNow = null;
+                    overlay.remove();
+                    if (previousFocus && previousFocus.focus && document.contains(previousFocus)) {
+                        try { previousFocus.focus({ preventScroll: true }); } catch (err) {}
+                    }
+                    resolve(value);
+                };
+                const confirmNow = () => {
+                    const value = input ? input.value.trim() : true;
+                    const problem = opts.validate ? opts.validate(value) : '';
+                    if (problem) {
+                        hint.textContent = problem;
+                        hint.classList.add('is-error');
+                        if (input) input.focus();
+                        return;
+                    }
+                    finish(value);
+                };
+                overlay.querySelector('.cf-ok').addEventListener('click', confirmNow);
+                overlay.querySelector('.cf-cancel').addEventListener('click', () => finish(null));
+                overlay.addEventListener('mousedown', e => { if (e.target === overlay) finish(null); });
+                cfDialogNow = { overlay, finish, confirmNow };
+                document.body.appendChild(overlay);
+                if (input) { input.focus(); input.select(); } else overlay.querySelector('.cf-ok').focus();
+            });
+        }
+
+        // Antes dos atalhos da mesa: a tecla vale para a janela e nao chega ao jogo
+        document.addEventListener('keydown', function(e) {
+            if (!cfDialogNow) return;
+            const { overlay, finish, confirmNow } = cfDialogNow;
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                finish(null);
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (document.activeElement && document.activeElement.classList.contains('cf-cancel')) finish(null);
+                else confirmNow();
+            } else if (e.key === 'Tab') {
+                // O foco fica dentro da janela
+                const stops = [...overlay.querySelectorAll('input, button')];
+                const index = stops.indexOf(document.activeElement);
+                e.preventDefault();
+                stops[(index + (e.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+            }
+        }, true);
+
+        function askConfirm(title, text = '', okLabel = 'Confirmar', danger = false) {
+            return cfDialog({ title, text, okLabel, danger }).then(value => value === true);
+        }
+
+        // Pergunta uma quantidade inteira entre min e max; resolve com o numero ou null
+        function askNumber(title, text, { value = 1, min = 1, max = 100, okLabel = 'Confirmar' } = {}) {
+            return cfDialog({
+                title, text, okLabel,
+                input: { type: 'number', value, min, max },
+                hint: `De ${min} a ${max}.`,
+                validate: raw => (/^-?\d+$/.test(raw) && Number(raw) >= min && Number(raw) <= max) ? '' : `Digite um número de ${min} a ${max}.`,
+            }).then(raw => raw === null ? null : Number(raw));
+        }
+
+        function confirmConcede() {
+            askConfirm('Conceder a partida?', 'Você sai da partida e os outros continuam jogando.', 'Conceder', true)
+                .then(ok => { if (ok) sendAction('concede'); });
+        }
+        // ===== CONFORTO: fim do bloco =====
 
         // ===== UNTAP ALL =====
         function untapAll() {
