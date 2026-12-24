@@ -531,7 +531,79 @@ class DeckPlanTests(CatalogCase):
             for role in plan.roles_of(item['record'], item['tag']):
                 roles[role] += 1
         for role in ('ramp', 'draw', 'removal'):
-            self.assertGreaterEqual(roles[role], deckplan.ROLE_FLOORS[role], role)
+            self.assertGreaterEqual(roles[role], deckplan.ROLE_FLOORS_SOFT[role], role)
+
+    def spells(self, plan):
+        return [deckplan._item(plan, *row) for row in plan.pool() if not row[0][S.R_FLAGS] & S.F_LAND]
+
+    def test_piso_de_funcao_acompanha_os_decks_do_comandante(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        spells = self.spells(plan)
+        floors = deckplan.role_floors(plan, spells, 63)
+        for role, default in deckplan.ROLE_FLOORS.items():
+            self.assertLessEqual(floors[role], default, role)
+            self.assertGreaterEqual(floors[role], deckplan.ROLE_FLOORS_SOFT[role], role)
+        # Decks que nao jogam limpeza de mesa: o piso cai para uma so, em vez de duas
+        no_wipes = [item for item in spells if 'wipe' not in plan.roles_of(item['record'], item['tag'])]
+        self.assertLess(len(no_wipes), len(spells), 'as respostas gravadas precisam de alguma limpeza')
+        self.assertEqual(deckplan.role_floors(plan, no_wipes, 63)['wipe'], 1)
+        self.assertGreaterEqual(deckplan.role_floors(plan, no_wipes, 63)['ramp'], deckplan.ROLE_FLOORS_SOFT['ramp'])
+
+    def test_deck_que_nao_usa_limpeza_ganha_no_maximo_uma_das_que_todo_mundo_joga(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        plan._pool = [row for row in plan.pool() if 'wipe' not in plan.roles_of(row[0], row[4])]
+        wipes = [item for item in deckplan.autobuild(plan)
+                 if 'wipe' in plan.roles_of(item['record'], item['tag'])]
+        self.assertLessEqual(len(wipes), 1)
+        for item in wipes:
+            self.assertIsNone(item['use'])
+            self.assertLessEqual(item['record'][S.R_RANK], deckplan.WIPE_STAPLE_RANK)
+            self.assertFalse(self.synergy_index['traits'].get(item['record'][S.R_ID], 0) & S.T_TRIBAL_WIPE)
+
+    def test_piso_de_funcao_cheio_quando_ha_pouco_dado(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        spells = [item for item in self.spells(plan) if 'wipe' not in plan.roles_of(item['record'], item['tag'])]
+        plan.shown_decks = deckplan.FLOOR_TRUST_DECKS - 1
+        self.assertEqual(deckplan.role_floors(plan, spells, 63), deckplan.ROLE_FLOORS)
+        plan.shown_decks = 5000
+        plan.source = 'neighbors'
+        self.assertEqual(deckplan.role_floors(plan, spells, 63), deckplan.ROLE_FLOORS)
+
+    def test_terrenos_seguem_a_media_dos_decks_do_comandante(self):
+        low, high = deckplan.LANDS_RANGE_TRUSTED
+        for decks, average, expected in ((47765, 31, 31), (47765, 36, 36), (47765, 12, low), (47765, 60, high),
+                                         (300, 28, deckplan.LANDS_RANGE[0]), (300, 60, deckplan.LANDS_RANGE[1])):
+            plan = self.plan("Atraxa, Praetors' Voice")
+            plan.shown_decks = decks
+            plan.data = dict(plan.data, types=dict(plan.data['types'], land=average))
+            items = deckplan.autobuild(plan)
+            lands = sum(item['qty'] for item in items if item['record'][S.R_FLAGS] & S.F_LAND)
+            self.assertEqual(lands, expected, (decks, average))
+            self.assertEqual(sum(item['qty'] for item in items), 99)
+
+    def test_limpeza_sem_numero_so_entra_se_for_das_que_todo_mundo_joga(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        every = deckplan.role_fill(plan, 'wipe')
+        staples = deckplan.role_fill(plan, 'wipe', staples_only=True)
+        self.assertTrue(every)
+        self.assertTrue(all(item[0][S.R_RANK] <= deckplan.WIPE_STAPLE_RANK for item in staples))
+        ranks = [item[0][S.R_RANK] for item in every]
+        self.assertEqual(ranks, sorted(ranks), 'limpeza vai pela mais usada no formato, nao pelo estilo')
+
+    def test_terreno_nao_leva_etiqueta_de_estilo_de_mana(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        for card in deckplan.present(plan, deckplan.autobuild(plan)):
+            if card['g'] == 'land':
+                self.assertFalse(set(card['why']) & deckplan.MANA_STYLE_LABELS, card['name'])
+            elif 'ramp' not in card['roles']:
+                self.assertNotIn('Ramp', card['why'], card['name'])
+
+    def test_lista_nao_fica_mais_pesada_que_a_curva_dos_decks(self):
+        plan = self.plan("Atraxa, Praetors' Voice")
+        items = [item for item in deckplan.autobuild(plan) if not item['record'][S.R_FLAGS] & S.F_LAND]
+        caps = deckplan._curve_caps(plan.data, len(items))
+        heavy = sum(1 for item in items if item['record'][S.R_CMC] >= 6)
+        self.assertLessEqual(heavy, caps[6] + caps[7])
 
     def test_terrenos_basicos_so_das_cores_do_deck(self):
         plan = self.plan("Atraxa, Praetors' Voice")
@@ -720,6 +792,12 @@ class RelatedTests(CatalogCase):
         self.assertNotIn('Sol Ring', names, 'carta que esta em todo deck nao "joga junto"')
         procession = next(card for card in close['cards'] if card['name'] == 'Anointed Procession')
         self.assertRegex(self.chips(procession)[0], r'^\d+% dos decks$')
+        # A porcentagem e sobre TODOS os decks com a carta, nao so os que poderiam usar a outra pela cor
+        page = usage.parse_card(recorded('cards/doubling-season'))
+        row = next(item for item in page['cards'] if item[0] == 'Anointed Procession')
+        self.assertLess(row[3], page['decks'], 'a resposta gravada precisa de uma carta com recorte de cor')
+        self.assertEqual(self.chips(procession)[0], '%d%% dos decks' % played.percent(row[2] / page['decks']))
+        self.assertIn(played.thousands(page['decks']), procession['why'][0]['h'])
         self.assertRegex(self.chips(procession)[1], r'^\d+(,\d)?x o esperado$')
         self.assertIn('Sol Ring', [card['name'] for card in groups['all']['cards']])
         self.assertEqual(data['commanders'][0]['name'], "Atraxa, Praetors' Voice")
@@ -880,3 +958,103 @@ class WarmCommandTests(CatalogCase):
         self.assertEqual(len(self.source.calls), 5)
         self.assertIn('Cinco falhas seguidas', err)
         self.assertFalse(CardUsage.objects.filter(status='ok').exists())
+
+
+class RoleTextTests(SimpleTestCase):
+    """A funcao de uma carta pelo texto (como o indice le: minusculas, nome trocado por ~)."""
+
+    def roles(self, text):
+        found = S.card_roles(text)
+        return {name for bit, name in ((S.ROLE_RAMP, 'ramp'), (S.ROLE_DRAW, 'draw'), (S.ROLE_REMOVAL, 'removal'),
+                                       (S.ROLE_WIPE, 'wipe')) if found & bit}
+
+    def traits(self, text, flags=0):
+        return S.card_traits(flags, S.card_roles(text), text)
+
+    def test_limpezas_de_mesa(self):
+        for text in (
+            "return target nonland permanent you don't control to its owner's hand.\noverload {6}{u}",   # Cyclonic Rift
+            'choose one \u2014\n\u2022 destroy all dragon creatures.\n\u2022 destroy all non-dragon creatures.',  # Crux of Fate
+            'each creature gets twice -x/-x until end of turn.',                                       # Nuclear Fallout
+            "return all attacking creatures to their owner's hand.",                                   # Aetherize
+            'destroy all artifacts, creatures, and enchantments.',
+            '~ deals 13 damage to each creature.',
+        ):
+            self.assertEqual(self.roles(text), {'wipe'}, text)
+
+    def test_o_que_nao_e_limpeza_de_mesa(self):
+        hellkite = ('flying\n{2}: ~ gets +1/+0 until end of turn.\n{x}: destroy each nonland permanent with mana '
+                    'value x whose controller was dealt combat damage by ~ this turn.')
+        self.assertNotIn('wipe', self.roles(hellkite))
+        # So artefatos e encantamentos: e resposta, nao limpeza de mesa
+        self.assertEqual(self.roles('when ~ enters, destroy all artifacts and enchantments.'), {'removal'})
+        self.assertEqual(self.roles('exile all creature cards from all graveyards.'), set())
+
+    def test_limpeza_de_tribo(self):
+        dominance = "choose a creature type. destroy all creatures that aren't of the chosen type."
+        self.assertTrue(self.traits(dominance) & S.T_TRIBAL_WIPE)
+        self.assertFalse(self.traits('destroy all creatures.') & S.T_TRIBAL_WIPE)
+
+    def test_remocoes(self):
+        for text in (
+            'the owner of target permanent shuffles it into their library, then reveals the top card.',   # Chaos Warp
+            'each opponent sacrifices a creature or planeswalker of their choice and gets a poison counter.',
+            '~ deals damage to any target equal to the number of creatures you control.',                 # Massive Raid
+            'exile target creature. its controller gains life equal to its power.',
+        ):
+            self.assertIn('removal', self.roles(text), text)
+
+    def test_piscar_nao_e_remocao(self):
+        self.assertNotIn('removal', self.roles(
+            "exile target creature or enchantment, then return it to the battlefield under its owner's control."))
+        self.assertNotIn('removal', self.roles(
+            'flying\nwhen ~ enters, exile another target permanent. return that card to the battlefield under '
+            "its owner's control at the beginning of the next end step."))
+
+    def test_alvo_da_remocao(self):
+        swords = self.traits('exile target creature. its controller gains life equal to its power.')
+        disenchant = self.traits('destroy target artifact or enchantment.')
+        beast = self.traits('destroy target permanent. its controller creates a 3/3 green beast creature token.')
+        self.assertFalse(similar.same_targets(swords & similar.HITS, disenchant & similar.HITS))
+        self.assertTrue(similar.same_targets(swords & similar.HITS, beast & similar.HITS))
+        self.assertTrue(similar.same_targets(disenchant & similar.HITS, beast & similar.HITS))
+
+    def test_rampa(self):
+        ritual = S.F_INSTANT
+        self.assertEqual(self.roles('add {b}{b}{b}.'), {'ramp'})                                   # Dark Ritual
+        self.assertTrue(self.traits('add {b}{b}{b}.', ritual) & S.T_RITUAL)
+        self.assertIn('ramp', self.roles('add {r} for each goblin on the battlefield.'))           # Brightstone Ritual
+        self.assertIn('ramp', self.roles('red spells you cast cost {1} less to cast.'))            # Ruby Medallion
+        self.assertIn('ramp', self.roles('sacrifice a goblin: add {r}.'))                          # Skirk Prospector
+        self.assertFalse(self.traits('search your library for a basic land card, put it onto the battlefield '
+                                     'tapped, then shuffle.', S.F_SORCERY) & S.T_RITUAL)
+        self.assertNotIn('ramp', self.roles('spells your opponents cast cost {1} more to cast.'))
+
+    def test_compra_de_uma_vez_so(self):
+        archive = '{t}: add {c}{c}.\n{2}, {t}, sacrifice ~: draw two cards.'                        # Hedron Archive
+        self.assertTrue(self.traits(archive) & S.T_ONESHOT_DRAW)
+        self.assertTrue(self.traits('flying\nwhen ~ enters, draw two cards.') & S.T_ONESHOT_DRAW)   # Mulldrifter
+        study = 'whenever an opponent casts a spell, you may draw a card unless that player pays {1}.'
+        self.assertFalse(self.traits(study) & S.T_ONESHOT_DRAW)
+
+
+class SimilarRoleTests(CatalogCase):
+    def test_remocao_de_criatura_nao_disputa_vaga_com_remocao_de_artefato(self):
+        found = similar.for_card(self.card('Swords to Plowshares'))
+        traits = self.synergy_index['traits']
+        for item in found['items']:
+            record = item['record']
+            if record[S.R_ROLES] & S.ROLE_REMOVAL and not item['pick']:
+                hits = traits.get(record[S.R_ID], 0) & similar.HITS
+                self.assertTrue(similar.same_targets(S.T_HITS_CREATURE, hits), record[S.R_NAME])
+
+    def test_pedra_que_tambem_compra_continua_pedra(self):
+        index = self.synergy_index
+        rock = (1, 'Pedra', 4, 0, 500, None, S.F_ARTIFACT, b'', S.ROLE_RAMP | S.ROLE_DRAW, (), ())
+        engine = (2, 'Motor', 3, 0, 40, None, S.F_ENCHANTMENT, b'', S.ROLE_DRAW, (), ())
+        archive = similar.profile(rock, S.T_ONESHOT_DRAW)
+        study = similar.profile(engine)
+        self.assertEqual(archive['functions'], {'rock', 'draw-spell'})
+        self.assertEqual(study['functions'], {'draw-engine'})
+        self.assertLess(similar._score(study, archive)[0], 4.0, 'pedra de mana nao e parecida com compra recorrente')
+        self.assertIsNotNone(index)
