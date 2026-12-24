@@ -5025,8 +5025,10 @@
             let y = e.clientY + padding;
 
             // Get preview dimensions (use fixed width since image may not be loaded yet)
-            const previewWidth = 280;
-            const previewHeight = 390; // Approximate height for MTG card ratio
+            // Carta grande: ate 440 px de largura, sem passar de um quarto da tela nem da altura dela
+            const previewWidth = Math.round(Math.max(280, Math.min(440, window.innerWidth * 0.26, (window.innerHeight - 30) * 488 / 680)));
+            const previewHeight = Math.round(previewWidth * 680 / 488);
+            img.style.width = previewWidth + 'px';
 
             // Keep within viewport
             if (x + previewWidth > window.innerWidth) {
@@ -5051,8 +5053,8 @@
             let x = e.clientX + padding;
             let y = e.clientY + padding;
 
-            const previewWidth = 280;
-            const previewHeight = 390;
+            const previewWidth = preview.offsetWidth || 280;
+            const previewHeight = Math.round(previewWidth * 680 / 488);
 
             if (x + previewWidth > window.innerWidth) {
                 x = e.clientX - previewWidth - padding;
