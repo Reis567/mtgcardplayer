@@ -181,3 +181,34 @@
 :root[data-tema="mesa"] .turn-tag { color: #111216; background: #f5f2ea; }
 :root[data-tema="mesa"] .context-menu-item { color: #f5f2ea; }
 :root[data-tema="mesa"] .context-menu-divider { background: #3d424e; }
+
+/* ===== MAO: leque quando as cartas nao cabem lado a lado (o calculo esta no bloco MAO: de game.html) ===== */
+:root[data-tema="mesa"] #myHand { position: relative; }
+/* faixa que nao rola: a carta apontada pode subir por cima do titulo da doca */
+:root[data-tema="mesa"] #myHand:not(.is-scroll) { overflow: visible; }
+:root[data-tema="mesa"] #myHand.is-fan > .card + .card { margin-left: var(--mao-shift, 0px); }
+:root[data-tema="mesa"] #myHand.is-scroll { justify-content: flex-start; scrollbar-width: none; overscroll-behavior-x: contain; }
+:root[data-tema="mesa"] #myHand.is-scroll::-webkit-scrollbar { display: none; }
+/* carta apontada (mouse): na frente, inteira, com contorno amarelo */
+:root[data-tema="mesa"] #myHand > .card.mao-up { transform: translateY(-9px); z-index: 110; box-shadow: 0 0 0 2px var(--w), 4px 4px 0 2px #050506; }
+:root[data-tema="mesa"] #myHand:not(.is-scroll) > .card.mao-up { transform: translateY(calc(var(--hand-h) - var(--hand-card-h) - 50px)); }
+:root[data-tema="mesa"] #myHand > .card.mao-up.dragging { transform: scale(.95); }
+/* carta tocada (TOQUE): na frente das vizinhas; fora do celular em pe, sobe inteira tambem */
+:root[data-tema="mesa"] #myHand > .card.tq-open { z-index: 110; }
+:root[data-tema="mesa"] body.tq:not(.tq-phone) #myHand:not(.is-scroll) > .card.tq-open { transform: translateY(calc(var(--hand-h) - var(--hand-card-h) - 50px)); }
+/* arrasto para mudar de lugar no leque: barra amarela na borda onde a carta vai entrar, sem empurrar as vizinhas */
+:root[data-tema="mesa"] #myHand.is-fan > .card.drag-over-left { margin-left: var(--mao-shift, 0px); }
+:root[data-tema="mesa"] #myHand.is-fan > .card:first-child.drag-over-left { margin-left: 0; }
+:root[data-tema="mesa"] #myHand.is-fan > .card.drag-over-right { margin-right: 0; }
+:root[data-tema="mesa"] #myHand.is-fan > .card.drag-over-left::before, :root[data-tema="mesa"] #myHand.is-fan > .card.drag-over-right::before { content: ""; position: absolute; top: 0; bottom: 0; z-index: 6; width: 7px; background: var(--w); box-shadow: 0 0 0 2px #050506; pointer-events: none; }
+:root[data-tema="mesa"] #myHand.is-fan > .card.drag-over-left::before { left: 0; }
+:root[data-tema="mesa"] #myHand.is-fan > .card.drag-over-right::before { right: 0; }
+/* faixa que rola (mao enorme, ou muitas cartas no celular): quantas cartas ha para cada lado */
+.mao-more { position: absolute; top: calc(50% + 15px); z-index: 130; display: none; align-items: center; gap: 2px; height: 30px; padding: 0 7px; transform: translateY(-50%); font: inherit; font-size: .8rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; color: #111216; background: var(--w); border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506; cursor: pointer; }
+.mao-more.show { display: inline-flex; }
+.mao-more.is-left { left: 5px; }
+.mao-more.is-right { right: 5px; }
+.mao-more .icon { width: 11px; height: 11px; color: #111216; }
+body.tq-phone .mao-more { top: 50%; height: 34px; }
+/* no toque a conta e so um aviso: o dedo que comeca em cima dela rola a faixa (ou toca a carta) normalmente */
+body.tq .mao-more { pointer-events: none; }
