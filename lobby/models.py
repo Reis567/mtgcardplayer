@@ -23,6 +23,15 @@ class Lobby(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
 
+    # Tipo da partida. So a 'normal' entra em historico, estatisticas e rankings;
+    # 'test' e a partida de teste (nao fica salva) e 'solo' e a partida contra a maquina.
+    KIND_CHOICES = [
+        ('normal', 'Normal'),
+        ('test', 'Teste'),
+        ('solo', 'Contra a maquina'),
+    ]
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='normal', db_index=True)
+
     game = models.OneToOneField(
         'game.Game',
         on_delete=models.SET_NULL,
@@ -37,6 +46,11 @@ class Lobby(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.get_status_display()})"
+
+    @property
+    def counts_for_history(self):
+        """Partida de verdade entre jogadores: a unica que entra em historico e estatisticas."""
+        return self.kind == 'normal'
 
     def player_count(self):
         return self.players.count()

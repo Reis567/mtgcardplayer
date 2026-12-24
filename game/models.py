@@ -40,6 +40,15 @@ class Game(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
+    # Tipo da partida. So a 'normal' entra em historico, estatisticas e rankings;
+    # 'test' e a partida de teste (nao fica salva) e 'solo' e a partida contra a maquina.
+    KIND_CHOICES = [
+        ('normal', 'Normal'),
+        ('test', 'Teste'),
+        ('solo', 'Contra a maquina'),
+    ]
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='normal', db_index=True)
+
     winner = models.ForeignKey(
         'GamePlayer',
         on_delete=models.SET_NULL,
@@ -57,6 +66,11 @@ class Game(models.Model):
 
     def __str__(self):
         return f"Game {str(self.id)[:8]} - Turn {self.turn_number}"
+
+    @property
+    def counts_for_history(self):
+        """Partida de verdade entre jogadores: a unica que entra em historico e estatisticas."""
+        return self.kind == 'normal'
 
     def get_active_player(self):
         return self.players.filter(seat_position=self.active_player_seat).first()
