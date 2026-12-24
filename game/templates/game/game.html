@@ -1285,6 +1285,39 @@
             font-size: .8rem; font-weight: 700; color: #fff; background: var(--blood); border-radius: 50%; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
         .mulligan-modal p { max-width: 640px; text-align: center; }
         .mulligan-modal .mulligan-info { flex-wrap: wrap; justify-content: center; }
+
+        /* CONFORTO: "respondo" e "sem resposta" na barra de fases, e as marcas no cabecalho de cada jogador */
+        .cf-respond { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+        .cf-respond:empty { display: none; }
+        .cf-respond + .phase-next-btn { margin-left: 4px; }
+        .phase-tracker.cf-responding .phase-next-btn { display: none; }
+        .cf-resp-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; font-size: .78rem; font-weight: 600; white-space: nowrap;
+            color: var(--bone-2); background: transparent; border: 1px solid var(--line); border-radius: 8px; transition: color .14s, background .14s, border-color .14s; }
+        .cf-resp-btn .icon { width: 14px; height: 14px; }
+        .cf-resp-btn:hover { color: var(--bone); background: var(--ink-3); border-color: #3b4d49; }
+        .cf-resp-btn.is-respond.is-on { color: #fff; background: var(--blood); border-color: var(--blood); }
+        .cf-resp-btn.is-pass.is-on { color: #a5dcb6; background: color-mix(in srgb, var(--moss) 22%, var(--ink-0)); border-color: rgba(102, 181, 127, .7); }
+        .cf-resp-sum { display: inline-flex; align-items: center; gap: 5px; height: 26px; max-width: 190px; padding: 0 10px; font-size: .74rem; font-weight: 700; white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; }
+        .cf-resp-sum span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        .cf-resp-sum .icon { flex: none; width: 13px; height: 13px; }
+        .cf-resp-sum.is-respond { color: #fff; background: var(--blood); border-color: var(--blood); }
+        .cf-resp-sum.is-pass { color: var(--bone-2); font-variant-numeric: tabular-nums; }
+        .cf-resp-sum.is-pass.is-all { color: #a5dcb6; border-color: rgba(102, 181, 127, .7); }
+        .cf-marks { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+        .cf-marks:empty { display: none; }
+        .cf-mark { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 6px; font-family: var(--font-body); font-size: .6rem; font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; border-radius: 999px; }
+        .cf-mark .icon { width: 10px; height: 10px; }
+        .cf-mark.is-respond { color: #fff; background: var(--blood); }
+        .cf-mark.is-pass { color: #a5dcb6; background: color-mix(in srgb, var(--moss) 24%, var(--ink-0)); }
+        .player-area.cf-area-respond { border-color: var(--blood); box-shadow: 0 0 0 1px var(--blood), 0 0 30px rgba(207, 86, 69, .4); }
+        .cf-banner.is-respond { --c: var(--blood); }
+        @media (max-width: 900px) {
+            /* A barra de fases rola de lado: os botoes ficam presos na ponta direita, so com o icone */
+            .cf-respond { position: sticky; right: 0; z-index: 2; padding-left: 8px; background: var(--ink-0); box-shadow: -12px 0 12px var(--ink-0); }
+            .cf-resp-btn { padding: 0 10px; }
+            .cf-resp-btn span { display: none; }
+            .cf-resp-sum { max-width: 120px; }
+        }
         /* ===== CONFORTO: fim do bloco ===== */
 
         /* Avisos rapidos */
@@ -9219,6 +9252,104 @@
         // O servidor recusou a escolha (a mao mudou, por exemplo): o botao volta a valer
         cfOnMessage.action_result = function(data) {
             if (data.action === 'mulligan_keep' && data.result && !data.result.success) updateMulliganUI();
+        };
+
+        // CONFORTO: "respondo" e "sem resposta". Quem nao esta na vez avisa a mesa que quer responder
+        // (faixa e som para todos) ou marca que passou; quem esta na vez ve quem respondeu. Vale so
+        // para a fase atual: o servidor apaga ao mudar de fase ou de turno. E so comunicacao, nao trava nada.
+        function cfRespond(kind) {
+            const mine = (gameState.responses || {})[mySeat] || '';
+            sendAction('respond', { kind: mine === kind ? '' : kind });
+        }
+
+        function applyResponses() {
+            const tracker = document.getElementById('phaseTracker');
+            if (!tracker) return;
+            let bar = document.getElementById('cfRespond');
+            if (!bar) {
+                bar = document.createElement('span');
+                bar.id = 'cfRespond';
+                bar.className = 'cf-respond';
+                tracker.insertBefore(bar, tracker.querySelector('.phase-next-btn'));
+            }
+            const responses = gameState.responses || {};
+            const playing = gameState.status !== 'finished';
+            const me = findPlayerBySeat(mySeat);
+            const canAnswer = playing && !!me && me.is_alive && !isMyTurn();
+            let html = '';
+            if (canAnswer) {
+                const mine = responses[mySeat] || '';
+                html = `<button type="button" class="cf-resp-btn is-respond${mine === 'respond' ? ' is-on' : ''}" onclick="cfRespond('respond')" aria-pressed="${mine === 'respond'}"
+                            title="Avisa a mesa inteira que você quer responder. Só avisa: não trava nada.">${UI.icon('hand-palm')}<span>Respondo</span></button>`
+                     + `<button type="button" class="cf-resp-btn is-pass${mine === 'pass' ? ' is-on' : ''}" onclick="cfRespond('pass')" aria-pressed="${mine === 'pass'}"
+                            title="Marca que você não tem resposta nesta fase.">${UI.icon('check')}<span>Sem resposta</span></button>`;
+            } else if (playing && isMyTurn()) {
+                // Quem esta na vez ve o resumo: quem quer responder e quantos ja passaram
+                const others = gameState.players.filter(p => p.is_alive && p.seat_position !== mySeat);
+                const responding = others.filter(p => responses[p.seat_position] === 'respond').map(p => p.nickname);
+                const passed = others.filter(p => responses[p.seat_position] === 'pass').map(p => p.nickname);
+                if (responding.length) {
+                    html += `<span class="cf-resp-sum is-respond" title="${escapeHtml('Quer responder: ' + responding.join(', '))}">${UI.icon('hand-palm')}<span>${escapeHtml(responding.join(', '))}</span></span>`;
+                }
+                if (passed.length) {
+                    html += `<span class="cf-resp-sum is-pass${passed.length === others.length ? ' is-all' : ''}" title="${escapeHtml('Sem resposta: ' + passed.join(', '))}">${UI.icon('check')}<span>${passed.length}/${others.length}</span></span>`;
+                }
+            }
+            if (bar.dataset.sig !== html) {
+                bar.dataset.sig = html;
+                bar.innerHTML = html;
+            }
+            tracker.classList.toggle('cf-responding', canAnswer);
+        }
+        cfAfterRender.push(applyResponses);
+
+        // Marcas pequenas ao lado do nome de cada jogador. Cada parte do pacote devolve o HTML da sua.
+        const cfMarkParts = [
+            player => {
+                const kind = (gameState.responses || {})[player.seat_position];
+                if (kind === 'respond') return `<span class="cf-mark is-respond" title="${escapeHtml(player.nickname + ' quer responder')}">${UI.icon('hand-palm')}Respondo</span>`;
+                if (kind === 'pass') return `<span class="cf-mark is-pass" title="${escapeHtml(player.nickname + ' não tem resposta nesta fase')}">${UI.icon('check')}</span>`;
+                return '';
+            },
+        ];
+
+        function applyMarks() {
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const area = document.getElementById(`playerArea-${seat}`);
+                const name = area && area.querySelector('.player-info .name');
+                if (!name) return;
+                let marks = name.querySelector('.cf-marks');
+                if (!marks) {
+                    marks = document.createElement('span');
+                    marks.className = 'cf-marks';
+                    const anchor = name.querySelector('.presence-badges') || name.querySelector('.name-text');
+                    if (anchor) anchor.after(marks); else name.appendChild(marks);
+                }
+                const html = cfMarkParts.map(part => part(player)).join('');
+                if (marks.dataset.sig !== html) {
+                    marks.dataset.sig = html;
+                    marks.innerHTML = html;
+                }
+                area.classList.toggle('cf-area-respond', (gameState.responses || {})[seat] === 'respond');
+            });
+        }
+        cfAfterRender.push(applyMarks);
+
+        cfOnMessage.conforto_notice = function(data) {
+            if (data.kind !== 'respond') return;
+            if (data.seat === mySeat) {
+                showToast('A mesa foi avisada: você quer responder.', false);
+                return;
+            }
+            const player = findPlayerBySeat(data.seat);
+            cfBanner({
+                icon: 'hand-palm', kind: 'respond', ms: 3200,
+                title: `${player ? player.nickname : String(data.nickname || 'Alguém')}: respondo!`,
+                text: isMyTurn() ? 'Espere a resposta antes de seguir.' : '',
+            });
+            // Quem silenciou os outros jogadores ve o aviso, mas nao ouve
+            if (!emoteMuted) cfBeep('respond', [[784, 0, .09], [784, .13, .09], [1047, .26, .18]]);
         };
         // ===== CONFORTO: fim do bloco =====
 
