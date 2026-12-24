@@ -114,6 +114,8 @@ class BuilderPageTests(BuilderCase):
         self.assertLess(reference['avg'], 5)
         self.assertEqual(config['size'], 99)
         self.assertEqual(config['floors'], deckplan.ROLE_FLOORS)
+        # quantas cartas de cada funcao um deck medio dele tem (o aviso de "ramp demais" compara com isso)
+        self.assertGreaterEqual(usage['usual']['ramp'], usage['floors']['ramp'])
         # as cotas deste comandante: nunca acima do piso padrao, nunca abaixo do piso minimo
         self.assertEqual(set(usage['floors']), set(deckplan.ROLE_FLOORS))
         for role, floor in usage['floors'].items():
