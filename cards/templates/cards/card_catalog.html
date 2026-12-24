@@ -421,8 +421,11 @@
     }
 
     document.getElementById('sortOrder').addEventListener('change', function () {
-        // Ao trocar de ordem, a direcao volta para crescente
-        document.getElementById('sortDir').value = 'asc';
+        // Ao trocar de ordem, a direcao volta para crescente (e vai na URL de novo:
+        // saindo de "Mais usadas" o campo estava desligado)
+        var dir = document.getElementById('sortDir');
+        dir.value = 'asc';
+        dir.disabled = false;
         submitForm();
     });
     document.getElementById('sortDir').addEventListener('change', submitForm);
