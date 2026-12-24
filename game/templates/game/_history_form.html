@@ -1,0 +1,9 @@
+{# PAGINAS: botao "Tirar do historico" de uma partida encerrada, para quem jogou nela. Uso: {% include 'game/_history_form.html' with game_id=... next=request.get_full_path %} (label='' deixa so o icone) #}
+<form method="post" action="{% url 'game_history' game_id %}" class="history-remove {{ form_class }}"
+      data-confirm="Ela sai do histórico e das estatísticas de todos os jogadores: vitórias, derrotas, placar, decks e análises.&#10;Fica guardada por {{ keep_hours|default:24 }} horas, para dar tempo de desfazer, e depois é apagada de vez, com o replay."
+      data-confirm-title="Tirar esta partida do histórico?" data-confirm-ok="Tirar do histórico" data-confirm-danger data-confirm-icon="eraser">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="remove">
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="btn {{ btn_class|default:'btn-quiet btn-sm btn-icon' }}" title="Tirar do histórico: a partida deixa de contar para todos" aria-label="Tirar do histórico">{% icon 'eraser' %}{% if label %} {{ label }}{% endif %}</button>
+</form>

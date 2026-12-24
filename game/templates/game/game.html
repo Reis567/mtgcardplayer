@@ -96,6 +96,23 @@
         @media (max-width: 1280px) { .hd-logo { display: none; } }
         body.tq-one .hd-logo { display: none; }
 
+        /* PAGINAS: etiqueta da partida de teste (nao entra no historico), visivel para todos.
+           Fica na barra de cima, que ja existe: nao gasta altura da mesa. */
+        .pg-kind {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+            height: 26px; padding: 0 10px; font-size: .68rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+            color: var(--brass); background: var(--ink-1); border: 2px dashed var(--brass); border-radius: 999px; white-space: nowrap;
+        }
+        .pg-kind .icon { width: 13px; height: 13px; flex: none; }
+        @media (max-width: 1100px) { .pg-kind { width: 30px; padding: 0; } .pg-kind b { display: none; } }
+        /* No celular a barra nao tem largura sobrando: vira um selo no canto, por cima, sem ocupar lugar */
+        body.tq-one .pg-kind {
+            position: relative; z-index: 2; align-self: flex-start; width: 18px; height: 18px; padding: 0;
+            margin: -3px -21px 0 -3px; color: #1a1406; background: var(--brass); border: 0;
+        }
+        body.tq-one .pg-kind .icon { width: 11px; height: 11px; }
+        body.tq-one .pg-kind b { display: none; }
+
         .turn-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .turn-info .turn {
             font-size: .68rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase;
@@ -2223,6 +2240,8 @@
         <div class="game-header">
             <a class="hd-back" href="/lobby/" title="Voltar ao lobby">{% icon 'arrow-left' %}</a>
             <img class="hd-logo" src="{% asset 'img/brand/icone.webp' %}" width="30" height="30" alt="New XMagé">
+            {# PAGINAS: partida de teste #}
+            {% if game.kind == 'test' %}<span class="pg-kind" id="pgKind" title="Partida de teste: não entra no histórico nem nas estatísticas">{% icon 'flask' %}<b>Teste</b></span>{% endif %}
             <div class="turn-info" id="turnInfo">
                 <span class="turn" id="turnNumber">Turno 1</span>
                 <span class="active" id="activePlayer">-</span>

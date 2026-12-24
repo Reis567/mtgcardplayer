@@ -363,16 +363,39 @@ def player_history(profile):
     a mao fica como "sem resultado" e partida aberta como "em andamento"; nenhuma das
     duas entra no aproveitamento.
     """
+    from django.db.models import Q
+    from .history import TEST_KIND, counted_q
     from .models import GamePlayer
 
-    seats = list(GamePlayer.objects.filter(player=profile).select_related(
+    mine = GamePlayer.objects.filter(player=profile).select_related(
         'game__winner__player', 'game__lobby', 'deck__commander', 'deck__partner_commander',
     ).defer(*_HEAVY, 'game__table_state', 'game__winner__counters', 'game__winner__recent_action_ids',
-            'deck__raw_decklist', 'deck__validation_errors').order_by('-game__created_at'))
+            'deck__raw_decklist', 'deck__validation_errors').order_by('-game__created_at')
+    # So partidas que contam (game/history.py): teste e contra a maquina ficam fora de tudo aqui.
+    # Na mesma consulta vem o pouco que o perfil mostra das outras: as que estao em andamento
+    # (com etiqueta, para voltar ou encerrar) e as de teste ja encerradas, que so servem para o
+    # dono do perfil saber se ha partida tirada do historico esperando a faxina.
+    every = list(mine.filter(counted_q('game__') | ~Q(game__status='finished') | Q(game__kind=TEST_KIND)))
+    seats = [seat for seat in every if seat.game.counts_for_history]
+    side_live = [seat for seat in every if not seat.game.counts_for_history and seat.game.status != 'finished']
     table = {}
-    for other in GamePlayer.objects.filter(game__players__player=profile).select_related('player').defer(*_HEAVY):
+    for other in GamePlayer.objects.counted().filter(game__players__player=profile).select_related(
+            'player').defer(*_HEAVY):
         table.setdefault(other.game_id, []).append(other)
     ends = last_plays([seat.game for seat in seats])
+
+    # As em andamento que nao contam nao entram em numero nenhum: so na lista "em andamento"
+    if side_live:
+        side_table = {}
+        for other in GamePlayer.objects.filter(game_id__in=[seat.game_id for seat in side_live]).select_related(
+                'player').defer(*_HEAVY):
+            side_table.setdefault(other.game_id, []).append(other)
+        for seat in side_live:
+            everyone = side_table.get(seat.game_id, [seat])
+            seat.result = RESULT_LIVE
+            seat.others = [other.player for other in everyone if other.player_id != profile.id]
+            seat.table_size = len(everyone)
+            seat.when = seat.game.created_at
 
     totals = _tally()
     decks, colors, rivals, sizes = {}, {}, {}, {}
@@ -432,7 +455,9 @@ def player_history(profile):
 
     return {
         'seats': seats,
-        'live': [seat for seat in seats if seat.result == RESULT_LIVE],
+        'live': sorted([seat for seat in seats if seat.result == RESULT_LIVE] + side_live,
+                       key=lambda seat: seat.game.created_at, reverse=True),
+        'off_record': len(every) - len(seats) - len(side_live),   # de teste ja encerradas (nao listadas)
         'totals': totals,
         'streak': streak,
         'streak_kind': streak_kind,
@@ -462,12 +487,13 @@ def deck_history(deck):
     """
     from .models import GamePlayer
 
-    seats = list(GamePlayer.objects.filter(deck=deck).select_related(
+    # So partidas que contam (game/history.py)
+    seats = list(GamePlayer.objects.counted().filter(deck=deck).select_related(
         'game__winner__player', 'game__lobby', 'player',
     ).defer(*_HEAVY, 'game__table_state', 'game__winner__counters', 'game__winner__recent_action_ids',
             ).order_by('-game__created_at'))
     table = {}
-    for other in GamePlayer.objects.filter(game__players__deck=deck).select_related(
+    for other in GamePlayer.objects.counted().filter(game__players__deck=deck).select_related(
             'player', 'deck__commander',
     ).defer(*_HEAVY, 'deck__raw_decklist', 'deck__validation_errors',
             'deck__commander__oracle_text', 'deck__commander__back_face_oracle_text').distinct():

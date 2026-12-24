@@ -23,6 +23,7 @@ def build_lobby_state(lobby):
         'id': str(lobby.id),
         'name': lobby.name,
         'status': lobby.status,
+        'kind': lobby.kind,
         'player_count': len(players),
         'min_players': lobby.min_players,
         'max_players': lobby.max_players,

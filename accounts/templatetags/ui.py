@@ -58,6 +58,18 @@ def art(image_url):
     return _ART_SIZE.sub('/art_crop/', str(image_url), count=1).replace('.png', '.jpg')
 
 
+@register.simple_tag
+def kind_chip(kind, extra_class=''):
+    """Etiqueta da partida que nao conta para historico ("Teste", "Contra a maquina").
+    Partida normal nao leva etiqueta: sai vazio."""
+    from game.history import kind_tag
+    tag = kind_tag(kind)
+    if not tag:
+        return ''
+    return format_html('<span class="chip chip-kind {}" title="{}">{} {}</span>',
+                       extra_class, tag['hint'], icon(tag['icon']), tag['label'])
+
+
 @register.filter
 def pips(color_identity, extra_class=''):
     """Identidade de cor ("WUB", "W,U,B" ou lista) como simbolos de mana."""

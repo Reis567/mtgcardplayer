@@ -186,6 +186,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .check input, input[type="checkbox"], input[type="radio"] { accent-color: var(--w); }
 .check input { width: 18px; height: 18px; }
 
+/* PAGINAS: interruptor (liga/desliga) com titulo e explicacao ao lado */
+.switch { position: relative; display: inline-flex; align-items: center; gap: 12px; cursor: pointer; color: var(--bone); text-align: left; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.switch-track { position: relative; flex: none; width: 48px; height: 28px; border-radius: 999px; background: var(--ink-0); border: var(--bw) solid #4a4f5c; transition: background .16s, border-color .16s; }
+.switch-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--bone-3); transition: transform .16s var(--ease), background .16s; }
+.switch:hover .switch-track { border-color: var(--bone-3); }
+.switch input:checked + .switch-track { background: var(--w); border-color: var(--tinta); }
+.switch input:checked + .switch-track::after { transform: translateX(20px); background: #111216; }
+.switch input:focus-visible + .switch-track { outline: 3px solid var(--w); outline-offset: 2px; }
+.switch input:disabled + .switch-track { opacity: .5; }
+.switch-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.25; font-weight: 700; }
+.switch-text small { font-weight: 500; font-size: .8rem; color: var(--bone-3); }
+
 /* ---------- Etiquetas ---------- */
 .chip {
     display: inline-flex; align-items: center; gap: 6px;
@@ -200,6 +213,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button.chip, a.chip { cursor: pointer; transition: background .14s, color .14s, transform .12s var(--ease), box-shadow .12s var(--ease); }
 button.chip:hover, a.chip:hover { color: var(--bone); background: var(--ink-4); transform: translate(-1px, -1px); box-shadow: var(--shadow-0); }
 .chip.is-on { color: #111216; background: var(--w); border-color: var(--tinta); box-shadow: var(--shadow-0); }
+/* PAGINAS: partida que nao conta para historico (teste, contra a maquina): contorno tracejado */
+.chip-kind { color: var(--brass); background: var(--ink-1); border: 2px dashed var(--brass); flex: none; }
+.chip-kind .icon { color: var(--brass); }
 
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bone-3); flex: none; border: 2px solid var(--tinta); }
 .dot-on { background: var(--g); }
@@ -325,6 +341,17 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 22px; border-bottom: var(--bw) solid var(--line); background: var(--ink-3); }
 .modal-body { padding: 22px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 22px; border-top: var(--bw) solid var(--line); background: var(--ink-3); }
+/* PAGINAS: janela de confirmacao das paginas (UI.confirm e formularios com data-confirm) */
+.ui-confirm .modal-box { width: min(460px, 100%); }
+.ui-confirm .modal-head h3 { display: flex; align-items: center; gap: 10px; font-size: 1.15rem; }
+.ui-confirm .modal-head .icon { color: var(--brass); }
+.ui-confirm.is-danger .modal-head .icon { color: var(--blood); }
+.ui-confirm .modal-body p { margin: 0; color: var(--bone-2); line-height: 1.5; }
+.ui-confirm .modal-body p + p { margin-top: 10px; }
+@media (max-width: 520px) {
+    .ui-confirm .modal-foot { flex-direction: column-reverse; }
+    .ui-confirm .modal-foot .btn { width: 100%; }
+}
 
 /* ---------- Avisos rapidos ---------- */
 .toasts { position: fixed; left: 50%; bottom: 26px; z-index: 400; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
