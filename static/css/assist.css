@@ -147,9 +147,10 @@ button.ap-flag:hover { background: #ffd669; }
 .ap-loading { display: flex; align-items: center; gap: 8px; padding: 18px 4px; color: var(--bone-2); }
 
 /* botoes do rodape */
-.ap-foot { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; flex: none; padding: 10px 12px 12px; border-top: 2.5px solid #050506; }
+/* Cada botao com a largura do seu rotulo, numa linha so ("Alterar pagamento" nao quebra) */
+.ap-foot { display: flex; flex-wrap: wrap; gap: 7px; flex: none; padding: 10px 12px 12px; border-top: 2.5px solid #050506; }
 .ap-btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 38px; padding: 4px 8px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 4px 8px; cursor: pointer; white-space: nowrap;
     font: inherit; font-size: .8rem; font-weight: 700; line-height: 1.1; color: var(--bone); background: #2a2d36;
     border: 2px solid #050506; border-radius: 10px; box-shadow: 2px 2px 0 #050506;
     transition: transform .12s var(--ease), box-shadow .12s var(--ease), background .14s;
@@ -157,10 +158,9 @@ button.ap-flag:hover { background: #ffd669; }
 .ap-btn:hover:not(:disabled) { background: #3a3e4a; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 #050506; }
 .ap-btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 #050506; }
 .ap-btn .icon { flex: none; width: 14px; height: 14px; }
-.ap-btn.is-main { grid-column: 1 / -1; min-height: 44px; font-size: .92rem; color: #111216; background: var(--w); }
+.ap-btn.is-main { flex: 1 0 100%; min-height: 44px; font-size: .92rem; color: #111216; background: var(--w); }
 .ap-btn.is-main:hover:not(:disabled) { background: #ffd669; }
 .ap-btn:disabled { cursor: default; color: #7d828e; background: transparent; border-color: #3a3f4a; box-shadow: none; }
-.ap-foot.is-two { grid-template-columns: 1fr 1fr; }
 .ap-foot kbd { font-size: .62rem; padding: 0 4px; border-radius: 4px; }
 
 /* editor da reserva */
@@ -189,10 +189,6 @@ button.ap-flag:hover { background: #ffd669; }
 .ap-panel.is-sheet .ap-btn.is-main { min-height: 50px; }
 .ap-panel.is-sheet .ap-foot kbd { display: none; }
 body.tq .ap-flag, body.tq .ap-pool { height: 30px; font-size: .78rem; }
-@media (max-width: 380px) {
-    .ap-foot { grid-template-columns: 1fr 1fr; }
-    .ap-foot .ap-btn:last-child { grid-column: 1 / -1; }
-}
 @media (prefers-reduced-motion: reduce) {
     .ap-panel { animation: none; }
     .ap-btn, button.ap-flag, button.ap-pool { transition: none; }

@@ -20,6 +20,8 @@ const AP = (function () {
     let poolBox = null;      // editor da reserva aberto
     let reqSeq = 0;          // numero de cada pedido: resposta de pedido antigo e descartada
     let batch = null;        // jogadas para o campo interceptadas no mesmo instante (arrasto de varias cartas)
+    let direct = false;      // "Pagar a mao" em andamento: a jogada passa direto, sem abrir o painel de novo
+    let asking = false;      // pergunta do pagamento letal aberta: Esc e Enter sao dela, nao do painel
     let touchedAt = 0;       // quando o jogador mexeu na caixa das configuracoes
 
     // ---------------------------------------------------------------- leitura do estado
@@ -82,7 +84,7 @@ const AP = (function () {
     // So com o Auto-Pay ligado; so carta minha, da mao ou do comando, que nao seja terreno, indo
     // para o MEU campo e de face para cima. Todo o resto segue como sempre.
     function wants(id, data) {
-        if (!enabled() || !gameState || typeof id !== 'string') return null;
+        if (direct || !enabled() || !gameState || typeof id !== 'string') return null;
         if (data && data.face_down) return null;
         if (data && data.target_seat !== undefined && data.target_seat !== null && Number(data.target_seat) !== mySeat) return null;
         const found = myCard(id);
@@ -119,11 +121,19 @@ const AP = (function () {
         const moves = batch || [];
         batch = null;
         if (moves.length === 1) {
+            dropGhost(moves[0].object_id);
             open(moves[0].object_id, { row: moves[0].row || null, move: moves[0] });
             return;
         }
         moves.forEach(data => sendActionBase('move_card', data));
         if (moves.length) showToast('Várias cartas de uma vez: o Auto-Pay não abre. Jogue uma por vez para ele ajudar.', false, 3800);
+    }
+
+    // Alguns caminhos da mesa (janela da zona de comando) desenham a carta no campo antes de o
+    // servidor responder. A jogada ficou esperando o painel: esse desenho adiantado sai.
+    function dropGhost(id) {
+        if (!myCard(id)) return;
+        document.querySelectorAll('.player-battlefield .card').forEach(el => { if (el.dataset.id === id) el.remove(); });
     }
 
     // O "Auto-Pay (beta)" antigo adivinhava as fontes no navegador. As entradas dele (menu da
@@ -282,9 +292,14 @@ const AP = (function () {
             send(lethalOk);
         };
         if (plan.lethal) {
+            asking = true;
             askConfirm('Pagar e ficar sem vida?',
                 `Este pagamento custa ${plan.life_loss} de vida: você fica com ${plan.life_after} e sai da partida.`,
-                'Pagar assim mesmo', true).then(ok => { if (ok) go(true); });
+                'Pagar assim mesmo', true).then(ok => {
+                // A tecla que respondeu a pergunta ainda esta sendo entregue: so depois dela o painel volta a ouvir
+                setTimeout(() => { asking = false; }, 0);
+                if (ok) go(true);
+            });
             return;
         }
         go(false);
@@ -295,8 +310,15 @@ const AP = (function () {
         if (!pay || pay.busy) return;
         const { id, row, move } = pay;
         close();
-        if (move) sendActionBase('move_card', move);
-        else moveCardBase(id, 'battlefield', null, row);
+        // moveCardBase manda a jogada pelo sendAction da mesa, que este arquivo intercepta: sem a
+        // marca, a jogada voltava a abrir o painel e a carta nunca saia da mao
+        direct = true;
+        try {
+            if (move) sendActionBase('move_card', move);
+            else moveCardBase(id, 'battlefield', null, row);
+        } finally {
+            direct = false;
+        }
     }
 
     function change(patch) {
@@ -380,10 +402,13 @@ const AP = (function () {
             rows.push(`<div class="ap-line"><span>Valor de X${cost.x_count > 1 ? ` (pago ${cost.x_count} vezes)` : ''}${hint}</span>${stepper('x', Number(cost.x), cost.x > 0, cost.x < 99, 'X')}</div>`);
         }
         (cost.phyrexian || []).forEach(item => {
-            rows.push(`<div class="ap-line"><span>${UI.mana(item.symbol)} mana phyrexiana</span>
+            // Vida paga so com a vida que se tem (e se nada no campo proibir): ai o botao fica apagado
+            const cant = item.can_life === false;
+            const why = !cant ? '' : `<small>${cost.no_life ? `${esc(cost.no_life)} no campo: ninguém pode pagar vida` : 'você não tem 2 de vida para pagar'}</small>`;
+            rows.push(`<div class="ap-line"><span>${UI.mana(item.symbol)} mana phyrexiana${why}</span>
                 <span class="ap-seg">
                     <button type="button" class="ap-mini${item.life ? '' : ' is-on'}" data-act="phy" data-index="${Number(item.index)}" data-life="0" aria-pressed="${!item.life}">mana</button>
-                    <button type="button" class="ap-mini is-life${item.life ? ' is-on' : ''}" data-act="phy" data-index="${Number(item.index)}" data-life="1" aria-pressed="${!!item.life}">2 de vida</button>
+                    <button type="button" class="ap-mini is-life${item.life ? ' is-on' : ''}" data-act="phy" data-index="${Number(item.index)}" data-life="1" aria-pressed="${!!item.life}" ${cant ? 'disabled' : ''}>2 de vida</button>
                 </span></div>`);
         });
         if (cost.tax) rows.push(`<div class="ap-line"><span>Imposto do comandante</span><span class="ap-amount">${generic(cost.tax)}</span></div>`);
@@ -436,11 +461,20 @@ const AP = (function () {
         const missing = UI.mana((plan.missing || []).join(''));
         const tapped = preview.tapped_sources ? ` ${plural(preview.tapped_sources, 'fonte sua já está virada', 'fontes suas já estão viradas')}.` : '';
         const custom = preview.mode === 'custom' ? ' Marque mais fontes ou volte à sugestão.' : ' Você ainda pode pagar à mão.';
-        // Fontes que o Auto-Pay nao le (ou le pela metade): a mana pode estar na mesa. Nao e erro, e limite dele.
-        const unread = [...(preview.partial || []), ...(preview.unrecognized || [])];
-        if (unread.length) {
+        if (plan.life_short && !(plan.missing || []).length) {
+            return note(`<b>Você não tem vida para pagar isso.</b> Vida paga (mana phyrexiana, fonte que pede vida para virar) só sai da vida que você tem.
+                ${preview.mode === 'custom' ? 'Troque as fontes' : 'Pague a mana phyrexiana com mana'} ou pague à mão.`, true);
+        }
+        // Fontes que o Auto-Pay nao usa (ficha de sacrificar, custo para ativar) ou le pela metade: a mana
+        // pode estar na mesa. Nao e erro, e limite dele.
+        const blind = preview.unrecognized || [];
+        const half = preview.partial || [];
+        if (blind.length || half.length) {
+            const parts = [];
+            if (blind.length) parts.push(`não usa <b>${esc(blind.join(', '))}</b> (sacrifício, custo para ativar ou texto que ele não lê)`);
+            if (half.length) parts.push(`só lê uma parte da mana de <b>${esc(half.join(', '))}</b>`);
             return note(`<b>O Auto-Pay não fecha esta conta sozinho: falta ${missing || 'mana'}.</b>${tapped}
-                Ele não lê toda a mana de <b>${esc(unread.join(', '))}</b>: se ela resolve, vire à mão e use “Pagar à mão”.`, true);
+                Ele ${parts.join(' e ')}. Se essa mana resolve, vire à mão e use “Pagar à mão”.`, true);
         }
         return note(`<b>Não dá para pagar: falta ${missing || 'mana'}.</b>${tapped}${custom}`, true);
     }
@@ -525,13 +559,13 @@ const AP = (function () {
         // Quando a conta nao fecha, o aviso de "falta mana" ja cita essas fontes: nao repetir
         const told = !!(preview.plan && !preview.plan.payable);
         if (!told && (preview.unrecognized || []).length) {
-            html += note(`Fontes que o Auto-Pay não usa sozinho (vire à mão): <b>${esc(preview.unrecognized.join(', '))}</b>.`);
+            html += note(`Fontes que o Auto-Pay não usa (sacrifício, custo para ativar ou texto que ele não lê): <b>${esc(preview.unrecognized.join(', '))}</b>. Vire à mão.`);
         }
         if (!told && (preview.partial || []).length) {
             html += note(`Têm outra habilidade de mana que o Auto-Pay não lê (ele só usa a que entende): <b>${esc(preview.partial.join(', '))}</b>.`);
         }
         if ((preview.warnings || []).length) {
-            html += note(`Efeitos de mana que a mesa não calcula: <b>${esc(preview.warnings.join(', '))}</b>. Confira o pagamento.`);
+            html += note(`O Auto-Pay não calcula o efeito de <b>${esc(preview.warnings.join(', '))}</b> na mana. Se ele muda as suas fontes (aura, carta com nome escolhido, mana a mais), altere o pagamento ou pague à mão.`);
         }
         return html;
     }
@@ -593,7 +627,7 @@ const AP = (function () {
         if (manual) {
             return `<div class="ap-foot is-two">
                 <button type="button" class="ap-btn is-main" data-act="manual" ${preview ? lock : 'disabled'}>${UI.icon('hand-palm')}<span>Pagar à mão</span></button>
-                <button type="button" class="ap-btn" data-act="cancel" style="grid-column: 1 / -1">Cancelar<kbd>Esc</kbd></button>
+                <button type="button" class="ap-btn" data-act="cancel">Cancelar<kbd>Esc</kbd></button>
             </div>`;
         }
         return `<div class="ap-foot">
@@ -842,12 +876,9 @@ const AP = (function () {
     function toggle(module, box) {
         if (sendActionBase('assist_set', { module, value: box.checked })) {
             touchedAt = Date.now();
-            if (module === 'autopay') {
-                showToast(box.checked
-                    ? 'Auto-Pay ligado: ao jogar uma carta, a mesa sugere o pagamento e espera você confirmar.'
-                    : 'Auto-Pay desligado: as cartas voltam a ir direto para o campo.', false, 3600);
-                if (!box.checked) close();
-            }
+            // Sem aviso flutuante: ele caia em cima da propria opcao. A caixa marcada, a frase
+            // logo abaixo dela e o selo "Auto-Pay ligado" na mesa ja dizem o estado.
+            if (module === 'autopay' && !box.checked) close();
         } else box.checked = !box.checked;
     }
 
@@ -885,7 +916,7 @@ const AP = (function () {
     // valem enquanto o painel esta aberto (nada acontece na mesa por engano no meio do pagamento)
     document.addEventListener('keydown', function (e) {
         if (!pay && !poolBox) return;
-        if (cfDialogNow) return;   // a pergunta de confirmacao esta por cima
+        if (cfDialogNow || asking) return;   // a pergunta de confirmacao esta por cima
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
