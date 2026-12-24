@@ -1,0 +1,584 @@
+"""ASSISTENTES: testes da leitura das cartas (habilidades ativadas, gatilhos, marcadores).
+
+Os textos sao os do banco de cartas (Oracle em ingles), copiados como estao. Cada bloco tem os
+casos que TEM de ser reconhecidos e os que NAO podem ser: o que o texto nao deixa interpretar
+com seguranca fica de fora, e isso tambem e testado.
+
+As acoes da mesa (confirmar, recusar, desfazer, lembrete privado) estao em
+realtime/tests_assistentes.py.
+"""
+from django.test import SimpleTestCase
+
+from . import abilities as A
+from . import counters as K
+from . import effects as E
+from . import triggers as T
+from .plan import TableSource
+from .sources import read_card
+
+# nome -> (linha de tipo, texto, lealdade)
+CARDS = {
+    'Jayemdae Tome': ('Artifact \u2014 Book', '{4}, {T}: Draw a card.', ''),
+    'Sol Ring': ('Artifact', '{T}: Add {C}{C}.', ''),
+    'Mind Stone': ('Artifact', '{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.', ''),
+    "Commander's Sphere": ('Artifact', "{T}: Add one mana of any color in your commander's color identity.\n"
+                                       'Sacrifice this artifact: Draw a card.', ''),
+    'Greater Good': ('Enchantment', "Sacrifice a creature: Draw cards equal to the sacrificed creature's power, "
+                                    'then discard three cards.', ''),
+    'Walking Ballista': ('Artifact Creature \u2014 Construct',
+                         'This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\n'
+                         'Remove a +1/+1 counter from this creature: It deals 1 damage to any target.', ''),
+    'Jace Beleren': ('Legendary Planeswalker \u2014 Jace',
+                     '+2: Each player draws a card.\n\u22121: Target player draws a card.\n'
+                     '\u221210: Target player mills twenty cards.', '3'),
+    'Ob Nixilis Reignited': ('Legendary Planeswalker \u2014 Nixilis',
+                             '+1: You draw a card and you lose 1 life.\n\u22123: Destroy target creature.\n'
+                             '\u22128: Target opponent gets an emblem with "Whenever a player draws a card, you lose 2 life."',
+                             '5'),
+    'Ugin, the Spirit Dragon': ('Legendary Planeswalker \u2014 Ugin',
+                                "+2: Ugin deals 3 damage to any target.\n\u2212X: Exile each permanent with mana value X "
+                                "or less that's one or more colors.\n\u221210: You gain 7 life, draw seven cards, then put "
+                                'up to seven permanent cards from your hand onto the battlefield.', '7'),
+    'Chandra, Torch of Defiance': ('Legendary Planeswalker \u2014 Chandra',
+                                   "+1: Exile the top card of your library. You may cast that card. If you don't, "
+                                   'Chandra deals 2 damage to each opponent.\n+1: Add {R}{R}.\n'
+                                   '\u22123: Chandra deals 4 damage to target creature.\n\u22127: You get an emblem with '
+                                   '"Whenever you cast a spell, this emblem deals 5 damage to any target."', '4'),
+    'Skullclamp': ('Artifact \u2014 Equipment', 'Equipped creature gets +1/-1.\nWhenever equipped creature dies, '
+                                                'draw two cards.\nEquip {1}', ''),
+    'Lightning Greaves': ('Artifact \u2014 Equipment', "Equipped creature has haste and shroud. (It can't be the "
+                                                       'target of spells or abilities.)\nEquip {0}', ''),
+    'Reassembling Skeleton': ('Creature \u2014 Skeleton Warrior',
+                              '{1}{B}: Return this card from your graveyard to the battlefield tapped.', ''),
+    'Underworld Connections': ('Enchantment \u2014 Aura', 'Enchant land\nEnchanted land has "{T}, Pay 1 life: Draw a card."', ''),
+    "Urza's Saga": ("Enchantment Land \u2014 Urza's Saga",
+                    '(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\n'
+                    'I \u2014 This Saga gains "{T}: Add {C}."\n'
+                    'II \u2014 This Saga gains "{2}, {T}: Create a 0/0 colorless Construct artifact creature token with '
+                    "'This token gets +1/+1 for each artifact you control.'\"\n"
+                    'III \u2014 Search your library for an artifact card with mana cost {0} or {1}, put it onto the '
+                    'battlefield, then shuffle.', ''),
+    'Deathrite Shaman': ('Creature \u2014 Elf Shaman',
+                         '{T}: Exile target land card from a graveyard. Add one mana of any color. (Activate only as an '
+                         'instant.)\n{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses '
+                         '2 life.\n{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.', ''),
+    'Crystal Ball': ('Artifact', '{1}, {T}: Scry 2. (Look at the top two cards of your library, then put any number of '
+                                 'them on the bottom and the rest on top in any order.)', ''),
+    'Staff of Domination': ('Artifact', '{1}: Untap this artifact.\n{2}, {T}: You gain 1 life.\n{3}, {T}: Untap target '
+                                        'creature.\n{4}, {T}: Tap target creature.\n{5}, {T}: Draw a card.', ''),
+    'Greed': ('Enchantment', '{B}, Pay 2 life: Draw a card.', ''),
+    'Triskelion': ('Artifact Creature \u2014 Construct',
+                   'This creature enters with three +1/+1 counters on it.\n'
+                   'Remove a +1/+1 counter from this creature: It deals 1 damage to any target.', ''),
+    'Hangarback Walker': ('Artifact Creature \u2014 Construct',
+                          'This creature enters with X +1/+1 counters on it.\nWhen this creature dies, create a 1/1 '
+                          'colorless Thopter artifact creature token with flying for each +1/+1 counter on this '
+                          'creature.\n{1}, {T}: Put a +1/+1 counter on this creature.', ''),
+    'Kjeldoran Outpost': ('Land', "If this land would enter, sacrifice a Plains instead. If you do, put this land onto "
+                                  "the battlefield. If you don't, put it into its owner's graveyard.\n{T}: Add {W}.\n"
+                                  '{1}{W}, {T}: Create a 1/1 white Soldier creature token.', ''),
+    # ---- gatilhos
+    'Phyrexian Arena': ('Enchantment', 'At the beginning of your upkeep, you draw a card and lose 1 life.', ''),
+    'Rhystic Study': ('Enchantment', 'Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.', ''),
+    'Smothering Tithe': ('Enchantment', "Whenever an opponent draws a card, that player may pay {2}. If the player "
+                                        "doesn't, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice "
+                                        'this token: Add one mana of any color.")', ''),
+    'Mana Crypt': ('Artifact', 'At the beginning of your upkeep, flip a coin. If you lose the flip, this artifact '
+                               'deals 3 damage to you.\n{T}: Add {C}{C}.', ''),
+    'Sylvan Library': ('Enchantment', 'At the beginning of your draw step, you may draw two additional cards. If you do, '
+                                      'choose two cards in your hand drawn this turn. For each of those cards, pay 4 '
+                                      'life or put the card on top of your library.', ''),
+    'Soul Warden': ('Creature \u2014 Human Cleric', 'Whenever another creature enters, you gain 1 life.', ''),
+    'Blood Artist': ('Creature \u2014 Vampire', 'Whenever this creature or another creature dies, target player loses 1 '
+                                                'life and you gain 1 life.', ''),
+    'Elvish Visionary': ('Creature \u2014 Elf Shaman', 'When this creature enters, draw a card.', ''),
+    'Kazandu Mammoth': ('Creature \u2014 Elephant', 'Landfall \u2014 Whenever a land you control enters, this creature '
+                                                    'gets +2/+2 until end of turn.', ''),
+    'Courser of Kruphix': ('Enchantment Creature \u2014 Centaur',
+                           'Play with the top card of your library revealed.\nYou may play lands from the top of your '
+                           'library.\nLandfall \u2014 Whenever a land you control enters, you gain 1 life.', ''),
+    'Guardian Project': ('Enchantment', "Whenever a nontoken creature you control enters, if it doesn't have the same "
+                                        'name as another creature you control or a creature card in your graveyard, '
+                                        'draw a card.', ''),
+    'Beast Whisperer': ('Creature \u2014 Elf Druid', 'Whenever you cast a creature spell, draw a card.', ''),
+    'Sword of Fire and Ice': ('Artifact \u2014 Equipment',
+                              'Equipped creature gets +2/+2 and has protection from red and from blue.\nWhenever equipped '
+                              'creature deals combat damage to a player, this Equipment deals 2 damage to any target and '
+                              'you draw a card.\nEquip {2}', ''),
+    'Hellrider': ('Creature \u2014 Devil', "Haste\nWhenever a creature you control attacks, this creature deals 1 damage "
+                                           "to the player or planeswalker it's attacking.", ''),
+    'Dreadhorde Arcanist': ('Creature \u2014 Zombie Wizard',
+                            'Trample\nWhenever this creature attacks, you may cast target instant or sorcery card with '
+                            "mana value less than or equal to this creature's power from your graveyard without paying "
+                            'its mana cost. If that spell would be put into your graveyard, exile it instead.', ''),
+    'Chasm Skulker': ('Creature \u2014 Squid Horror',
+                      'Whenever you draw a card, put a +1/+1 counter on this creature.\nWhen this creature dies, create X '
+                      '1/1 blue Squid creature tokens with islandwalk, where X is the number of +1/+1 counters on this '
+                      "creature. (They can't be blocked as long as defending player controls an Island.)", ''),
+    "Ajani's Pridemate": ('Creature \u2014 Cat Soldier', 'Whenever you gain life, put a +1/+1 counter on this creature.', ''),
+    'Luminarch Ascension': ('Enchantment',
+                            "At the beginning of each opponent's end step, if you didn't lose life this turn, you may put "
+                            'a quest counter on this enchantment. (Damage causes loss of life.)\n{1}{W}: Create a 4/4 '
+                            'white Angel creature token with flying. Activate only if this enchantment has four or more '
+                            'quest counters on it.', ''),
+    'Ichor Wellspring': ('Artifact', 'When this artifact enters or is put into a graveyard from the battlefield, draw a card.', ''),
+    'Fblthp, the Lost': ('Legendary Creature \u2014 Homunculus',
+                         'When Fblthp enters, draw a card. If it entered from your library or was cast from your library, '
+                         "draw two cards instead.\nWhen Fblthp becomes the target of a spell, shuffle Fblthp into its "
+                         "owner's library.", ''),
+    'Aetherflux Reservoir': ('Artifact', "Whenever you cast a spell, you gain 1 life for each spell you've cast this "
+                                         'turn.\nPay 50 life: This artifact deals 50 damage to any target.', ''),
+    'Necropotence': ('Enchantment', 'Skip your draw step.\nWhenever you discard a card, exile that card from your '
+                                    'graveyard.\nPay 1 life: Exile the top card of your library face down. Put that card '
+                                    'into your hand at the beginning of your next end step.', ''),
+    'Verdant Force': ('Creature \u2014 Elemental', 'At the beginning of each upkeep, create a 1/1 green Saproling creature token.', ''),
+    'Managorger Hydra': ('Creature \u2014 Hydra', 'Trample\nWhenever a player casts a spell, put a +1/+1 counter on this creature.', ''),
+    'Lumengrid Sentinel': ('Creature \u2014 Human Wizard', 'Flying\nWhenever an artifact you control enters, you may tap target permanent.', ''),
+    'Mystic Remora': ('Enchantment', 'Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this '
+                                     'permanent, then sacrifice it unless you pay its upkeep cost for each age counter on '
+                                     'it.)\nWhenever an opponent casts a noncreature spell, you may draw a card unless '
+                                     'that player pays {4}.', ''),
+    "Atraxa, Praetors' Voice": ('Legendary Creature \u2014 Phyrexian Angel Horror',
+                                'Flying, vigilance, deathtouch, lifelink\nAt the beginning of your end step, proliferate. '
+                                '(Choose any number of permanents and/or players, then give each another counter of each '
+                                'kind already there.)', ''),
+    # ---- marcadores
+    'History of Benalia': ('Enchantment \u2014 Saga',
+                           '(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\n'
+                           'I, II \u2014 Create a 2/2 white Knight creature token with vigilance.\n'
+                           'III \u2014 Knights you control get +2/+1 until end of turn.', ''),
+    'Tangle Wire': ('Artifact', "Fading 4 (This artifact enters with four fade counters on it. At the beginning of your "
+                                "upkeep, remove a fade counter from it. If you can't, sacrifice it.)\nAt the beginning of "
+                                "each player's upkeep, that player taps an untapped artifact, creature, or land they "
+                                'control for each fade counter on this artifact.', ''),
+    'Everflowing Chalice': ('Artifact', 'Multikicker {2} (You may pay an additional {2} any number of times as you cast '
+                                        'this spell.)\nThis artifact enters with a charge counter on it for each time it '
+                                        'was kicked.\n{T}: Add {C} for each charge counter on this artifact.', ''),
+    'Arcbound Ravager': ('Artifact Creature \u2014 Beast',
+                         'Sacrifice an artifact: Put a +1/+1 counter on this creature.\nModular 1 (This creature enters '
+                         'with a +1/+1 counter on it. When it dies, you may put its +1/+1 counters on target artifact '
+                         'creature.)', ''),
+    'Joraga Treespeaker': ('Creature \u2014 Elf Druid',
+                           'Level up {1}{G} ({1}{G}: Put a level counter on this. Level up only as a sorcery.)\n'
+                           'LEVEL 1-4\n1/2\n{T}: Add {G}{G}.\nLEVEL 5+\n1/4\nElves you control have "{T}: Add {G}{G}."', ''),
+}
+
+
+def abilities(name):
+    type_line, text, _ = CARDS[name]
+    return A.listed(A.read_abilities(name, type_line, text))
+
+
+def triggers(name):
+    type_line, text, _ = CARDS[name]
+    return T.read_triggers(name, type_line, text)
+
+
+def suggestions(name):
+    type_line, text, loyalty = CARDS[name]
+    return K.read_counters(name, type_line, text, loyalty)
+
+
+def kinds(ability):
+    return [part.kind for part in ability.parts]
+
+
+def effects(found):
+    return [(effect.kind, effect.amount) for effect in found.effects]
+
+
+def island(index, tapped=False):
+    found = read_card('Island', 'Basic Land \u2014 Island', '({T}: Add {U}.)', {})
+    return TableSource(id='island-%d' % index, name='Island', options=list(found.options), kind='land', tapped=tapped)
+
+
+class AbilityReadingTests(SimpleTestCase):
+    def test_custo_e_efeito_simples(self):
+        (tome,) = abilities('Jayemdae Tome')
+        self.assertEqual(kinds(tome), [A.MANA, A.TAP])
+        self.assertEqual(tome.mana_cost, '{4}')
+        self.assertEqual(effects(tome), [(E.DRAW, 1)])
+        self.assertEqual(tome.manual, ())
+
+    def test_habilidade_de_mana_simples_fica_no_clique_de_sempre(self):
+        self.assertEqual(abilities('Sol Ring'), [])
+        (stone,) = abilities('Mind Stone')     # so a segunda linha entra no menu
+        self.assertEqual(kinds(stone), [A.MANA, A.TAP, A.SAC_SELF])
+        self.assertEqual(effects(stone), [(E.DRAW, 1)])
+        (sphere,) = abilities("Commander's Sphere")
+        self.assertEqual(kinds(sphere), [A.SAC_SELF])
+
+    def test_custo_com_outra_permanente_fica_para_o_jogador(self):
+        (good,) = abilities('Greater Good')
+        self.assertEqual(kinds(good), [A.MANUAL])
+        self.assertEqual(good.manual, ('Sacrifice a creature',))
+        self.assertEqual(good.effects, ())      # "equal to the sacrificed creature's power": nao e numero fixo
+        ravager = abilities('Arcbound Ravager')[0]
+        self.assertEqual(ravager.manual, ('Sacrifice an artifact',))
+        self.assertEqual(effects(ravager), [(E.COUNTER, 1)])
+
+    def test_marcador_como_custo_e_como_efeito(self):
+        grow, shoot = abilities('Walking Ballista')
+        self.assertEqual(effects(grow), [(E.COUNTER, 1)])
+        self.assertEqual(grow.effects[0].counter, '+1/+1')
+        self.assertEqual(kinds(shoot), [A.REMOVE_COUNTER])
+        self.assertEqual((shoot.parts[0].amount, shoot.parts[0].counter), (1, '+1/+1'))
+        self.assertEqual(shoot.effects, ())     # dano em alvo: a mesa so anuncia
+
+    def test_lealdade(self):
+        plus, minus, last = abilities('Jace Beleren')
+        self.assertEqual([item.parts[0].amount for item in (plus, minus, last)], [2, -1, -10])
+        self.assertTrue(all(item.kind == A.LOYALTY_ABILITY for item in (plus, minus, last)))
+        self.assertEqual(plus.effects, ())      # "each player draws": nao e so o jogador
+        draw = abilities('Ob Nixilis Reignited')[0]
+        self.assertEqual(effects(draw), [(E.DRAW, 1), (E.LOSE, 1)])
+        ugin = abilities('Ugin, the Spirit Dragon')
+        self.assertTrue(ugin[1].parts[0].variable and ugin[1].has_x)
+        self.assertEqual(ugin[2].effects, ())   # ganha vida, compra E poe cartas no campo: nada e aplicado pela metade
+        mana = abilities('Chandra, Torch of Defiance')[1]
+        self.assertEqual([(effect.kind, effect.options) for effect in mana.effects], [(E.MANA, (('R', 'R'),))])
+
+    def test_equipar(self):
+        (equip,) = abilities('Skullclamp')
+        self.assertEqual((equip.kind, equip.word, equip.after, equip.mana_cost), (A.KEYWORD, 'Equip', 'attach', '{1}'))
+        (greaves,) = abilities('Lightning Greaves')
+        self.assertEqual(greaves.mana_cost, '{0}')
+
+    def test_fora_do_campo_entre_aspas_e_capitulo_nao_entram(self):
+        self.assertEqual(abilities('Reassembling Skeleton'), [])      # so vale no cemiterio
+        self.assertEqual(abilities('Underworld Connections'), [])     # a habilidade e do terreno encantado
+        self.assertEqual(abilities("Urza's Saga"), [])                # capitulos sao gatilhos
+        self.assertEqual(abilities('Rhystic Study'), [])
+        self.assertEqual(abilities('Sword of Fire and Ice')[0].word, 'Equip')
+        self.assertEqual(len(abilities('Sword of Fire and Ice')), 1)
+
+    def test_efeito_com_alvo_nao_e_oferecido_para_aplicar(self):
+        first, second, third = abilities('Deathrite Shaman')
+        self.assertEqual((first.effects, second.effects, third.effects), ((), (), ()))
+        ball = abilities('Crystal Ball')[0]
+        self.assertEqual(effects(ball), [(E.SCRY, 2)])
+        staff = abilities('Staff of Domination')
+        self.assertEqual([effects(item) for item in staff], [[], [(E.GAIN, 1)], [], [], [(E.DRAW, 1)]])
+        self.assertEqual(kinds(staff[0]), [A.MANA])
+
+    def test_nivel_de_criatura(self):
+        found = abilities('Joraga Treespeaker')
+        self.assertEqual([item.word for item in found], ['Level up'])
+        self.assertEqual(effects(found[0]), [(E.COUNTER, 1)])
+        every = A.read_abilities('Joraga Treespeaker', *CARDS['Joraga Treespeaker'][:2])
+        gated = [item for item in every if item.gate]
+        self.assertTrue(gated and gated[0].simple_mana)   # {T}: Add {G}{G} so do nivel 1 ao 4, e e mana simples
+
+    def test_linhas_que_nao_sao_custo(self):
+        self.assertIsNone(A.read_cost('Landfall \u2014 Whenever a land you control enters'))
+        self.assertIsNone(A.read_cost('{T}, {T}'))
+        self.assertIsNone(A.read_cost('I'))
+        self.assertEqual([part.kind for part in A.read_cost('{2}, {T}, Sacrifice ~')], [A.MANA, A.TAP, A.SAC_SELF])
+        self.assertEqual([part.kind for part in A.read_cost('Discard a card, Pay 2 life')], [A.MANUAL, A.LIFE])
+
+
+class AbilityPreviewTests(SimpleTestCase):
+    def perm(self, name, **extra):
+        out = {'id': 'perm-1', 'name': name, 'image': '', 'tapped': False, 'counters': {}, 'loyalty': CARDS[name][2]}
+        out.update(extra)
+        return out
+
+    def test_previa_paga_mana_pelo_motor_do_autopay(self):
+        (tome,) = abilities('Jayemdae Tome')
+        lands = [island(index) for index in range(5)]
+        preview = A.build_preview(tome, self.perm('Jayemdae Tome'), {}, {}, lands)
+        self.assertTrue(preview['payable'])
+        self.assertEqual(len(preview['mana']['plan']['taps']), 4)
+        self.assertEqual([step['kind'] for step in preview['steps']], [A.TAP])
+        self.assertEqual(preview['effects'][0]['text'], 'comprar 1 carta')
+        self.assertEqual(preview['request']['apply'], [0])          # sugestao: aplicar o efeito simples
+        again = A.build_preview(tome, self.perm('Jayemdae Tome'), {'apply': []}, {}, lands)
+        self.assertEqual(again['request']['apply'], [])             # o jogador desmarcou: a mesa so anuncia
+        self.assertNotEqual(again['sig'], preview['sig'])           # a confirmacao vale para a previa mostrada
+
+    def test_sem_mana_ou_ja_virada_nao_e_pagavel(self):
+        (tome,) = abilities('Jayemdae Tome')
+        short = A.build_preview(tome, self.perm('Jayemdae Tome'), {}, {}, [island(0), island(1)])
+        self.assertFalse(short['payable'])
+        tapped = A.build_preview(tome, self.perm('Jayemdae Tome', tapped=True), {}, {}, [island(i) for i in range(4)])
+        self.assertFalse(tapped['payable'])
+        self.assertIn('já está virada', tapped['problems'][0])
+
+    def test_a_propria_permanente_nao_paga_a_mana_de_um_custo_que_a_vira(self):
+        (stone,) = abilities('Mind Stone')
+        found = read_card('Mind Stone', 'Artifact', CARDS['Mind Stone'][1], {})
+        itself = TableSource(id='perm-1', name='Mind Stone', options=list(found.options), kind='artifact')
+        preview = A.build_preview(stone, self.perm('Mind Stone'), {}, {}, [itself])
+        self.assertFalse(preview['payable'])
+        preview = A.build_preview(stone, self.perm('Mind Stone'), {}, {}, [itself, island(0)])
+        self.assertTrue(preview['payable'])
+        self.assertEqual([tap['id'] for tap in preview['mana']['plan']['taps']], ['island-0'])
+
+    def test_custo_zero(self):
+        (greaves,) = abilities('Lightning Greaves')
+        preview = A.build_preview(greaves, self.perm('Lightning Greaves'), {}, {}, [])
+        self.assertTrue(preview['payable'], preview)
+
+    def test_lealdade_sem_marcador_parte_da_impressa(self):
+        nixilis = abilities('Ob Nixilis Reignited')
+        preview = A.build_preview(nixilis[0], self.perm('Ob Nixilis Reignited'), {}, {}, [])
+        self.assertEqual((preview['steps'][0]['from'], preview['steps'][0]['to']), (5, 6))
+        self.assertTrue(preview['payable'])
+        low = A.build_preview(nixilis[2], self.perm('Ob Nixilis Reignited', counters={'loyalty': 3}), {}, {}, [])
+        self.assertFalse(low['payable'])
+        self.assertIn('Lealdade insuficiente', low['problems'][0])
+
+    def test_lealdade_x(self):
+        ugin = abilities('Ugin, the Spirit Dragon')[1]
+        preview = A.build_preview(ugin, self.perm('Ugin, the Spirit Dragon', counters={'loyalty': 7}), {'x': 4}, {}, [])
+        self.assertEqual(preview['steps'][0]['to'], 3)
+        self.assertTrue(preview['x_needed'])
+
+    def test_pagar_vida_e_aviso_de_morte(self):
+        (greed,) = abilities('Greed')
+        swamp = TableSource(id='swamp', name='Swamp', kind='land',
+                            options=list(read_card('Swamp', 'Basic Land \u2014 Swamp', '({T}: Add {B}.)', {}).options))
+        preview = A.build_preview(greed, self.perm('Greed'), {}, {}, [swamp], life=2)
+        self.assertTrue(preview['payable'])
+        self.assertTrue(preview['lethal'])
+        self.assertEqual(preview['life_after'], 0)
+        blocked = A.build_preview(greed, self.perm('Greed'), {}, {}, [swamp], life=20, no_life='Yasharn, Implacable Earth')
+        self.assertFalse(blocked['payable'])
+
+    def test_marcador_que_falta(self):
+        shoot = abilities('Walking Ballista')[1]
+        none = A.build_preview(shoot, self.perm('Walking Ballista'), {}, {}, [])
+        self.assertFalse(none['payable'])
+        some = A.build_preview(shoot, self.perm('Walking Ballista', counters={'+1/+1': 2}), {}, {}, [])
+        self.assertTrue(some['payable'])
+        self.assertEqual(some['steps'][0]['have'], 2)
+
+    def test_custo_manual_e_efeito_bloqueado(self):
+        (good,) = abilities('Greater Good')
+        preview = A.build_preview(good, self.perm('Greater Good'), {}, {}, [])
+        self.assertEqual(preview['manual'], ['Sacrifice a creature'])
+        self.assertTrue(preview['payable'])     # quem confere o "paguei a mao" e o servidor, na confirmacao
+        (tome,) = abilities('Jayemdae Tome')
+        rod = A.build_preview(tome, self.perm('Jayemdae Tome'), {}, {}, [island(i) for i in range(4)],
+                              blocked='Null Rod no campo: habilidades de artefatos não podem ser ativadas.')
+        self.assertFalse(rod['payable'])
+
+
+class EffectReadingTests(SimpleTestCase):
+    def read(self, text, **extra):
+        return [(effect.kind, effect.amount) for effect in E.read(text, **extra)['effects']]
+
+    def test_efeitos_simples(self):
+        self.assertEqual(self.read('Draw two cards.'), [(E.DRAW, 2)])
+        self.assertEqual(self.read('You gain 3 life.'), [(E.GAIN, 3)])
+        self.assertEqual(self.read('You draw a card and you lose 1 life.'), [(E.DRAW, 1), (E.LOSE, 1)])
+        self.assertEqual(self.read('Put a charge counter on ~.'), [(E.COUNTER, 1)])
+        self.assertEqual(self.read('Mill three cards.'), [(E.MILL, 3)])
+        self.assertEqual(self.read('Draw a card. Activate only as a sorcery.'), [(E.DRAW, 1)])
+        self.assertEqual(E.read('Draw a card. Activate only as a sorcery.')['notes'], ['só no seu turno, como feitiço'])
+
+    def test_o_que_nao_e_so_efeito_simples_nao_e_lido(self):
+        for text in (
+            'Draw a card, then discard a card.',
+            'Target player draws a card.',
+            'Each player draws a card.',
+            'Draw cards equal to the number of creatures you control.',
+            'You gain 1 life for each creature you control.',
+            'Draw a card. If it entered from your library, draw two cards instead.',
+            'Put a +1/+1 counter on target creature.',
+            'Put a +1/+1 counter on each creature you control.',
+            'Draw a card. You gain 1 life. Draw a card.',       # duas compras: nao somar por conta propria
+            'You may draw a card unless that player pays {1}.',
+            'Create a Treasure token.',
+        ):
+            self.assertEqual(self.read(text), [], text)
+
+    def test_it_so_e_a_propria_carta_quando_quem_chama_garante(self):
+        self.assertEqual(self.read('Put a +1/+1 counter on it.'), [])
+        self.assertEqual(self.read('Put a +1/+1 counter on it.', it_is_self=True), [(E.COUNTER, 1)])
+
+    def test_condicao_e_opcional(self):
+        found = E.read('If you control an artifact, draw a card.')
+        self.assertTrue(found['conditional'])
+        self.assertEqual(len(found['effects']), 1)
+        self.assertTrue(E.read('You may draw a card.')['effects'][0].optional)
+
+
+class TriggerReadingTests(SimpleTestCase):
+    def one(self, name, index=0):
+        found = triggers(name)
+        self.assertTrue(found, name)
+        return found[index]
+
+    def test_etapas(self):
+        arena = self.one('Phyrexian Arena')
+        self.assertEqual((arena.event, arena.phase, arena.scope), (T.PHASE, 'upkeep', T.YOU))
+        self.assertEqual(effects(arena), [(E.DRAW, 1), (E.LOSE, 1)])
+        crypt = self.one('Mana Crypt')
+        self.assertEqual((crypt.phase, crypt.effects), ('upkeep', ()))     # moeda: so lembrete
+        library = self.one('Sylvan Library')
+        self.assertEqual((library.phase, library.scope, library.effects), ('draw', T.YOU, ()))
+        force = self.one('Verdant Force')
+        self.assertEqual((force.phase, force.scope), ('upkeep', T.EACH))
+        ascension = self.one('Luminarch Ascension')
+        self.assertEqual((ascension.phase, ascension.scope), ('end', T.OPPONENTS))
+        self.assertTrue(ascension.conditional)
+        self.assertEqual(effects(ascension), [(E.COUNTER, 1)])
+        self.assertTrue(ascension.counters_only)
+        atraxa = self.one("Atraxa, Praetors' Voice")
+        self.assertEqual((atraxa.phase, atraxa.scope), ('end', T.YOU))
+
+    def test_dos_oponentes(self):
+        study = self.one('Rhystic Study')
+        self.assertEqual((study.event, study.scope, study.effects), (T.CAST, T.OPPONENTS, ()))
+        tithe = self.one('Smothering Tithe')
+        self.assertEqual((tithe.event, tithe.scope), (T.DRAW, T.OPPONENTS))
+        remora = self.one('Mystic Remora')
+        self.assertEqual((remora.event, remora.scope), (T.CAST, T.OPPONENTS))
+        thing = T.describe_thing('Creature \u2014 Elf')
+        opponent = {'kind': 'cast', 'seat': 1, 'thing': thing}
+        me = {'id': 'x', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(study, opponent, me))
+        self.assertFalse(T.match(study, dict(opponent, seat=0), me))       # a minha propria magica nao
+        self.assertFalse(T.match(remora, opponent, me))                    # criatura: Remora nao dispara
+        self.assertTrue(T.match(remora, dict(opponent, thing=T.describe_thing('Sorcery')), me))
+        self.assertTrue(T.match(tithe, {'kind': 'draw', 'seat': 1}, me))
+        self.assertFalse(T.match(tithe, {'kind': 'draw', 'seat': 0}, me))
+
+    def test_entrar_no_campo(self):
+        visionary = self.one('Elvish Visionary')
+        self.assertEqual((visionary.event, effects(visionary)), (T.ENTERS_SELF, [(E.DRAW, 1)]))
+        warden = self.one('Soul Warden')
+        self.assertEqual((warden.event, warden.scope, warden.filter.another), (T.ENTERS, T.EACH, True))
+        me = {'id': 'warden', 'seat': 0, 'host': None}
+        creature = T.describe_thing('Creature \u2014 Bear')
+        self.assertTrue(T.match(warden, {'kind': 'enters', 'seat': 1, 'id': 'bear', 'thing': creature}, me))
+        self.assertFalse(T.match(warden, {'kind': 'enters', 'seat': 0, 'id': 'warden', 'thing': creature}, me))
+        self.assertFalse(T.match(warden, {'kind': 'enters', 'seat': 0, 'id': 'rock', 'thing': T.describe_thing('Artifact')}, me))
+        mammoth = self.one('Kazandu Mammoth')
+        self.assertEqual((mammoth.event, mammoth.scope, mammoth.word), (T.ENTERS, T.YOU, 'Landfall'))
+        land = T.describe_thing('Basic Land \u2014 Forest')
+        self.assertTrue(T.match(mammoth, {'kind': 'enters', 'seat': 0, 'id': 'f', 'thing': land}, me))
+        self.assertFalse(T.match(mammoth, {'kind': 'enters', 'seat': 1, 'id': 'f', 'thing': land}, me))
+        courser = self.one('Courser of Kruphix')
+        self.assertEqual(effects(courser), [(E.GAIN, 1)])
+        project = self.one('Guardian Project')
+        self.assertTrue(project.conditional)
+        self.assertFalse(T.match(project, {'kind': 'enters', 'seat': 0, 'id': 't', 'thing': T.describe_thing('Creature', is_token=True)}, me))
+        self.assertTrue(T.match(project, {'kind': 'enters', 'seat': 0, 'id': 't', 'thing': creature}, me))
+        sentinel = self.one('Lumengrid Sentinel')
+        self.assertTrue(T.match(sentinel, {'kind': 'enters', 'seat': 0, 'id': 'a', 'thing': T.describe_thing('Artifact Creature \u2014 Golem')}, me))
+
+    def test_entra_ou_vai_para_o_cemiterio(self):
+        found = triggers('Ichor Wellspring')
+        self.assertEqual(sorted(item.event for item in found), sorted([T.ENTERS_SELF, T.GRAVE_SELF]))
+        grave = next(item for item in found if item.event == T.GRAVE_SELF)
+        me = {'id': 'well', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(grave, {'kind': 'leaves', 'seat': 0, 'id': 'well', 'to': 'graveyard'}, me))
+        self.assertFalse(T.match(grave, {'kind': 'leaves', 'seat': 0, 'id': 'well', 'to': 'exile'}, me))
+
+    def test_conjurar_e_comprar(self):
+        whisperer = self.one('Beast Whisperer')
+        self.assertEqual((whisperer.event, whisperer.scope, effects(whisperer)), (T.CAST, T.YOU, [(E.DRAW, 1)]))
+        me = {'id': 'w', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(whisperer, {'kind': 'cast', 'seat': 0, 'thing': T.describe_thing('Creature \u2014 Elf')}, me))
+        self.assertFalse(T.match(whisperer, {'kind': 'cast', 'seat': 0, 'thing': T.describe_thing('Instant')}, me))
+        hydra = self.one('Managorger Hydra')
+        self.assertEqual((hydra.event, hydra.scope, effects(hydra)), (T.CAST, T.EACH, [(E.COUNTER, 1)]))
+        skulker = self.one('Chasm Skulker')
+        self.assertEqual((skulker.event, skulker.scope), (T.DRAW, T.YOU))
+        self.assertTrue(skulker.counters_only)
+        reservoir = self.one('Aetherflux Reservoir')
+        self.assertEqual((reservoir.event, reservoir.effects), (T.CAST, ()))   # "for each spell": quantidade a mesa nao sabe
+
+    def test_ataque_morte_e_vida(self):
+        rider = self.one('Hellrider')
+        self.assertEqual((rider.event, rider.scope), (T.ATTACKS, T.YOU))
+        arcanist = self.one('Dreadhorde Arcanist')
+        self.assertEqual(arcanist.event, T.ATTACKS_SELF)
+        artist = triggers('Blood Artist')
+        self.assertEqual(sorted(item.event for item in artist), sorted([T.DIES_SELF, T.DIES]))
+        self.assertTrue(all(item.effects == () for item in artist))        # "target player loses": tem alvo
+        clamp = self.one('Skullclamp')
+        self.assertEqual((clamp.event, effects(clamp)), (T.ATTACHED_DIES, [(E.DRAW, 2)]))
+        me = {'id': 'clamp', 'seat': 0, 'host': 'bear'}
+        self.assertTrue(T.match(clamp, {'kind': 'dies', 'seat': 0, 'id': 'bear'}, me))
+        self.assertFalse(T.match(clamp, {'kind': 'dies', 'seat': 0, 'id': 'other'}, me))
+        self.assertFalse(T.match(clamp, {'kind': 'dies', 'seat': 0, 'id': 'bear'}, dict(me, host=None)))
+        mate = self.one("Ajani's Pridemate")
+        self.assertEqual((mate.event, effects(mate)), (T.GAIN_LIFE, [(E.COUNTER, 1)]))
+
+    def test_o_que_a_mesa_nao_ve_nao_vira_lembrete(self):
+        self.assertEqual([item.event for item in triggers('Sword of Fire and Ice')], [])   # dano de combate
+        self.assertEqual([item.event for item in triggers('Necropotence')], [])            # descarte
+        fblthp = triggers('Fblthp, the Lost')
+        self.assertEqual([item.event for item in fblthp], [T.ENTERS_SELF])                 # "becomes the target": nao
+        self.assertEqual(fblthp[0].effects, ())      # "draw two cards instead": a mesa nao escolhe entre um e dois
+        self.assertEqual(triggers("Urza's Saga"), ())                                      # capitulo e do modulo de marcadores
+        self.assertEqual(triggers('Underworld Connections'), ())
+        for text in (
+            'Whenever this creature deals combat damage to a player, draw a card.',
+            'Whenever this creature becomes blocked, it gets +2/+2 until end of turn.',
+            'Whenever you cast your second spell each turn, draw a card.',
+            'Whenever a creature you control becomes tapped, you gain 1 life.',
+            'When this creature is turned face up, draw a card.',
+            'Whenever an opponent discards a card, that player loses 2 life.',
+            'Whenever you sacrifice a permanent, draw a card.',
+        ):
+            self.assertEqual(T.read_triggers('Teste', 'Creature \u2014 Bear', text), (), text)
+
+
+class CounterReadingTests(SimpleTestCase):
+    def test_entra_com_marcadores(self):
+        (three,) = [item for item in suggestions('Triskelion') if item.when == K.ENTERS]
+        self.assertEqual((three.counter, three.amount, three.ask), ('+1/+1', 3, False))
+        (ballista,) = [item for item in suggestions('Walking Ballista') if item.when == K.ENTERS]
+        self.assertEqual((ballista.counter, ballista.amount, ballista.ask), ('+1/+1', 0, True))    # X: a tela pergunta
+        (chalice,) = suggestions('Everflowing Chalice')
+        self.assertEqual((chalice.counter, chalice.ask), ('charge', True))                         # "for each time it was kicked"
+        (modular,) = suggestions('Arcbound Ravager')
+        self.assertEqual((modular.counter, modular.amount), ('+1/+1', 1))
+
+    def test_lealdade_inicial(self):
+        (jace,) = suggestions('Jace Beleren')
+        self.assertEqual((jace.counter, jace.amount, jace.when), ('loyalty', 3, K.ENTERS))
+        unknown = K.read_counters('Teste', 'Legendary Planeswalker \u2014 Teste', '+1: Draw a card.', 'X')
+        self.assertTrue(unknown[0].ask)
+
+    def test_saga(self):
+        first, later = suggestions('History of Benalia')
+        self.assertEqual((first.when, first.counter, first.amount, first.saga), (K.ENTERS, 'lore', 1, True))
+        self.assertEqual((later.when, later.counter, later.amount), (K.MAIN, 'lore', 1))
+        chapters = K.saga_chapters('History of Benalia', *CARDS['History of Benalia'][:2])
+        self.assertEqual(sorted(chapters), [1, 2, 3])
+        self.assertIn('Knight creature token', chapters[2])
+        self.assertIn('+2/+1', chapters[3])
+
+    def test_manutencao(self):
+        wire = suggestions('Tangle Wire')
+        self.assertEqual([(item.when, item.counter, item.amount) for item in wire],
+                         [(K.ENTERS, 'fade', 4), (K.UPKEEP, 'fade', -1)])
+        (remora,) = suggestions('Mystic Remora')
+        self.assertEqual((remora.when, remora.counter, remora.amount), (K.UPKEEP, 'age', 1))
+
+    def test_nivel(self):
+        (level,) = suggestions('Joraga Treespeaker')
+        self.assertEqual((level.when, level.counter, level.amount), (K.ANYTIME, 'level', 1))
+
+    def test_o_que_nao_e_sugerido(self):
+        self.assertEqual(suggestions('Sol Ring'), ())
+        self.assertEqual(suggestions('Hangarback Walker')[0].ask, True)
+        for text in (
+            'This creature enters with your choice of a +1/+1 counter or a flying counter on it.',
+            'This creature enters with twice X +1/+1 counters on it.',
+            'Each other creature you control enters with an additional +1/+1 counter on it.',
+            'Put a +1/+1 counter on target creature.',
+        ):
+            self.assertEqual(K.read_counters('Teste', 'Creature \u2014 Bear', text, ''), (), text)
+        self.assertEqual(len(K.unread_enters('Teste', 'Creature \u2014 Bear',
+                                             'This creature enters with twice X +1/+1 counters on it.')), 1)
+
+    def test_proliferar_nao_conta_etiqueta_colorida(self):
+        self.assertEqual(K.proliferate_kinds({'+1/+1': 2, 'marker-red': 1, 'charge': 0, 'loyalty': 4}), ['+1/+1', 'loyalty'])
+        self.assertEqual(K.proliferate_kinds({}), [])
+        self.assertEqual(K.proliferate_kinds(None), [])
