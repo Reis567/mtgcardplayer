@@ -7,6 +7,8 @@
     var FIRST = 12;            // cartas visiveis antes de "Mostrar mais"
     var RETRY_MS = 6000;       // enquanto as recomendacoes sao preparadas no servidor
     var MAX_RETRIES = 25;
+    var PENDING_MS = 4000;     // a fonte de dados de uso ainda nao respondeu: tenta de novo sozinho
+    var MAX_PENDING = 2;
 
     var body = document.getElementById('relBody');
     var tabs = document.getElementById('relTabs');
@@ -17,6 +19,12 @@
     var foot = document.getElementById('relFoot');
     var commanders = document.getElementById('relCommanders');
     var commanderList = document.getElementById('relCommanderList');
+    var partners = document.getElementById('relPartners');
+    var partnerList = document.getElementById('relPartnerList');
+    var credit = document.getElementById('relCredit');
+    var footText = document.getElementById('relFootText');
+    var footDefault = footText.textContent;
+    var pendingTries = 0;
 
     var groups = [];
     var active = '';
@@ -29,7 +37,9 @@
     function chips(list) {
         if (!list || !list.length) return '';
         return '<div class="tile-tags">' + list.map(function (chip) {
-            return '<span class="tile-tag">' + UI.icon(chip.i) + '<span>' + esc(chip.t) + '</span></span>';
+            var kind = chip.k ? ' is-' + esc(chip.k) : '';
+            var title = chip.h ? ' title="' + esc(chip.h) + '"' : '';
+            return '<span class="tile-tag' + kind + '"' + title + '>' + UI.icon(chip.i) + '<span>' + esc(chip.t) + '</span></span>';
         }).join('') + '</div>';
     }
 
@@ -62,6 +72,29 @@
             '<span class="rel-guild"><span class="mana-row">' + UI.pips(item.identity) + '</span> ' + esc(item.color_name) + '</span></a>' +
             chips(item.why) +
             '<a class="rel-build" href="' + esc(item.builder_url) + '">' + UI.icon('wrench') + ' Montar deck</a></article>';
+    }
+
+    function partnerTile(item) {
+        var why = (item.why || []).map(function (text, index) {
+            return { t: text, i: item.named && index === 0 ? 'link' : 'chart-bar', k: item.named && index === 0 ? 'named' : 'use' };
+        });
+        return '<article class="rel-tile">' +
+            '<a href="/cards/card/' + item.id + '/" class="card-tile">' +
+            '<div class="tile-art">' + art(item.name, item.img) + '</div>' +
+            '<span class="card-tile-name" title="' + esc(item.name) + '">' + esc(item.name) + '</span>' +
+            '<span class="rel-guild"><span class="mana-row">' + UI.pips(item.identity) + '</span> ' + esc(item.color_name) + '</span></a>' +
+            chips(why) +
+            '<a class="rel-build" href="' + esc(item.builder_url) + '">' + UI.icon('wrench') + ' Montar deck com a dupla</a></article>';
+    }
+
+    function showPartners(data) {
+        if (!data || !data.items || !data.items.length) { partners.hidden = true; return; }
+        document.getElementById('relPartnersTitle').textContent = data.title || 'Parceiros';
+        var note = data.note || '';
+        if (data.source !== 'usage') note += ' Sem dados de uso de duplas agora: a ordem é a popularidade de cada carta.';
+        document.getElementById('relPartnersNote').textContent = note;
+        partnerList.innerHTML = data.items.map(partnerTile).join('');
+        partners.hidden = false;
     }
 
     function showTab(id) {
@@ -116,15 +149,26 @@
         ranked = !!data.ranked;
         lead.textContent = data.lead || '';
         lead.hidden = !data.lead;
+        showPartners(data.partners);
+        basis.hidden = true;
         if (data.themes && data.themes.length) {
-            basis.innerHTML = '<span class="label">' + (data.mode === 'commander' ? 'Estilos do comandante' : 'Com base em') + '</span>' +
+            basis.innerHTML = '<span class="label">' + esc(data.themes_label || (data.mode === 'commander' ? 'Estilos do comandante' : 'Com base em')) + '</span>' +
                 data.themes.map(function (chip) {
-                    return '<span class="chip chip-brass">' + UI.icon(chip.i) + ' ' + esc(chip.t) + '</span>';
+                    var inner = UI.icon(chip.i) + ' ' + esc(chip.t) + (chip.n ? ' <span class="rel-count">' + esc(chip.n) + '</span>' : '');
+                    return chip.href
+                        ? '<a class="chip rel-theme" href="' + esc(chip.href) + '" title="Montar um deck com este tema">' + inner + '</a>'
+                        : '<span class="chip chip-brass">' + inner + '</span>';
                 }).join('');
             basis.hidden = false;
         }
+        footText.textContent = data.foot || footDefault;
+        credit.hidden = !data.credit;
+        if (data.credit && data.credit.url) document.getElementById('relCreditLink').href = data.credit.url;
+        if (data.commanders_title) document.getElementById('relCommandersTitle').textContent = data.commanders_title;
+        if (data.commanders_lead) document.getElementById('relCommandersLead').textContent = data.commanders_lead;
         if (data.builder_url) {
             build.href = data.builder_url;
+            if (data.build_label) build.innerHTML = UI.icon('wrench') + ' ' + esc(data.build_label);
             build.hidden = false;
         }
 
@@ -134,8 +178,8 @@
                     UI.icon(group.icon) + ' ' + esc(group.name) + '</button>';
             }).join('');
             tabs.hidden = groups.length < 2;
-            foot.hidden = !ranked;
-            showTab(groups[0].id);
+            foot.hidden = !ranked && !data.foot;
+            showTab(groups.some(function (g) { return g.id === active; }) ? active : groups[0].id);
         } else {
             body.innerHTML = '';
             tabs.hidden = more.hidden = foot.hidden = true;
@@ -145,6 +189,13 @@
             commanderList.innerHTML = data.commanders.map(commanderTile).join('');
             commanders.hidden = false;
             commanders.classList.toggle('rel-sub-first', !groups.length);
+        } else {
+            commanders.hidden = true;
+        }
+        // A fonte ainda estava respondendo: a secao ja mostra o que tem e se completa sozinha
+        if (data.pending && pendingTries < MAX_PENDING) {
+            pendingTries += 1;
+            setTimeout(load, PENDING_MS);
         }
     }
 
