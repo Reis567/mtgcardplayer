@@ -7743,12 +7743,76 @@
             Incubator: ['Artifact', '{2}: Transform this artifact.'],
             Shard: ['Enchantment', '{2}, Sacrifice this enchantment: Scry 1, then draw a card.'],
             Walker: ['Creature', ''],
+            // PENDENCIAS: papeis (Role) de Wilds of Eldraine, que a carta nem sempre explica
+            'Cursed Role': ['Enchantment', 'Enchanted creature is 1/1.'], 'Monster Role': ['Enchantment', 'Enchanted creature gets +1/+1 and has trample.'], 'Royal Role': ['Enchantment', 'Enchanted creature gets +1/+1 and has ward {1}.'], 'Sorcerer Role': ['Enchantment', 'Enchanted creature gets +1/+1 and has “Whenever this creature attacks, scry 1.”'], 'Virtuous Role': ['Enchantment', 'Enchanted creature gets +1/+1 for each enchantment you control.'], 'Wicked Role': ['Enchantment', 'Enchanted creature gets +1/+1. When this Aura is put into a graveyard from the battlefield, each opponent loses 1 life.'], 'Young Hero Role': ['Enchantment', 'Enchanted creature has “Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.”'],
         };
 
+        // PENDENCIAS: leitura das habilidades da ficha: palavras soltas ("flying and haste") e trechos
+        // entre aspas, quantos houver ("..." and "..."), sem levar junto o resto da frase
+        const TOKEN_KEYWORDS = /^(flying|haste|trample|vigilance|lifelink|deathtouch|reach|menace|defender|flash|hexproof|indestructible|first strike|double strike|ward|equip|crew|toxic|prowess|shroud|infect|changeling|devoid|decayed|protection|banding|flanking|fear|intimidate|shadow|persist|undying|wither|annihilator|exalted|myriad|riot|mentor|skulk|station|[a-z]+walk)\b/i;
+        const TOKEN_NOT_ABILITY = /^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|that|those|the|it|its|they|you|your|put|roll|create|sacrifice|exile|return|draw|each|target|then|if|all|no|this|when|whenever|where|for|until|unless|at|under|onto|attached|equal|named|instead|is|are|was|gain|lose|deals?|power|toughness|base)\b/i;
+        const TOKEN_ABILITY_STOP = /(?:^|\s)(?:that(?:['’]s)?|for each|where|until|at the|under|onto|if|then|unless|attached|equal to|named|instead|is|are)(?:\s|$)/i;
+        const TOKEN_PLAIN_WORDS = /^(tapped|untapped|attacking|and|or|white|blue|black|red|green|colorless|legendary|snow|artifact|enchantment|creature|land|equipment|vehicle|aura|additional|pink|orange|brown|yellow|purple|x)$/;
+        const TOKEN_MORE_COUNTS = { eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
+        const TOKEN_NAMED = /^,? named ([A-Z][A-Za-z'’-]*(?: (?:(?:of|the|and|in|to|for|from|a) ){0,2}[A-Z][A-Za-z'’-]*)*)/;
+
+        function readTokenAbilities(tail) {
+            const parts = [];
+            let used = 0;
+            let rest = tail;
+            for (let guard = 0; guard < 8 && rest; guard++) {
+                const quoted = rest.match(/^"([^"]*)"/) || rest.match(/^'(.+?)'(?=["\s.,;]|$)/);
+                if (quoted) {
+                    if (quoted[1].trim()) parts.push(quoted[1].trim().replace(/,$/, ''));
+                    used += quoted[0].length;
+                    const after = rest.slice(quoted[0].length);
+                    const link = after.match(/^(?:,\s*(?:and\s+)?|\s+and\s+)/);
+                    if (!link) break;
+                    const next = after.slice(link[0].length);
+                    if (!/^["']/.test(next) && !TOKEN_KEYWORDS.test(next)) break;
+                    used += link[0].length;
+                    rest = next;
+                    continue;
+                }
+                const plain = rest.match(/^(?:[^.;"'\n\s]'|[^.;"'\n])*/)[0];
+                const items = [];
+                const sep = /,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+/g;
+                let pos = 0;
+                let whole = true;
+                while (pos < plain.length) {
+                    sep.lastIndex = pos;
+                    const cut = sep.exec(plain);
+                    let item = plain.slice(pos, cut ? cut.index : plain.length);
+                    const stopAt = item.search(TOKEN_ABILITY_STOP);
+                    if (stopAt >= 0) item = item.slice(0, stopAt);
+                    const clean = item.trim();
+                    const fits = clean && (TOKEN_KEYWORDS.test(clean) || (clean.split(/\s+/).length <= 3 && !TOKEN_NOT_ABILITY.test(clean) && !/\btokens?\b/i.test(clean)));
+                    if (clean && !fits) { whole = false; break; }
+                    if (clean) items.push(clean);
+                    if (stopAt >= 0) { pos += stopAt; whole = false; break; }
+                    pos = cut ? cut.index + cut[0].length : plain.length;
+                }
+                if (items.length) {
+                    const line = items.join(', ');
+                    parts.push(line.charAt(0).toUpperCase() + line.slice(1));
+                }
+                used += pos;
+                rest = rest.slice(pos);
+                if (!whole || !/^["']/.test(rest)) break;
+            }
+            // O servidor guarda o texto numa linha so e sem aspas retas: cada habilidade vira uma frase
+            const text = parts.length > 1 ? parts.map(part => /[.!?]$/.test(part) ? part : part + '.').join(' ') : (parts[0] || '');
+            return { text: text.replace(/"([^"]*)"/g, '“$1”').replace(/"/g, ''), used };
+        }
+
         function tokensFromText(text) {
-            const source = String(text || '').replace(/\([^)]*\)/g, ' ');
-            const counts = 'a number of|that many|twice that many|an|a|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+';
-            const re = new RegExp(`\\b(${counts}) ((?:(?!creates?\\b|tokens?\\b)[A-Za-z0-9/*'’-]+,? ){1,12}?)tokens?\\b(?: named [A-Z][A-Za-z'’-]*(?: [A-Z][A-Za-z'’-]*)*)?(?: with ("[^"]*"|[^.;"]*))?`, 'gi');
+            const original = String(text || '');
+            // Os lembretes entre parenteses saem da leitura sem mudar o lugar das letras: servem depois
+            // para descrever fichas que a carta so explica ali ("It's an artifact with ...")
+            const source = original.replace(/\([^)]*\)/g, note => ' '.repeat(note.length));
+            const counts = `a number of|that many|twice that many|an|a|one|two|three|four|five|six|seven|eight|nine|ten|${Object.keys(TOKEN_MORE_COUNTS).join('|')}|x|\\d+`;
+            const re = new RegExp(`\\b(${counts}) ((?:(?!creates?\\b|tokens?\\b)[A-Za-z0-9/*'’-]+,? ){0,12}?)tokens?\\b`, 'gi');
+            const upper = word => word.charAt(0).toUpperCase() + word.slice(1);
             const found = [];
             const seen = new Set();
             let m;
@@ -7756,12 +7820,17 @@
                 // Precisa haver um "create" antes, na mesma frase (senao e "sacrifice a Food token")
                 const sentenceStart = Math.max(source.lastIndexOf('.', m.index), source.lastIndexOf('\n', m.index)) + 1;
                 if (!/\bcreates?\b/i.test(source.slice(sentenceStart, m.index))) continue;
-                const words = m[2].trim().split(/\s+/);
+                if (source[m.index - 1] === '/') continue;   // o "2" de "2/2" nao e quantidade
+                const words = m[2].trim().split(/\s+/).filter(Boolean);
                 if (words.some(w => /^(copy|copies)$/i.test(w))) continue;
+                // Palavra comum no meio ("a +1/+1 counter on each other Wizard token") nao e descricao de ficha
+                if (words.some(w => /^[a-z]/.test(w) && !TOKEN_PLAIN_WORDS.test(w.replace(/,$/, '')) && !KNOWN_TOKENS[upper(w.replace(/,$/, ''))])) continue;
                 const pt = m[2].match(/(\d+|X|\*)\/(\d+|X|\*)/i);
+                let power = pt ? pt[1].toUpperCase() : '';
+                let toughness = pt ? pt[2].toUpperCase() : '';
                 const colors = [];
                 const types = [];
-                const nameWords = [];
+                const kindWords = [];
                 let tapped = false;
                 words.forEach(raw => {
                     const word = raw.replace(/,$/, '');
@@ -7769,27 +7838,68 @@
                     if (low === 'tapped') tapped = true;
                     else if (TOKEN_COLOR_WORDS[low]) colors.push(TOKEN_COLOR_WORDS[low]);
                     else if (TOKEN_TYPE_WORDS.includes(low)) types.push(low);
-                    else if (/^[A-Z][A-Za-z'’-]+$/.test(word) && word !== 'X') nameWords.push(word);
+                    else if (/^[A-Z][A-Za-z'’-]+$/.test(word) && word !== 'X') kindWords.push(word);
+                    else if (word === low && KNOWN_TOKENS[upper(low)]) kindWords.push(upper(low));
                 });
-                const name = nameWords.join(' ');
+                // Depois de "token": o nome proprio (named X) e as habilidades (with ...)
+                const tokenEnd = re.lastIndex;
+                let tail = source.slice(tokenEnd, tokenEnd + 900);
+                let named = tail.match(TOKEN_NAMED);
+                let read = 0;
+                if (named) { read = named[0].length; tail = tail.slice(read); }
+                let abilities = '';
+                const withAt = tail.match(/^,? with /);
+                if (withAt) {
+                    const got = readTokenAbilities(tail.slice(withAt[0].length));
+                    abilities = got.text;
+                    if (got.text) read += withAt[0].length + got.used;
+                    if (!named) named = tail.slice(withAt[0].length + got.used).match(TOKEN_NAMED);   // "with flying named Storm Crow"
+                }
+                re.lastIndex = tokenEnd + read;   // o que esta dentro das aspas e da ficha, nao outra ficha
+                let species = kindWords.join(' ');   // "Cat Soldier": vai no tipo; o nome proprio, quando ha, so no nome
+                const name = named ? named[1] : species;
                 if (!name && !pt) continue;
                 const known = KNOWN_TOKENS[name];
-                const countWord = m[1].toLowerCase();
-                const count = TOKEN_COUNT_WORDS[countWord] || parseInt(countWord, 10) || 0;
-                let abilities = (m[3] || '').trim().replace(/^"|"$/g, '');
-                abilities = abilities.replace(/\s+(that('s| are| is)|for each|where|until|at the|under|onto|if|then|unless)\b.*$/i, '').replace(/[,\s]+$/, '');
-                if (abilities) abilities = abilities.charAt(0).toUpperCase() + abilities.slice(1);
+                let noteType = '';
+                if (!pt && !abilities) {
+                    // Ficha descrita so no lembrete: (It's an artifact with "...") ou (They're 2/2 black Zombie creatures.)
+                    const note = original.slice(tokenEnd).match(/^[^(.\n]*\.?\s*\(([^)]*)\)/);
+                    const made = note && note[1].match(/^(?:It|They)['’](?:s|re) (?:an? )?((?:[a-z]+ )*?)(artifact|enchantment|land|creature)s? with (.+)$/i);
+                    const body = note && note[1].match(/^(?:It|They)['’](?:s|re) (?:an? )?(\d+|X)\/(\d+|X) ((?:[A-Za-z]+ )*?)creatures?\b(?: with (.+))?/i);
+                    if (made) {
+                        noteType = made[2].toLowerCase();
+                        if (!colors.length) made[1].trim().split(/\s+/).forEach(w => { if (TOKEN_COLOR_WORDS[w.toLowerCase()]) colors.push(TOKEN_COLOR_WORDS[w.toLowerCase()]); });
+                        abilities = /^["']/.test(made[3]) || TOKEN_KEYWORDS.test(made[3]) ? readTokenAbilities(made[3]).text : made[3].replace(/"/g, '').trim();
+                    } else if (body) {
+                        noteType = 'creature';
+                        power = body[1].toUpperCase();
+                        toughness = body[2].toUpperCase();
+                        const bodyKinds = [];
+                        body[3].trim().split(/\s+/).forEach(w => {
+                            if (TOKEN_COLOR_WORDS[w.toLowerCase()]) { if (!colors.includes(TOKEN_COLOR_WORDS[w.toLowerCase()])) colors.push(TOKEN_COLOR_WORDS[w.toLowerCase()]); }
+                            else if (/^[A-Z]/.test(w)) bodyKinds.push(w);
+                        });
+                        if (bodyKinds.length) species = bodyKinds.join(' ');
+                        if (body[4]) abilities = readTokenAbilities(body[4]).text;
+                    }
+                }
+                if (noteType && !types.some(t => t !== 'legendary' && t !== 'snow')) types.push(noteType);
                 if (known && !abilities) abilities = known[1];
-                const isCreature = types.includes('creature') || (!!pt && !types.includes('artifact') && !types.includes('enchantment'));
-                const typeNames = types.filter(t => t !== 'legendary' && t !== 'snow').map(t => t.charAt(0).toUpperCase() + t.slice(1));
-                if (!typeNames.length) typeNames.push(known ? known[0] : (pt ? 'Creature' : 'Artifact'));
+                // "that's all colors"
+                if (/^(?:"[^"]*"|[^.\n"])*?\bthat(?:['’]s| are| is) all colors\b/i.test(source.slice(tokenEnd, tokenEnd + 300))) colors.splice(0, colors.length, 'W', 'U', 'B', 'R', 'G');
+                const countWord = m[1].toLowerCase();
+                const count = TOKEN_COUNT_WORDS[countWord] || TOKEN_MORE_COUNTS[countWord] || parseInt(countWord, 10) || 0;
+                const hasSize = power !== '';
+                const isCreature = types.includes('creature') || (hasSize && !types.includes('artifact') && !types.includes('enchantment'));
+                const typeNames = types.filter(t => t !== 'legendary' && t !== 'snow').map(upper);
+                if (!typeNames.length) typeNames.push(known ? known[0] : (hasSize ? 'Creature' : 'Artifact'));
                 const token = {
                     count,                         // 0 = quantidade variavel (X): a mesa pergunta
                     name: name || 'Token',
-                    type: `${types.includes('legendary') ? 'Legendary ' : ''}${typeNames.join(' ')} Token${name ? ' — ' + name : ''}`,
-                    power: pt ? pt[1].toUpperCase() : '',
-                    toughness: pt ? pt[2].toUpperCase() : '',
-                    colors: (colors.length ? colors : (known ? ['C'] : [])).join(''),
+                    type: `${types.includes('legendary') ? 'Legendary ' : ''}${typeNames.join(' ')} Token${species ? ' — ' + species : ''}`,
+                    power,
+                    toughness,
+                    colors: (colors.length ? colors : (known || noteType ? ['C'] : [])).join(''),
                     abilities: abilities.slice(0, 480),
                     tapped,
                     row: isCreature ? 'creatures' : (types.includes('land') ? 'lands' : 'enchantments'),
@@ -7799,7 +7909,9 @@
                 seen.add(key);
                 found.push(token);
             }
-            return found.slice(0, 6);
+            // A mesma ficha citada de novo sem a descricao ("Create a Heartwood token.") nao vira outra opcao
+            const described = token => found.some(other => other !== token && other.abilities && other.name === token.name && other.power === token.power && other.toughness === token.toughness);
+            return found.filter(token => token.abilities || !described(token)).slice(0, 6);
         }
 
         // Itens de menu "Criar ficha: ..." para a carta clicada
