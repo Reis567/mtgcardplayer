@@ -670,8 +670,8 @@ const BT = (function () {
             if (!sticky) setTimeout(() => dropTick(node), ms + ((item.unread || []).length ? 2500 : 0));
         });
         placeTicker(fresh.length ? fresh[fresh.length - 1].seat : null);
-        // Nunca mais que tres na tela (dois no celular): os mais antigos que somem sozinhos saem primeiro
-        let extra = feedBox.children.length - (sheetMode() ? 2 : 3);
+        // Nunca mais que dois na tela: tres ja alcancam o cabecalho do assento: os mais antigos que somem sozinhos saem primeiro
+        let extra = feedBox.children.length - 2;
         [...feedBox.children].forEach(node => {
             if (extra > 0 && !node.classList.contains('is-sticky')) { node.remove(); extra -= 1; }
         });
@@ -689,7 +689,11 @@ const BT = (function () {
         const rect = area && area.getClientRects().length ? area.getBoundingClientRect() : null;
         feedBox.classList.toggle('is-seat', !!rect);
         if (!rect) {
-            feedBox.style.right = feedBox.style.bottom = '';
+            feedBox.style.right = '';
+            // Celular: logo acima da doca do bot (ou das zonas, se a doca nao estiver na tela)
+            const floor = dock && !dock.hidden && dock.classList.contains('is-phone') ? dock : document.querySelector('.my-zones-row');
+            const top = floor && floor.getClientRects().length ? floor.getBoundingClientRect().top : 0;
+            feedBox.style.bottom = top ? Math.max(8, Math.round(window.innerHeight - top) + 8) + 'px' : '';
             return;
         }
         feedBox.style.right = Math.max(8, Math.round(document.documentElement.clientWidth - rect.right) + 10) + 'px';
