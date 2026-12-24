@@ -3,7 +3,9 @@ import json
 import re
 import time
 from datetime import timedelta
+from pathlib import Path
 
+from django.conf import settings
 from django.test import TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -173,8 +175,10 @@ class ReplayFrameTests(ReplayBase):
         turns = response.context['page_data']['turns']
         self.assertEqual([turn['frame'].get('daynight') for turn in turns[:3]], [None, 'night', None])
         html = response.content.decode()
-        self.assertIn('turn.frame.daynight', html)      # a pagina desenha a etiqueta Dia/Noite
-        self.assertIn('rp-badge-a', html)               # e o sinal de anotacao na miniatura
+        self.assertIn('js/replay.js', html)             # a mesa e desenhada pelo script do replay,
+        script = (Path(settings.BASE_DIR) / 'static' / 'js' / 'replay.js').read_text(encoding='utf-8')
+        self.assertIn('rpDayNight', script)             # que poe a etiqueta Dia/Noite
+        self.assertIn('rp-badge-a', script)             # e o sinal de anotacao na miniatura
 
     def test_fim_de_partida_grava_o_ultimo_retrato(self):
         self.act(self.a, 'next_turn')
