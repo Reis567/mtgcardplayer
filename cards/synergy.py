@@ -732,6 +732,12 @@ def _member(theme, flags, cmc):
     elif theme == 'creaturespells':
         if flags & F_CREATURE:
             return 0.3
+    elif theme == 'ramp':
+        # Quem acelera a mana quer onde gastar: magicas com X e coisas grandes
+        if flags & F_XCOST:
+            return 0.7
+        if flags & F_BIG and cmc >= 6:
+            return 0.65
     return 0.0
 
 
@@ -745,6 +751,10 @@ def popularity(rank):
 # Estilos genericos demais para guiar a escolha de cartas: so entram ligados
 # quando o comandante nao tem coisa mais especifica
 SOFT_THEMES = {'combo', 'activated', 'doublers', 'commandzone', 'altwin', 'tutors', 'control'}
+
+# Estilos que coincidem com uma funcao do deck. Mais uma pedra de mana nao e "sinergia"
+# com um comandante de ramp: ela entra pela cota de ramp, que fica um pouco maior.
+ROLE_THEMES = {'ramp': 'ramp', 'draw': 'draw', 'control': 'removal'}
 
 
 def commander_themes(entry, limit=4):
@@ -840,6 +850,9 @@ class Scorer:
             match = max(text_match, member)
             if text_match and member:
                 match += 0.15
+            role = ROLE_THEMES.get(theme)
+            if match and role and record[R_ROLES] & _role_bits(role) and not member:
+                match = min(match, 0.36)  # abaixo do corte de sinergia; ainda desempata dentro da funcao
             if match:
                 parts.append((weight * match, BY_ID[theme]['name']))
 
@@ -966,6 +979,66 @@ def ranked(scorer, category):
     return result
 
 
+def goodstuff(scorer, creatures_only=False):
+    """As cartas mais usadas na identidade do comandante, com um empurrao para as que combinam."""
+    result = []
+    for record, strength, why, pop in scorer.pool():
+        flags = record[R_FLAGS]
+        if flags & F_LAND or not record[R_RANK]:
+            continue
+        if creatures_only and not flags & F_CREATURE:
+            continue
+        result.append((record, strength, why, pop * (1 + 0.6 * min(strength, 1.2))))
+    result.sort(key=lambda item: (-item[3], item[0][R_NAME]))
+    return result
+
+
+# Decks que vivem de magicas ou de permanentes que nao sao criaturas levam menos criaturas
+_FEW_CREATURES = {'spellslinger', 'storm', 'spellcopy', 'superfriends', 'counterspells', 'control', 'bigspells',
+                  'xspells', 'extraturns', 'wheels', 'stax', 'pillowfort', 'gravespells', 'cycling'}
+_SOME_CREATURES = {'artifacts', 'equipment', 'enchantress', 'auras', 'voltron', 'vehicles', 'sagas', 'treasure',
+                   'foodclue', 'mill', 'burn', 'groupslug', 'grouphug', 'lands', 'chaos', 'energy'}
+
+
+# Teto de cartas que nao sao criatura, por tipo: (tipo, teto comum, teto quando o deck e
+# sobre aquele tipo, estilos que contam). Sem isso um comandante sem tema vira uma pilha de
+# artefatos populares, e um de equipamentos leva 40 artefatos e 8 criaturas.
+TYPE_CAPS = [
+    (F_ARTIFACT, 18, 28, {'artifacts', 'equipment', 'vehicles', 'colorless', 'treasure', 'voltron', 'foodclue',
+                          'energy'}),
+    (F_ENCHANTMENT, 14, 28, {'enchantress', 'auras', 'sagas', 'voltron', 'pillowfort'}),
+    (F_INSTANT, 15, 24, {'spellslinger', 'storm', 'spellcopy', 'counterspells', 'control', 'flash', 'gravespells'}),
+    (F_SORCERY, 12, 18, {'spellslinger', 'storm', 'spellcopy', 'bigspells', 'xspells', 'gravespells', 'wheels',
+                         'extraturns', 'burn'}),
+    (F_PLANESWALKER, 4, 14, {'superfriends', 'proliferate'}),
+]
+
+
+def type_caps(scorer):
+    """[(bit do tipo, teto)] que valem para este comandante."""
+    themes = set(scorer.weights)
+    caps = []
+    for bit, limit, themed, styles in TYPE_CAPS:
+        if bit == F_ARTIFACT and not scorer.commander['identity']:
+            limit = 44  # deck incolor e feito de artefatos
+        elif themes & styles:
+            limit = themed
+        caps.append((bit, limit))
+    return caps
+
+
+def creature_minimum(scorer):
+    """Quantas criaturas a lista pronta leva no minimo, pelo estilo principal do comandante."""
+    ordered = sorted(scorer.weights, key=lambda theme: -scorer.weights[theme])
+    if not ordered:
+        return 22
+    if ordered[0] in _FEW_CREATURES:
+        return 8
+    if set(ordered[:3]) & (_FEW_CREATURES | _SOME_CREATURES):
+        return 16
+    return 22
+
+
 # ------------------------------------------------------------------- respostas
 
 def present(items, limit=None):
@@ -992,6 +1065,8 @@ def card_payload(record, row, strength=0.0, why=()):
         label = ROLE_LABELS.get(role)
         if label and label not in reasons and role != 'land':
             reasons.append(label)
+    if not reasons and not flags & F_LAND and record[R_RANK] and record[R_RANK] <= 3000:
+        reasons.append('Muito usada')
     return {
         'id': record[R_ID],
         'name': record[R_NAME],
@@ -1016,8 +1091,14 @@ SECTION_SIZES = {'synergy': 72, 'ramp': 30, 'draw': 30, 'removal': 30, 'wipe': 1
 def suggestions(scorer):
     """Sugestoes por secao para o comandante."""
     sections = []
+    role_bits = ROLE_RAMP | ROLE_DRAW | ROLE_REMOVAL | ROLE_WIPE | ROLE_PROTECTION | ROLE_COUNTER
     for category in CATEGORIES:
         items = ranked(scorer, category['id'])
+        if category['id'] == 'synergy' and len(items) < SECTION_SIZES['synergy']:
+            have = {item[0][R_ID] for item in items}
+            items = items + [item for item in goodstuff(scorer)
+                             if item[0][R_ID] not in have and not item[0][R_ROLES] & role_bits][
+                                 :SECTION_SIZES['synergy'] - len(items)]
         sections.append({
             'id': category['id'], 'name': category['name'], 'icon': category['icon'],
             'target': category['target'], 'desc': category['desc'],
@@ -1033,62 +1114,131 @@ NONBASIC_LANDS = {0: 16, 1: 8, 2: 15, 3: 21, 4: 26, 5: 29}
 CURVE_CAPS = {0: 4, 1: 11, 2: 17, 3: 16, 4: 12, 5: 8, 6: 5, 7: 4}
 
 
+ROLE_ORDER = ('ramp', 'draw', 'removal', 'wipe', 'protection')
+# Quantas cartas de cada funcao cabem alem da meta antes de o deck virar so aquilo
+ROLE_SLACK = {'ramp': 3, 'draw': 4, 'removal': 4, 'wipe': 2, 'protection': 3}
+
+
 def autobuild(scorer, commander_cost=''):
     """Lista pronta de 99 cartas: [(record, sinergia, motivos, quantidade)]."""
     targets = {c['id']: c['target'] for c in CATEGORIES}
     land_total = targets['land'] + (1 if scorer.commander.get('cmc', 0) >= 6 else 0)
     spell_total = 99 - land_total
 
+    themed_roles = {ROLE_THEMES[theme] for theme in scorer.weights if theme in ROLE_THEMES}
+    caps = {role: targets[role] + ROLE_SLACK[role] + (3 if role in themed_roles else 0) for role in ROLE_ORDER}
+    bits = {role: _role_bits(role) for role in ROLE_ORDER}
+
     picked = {}
     order = []
     curve = {}
-    role_count = {'ramp': 0, 'draw': 0, 'removal': 0, 'wipe': 0, 'protection': 0}
+    role_count = {role: 0 for role in ROLE_ORDER}
+    locked = set()  # cartas que entraram para bater a meta de uma funcao
+    kinds = type_caps(scorer)
+    kind_count = {bit: 0 for bit, _ in kinds}
+    kind_limit = dict(kinds)
 
-    def take(item, respect_curve=True):
+    def kind_of(record):
+        flags = record[R_FLAGS]
+        if flags & F_CREATURE:
+            return None
+        for bit, _ in kinds:
+            if flags & bit:
+                return bit
+        return None
+
+    def roles_of(record):
+        return [role for role in ROLE_ORDER if record[R_ROLES] & bits[role]]
+
+    def take(item, respect_curve=True, respect_caps=True, respect_kinds=None, reserve=0):
         record = item[0]
+        if respect_kinds is None:
+            respect_kinds = respect_caps
         if record[R_ID] in picked:
             return False
         slot = min(record[R_CMC], 7)
         if respect_curve and curve.get(slot, 0) >= CURVE_CAPS[slot]:
             return False
+        roles = roles_of(record)
+        if respect_caps and roles and role_count[roles[0]] >= caps[roles[0]]:
+            return False
+        kind = kind_of(record)
+        if respect_kinds and kind and kind_count[kind] >= kind_limit[kind] - (reserve if kind == F_ARTIFACT else 0):
+            return False
         picked[record[R_ID]] = item
         order.append(item)
         curve[slot] = curve.get(slot, 0) + 1
-        for role in role_count:
-            if record[R_ROLES] & _role_bits(role):
-                role_count[role] += 1
+        for role in roles:
+            role_count[role] += 1
+        if kind:
+            kind_count[kind] += 1
         return True
+
+    def drop(item):
+        record = item[0]
+        del picked[record[R_ID]]
+        order.remove(item)
+        curve[min(record[R_CMC], 7)] -= 1
+        for role in roles_of(record):
+            role_count[role] -= 1
+        kind = kind_of(record)
+        if kind:
+            kind_count[kind] -= 1
 
     synergy = ranked(scorer, 'synergy')
     functional = sum(targets[r] for r in role_count)
     core = spell_total - functional
 
-    # 1. O nucleo de sinergia
+    # 1. O nucleo de sinergia (guardando lugar entre os artefatos para as pedras de mana)
     for item in synergy:
         if len(order) >= core:
             break
-        take(item)
+        take(item, reserve=8)
 
     # 2. Cada funcao ate a meta, contando o que a sinergia ja trouxe
-    for role in ('ramp', 'draw', 'removal', 'wipe', 'protection'):
-        for item in ranked(scorer, role):
-            if role_count[role] >= targets[role] or len(order) >= spell_total:
-                break
-            take(item, respect_curve=role != 'wipe')
+    for role in ROLE_ORDER:
+        options = ranked(scorer, role)
+        for respect_kinds in (True, False):  # primeiro sem estourar um tipo de carta; depois o que houver
+            for item in options:
+                if role_count[role] >= targets[role] or len(order) >= spell_total:
+                    break
+                if take(item, respect_curve=role != 'wipe', respect_caps=False, respect_kinds=respect_kinds):
+                    locked.add(item[0][R_ID])
 
-    # 3. Sobrou espaco: mais sinergia e, no fim, as cartas mais usadas na identidade
+    # 3. Sobrou espaco: mais sinergia e depois as cartas mais usadas na identidade
     for item in synergy:
         if len(order) >= spell_total:
             break
         take(item)
-    if len(order) < spell_total:
-        rest = [(record, strength, why, pop) for record, strength, why, pop in scorer.pool()
-                if not record[R_FLAGS] & F_LAND and (record[R_ROLES] or strength)]
-        rest.sort(key=lambda item: -item[3])
-        for item in rest:
+    popular = goodstuff(scorer)
+    for respect_curve, respect_caps in ((True, True), (False, True), (False, False)):
+        for item in popular:
             if len(order) >= spell_total:
                 break
-            take(item, respect_curve=False)
+            take(item, respect_curve=respect_curve, respect_caps=respect_caps)
+
+    # 4. Criaturas de menos: troca as ultimas cartas que nao sao criatura pelas melhores criaturas
+    def creature_count():
+        return sum(1 for item in order if item[0][R_FLAGS] & F_CREATURE)
+
+    missing = creature_minimum(scorer) - creature_count()
+    if missing > 0:
+        # Nao mexe no que garante a meta de uma funcao (a unica limpeza de mesa, por exemplo)
+        replaceable = [item for item in reversed(order)
+                       if not item[0][R_FLAGS] & F_CREATURE and item[0][R_ID] not in locked
+                       and all(role_count[role] > targets[role] for role in roles_of(item[0]))]
+        for candidate in goodstuff(scorer, creatures_only=True):
+            if missing <= 0 or not replaceable:
+                break
+            if candidate[0][R_ID] in picked:
+                continue
+            out = replaceable.pop(0)
+            drop(out)
+            if take(candidate, respect_curve=False):
+                missing -= 1
+            else:
+                take(out, respect_curve=False, respect_caps=False)
+                replaceable.insert(0, out)
 
     result = [(record, strength, why, 1) for record, strength, why, _ in order]
 

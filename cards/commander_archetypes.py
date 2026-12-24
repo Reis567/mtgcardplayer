@@ -280,7 +280,7 @@ ARCHETYPES = [
       strong=[
           r'search your library for [^.]{0,60}land cards?[^.]{0,80}(onto the battlefield|put (it|them|that card) onto)',
           r'add [^.]{0,40}mana[^.]{0,30}for each', r'add \{.\}\{.\}',
-          r'adds? (one|two|three|x|an additional|that much) mana', r'mana of any (color|type|one color)',
+          r'adds? (one|two|three|x|an additional|that much) mana', r'add [^.]{0,40}mana of any (color|type|one color)',
           r'(double|triple)s? [^.]{0,30}mana', r'play (an|two|three) additional lands?',
           r'put [^.]{0,40}land cards? [^.]{0,40}onto the battlefield',
           r'whenever you tap [^.]{0,30}for mana', r'\{t\}: add',
@@ -512,7 +512,7 @@ ARCHETYPES = [
     A('chaos', 'Caos', 'mesa', 'shuffle',
       'Efeitos aleatórios que bagunçam a partida',
       strong=[
-          r'at random', r'exchange [^.]{0,40}(life totals?|hands?)',
+          r'at random|chooses? a random|\ba random (card|nonland|opponent|player|creature|permanent|spell)', r'exchange [^.]{0,40}(life totals?|hands?)',
           r'each player [^.]{0,40}(shuffles|exchanges|passes)',
       ]),
     A('coins', 'Moedas e dados', 'mesa', 'dice-five',
