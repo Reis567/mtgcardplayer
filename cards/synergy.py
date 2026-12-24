@@ -118,11 +118,12 @@ _LAND_WORDS = r'(basic |snow )?(land|forest|plains|island|swamp|mountain|gate|de
 ROLE_PATTERNS = [
     (ROLE_RAMP, [
         r'\{t\}[^:\n]{0,40}: add ',
+        r'\{t\}[^:\n]{0,40}: [^\n]{0,70}\badd (one|two|three|x|an amount of|that much|\{[wubrgc\d])',
         r'search your library for [^.]{0,80}%s cards?[^.]{0,120}(onto the battlefield|put (it|them|that card|one) onto)' % _LAND_WORDS,
         r'put [^.]{0,50}land cards? [^.]{0,60}onto the battlefield',
         r'you may play (an|two|up to \w+) additional lands?',
         r'creates? (two|three|four|five|x|that many|\d+) [^.]{0,40}treasure tokens?',
-        r'(whenever|at the beginning of)[^.]{0,120}creates? a[^.]{0,30}treasure token',
+        r'(whenever|at the beginning of)[^\n]{0,160}creates? a[^.]{0,30}treasure token',
         r'whenever you tap a[^.]{0,30} for mana, add',
         r'lands? you control[^.]{0,40}(has|have|gains?) "\{t\}: add',
         r'enchanted land is tapped for mana[^.]{0,40}adds?',
@@ -134,11 +135,11 @@ ROLE_PATTERNS = [
         r'(whenever|at the beginning of)[^.,]{0,140},[^.]{0,90}\bdraws? a card',
         r'draw (a|an additional) card\.? ?(then|you lose|and)',
         r'^draw a card\.?$',
-        r'look at the top [^.]{0,40}put (one|two|\w+) of them into your hand',
+        r'look at the top [^\n]{0,60}put (one|two|\w+) of them into your hand',
         r'exile the top [^.]{0,60}of your library.{0,120}you may (play|cast)',
     ]),
     (ROLE_REMOVAL, [
-        r'(destroy|exile) (up to (one|two|three|x) )?(other |another )?target (?!card|spell|player|opponent)[^.]{0,60}(creature|permanent|artifact|enchantment|planeswalker|nonland)s?\b(?! (card|spell))',
+        r'(destroy|exile) (up to (one|two|three|x) )?(other |another )?target (?!card|spell|player|opponent)[^.]{0,60}(creature|permanent|artifact|enchantment|planeswalker|nonland)s?\b(?! (card|spell|you control|you own))',
         r'deals? (\d+|x|that much) damage to (any target|target creature|target attacking|up to \w+ target|each of up to)',
         r'target creature gets -(\d+|x)/-(\d+|x)',
         r'\bfights? (up to one )?(other |another )?target',
@@ -226,11 +227,13 @@ def graveyard_objects(text, creature=False):
 _TRIBE_AGAINST = r"(blocked by an? |blocking an? |protection from |non-?|destroy (target|all|each) |damage to (target|each|all) |isn't an? |other than an? |except (for )?)"
 _NOT_RAMP = re.compile(
     r'as an additional cost to cast this spell, sacrifice a land|'
-    r'(its controller|that player|that spell\'s controller|target opponent|each opponent) creates? [^.]{0,30}treasure'
+    r'(its controller|that player|that spell\'s controller|target opponent|each opponent) creates? [^.]{0,30}treasure|'
+    r'becomes? a treasure'
 )
 _BASIC_WORDS = [('W', 'plains'), ('U', 'island'), ('B', 'swamp'), ('R', 'mountain'), ('G', 'forest')]
 
 _lock = threading.Lock()
+_TESTING = bool(getattr(settings, 'TESTING', False))
 _state = {
     'index': None, 'signature': None, 'file_time': 0.0, 'used': 0.0, 'checked': 0.0, 'asked': 0.0,
     'building': False, 'watcher': False, 'error': '',
@@ -631,6 +634,9 @@ def get_index():
     """
     now = time.time()
     index = _state['index']
+    if _TESTING:
+        # Nos testes o indice e o que o proprio teste montou (install_index); nada de disco nem de fundo
+        return index
     if index is not None and now - _state['checked'] < CHECK_EVERY:
         _state['used'] = now
         return index
@@ -654,6 +660,12 @@ def get_index():
     if not _state['building'] and now - _state['asked'] > REBUILD_EVERY and _state['signature'] != _signature():
         _rebuild_in_background()
     return index
+
+
+def install_index(index):
+    """Poe um indice pronto em uso (testes) ou tira o que estava (None)."""
+    with _lock:
+        _state.update(index=index, checked=time.time(), used=time.time())
 
 
 def is_building():
