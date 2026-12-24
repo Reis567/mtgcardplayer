@@ -567,6 +567,15 @@ def undo_committed(game_id):
     undo_store.committed(str(game_id))
 
 
+def undo_expired(game):
+    """REPLAY: partida terminada ha mais tempo que o prazo do golpe final: nao se desfaz mais.
+
+    E o mesmo prazo com que a pilha guardada e descartada num reinicio; aqui ele vale
+    tambem para a pilha que ficou na memoria do processo."""
+    from . import undo_store
+    return undo_store.finished_too_long(game.status, game.finished_at)
+
+
 def undo_clear(game_id):
     """REPLAY: partida encerrada fora da mesa (botao das paginas): a pilha some de vez."""
     from . import undo_store
@@ -1561,7 +1570,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'notes': notes,
                 'daynight': table_now.get('daynight'),
                 # Quem pode desfazer agora (so o autor da ultima jogada da mesa) e o que seria desfeito
-                'undo': undo_info(game.id),
+                'undo': None if undo_expired(game) else undo_info(game.id),   # REPLAY: prazo do golpe final
                 # Relogio: inicio da partida, inicio do turno e tempo somado de cada jogador
                 'clock': {
                     'now': time.time(),
@@ -1677,6 +1686,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # REPLAY: partida encerrada a mao (sem vencedor) nao aceita desfazer, como nao aceita jogada
         if Game.objects.filter(id=self.game_id, status='finished', winner__isnull=True).exists():
             return {'success': False, 'error': 'Esta partida foi encerrada.'}
+        # REPLAY: com vencedor, o golpe final so se desfaz dentro do prazo (mesmo sem reinicio)
+        ended = Game.objects.filter(id=self.game_id, status='finished').only('status', 'finished_at').first()
+        if ended is not None and undo_expired(ended):
+            return {'success': False, 'error': 'Esta partida já terminou há tempo demais para desfazer.'}
         with _table_lock(self.game_id):
             current = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
             restore_snapshot(game_key, entry['snap'])

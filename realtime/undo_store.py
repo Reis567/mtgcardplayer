@@ -121,6 +121,12 @@ def _write_mark(game_key, mark):
     GameUndoMark.objects.create(game_id=game_key, last_action=mark[0], undo_cids=mark[1])
 
 
+def finished_too_long(status, finished_at):
+    """Partida terminada ha mais tempo que o prazo do golpe final (ou sem a hora do fim)."""
+    return status == 'finished' and (
+        finished_at is None or finished_at < timezone.now() - timedelta(minutes=FINISHED_KEEP_MINUTES))
+
+
 def _why_not_valid(game_key, mark):
     """A pilha gravada ainda fala da partida como ela esta? Devolve o motivo quando nao."""
     from game.models import Game
@@ -128,8 +134,7 @@ def _why_not_valid(game_key, mark):
     if game is None:
         return 'a partida nao existe mais'
     status, finished_at = game
-    if status == 'finished' and (
-            finished_at is None or finished_at < timezone.now() - timedelta(minutes=FINISHED_KEEP_MINUTES)):
+    if finished_too_long(status, finished_at):
         return 'a partida terminou'
     if mark is None:
         return 'nao ha marca de ate onde ela acompanhou a partida'

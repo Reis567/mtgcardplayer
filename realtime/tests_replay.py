@@ -481,6 +481,37 @@ class UndoDuravelTests(TransactionTestCase):
         self.assertFalse(self.act(self.a, 'undo')['success'])
         self.assertEqual(Game.objects.get(id=self.game.id).status, 'finished')
 
+    def state(self, gp):
+        consumer = consumers.GameConsumer()
+        consumer.game_id, consumer.player_id, consumer.seat = self.key, str(gp.player_id), gp.seat_position
+        return consumers.GameConsumer.__dict__['get_game_state'].func(consumer)
+
+    def test_prazo_do_golpe_final_vale_tambem_sem_reinicio(self):
+        """A tela de fim oferece o desfazer a quem deu o golpe. A pilha que ficou na memoria do
+        processo nao pode reabrir, dias depois, uma partida que terminou: vale o mesmo prazo."""
+        self.act(self.a, 'change_life', {'target_seat': 1, 'delta': -40})
+        self.assertEqual(Game.objects.get(id=self.game.id).status, 'finished')
+        self.assertEqual(self.state(self.a)['undo'], {'seat': 0, 'label': 'mudar a vida'})
+        Game.objects.filter(id=self.game.id).update(
+            finished_at=timezone.now() - timedelta(minutes=undo_store.FINISHED_KEEP_MINUTES + 1))
+        self.assertIsNone(self.state(self.a)['undo'])
+        result = self.act(self.a, 'undo')
+        self.assertFalse(result['success'])
+        self.assertIn('terminou', result['error'])
+        game = Game.objects.get(id=self.game.id)
+        self.assertEqual((game.status, game.winner_id), ('finished', self.a.id))
+        self.assertEqual(GamePlayer.objects.get(id=self.b.id).life, 0)
+
+    def test_dentro_do_prazo_o_golpe_final_se_desfaz_sem_reinicio(self):
+        self.act(self.a, 'change_life', {'target_seat': 1, 'delta': -40})
+        Game.objects.filter(id=self.game.id).update(
+            finished_at=timezone.now() - timedelta(minutes=undo_store.FINISHED_KEEP_MINUTES - 5))
+        self.assertEqual(self.state(self.a)['undo'], {'seat': 0, 'label': 'mudar a vida'})
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        game = Game.objects.get(id=self.game.id)
+        self.assertEqual((game.status, game.winner_id, game.finished_at), ('active', None, None))
+        self.assertIsNone(self.state(self.a)['undo'])
+
     def test_limpeza_apaga_a_pilha_de_partida_terminada_ha_mais_de_uma_hora(self):
         other, other_seats = make_game()
         self.act(other_seats[0], 'change_life', {'target_seat': 1, 'delta': -40}, game=other)
