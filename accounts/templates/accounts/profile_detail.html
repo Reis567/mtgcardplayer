@@ -62,10 +62,10 @@
                 <div class="list">
                     {% for seat in live %}
                     <div class="list-item live-item">
-                        <span class="grow">
+                        <a class="grow" href="{% url 'game_summary' seat.game_id %}" style="color: inherit" title="Ver o resumo da partida">
                             <span class="truncate" style="display: block">{{ seat.game.lobby.name|default:"Partida de Commander" }}</span>
                             <span class="tiny dim truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; {{ seat.game.created_at|date:"d/m/Y H:i" }} &middot; turno {{ seat.game.turn_number }}</span>
-                        </span>
+                        </a>
                         {% if seat.can_close %}
                         <span class="live-item-actions">
                             <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} Voltar</a>
@@ -83,7 +83,7 @@
             {% if recent %}
             <div class="list">
                 {% for seat in recent %}
-                <a class="list-item" href="/game/{{ seat.game_id }}/">
+                <a class="list-item" href="{% url 'game_summary' seat.game_id %}">
                     <span class="grow">
                         <span class="truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }}</span>
                         <span class="tiny dim">{{ seat.game.created_at|date:"d/m/Y" }} &middot; turno {{ seat.game.turn_number }}</span>

@@ -94,10 +94,9 @@ class GameView(View):
         if not game_player:
             return redirect('lobby_list')
 
-        # Encerrada a mao, sem vencedor: nao ha mesa para onde voltar
+        # Encerrada a mao, sem vencedor: nao ha mesa para onde voltar, so o resumo
         if game.status == 'finished' and not game.winner_id:
-            messages.info(request, 'Essa partida foi encerrada.')
-            return redirect('lobby_list')
+            return redirect('game_summary', game_id=game.id)
 
         # Buscar dados do jogo
         players = game.players.select_related('player', 'deck__commander').all()
@@ -496,3 +495,133 @@ class GameCloseView(View):
             return JsonResponse({'ok': True, 'closed_now': closed_now})
         messages.success(request, 'Partida encerrada.' if closed_now else 'Essa partida já estava encerrada.')
         return redirect(_safe_next(request, '/lobby/'))
+
+
+EXIT_CAUSES = {'concede': 'Concedeu', 'life': 'Vida zerada', 'commander': 'Dano de comandante'}
+
+# (chave em stats.build_summary, rotulo, explicacao)
+NUMBER_ROWS = [
+    ('actions', 'Jogadas registradas', 'Tudo o que o jogador fez e a mesa anotou'),
+    ('draws', 'Cartas compradas', 'Sem contar a mão inicial'),
+    ('onto_field', 'Cartas postas no campo', 'Da mão, do comando, do cemitério ou do exílio'),
+    ('commander_casts', 'Comandante no campo', 'Vezes que saiu da zona de comando'),
+    ('to_graveyard', 'Cartas para o cemitério', 'Inclui as trituradas'),
+    ('to_exile', 'Cartas exiladas', ''),
+    ('discards', 'Descartes ao acaso', ''),
+    ('tokens', 'Fichas criadas', ''),
+    ('life_lost', 'Vida perdida', 'Soma de todas as quedas de vida'),
+    ('life_gained', 'Vida ganha', ''),
+    ('dice', 'Dados e moedas', ''),
+    ('turns', 'Turnos jogados', 'Turnos já terminados em que era a vez do jogador'),
+]
+
+
+class GameSummaryView(View):
+    """Pagina da partida: quem jogou, como terminou, numeros e o registro inteiro."""
+
+    def get(self, request, game_id):
+        from lobby.models import Lobby
+        from .stats import (COUNTER_LABELS, LOG_GROUPS, RESULT_LIVE, RESULT_NONE, RESULT_WON,
+                            build_summary, format_duration, seat_result)
+
+        player = get_current_player(request)
+        if not player:
+            return redirect('login')
+
+        game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
+        seats = list(game.players.select_related(
+            'player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
+        summary = build_summary(game, seats)
+        my_seat = next((seat for seat in seats if seat.player_id == player.id), None)
+        finished = game.status == 'finished'
+        titles = (game.table_state or {}).get('titles') or {}
+
+        for seat in seats:
+            seat.result = seat_result(game, seat)
+            seat.exit = summary['exits'].get(seat.id)
+            seat.numbers = summary['numbers'][seat.id]
+            seat.damage = summary['damage_taken'][seat.id]
+            seat.marks = [
+                {'color': color, 'label': label, 'amount': int((seat.counters or {}).get(color) or 0)}
+                for color, label in COUNTER_LABELS.items() if int((seat.counters or {}).get(color) or 0) > 0
+            ]
+            seat.commanders = summary['casts'].get(seat.id) or [
+                {'name': card.name, 'image': card.image_normal or '', 'casts': 0}
+                for card in (seat.deck.commander, seat.deck.partner_commander) if card
+            ]
+            seat.is_monarch = titles.get('monarch') == seat.seat_position
+            seat.has_initiative = titles.get('initiative') == seat.seat_position
+            seat.is_active = not finished and seat.seat_position == game.active_player_seat
+            turns = seat.numbers['turns']
+            seat.turn_average = format_duration(seat.numbers['turn_seconds'] / turns) if turns else None
+
+            if seat.result == RESULT_WON:
+                seat.state = ('Venceu', 'chip-brass', 'trophy')
+            elif seat.exit:
+                seat.state = (EXIT_CAUSES[seat.exit['cause']], 'chip-blood',
+                              'flag' if seat.exit['cause'] == 'concede' else 'skull')
+            elif not seat.is_alive:
+                seat.state = ('Eliminado', 'chip-blood', 'skull')
+            elif seat.result == RESULT_LIVE:
+                seat.state = ('Em jogo', 'chip-moss', 'play')
+            elif seat.result == RESULT_NONE:
+                seat.state = ('Sem resultado', '', 'minus-circle')
+            else:
+                seat.state = ('Derrotado', 'chip-blood', 'skull')
+
+        # Vencedor primeiro, depois quem ficou de pe, depois quem saiu (o ultimo a sair antes)
+        exits_total = len(summary['exits'])
+
+        def place(seat):
+            if seat.result == RESULT_WON:
+                return (0, 0)
+            if seat.is_alive:
+                return (1, seat.seat_position)
+            if seat.exit:
+                return (2, exits_total - seat.exit['order'])
+            return (3, seat.seat_position)
+        ranked = sorted(seats, key=place)
+
+        number_rows = [
+            {'label': label, 'hint': hint, 'cells': [seat.numbers[key] for seat in seats]}
+            for key, label, hint in NUMBER_ROWS if any(seat.numbers[key] for seat in seats)
+        ]
+        if any(seat.turn_average for seat in seats):
+            number_rows.append({'label': 'Tempo médio por turno', 'hint': 'Do começo do turno até passar a vez',
+                                'cells': [seat.turn_average or '–' for seat in seats]})
+
+        winner = game.winner if finished and game.winner_id else None
+        hero_seat = next((seat for seat in seats if winner and seat.id == winner.id), ranked[0] if ranked else None)
+        closing = summary['closing']
+        return render(request, 'game/game_summary.html', {
+            'game': game,
+            'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
+            'seats': seats,
+            'ranked': ranked,
+            'my_seat': my_seat,
+            'finished': finished,
+            'winner_seat': hero_seat if winner else None,
+            'no_result': finished and not winner,
+            'closing': closing,
+            'active_seat': next((seat for seat in seats if seat.is_active), None),
+            'hero_art': next((c['image'] for c in (hero_seat.commanders if hero_seat else []) if c['image']), ''),
+            'duration': format_duration(summary['seconds']) if summary['plays'] > 1 else None,
+            'last_play': summary['last_play'],
+            'turn_average': format_duration(summary['turn_average']) if summary['turns_measured'] else None,
+            'log_total': summary['log_total'],
+            'number_rows': number_rows,
+            'has_damage': any(seat.damage for seat in seats),
+            'show_life_chart': summary['life_events'] >= 2,
+            'page_data': {
+                'players': [{
+                    'seat': seat.seat_position, 'nickname': seat.player.nickname,
+                    'photo_url': seat.player.photo_url, 'avatar_color': seat.player.avatar_color or '#c9a24b',
+                    'life': seat.life,
+                } for seat in seats],
+                'life': {seat.seat_position: summary['life_series'][seat.id] for seat in seats},
+                'last_turn': summary['last_turn'],
+                'groups': [[key, label] for key, label, _types in LOG_GROUPS] + [['other', 'Outras']],
+                'log': summary['log'],
+            },
+            'active_page': 'lobby',
+        })

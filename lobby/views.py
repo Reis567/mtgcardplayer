@@ -157,7 +157,7 @@ class LobbyDetailView(View):
                 if lobby.status != 'finished':
                     Lobby.objects.filter(id=lobby.id).update(status='finished')
                 messages.info(request, 'A partida dessa mesa já foi encerrada. Abra outra mesa para jogar de novo.')
-                return redirect('lobby_list')
+                return redirect('game_summary', game_id=lobby.game.id)
             return redirect('game_play', game_id=lobby.game.id)
 
         lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()

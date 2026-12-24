@@ -1,9 +1,11 @@
 import uuid
+from datetime import timedelta
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import PlayerProfile
 from accounts.views import ACCESS_SESSION_KEY, PLAYER_SESSION_KEY
@@ -13,6 +15,7 @@ from lobby.models import Lobby, LobbyPlayer
 from lobby.start import start_game
 
 from .models import Game, GameAction, GamePlayer
+from .stats import last_plays
 
 
 def make_card(name, type_line='Legendary Creature', **extra):
@@ -182,7 +185,7 @@ class CloseGameTests(TableTestCase):
 
         self.client.post(self.url)
         response = self.client.get(reverse('lobby_detail', args=[lobby.id]))
-        self.assertRedirects(response, reverse('lobby_list'), fetch_redirect_response=False)
+        self.assertRedirects(response, reverse('game_summary', args=[self.game.id]), fetch_redirect_response=False)
         # Quem ficou com a sala de espera aberta nao e mandado para a partida morta
         result = start_game(lobby.id)
         self.assertFalse(result['success'])
@@ -191,8 +194,7 @@ class CloseGameTests(TableTestCase):
         self.login(self.ana)
         self.client.post(self.url)
         response = self.client.get(reverse('game_play', args=[self.game.id]))
-        self.assertEqual(response.status_code, 302)
-        self.assertNotEqual(response['Location'], reverse('game_play', args=[self.game.id]))
+        self.assertRedirects(response, reverse('game_summary', args=[self.game.id]), fetch_redirect_response=False)
 
     def test_perfil_lista_em_andamento_com_botao(self):
         self.login(self.ana)
@@ -203,3 +205,141 @@ class CloseGameTests(TableTestCase):
         # Quem nao esta na partida ve a lista sem o botao
         self.login(self.caio)
         self.assertNotContains(self.client.get('/perfis/ana/'), self.url)
+
+
+def log(game, seat, action_type, text, data=None, turn=1):
+    return GameAction.objects.create(
+        game=game, player=seat, action_type=action_type, display_text=text, data=data or {},
+        turn_number=turn, phase='main1')
+
+
+class GameSummaryTests(TableTestCase):
+    def setUp(self):
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+        self.caio = make_profile('Caio')
+        self.duda = make_profile('Duda')
+        decks = [make_deck(p, f'Deck {p.nickname}') for p in (self.ana, self.bia, self.caio)]
+        self.game, (self.s_ana, self.s_bia, self.s_caio) = make_game(
+            list(zip((self.ana, self.bia, self.caio), decks)), lobby_name='Mesa do resumo')
+        self.url = reverse('game_summary', args=[self.game.id])
+
+    def play_to_the_end(self):
+        """Bia concede, Caio cai por dano de comandante de Ana: Ana vence."""
+        game = self.game
+        log(game, self.s_ana, 'draw', 'Ana comprou uma carta', {'card': 'Forest'})
+        log(game, self.s_ana, 'zone_change', 'Ana comprou uma carta', {'card': 'uma carta', 'from': 'library', 'to': 'hand'})
+        log(game, self.s_ana, 'zone_change', 'Ana moveu Forest de hand para battlefield',
+            {'card': 'Forest', 'from': 'hand', 'to': 'battlefield'})
+        log(game, self.s_ana, 'zone_change', 'Ana moveu Comandante de command para battlefield',
+            {'card': 'Comandante', 'from': 'command', 'to': 'battlefield'})
+        log(game, self.s_bia, 'zone_change', 'Bia triturou 3: A, B, C',
+            {'cards': ['A', 'B', 'C'], 'from': 'library', 'to': 'graveyard', 'mill': True})
+        log(game, self.s_bia, 'create_token', 'Bia criou 3x Soldado', {'token_name': 'Soldado', 'count': 3})
+        log(game, self.s_ana, 'life_change', 'Bia: 40 -> 31', {'target': 'Bia', 'old': 40, 'new': 31})
+        log(game, self.s_bia, 'life_change', 'Bia: 31 -> 35', {'target': 'Bia', 'old': 31, 'new': 35})
+        log(game, self.s_ana, 'turn_change', 'Turno 2 - Bia', turn=2)
+        log(game, self.s_bia, 'concede', 'Bia concedeu', turn=2)
+        log(game, self.s_ana, 'life_change', 'Caio: 40 -> 0', {'target': 'Caio', 'old': 40, 'new': 0}, turn=2)
+        log(game, self.s_ana, 'life_change', 'Caio: 0 -> 12', {'target': 'Caio', 'old': 0, 'new': 12}, turn=2)
+        log(game, self.s_ana, 'life_change', 'Caio: dano de comandante de Comandante 0 -> 12, vida 12 -> 0',
+            {'target': 'Caio', 'commander': 'Comandante', 'old': 0, 'new': 12}, turn=2)
+        GamePlayer.objects.filter(id=self.s_bia.id).update(is_alive=False, has_lost=True, life=35)
+        GamePlayer.objects.filter(id=self.s_caio.id).update(is_alive=False, has_lost=True, life=0, poison_counters=3)
+        GamePlayer.objects.filter(id=self.s_ana.id).update(has_won=True, counters={'green': 2})
+        Game.objects.filter(id=game.id).update(status='finished', winner=self.s_ana, turn_number=2)
+
+    def test_precisa_de_perfil(self):
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_partida_em_andamento(self):
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Partida em andamento')
+        self.assertContains(response, reverse('game_close', args=[self.game.id]))
+        self.assertContains(response, 'Voltar para a mesa')
+        self.assertFalse(response.context['show_life_chart'])
+        # Quem nao joga ve o resumo, sem os botoes da partida
+        self.login(self.duda)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, reverse('game_close', args=[self.game.id]))
+        self.assertNotContains(response, 'Voltar para a mesa')
+
+    def test_partida_com_vencedor(self):
+        self.play_to_the_end()
+        self.login(self.duda)
+        # sessao, perfil (3x: middleware, view, barra), partida, jogadores, registro, comandantes, mesa
+        with self.assertNumQueries(9):
+            response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Ana venceu')
+        context = response.context
+        self.assertEqual([seat.player.nickname for seat in context['ranked']], ['Ana', 'Caio', 'Bia'])
+        by_name = {seat.player.nickname: seat for seat in context['seats']}
+        self.assertEqual(by_name['Ana'].state[0], 'Venceu')
+        self.assertEqual(by_name['Bia'].exit, {'order': 1, 'cause': 'concede', 'commander': None})
+        # A primeira queda de Caio foi desfeita (vida voltou); vale a do dano de comandante
+        self.assertEqual(by_name['Caio'].exit, {'order': 2, 'cause': 'commander', 'commander': 'Comandante'})
+        ana, bia, caio = (by_name[name].numbers for name in ('Ana', 'Bia', 'Caio'))
+        self.assertEqual((ana['draws'], ana['onto_field'], ana['commander_casts']), (2, 2, 1))
+        self.assertEqual((bia['to_graveyard'], bia['tokens']), (3, 3))
+        self.assertEqual((bia['life_lost'], bia['life_gained']), (9, 4))
+        self.assertEqual((caio['life_lost'], caio['life_gained']), (52, 12))
+        self.assertTrue(context['show_life_chart'])
+        self.assertEqual(context['page_data']['life'][self.s_caio.seat_position][-1][1], 0)
+        self.assertEqual(len(context['page_data']['log']), context['log_total'])
+        self.assertEqual(context['log_total'], 14)
+
+    def test_dano_de_comandante_e_marcadores(self):
+        from .models import GameObject
+        commander = GameObject.objects.create(
+            game=self.game, card=self.s_ana.deck.commander, owner=self.s_ana, controller=self.s_ana,
+            zone='command', is_commander=True, commander_cast_count=2)
+        Game.objects.filter(id=self.game.id).update(table_state={
+            'cmd_damage': {str(self.s_bia.seat_position): {str(commander.id): 21, 'lixo': 'x'}},
+            'titles': {'monarch': self.s_caio.seat_position},
+        })
+        GamePlayer.objects.filter(id=self.s_bia.id).update(poison_counters=4, counters={'red': 2, 'blue': 0})
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        by_name = {seat.player.nickname: seat for seat in response.context['seats']}
+        hit = by_name['Bia'].damage[0]
+        self.assertEqual((hit['name'], hit['amount'], hit['lethal'], hit['owner']),
+                         (self.s_ana.deck.commander.name, 21, True, self.s_ana))
+        self.assertEqual(by_name['Bia'].marks, [{'color': 'red', 'label': 'vermelho', 'amount': 2}])
+        self.assertEqual(by_name['Ana'].commanders[0]['casts'], 2)
+        self.assertTrue(by_name['Caio'].is_monarch)
+        self.assertContains(response, '4 de veneno')
+
+    def test_encerrada_sem_vencedor(self):
+        self.login(self.ana)
+        self.client.post(reverse('game_close', args=[self.game.id]))
+        response = self.client.get(self.url)
+        self.assertContains(response, 'Encerrada sem vencedor')
+        self.assertContains(response, 'Ana encerrou a partida em')
+        self.assertEqual({seat.state[0] for seat in response.context['seats']}, {'Sem resultado'})
+        self.assertNotContains(response, reverse('game_close', args=[self.game.id]))
+        # O aviso de encerramento nao conta como jogada nem estica o tempo de jogo
+        self.assertEqual(response.context['seats'][0].numbers['actions'], 0)
+        self.assertIsNone(response.context['duration'])
+
+    def test_encerrada_pelo_botao_da_mesa(self):
+        """A mesa (consumer) grava o encerramento como acao 'manual', dias depois da ultima jogada."""
+        Game.objects.filter(id=self.game.id).update(status='finished', finished_at=timezone.now())
+        closing = log(self.game, self.s_bia, 'manual', 'Bia encerrou a partida', turn=2)
+        GameAction.objects.filter(id=closing.id).update(timestamp=timezone.now() + timedelta(days=3))
+        self.game.refresh_from_db()
+        before = GameAction.objects.filter(game=self.game).exclude(id=closing.id).latest('timestamp').timestamp
+
+        self.assertEqual(last_plays([self.game])[self.game.id], before)
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'Encerrada sem vencedor')
+        self.assertContains(response, 'Bia encerrou a partida em')
+        self.assertEqual({seat.state[0] for seat in response.context['seats']}, {'Sem resultado'})
+
+    def test_partida_inexistente(self):
+        self.login(self.ana)
+        self.assertEqual(self.client.get(reverse('game_summary', args=[uuid.uuid4()])).status_code, 404)

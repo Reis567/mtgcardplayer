@@ -143,7 +143,7 @@
         .live-main { flex: 1 1 100%; gap: 12px; }
         .live-row .avatar-stack { display: none; }
         .live-actions { flex: 1 1 100%; }
-        .live-actions > .btn, .live-actions > form { flex: 1 1 0; min-width: 0; }
+        .live-actions > .btn:not(.btn-icon), .live-actions > form { flex: 1 1 0; min-width: 0; }
         .live-actions form .btn { width: 100%; }
         .live-more { padding: 10px 16px; }
         .live-long { display: none; }
@@ -171,6 +171,7 @@
                 <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
             </a>
             <div class="live-actions">
+                <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
                 <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Voltar<span class="live-long"> para a partida</span></span></a>
                 {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}
             </div>
@@ -384,7 +385,7 @@
                 <div class="panel-head"><h3>{% icon 'clock-counter-clockwise' %} Últimas partidas</h3></div>
                 <div class="list">
                     {% for game in recent_games %}
-                    <div class="list-item game-item">
+                    <a class="list-item game-item" href="{% url 'game_summary' game.id %}" title="Ver o resumo da partida">
                         {% avatar game.winner.player 'sm' %}
                         <span class="game-main">
                             <b class="truncate">{{ game.winner.player.nickname }} venceu</b>
@@ -394,7 +395,7 @@
                                 <span>{{ game.when|date:"d/m" }} &middot; {{ game.turn_number }} turno{{ game.turn_number|pluralize }}</span>
                             </span>
                         </span>
-                    </div>
+                    </a>
                     {% endfor %}
                 </div>
             </div>

@@ -1,0 +1,515 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} - Partida - MTG Commander{% endblock %}
+
+{% block extra_css %}
+<style>
+    .match { --amethyst: #9a7bd1; }
+    .crumb { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; color: var(--bone-3); font-size: .86rem; max-width: 100%; }
+    .crumb a { display: inline-flex; align-items: center; gap: 6px; color: var(--bone-2); flex: none; }
+    .crumb a:hover { color: var(--bone); }
+
+    /* Cabecalho */
+    .match-hero { position: relative; padding: 0; overflow: hidden; }
+    .match-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; opacity: .2; filter: saturate(1.1); -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 85%); mask-image: linear-gradient(100deg, transparent 30%, #000 85%); pointer-events: none; }
+    .match-hero > :not(.match-bg) { position: relative; }
+    .match-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap; padding: 28px 30px 0; }
+    .match-head h1 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); overflow-wrap: anywhere; }
+    .match-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--bone-2); font-size: .9rem; }
+    .match-meta > span { display: inline-flex; align-items: center; gap: 7px; }
+    .match-meta .icon { color: var(--bone-3); }
+    .match-outcome { display: flex; align-items: center; gap: 18px; padding: 24px 30px; }
+    .match-outcome-text { min-width: 0; }
+    .match-outcome-text strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: clamp(1.35rem, 2.6vw, 1.8rem); line-height: 1.2; color: var(--bone); overflow-wrap: anywhere; }
+    .match-outcome-text span { display: block; margin-top: 4px; color: var(--bone-2); }
+    .outcome-mark { display: grid; place-items: center; width: 72px; height: 72px; flex: none; border-radius: 50%; color: var(--bone-2); background: var(--line-soft); border: 1px solid var(--line); }
+    .outcome-mark .icon { width: 30px; height: 30px; }
+    .outcome-mark.is-live { color: #a5dcb6; background: var(--moss-wash); border-color: rgba(102, 181, 127, .35); }
+    .winner-face { position: relative; flex: none; }
+    .winner-face > .icon { position: absolute; right: -6px; bottom: -4px; width: 30px; height: 30px; padding: 6px; border-radius: 50%; color: #1a1406; background: var(--brass); box-shadow: 0 0 0 3px var(--ink-2); }
+    .match-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border-top: 1px solid var(--line-soft); background: var(--line-soft); }
+    .match-stats .stat { padding: 16px 30px 18px; background: rgba(8, 12, 11, .5); min-width: 0; }
+    .match-stats .stat-value { font-size: 1.5rem; white-space: nowrap; }
+    .match-stats .stat-value small { font-size: .62em; font-weight: 600; color: var(--bone-2); letter-spacing: 0; }
+
+    .block { margin-top: 30px; }
+    .block-title { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 14px; }
+    .block-title h2 { display: flex; align-items: center; gap: 10px; font-size: 1.35rem; }
+    .block-title h2 .icon { color: var(--brass); }
+
+    /* Jogadores */
+    .seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+    .seat { position: relative; display: flex; flex-direction: column; overflow: hidden; padding: 0; border-top: 3px solid var(--player); }
+    .seat.is-out { opacity: .86; }
+    .seat-top { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 13px; padding: 16px 18px 14px; overflow: hidden; }
+    .seat-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; opacity: .26; -webkit-mask-image: linear-gradient(90deg, transparent 20%, #000 100%); mask-image: linear-gradient(90deg, transparent 20%, #000 100%); pointer-events: none; }
+    .seat-top > :not(.seat-art) { position: relative; }
+    .seat-who { min-width: 0; }
+    .seat-who a { display: block; color: var(--bone); font-family: var(--font-display); font-size: 1.3rem; line-height: 1.2; }
+    .seat-who small { display: block; margin-top: 2px; color: var(--bone-3); font-size: .78rem; }
+    .seat-who a:hover { color: var(--brass-hi); }
+    .seat-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; }
+    .seat-life { flex: none; text-align: right; line-height: 1; }
+    .seat-life b { display: block; font-size: 2rem; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .seat-life span { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: .66rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
+    .seat-life.is-zero b { color: #f0a093; }
+    .seat-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 16px; border-top: 1px solid var(--line-soft); }
+    .seat-line { display: flex; align-items: flex-start; gap: 10px; min-width: 0; font-size: .9rem; }
+    .seat-line > .icon { margin-top: 2px; color: var(--brass); }
+    .seat-line a { color: var(--bone); }
+    .seat-line a:hover { color: var(--brass-hi); }
+    .seat-line small { display: block; color: var(--bone-3); font-size: .8rem; }
+    .seat-tallies { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tally { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .78rem; font-weight: 600; color: var(--bone-2); background: var(--line-soft); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    .tally i { width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--bone-3)); }
+    .tally.is-danger { color: #f0a093; border-color: rgba(207, 86, 69, .35); background: var(--blood-wash); }
+    .mark-red { --c: var(--blood); } .mark-blue { --c: var(--sky); } .mark-green { --c: var(--moss); } .mark-yellow { --c: var(--brass); } .mark-purple { --c: var(--amethyst); }
+    .seat-damage { padding-top: 12px; border-top: 1px dashed var(--line); }
+    .seat-damage h4 { margin-bottom: 8px; font-family: var(--font-body); font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--bone-3); }
+    .damage-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 30px; align-items: center; gap: 10px; font-size: .86rem; }
+    .damage-row + .damage-row { margin-top: 7px; }
+    .damage-row .progress > span { background: var(--blood); }
+    .damage-row b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .damage-row.is-lethal b { color: #f0a093; }
+
+    /* Vida ao longo da partida */
+    .life-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
+    .life-key { display: inline-flex; align-items: center; gap: 8px; font-size: .86rem; color: var(--bone-2); }
+    .life-key svg { flex: none; }
+    .life-key b { color: var(--bone); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .life-chart { position: relative; height: 250px; touch-action: pan-y; }
+    .life-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .life-chart text { fill: var(--bone-3); font-size: 11px; font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+    .life-tip { position: absolute; top: 6px; z-index: 2; min-width: 150px; padding: 9px 12px; pointer-events: none; background: var(--ink-3); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-2); font-size: .82rem; }
+    .life-tip h5 { margin: 0 0 6px; font-family: var(--font-body); font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--bone-3); }
+    .life-tip div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .life-tip div + div { margin-top: 3px; }
+    .life-tip i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+    .life-tip b { margin-left: auto; padding-left: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    /* Numeros por jogador */
+    .table-scroll { overflow-x: auto; }
+    .numbers { min-width: 100%; }
+    .numbers th, .numbers td { white-space: nowrap; }
+    .numbers thead th { text-align: right; text-transform: none; letter-spacing: 0; font-size: .84rem; color: var(--bone); }
+    .numbers thead th:first-child { text-align: left; }
+    .numbers .who { display: inline-flex; align-items: center; gap: 8px; max-width: 150px; }
+    .numbers td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .numbers td:first-child { text-align: left; font-weight: 400; white-space: normal; min-width: 150px; }
+    .numbers td:first-child small { display: block; color: var(--bone-3); font-size: .76rem; }
+    .numbers td.is-top { color: var(--brass-hi); }
+    .numbers td.is-zero { color: var(--bone-3); font-weight: 400; }
+
+    /* Registro */
+    .log-tools { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+    .log-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+    .log-filter .chip { padding: 5px 11px; background: transparent; }
+    .log-filter .chip .avatar { --size: 18px; }
+    .log-filter .chip.is-on { color: var(--bone); background: var(--ink-4); border-color: var(--brass); }
+    .log-filter .chip small { color: var(--bone-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .log-row2 { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .log-row2 .input-icon { flex: 1 1 220px; min-width: 0; }
+    .log-row2 .select { flex: 0 1 210px; width: auto; }
+    .log-count { padding: 10px 20px; color: var(--bone-3); font-size: .82rem; border-bottom: 1px solid var(--line-soft); }
+    .log-turn { display: flex; align-items: center; gap: 10px; padding: 9px 20px; font-size: .66rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--brass); background: rgba(8, 12, 11, .45); border-bottom: 1px solid var(--line-soft); }
+    .log-turn span { color: var(--bone-3); letter-spacing: .04em; text-transform: none; font-weight: 500; font-size: .76rem; }
+    .log-line { display: grid; grid-template-columns: 44px 24px minmax(0, 1fr); align-items: center; gap: 10px; padding: 7px 20px; border-bottom: 1px solid var(--line-soft); font-size: .9rem; }
+    .log-line time { color: var(--bone-3); font-size: .76rem; font-variant-numeric: tabular-nums; }
+    .log-line p { margin: 0; overflow-wrap: anywhere; }
+    .log-by { color: var(--bone-3); font-size: .82rem; white-space: nowrap; }
+    .log-line .log-table { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--bone-3); background: var(--line-soft); }
+    .log-line .log-table .icon { width: 13px; height: 13px; }
+    .log-more { display: flex; justify-content: center; padding: 16px; }
+    .log-none { padding: 34px 20px; text-align: center; color: var(--bone-3); }
+
+    @media (max-width: 860px) {
+        .match-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+        .match-head { padding: 20px 18px 0; }
+        .match-head .page-actions { width: 100%; }
+        .match-head .page-actions > .btn, .match-head .page-actions > form { flex: 1 1 auto; }
+        .match-head .page-actions form .btn { width: 100%; }
+        .match-outcome { padding: 18px; gap: 14px; }
+        .match-outcome .avatar-lg { --size: 58px; }
+        .outcome-mark { width: 58px; height: 58px; }
+        .match-stats .stat { padding: 13px 18px 15px; }
+        .match-stats .stat-value { font-size: 1.25rem; }
+        .seats { grid-template-columns: minmax(0, 1fr); }
+        .life-chart { height: 210px; }
+        .numbers th, .numbers td { padding: 9px 10px; }
+        .numbers td:first-child { min-width: 118px; font-size: .86rem; }
+        .numbers td:first-child small { display: none; }
+        .numbers .who { flex-direction: column; gap: 4px; max-width: 64px; font-size: .74rem; }
+        .numbers .who .truncate { max-width: 64px; }
+        .log-tools, .log-count, .log-turn { padding-left: 14px; padding-right: 14px; }
+        .log-line { grid-template-columns: 38px 24px minmax(0, 1fr); gap: 8px; padding: 8px 14px; }
+        .log-row2 .select { flex: 1 1 100%; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page match">
+    <nav class="crumb" aria-label="Você está em">
+        <a href="{% url 'lobby_list' %}">{% icon 'arrow-left' %} Mesas</a>
+        <span>/</span>
+        <span class="truncate">Partida</span>
+    </nav>
+
+    <section class="panel match-hero reveal">
+        {% if hero_art %}<img class="match-bg" src="{{ hero_art|art }}" alt="">{% endif %}
+        <div class="match-head">
+            <div class="grow">
+                <div class="eyebrow">Partida de Commander</div>
+                <h1>{{ title }}</h1>
+                <div class="match-meta">
+                    {% if winner_seat %}<span class="chip chip-brass">{% icon 'trophy' %} Terminou com vencedor</span>
+                    {% elif no_result %}<span class="chip">{% icon 'stop' %} Encerrada sem vencedor</span>
+                    {% else %}<span class="chip chip-moss">{% icon 'play' %} Em andamento</span>{% endif %}
+                    <span>{% icon 'calendar' %} {{ game.created_at|date:"d/m/Y \à\s H:i" }}</span>
+                    <span>{% icon 'users' %} {{ seats|length }} jogador{{ seats|length|pluralize:"es" }}</span>
+                </div>
+            </div>
+            <div class="page-actions">
+                {% if my_seat and not finished %}
+                <a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'play' %} Voltar para a mesa</a>
+                {% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' %}
+                {% elif my_seat and winner_seat %}
+                <a href="{% url 'game_play' game.id %}" class="btn btn-ghost">{% icon 'eye' %} Ver a mesa como ficou</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="match-outcome">
+            {% if winner_seat %}
+            <span class="winner-face">{% avatar winner_seat.player 'lg' %}{% icon 'crown' %}</span>
+            <div class="match-outcome-text">
+                <strong>{{ winner_seat.player.nickname }} venceu</strong>
+                <span>com {{ winner_seat.deck.name }}{% if winner_seat.deck.commander %} &middot; {{ winner_seat.deck.commander.name }}{% endif %}</span>
+            </div>
+            {% elif no_result %}
+            <span class="outcome-mark">{% icon 'stop' %}</span>
+            <div class="match-outcome-text">
+                <strong>Encerrada sem vencedor</strong>
+                <span>{% if closing %}{{ closing.by }} encerrou a partida em {{ closing.at|date:"d/m/Y \à\s H:i" }}. {% endif %}Não conta como vitória nem como derrota de ninguém.</span>
+            </div>
+            {% else %}
+            <span class="outcome-mark is-live">{% icon 'play' %}</span>
+            <div class="match-outcome-text">
+                <strong>Partida em andamento</strong>
+                <span>Turno {{ game.turn_number }}{% if active_seat %}, vez de {{ active_seat.player.nickname }}{% endif %} &middot; {{ game.get_current_phase_display }}</span>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="match-stats">
+            <div class="stat"><span class="stat-value">{{ duration|default:"–" }}</span><span class="stat-label" title="Do início até a última jogada registrada">Tempo de jogo</span></div>
+            <div class="stat"><span class="stat-value">{{ game.turn_number }}</span><span class="stat-label">Turno{{ game.turn_number|pluralize }}</span></div>
+            <div class="stat"><span class="stat-value">{{ turn_average|default:"–" }}</span><span class="stat-label">Média por turno</span></div>
+            <div class="stat"><span class="stat-value">{{ log_total }}</span><span class="stat-label">Jogada{{ log_total|pluralize }} no registro</span></div>
+        </div>
+    </section>
+
+    <section class="block">
+        <div class="block-title">
+            <h2>{% icon 'users' %} Jogadores</h2>
+            {% if last_play %}<span class="tiny dim">{% if finished %}última jogada{% else %}atualizado na última jogada{% endif %}: {{ last_play|date:"d/m H:i" }}</span>{% endif %}
+        </div>
+        <div class="seats">
+            {% for seat in ranked %}
+            <article class="panel seat reveal {% if not seat.is_alive %}is-out{% endif %}" style="--player: {{ seat.player.avatar_color|default:'#c9a24b' }}; --i: {{ forloop.counter0 }}" data-seat="{{ seat.seat_position }}">
+                <div class="seat-top">
+                    {% if seat.commanders.0.image %}<img class="seat-art" src="{{ seat.commanders.0.image|art }}" alt="" loading="lazy">{% endif %}
+                    {% avatar seat.player 'md' %}
+                    <div class="seat-who">
+                        <a class="truncate" href="{% url 'profile_detail' seat.player.slug %}">{{ seat.player.nickname }}</a>
+                        <small>Assento {{ seat.seat_position|add:1 }}</small>
+                    </div>
+                    <div class="seat-life {% if seat.life <= 0 %}is-zero{% endif %}">
+                        <b>{{ seat.life }}</b>
+                        <span>{% icon 'heart' 'icon-sm' %} {% if finished %}vida final{% else %}vida{% endif %}</span>
+                    </div>
+                    <div class="seat-chips">
+                        <span class="chip {{ seat.state.1 }}">{% icon seat.state.2 %} {{ seat.state.0 }}</span>
+                        {% if seat.exit and not seat.is_alive %}<span class="chip">{{ seat.exit.order }}º a sair</span>{% endif %}
+                        {% if seat.is_active %}<span class="chip chip-sky">{% icon 'hourglass' %} Na vez</span>{% endif %}
+                        {% if seat.is_monarch %}<span class="chip chip-brass">{% icon 'crown' %} Monarca</span>{% endif %}
+                        {% if seat.has_initiative %}<span class="chip chip-sky">{% icon 'flag-banner' %} Iniciativa</span>{% endif %}
+                    </div>
+                </div>
+                <div class="seat-body">
+                    <div class="seat-line">
+                        {% icon 'stack' %}
+                        <span class="grow">
+                            <a class="truncate" style="display: block" href="{% url 'deck_detail' seat.deck.id %}">{{ seat.deck.name }}</a>
+                            <small class="truncate">{% if seat.deck.owner_id != seat.player_id %}deck de {{ seat.deck.owner.nickname }} &middot; {% endif %}<span class="mana-row">{{ seat.deck.color_identity|pips }}</span></small>
+                        </span>
+                    </div>
+                    {% for commander in seat.commanders %}
+                    <div class="seat-line">
+                        {% icon 'crown' %}
+                        <span class="grow">
+                            <span class="truncate" style="display: block">{{ commander.name }}</span>
+                            {% if commander.casts %}<small>saiu da zona de comando {{ commander.casts }} vez{{ commander.casts|pluralize:"es" }}</small>{% endif %}
+                        </span>
+                    </div>
+                    {% endfor %}
+                    {% if seat.exit.cause == 'commander' and seat.exit.commander %}
+                    <div class="seat-line">{% icon 'skull' %}<span class="grow">Caiu pelo dano de comandante de {{ seat.exit.commander }}</span></div>
+                    {% endif %}
+                    {% if seat.poison_counters or seat.marks %}
+                    <div class="seat-tallies">
+                        {% if seat.poison_counters %}<span class="tally {% if seat.poison_counters >= 10 %}is-danger{% endif %}" title="Marcadores de veneno">{% icon 'drop' 'icon-sm' %} {{ seat.poison_counters }} de veneno</span>{% endif %}
+                        {% for mark in seat.marks %}<span class="tally mark-{{ mark.color }}" title="Marcador {{ mark.label }}"><i></i> {{ mark.amount }} {{ mark.label }}</span>{% endfor %}
+                    </div>
+                    {% endif %}
+                    {% if seat.damage %}
+                    <div class="seat-damage">
+                        <h4>Dano de comandante recebido</h4>
+                        {% for hit in seat.damage %}
+                        <div class="damage-row {% if hit.lethal %}is-lethal{% endif %}" title="{{ hit.amount }} de 21">
+                            <span class="truncate">{{ hit.name }}{% if hit.owner %} <span class="dim">({{ hit.owner.player.nickname }})</span>{% endif %}</span>
+                            <div class="progress"><span style="width: {% widthratio hit.amount 21 100 %}%; max-width: 100%"></span></div>
+                            <b>{{ hit.amount }}</b>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+
+    {% if show_life_chart %}
+    <section class="block">
+        <div class="block-title"><h2>{% icon 'chart-line' %} Vida ao longo da partida</h2><span class="tiny dim">cada degrau é uma mudança de vida</span></div>
+        <div class="panel">
+            <div class="life-legend" id="lifeLegend"></div>
+            <div class="life-chart" id="lifeChart" role="img" aria-label="Vida de cada jogador a cada turno. A vida final está no cartão de cada jogador."></div>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if number_rows %}
+    <section class="block">
+        <div class="block-title"><h2>{% icon 'chart-bar' %} Números da partida</h2><span class="tiny dim">contados a partir do registro de jogadas</span></div>
+        <div class="panel panel-flush table-scroll">
+            <table class="table numbers">
+                <thead>
+                    <tr>
+                        <th></th>
+                        {% for seat in seats %}<th><span class="who">{% avatar seat.player 'xs' %}<span class="truncate">{{ seat.player.nickname }}</span></span></th>{% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in number_rows %}
+                    <tr>
+                        <td>{{ row.label }}{% if row.hint %}<small>{{ row.hint }}</small>{% endif %}</td>
+                        {% for value in row.cells %}<td {% if not value %}class="is-zero"{% endif %}>{{ value }}</td>{% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="block" id="registro">
+        <div class="block-title"><h2>{% icon 'scroll' %} Registro de jogadas</h2><span class="tiny dim">o filtro por jogador mostra o que ele fez e o que fizeram com ele</span></div>
+        <div class="panel panel-flush">
+            <div class="log-tools">
+                <div class="log-filter" id="logPlayers" role="group" aria-label="Filtrar por jogador"></div>
+                <div class="log-row2">
+                    <div class="input-icon">
+                        {% icon 'magnifying-glass' %}
+                        <input class="input" type="search" id="logSearch" placeholder="Procurar no registro (carta, jogador...)" aria-label="Procurar no registro" autocomplete="off">
+                    </div>
+                    <select class="select" id="logGroup" aria-label="Tipo de jogada"></select>
+                    <button type="button" class="btn btn-ghost" id="logOrder" aria-pressed="false">{% icon 'arrows-down-up' %} <span>Mais antigas primeiro</span></button>
+                </div>
+            </div>
+            <div class="log-count" id="logCount"></div>
+            <div id="logList"></div>
+            <div class="log-more" id="logMore" hidden><button type="button" class="btn btn-ghost">{% icon 'caret-down' %} <span></span></button></div>
+        </div>
+    </section>
+</main>
+{{ page_data|json_script:'matchData' }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var DATA = JSON.parse(document.getElementById('matchData').textContent);
+    var PLAYERS = {};
+    DATA.players.forEach(function (p) { PLAYERS[p.seat] = p; });
+    var esc = UI.escapeHtml;
+    function color(p) { return /^#[0-9a-fA-F]{6}$/.test(p.avatar_color || '') ? p.avatar_color : '#c9a24b'; }
+
+    /* ---------------- Vida ao longo da partida ---------------- */
+    var chart = document.getElementById('lifeChart');
+    /* Dois jogadores podem ter a mesma cor: o tracejado tambem diz quem e quem */
+    var DASHES = ['', '7 4', '2 4', '9 3 2 3', '1 3', '12 4'];
+
+    function lifeAt(points, x) {
+        var value = points[0][1];
+        for (var i = 0; i < points.length && points[i][0] <= x; i++) value = points[i][1];
+        return value;
+    }
+
+    function drawLife() {
+        var width = chart.clientWidth, height = chart.clientHeight;
+        if (!width) return;
+        var m = { l: 34, r: 12, t: 10, b: 24 };
+        var x0 = 1, x1 = DATA.last_turn + 1;
+        var lo = 0, hi = 40;
+        DATA.players.forEach(function (p) {
+            DATA.life[p.seat].forEach(function (pt) { lo = Math.min(lo, pt[1]); hi = Math.max(hi, pt[1]); });
+        });
+        var step = (hi - lo) > 160 ? 50 : (hi - lo) > 80 ? 20 : 10;
+        lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+        var sx = function (x) { return m.l + (x - x0) / (x1 - x0) * (width - m.l - m.r); };
+        var sy = function (y) { return m.t + (hi - y) / (hi - lo) * (height - m.t - m.b); };
+        var svg = '';
+
+        for (var y = lo; y <= hi; y += step) {
+            svg += '<line x1="' + m.l + '" x2="' + (width - m.r) + '" y1="' + sy(y) + '" y2="' + sy(y) + '" stroke="' + (y === 0 ? '#3b4d49' : '#22302d') + '" stroke-width="1"/>' +
+                '<text x="' + (m.l - 8) + '" y="' + (sy(y) + 4) + '" text-anchor="end">' + y + '</text>';
+        }
+        var turns = DATA.last_turn, every = Math.max(1, Math.ceil(turns / Math.max(1, Math.floor((width - m.l - m.r) / 44))));
+        for (var t = 1; t <= turns; t++) {
+            svg += '<line x1="' + sx(t) + '" x2="' + sx(t) + '" y1="' + (height - m.b) + '" y2="' + (height - m.b + 4) + '" stroke="#3b4d49"/>';
+            if ((t - 1) % every === 0) svg += '<text x="' + (sx(t) + 3) + '" y="' + (height - 5) + '">T' + t + '</text>';
+        }
+        DATA.players.forEach(function (p, index) {
+            var points = DATA.life[p.seat], d = '';
+            points.forEach(function (pt, i) {
+                d += i === 0 ? 'M' + sx(pt[0]) + ' ' + sy(pt[1]) : ' H' + sx(pt[0]) + ' V' + sy(pt[1]);
+            });
+            var last = points[points.length - 1];
+            svg += '<path d="' + d + '" fill="none" stroke="' + color(p) + '" stroke-width="2" stroke-linejoin="round" stroke-dasharray="' + DASHES[index % DASHES.length] + '"/>' +
+                '<circle cx="' + sx(last[0]) + '" cy="' + sy(last[1]) + '" r="4.5" fill="' + color(p) + '" stroke="#131b19" stroke-width="2"/>';
+        });
+        svg += '<line id="lifeCross" y1="' + m.t + '" y2="' + (height - m.b) + '" stroke="#7d857e" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>';
+        chart.innerHTML = '<svg viewBox="0 0 ' + width + ' ' + height + '" aria-hidden="true">' + svg + '</svg><div class="life-tip" id="lifeTip" hidden></div>';
+
+        var cross = chart.querySelector('#lifeCross'), tip = chart.querySelector('#lifeTip');
+        function move(event) {
+            var box = chart.getBoundingClientRect();
+            var px = Math.min(Math.max(event.clientX - box.left, m.l), width - m.r);
+            var x = x0 + (px - m.l) / (width - m.l - m.r) * (x1 - x0);
+            cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
+            tip.innerHTML = '<h5>Turno ' + Math.min(Math.floor(x), DATA.last_turn) + '</h5>' + DATA.players.map(function (p) {
+                return '<div><i style="background:' + color(p) + '"></i>' + esc(p.nickname) + '<b>' + lifeAt(DATA.life[p.seat], x) + '</b></div>';
+            }).join('');
+            tip.hidden = false;
+            var left = px + 14;
+            if (left + tip.offsetWidth > width) left = px - tip.offsetWidth - 14;
+            tip.style.left = Math.max(0, left) + 'px';
+        }
+        function leave() { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; }
+        chart.onpointermove = move; chart.onpointerdown = move; chart.onpointerleave = leave;
+    }
+
+    if (chart) {
+        document.getElementById('lifeLegend').innerHTML = DATA.players.map(function (p, index) {
+            return '<span class="life-key"><svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke="' + color(p) +
+                '" stroke-width="2" stroke-dasharray="' + DASHES[index % DASHES.length] + '"/></svg>' + UI.avatar(p, 'xs') + esc(p.nickname) + ' <b>' + p.life + '</b></span>';
+        }).join('');
+        drawLife();
+        var resizeTimer;
+        window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawLife, 120); });
+    }
+
+    /* ---------------- Destaque do maior numero de cada linha ---------------- */
+    document.querySelectorAll('.numbers tbody tr').forEach(function (row) {
+        var cells = Array.prototype.slice.call(row.querySelectorAll('td')).slice(1);
+        var values = cells.map(function (cell) { return /^\d+$/.test(cell.textContent.trim()) ? Number(cell.textContent) : NaN; });
+        var max = Math.max.apply(null, values.filter(function (v) { return !isNaN(v); }));
+        if (!(max > 0) || values.filter(function (v) { return v === max; }).length === values.length) return;
+        cells.forEach(function (cell, i) { if (values[i] === max) cell.classList.add('is-top'); });
+    });
+
+    /* ---------------- Registro de jogadas ---------------- */
+    var LOG = DATA.log;                 // [quem fez, grupo, turno, horario em ms, texto, quem sofreu]
+    var PAGE = 200;
+    var state = { seat: 'all', group: 'all', text: '', newest: false, shown: PAGE };
+    var list = document.getElementById('logList'), count = document.getElementById('logCount');
+    var more = document.getElementById('logMore'), playersBox = document.getElementById('logPlayers');
+    var groupSelect = document.getElementById('logGroup'), orderButton = document.getElementById('logOrder');
+    var dayFormat = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
+    var timeFormat = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    var perSeat = {};
+    LOG.forEach(function (row) {
+        if (row[0] !== null) perSeat[row[0]] = (perSeat[row[0]] || 0) + 1;
+        if (row[5] !== null && row[5] !== row[0]) perSeat[row[5]] = (perSeat[row[5]] || 0) + 1;
+    });
+    playersBox.innerHTML = '<button type="button" class="chip is-on" data-seat="all">Todos <small>' + LOG.length + '</small></button>' +
+        DATA.players.map(function (p) {
+            return '<button type="button" class="chip" data-seat="' + p.seat + '">' + UI.avatar(p, 'xs') + esc(p.nickname) + ' <small>' + (perSeat[p.seat] || 0) + '</small></button>';
+        }).join('');
+    groupSelect.innerHTML = '<option value="all">Todos os tipos de jogada</option>' + DATA.groups.filter(function (g) {
+        return LOG.some(function (row) { return row[1] === g[0]; });
+    }).map(function (g) { return '<option value="' + esc(g[0]) + '">' + esc(g[1]) + '</option>'; }).join('');
+
+    function matches() {
+        var text = state.text;
+        var rows = LOG.filter(function (row) {
+            if (state.seat !== 'all' && String(row[0]) !== state.seat && String(row[5]) !== state.seat) return false;
+            if (state.group !== 'all' && row[1] !== state.group) return false;
+            return !text || row[4].toLowerCase().indexOf(text) !== -1;
+        });
+        return state.newest ? rows.reverse() : rows;
+    }
+
+    function renderLog() {
+        var rows = matches(), html = '', turn = null, day = null;
+        rows.slice(0, state.shown).forEach(function (row) {
+            var when = new Date(row[3]), thisDay = dayFormat.format(when);
+            if (row[2] !== turn || thisDay !== day) {
+                turn = row[2]; day = thisDay;
+                html += '<div class="log-turn">Turno ' + turn + ' <span>' + thisDay + '</span></div>';
+            }
+            /* A foto e de quem a linha fala; se outro jogador fez a jogada, o nome dele vai no fim */
+            var p = PLAYERS[row[5] !== null ? row[5] : row[0]];
+            var by = row[5] !== null && row[0] !== null && row[0] !== row[5] && PLAYERS[row[0]];
+            html += '<div class="log-line"><time>' + timeFormat.format(when) + '</time>' +
+                (p ? UI.avatar(p, 'xs') : '<span class="log-table">' + UI.icon('cards') + '</span>') +
+                '<p>' + esc(row[4]) + (by ? ' <span class="log-by">por ' + esc(by.nickname) + '</span>' : '') + '</p></div>';
+        });
+        list.innerHTML = html || '<div class="log-none">Nenhuma jogada com esse filtro.</div>';
+        count.textContent = rows.length === LOG.length
+            ? 'Mostrando ' + Math.min(state.shown, rows.length) + ' de ' + LOG.length + ' jogadas'
+            : rows.length + ' de ' + LOG.length + ' jogadas com esse filtro';
+        var left = rows.length - state.shown;
+        more.hidden = left <= 0;
+        if (left > 0) more.querySelector('span').textContent = 'Mostrar mais ' + Math.min(PAGE, left) + ' (' + left + ' restantes)';
+    }
+
+    playersBox.addEventListener('click', function (event) {
+        var chip = event.target.closest('.chip');
+        if (!chip) return;
+        state.seat = chip.dataset.seat; state.shown = PAGE;
+        playersBox.querySelectorAll('.chip').forEach(function (c) {
+            c.classList.toggle('is-on', c === chip);
+            c.setAttribute('aria-pressed', c === chip ? 'true' : 'false');
+        });
+        renderLog();
+    });
+    groupSelect.addEventListener('change', function () { state.group = groupSelect.value; state.shown = PAGE; renderLog(); });
+    document.getElementById('logSearch').addEventListener('input', function (event) {
+        state.text = event.target.value.trim().toLowerCase(); state.shown = PAGE; renderLog();
+    });
+    orderButton.addEventListener('click', function () {
+        state.newest = !state.newest; state.shown = PAGE;
+        orderButton.setAttribute('aria-pressed', state.newest ? 'true' : 'false');
+        orderButton.querySelector('span').textContent = state.newest ? 'Mais recentes primeiro' : 'Mais antigas primeiro';
+        renderLog();
+    });
+    more.querySelector('button').addEventListener('click', function () { state.shown += PAGE; renderLog(); });
+    renderLog();
+})();
+</script>
+{% endblock %}
