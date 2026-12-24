@@ -1436,6 +1436,11 @@
         .token-preview .token-art button { min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--bone-2); font: inherit; font-size: .76rem; cursor: pointer; }
         .token-preview .token-art button:hover { color: var(--bone); border-color: var(--brass); }
 
+        /* ===== PENDENCIAS: ordem a mao nas janelas de pilha (onde a carta arrastada vai entrar) ===== */
+        .modal-cards .card.reorder-before, .library-viewer-cards .card.reorder-before { box-shadow: -6px 0 0 -1px var(--brass-hi); }
+        .modal-cards .card.reorder-after, .library-viewer-cards .card.reorder-after { box-shadow: 6px 0 0 -1px var(--brass-hi); }
+        .library-viewer-cards .card.dragging { opacity: .5; }
+
         /* ===== PENDENCIAS: quem esta assistindo ===== */
         .watch-top { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 300px; padding: 3px 10px; border: 1px solid var(--ink-4); border-radius: 999px; font-size: .74rem; color: var(--bone-3); white-space: nowrap; }
         .watch-top[hidden] { display: none; }
@@ -6661,6 +6666,7 @@
                 if (el) el.classList.add('dragging');
             });
 
+            if (viewerDragBegins(cardId, 'zone')) return;   // PENDENCIAS: a janela so fecha quando o arrasto sai dela
             // Close zone viewer after a short delay to allow drag to start
             setTimeout(() => {
                 closeZoneViewer();
@@ -9762,6 +9768,184 @@
                 if (!['escape', 'c', 'h', 'k'].includes(e.key.toLowerCase())) e.stopImmediatePropagation();
             }, true);
         }
+
+        // ===== PENDENCIAS: ordem a mao nas janelas de cemiterio, exilio e biblioteca =====
+        // Arrastar uma carta para outro lugar DENTRO da janela muda a ordem so na tela de quem
+        // arrastou: a ordem real da pilha nao muda, nada vai ao servidor nem ao registro. A ordem
+        // de cada pilha (cemiterio/exilio de cada jogador) fica ate fechar a aba; a da biblioteca,
+        // so enquanto a janela esta aberta (ela e embaralhada ao fechar).
+        VIEW_SORTS.push(['manual', 'Minha ordem']);
+        const VIEWER_ORDER_KEY = 'nxm-viewer-order-' + gameId;
+        let viewerManual = {};          // 'graveyard:0' | 'exile:2' | 'library' -> [ids na ordem escolhida]
+        let viewerShowing = '';         // a pilha que a janela de zonas esta desenhando
+        let viewerDrag = null;          // { ids, kind, mine } enquanto uma carta da janela e arrastada
+        try { viewerManual = JSON.parse(sessionStorage.getItem(VIEWER_ORDER_KEY) || '{}') || {}; } catch (e) { viewerManual = {}; }
+
+        function viewerOrderKey(kind) { return kind === 'library' ? 'library' : viewerShowing; }
+
+        function saveViewerOrder() {
+            try {
+                const kept = Object.assign({}, viewerManual);
+                delete kept.library;
+                sessionStorage.setItem(VIEWER_ORDER_KEY, JSON.stringify(kept));
+            } catch (e) {}
+        }
+
+        // A ordem "Minha ordem": as cartas com lugar escolhido primeiro, as novas no fim (na ordem da pilha)
+        const organizeForViewerBeforeOrder = organizeForViewer;
+        organizeForViewer = function(cards, kind) {
+            const view = viewerView[kind];
+            if (view.sort !== 'manual') return organizeForViewerBeforeOrder(cards, kind);
+            const rank = new Map((viewerManual[viewerOrderKey(kind)] || []).map((id, index) => [id, index]));
+            const place = card => rank.has(card.id) ? rank.get(card.id) : Infinity;
+            const arranged = cards.map((card, index) => ({ card, index }))
+                .sort((a, b) => (place(a.card) === place(b.card) ? a.index - b.index : place(a.card) - place(b.card))).map(item => item.card);
+            view.sort = 'zone';
+            try { return organizeForViewerBeforeOrder(arranged, kind); } finally { view.sort = 'manual'; }
+        };
+
+        function markViewerCards(kind) {
+            const box = document.getElementById(kind === 'library' ? 'libraryViewerCards' : 'zoneViewerCards');
+            if (box) box.querySelectorAll('.card[data-id]').forEach(el => { if (!el.draggable) el.draggable = true; });
+        }
+
+        // Ao abrir uma pilha: se ela tem ordem escolhida, a janela ja abre nela; se nao tem, volta a ordem da pilha
+        const showZoneViewerBeforeOrder = showZoneViewer;
+        showZoneViewer = function(zoneName, seat = mySeat, keepView = false) {
+            viewerShowing = zoneName + ':' + seat;
+            if (!keepView) {
+                if (viewerManual[viewerShowing]) viewerView.zone.sort = 'manual';
+                else if (viewerView.zone.sort === 'manual') viewerView.zone.sort = 'zone';
+            }
+            const result = showZoneViewerBeforeOrder(zoneName, seat, keepView);
+            markViewerCards('zone');
+            return result;
+        };
+
+        const showLibraryViewerModalBeforeOrder = showLibraryViewerModal;
+        showLibraryViewerModal = function(cards) {
+            delete viewerManual.library;
+            if (viewerView.library.sort === 'manual') viewerView.library.sort = 'zone';
+            return showLibraryViewerModalBeforeOrder(cards);
+        };
+
+        const renderLibraryViewerBeforeOrder = renderLibraryViewer;
+        renderLibraryViewer = function() {
+            const result = renderLibraryViewerBeforeOrder();
+            markViewerCards('library');
+            return result;
+        };
+
+        // "Limpar" tambem esquece a ordem escolhida daquela pilha
+        const clearViewerViewBeforeOrder = clearViewerView;
+        clearViewerView = function(kind) {
+            delete viewerManual[viewerOrderKey(kind)];
+            saveViewerOrder();
+            return clearViewerViewBeforeOrder(kind);
+        };
+
+        // Chamado quando comeca o arrasto de uma carta da MINHA pilha: a janela fica aberta enquanto
+        // o arrasto estiver dentro dela e so fecha (abrindo a mao, como antes) quando ele sai
+        function viewerDragBegins(cardId, kind) {
+            viewerDrag = { ids: draggedCards.size > 1 && draggedCards.has(cardId) ? Array.from(draggedCards) : [cardId], kind, mine: true };
+            hideCardHoverPreview();
+            return true;
+        }
+
+        function viewerDragOver() {
+            document.querySelectorAll('.reorder-before, .reorder-after').forEach(el => el.classList.remove('reorder-before', 'reorder-after'));
+        }
+
+        // A carta mais perto do ponteiro e o lado (antes ou depois) em que a arrastada entraria
+        function viewerDropSpot(box, x, y) {
+            const cards = Array.from(box.querySelectorAll('.card[data-id]')).filter(el => !viewerDrag.ids.includes(el.dataset.id));
+            let best = null;
+            cards.forEach(el => {
+                const r = el.getBoundingClientRect();
+                const dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+                const dx = Math.abs(x - (r.left + r.width / 2));
+                const score = dy * 1000 + dx;
+                if (!best || score < best.score) best = { el, score, before: x < r.left + r.width / 2 };
+            });
+            return best;
+        }
+
+        function applyViewerOrder(kind, box, spot) {
+            const key = viewerOrderKey(kind);
+            const all = kind === 'library' ? libraryViewerCards : (((gameState.zones_data || {})[currentZoneViewer.seat] || {})[currentZoneViewer.zone] || []);
+            // Parte do que esta na tela (com filtro, as escondidas seguem atras, na ordem que tinham)
+            const shown = Array.from(box.querySelectorAll('.card[data-id]')).map(el => el.dataset.id);
+            const known = viewerView[kind].sort === 'manual' ? (viewerManual[key] || []) : [];
+            const rest = known.concat(all.map(card => card.id)).filter((id, index, list) => !shown.includes(id) && list.indexOf(id) === index);
+            const moving = viewerDrag.ids.filter(id => shown.includes(id));
+            const order = shown.filter(id => !moving.includes(id));
+            const at = order.indexOf(spot.el.dataset.id) + (spot.before ? 0 : 1);
+            order.splice(at, 0, ...moving);
+            const present = new Set(all.map(card => card.id));
+            viewerManual[key] = order.concat(rest).filter(id => present.has(id));
+            saveViewerOrder();
+            viewerView[kind].sort = 'manual';
+            renderViewerTools(kind);
+            refreshViewer(kind);
+        }
+
+        ['zone', 'library'].forEach(kind => {
+            const box = document.getElementById(kind === 'library' ? 'libraryViewerCards' : 'zoneViewerCards');
+            const modal = document.getElementById(kind === 'library' ? 'libraryViewerModal' : 'zoneViewerModal');
+            if (!box || !modal) return;
+            box.addEventListener('dragstart', function() { viewerDrag = null; }, true);   // arrasto novo: nada do anterior
+            box.addEventListener('dragstart', function(e) {
+                const el = e.target.closest ? e.target.closest('.card[data-id]') : null;
+                if (!el) return;
+                if (!viewerDrag) {
+                    // Pilha de outro jogador ou biblioteca: o arrasto so serve para arrumar a ordem
+                    viewerDrag = { ids: [el.dataset.id], kind, mine: false };
+                    try { e.dataTransfer.setData('text/plain', el.dataset.id); e.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+                    el.classList.add('dragging');
+                    hideCardHoverPreview();
+                }
+            });
+            box.addEventListener('dragover', function(e) {
+                if (!viewerDrag || viewerDrag.kind !== kind) return;
+                e.preventDefault();
+                e.stopPropagation();
+                try { e.dataTransfer.dropEffect = 'move'; } catch (err) {}
+                viewerDragOver();
+                const spot = viewerDropSpot(box, e.clientX, e.clientY);
+                if (spot) spot.el.classList.add(spot.before ? 'reorder-before' : 'reorder-after');
+            });
+            box.addEventListener('drop', function(e) {
+                if (!viewerDrag || viewerDrag.kind !== kind) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const spot = viewerDropSpot(box, e.clientX, e.clientY);
+                viewerDragOver();
+                if (spot) applyViewerOrder(kind, box, spot);
+            });
+            box.addEventListener('dragend', function() {
+                viewerDragOver();
+                box.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+                viewerDrag = null;
+            });
+            // O arrasto saiu da janela: se a carta e minha, a janela fecha para ela poder cair na mesa ou na mao
+            modal.addEventListener('dragover', function(e) {
+                if (!viewerDrag || viewerDrag.kind !== kind) return;
+                if (e.target.closest && e.target.closest('.modal-content')) return;
+                viewerDragOver();
+                if (!viewerDrag.mine || kind !== 'zone') return;
+                viewerDrag = null;
+                closeZoneViewer();
+                if (!handOpen) toggleHand();
+            });
+        });
+        document.addEventListener('dragend', function() { viewerDragOver(); viewerDrag = null; });
+
+        (function viewerOrderHints() {
+            const zoneHint = document.querySelector('#zoneViewerModal .modal-hint');
+            if (zoneHint) zoneHint.textContent = 'Shift + clique para selecionar várias. Arraste para fora da janela para mover a carta; dentro dela, para arrumar a ordem (só você vê).';
+            const libraryHint = document.querySelector('#libraryViewerModal .modal-hint');
+            if (libraryHint) libraryHint.textContent = 'Clique em uma carta para mover. Arraste para arrumar a ordem (só você vê). A biblioteca é embaralhada ao fechar.';
+        })();
 
         // ===== PENDENCIAS: imagem de carta que nao carrega =====
         // Quando a imagem de uma carta falha (na mesa, na mao, nas janelas, na carta ampliada), a
