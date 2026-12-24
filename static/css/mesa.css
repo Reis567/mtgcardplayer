@@ -229,3 +229,58 @@ body.tq .start-x { display: none; }
 body.tq-phone .mao-more { top: 50%; height: 34px; }
 /* no toque a conta e so um aviso: o dedo que comeca em cima dela rola a faixa (ou toca a carta) normalmente */
 body.tq .mao-more { pointer-events: none; }
+
+/* ===== CONFIG: a janela de configuracoes em secoes com titulo. Cada opcao e uma linha com nome
+   curto e uma frase de explicacao; ligar/desligar e sempre a mesma chave, a direita; acao que
+   nao e chave tem botao a direita; o que ainda nao existe fica no fim, apagado, sob "Em breve".
+   No celular a janela vira uma folha de tela cheia que rola. ===== */
+:root[data-tema="mesa"] #settingsModal .settings-content { width: min(580px, 94vw); max-width: none; max-height: min(88vh, 800px); padding: 0 16px 6px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+:root[data-tema="mesa"] #settingsModal .settings-content > h2 { position: sticky; top: 0; z-index: 3; margin: 0 -16px 14px; padding: 13px 12px 11px 18px; font-size: 1.3rem; background: var(--anil); border-bottom: 2px solid #050506; border-radius: 14px 14px 0 0; }
+:root[data-tema="mesa"] #settingsModal .icon-close { width: 36px; height: 36px; color: var(--bone); }
+:root[data-tema="mesa"] #settingsModal .settings-section { margin: 0 0 12px; padding: 12px 14px 4px; background: #1c1e25; border: 2px solid #050506; border-radius: 12px; }
+:root[data-tema="mesa"] #settingsModal .settings-section h3 { margin: 0 0 2px; font-size: .72rem; font-weight: 800; letter-spacing: .14em; color: var(--bone); }
+:root[data-tema="mesa"] #settingsModal .settings-section h3 .icon { color: var(--w); }
+/* a linha de uma opcao */
+:root[data-tema="mesa"] #settingsModal .settings-check, :root[data-tema="mesa"] #settingsModal .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 54px; margin: 0; padding: 9px 0; color: var(--bone); border-top: 1px solid rgba(255, 255, 255, .08); }
+:root[data-tema="mesa"] #settingsModal .settings-check { flex-direction: row-reverse; cursor: pointer; }
+:root[data-tema="mesa"] body.is-spectator #settingsModal h3 + .only-player + .settings-check, :root[data-tema="mesa"] #settingsModal h3 + .settings-check, :root[data-tema="mesa"] #settingsModal h3 + .settings-row, :root[data-tema="mesa"] #settingsModal .ap-set-note + .settings-check { border-top: 0; }
+:root[data-tema="mesa"] #settingsModal .settings-check > span, :root[data-tema="mesa"] #settingsModal .settings-row > span { flex: 1 1 auto; min-width: 0; font-size: .86rem; line-height: 1.35; color: var(--bone-2); }
+:root[data-tema="mesa"] #settingsModal .settings-check > span b, :root[data-tema="mesa"] #settingsModal .settings-row > span b { font-size: .95rem; font-weight: 700; color: var(--bone); }
+:root[data-tema="mesa"] #settingsModal .settings-check small, :root[data-tema="mesa"] #settingsModal .settings-row small { display: block; margin-top: 2px; font-size: .8rem; font-weight: 400; line-height: 1.35; color: var(--bone-2); }
+:root[data-tema="mesa"] #settingsModal .cf-settings-note { margin: -5px 58px 11px 0; font-size: .8rem; line-height: 1.35; color: var(--bone-2); }
+:root[data-tema="mesa"] #settingsModal .ap-set-note { margin: 2px 0 4px; font-size: .8rem; line-height: 1.35; color: var(--bone-2); }
+/* a chave */
+:root[data-tema="mesa"] #settingsModal .settings-check input[type="checkbox"] { -webkit-appearance: none; appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border: 2px solid #050506; border-radius: 999px; background: #3d414d radial-gradient(circle closest-side, #d4d7de 0 80%, transparent 86%) 2px 50% / 18px 18px no-repeat; box-shadow: 2px 2px 0 #050506; cursor: pointer; transition: background-color .16s, background-position .16s var(--ease); }
+:root[data-tema="mesa"] #settingsModal .settings-check input[type="checkbox"]:checked { background-color: var(--w); background-image: radial-gradient(circle closest-side, #111216 0 80%, transparent 86%); background-position: calc(100% - 2px) 50%; }
+:root[data-tema="mesa"] #settingsModal .settings-check input[type="checkbox"]:disabled { opacity: .45; cursor: default; box-shadow: none; }
+:root[data-tema="mesa"] #settingsModal .settings-check:hover input[type="checkbox"]:not(:disabled):not(:checked) { background-color: #4a4f5d; }
+/* acao com botao */
+:root[data-tema="mesa"] #settingsModal .settings-row .settings-action { flex: none; width: auto; min-width: 118px; min-height: 38px; padding: 0 14px; white-space: nowrap; }
+:root[data-tema="mesa"] #settingsModal .settings-action.is-danger { color: #111216; background: var(--r); }
+:root[data-tema="mesa"] #settingsModal .settings-action.is-danger .icon { color: #111216; }
+:root[data-tema="mesa"] #settingsModal .settings-action.is-danger:hover { background: #ff6f5b; }
+/* Assistente de Jogo: os modulos que ainda nao existem vao para o fim, apagados */
+:root[data-tema="mesa"] #apSettings { display: flex; flex-direction: column; }
+:root[data-tema="mesa"] #apSettings > .settings-check.is-soon { order: 3; min-height: 0; padding: 4px 0; border-top: 0; cursor: default; }
+:root[data-tema="mesa"] #apSettings > .settings-check.is-soon > span { font-size: .84rem; color: var(--bone-3); }
+:root[data-tema="mesa"] #apSettings > .settings-check.is-soon input { display: none; }
+:root[data-tema="mesa"] #apSettings > .settings-check.is-soon:last-child { padding-bottom: 9px; }
+@supports selector(:has(*)) {
+    :root[data-tema="mesa"] #apSettings:has(> .is-soon)::after { content: "Em breve"; order: 2; margin-top: 2px; padding: 9px 0 3px; border-top: 1px dashed rgba(255, 255, 255, .2); font-size: .64rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
+    :root[data-tema="mesa"] #apSettings > .settings-check.is-soon .ap-soon { display: none; }
+}
+/* atalhos */
+:root[data-tema="mesa"] #settingsModal .settings-shortcuts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 12px; padding: 8px 0 10px; font-size: .8rem; }
+:root[data-tema="mesa"] body.tq-phone #settingsModal .settings-keys { display: none; }
+@media (max-width: 640px) {
+    :root[data-tema="mesa"] #settingsModal.show { align-items: stretch; justify-content: stretch; }
+    :root[data-tema="mesa"] #settingsModal .settings-content { width: 100vw; height: 100dvh; max-height: none; padding: 0 10px calc(14px + env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 0; box-shadow: none; animation: none; }
+    :root[data-tema="mesa"] #settingsModal .settings-content > h2 { margin: 0 -10px 10px; padding: 10px 8px 9px 14px; border-radius: 0; }
+    :root[data-tema="mesa"] #settingsModal .icon-close { width: 44px; height: 44px; }
+    :root[data-tema="mesa"] #settingsModal .settings-section { padding: 11px 12px 3px; }
+    :root[data-tema="mesa"] #settingsModal .settings-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :root[data-tema="mesa"] #settingsModal .settings-row .settings-action { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    :root[data-tema="mesa"] #settingsModal .settings-check input[type="checkbox"] { transition: none; }
+}
