@@ -1,4 +1,6 @@
-from django.db.models import Case, Count, IntegerField, Q, Value, When
+from datetime import timedelta
+
+from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views import View
@@ -10,6 +12,11 @@ from .models import Lobby, LobbyPlayer
 from .state import build_lobby_state
 
 
+HOME_DECKS = 6        # decks do jogador mostrados na home
+RANKING_TOP = 5       # posicoes do placar visiveis sem expandir
+LIVE_GAME_DAYS = 3    # partida aberta ha mais tempo que isso nao aparece mais como "em andamento"
+
+
 def decks_for(player):
     """Todos os decks validos (a mesa compartilha), com os do jogador primeiro."""
     return Deck.visible().filter(is_valid=True).select_related('commander', 'owner').annotate(
@@ -18,10 +25,9 @@ def decks_for(player):
 
 
 class LobbyListView(View):
-    """Mesas abertas, partidas em andamento e o placar da mesa."""
+    """Home: abrir ou entrar em uma mesa, decks do jogador, atalhos e placar."""
 
     def get(self, request):
-        from cards.models import Card
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
@@ -37,34 +43,63 @@ class LobbyListView(View):
         for lobby in lobbies:
             seats = list(lobby.players.all())
             lobby.seats = seats
-            lobby.empty_seats = range(max(lobby.max_players - len(seats), 0))
-            lobby.is_full = len(seats) >= lobby.max_players
+            lobby.free = max(lobby.max_players - len(seats), 0)
+            lobby.empty_seats = range(lobby.free)
+            lobby.is_full = lobby.free == 0
             lobby.art = next((s.deck.commander.image_normal for s in seats
                               if s.deck and s.deck.commander and s.deck.commander.image_normal), '')
+        # Mesas com lugar primeiro
+        lobbies.sort(key=lambda lobby: (lobby.is_full, -len(lobby.seats)))
 
-        # Partidas que este jogador deixou em andamento
-        my_seats = GamePlayer.objects.filter(player=player).exclude(game__status='finished').select_related(
-            'game', 'deck__commander').prefetch_related('game__players__player').order_by('-game__created_at')[:3]
+        # Partidas recentes que este jogador deixou em andamento
+        since = timezone.now() - timedelta(days=LIVE_GAME_DAYS)
+        my_seats = list(GamePlayer.objects.filter(player=player, game__created_at__gte=since).exclude(
+            game__status='finished').select_related('game', 'deck__commander').prefetch_related(
+            'game__players__player').order_by('-game__created_at')[:2])
 
-        ranking = PlayerProfile.objects.filter(active=True).annotate(
+        own = Deck.visible().filter(owner=player)
+        my_decks = list(own.select_related('commander', 'partner_commander').annotate(
+            total_cards=Sum('cards__quantity')).order_by('-updated_at')[:HOME_DECKS])
+        for deck in my_decks:
+            deck.size = (deck.total_cards or 0) + 1 + (1 if deck.partner_commander_id else 0)
+        my_deck_total = own.count() if len(my_decks) == HOME_DECKS else len(my_decks)
+        shared_decks = Deck.visible().filter(is_valid=True).exclude(owner=player).count()
+        has_decks = shared_decks > 0 or any(deck.is_valid for deck in my_decks) or own.filter(is_valid=True).exists()
+
+        # Placar: so quem ja terminou alguma partida (perfis ocultos e de teste ficam de fora)
+        ranking = list(PlayerProfile.objects.filter(active=True).annotate(
             played=Count('gameplayer', filter=Q(gameplayer__game__status='finished')),
             won=Count('gameplayer', filter=Q(gameplayer__game__status='finished', gameplayer__has_won=True)),
-        ).order_by('-won', '-played', 'nickname')
+        ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
+        me = next((row for row in ranking if row.id == player.id), None)
 
-        recent_games = Game.objects.filter(status='finished').select_related(
-            'winner__player', 'winner__deck__commander').order_by('-finished_at')[:5]
+        recent_games = list(Game.objects.filter(status='finished', winner__player__active=True).select_related(
+            'winner__player', 'winner__deck__commander').prefetch_related('players__player').order_by(
+            F('finished_at').desc(nulls_last=True), '-created_at')[:4])
+        for game in recent_games:
+            game.when = game.finished_at or game.created_at
+            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.active]
 
-        top_commanders = Card.objects.filter(decks_as_commander__isnull=False).annotate(
-            usage_count=Count('decks_as_commander')).order_by('-usage_count', 'name')[:5]
+        hero_art = next((deck.commander.image_normal for deck in my_decks
+                         if deck.commander and deck.commander.image_normal), '')
 
         return render(request, 'lobby/lobby_list.html', {
             'lobbies': lobbies,
+            'open_seats': sum(lobby.free for lobby in lobbies),
             'player': player,
-            'has_decks': Deck.visible().filter(is_valid=True).exists(),
+            'has_decks': has_decks,
             'my_seats': my_seats,
-            'ranking': ranking,
+            'my_decks': my_decks,
+            'my_deck_total': my_deck_total,
+            'deck_add_tile': len(my_decks) % 3 != 0,
+            'shared_decks': shared_decks,
+            'ranking': ranking[:RANKING_TOP],
+            'ranking_rest': ranking[RANKING_TOP:],
+            'ranking_total': len(ranking),
+            'ranking_shown': min(len(ranking), RANKING_TOP),
+            'me': me,
             'recent_games': recent_games,
-            'top_commanders': top_commanders,
+            'hero_art': hero_art,
             'active_page': 'lobby',
         })
 

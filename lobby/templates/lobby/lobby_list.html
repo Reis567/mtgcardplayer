@@ -1,63 +1,188 @@
 {% extends 'base.html' %}
-{% block title %}Mesas - MTG Commander{% endblock %}
+{% block title %}Início - MTG Commander{% endblock %}
 
 {% block extra_css %}
 <style>
-    .hero { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 40px; align-items: center; margin-bottom: 34px; }
-    .hero h1 { font-size: clamp(2.2rem, 4.6vw, 3.5rem); }
-    .hero h1 em { font-style: normal; color: var(--brass-hi); }
-    .hero p { color: var(--bone-2); margin: 14px 0 0; max-width: 46ch; font-size: 1.02rem; }
-    .hero-greeting { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; color: var(--bone-2); font-weight: 500; }
-    .open-table { display: flex; flex-direction: column; gap: 16px; }
-    .open-table h2 { display: flex; align-items: center; gap: 10px; }
-    .open-table h2 .icon { color: var(--brass); }
+    /* Partida em andamento */
+    .live { margin-bottom: 16px; padding: 0; overflow: hidden; border-color: rgba(102, 181, 127, .45); background: linear-gradient(90deg, var(--moss-wash), transparent 62%), var(--ink-2); }
+    .live-row { display: flex; align-items: center; gap: 16px; padding: 13px 18px; color: var(--bone); transition: background .16s; }
+    .live-row + .live-row { border-top: 1px solid rgba(102, 181, 127, .18); }
+    .live-row:hover { color: var(--bone); background: rgba(102, 181, 127, .07); }
+    .live-text { flex: 1; min-width: 0; }
+    .live-text strong { display: block; }
 
-    .table-card { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; align-items: stretch; overflow: hidden; color: var(--bone); background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); transition: transform .25s var(--ease), border-color .2s, box-shadow .25s; }
+    /* Cabecalho: saudacao + abrir mesa no mesmo bloco */
+    .play { position: relative; overflow: hidden; padding: 0; }
+    .play-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; opacity: .2; filter: saturate(1.1); -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 82%); mask-image: linear-gradient(100deg, transparent 30%, #000 82%); pointer-events: none; }
+    .play > :not(.play-bg) { position: relative; }
+    .play-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap; padding: 26px 28px 22px; }
+    .play-hello { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--bone-2); font-weight: 500; }
+    .play h1 { font-size: clamp(1.9rem, 3.4vw, 2.7rem); }
+    .play-head p { margin: 8px 0 0; max-width: 54ch; color: var(--bone-2); }
+    .play-record { display: flex; gap: 22px; }
+    .play-record .stat-value { font-size: 1.6rem; }
+    .open-table { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: end; padding: 18px 28px 24px; border-top: 1px solid var(--line-soft); background: rgba(8, 12, 11, .38); }
+    .open-table .input { min-height: 52px; }
+    .open-table .seg { height: 52px; align-items: center; }
+    .open-table .seg span { height: 42px; min-width: 42px; }
+    .play-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; padding: 14px 28px; border-top: 1px solid rgba(207, 86, 69, .3); background: var(--blood-wash); color: #f3b3a8; font-size: .92rem; }
+    .play-note .icon { color: var(--blood); flex: none; }
+    .play-note span { flex: 1; min-width: 200px; }
+
+    .home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 30px; align-items: start; margin-top: 30px; }
+    .home-main { display: flex; flex-direction: column; gap: 34px; min-width: 0; }
+    .home-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+    .block-title { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 14px; }
+    .block-title h2 { display: flex; align-items: center; gap: 10px; font-size: 1.35rem; }
+    .block-title h2 .icon { color: var(--brass); }
+    .block-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Mesas abertas */
+    .table-card { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; align-items: stretch; overflow: hidden; color: var(--bone); background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); transition: transform .25s var(--ease), border-color .2s, box-shadow .25s; }
     a.table-card:hover { color: var(--bone); transform: translateY(-3px); border-color: rgba(212, 168, 75, .5); box-shadow: 0 18px 40px rgba(0, 0, 0, .45); }
-    .table-art { position: relative; min-height: 128px; background: repeating-linear-gradient(135deg, var(--ink-3) 0 12px, var(--ink-2) 12px 24px); display: grid; place-items: center; color: var(--ink-4); }
+    .table-art { position: relative; min-height: 112px; background: repeating-linear-gradient(135deg, var(--ink-3) 0 12px, var(--ink-2) 12px 24px); display: grid; place-items: center; color: var(--ink-4); }
     .table-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
     .table-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 40%, var(--ink-2)); }
-    .table-art .icon { width: 40px; height: 40px; }
-    .table-body { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 18px 8px 18px 20px; min-width: 0; }
-    .table-body h3 { font-size: 1.3rem; }
-    .table-seats { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .table-cta { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 10px; padding: 18px 22px; }
-    .table-count { font-weight: 600; font-size: 1.5rem; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
-    .table-count small { color: var(--bone-3); font-size: .95rem; font-weight: 500; }
-    .table-card.is-full { opacity: .6; }
+    .table-art .icon { width: 36px; height: 36px; }
+    .table-body { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 16px 8px 16px 18px; min-width: 0; }
+    .table-body h3 { font-size: 1.22rem; }
+    .table-seats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .table-who { color: var(--bone-3); font-size: .84rem; }
+    .table-cta { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 8px; padding: 16px 20px; white-space: nowrap; }
+    .table-free { font-size: .84rem; font-weight: 600; color: #a5dcb6; }
+    .table-card.is-full { opacity: .62; }
+    .table-card.is-full .table-free { color: var(--bone-3); }
+    .table-empty { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border: 1px dashed var(--line); border-radius: var(--radius-lg); color: var(--bone-2); }
+    .table-empty > .icon { width: 30px; height: 30px; flex: none; color: var(--ink-4); }
+    .table-empty div { flex: 1; min-width: 0; }
+    .table-empty strong { display: block; color: var(--bone); }
 
-    .live { display: flex; align-items: center; gap: 18px; padding: 16px 20px; border-color: rgba(102, 181, 127, .4); background: linear-gradient(90deg, var(--moss-wash), transparent 60%), var(--ink-2); }
+    /* Seus decks */
+    .deck-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .deck-row .deck-card-art { height: 104px; }
+    .deck-row .deck-card-body { padding-bottom: 12px; }
+    .deck-row .deck-card-body h3 { font-size: 1.08rem; }
+    .deck-row .deck-card-foot { padding: 9px 16px; }
+    .deck-row .deck-card-foot .mana { width: 16px; height: 16px; }
+    .deck-short { color: #f0a093; font-weight: 600; }
+    .deck-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 150px; padding: 16px; text-align: center; color: var(--bone-2); border: 1px dashed var(--line); border-radius: var(--radius-lg); transition: border-color .2s, color .2s, background .2s; }
+    .deck-add:hover { color: var(--bone); border-color: rgba(212, 168, 75, .55); background: var(--brass-wash); }
+    .deck-add .icon { width: 24px; height: 24px; color: var(--brass); }
+    .deck-add span { font-size: .82rem; color: var(--bone-3); }
+    .deck-all { display: none; }
+    .first-deck { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 24px; align-items: center; padding: 22px 24px; border-color: rgba(212, 168, 75, .4); background: linear-gradient(100deg, var(--brass-wash), transparent 70%), var(--ink-2); }
+    .first-deck h3 { font-size: 1.25rem; }
+    .first-deck p { margin: 6px 0 0; color: var(--bone-2); max-width: 58ch; }
+
+    /* Ferramentas */
+    .tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .tool { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--bone); background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius); transition: transform .22s var(--ease), border-color .2s, background .2s; }
+    .tool:hover { color: var(--bone); transform: translateY(-3px); border-color: rgba(212, 168, 75, .5); background: var(--ink-3); }
+    .tool-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .26); }
+    .tool strong { font-size: .98rem; }
+    .tool span:last-child { color: var(--bone-3); font-size: .82rem; line-height: 1.4; }
+
+    /* Placar e historico */
     .rank-pos { width: 22px; text-align: center; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
     .rank-first .rank-pos { color: var(--brass); }
-    .rank-score { text-align: right; line-height: 1.2; }
+    .rank-me { background: var(--line-soft); }
+    .rank-score { text-align: right; line-height: 1.2; white-space: nowrap; }
     .rank-score b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-    .cmd-thumb { width: 52px; height: 38px; border-radius: 6px; object-fit: cover; object-position: 50% 20%; flex: none; background: var(--ink-3); }
+    .rank-more > summary { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 20px; border-top: 1px solid var(--line-soft); color: var(--bone-2); font-size: .86rem; font-weight: 600; cursor: pointer; list-style: none; }
+    .rank-more > summary::-webkit-details-marker { display: none; }
+    .rank-more > summary:hover { color: var(--bone); }
+    .rank-more[open] > summary { display: none; }
+    .rank-more .list-item:first-child { border-top: 1px solid var(--line-soft); }
+    .side-empty { padding: 18px 20px; color: var(--bone-3); font-size: .9rem; }
+    .game-item { align-items: flex-start; }
+    .game-main { flex: 1; min-width: 0; }
+    .game-main b { display: block; font-weight: 600; }
+    .game-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--bone-3); font-size: .78rem; }
 
-    @media (max-width: 1020px) { .hero { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
+    @media (max-width: 1100px) {
+        .home { grid-template-columns: minmax(0, 1fr); }
+        .home-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    }
+    @media (max-width: 860px) {
+        .deck-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .open-table { grid-template-columns: minmax(0, 1fr) auto; }
+        .open-table .btn { grid-column: 1 / -1; }
+    }
     @media (max-width: 640px) {
+        .play-head { padding: 20px 18px 16px; }
+        .open-table { grid-template-columns: minmax(0, 1fr); padding: 16px 18px 20px; }
+        .open-table .seg { width: 100%; }
+        .open-table .seg label { flex: 1; }
+        .open-table .seg span { width: 100%; }
+        .play-note { padding: 14px 18px; }
+        .home-side { grid-template-columns: minmax(0, 1fr); }
         .table-card { grid-template-columns: minmax(0, 1fr); }
-        .table-art { min-height: 96px; }
+        .table-art { min-height: 84px; }
         .table-art::after { background: linear-gradient(180deg, transparent 30%, var(--ink-2)); }
-        .table-body { padding: 4px 18px 0; }
-        .table-cta { flex-direction: row; align-items: center; justify-content: space-between; padding: 14px 18px 18px; }
+        .table-body { padding: 4px 16px 0; }
+        .table-cta { flex-direction: row; align-items: center; justify-content: space-between; padding: 12px 16px 16px; }
+        .table-empty { flex-wrap: wrap; }
+        .table-empty .btn { width: 100%; }
+        .deck-row { grid-template-columns: minmax(0, 1fr); }
+        .deck-row .deck-card { flex-direction: row; align-items: center; }
+        .deck-row .deck-card-art { width: 92px; height: 70px; flex: none; }
+        .deck-row .deck-card-art .art-content { display: none; }
+        .deck-row .deck-card-body { flex: 1; min-width: 0; margin: 0; padding: 0 8px; }
+        .deck-row .deck-card-foot { flex: none; border: 0; padding: 0 14px 0 0; }
+        .deck-row .deck-card-foot .deck-size, .deck-add, .deck-all-top { display: none; }
+        .deck-row .deck-card-foot { flex-direction: column; align-items: flex-end; gap: 4px; font-size: .74rem; }
+        .deck-all { display: flex; margin-top: 12px; }
+        .first-deck { grid-template-columns: minmax(0, 1fr); }
+        .live-row { flex-wrap: wrap; gap: 10px 12px; padding: 14px 16px; }
+        .live-row .avatar-stack { display: none; }
+        .live-row .btn { width: 100%; }
+        .block-actions .btn { flex: 1; }
+        .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+        .tool { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 2px 14px; padding: 14px; align-items: center; }
+        .tool-icon { grid-row: 1 / 3; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
 <main class="page">
-    <section class="hero">
-        <div class="reveal">
-            <div class="hero-greeting">{% avatar player 'md' %}<span>Olá, {{ player.nickname }}</span></div>
-            <h1>Quem senta <em>hoje</em>?</h1>
-            <p>Abra uma mesa e mande o link, ou sente em uma que já está esperando jogadores.</p>
+    {% if my_seats %}
+    <section class="panel live reveal" aria-label="Partidas em andamento">
+        {% for seat in my_seats %}
+        <a href="/game/{{ seat.game_id }}/" class="live-row">
+            <span class="dot dot-on"></span>
+            <span class="live-text">
+                <strong>{% if forloop.first %}Você tem {% if my_seats|length > 1 %}partidas{% else %}uma partida{% endif %} em andamento{% else %}Outra partida{% endif %}</strong>
+                <span class="small muted truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }} &middot; começou em {{ seat.game.created_at|date:"d/m" }}</span>
+            </span>
+            <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
+            <span class="btn btn-success btn-sm">{% icon 'play' %} Voltar para a partida</span>
+        </a>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="panel play reveal">
+        {% if hero_art %}<img class="play-bg" src="{{ hero_art|art }}" alt="">{% endif %}
+        <div class="play-head">
+            <div>
+                <div class="play-hello">{% avatar player 'md' %}<span>Olá, {{ player.nickname }}</span></div>
+                <h1>Jogar Commander</h1>
+                <p>Abra uma mesa, mande o link para a turma e cada um senta com o deck que quiser.{% if lobbies %} Ou entre em uma mesa que já está esperando jogadores.{% endif %}</p>
+            </div>
+            {% if me %}
+            <a class="play-record" href="/perfis/{{ player.slug }}/" title="Ver o seu perfil">
+                <span class="stat"><span class="stat-value">{{ me.won }}</span><span class="stat-label">Vitória{{ me.won|pluralize }}</span></span>
+                <span class="stat"><span class="stat-value">{{ me.played }}</span><span class="stat-label">Partida{{ me.played|pluralize }}</span></span>
+            </a>
+            {% endif %}
         </div>
 
-        <form method="post" action="{% url 'lobby_create' %}" class="panel open-table reveal" style="--i: 2">
+        <form method="post" action="{% url 'lobby_create' %}" class="open-table" id="openTable">
             {% csrf_token %}
-            <h2>{% icon 'armchair' %} Abrir mesa</h2>
             <div class="field">
-                <label class="label" for="tableName">Nome</label>
+                <label class="label" for="tableName">Nome da mesa</label>
                 <input class="input" id="tableName" type="text" name="name" maxlength="100" placeholder="Mesa de {{ player.nickname }}">
             </div>
             <div class="field">
@@ -68,75 +193,146 @@
                     {% endfor %}
                 </div>
             </div>
-            <button type="submit" class="btn btn-primary btn-lg" {% if not has_decks %}disabled{% endif %}>{% icon 'plus' %} Abrir mesa</button>
+            <button type="submit" class="btn btn-primary btn-lg" {% if not has_decks %}disabled{% endif %}>{% icon 'armchair' %} Abrir mesa</button>
         </form>
+
+        {% if not has_decks %}
+        <p class="play-note">
+            {% icon 'warning' %}
+            <span><strong>Falta um deck para jogar.</strong> Monte um com o construtor ou importe uma lista pronta.</span>
+            <a href="/decks/builder/" class="btn btn-primary btn-sm">{% icon 'magic-wand' %} Montar deck</a>
+        </p>
+        {% endif %}
     </section>
 
-    {% if not has_decks %}
-    <div class="notice" style="margin-bottom: 26px; align-items: center">
-        {% icon 'warning' %}
-        <span class="grow"><strong>Ainda não há nenhum deck por aqui.</strong> Importe uma lista do Moxfield, do Archidekt ou cole o texto para poder jogar.</span>
-        <a href="/decks/import/" class="btn btn-primary btn-sm">{% icon 'upload-simple' %} Importar deck</a>
-    </div>
-    {% endif %}
+    <div class="home">
+        <div class="home-main">
+            <section id="mesas">
+                <div class="block-title">
+                    <h2>{% icon 'sword' %} Mesas abertas</h2>
+                    {% if lobbies %}<span class="chip {% if open_seats %}chip-moss{% endif %}">{% if open_seats %}{{ open_seats }} lugar{{ open_seats|pluralize:"es" }} livre{{ open_seats|pluralize }}{% else %}todas lotadas{% endif %}</span>{% endif %}
+                </div>
 
-    {% for seat in my_seats %}
-    <a href="/game/{{ seat.game_id }}/" class="panel live reveal" style="margin-bottom: 14px; color: var(--bone)">
-        <span class="dot dot-on"></span>
-        <span class="grow">
-            <strong>Você tem uma partida em andamento</strong>
-            <span class="small muted" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }}</span>
-        </span>
-        <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
-        <span class="btn btn-success btn-sm">{% icon 'play' %} Voltar</span>
-    </a>
-    {% endfor %}
-
-    <div class="grid grid-side" style="margin-top: 26px">
-        <section>
-            <div class="section-title">
-                <h2>{% icon 'sword' %} Mesas abertas</h2>
-                <span class="chip">{{ lobbies|length }}</span>
-            </div>
-
-            {% if lobbies %}
-            <div class="stack">
-                {% for lobby in lobbies %}
-                <{% if lobby.is_full or not has_decks %}div{% else %}a href="/lobby/{{ lobby.id }}/"{% endif %} class="table-card reveal {% if lobby.is_full %}is-full{% endif %}" style="--i: {{ forloop.counter0 }}">
-                    <div class="table-art">
-                        {% if lobby.art %}<img src="{{ lobby.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
-                    </div>
-                    <div class="table-body">
-                        <h3 class="truncate">{{ lobby.name }}</h3>
-                        <div class="table-seats">
-                            {% for lp in lobby.seats %}{% avatar lp.player 'sm' %}{% endfor %}
-                            {% for i in lobby.empty_seats %}<span class="avatar avatar-sm avatar-empty"></span>{% endfor %}
+                {% if lobbies %}
+                <div class="stack">
+                    {% for lobby in lobbies %}
+                    <{% if lobby.is_full or not has_decks %}div{% else %}a href="/lobby/{{ lobby.id }}/"{% endif %} class="table-card reveal {% if lobby.is_full %}is-full{% endif %}" style="--i: {{ forloop.counter0 }}">
+                        <div class="table-art">
+                            {% if lobby.art %}<img src="{{ lobby.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
                         </div>
+                        <div class="table-body">
+                            <h3 class="truncate">{{ lobby.name }}</h3>
+                            <div class="table-seats">
+                                {% for lp in lobby.seats %}{% avatar lp.player 'sm' %}{% endfor %}
+                                {% for i in lobby.empty_seats %}<span class="avatar avatar-sm avatar-empty"></span>{% endfor %}
+                                <span class="table-who truncate">{% for lp in lobby.seats %}{{ lp.player.nickname }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                            </div>
+                        </div>
+                        <div class="table-cta">
+                            <span class="table-free">{% if lobby.is_full %}Lotada ({{ lobby.max_players }}/{{ lobby.max_players }}){% else %}{{ lobby.free }} lugar{{ lobby.free|pluralize:"es" }} livre{{ lobby.free|pluralize }} de {{ lobby.max_players }}{% endif %}</span>
+                            {% if lobby.is_full %}<span class="chip">Sem lugar</span>
+                            {% elif not has_decks %}<span class="chip">Precisa de deck</span>
+                            {% else %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Sentar</span>{% endif %}
+                        </div>
+                    </{% if lobby.is_full or not has_decks %}div{% else %}a{% endif %}>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="table-empty">
+                    {% icon 'armchair' %}
+                    <div>
+                        <strong>Nenhuma mesa esperando jogadores</strong>
+                        <span class="small">Abra a sua: você entra na sala e copia o link para chamar a turma.</span>
                     </div>
-                    <div class="table-cta">
-                        <span class="table-count">{{ lobby.seats|length }}<small>/{{ lobby.max_players }}</small></span>
-                        {% if lobby.is_full %}<span class="chip">Lotada</span>
-                        {% elif not has_decks %}<span class="chip">Sem deck</span>
-                        {% else %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Sentar</span>{% endif %}
-                    </div>
-                </{% if lobby.is_full or not has_decks %}div{% else %}a{% endif %}>
-                {% endfor %}
-            </div>
-            {% else %}
-            <div class="panel empty">
-                {% icon 'armchair' %}
-                <h3>Nenhuma mesa aberta</h3>
-                <p>Abra a primeira e mande o link para a turma.</p>
-            </div>
-            {% endif %}
-        </section>
+                    <button type="submit" form="openTable" class="btn btn-ghost btn-sm" {% if not has_decks %}disabled{% endif %}>{% icon 'plus' %} Abrir mesa agora</button>
+                </div>
+                {% endif %}
+            </section>
 
-        <aside class="stack" style="gap: 18px">
+            <section id="decks">
+                <div class="block-title">
+                    <h2>{% icon 'stack' %} Seus decks</h2>
+                    <div class="block-actions">
+                        <a href="/decks/builder/" class="btn btn-primary btn-sm">{% icon 'magic-wand' %} Montar deck</a>
+                        <a href="/decks/import/" class="btn btn-ghost btn-sm">{% icon 'upload-simple' %} Importar lista</a>
+                        {% if my_decks %}<a href="/decks/" class="btn btn-quiet btn-sm deck-all-top">Ver todos{% if my_deck_total > my_decks|length %} ({{ my_deck_total }}){% endif %} {% icon 'arrow-right' %}</a>{% endif %}
+                    </div>
+                </div>
+
+                {% if my_decks %}
+                <div class="deck-row">
+                    {% for deck in my_decks %}
+                    <a href="/decks/{{ deck.id }}/" class="deck-card reveal" style="--i: {{ forloop.counter0 }}">
+                        <div class="art-banner deck-card-art">
+                            {% if deck.commander.image_normal %}<img src="{{ deck.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}
+                            <div class="art-content">
+                                <span></span>
+                                {% if not deck.is_valid %}<span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>{% endif %}
+                            </div>
+                        </div>
+                        <div class="deck-card-body">
+                            <h3 class="truncate">{{ deck.name }}</h3>
+                            <div class="small muted truncate">{% icon 'crown' 'icon-sm' %} {{ deck.commander.name|default:"Sem comandante" }}{% if deck.partner_commander %} + {{ deck.partner_commander.name }}{% endif %}</div>
+                        </div>
+                        <div class="deck-card-foot">
+                            <span class="mana-row">{{ deck.color_identity|pips }}</span>
+                            {% if deck.is_valid %}<span class="deck-size">Pronto para jogar</span>{% else %}<span class="deck-short">{{ deck.size }} de 100 cartas</span>{% endif %}
+                        </div>
+                    </a>
+                    {% endfor %}
+                    {% if deck_add_tile %}
+                    <a href="/decks/builder/" class="deck-add">{% icon 'plus' %}<strong>Montar outro deck</strong><span>Comece pelo comandante</span></a>
+                    {% endif %}
+                </div>
+                <a href="/decks/" class="btn btn-ghost btn-sm deck-all">Ver todos os decks {% icon 'arrow-right' %}</a>
+                {% else %}
+                <div class="panel first-deck">
+                    <div>
+                        <h3>Você ainda não tem um deck</h3>
+                        <p>Escolha um comandante e o construtor monta a lista com você: passo a passo ou já pronta com 99 cartas.{% if shared_decks %} Enquanto isso, dá para jogar com um dos {{ shared_decks }} deck{{ shared_decks|pluralize }} da mesa.{% endif %}</p>
+                    </div>
+                    <div class="block-actions">
+                        <a href="/decks/builder/" class="btn btn-primary">{% icon 'magic-wand' %} Montar meu primeiro deck</a>
+                        {% if shared_decks %}<a href="/decks/" class="btn btn-ghost">{% icon 'stack' %} Ver decks da mesa</a>{% endif %}
+                    </div>
+                </div>
+                {% endif %}
+            </section>
+
+            <section id="ferramentas">
+                <div class="block-title"><h2>{% icon 'wrench' %} Ferramentas</h2></div>
+                <div class="tools">
+                    <a class="tool" href="/decks/builder/">
+                        <span class="tool-icon">{% icon 'magic-wand' %}</span>
+                        <strong>Construtor de deck</strong>
+                        <span>Escolha o comandante e monte com ajuda ou receba a lista pronta.</span>
+                    </a>
+                    <a class="tool" href="/cards/commanders/">
+                        <span class="tool-icon">{% icon 'crown' %}</span>
+                        <strong>Descobrir comandantes</strong>
+                        <span>Procure por cor, estilo de jogo ou tribo.</span>
+                    </a>
+                    <a class="tool" href="/cards/">
+                        <span class="tool-icon">{% icon 'cards' %}</span>
+                        <strong>Catálogo de cartas</strong>
+                        <span>Todas as cartas, com as que combinam com cada uma.</span>
+                    </a>
+                    <a class="tool" href="/decks/mana-base/">
+                        <span class="tool-icon">{% icon 'mountains' %}</span>
+                        <strong>Base de mana</strong>
+                        <span>Quantos terrenos de cada cor o seu deck precisa.</span>
+                    </a>
+                </div>
+            </section>
+        </div>
+
+        <aside class="home-side">
             <div class="panel panel-flush">
-                <div class="panel-head"><h3>{% icon 'trophy' %} Placar da mesa</h3></div>
+                <div class="panel-head"><h3>{% icon 'trophy' %} Placar</h3>{% if ranking %}<span class="tiny dim">partidas terminadas</span>{% endif %}</div>
+                {% if ranking %}
                 <div class="list">
                     {% for p in ranking %}
-                    <a href="/perfis/{{ p.slug }}/" class="list-item {% if forloop.first and p.won %}rank-first{% endif %}">
+                    <a href="/perfis/{{ p.slug }}/" class="list-item {% if forloop.first and p.won %}rank-first{% endif %} {% if p.id == player.id %}rank-me{% endif %}">
                         <span class="rank-pos">{% if forloop.first and p.won %}{% icon 'crown' %}{% else %}{{ forloop.counter }}{% endif %}</span>
                         {% avatar p 'sm' %}
                         <span class="grow truncate">{{ p.nickname }}</span>
@@ -144,6 +340,24 @@
                     </a>
                     {% endfor %}
                 </div>
+                {% if ranking_rest %}
+                <details class="rank-more">
+                    <summary>Ver todos ({{ ranking_total }}) {% icon 'caret-down' %}</summary>
+                    <div class="list">
+                        {% for p in ranking_rest %}
+                        <a href="/perfis/{{ p.slug }}/" class="list-item {% if p.id == player.id %}rank-me{% endif %}">
+                            <span class="rank-pos">{{ forloop.counter|add:ranking_shown }}</span>
+                            {% avatar p 'sm' %}
+                            <span class="grow truncate">{{ p.nickname }}</span>
+                            <span class="rank-score"><b>{{ p.won }}</b> <span class="tiny dim">vitória{{ p.won|pluralize }}</span><span class="tiny dim" style="display: block">{{ p.played }} partida{{ p.played|pluralize }}</span></span>
+                        </a>
+                        {% endfor %}
+                    </div>
+                </details>
+                {% endif %}
+                {% else %}
+                <div class="side-empty">Ainda não terminou nenhuma partida. O placar começa na primeira vitória.</div>
+                {% endif %}
             </div>
 
             {% if recent_games %}
@@ -151,28 +365,17 @@
                 <div class="panel-head"><h3>{% icon 'clock-counter-clockwise' %} Últimas partidas</h3></div>
                 <div class="list">
                     {% for game in recent_games %}
-                    <div class="list-item">
-                        {% if game.winner %}{% avatar game.winner.player 'sm' %}{% else %}<span class="avatar avatar-sm avatar-empty"></span>{% endif %}
-                        <span class="grow">
-                            <span class="truncate" style="display: block">{% if game.winner %}{{ game.winner.player.nickname }} venceu{% else %}Sem vencedor{% endif %}</span>
-                            <span class="tiny dim">{% if game.winner.deck.commander %}{{ game.winner.deck.commander.name }}{% endif %}{% if game.winner.deck.commander and game.finished_at %} &middot; {% endif %}{{ game.finished_at|date:"d/m H:i" }}</span>
+                    <div class="list-item game-item">
+                        {% avatar game.winner.player 'sm' %}
+                        <span class="game-main">
+                            <b class="truncate">{{ game.winner.player.nickname }} venceu</b>
+                            <span class="tiny dim truncate" style="display: block">{% if game.winner.deck.commander %}com {{ game.winner.deck.commander.name }}{% else %}{{ game.winner.deck.name }}{% endif %}</span>
+                            <span class="game-meta">
+                                {% if game.others %}<span class="avatar-stack">{% for other in game.others %}{% avatar other 'xs' %}{% endfor %}</span>{% endif %}
+                                <span>{{ game.when|date:"d/m" }} &middot; {{ game.turn_number }} turno{{ game.turn_number|pluralize }}</span>
+                            </span>
                         </span>
                     </div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-
-            {% if top_commanders %}
-            <div class="panel panel-flush">
-                <div class="panel-head"><h3>{% icon 'crown' %} Comandantes da mesa</h3></div>
-                <div class="list">
-                    {% for cmd in top_commanders %}
-                    <a href="/cards/card/{{ cmd.id }}/" class="list-item">
-                        {% if cmd.image_normal %}<img src="{{ cmd.image_normal|art }}" alt="" class="cmd-thumb" loading="lazy">{% endif %}
-                        <span class="grow truncate">{{ cmd.name }}</span>
-                        <span class="tiny dim">{{ cmd.usage_count }} deck{{ cmd.usage_count|pluralize }}</span>
-                    </a>
                     {% endfor %}
                 </div>
             </div>
