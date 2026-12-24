@@ -10,6 +10,22 @@ import random
 
 VALID_ZONES = ('library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stack')
 VALID_ROWS = ('creatures', 'enchantments', 'lands', 'other')
+# Fileiras que a mesa desenha. 'other' e so o valor inicial do banco: carta com
+# essa fileira nao tinha onde aparecer e sumia da tela de quem estava assistindo.
+SHOWN_ROWS = ('creatures', 'enchantments', 'lands')
+
+
+def row_for(obj):
+    """Fileira do campo de batalha pelo tipo da carta ou da ficha."""
+    if obj.is_token:
+        type_line = (obj.token_type or '').lower()
+    else:
+        type_line = (obj.card.type_line or '').split(' // ')[0].lower() if obj.card else ''
+    if 'creature' in type_line:
+        return 'creatures'
+    if 'land' in type_line:
+        return 'lands'
+    return 'enchantments'
 
 # Caracteres que nao entram em texto digitado por jogador e mostrado aos outros
 # (nome de token, tipo de marcador...): a mesa monta HTML com esses textos.
@@ -697,20 +713,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         obj.controller = new_controller
 
                 # Handle battlefield row
-                if new_zone == 'battlefield' and row:
-                    obj.battlefield_row = row
-                elif new_zone == 'battlefield' and not obj.battlefield_row:
-                    # Auto-detect row based on card/token type
-                    if obj.is_token:
-                        type_line = (obj.token_type or '').lower()
-                    else:
-                        type_line = (obj.card.type_line or '').lower() if obj.card else ''
-                    if 'creature' in type_line:
-                        obj.battlefield_row = 'creatures'
-                    elif 'land' in type_line:
-                        obj.battlefield_row = 'lands'
-                    else:
-                        obj.battlefield_row = 'enchantments'
+                if new_zone == 'battlefield':
+                    if row in SHOWN_ROWS:
+                        obj.battlefield_row = row
+                    elif old_zone != 'battlefield' or obj.battlefield_row not in SHOWN_ROWS:
+                        # Sem fileira pedida: decide pelo tipo
+                        obj.battlefield_row = row_for(obj)
 
                 # Increment commander cast count when casting from command zone
                 if obj.is_commander and old_zone == 'command' and new_zone == 'battlefield':
@@ -1275,14 +1283,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             elif action == 'set_battlefield_row':
                 # Move a card to a specific battlefield row
                 obj_id = data.get('object_id')
-                row = data.get('row', 'other')
-                if row not in VALID_ROWS:
-                    row = 'other'
+                row = data.get('row')
                 obj = GameObject.objects.filter(id=obj_id, game=game, zone='battlefield').first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found on battlefield'}
 
-                obj.battlefield_row = row
+                obj.battlefield_row = row if row in SHOWN_ROWS else row_for(obj)
                 obj.save()
                 return {'success': True}
 
@@ -1402,7 +1408,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 count = to_int(data.get('count'), 1, 1, 50)
                 is_tapped = bool(data.get('is_tapped', False))
                 row = data.get('row', 'creatures')
-                if row not in VALID_ROWS:
+                if row not in SHOWN_ROWS:
                     row = 'creatures'
 
                 created_tokens = []

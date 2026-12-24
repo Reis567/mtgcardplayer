@@ -2345,6 +2345,57 @@
             });
         }
 
+        /* Lugares na mesa: os jogadores ficam em roda, no sentido horario, na ordem
+           dos turnos. Voce fica embaixo a direita; a vez passa para quem esta a sua
+           esquerda, sobe, cruza o topo e desce de volta. (Antes a grade era preenchida
+           linha a linha e a vez pulava na diagonal.) */
+        const narrowTable = window.matchMedia('(max-width: 900px)');
+
+        function tableColumns(count) {
+            if (count <= 2) return 1;
+            if (count <= 4) return 2;
+            if (count <= 6) return narrowTable.matches ? 2 : 3;
+            return narrowTable.matches ? 2 : 4;
+        }
+
+        // [{row, col, span}] na ordem dos turnos, comecando por voce
+        function seatCells(count, cols) {
+            const rows = Math.ceil(count / cols);
+            const ring = [];
+            for (let c = cols; c >= 1; c--) ring.push([rows, c]);            // base, da direita para a esquerda
+            for (let r = rows - 1; r >= 1; r--) ring.push([r, 1]);           // lado esquerdo, subindo
+            if (cols > 1 && rows > 1) {
+                for (let c = 2; c <= cols; c++) ring.push([1, c]);           // topo, da esquerda para a direita
+                for (let r = 2; r <= rows - 1; r++) ring.push([r, cols]);    // lado direito, descendo
+            }
+            // Sobrou uma casa: ela fica com voce, que ganha um campo mais largo
+            const wide = ring.length > count && cols > 1;
+            const cells = [wide ? { row: rows, col: cols - 1, span: 2 } : { row: rows, col: cols, span: 1 }];
+            ring.slice(wide ? 2 : 1).forEach(([row, col]) => cells.push({ row, col, span: 1 }));
+            return cells.slice(0, count);
+        }
+
+        function turnOrderFromMe() {
+            const players = [...gameState.players].sort((a, b) => a.seat_position - b.seat_position);
+            const mine = players.findIndex(player => player.seat_position === mySeat);
+            return mine > 0 ? players.slice(mine).concat(players.slice(0, mine)) : players;
+        }
+
+        function placeSeats() {
+            if (!gameState || !gameState.players) return;
+            const order = turnOrderFromMe();
+            const cells = seatCells(order.length, tableColumns(order.length));
+            order.forEach((player, index) => {
+                const area = document.getElementById(`playerArea-${player.seat_position}`);
+                const cell = cells[index];
+                if (!area || !cell) return;
+                area.style.gridRow = String(cell.row);
+                area.style.gridColumn = cell.span > 1 ? `${cell.col} / span ${cell.span}` : String(cell.col);
+            });
+        }
+
+        if (narrowTable.addEventListener) narrowTable.addEventListener('change', placeSeats);
+
         function renderPlayersGrid(forceRender = false) {
             const container = document.getElementById('playersGrid');
             const playerCount = gameState.players.length;
@@ -2364,6 +2415,7 @@
                     const isActive = player.seat_position === gameState.active_player_seat;
                     return renderPlayerArea(player, zones, isMe, isActive);
                 }).join('');
+                placeSeats();
                 return;
             }
 
@@ -2386,14 +2438,14 @@
                 (zones.battlefield || []).forEach(card => {
                     if (pendingRemovals.has(card.id)) return;
                     serverCardMap.set(card.id, card);
-                    const row = card.battlefield_row || getCardRow(card.type_line);
+                    const row = rowOf(card);
                     shouldBeOnBattlefield.set(card.id, { card, row });
                 });
 
                 // Add pending additions for this player (only if not already in server state)
                 pendingAdditions.forEach((data, cardId) => {
                     if (data.seat === seat && !serverCardMap.has(cardId)) {
-                        const row = data.row || getCardRow(data.card.type_line);
+                        const row = shownRow(data.row, data.card);
                         shouldBeOnBattlefield.set(cardId, { card: data.card, row });
                     }
                 });
@@ -2561,7 +2613,7 @@
 
             const creatures = [], enchantments = [], lands = [];
             zones.battlefield.forEach(card => {
-                const row = card.battlefield_row || getCardRow(card.type_line);
+                const row = rowOf(card);
                 if (row === 'creatures') creatures.push(card);
                 else if (row === 'lands') lands.push(card);
                 else enchantments.push(card);
@@ -2648,6 +2700,15 @@
                 </div>
             `;
         }
+
+        // A mesa so desenha tres fileiras. Qualquer outro valor (o 'other' antigo do
+        // servidor, por exemplo) cai na fileira do tipo da carta, senao ela some.
+        function shownRow(row, card) {
+            if (row === 'creatures' || row === 'lands' || row === 'enchantments') return row;
+            return getCardRow(card && card.type_line);
+        }
+
+        function rowOf(card) { return shownRow(card && card.battlefield_row, card); }
 
         function getCardRow(typeLine) {
             if (!typeLine) return 'enchantments';
@@ -4127,6 +4188,7 @@
             if (!cardEl) return false;
 
             // Find the target row container
+            newRow = shownRow(newRow, findCardById(cardId));
             const targetRow = document.querySelector(`.battlefield-row[data-row="${newRow}"][data-seat="${seat}"] .cards-container`);
             if (!targetRow) return false;
 
@@ -4170,6 +4232,7 @@
             if (!card || !card.id) return false;
 
             // Find the target row container
+            row = shownRow(row, card);
             const targetRow = document.querySelector(`.battlefield-row[data-row="${row}"][data-seat="${seat}"] .cards-container`);
             if (!targetRow) return false;
 
