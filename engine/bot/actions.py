@@ -105,6 +105,41 @@ def control(consumer, data, game, game_player, state):
     return refuse('Comando desconhecido.')
 
 
+# ---------------------------------------------------------------- registro da mesa
+LOG_SIZE = 50            # o mesmo tamanho do registro de uma partida sem bot
+LOG_SCAN = 400           # quantas linhas olhar para achar as 50 que ficam
+MECHANICAL = frozenset(['tap', 'untap', 'zone_change', 'phase_change', 'manual'])
+
+
+def recent_actions(game, table, rows):
+    """O registro que vai para a tela numa partida com bot.
+
+    O bot joga pelas acoes de mesa, e cada uma escreve a sua linha: uma magica de tres manas vira
+    seis linhas (tres "virou", o pagamento, o "moveu de hand para battlefield" e a jogada). Aqui as
+    linhas mecanicas DELE saem da lista da tela e fica a linha clara de cada jogada ("jogou o
+    terreno", "conjurou X por {custo}: efeito", "Combate: ..."). Nada e apagado: desfazer, replay e
+    historico continuam com todas. As linhas dos humanos nao mudam."""
+    seats = bot_state(table).get('seats') or {}
+    if not seats:
+        return rows
+    from game.models import GameAction
+    bots = set(game.players.filter(seat_position__in=[int(seat) for seat in seats if str(seat).isdigit()])
+               .values_list('id', flat=True))
+    kept = []
+    for action in GameAction.objects.filter(game=game).order_by('-timestamp')[:LOG_SCAN]:
+        data = action.data if isinstance(action.data, dict) else {}
+        if action.player_id in bots and not data.get('bot'):
+            if action.action_type in MECHANICAL or (action.action_type == 'cast_spell' and data.get('autopay')):
+                continue
+        kept.append({
+            'id': str(action.id), 'action_type': action.action_type, 'display_text': action.display_text,
+            'turn_number': action.turn_number, 'phase': action.phase, 'timestamp': action.timestamp.isoformat(),
+        })
+        if len(kept) >= LOG_SIZE:
+            break
+    return kept
+
+
 # ---------------------------------------------------------------- estado para a tela
 def public_state(game, table, players):
     """O que entra no estado da mesa (get_game_state): {'bot': None} quando a partida nao tem bot."""
