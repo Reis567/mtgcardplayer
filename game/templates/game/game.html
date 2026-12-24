@@ -2136,6 +2136,38 @@
             body.tq .tq-acts button { min-height: 46px; }
         }
         /* fim do bloco TOQUE */
+
+        /* =====================================================================
+           ESPECTADOR: a mesa de quem so assiste.
+           O sinal e o mesmo do bloco PENDENCIAS: body.is-spectator (IS_SPECTATOR).
+           ===================================================================== */
+        /* celular: sem mao nem zonas na tela dele, a mesa vai ate o pe da tela */
+        body.is-spectator.tq-one .game-container, body.is-spectator.tq-one.hand-open .game-container { padding-right: 4px; padding-bottom: 4px; }
+        /* o numero da vida nao abre a janela de mudar vida (nem com o mouse, nem com o dedo) */
+        body.is-spectator .player-life .life { pointer-events: none !important; cursor: default; }
+        /* celular: a etiqueta vai para a barra de cima, onde ficariam "Proxima fase" e "Passar" */
+        .tq-bar .esp-tag { gap: 7px; padding: 0 12px; color: var(--brass-hi); background: transparent; border: 1px solid var(--brass); border-radius: 10px; }
+        .tq-bar .esp-tag span { display: inline; }
+        .tq-bar .esp-tag .icon { color: var(--brass-hi); }
+        body.is-spectator.tq-one .game-header > .watch-top { display: none; }
+        /* o que a etiqueta explica quando tocada (no toque nao ha mouse para parar em cima dela) */
+        .esp-note {
+            position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6000; pointer-events: none;
+            display: flex; align-items: center; gap: 11px; width: min(430px, calc(100vw - 16px)); padding: 11px 15px;
+            font-size: .86rem; line-height: 1.35; color: var(--bone); background: var(--ink-3); border: 1px solid var(--brass);
+            border-radius: 14px; box-shadow: var(--shadow-pop); animation: fade .25s ease; transition: opacity .3s;
+        }
+        .esp-note .icon { width: 22px; height: 22px; flex: none; color: var(--brass-hi); }
+        .esp-note.is-leaving { opacity: 0; }
+        /* menu "..." com poucos itens: tres por linha, sem um item sozinho embaixo */
+        body.is-spectator .tq-sheet[data-kind="menu"] .tq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        /* janela de cemiterio e exilio no toque: a dica falava em mover a carta e abrir o menu */
+        body.is-spectator.tq #zoneViewerModal .modal-hint::after { content: 'Toque na carta para ampliar.'; }
+        /* painel da carta sem acoes: sobra lugar para a carta maior */
+        .tq-acts:empty { display: none; }
+        body.is-spectator .tq-card { grid-template-columns: 132px minmax(0, 1fr); }
+        body.is-spectator .tq-card-pic { width: 132px; }
+        /* fim do bloco ESPECTADOR */
     </style>
 </head>
 <body>
@@ -12304,6 +12336,7 @@
                     add('copy', 'Criar cópia', 'copy');
                     add('dots-three', 'Mais...', 'more');
                 }
+                if (IS_SPECTATOR) acts.length = 0;   // ESPECTADOR: quem assiste so ve a carta
 
                 // trocar de fileira sem arrastar: os botoes viram a escolha da fileira
                 const picking = rowPick === card.id && ctx.mine && ctx.zone === 'battlefield';
@@ -13138,6 +13171,88 @@
             return { act, ctr, zoom, multi, openLife, openCard, typeLife };
         })());
         // fim do bloco TOQUE
+
+        // =====================================================================
+        // ESPECTADOR: a mesa de quem so assiste, no celular e no tablet.
+        // O sinal e o mesmo do bloco PENDENCIAS (IS_SPECTATOR, que vem do servidor):
+        // la a tela do computador ja perde os controles de jogo. Aqui e a vez do modo
+        // de toque, que veio depois: a mesa abre num jogador, a barra de cima e o menu
+        // "..." ficam so com o que serve a quem assiste, e a carta so pode ser vista.
+        // Nada novo vai para o servidor (ele ja recusa tudo o que o espectador mandar).
+        // =====================================================================
+        if (IS_SPECTATOR) (() => {
+            const st = TQ.st;
+            const { el, touchUi } = TQ._;
+            const pcTag = document.getElementById('spectatorTag');
+
+            // Um jogador por vez: comeca em quem esta na vez (ou no primeiro vivo). Sem
+            // assento, a vista do bloco TOQUE caia em "eu" e a mesa abria vazia.
+            const seatToWatch = () => {
+                const players = [...gameState.players].sort((a, b) => a.seat_position - b.seat_position);
+                const pick = players.find(p => p.is_alive && p.seat_position === gameState.active_player_seat)
+                    || players.find(p => p.is_alive) || players[0];
+                return pick ? Number(pick.seat_position) : mySeat;
+            };
+            const gridBeforeSpectator = renderPlayersGrid;
+            renderPlayersGrid = function (forceRender = false) {
+                if (gameState && !findPlayerBySeat(st.view)) st.view = seatToWatch();
+                return gridBeforeSpectator(forceRender);
+            };
+
+            // A dica "toque para agir, segure e arraste" e a aba "Jogar com o dedo" sao de quem joga
+            st.hinted = true;
+            st.guideSeen = true;
+
+            // Barra de cima do celular: saem "Proxima fase" e "Passar", entra a etiqueta
+            el.bar.querySelectorAll('.tq-next, .tq-pass').forEach(node => node.remove());
+            // Tocar na etiqueta diz o que da para ver (o texto da etiqueta do computador) e quem mais assiste
+            let note = null;
+            const explain = () => {
+                if (note) note.remove();
+                const names = tableWatchers.filter(name => typeof name === 'string' && name);
+                const text = (pcTag ? pcTag.title : 'Você está assistindo.') + (names.length > 1 ? ' Assistindo agora: ' + names.join(', ') + '.' : '');
+                const box = note = document.createElement('div');
+                box.className = 'esp-note';
+                box.setAttribute('role', 'status');
+                box.innerHTML = `${UI.icon('eye')}<span>${escapeHtml(text)}</span>`;
+                document.body.appendChild(box);
+                setTimeout(() => {
+                    box.classList.add('is-leaving');
+                    setTimeout(() => box.remove(), 320);
+                }, 7000);
+            };
+            const tag = document.createElement('button');
+            tag.type = 'button';
+            tag.className = 'spectator-tag esp-tag';
+            tag.id = 'espTag';
+            tag.setAttribute('aria-label', 'Você está assistindo. Toque para saber o que dá para ver.');
+            tag.innerHTML = UI.icon('eye') + '<span>Assistindo</span>';
+            tag.addEventListener('click', explain);
+            el.bar.insertAdjacentElement('afterbegin', tag);
+            // no tablet nao ha mouse para parar em cima da etiqueta do topo: o toque diz o mesmo
+            if (pcTag) pcTag.addEventListener('click', () => { if (touchUi()) explain(); });
+
+            // Menu "...": so o que nao mexe na partida (a mesma lista dos botoes do topo, mais a saida)
+            const KEEP_TILE = /(^|;\s*)(toggleSidebar|openGuideModal|openKeywordsModal|openSettingsModal|toggleFullscreen)\(|location\.href\s*=\s*'\/lobby\/'/;
+            const openMenuBeforeSpectator = TQ.openMenu;
+            TQ.openMenu = function () {
+                openMenuBeforeSpectator();
+                if (!st.sheet || st.sheet.kind !== 'menu') return;
+                el.sheet.querySelectorAll('.tq-one-only').forEach(node => node.remove());   // fases do turno
+                el.sheet.querySelectorAll('.tq-tile').forEach(tile => {
+                    if (!KEEP_TILE.test(tile.getAttribute('onclick') || '')) tile.remove();
+                });
+            };
+
+            // Toque longo: para quem joga abre o menu de acoes; para quem assiste nao faz nada
+            // (tocar na carta ja mostra a carta). Com mouse continua o "Ver carta" do botao direito.
+            const menuBeforeSpectator = showContextMenu;
+            showContextMenu = function (e, items, openUpward = false) {
+                if (touchUi()) { if (e && e.preventDefault) e.preventDefault(); return; }
+                return menuBeforeSpectator(e, items, openUpward);
+            };
+        })();
+        // fim do bloco ESPECTADOR
     </script>
 </body>
 </html>
