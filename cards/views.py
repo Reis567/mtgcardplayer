@@ -263,10 +263,7 @@ class CardDetailView(View):
         # Outras versoes do mesmo card (reprints)
         other_versions = Card.objects.filter(name=card.name).exclude(id=card.id).order_by('-set_code')[:10]
 
-        # Cards relacionados (mesmo set ou tipo similar)
-        related_cards = Card.objects.filter(
-            Q(set_code=card.set_code) | Q(type_line__icontains=card.type_line.split()[0] if card.type_line else '')
-        ).exclude(id=card.id).order_by('?')[:8]
+        # As cartas relacionadas chegam depois, por CardRelatedView (a pagina abre sem esperar por elas)
 
         # Decks que usam este card
         from decks.models import DeckCard
@@ -284,7 +281,6 @@ class CardDetailView(View):
         context = {
             'card': card,
             'other_versions': other_versions,
-            'related_cards': related_cards,
             'decks_using': decks_using,
             'formats_legal': formats_legal,
             'player': player,
@@ -292,6 +288,21 @@ class CardDetailView(View):
         }
 
         return render(request, 'cards/card_detail.html', context)
+
+
+class CardRelatedView(View):
+    """Cartas relacionadas a uma carta, em JSON. A pagina da carta busca isto depois de abrir."""
+
+    def get(self, request, card_id):
+        card = get_object_or_404(Card.objects.only('id', 'name'), id=card_id)
+        try:
+            from .related import related
+            data = related(card)
+        except Exception:  # noqa: BLE001 - a pagina da carta segue inteira sem esta secao
+            import logging
+            logging.getLogger(__name__).exception('Falha ao montar as cartas relacionadas de %s', card_id)
+            return JsonResponse({'state': 'error'}, status=500)
+        return JsonResponse(data)
 
 
 class CardAutocompleteView(View):

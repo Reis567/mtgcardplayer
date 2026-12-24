@@ -1,0 +1,30 @@
+{# Secao "Cartas relacionadas" da pagina da carta. Chega vazia; related_js.html busca os dados depois. #}
+<section class="cd-section rel" id="related" data-url="{% url 'card_related' card_id=card.id %}" data-similar="/cards/assistant/?similar_to={{ card.name|urlencode }}" aria-busy="true">
+    <div class="section-title rel-head">
+        <h2>{% icon 'sparkle' %} Cartas relacionadas</h2>
+        <a class="btn btn-primary btn-sm" id="relBuild" href="/decks/builder/" hidden>{% icon 'wrench' %} Montar deck com este comandante</a>
+    </div>
+    <p class="rel-lead muted" id="relLead" hidden></p>
+    <div class="rel-basis" id="relBasis" hidden></div>
+    <div class="tabs rel-tabs" id="relTabs" role="tablist" aria-label="Cartas relacionadas por tipo" hidden></div>
+
+    <div id="relBody" aria-live="polite">
+        <div class="card-grid rel-loading" role="status">
+            <span class="rel-skel"></span><span class="rel-skel"></span><span class="rel-skel"></span>
+            <span class="rel-skel"></span><span class="rel-skel"></span><span class="rel-skel"></span>
+            <span class="rel-sr">Carregando cartas relacionadas</span>
+        </div>
+    </div>
+    <div class="rel-more" id="relMore" hidden>
+        <button type="button" class="btn btn-ghost" id="relMoreBtn">{% icon 'caret-down' %} Mostrar mais</button>
+    </div>
+    <p class="rel-foot tiny dim" id="relFoot" hidden>{% icon 'info' %} O número em cada carta é a posição dela entre as mais usadas no Commander, segundo o EDHREC. A ordem junta essa popularidade com o quanto a carta combina.</p>
+
+    <div class="rel-sub" id="relCommanders" hidden>
+        <div class="section-title">
+            <h3>{% icon 'crown' %} Comandantes que combinam</h3>
+        </div>
+        <p class="rel-lead muted">Comandantes que pedem este tipo de carta e aceitam as cores dela.</p>
+        <div class="rel-strip" id="relCommanderList"></div>
+    </div>
+</section>

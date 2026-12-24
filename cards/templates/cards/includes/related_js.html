@@ -1,0 +1,213 @@
+{# Busca e desenha a secao "Cartas relacionadas" (ver related_section.html). Usa window.UI do app.js. #}
+<script>
+(function () {
+    var section = document.getElementById('related');
+    if (!section) return;
+
+    var FIRST = 12;            // cartas visiveis antes de "Mostrar mais"
+    var RETRY_MS = 6000;       // enquanto as recomendacoes sao preparadas no servidor
+    var MAX_RETRIES = 25;
+
+    var body = document.getElementById('relBody');
+    var tabs = document.getElementById('relTabs');
+    var lead = document.getElementById('relLead');
+    var basis = document.getElementById('relBasis');
+    var build = document.getElementById('relBuild');
+    var more = document.getElementById('relMore');
+    var foot = document.getElementById('relFoot');
+    var commanders = document.getElementById('relCommanders');
+    var commanderList = document.getElementById('relCommanderList');
+
+    var groups = [];
+    var active = '';
+    var expanded = {};
+    var ranked = false;
+    var started = false;
+    var retries = 0;
+    var esc = UI.escapeHtml;
+
+    function chips(list) {
+        if (!list || !list.length) return '';
+        return '<div class="tile-tags">' + list.map(function (chip) {
+            return '<span class="tile-tag">' + UI.icon(chip.i) + '<span>' + esc(chip.t) + '</span></span>';
+        }).join('') + '</div>';
+    }
+
+    function art(name, image) {
+        return '<span class="card-art">' + (image
+            ? '<img src="' + esc(image) + '" alt="' + esc(name) + '" loading="lazy" onerror="tileNoArt(this)">'
+            : '<span class="tile-noart">' + esc(name) + '</span>') + '</span>';
+    }
+
+    function cardTile(card, index) {
+        var badge = (ranked && card.rank)
+            ? '<span class="tile-badge tile-badge-tr" title="Posição entre as cartas mais usadas no Commander (EDHREC)">#' + card.rank + '</span>' : '';
+        var flag = card.gc
+            ? '<span class="tile-badge tile-badge-bl rel-gc" title="Está na lista de Game Changers do Commander">' + UI.icon('star') + ' Game Changer</span>' : '';
+        return '<article class="rel-tile reveal" style="--i: ' + Math.min(index, 12) + '">' +
+            '<a href="/cards/card/' + card.id + '/" class="card-tile">' +
+            '<div class="tile-art">' + art(card.name, card.img) + badge + flag + '</div>' +
+            '<span class="card-tile-name" title="' + esc(card.name) + '">' + esc(card.name) + '</span>' +
+            '<span class="card-tile-meta">' + esc(card.tl) + '</span></a>' +
+            chips(card.why) + '</article>';
+    }
+
+    function commanderTile(item) {
+        var badge = item.position
+            ? '<span class="tile-badge tile-badge-tr" title="Posição entre os comandantes pela popularidade da carta no EDHREC">#' + item.position + '</span>' : '';
+        return '<article class="rel-tile">' +
+            '<a href="/cards/card/' + item.id + '/" class="card-tile">' +
+            '<div class="tile-art">' + art(item.name, item.img) + badge + '</div>' +
+            '<span class="card-tile-name" title="' + esc(item.name) + '">' + esc(item.name) + '</span>' +
+            '<span class="rel-guild"><span class="mana-row">' + UI.pips(item.identity) + '</span> ' + esc(item.color_name) + '</span></a>' +
+            chips(item.why) +
+            '<a class="rel-build" href="' + esc(item.builder_url) + '">' + UI.icon('wrench') + ' Montar deck</a></article>';
+    }
+
+    function showTab(id) {
+        var group = groups.filter(function (g) { return g.id === id; })[0] || groups[0];
+        if (!group) return;
+        active = group.id;
+        tabs.querySelectorAll('.tab').forEach(function (tab) {
+            var on = tab.dataset.tab === active;
+            tab.classList.toggle('is-active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+            tab.tabIndex = on ? 0 : -1;
+        });
+        var cards = expanded[active] ? group.cards : group.cards.slice(0, FIRST);
+        body.innerHTML = '<div class="card-grid" role="tabpanel" aria-label="' + esc(group.name) + '">' +
+            cards.map(cardTile).join('') + '</div>';
+        more.hidden = expanded[active] || group.cards.length <= FIRST;
+    }
+
+    function message(kind, icon, text, action) {
+        body.innerHTML = '<div class="' + kind + '">' + UI.icon(icon) + '<div class="grow"><p>' + esc(text) + '</p>' +
+            (action || '') + '</div></div>';
+        tabs.hidden = lead.hidden = basis.hidden = more.hidden = foot.hidden = true;
+    }
+
+    function retryButton() {
+        return '<button type="button" class="btn btn-ghost btn-sm rel-retry" data-retry>' + UI.icon('arrows-clockwise') + ' Tentar de novo</button>';
+    }
+
+    function render(data) {
+        section.setAttribute('aria-busy', 'false');
+        if (data.state === 'preparing') {
+            retries += 1;
+            if (retries > MAX_RETRIES) {
+                message('notice', 'hourglass', 'As recomendações ainda estão sendo preparadas. Volte daqui a pouco.', retryButton());
+                return;
+            }
+            message('notice', 'hourglass', data.message || 'As recomendações estão sendo preparadas.',
+                '<p class="tiny dim rel-wait">Esta seção se atualiza sozinha quando ficar pronta.</p>');
+            section.setAttribute('aria-busy', 'true');
+            setTimeout(load, RETRY_MS);
+            return;
+        }
+        if (data.state !== 'ready') {
+            body.innerHTML = '<div class="empty rel-empty">' + UI.icon('cards') +
+                '<p>' + esc(data.message || 'Não achei cartas que combinem com esta.') + '</p>' +
+                '<a class="btn btn-ghost btn-sm" href="' + esc(section.dataset.similar) + '">' + UI.icon('magic-wand') + ' Ver cartas parecidas</a></div>';
+            tabs.hidden = lead.hidden = basis.hidden = more.hidden = foot.hidden = true;
+            return;
+        }
+
+        groups = data.groups || [];
+        ranked = !!data.ranked;
+        lead.textContent = data.lead || '';
+        lead.hidden = !data.lead;
+        if (data.themes && data.themes.length) {
+            basis.innerHTML = '<span class="label">' + (data.mode === 'commander' ? 'Estilos do comandante' : 'Com base em') + '</span>' +
+                data.themes.map(function (chip) {
+                    return '<span class="chip chip-brass">' + UI.icon(chip.i) + ' ' + esc(chip.t) + '</span>';
+                }).join('');
+            basis.hidden = false;
+        }
+        if (data.builder_url) {
+            build.href = data.builder_url;
+            build.hidden = false;
+        }
+
+        if (groups.length) {
+            tabs.innerHTML = groups.map(function (group) {
+                return '<button type="button" class="tab" role="tab" data-tab="' + esc(group.id) + '">' +
+                    UI.icon(group.icon) + ' ' + esc(group.name) + '</button>';
+            }).join('');
+            tabs.hidden = groups.length < 2;
+            foot.hidden = !ranked;
+            showTab(groups[0].id);
+        } else {
+            body.innerHTML = '';
+            tabs.hidden = more.hidden = foot.hidden = true;
+        }
+
+        if (data.commanders && data.commanders.length) {
+            commanderList.innerHTML = data.commanders.map(commanderTile).join('');
+            commanders.hidden = false;
+            commanders.classList.toggle('rel-sub-first', !groups.length);
+        }
+    }
+
+    function load() {
+        fetch(section.dataset.url, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+            .then(function (response) {
+                if (response.status === 401) throw new Error('session');
+                if (!response.ok) throw new Error('server');
+                return response.json();
+            })
+            .then(render)
+            .catch(function (error) {
+                section.setAttribute('aria-busy', 'false');
+                var text = error && error.message === 'session'
+                    ? 'Sua sessão expirou. Entre de novo para ver as cartas relacionadas.'
+                    : 'Não consegui carregar as cartas relacionadas.';
+                message('notice notice-error', 'warning', text, retryButton());
+            });
+    }
+
+    function start() {
+        if (started) return;
+        started = true;
+        load();
+    }
+
+    tabs.addEventListener('click', function (event) {
+        var tab = event.target.closest('.tab');
+        if (tab) showTab(tab.dataset.tab);
+    });
+    tabs.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        var all = Array.prototype.slice.call(tabs.querySelectorAll('.tab'));
+        var index = all.indexOf(document.activeElement);
+        if (index === -1) return;
+        var next = all[(index + (event.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+        next.focus();
+        showTab(next.dataset.tab);
+        event.preventDefault();
+    });
+    document.getElementById('relMoreBtn').addEventListener('click', function () {
+        expanded[active] = true;
+        showTab(active);
+    });
+    body.addEventListener('click', function (event) {
+        if (!event.target.closest('[data-retry]')) return;
+        retries = 0;
+        section.setAttribute('aria-busy', 'true');
+        body.innerHTML = '<div class="notice">' + UI.icon('hourglass') + '<p>Carregando cartas relacionadas</p></div>';
+        load();
+    });
+
+    // So busca quando a secao esta para aparecer: a pagina da carta abre sem esperar por isto
+    if ('IntersectionObserver' in window) {
+        var observer = new IntersectionObserver(function (entries) {
+            if (entries.some(function (entry) { return entry.isIntersecting; })) {
+                observer.disconnect();
+                start();
+            }
+        }, { rootMargin: '400px 0px' });
+        observer.observe(section);
+    } else {
+        start();
+    }
+})();
+</script>

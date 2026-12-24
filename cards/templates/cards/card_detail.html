@@ -3,6 +3,7 @@
 {% block navbar %}{% include 'includes/navbar.html' with active_page='cards' %}{% endblock %}
 
 {% block extra_css %}
+{% include 'cards/includes/discover_css.html' %}
 <style>
     /* A ilustracao da carta, desfocada, da o clima da pagina */
     .cd-backdrop { position: absolute; top: var(--nav-h); left: 0; right: 0; height: 520px; z-index: 0; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(180deg, black 20%, transparent); mask-image: linear-gradient(180deg, black 20%, transparent); }
@@ -79,6 +80,40 @@
     .cd-deck h3 { font-size: 1.05rem; }
     .cd-deck-owner { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
 
+    /* Cartas relacionadas (carregadas depois da pagina) */
+    .rel { scroll-margin-top: calc(var(--nav-h) + 16px); }
+    .rel-head { flex-wrap: wrap; }
+    .rel-lead { margin: -4px 0 16px; max-width: 72ch; }
+    .rel-basis { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 18px; }
+    .rel-basis .label { margin-right: 4px; }
+    .rel-tabs { margin-bottom: 24px; scrollbar-width: thin; }
+    .rel-tile { display: flex; flex-direction: column; min-width: 0; }
+    .rel-tile .card-tile-meta { margin-top: 2px; }
+    .rel-gc { color: var(--brass-hi); }
+    .rel-gc .icon { width: 12px; height: 12px; }
+    .rel-more { display: flex; justify-content: center; margin-top: 26px; }
+    .rel-foot { display: flex; align-items: flex-start; gap: 7px; margin: 22px 0 0; max-width: 78ch; }
+    .rel-foot .icon { flex: none; margin-top: 2px; }
+    .rel-sub { margin-top: 46px; }
+    .rel-sub-first { margin-top: 0; }
+    .rel-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 172px; gap: 18px; overflow-x: auto; padding: 8px 4px 16px; scroll-snap-type: x proximity; }
+    .rel-strip .rel-tile { scroll-snap-align: start; }
+    .rel-strip .tile-badge-tr { top: 7px; right: 7px; }
+    .rel-guild { display: flex; align-items: center; gap: 7px; margin-top: 3px; font-size: .78rem; color: var(--bone-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rel-guild .mana { width: 14px; height: 14px; margin: 0; }
+    .rel-build { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: auto; padding-top: 9px; color: var(--bone-3); font-size: .78rem; font-weight: 600; transition: color .16s; }
+    .rel-build .icon { width: 13px; height: 13px; }
+    .rel-build:hover { color: var(--brass-hi); }
+    .rel-skel { display: block; aspect-ratio: 488 / 680; border-radius: 4.6% / 3.3%; background: var(--ink-3); animation: rel-pulse 1.1s ease-in-out infinite alternate; }
+    .rel-skel:nth-child(2n) { animation-delay: .25s; }
+    .rel-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .rel-loading { position: relative; }
+    .rel-empty { padding: 34px 20px; border: 1px dashed var(--line); border-radius: var(--radius); }
+    .rel .notice p { margin: 0; }
+    .rel-retry, .rel-wait { margin-top: 10px; }
+    @keyframes rel-pulse { from { opacity: .4; } to { opacity: .95; } }
+    @media (prefers-reduced-motion: reduce) { .rel-skel { animation: none; } }
+
     .cd-zoom { cursor: zoom-out; padding: 14px; }
     .cd-zoom img { max-height: calc(100vh - 28px); max-width: min(100%, 560px); border-radius: 4.6% / 3.3%; box-shadow: var(--shadow-2); animation: rise .28s var(--ease); }
     .cd-compare .suggest-list { position: static; margin-top: 8px; max-height: 290px; box-shadow: none; }
@@ -97,6 +132,10 @@
         .cd-section { margin-top: 40px; }
         .cd-actions .btn { flex: 1 1 46%; }
         .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+        .rel-head .btn { flex: 1 1 100%; }
+        .rel-tabs { width: 100%; }
+        .rel-strip { grid-auto-columns: 148px; gap: 14px; }
+        .rel-sub { margin-top: 36px; }
     }
 </style>
 {% endblock %}
@@ -193,6 +232,7 @@
                 <button type="button" class="btn btn-ghost" onclick="openCompareModal()">{% icon 'scales' %} Comparar</button>
                 <a href="/cards/assistant/?similar_to={{ card.name|urlencode }}" class="btn btn-ghost">{% icon 'magic-wand' %} Cartas parecidas</a>
                 <a href="{% url 'card_catalog' %}?q={{ card.name|urlencode }}" class="btn btn-ghost">{% icon 'magnifying-glass' %} Buscar no catálogo</a>
+                <a href="#related" class="btn btn-ghost">{% icon 'sparkle' %} Cartas relacionadas</a>
             </div>
 
             <div class="cd-meta">
@@ -215,6 +255,8 @@
             </div>
         </div>
     </section>
+
+    {% include 'cards/includes/related_section.html' %}
 
     {% if other_versions %}
     <section class="cd-section">
@@ -254,22 +296,6 @@
     </section>
     {% endif %}
 
-    {% if related_cards %}
-    <section class="cd-section">
-        <div class="section-title">
-            <h2>{% icon 'sparkle' %} Cartas relacionadas</h2>
-        </div>
-        <div class="card-grid">
-            {% for related in related_cards %}
-            <a href="{% url 'card_detail' card_id=related.id %}" class="card-tile" title="{{ related.name }}">
-                <span class="card-art">{% if related.image_normal or related.image_small %}<img src="{{ related.image_normal|default:related.image_small }}" alt="" loading="lazy">{% else %}<span class="cd-noimg" style="font-size: .95rem">{% icon 'cards' %}{{ related.name }}</span>{% endif %}</span>
-                <span class="card-tile-name truncate" style="display: block">{{ related.name }}</span>
-                <span class="card-tile-meta truncate" style="display: block">{{ related.type_line }}</span>
-            </a>
-            {% endfor %}
-        </div>
-    </section>
-    {% endif %}
 </main>
 
 <!-- Carta ampliada -->
@@ -472,4 +498,5 @@
         if (compareModal.classList.contains('is-open')) closeCompareModal();
     });
 </script>
+{% include 'cards/includes/related_js.html' %}
 {% endblock %}
