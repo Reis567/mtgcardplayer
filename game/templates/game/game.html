@@ -1254,11 +1254,31 @@
         .cf-chip.cf-storm { --c: var(--amethyst); }
         .cf-chip.cf-tickets { --c: #e08a5b; }
         .cf-chip.cf-other { --c: var(--bone-2); }
-        @container area (max-width: 560px) { .cf-chip:not(.cf-other) span { display: none; } }
+        @container area (max-width: 560px) { .cf-chip:not(.cf-other):not(.cf-add) span { display: none; } }
         .generic-counters .cf-named-add { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; color: var(--bone-2);
             background: transparent; border: 1px dashed var(--bone-3); transition: color .14s, border-color .14s, transform .12s var(--ease); }
         .generic-counters .cf-named-add .icon { width: 11px; height: 11px; }
         .generic-counters .cf-named-add:hover { color: var(--brass-hi); border-color: var(--brass); transform: scale(1.15); }
+
+        /* CONFORTO: aviso de "sua vez" (faixa no alto, brilho no seu campo) e avisos da mesa */
+        .cf-banner { --c: var(--brass); position: fixed; left: 50%; top: 118px; z-index: 5500; display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 24px));
+            padding: 12px 22px 12px 16px; pointer-events: none; color: var(--bone); border: 1px solid var(--c); border-radius: 14px;
+            background: linear-gradient(180deg, color-mix(in srgb, var(--c) 26%, var(--ink-1)), var(--ink-1));
+            box-shadow: 0 18px 50px rgba(0, 0, 0, .6), 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent), 0 0 60px color-mix(in srgb, var(--c) 35%, transparent);
+            transform: translateX(-50%); animation: cf-banner-in .34s var(--ease); transition: opacity .3s, transform .3s; }
+        .cf-banner.is-leaving { opacity: 0; transform: translate(-50%, -10px); }
+        .cf-banner > .icon { flex: none; width: 30px; height: 30px; color: var(--c); }
+        .cf-banner div { min-width: 0; }
+        .cf-banner b { display: block; font-family: var(--font-display); font-size: 1.5rem; line-height: 1.1; overflow-wrap: anywhere; }
+        .cf-banner small { display: block; margin-top: 2px; font-size: .82rem; color: var(--bone-2); }
+        .cf-banner small:empty { display: none; }
+        @keyframes cf-banner-in { from { opacity: 0; transform: translate(-50%, -18px) scale(.94); } }
+        @keyframes cf-turn-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--player), 0 0 34px color-mix(in srgb, var(--player) 26%, transparent); } 50% { box-shadow: 0 0 0 3px var(--player), 0 0 70px color-mix(in srgb, var(--player) 60%, transparent); } }
+        body.cf-turn-flash .player-area.is-me.active-turn { animation: cf-turn-glow .8s ease-in-out 3; }
+        body.cf-turn-flash .turn-info.my-turn .active { animation: playerPulse .8s ease-in-out 3; }
+        @media (max-width: 700px) { .cf-banner { top: 96px; padding: 10px 16px 10px 12px; } .cf-banner b { font-size: 1.2rem; } }
+        @media (prefers-reduced-motion: reduce) { .cf-banner, body.cf-turn-flash .player-area.is-me.active-turn, body.cf-turn-flash .turn-info.my-turn .active { animation: none; } }
+        .cf-settings-note { margin: -2px 0 8px 28px; font-size: .76rem; line-height: 1.35; color: var(--bone-3); }
         /* ===== CONFORTO: fim do bloco ===== */
 
         /* Avisos rapidos */
@@ -8986,6 +9006,186 @@
             e.preventDefault();
             e.stopPropagation();
             cfNamedChange(chip.dataset.kind, -1, chip);
+        }, true);
+
+        // CONFORTO: som curto feito no navegador (sem arquivo de audio). So toca depois do primeiro
+        // clique ou tecla na mesa, que e quando o navegador deixa, e se o jogador nao desligou.
+        const CF_SOUND_KEY = 'mtg-table-sound';
+        let cfSoundOn = localStorage.getItem(CF_SOUND_KEY) !== 'off';
+        let cfAudio = null;
+        let cfLastSound = '';   // ultimo som pedido e quando (os roteiros de teste leem isto)
+
+        ['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, function() {
+            try {
+                if (!cfAudio) {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (Ctx) cfAudio = new Ctx();
+                }
+                if (cfAudio && cfAudio.state === 'suspended') cfAudio.resume().catch(() => {});
+            } catch (err) {}
+        }, { capture: true, passive: true }));
+
+        // notes: [frequencia em Hz, comeco em s, duracao em s]
+        function cfBeep(kind, notes) {
+            if (!cfSoundOn) return false;
+            cfLastSound = `${kind}:${Date.now()}`;
+            if (!cfAudio || cfAudio.state !== 'running') return false;
+            notes.forEach(([frequency, at, length]) => {
+                const osc = cfAudio.createOscillator();
+                const gain = cfAudio.createGain();
+                const start = cfAudio.currentTime + at;
+                osc.type = 'sine';
+                osc.frequency.value = frequency;
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+                osc.connect(gain);
+                gain.connect(cfAudio.destination);
+                osc.start(start);
+                osc.stop(start + length + 0.03);
+            });
+            return true;
+        }
+
+        // Faixa grande no alto da mesa, por alguns segundos. Nao recebe clique: nao atrapalha a jogada.
+        function cfBanner({ icon, title, text = '', color = '', kind = '', ms = 2600 }) {
+            document.querySelectorAll('.cf-banner').forEach(el => el.remove());
+            const banner = document.createElement('div');
+            banner.className = 'cf-banner' + (kind ? ' is-' + kind : '');
+            banner.setAttribute('role', 'status');
+            if (color) banner.style.setProperty('--c', color);
+            banner.innerHTML = UI.icon(icon) + '<div><b></b><small></small></div>';
+            banner.querySelector('b').textContent = title;
+            banner.querySelector('small').textContent = text;
+            document.body.appendChild(banner);
+            setTimeout(() => {
+                banner.classList.add('is-leaving');
+                setTimeout(() => banner.remove(), 320);
+            }, ms);
+        }
+
+        // CONFORTO: opcoes do pacote nas configuracoes da mesa. A compra automatica e gravada na
+        // partida (vale em qualquer aparelho do jogador); o som e deste navegador.
+        (function() {
+            const content = document.querySelector('#settingsModal .settings-content');
+            if (!content) return;
+            const section = document.createElement('div');
+            section.className = 'settings-section';
+            section.id = 'cfSettings';
+            section.innerHTML = `
+                <h3>${UI.icon('bell', 'icon-sm')} Sua vez</h3>
+                <label class="settings-check">
+                    <input type="checkbox" id="cfAutoDrawCheckbox" onchange="cfToggleAutoDraw(this)">
+                    <span>Comprar a carta do turno sozinho quando a vez chegar em mim</span>
+                </label>
+                <p class="cf-settings-note">Suas permanentes já desviram sozinhas quando o turno chega. Com esta opção a mesa também compra a carta do turno para você.</p>
+                <label class="settings-check">
+                    <input type="checkbox" id="cfSoundCheckbox" onchange="cfToggleSound(this)">
+                    <span>Som quando chegar a minha vez e quando alguém responder</span>
+                </label>`;
+            const sections = content.querySelectorAll('.settings-section');
+            content.insertBefore(section, sections[1] || null);
+        })();
+
+        let cfPrefTouchedAt = 0;
+
+        function cfToggleAutoDraw(box) {
+            if (sendAction('set_pref', { pref: 'auto_draw', value: box.checked })) cfPrefTouchedAt = Date.now();
+            else box.checked = !box.checked;
+        }
+
+        function cfToggleSound(box) {
+            cfSoundOn = box.checked;
+            try { localStorage.setItem(CF_SOUND_KEY, cfSoundOn ? 'on' : 'off'); } catch (err) {}
+            if (cfSoundOn) cfBeep('test', [[660, 0, .12], [880, .13, .2]]);
+        }
+
+        function cfSyncSettings() {
+            const sound = document.getElementById('cfSoundCheckbox');
+            if (sound) sound.checked = cfSoundOn;
+            const auto = document.getElementById('cfAutoDrawCheckbox');
+            // Logo depois de marcar, espera o servidor confirmar em vez de piscar de volta
+            if (auto && Date.now() - cfPrefTouchedAt > 1500) {
+                auto.checked = !!(((gameState.prefs || {})[mySeat] || {}).auto_draw);
+            }
+        }
+        cfAfterRender.push(cfSyncSettings);
+
+        // CONFORTO: aviso de "sua vez". Quando o turno chega em voce: som curto, faixa no alto, brilho
+        // no seu campo e, com a aba em segundo plano, o titulo da aba piscando ate voce voltar.
+        const CF_TITLE = document.title;
+        let cfTurnKey = null;
+        let cfTitleTimer = null;
+
+        function cfTitleSync() {
+            const want = document.hidden && document.body.classList.contains('cf-my-turn');
+            if (want && !cfTitleTimer) {
+                let strong = false;
+                const tick = () => {
+                    strong = !strong;
+                    document.title = strong ? 'SUA VEZ de jogar' : `Sua vez · ${CF_TITLE}`;
+                };
+                tick();
+                cfTitleTimer = setInterval(tick, 1000);
+            } else if (!want && cfTitleTimer) {
+                clearInterval(cfTitleTimer);
+                cfTitleTimer = null;
+                document.title = CF_TITLE;
+            }
+        }
+        document.addEventListener('visibilitychange', cfTitleSync);
+
+        function cfTurnWatch() {
+            const key = `${gameState.turn_number}:${gameState.active_player_seat}`;
+            const first = cfTurnKey === null;
+            const changed = key !== cfTurnKey;
+            cfTurnKey = key;
+            const me = findPlayerBySeat(mySeat);
+            const mine = !!me && me.is_alive && gameState.status !== 'finished' && gameState.active_player_seat === mySeat;
+            document.body.classList.toggle('cf-my-turn', mine);
+            if (mine && changed && !first) {
+                const auto = ((gameState.prefs || {})[mySeat] || {}).auto_draw;
+                cfBanner({
+                    icon: 'bell', title: 'Sua vez', kind: 'turn', color: playerColor(me),
+                    text: `Turno ${gameState.turn_number}` + (auto ? ' · compra automática ligada' : ''),
+                });
+                cfBeep('turn', [[660, 0, .14], [880, .15, .24]]);
+                document.body.classList.add('cf-turn-flash');
+                setTimeout(() => document.body.classList.remove('cf-turn-flash'), 2600);
+            }
+            cfTitleSync();
+        }
+        cfAfterRender.push(cfTurnWatch);
+
+        // CONFORTO: mao aberta por padrao; se o jogador recolher, a mesa lembra a escolha neste navegador
+        const CF_HAND_KEY = 'mtg-hand-open';
+        const toggleHandCfBase = toggleHand;
+        toggleHand = function() {
+            toggleHandCfBase();
+            try { localStorage.setItem(CF_HAND_KEY, handOpen ? '1' : '0'); } catch (err) {}
+        };
+        if (!handOpen && localStorage.getItem(CF_HAND_KEY) !== '0') toggleHandCfBase();
+
+        // CONFORTO: duplo clique numa carta da mao joga no campo, na fileira do tipo dela. O clique
+        // simples continua abrindo a carta, um instante depois (para saber se vem o segundo clique).
+        let cfHandClickTimer = null;
+        document.getElementById('myHand').addEventListener('click', function(e) {
+            const el = e.target.closest('.card[data-id]');
+            if (!el) return;
+            e.stopPropagation();
+            clearTimeout(cfHandClickTimer);
+            if (e.detail > 1) return;
+            const id = el.dataset.id;
+            cfHandClickTimer = setTimeout(() => showCardById(id, 'hand', true), 240);
+        }, true);
+        document.getElementById('myHand').addEventListener('dblclick', function(e) {
+            const el = e.target.closest('.card[data-id]');
+            if (!el) return;
+            e.stopPropagation();
+            e.preventDefault();
+            clearTimeout(cfHandClickTimer);
+            hideCardHoverPreview();
+            moveCard(el.dataset.id, 'battlefield');
         }, true);
         // ===== CONFORTO: fim do bloco =====
 
