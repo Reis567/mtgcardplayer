@@ -22,5 +22,7 @@
 </style>
 {% if request.resolver_match.url_name == 'game_play' %}<script>document.documentElement.setAttribute('data-tema', 'mesa');</script>
 {% endif %}<link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
+{% if request.resolver_match.url_name == 'game_play' %}<link rel="stylesheet" href="{% asset 'css/mesa.css' %}">
+{% endif %}
 <script>window.ICON_SPRITE = "{% asset 'img/icons.svg' %}";</script>
 <script src="{% asset 'js/app.js' %}"></script>

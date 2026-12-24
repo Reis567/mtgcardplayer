@@ -1,0 +1,136 @@
+/* New XMage - a mesa de jogo na identidade "gibi": anil chapado, contorno de tinta, sombra dura.
+   Carregada so na partida, antes da folha embutida; o prefixo garante a precedencia. */
+
+/* fundo: anil chapado com reticula */
+:root[data-tema="mesa"] body { background: #1b1736 radial-gradient(rgba(255, 246, 221, .055) 1.3px, transparent 1.5px) 0 0 / 18px 18px; }
+:root[data-tema="mesa"] body::before { display: none; }
+:root[data-tema="mesa"] h1, :root[data-tema="mesa"] h2, :root[data-tema="mesa"] h3, :root[data-tema="mesa"] h4, :root[data-tema="mesa"] h5 { font-weight: 700; letter-spacing: -.01em; }
+:root[data-tema="mesa"] ::selection { background: var(--w); color: #17132b; }
+:root[data-tema="mesa"] :focus-visible { outline: 3px solid var(--u); outline-offset: 2px; }
+:root[data-tema="mesa"] kbd { border: 2px solid #0b0918; border-bottom-width: 3px; background: #120f24; }
+/* barra de cima */
+:root[data-tema="mesa"] .game-header { background: var(--anil); border: 2.5px solid #0b0918; border-radius: 14px; box-shadow: 3px 3px 0 #0b0918; }
+:root[data-tema="mesa"] .hd-back { background: var(--w); }
+:root[data-tema="mesa"] .turn-info .turn { color: var(--w); font-weight: 800; letter-spacing: .14em; }
+:root[data-tema="mesa"] .turn-info .active { font-weight: 700; }
+:root[data-tema="mesa"] .turn-info.my-turn .active { color: var(--w); }
+:root[data-tema="mesa"] .game-controls button { background: #3a3270; border: 2px solid #0b0918; border-radius: 10px; box-shadow: 2px 2px 0 #0b0918; font-weight: 700; transition: transform .12s var(--ease), box-shadow .12s var(--ease), background .14s; }
+:root[data-tema="mesa"] .game-controls button:hover { background: #4a4090; border-color: #0b0918; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 #0b0918; }
+:root[data-tema="mesa"] .game-controls button:active { transform: translate(2px, 2px); box-shadow: 0 0 0 #0b0918; }
+:root[data-tema="mesa"] .game-controls button .icon { color: var(--w); }
+:root[data-tema="mesa"] .game-controls button.primary { color: #17132b; background: var(--w); border-color: #0b0918; box-shadow: 2px 2px 0 #0b0918; }
+:root[data-tema="mesa"] .game-controls button.primary:hover { background: #ffd669; }
+:root[data-tema="mesa"] .game-controls button.primary .icon { color: #17132b; }
+:root[data-tema="mesa"] .game-controls button.hd-icon .icon { color: var(--bone); }
+:root[data-tema="mesa"] .game-controls button.hd-icon:hover .icon { color: var(--w); }
+:root[data-tema="mesa"] .game-controls button.hd-danger { color: #17132b; background: var(--r); border-color: #0b0918; }
+:root[data-tema="mesa"] .game-controls button.hd-danger .icon { color: #17132b; }
+:root[data-tema="mesa"] .game-controls button.hd-danger:hover { background: #ff6f5b; border-color: #0b0918; }
+:root[data-tema="mesa"] .clock-chip { border: 2px solid #0b0918; background: #120f24; font-weight: 600; }
+:root[data-tema="mesa"] .clock-chip .clock-turn { color: var(--w); }
+:root[data-tema="mesa"] .elim-chip { border: 2px dashed var(--bone-3); font-weight: 600; }
+/* fases */
+:root[data-tema="mesa"] .phase-tracker { background: #120f24; border: 2.5px solid #0b0918; border-radius: 14px; }
+:root[data-tema="mesa"] .phase-group-label { font-weight: 800; letter-spacing: .14em; }
+:root[data-tema="mesa"] .phase-btn { border: 2px solid transparent; font-weight: 600; }
+:root[data-tema="mesa"] .phase-btn:hover:not(:disabled) { background: #2f2959; }
+:root[data-tema="mesa"] .phase-btn.passed::before { background: var(--g); }
+:root[data-tema="mesa"] .phase-btn.active { color: #17132b; background: var(--w); border-color: #0b0918; box-shadow: 2px 2px 0 #0b0918; }
+:root[data-tema="mesa"] .phase-separator { width: 2px; background: #0b0918; }
+:root[data-tema="mesa"] .phase-next-btn { color: #17132b; background: var(--g); border: 2px solid #0b0918; border-radius: 9px; box-shadow: 2px 2px 0 #0b0918; font-weight: 700; transition: transform .12s var(--ease), box-shadow .12s var(--ease), background .14s; }
+:root[data-tema="mesa"] .phase-next-btn:hover:not(:disabled) { background: #3bd3a3; color: #17132b; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 #0b0918; }
+:root[data-tema="mesa"] .phase-next-btn:disabled { color: var(--bone-3); background: transparent; border-color: #3d3570; box-shadow: none; }
+:root[data-tema="mesa"] .phase-next-btn kbd { color: #17132b; background: rgba(255, 255, 255, .45); border-color: #0b0918; }
+/* areas dos jogadores */
+:root[data-tema="mesa"] .player-area { background: #211c42; border: 2.5px solid #0b0918; border-radius: 14px; padding: 0 6px 6px; }
+:root[data-tema="mesa"] .player-area.is-me { background: #28224f; }
+:root[data-tema="mesa"] .player-area.active-turn { border-color: #0b0918; box-shadow: inset 0 0 0 3px var(--player); }
+:root[data-tema="mesa"] .player-area.drag-over-player { border-color: var(--w) !important; background: #2f2959; }
+:root[data-tema="mesa"] .player-area.arrow-target { outline: 3px dashed var(--w); }
+:root[data-tema="mesa"] .player-header { margin: 0 -6px 6px; padding: 4px 8px 5px; border-bottom: 2.5px solid #0b0918; background: color-mix(in srgb, var(--player) 34%, #1b1736); }
+:root[data-tema="mesa"] .player-area.active-turn .player-header { background: color-mix(in srgb, var(--player) 62%, #1b1736); }
+:root[data-tema="mesa"] .you-tag, :root[data-tema="mesa"] .turn-tag { border: 1.5px solid #0b0918; border-radius: 6px; font-weight: 800; }
+:root[data-tema="mesa"] .you-tag { color: #17132b; background: var(--w); }
+:root[data-tema="mesa"] .turn-tag { color: #17132b; background: var(--r); }
+:root[data-tema="mesa"] .player-life .life { font-family: var(--font-display); font-weight: 700; text-shadow: 2px 2px 0 #0b0918; }
+:root[data-tema="mesa"] .player-life .life.low { color: #ff8474; }
+:root[data-tema="mesa"] .player-life button { color: var(--bone); background: #3a3270; border: 2px solid #0b0918; box-shadow: 1.5px 1.5px 0 #0b0918; }
+:root[data-tema="mesa"] .player-life button:hover { background: #4a4090; border-color: #0b0918; }
+:root[data-tema="mesa"] .player-life button.life-down:hover { color: #17132b; background: var(--r); border-color: #0b0918; }
+:root[data-tema="mesa"] .player-life button.life-up:hover { color: #17132b; background: var(--g); border-color: #0b0918; }
+:root[data-tema="mesa"] .generic-counter { border: 2px solid #0b0918; background: color-mix(in srgb, var(--c) 82%, #0b0918); }
+:root[data-tema="mesa"] .generic-counter:empty { background: color-mix(in srgb, var(--c) 30%, #120f24); border-color: #0b0918; }
+:root[data-tema="mesa"] .generic-counter.red { --c: var(--r); }
+:root[data-tema="mesa"] .generic-counter.blue { --c: var(--u); }
+:root[data-tema="mesa"] .generic-counter.green { --c: var(--g); }
+:root[data-tema="mesa"] .generic-counter.yellow { --c: var(--w); }
+:root[data-tema="mesa"] .generic-counter.purple { --c: var(--b); }
+:root[data-tema="mesa"] .mini-zone { background: #120f24; border: 2px solid #0b0918; border-radius: 8px; font-weight: 600; }
+:root[data-tema="mesa"] .mini-zone.clickable:hover { border-color: var(--w); }
+:root[data-tema="mesa"] .cmd-quick { border: 2px solid #0b0918; background: #3a3270; }
+:root[data-tema="mesa"] .cmd-quick .icon { color: var(--w); }
+:root[data-tema="mesa"] .cmd-quick:hover { border-color: var(--w); }
+:root[data-tema="mesa"] .cmd-quick.is-warn { border-color: var(--w); }
+:root[data-tema="mesa"] .cmd-quick.is-lethal { border-color: #0b0918; background: var(--r); color: #17132b; }
+:root[data-tema="mesa"] .battlefield-row { background: rgba(11, 9, 24, .34); border-radius: 9px; }
+:root[data-tema="mesa"] .battlefield-row.drag-over { box-shadow: inset 0 0 0 2.5px var(--w); }
+:root[data-tema="mesa"] .dead-overlay { color: var(--bone); background: rgba(11, 9, 24, .78); }
+/* trilho das zonas */
+:root[data-tema="mesa"] .my-zones-row { background: var(--anil); border: 2.5px solid #0b0918; border-radius: 14px; box-shadow: 4px 4px 0 #0b0918; }
+:root[data-tema="mesa"] .card-back { background: radial-gradient(circle at 50% 50%, var(--w) 0 20%, transparent 21%), repeating-linear-gradient(45deg, #4a4090 0 4px, #3a3270 4px 8px); border: 2px solid #0b0918; box-shadow: 1.5px 1.5px 0 #0b0918; }
+:root[data-tema="mesa"] .zone-count { color: #17132b; background: var(--w); border: 2px solid #0b0918; font-weight: 800; }
+:root[data-tema="mesa"] .zone-label { font-weight: 800; color: var(--bone-2); }
+:root[data-tema="mesa"] .graveyard-zone .top-card, :root[data-tema="mesa"] .exile-zone .top-card { background: #120f24; border: 2px dashed #554b94; }
+:root[data-tema="mesa"] .command-zone-stack { border: 2px dashed var(--w); background: rgba(255, 200, 61, .12); }
+:root[data-tema="mesa"] .command-zone-stack .zone-label { color: var(--w); }
+:root[data-tema="mesa"] .zone-stack.drag-over, :root[data-tema="mesa"] .command-zone-stack.drag-over { outline: 3px dashed var(--w); }
+/* mao */
+:root[data-tema="mesa"] .hand-toggle-btn { color: #17132b; background: var(--w); border: 2.5px solid #0b0918; border-bottom: 0; border-radius: 13px 13px 0 0; box-shadow: 3px 0 0 #0b0918; font-weight: 800; }
+:root[data-tema="mesa"] .my-hand-container { background: #17132b; border: 2.5px solid #0b0918; border-bottom: 0; box-shadow: 0 -4px 0 rgba(11, 9, 24, .55); }
+:root[data-tema="mesa"] .my-hand-container.drag-over { border-color: var(--w); background: #241f47; }
+/* registro, conversa, menus, janelas */
+:root[data-tema="mesa"] .sidebar { background: #1b1736; border-left: 2.5px solid #0b0918; box-shadow: -6px 0 0 rgba(11, 9, 24, .5); }
+:root[data-tema="mesa"] .context-menu { background: var(--anil); border: 2.5px solid #0b0918; border-radius: 13px; box-shadow: 5px 5px 0 #0b0918; }
+:root[data-tema="mesa"] .context-menu-item { font-weight: 600; }
+:root[data-tema="mesa"] .context-menu-item:hover { background: var(--w); color: #17132b; }
+:root[data-tema="mesa"] .context-menu-item:hover .icon { color: #17132b; }
+:root[data-tema="mesa"] .context-menu-item.danger:hover { background: var(--r); color: #17132b; }
+:root[data-tema="mesa"] .context-menu-item.disabled:hover { background: none; color: inherit; }
+:root[data-tema="mesa"] .context-menu-divider { height: 2px; background: #0b0918; }
+:root[data-tema="mesa"] .modal-content, :root[data-tema="mesa"] .scry-content, :root[data-tema="mesa"] .token-content, :root[data-tema="mesa"] .autopay-content, :root[data-tema="mesa"] .settings-content, :root[data-tema="mesa"] .help-content, :root[data-tema="mesa"] .dice-container, :root[data-tema="mesa"] .threat-box { background: var(--anil); border: 2.5px solid #0b0918; border-radius: 16px; box-shadow: 7px 7px 0 #0b0918; }
+:root[data-tema="mesa"] .viewer-tools { border: 2px solid #0b0918; background: #1b1736; }
+:root[data-tema="mesa"] .scry-zone { border: 2.5px dashed #554b94; background: #120f24; }
+:root[data-tema="mesa"] .scry-zone.drag-over { border-color: var(--w); }
+:root[data-tema="mesa"] .token-preset { border: 2px solid #0b0918; background: #120f24; }
+:root[data-tema="mesa"] .token-preset:hover { border-color: var(--w); }
+:root[data-tema="mesa"] .token-preset.selected { color: #17132b; background: var(--w); border-color: #0b0918; }
+:root[data-tema="mesa"] .emote-bar { background: var(--anil); border: 2.5px solid #0b0918; box-shadow: 4px 4px 0 #0b0918; }
+:root[data-tema="mesa"] .emote-popup { background: #fff6dd; color: #17132b; border: 3px solid #0b0918; border-radius: 18px; box-shadow: 5px 5px 0 var(--player, #ffc83d); font-weight: 700; }
+:root[data-tema="mesa"] .net-banner { background: var(--r); color: #17132b; border: 2.5px solid #0b0918; box-shadow: 4px 4px 0 #0b0918; font-weight: 700; }
+:root[data-tema="mesa"] .card-hover-preview { box-shadow: 0 0 0 3px #0b0918, 8px 8px 0 3px #0b0918; }
+:root[data-tema="mesa"] .winner-overlay { background: #1b1736 radial-gradient(rgba(255, 246, 221, .07) 1.6px, transparent 1.8px) 0 0 / 22px 22px; }
+:root[data-tema="mesa"] .winner-crown { color: var(--w); }
+:root[data-tema="mesa"] .winner-eyebrow { color: var(--w); font-weight: 800; }
+:root[data-tema="mesa"] .loading-overlay { background: #1b1736; }
+:root[data-tema="mesa"] .spinner { border-color: #3d3570; border-top-color: var(--w); }
+:root[data-tema="mesa"] .g-toast { background: var(--w); color: #17132b; border: 2.5px solid #0b0918; box-shadow: 4px 4px 0 #0b0918; font-weight: 700; }
+:root[data-tema="mesa"] .g-toast .icon { color: #17132b; }
+:root[data-tema="mesa"] .g-toast.is-error { background: #ff9c8c; }
+:root[data-tema="mesa"] .dice-toast { background: #fff6dd; color: #17132b; border: 2.5px solid #0b0918; box-shadow: 5px 5px 0 #0b0918; }
+:root[data-tema="mesa"] .card.selected { box-shadow: 0 0 0 3px var(--w), 3px 3px 0 3px #0b0918; }
+/* cabecalho do jogador: texto claro e firme sobre a faixa na cor dele */
+:root[data-tema="mesa"] .player-info .name { color: #fff6dd; font-weight: 700; text-shadow: 1.5px 1.5px 0 rgba(11, 9, 24, .65); }
+:root[data-tema="mesa"] .commander-link { color: #fff6dd; font-weight: 600; }
+:root[data-tema="mesa"] .commander-link .icon { color: var(--w); }
+:root[data-tema="mesa"] .commander-link:hover { color: var(--w); }
+:root[data-tema="mesa"] .presence-badges .icon { color: #fff6dd; }
+:root[data-tema="mesa"] .presence-badges .pb-off .icon, :root[data-tema="mesa"] .presence-badges .pb-mute .icon { color: #ffd0c8; }
+:root[data-tema="mesa"] .threat-chips { background: #120f24; border: 2px solid #0b0918; }
+:root[data-tema="mesa"] .threat-chips:hover { border-color: var(--w); }
+:root[data-tema="mesa"] .threat-chips.is-lethal { color: #17132b; background: var(--r); border-color: #0b0918; }
+:root[data-tema="mesa"] .title-badges .tb { border: 1.5px solid #0b0918; }
+:root[data-tema="mesa"] .watch-chip { border: 2px solid #0b0918; }
+:root[data-tema="mesa"] .my-hand-container h3 .icon { color: var(--w); }
+:root[data-tema="mesa"] .hand-close-btn { font-weight: 700; }
+:root[data-tema="mesa"] .player-info .name .you-tag, :root[data-tema="mesa"] .player-info .name .turn-tag, :root[data-tema="mesa"] .player-info .name .title-badges { text-shadow: none; }
+:root[data-tema="mesa"] .log-panel, :root[data-tema="mesa"] .chat-panel { border: 2.5px solid #0b0918; background: var(--anil); }
