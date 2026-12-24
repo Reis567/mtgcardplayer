@@ -214,6 +214,8 @@ class Turn:
     def main(self, next_stage):
         view = self.view()
         self.sweep_auras(view)
+        if self.crack_land(view):
+            return 'acted'
         if not self.me.get('land'):
             lands = [card for card in view.hand if card.info.is_land]
             if lands:
@@ -241,6 +243,21 @@ class Turn:
         self.save(land=True)
         self.say('%s jogou o terreno %s%s' % (self.actor.nick, card.name, ' (entra virado)' if card.info.enters_tapped else ''),
                  card=card.name, image=card.image, card_id=card.id, land=True)
+
+    def crack_land(self, view):
+        """Terreno do tipo Evolving Wilds: sacrifica e busca o basico (o unico jeito de ele dar mana)."""
+        from .effects import fetch_lands
+        for perm in view.of(self.seat):
+            effect = perm.info.sac_fetch
+            if effect is None or perm.tapped or perm.face_down:
+                continue
+            self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'graveyard'})
+            names = fetch_lands(self.game.id, self.actor, effect)
+            self.say('%s sacrificou %s e %s' % (self.actor.nick, perm.name,
+                                                'buscou ' + ', '.join(names) if names else 'não achou terreno básico'),
+                     card=perm.name, image=perm.image)
+            return True
+        return False
 
     # ---- jogadas
     def pick(self, view):

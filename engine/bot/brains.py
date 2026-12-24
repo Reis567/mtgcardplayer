@@ -206,6 +206,8 @@ def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
         best, best_gain = None, 0.0
         for group in groups:
             damage, attacker_dies, lost = duel(attacker, group)
+            if lost and not attacker_dies and (alone - damage) < 0.25 * life:
+                continue        # entregar criatura sem matar nada so quando o golpe pesa na vida
             gain = (alone - damage) * weight - lost
             if attacker_dies:
                 gain += attacker.value

@@ -468,6 +468,7 @@ class CardInfo:
     anthem_toughness: int = 0
     anthem_others: bool = False          # "Other creatures you control..."
     anthem_keywords: tuple = ()
+    sac_fetch: Effect = None             # "{T}, Sacrifice ~: Search your library for a basic land..." (Evolving Wilds)
     unread: list = field(default_factory=list)         # linhas que o bot nao entendeu
     playable: bool = True                # o bot joga esta carta?
     why_not: str = ''                    # motivo, em portugues, quando nao joga
@@ -532,6 +533,8 @@ _ATTACH_HAS = re.compile(r'^(?:Equipped|Enchanted) creature (?:has|gains) (.+)$'
 _ATTACH_LOCK = re.compile(r"^Enchanted creature can't attack or block(?:, and its activated abilities can't be activated)?$")
 _ANTHEM = re.compile(r'^(Other creatures|Creatures) you control get ([+-]\d+)/([+-]\d+)(?: and have (.+))?$')
 _ANTHEM_HAVE = re.compile(r'^(Other creatures|Creatures) you control have (.+)$')
+
+_SAC_FETCH = re.compile(r'^\{T\}, Sacrifice (?:~|this land|this artifact): (Search your library for .+)$')
 
 _ROLE_HINTS = (
     ('counter', re.compile(r'\bcounter target\b[^.]*\bspell', re.I)),
@@ -722,6 +725,12 @@ def _read_permanent(info, lines, keywords, roles):
             if extra is not None:
                 info.anthem_others = match.group(1).startswith('Other')
                 info.anthem_keywords += tuple(extra)
+                continue
+        match = _SAC_FETCH.match(bare)
+        if match:
+            effect = parse_effect(match.group(1))
+            if effect is not None and effect.kind == 'fetch':
+                info.sac_fetch = effect
                 continue
         match = _ETB_RE.match(line)
         if match:

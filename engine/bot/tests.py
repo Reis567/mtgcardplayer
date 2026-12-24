@@ -47,6 +47,13 @@ class CardReadingTests(SimpleTestCase):
         self.assertTrue(temple.enters_tapped)
         self.assertEqual(temple.unread, ['When ~ enters, scry 1.'])
 
+    def test_terreno_que_se_sacrifica_para_buscar_basico(self):
+        wilds = read('Evolving Wilds', 'Land', '{T}, Sacrifice this land: Search your library for a basic land card, '
+                     'put it onto the battlefield tapped, then shuffle.')
+        self.assertEqual((wilds.sac_fetch.kind, wilds.sac_fetch.to, wilds.sac_fetch.tapped), ('fetch', 'battlefield', True))
+        self.assertEqual(wilds.unread, [])
+        self.assertFalse(wilds.is_mana_source)
+
     def test_rampa_que_busca_terreno(self):
         growth = read('Rampant Growth', 'Sorcery', 'Search your library for a basic land card, put that card onto the '
                       'battlefield tapped, then shuffle.', '{1}{G}', 2)
@@ -260,6 +267,13 @@ class LevelDecisionTests(SimpleTestCase):
             chosen = brains.brain_for('noob', random.Random(seed)).choose_blocks(attackers, blockers, 4, {})
             seen.add(bool(chosen.get('a')))
         self.assertEqual(seen, {True, False})   # as vezes bloqueia, as vezes morre sem bloquear
+
+    def test_bom_nao_entrega_criatura_sem_matar_nada_com_a_vida_alta(self):
+        attackers = [unit('a', 5, 5, value=8.0)]
+        blockers = [unit('x', 1, 1, seat=1, value=1.4)]
+        bom = brains.brain_for('bom', random.Random(1))
+        self.assertEqual(bom.choose_blocks(attackers, blockers, 40, {}), {})
+        self.assertEqual([b.id for b in bom.choose_blocks(attackers, blockers, 12, {}).get('a', [])], ['x'])
 
     def test_quatro_niveis_sao_classes_diferentes(self):
         kinds = {type(brains.brain_for(level)) for level in LEVELS}
@@ -514,6 +528,20 @@ class BotTurnTests(BotTableBase):
         hand = GameObject.objects.filter(game=self.game, owner=self.bot, zone='hand').count()
         self.run_bot()
         self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='hand').count(), hand)
+
+    def test_evolving_wilds_e_sacrificado_para_buscar_um_basico(self):
+        self.clear(self.bot)
+        wilds = GameObject.objects.create(
+            game=self.game, owner=self.bot, controller=self.bot, zone='hand',
+            card=make_card('Evolving Wilds', 'Land', '', '{T}, Sacrifice this land: Search your library for a basic land '
+                           'card, put it onto the battlefield tapped, then shuffle.'))
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(wilds), 'graveyard')
+        forests = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield', card__name='Forest')
+        self.assertEqual(forests.count(), 1)
+        self.assertTrue(forests.first().is_tapped or self.fresh_game().active_player_seat == 0)
+        self.assertTrue(any('sacrificou Evolving Wilds e buscou Forest' in text for text in self.texts(data__bot=True)))
 
     def test_so_joga_um_terreno_por_turno(self):
         self.clear(self.bot)
@@ -1111,3 +1139,157 @@ class SimulationTests(TransactionTestCase):
         self.assertEqual(len(checker.problems), 2, checker.problems)
         self.assertEqual(sim.mana_value('{2}{W}{W}'), 4)
         self.assertEqual(sim.mana_value('{X}{R}'), 1)
+
+
+class LiveRunnerTests(BotTableBase):
+    """O bot ao vivo: conexao de verdade na mesa (WebSocket), a tarefa do bot e o estado que chega."""
+    levels = ('medio',)
+
+    def setUp(self):
+        super().setUp()
+        from django.contrib.sessions.backends.db import SessionStore
+        for store in (consumers._game_tickers, consumers._game_seen_at, consumers._presence_sent):
+            store.clear()
+        session = SessionStore()
+        session['table_access'] = True
+        session['player_id'] = str(self.human.id)
+        session.create()
+        self.cookie = session.session_key
+        self.comms = []
+        patcher = mock.patch.dict('os.environ', {'BOT_DELAY': '0.01'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def socket(self):
+        from channels.testing import WebsocketCommunicator
+        from realtime.tests import application
+        comm = WebsocketCommunicator(application, '/ws/game/%s/' % self.game.id, headers=[
+            (b'host', b'testserver'), (b'cookie', b'sessionid=' + self.cookie.encode())])
+        self.comms.append(comm)
+        return comm
+
+    def run_async(self, body):
+        import asyncio
+        from asgiref.sync import async_to_sync
+
+        async def wrapped():
+            try:
+                await body()
+            finally:
+                for comm in self.comms:
+                    try:
+                        await comm.disconnect()
+                    except BaseException:
+                        pass
+                for task in list(consumers._game_tickers.values()) + list(runner._tasks.values()):
+                    task.cancel()
+                await asyncio.sleep(0)
+        async_to_sync(wrapped)()
+
+    async def state_where(self, comm, check, limit=120):
+        import json
+        for _ in range(limit):
+            message = json.loads(await comm.receive_from(timeout=5))
+            if message.get('type') == 'game_state' and check(message['state']):
+                return message['state']
+        raise AssertionError('o estado esperado nao chegou')
+
+    def test_ao_conectar_na_vez_do_bot_ele_joga_e_devolve_a_vez(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 2)
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.turn_of(self.bot)
+
+        async def body():
+            comm = self.socket()
+            connected, _ = await comm.connect()
+            self.assertTrue(connected)
+            state = await self.state_where(comm, lambda s: s['active_player_seat'] == 0)
+            self.assertEqual(state['turn_number'], 4)
+            self.assertTrue(any('conjurou Grizzly Bears' in item['text'] for item in state['bot']['feed']))
+        self.run_async(body)
+        self.assertEqual(self.zone(bears), 'battlefield')
+
+    def test_passar_o_turno_acorda_o_bot_e_o_ataque_chega_para_bloquear(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.put(self.bot, 'Craw Wurm', 'battlefield')
+        self.turn_of(self.me)
+
+        async def body():
+            comm = self.socket()
+            await comm.connect()
+            await self.state_where(comm, lambda s: True)
+            await comm.send_json_to({'action': 'next_turn', 'data': {}, 'cid': 'passa-01'})
+            state = await self.state_where(comm, lambda s: (s.get('bot') or {}).get('combat'))
+            combat = state['bot']['combat']
+            self.assertEqual(combat['attackers'][0]['name'], 'Craw Wurm')
+            self.assertEqual(state['bot']['seats']['1']['stage'], 'blocks')
+            await comm.send_json_to({'action': 'bot_block', 'data': {'combat_id': combat['id'], 'blocks': {}},
+                                     'cid': 'bloq-01'})
+            state = await self.state_where(comm, lambda s: s['active_player_seat'] == 0 and s['turn_number'] >= 5)
+            self.assertEqual(state['bot']['last']['player_damage'], 6)
+            self.assertIsNone(state['bot']['combat'])
+        self.run_async(body)
+        self.assertEqual(self.life(self.me), 34)
+
+    def test_pausado_o_bot_nao_anda_e_solto_ele_segue(self):
+        self.clear(self.bot)
+        self.turn_of(self.bot)
+        seats.change(self.game.id, lambda state: state.update(paused=True))
+
+        async def body():
+            import asyncio
+            comm = self.socket()
+            await comm.connect()
+            await self.state_where(comm, lambda s: True)
+            await asyncio.sleep(0.3)
+            await comm.send_json_to({'action': 'bot_control', 'data': {'op': 'resume'}, 'cid': 'solta-01'})
+            await self.state_where(comm, lambda s: s['active_player_seat'] == 0)
+        self.run_async(body)
+        # enquanto esteve pausado nada foi feito: a unica compra do turno veio depois de soltar
+        self.assertEqual(GameAction.objects.filter(game=self.game, action_type='draw').count(), 1)
+
+
+class SimCommandTests(TransactionTestCase):
+    def setUp(self):
+        for store in (consumers._undo, consumers._recent_cids, consumers._autopay_keys, seats._bot_gp):
+            store.clear()
+        owner = PlayerProfile.objects.create(nickname='Dono-%s' % uuid.uuid4().hex[:6])
+        make_deck(owner, 'Verde A', spells=('Grizzly Bears', 'Hill Giant', 'Craw Wurm'), copies=6)
+        make_deck(owner, 'Verde B', spells=('Wind Drake', 'Hill Giant', 'Giant Spider'), copies=6)
+        make_deck(owner, 'zz de teste', spells=('Grizzly Bears',), copies=6)
+
+    def test_comando_roda_um_confronto_e_grava_uma_linha_por_partida(self):
+        import io
+        import json
+        import os
+        import tempfile
+        from django.core.management import call_command
+        handle, path = tempfile.mkstemp(suffix='.jsonl')
+        os.close(handle)
+        try:
+            out = io.StringIO()
+            call_command('bot_sim', levels='hard,noob', games=2, max_turns=14, seed=3, out=path, stdout=out)
+            rows = [json.loads(line) for line in open(path, encoding='utf-8') if line.strip()]
+        finally:
+            os.remove(path)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row['levels'] == ['hard', 'noob'] and not row['problems'] and not row['error'] for row in rows), rows)
+        self.assertIn('2 partidas', out.getvalue())
+        self.assertNotIn('zz de teste', out.getvalue())       # decks de teste ficam fora do sorteio
+
+    def test_planos(self):
+        from game.management.commands.bot_sim import plan_massa, plan_ordem, real_decks
+        decks = real_decks()
+        self.assertEqual(sorted(deck.name for deck in decks), ['Verde A', 'Verde B'])
+        massa = plan_massa(decks, 40)
+        self.assertEqual(len(massa), 40)
+        self.assertEqual({len(levels) for levels, _ in massa}, {2, 4})
+        self.assertEqual({level for levels, _ in massa for level in levels}, set(LEVELS))
+        ordem = plan_ordem(decks, 1)
+        # 6 pares de niveis x (2 espelhos x 2 assentos + 1 par misto x 4) = 6 x 8
+        self.assertEqual(len(ordem), 48)
+        first = sum(1 for levels, _ in ordem if levels[0] == 'hard' and levels[1] == 'noob')
+        second = sum(1 for levels, _ in ordem if levels[0] == 'noob' and levels[1] == 'hard')
+        self.assertEqual(first, second)
