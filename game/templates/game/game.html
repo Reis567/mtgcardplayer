@@ -10234,23 +10234,6 @@
             if (e.target === this) closeDiceModal();
         });
 
-        // ===== STARTING PLAYER SELECTION =====
-        let startSelectionActive = false;
-        let playerRolls = {};
-
-        function showStartSelection() {
-            if (!gameState || !gameState.players) return;
-
-            const modal = document.getElementById('startSelectionModal');
-            const wheel = document.getElementById('startSelectionWheel');
-            const players = gameState.players;
-            const count = players.length;
-
-            // Position players in a circle
-            wheel.innerHTML = `<div class="wheel-center">${UI.icon('dice-five')}</div>`;
-
-            players.forEach((player, i) => {
-                const angle = (i * (360 / count)) - 90; // Start from top
         // ===== MAO: leque quando as cartas nao cabem lado a lado =====
         // MAO: a mao e sempre uma faixa so. Quando as cartas nao cabem lado a lado elas se
         // sobrepoem o quanto for preciso para caber (cada uma mostra a fatia esquerda, onde esta
@@ -10440,6 +10423,23 @@
             };
         })();
 
+        // ===== STARTING PLAYER SELECTION =====
+        let startSelectionActive = false;
+        let playerRolls = {};
+
+        function showStartSelection() {
+            if (!gameState || !gameState.players) return;
+
+            const modal = document.getElementById('startSelectionModal');
+            const wheel = document.getElementById('startSelectionWheel');
+            const players = gameState.players;
+            const count = players.length;
+
+            // Position players in a circle
+            wheel.innerHTML = `<div class="wheel-center">${UI.icon('dice-five')}</div>`;
+
+            players.forEach((player, i) => {
+                const angle = (i * (360 / count)) - 90; // Start from top
                 const radian = angle * (Math.PI / 180);
                 const radius = 118;
                 const x = 160 + radius * Math.cos(radian) - 45;
