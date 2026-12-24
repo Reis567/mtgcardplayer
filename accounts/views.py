@@ -294,6 +294,52 @@ class ProfileDetailView(View):
             card['id'], card['image'] = found.get(card['name'], (None, ''))
 
 
+class GroupView(View):
+    """Visao do grupo: ranking, comandantes e cores mais jogados e recordes."""
+
+    def get(self, request):
+        if not has_table_access(request):
+            return redirect('login')
+        from game.insights import clock, group_overview
+        from game.stats import format_duration
+        from lobby.models import Lobby
+
+        overview = group_overview()
+        records = overview['records']
+        names = dict(Lobby.objects.filter(game_id__in={entry['game'].id for entry in records.values()})
+                     .values_list('game_id', 'name'))
+
+        def line(key, icon, label, value, detail=''):
+            entry = records.get(key)
+            if not entry:
+                return None
+            seat = entry.get('seat')
+            return {'icon': icon, 'label': label, 'value': value(entry), 'detail': detail(entry) if detail else '',
+                    'player': seat.player if seat else None, 'game': entry['game'],
+                    'table': names.get(entry['game'].id) or 'Partida'}
+
+        # Com uma partida so, "mais longa" e "mais turnos" repetem o que ja esta no topo da pagina
+        several = overview['counts']['done'] > 1
+        record_rows = [row for row in (
+            several and line('long', 'hourglass', 'Partida mais longa', lambda e: format_duration(e['amount']),
+                             lambda e: f'{e["game"].turn_number} turnos'),
+            several and line('turns', 'arrows-clockwise', 'Mais turnos', lambda e: f'{e["amount"]} turnos'),
+            line('turn', 'timer', 'Turno mais demorado', lambda e: clock(e['amount']), lambda e: f'turno {e["turn"]}'),
+            line('life', 'heart', 'Maior vida', lambda e: f'{e["amount"]} de vida'),
+            line('drop', 'heart-break', 'Maior queda de vida de uma vez', lambda e: f'{e["amount"]} de vida',
+                 lambda e: f'de {e["swing"]["before"]} para {e["swing"]["after"]}, no turno {e["swing"]["turn"]}'),
+            line('field', 'cards', 'Mais cartas postas no campo', lambda e: f'{e["amount"]} cartas'),
+            line('tokens', 'circles-three', 'Mais fichas criadas', lambda e: f'{e["amount"]} fichas'),
+        ) if row]
+
+        return render(request, 'accounts/group.html', {
+            'overview': overview,
+            'records': record_rows,
+            'me': get_current_player(request),
+            'active_page': 'group',
+        })
+
+
 class LogoutView(View):
     """Trocar de jogador (mantem o acesso a mesa) ou sair de vez (?all=1)."""
 

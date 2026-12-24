@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -177,3 +179,108 @@ class ProfilePageTests(TableTestCase):
         # Da mais antiga para a mais nova: V, D, V, D, V
         self.assertEqual(response.context['insights']['trend'], [[1, 100], [2, 50], [3, 67], [4, 50], [5, 60]])
         self.assertContains(response, 'id="insTrend"')
+
+
+class GroupPageTests(TableTestCase):
+    def setUp(self):
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+        self.caio = make_profile('Caio')
+        self.green = make_deck(self.ana, 'Verde', colors='G')
+        self.blue = make_deck(self.bia, 'Azul', colors='U')
+        self.black = make_deck(self.caio, 'Preto', colors='BG')
+        self.url = reverse('group_stats')
+
+    def seed(self):
+        two = [(self.ana, self.green), (self.bia, self.blue)]
+        three = [(self.ana, self.green), (self.bia, self.blue), (self.caio, self.black)]
+        game, seats = make_game(two); finish(game, seats[0]); age(game, 6, minutes=60)
+        game, seats = make_game(three); finish(game, seats[2]); age(game, 5, minutes=90)
+        game, seats = make_game(two); finish(game); age(game, 4, minutes=10)
+        game, seats = make_game(three); finish(game, seats[0]); age(game, 3, minutes=30)
+        game, seats = make_game(two); finish(game, seats[0]); age(game, 2, minutes=60)
+        make_game(two)
+
+    def test_precisa_do_codigo_da_mesa(self):
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_grupo_sem_partidas(self):
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Ainda sem partidas com vencedor')
+        self.assertNotContains(response, 'id="ranking"')
+
+    def test_ranking_comandantes_e_cores(self):
+        self.seed()
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        overview = response.context['overview']
+        self.assertEqual(overview['counts'], {'done': 4, 'none': 1, 'live': 1})
+        ranking = [(row['player'].nickname, row['won'], row['games'], row['record']['rate']) for row in overview['ranking']]
+        # Caio tem 2 partidas: aparece a contagem, sem porcentagem
+        self.assertEqual(ranking, [('Ana', 3, 4, 75), ('Caio', 1, 2, None), ('Bia', 0, 4, 0)])
+        self.assertEqual([(row['commander'].name, row['games'], row['won']) for row in overview['commanders']],
+                         [('Comandante de Verde', 4, 3), ('Comandante de Azul', 4, 0), ('Comandante de Preto', 2, 1)])
+        self.assertEqual({row['letter']: row['decks'] for row in overview['colors']}, {'G': 6, 'U': 4, 'B': 2})
+        self.assertEqual((overview['time_total'], overview['time_average']), ('4 h 00 min', '1 h 00 min'))
+        self.assertEqual([row['label'] for row in response.context['records']], ['Partida mais longa', 'Mais turnos'])
+        self.assertContains(response, 'href="/grupo/"')
+
+    def test_perfil_inativo_fica_fora_do_ranking(self):
+        self.seed()
+        self.caio.active = False
+        self.caio.save()
+        self.login(self.ana)
+        overview = self.client.get(self.url).context['overview']
+        self.assertEqual([row['player'].nickname for row in overview['ranking']], ['Ana', 'Bia'])
+
+    def test_consultas_nao_crescem_com_as_partidas(self):
+        self.seed()
+        self.login(self.ana)
+        self.client.get(self.url)
+        with CaptureQueriesContext(connection) as few:
+            self.client.get(self.url)
+        for _ in range(12):
+            game, seats = make_game([(self.ana, self.green), (self.bia, self.blue), (self.caio, self.black)])
+            finish(game, seats[0])
+        self.client.get(self.url)
+        with CaptureQueriesContext(connection) as many:
+            self.client.get(self.url)
+        self.assertEqual(len(many), len(few))
+        self.assertLessEqual(len(many), 9)
+
+    def test_resumos_frios_nao_consultam_por_partida(self):
+        """Depois de reiniciar o servidor os resumos sao refeitos: o custo e por lote, nao por partida."""
+        from game import insights
+        self.seed()
+        self.login(self.ana)
+
+        def cold():
+            insights._digest_cache.clear()
+            insights._group_cache.clear()
+            with CaptureQueriesContext(connection) as queries:
+                self.assertEqual(self.client.get(self.url).status_code, 200)
+            return len(queries)
+
+        self.client.get(self.url)
+        few = cold()
+        for _ in range(12):
+            game, seats = make_game([(self.ana, self.green), (self.bia, self.blue), (self.caio, self.black)])
+            finish(game, seats[0])
+        self.assertEqual(cold(), few)
+
+    def test_uma_partida_so_nao_vira_recorde(self):
+        game, seats = make_game([(self.ana, self.green), (self.bia, self.blue)], lobby_name='Mesa única')
+        finish(game, seats[0]); age(game, 1, minutes=45)
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.context['overview']['counts']['done'], 1)
+        # "Mais longa" e "mais turnos" nao fazem sentido com uma partida; a duracao ja esta no topo
+        self.assertEqual(response.context['records'], [])
+        self.assertContains(response, 'Duração da partida')
+        self.assertNotContains(response, 'id="recordes"')
+        row = response.context['overview']['ranking'][0]
+        self.assertEqual((row['player'].nickname, row['record']['text'], row['record']['rate'], row['place_text']),
+                         ('Ana', '1 de 1', None, '1º'))

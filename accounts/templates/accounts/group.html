@@ -1,0 +1,179 @@
+{% extends 'base.html' %}
+{% block title %}Grupo - MTG Commander{% endblock %}
+
+{% block navbar %}{% include 'includes/navbar.html' with active_page='group' %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .group-page { --mana-w: #e6dfc0; --mana-u: #5d9fdb; --mana-b: #8d7f93; --mana-r: #dc6650; --mana-g: #5fa873; --mana-c: #9aa5a1; }
+    .group-hero { padding: 0; overflow: hidden; }
+    .group-head { padding: 30px 34px 24px; }
+    .group-head h1 { font-size: clamp(2rem, 4vw, 2.8rem); }
+    .group-head p { margin: 8px 0 0; color: var(--bone-2); max-width: 62ch; }
+    .group-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border-top: 1px solid var(--line-soft); background: var(--line-soft); }
+    .group-stats .stat { padding: 16px 34px 18px; background: rgba(8, 12, 11, .5); min-width: 0; }
+    .group-stats .stat-value { font-size: 1.5rem; white-space: nowrap; }
+
+    .group-body { margin-top: 28px; }
+    .group-main { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
+    .group-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+{% include 'includes/insight_styles.html' %}
+
+    /* Ranking */
+    .rank-row { display: grid; grid-template-columns: 26px auto minmax(0, 1fr) 92px 86px 96px; align-items: center; gap: 12px; }
+    .rank-row.is-head { padding-top: 10px; padding-bottom: 10px; font-size: .66rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
+    .rank-pos { text-align: center; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+    .rank-row.is-first .rank-pos { color: var(--brass-hi); }
+    .rank-row.is-me { background: var(--brass-wash); }
+    .rank-cell { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .rank-cell b { font-weight: 600; }
+    .rank-cell small { display: block; color: var(--bone-3); font-size: .74rem; }
+    .rank-cell .cell-label { display: none; }
+
+    /* Comandantes */
+    .cmd-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 110px; align-items: center; gap: 14px; color: inherit; }
+    .cmd-thumb { width: 64px; height: 46px; border-radius: 8px; overflow: hidden; background: var(--ink-3); }
+    .cmd-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
+    .cmd-count { text-align: right; line-height: 1.25; font-variant-numeric: tabular-nums; }
+    .cmd-count b { font-size: 1.05rem; font-weight: 600; }
+    .cmd-row .progress { margin-top: 7px; }
+
+    /* Recordes */
+    .record-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 4px 12px; color: inherit; }
+    .record-icon { grid-row: span 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .26); }
+    .record-row strong { display: block; font-weight: 600; }
+    .record-who { display: flex; align-items: center; gap: 6px; color: var(--bone-2); font-size: .82rem; min-width: 0; }
+    .record-who .avatar { --size: 16px; }
+    .record-value { grid-column: 2; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .record-value small { margin-left: 6px; color: var(--bone-3); font-size: .74rem; font-weight: 500; }
+
+    .color-meter { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+    .color-meter + .color-meter { margin-top: 12px; }
+    .color-meter .mana { width: 22px; height: 22px; margin: 0; }
+    .color-meter .progress > span { background: var(--c); }
+    .color-meter span { text-align: right; font-size: .82rem; color: var(--bone-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .color-meter span b { color: var(--bone); font-weight: 600; }
+
+    @media (max-width: 860px) {
+        .group-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .group-head { padding: 22px 18px 18px; }
+        .group-stats .stat { padding: 13px 18px 15px; }
+        .group-stats .stat-value { font-size: 1.25rem; }
+    }
+    @media (max-width: 640px) {
+        .rank-row { grid-template-columns: 22px auto minmax(0, 1fr); gap: 6px 10px; padding-right: 14px; padding-left: 14px; }
+        .rank-row.is-head { display: none; }
+        .rank-cells { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .rank-cell { text-align: left; }
+        .rank-cell .cell-label { display: block; font-size: .62rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-3); }
+        .cmd-row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; }
+        .cmd-thumb { width: 52px; height: 40px; }
+    }
+    @media (min-width: 641px) {
+        .rank-cells { display: contents; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page group-page">
+    <section class="panel group-hero reveal">
+        <div class="group-head">
+            <div class="eyebrow">A mesa inteira</div>
+            <h1>Grupo</h1>
+            <p>{% if overview.counts.done %}O que as partidas que terminaram com vencedor contam sobre a mesa: quem ganha, o que se joga e os recordes.{% else %}Os números do grupo começam a aparecer quando a primeira partida terminar com vencedor.{% endif %}{% if overview.counts.none or overview.counts.live %} Ficam de fora {% if overview.counts.none %}{{ overview.counts.none }} encerrada{{ overview.counts.none|pluralize }} sem vencedor{% endif %}{% if overview.counts.none and overview.counts.live %} e {% endif %}{% if overview.counts.live %}{{ overview.counts.live }} em andamento{% endif %}.{% endif %}</p>
+        </div>
+        {% if overview.counts.done %}
+        <div class="group-stats">
+            <div class="stat"><span class="stat-value">{{ overview.counts.done }}</span><span class="stat-label">Partida{{ overview.counts.done|pluralize }} com vencedor</span></div>
+            <div class="stat"><span class="stat-value">{{ overview.time_total|default:"–" }}</span><span class="stat-label">Tempo de jogo</span></div>
+            <div class="stat"><span class="stat-value">{{ overview.time_average|default:"–" }}</span><span class="stat-label">{% if overview.counts.done == 1 %}Duração da partida{% else %}Duração média{% endif %}</span></div>
+            <div class="stat"><span class="stat-value">{{ overview.turn_average|default:"–" }}</span><span class="stat-label">{% if overview.counts.done == 1 %}Turnos{% else %}Turnos por partida{% endif %}</span></div>
+        </div>
+        {% endif %}
+    </section>
+
+    {% if overview.counts.done %}
+    <div class="grid grid-side group-body">
+        <div class="group-main">
+            <section id="ranking">
+                <div class="section-title"><h2>{% icon 'trophy' %} Ranking</h2><span class="tiny dim">partidas com vencedor</span></div>
+                <div class="panel panel-flush">
+                    <div class="list">
+                        <div class="list-item rank-row is-head"><span></span><span></span><span>Jogador</span><span class="rank-cell">Vitórias</span><span class="rank-cell">Colocação</span><span class="rank-cell">Por turno</span></div>
+                        {% for row in overview.ranking %}
+                        <a class="list-item rank-row {% if forloop.first and row.won %}is-first{% endif %} {% if me and row.player.id == me.id %}is-me{% endif %}" href="{% url 'profile_detail' row.player.slug %}">
+                            <span class="rank-pos">{% if forloop.first and row.won %}{% icon 'crown' %}{% else %}{{ forloop.counter }}{% endif %}</span>
+                            {% avatar row.player 'sm' %}
+                            <span class="truncate" style="font-weight: 600">{{ row.player.nickname }}</span>
+                            <span class="rank-cells">
+                                <span class="rank-cell"><span class="cell-label">Vitórias</span><b>{{ row.record.text }}</b>{% if row.record.rate is not None %}<small>{{ row.record.rate }}%</small>{% endif %}</span>
+                                <span class="rank-cell" title="Colocação média nas partidas em que deu para saber a ordem de saída"><span class="cell-label">Colocação</span>{% if row.placed >= 3 %}<b>{{ row.place }}</b><small>média de {{ row.placed }}</small>{% elif row.placed %}<b>{{ row.place_text }}</b>{% else %}&ndash;{% endif %}</span>
+                                <span class="rank-cell" title="Tempo médio com a vez"><span class="cell-label">Por turno</span>{% if row.turn %}<b>{{ row.turn }}</b>{% else %}&ndash;{% endif %}</span>
+                            </span>
+                        </a>
+                        {% endfor %}
+                    </div>
+                    <div class="panel-note" style="padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 1px solid var(--line-soft)">Ordenado por vitórias. A porcentagem só aparece para quem tem 3 partidas ou mais; antes disso, o que vale é a contagem.</div>
+                </div>
+            </section>
+
+            <section id="comandantes">
+                <div class="section-title"><h2>{% icon 'crown' %} Comandantes mais jogados</h2>{% if overview.commander_total > overview.commanders|length %}<span class="tiny dim">{{ overview.commanders|length }} de {{ overview.commander_total }}</span>{% endif %}</div>
+                <div class="panel panel-flush">
+                    <div class="list">
+                        {% for row in overview.commanders %}
+                        <a class="list-item cmd-row" href="/cards/card/{{ row.commander.id }}/">
+                            <span class="cmd-thumb">{% if row.commander.image_normal %}<img src="{{ row.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}</span>
+                            <span style="min-width: 0">
+                                <span class="truncate" style="display: block; font-weight: 600">{{ row.commander.name }}</span>
+                                <span class="tiny dim truncate" style="display: block">com {{ row.players|join:", " }}</span>
+                                <div class="progress"><span style="width: {{ row.share }}%"></span></div>
+                            </span>
+                            <span class="cmd-count"><b>{{ row.games }}</b> <span class="tiny dim">partida{{ row.games|pluralize }}</span><span class="tiny dim" style="display: block">{{ row.won }} vitória{{ row.won|pluralize }}</span></span>
+                        </a>
+                        {% endfor %}
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <aside class="group-side">
+            {% if records %}
+            <div class="panel panel-flush" id="recordes">
+                <div class="panel-head"><h3>{% icon 'medal' %} {% if overview.counts.done == 1 %}Marcas da partida{% else %}Recordes{% endif %}</h3><span class="tiny dim">{% if overview.counts.done == 1 %}a única até agora{% else %}em {{ overview.counts.done }} partidas{% endif %}</span></div>
+                <div class="list">
+                    {% for row in records %}
+                    <a class="list-item record-row" href="{% url 'game_summary' row.game.id %}">
+                        <span class="record-icon">{% icon row.icon %}</span>
+                        <span style="min-width: 0">
+                            <strong>{{ row.label }}</strong>
+                            <span class="record-who">{% if row.player %}{% avatar row.player 'xs' %}<span class="truncate">{{ row.player.nickname }} &middot; {{ row.table }}, {{ row.game.created_at|date:"d/m/Y" }}</span>{% else %}<span class="truncate">{{ row.table }}, {{ row.game.created_at|date:"d/m/Y" }}</span>{% endif %}</span>
+                        </span>
+                        <span class="record-value">{{ row.value }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}</span>
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if overview.colors %}
+            <div class="panel" id="cores">
+                <div class="section-title"><h3>{% icon 'palette' %} Cores na mesa</h3></div>
+                {% for row in overview.colors %}
+                <div class="color-meter" style="--c: var(--mana-{{ row.letter|lower }})" title="{{ row.name }}: em {{ row.decks }} dos decks que foram para a mesa">
+                    {{ row.letter|pips }}
+                    <div class="progress"><span style="width: {{ row.share }}%"></span></div>
+                    <span><b>{{ row.decks }}</b> deck{{ row.decks|pluralize }}</span>
+                </div>
+                {% endfor %}
+                <div class="tiny dim" style="margin-top: 14px">Quantas vezes cada cor esteve na identidade de um deck levado para a mesa.</div>
+            </div>
+            {% endif %}
+        </aside>
+    </div>
+    {% else %}
+    <div class="panel empty" style="margin-top: 26px">{% icon 'sword' %}<h3>Ainda sem partidas com vencedor</h3><p>Abra uma mesa, jogue até alguém ganhar e o ranking, os comandantes e os recordes do grupo aparecem aqui.</p></div>
+    {% endif %}
+</main>
+{% endblock %}

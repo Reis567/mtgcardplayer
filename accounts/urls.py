@@ -8,6 +8,7 @@ urlpatterns = [
     path('perfis/novo/', views.ProfileCreateView.as_view(), name='profile_create'),
     path('perfis/editar/', views.ProfileEditView.as_view(), name='profile_edit'),
     path('perfis/<slug:slug>/', views.ProfileDetailView.as_view(), name='profile_detail'),
+    path('grupo/', views.GroupView.as_view(), name='group_stats'),
     path('profile/', views.LegacyProfileView.as_view(), name='profile'),
     path('logout/', views.LogoutView.as_view(), name='logout'),
 ]
