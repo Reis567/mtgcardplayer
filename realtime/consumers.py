@@ -1132,6 +1132,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         except Exception as e:
             return {'success': False, 'error': f'Game or player not found: {e}'}
 
+        # Partida encerrada a mao (sem vencedor) nao aceita mais jogadas
+        if game.status == 'finished' and not game.winner_id and action != 'close_game':
+            return {'success': False, 'error': 'Esta partida foi encerrada.'}
+
         try:
             if action == 'move_card':
                 obj_id = data.get('object_id')
@@ -1555,13 +1559,17 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             elif action == 'close_game':
                 # Encerrar a partida sem vencedor (mesa abandonada, partida de teste...)
                 if game.status != 'finished':
+                    from lobby.models import Lobby
                     game.status = 'finished'
                     game.finished_at = timezone.now()
                     save_game(game)
+                    # Mesmo registro que o botao "Encerrar partida" das paginas (game.views.close_game)
+                    Lobby.objects.filter(game_id=game.id).exclude(status='finished').update(status='finished')
                     GameAction.objects.create(
                         game=game,
-                        action_type='manual',
+                        action_type='game_end',
                         player=game_player,
+                        data={'manual': True, 'by': game_player.player.nickname},
                         display_text=f"{game_player.player.nickname} encerrou a partida",
                         turn_number=game.turn_number,
                         phase=game.current_phase
@@ -2523,6 +2531,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             winner.save()
             game.winner = winner
             game.status = 'finished'
+            game.finished_at = timezone.now()
             save_game(game)
 
     def _revive_player(self, game, target):

@@ -7415,9 +7415,9 @@
             const box = document.createElement('div');
             box.className = 'closed-overlay';
             box.innerHTML = `${UI.icon('flag')}<h3>Partida encerrada</h3><p></p>
-                <div class="co-actions"><a href="/">Voltar ao início</a><button type="button">Continuar olhando a mesa</button></div>`;
+                <div class="co-actions"><a href="/game/${gameId}/resumo/">Ver o resumo da partida</a><button type="button" onclick="location.href='/'">Voltar ao início</button><button type="button" data-stay>Continuar olhando a mesa</button></div>`;
             box.querySelector('p').textContent = by ? `${by} encerrou a partida para todos.` : 'Esta partida foi encerrada sem vencedor.';
-            box.querySelector('button').addEventListener('click', () => box.remove());
+            box.querySelector('[data-stay]').addEventListener('click', () => box.remove());
             document.body.appendChild(box);
         }
 
