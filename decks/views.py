@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
 from cards.models import Card
 from .models import Deck, DeckCard
-from engine.validators import parse_decklist, validate_commander_deck
+from engine.validators import (
+    parse_decklist, validate_commander_deck, can_pair, pair_needs, is_background,
+)
 
 
 class ParseDecklistView(View):
@@ -31,6 +33,7 @@ class ParseDecklistView(View):
 
             # Look up each card in the database
             cards = []
+            found = {}
             for qty, name in parsed:
                 # Try exact match first
                 card = Card.objects.filter(name__iexact=name).first()
@@ -60,10 +63,27 @@ class ParseDecklistView(View):
                         'image_normal': card.image_normal or '',
                     })
 
+                    found[card.name] = {
+                        'name': card.name, 'type_line': card.type_line,
+                        'oracle_text': card.oracle_text, 'power': card.power,
+                    }
+
                 cards.append(card_data)
+
+            # Quem pode dividir o comando com quem, entre as cartas da lista
+            needs = {name: pair_needs(info) for name, info in found.items()}
+            able = [name for name, value in needs.items() if value]
+            pairs = {
+                name: [other for other in able if other != name and can_pair(found[name], found[other])]
+                for name in able
+            }
+            for card_data in cards:
+                if card_data['found']:
+                    card_data['pair_needs'] = needs.get(card_data['name'], [])
 
             return JsonResponse({
                 'cards': cards,
+                'pairs': pairs,
                 'ignored': ignored,
                 'total': len(cards)
             })
@@ -163,8 +183,15 @@ class DeckImportView(View):
                     'oracle_text': card.oracle_text,
                     'color_identity': card.color_identity,
                     'colors': card.colors,
+                    'power': card.power,
                 }
             return None
+
+        # O Background sempre fica como segundo comandante, nao importa a ordem do clique
+        if partner_name:
+            first, second = card_lookup(commander_name), card_lookup(partner_name)
+            if first and second and is_background(first) and not is_background(second):
+                commander_name, partner_name = partner_name, commander_name
 
         # Parsear e validar
         parsed, _ = parse_decklist(decklist_text)

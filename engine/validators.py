@@ -1,5 +1,6 @@
 """Validador de decks Commander/EDH"""
 
+import re
 from typing import List, Dict, Tuple, Optional, Callable
 from dataclasses import dataclass
 
@@ -71,13 +72,40 @@ def parse_decklist(raw_text: str) -> Tuple[List[Tuple[int, str]], List[str]]:
     return cards, ignored
 
 
+def _types(card: dict) -> str:
+    """Linha de tipo da face da frente, em minusculas"""
+    return (card.get('type_line') or '').split(' // ')[0].lower()
+
+
+def _rules_text(card: dict) -> str:
+    """Texto de regras em minusculas, sem o texto de lembrete entre parenteses"""
+    return re.sub(r'\([^)]*\)', '', (card.get('oracle_text') or '').lower())
+
+
+def is_background(card: dict) -> bool:
+    types = _types(card)
+    return 'legendary' in types and 'background' in types.partition('\u2014')[2]
+
+
+def is_the_doctor(card: dict) -> bool:
+    """Time Lord Doctor lendario, sem outro tipo de criatura (regra 702.124m)"""
+    types = _types(card)
+    main, _, subtypes = types.partition('\u2014')
+    return 'legendary' in main and 'creature' in main and sorted(subtypes.split()) == ['doctor', 'lord', 'time']
+
+
 def is_valid_commander(card: dict) -> bool:
     """Verifica se carta pode ser comandante"""
-    type_line = card.get('type_line', '').lower()
+    type_line = _types(card)
     oracle_text = (card.get('oracle_text') or '').lower()
 
     # Legendary Creature
     if 'legendary' in type_line and 'creature' in type_line:
+        return True
+
+    # Veiculo ou nave lendaria com poder e resistencia (regra de 2025)
+    if 'legendary' in type_line and ('vehicle' in type_line or 'spacecraft' in type_line) \
+            and card.get('power') not in (None, ''):
         return True
 
     # Planeswalker com "can be your commander"
@@ -87,11 +115,90 @@ def is_valid_commander(card: dict) -> bool:
     return False
 
 
+def _front_name(card: dict) -> str:
+    return (card.get('name') or '').split(' // ')[0].strip().lower()
+
+
+def pairing(card: dict) -> dict:
+    """
+    Habilidades que deixam a carta dividir o comando com outra.
+    Uma carta pode ter mais de uma (Amy Pond: Partner with + Doctor's companion).
+    """
+    text = _rules_text(card)
+    groups = set()
+    for match in re.finditer(r'(?m)^\s*partner\s*[\u2014\u2013-]\s*([^\n]+?)\s*$', text):
+        groups.add(re.sub(r'\s+', ' ', match.group(1)))
+    if re.search(r'(?m)^\s*friends forever\s*$', text):
+        groups.add('friends forever')
+    return {
+        'partner': bool(re.search(r'(?m)^\s*partner\s*$', text)),
+        'groups': groups,
+        'with': {re.sub(r'\s+', ' ', m.group(1)).strip()
+                 for m in re.finditer(r'(?m)^\s*partner with ([^\n]+?)\s*$', text)},
+        'background': bool(re.search(r'(?m)^\s*choose a background\s*$', text)),
+        'companion': bool(re.search(r"(?m)^\s*doctor['\u2019]s companion\s*$", text)),
+        'is_background': is_background(card),
+        'is_doctor': is_the_doctor(card),
+    }
+
+
+def can_pair(first: dict, second: dict) -> bool:
+    """Diz se duas cartas podem comandar o mesmo deck"""
+    a, b = pairing(first), pairing(second)
+    if _front_name(first) == _front_name(second):
+        return False
+    if a['partner'] and b['partner']:
+        return True
+    if a['groups'] & b['groups']:
+        return True
+    if _front_name(second) in a['with'] and _front_name(first) in b['with']:
+        return True
+    if (a['background'] and b['is_background']) or (b['background'] and a['is_background']):
+        return True
+    if (a['companion'] and b['is_doctor']) or (b['companion'] and a['is_doctor']):
+        return True
+    return False
+
+
+def pair_needs(card: dict) -> List[str]:
+    """Com quem a carta pode dividir o comando, em frases curtas"""
+    info = pairing(card)
+    needs = []
+    if info['partner']:
+        needs.append('outro comandante com Partner')
+    for group in sorted(info['groups']):
+        needs.append('outro comandante com Partner\u2014%s' % group.capitalize())
+    for name in sorted(info['with']):
+        needs.append(name.title())
+    if info['background']:
+        needs.append('um Background')
+    if info['companion']:
+        needs.append('um Doctor (Time Lord Doctor)')
+    if info['is_background']:
+        needs.append('um comandante com Choose a Background')
+    if info['is_doctor']:
+        needs.append("uma carta com Doctor's companion")
+    return needs
+
+
+def pair_error(first: dict, second: dict) -> Optional[str]:
+    """Explica por que as duas cartas nao podem comandar juntas (None se podem)"""
+    if can_pair(first, second):
+        return None
+    parts = []
+    for card in (first, second):
+        name = (card.get('name') or '').split(' // ')[0]
+        needs = pair_needs(card)
+        if needs:
+            parts.append('%s aceita como par %s.' % (name, ' ou '.join(needs)))
+        else:
+            parts.append('%s n\u00e3o tem habilidade de dupla (Partner, Background, Doctor\'s companion).' % name)
+    return ' '.join(parts)
+
+
 def has_partner(card: dict) -> bool:
-    """Verifica se carta tem Partner"""
-    oracle_text = (card.get('oracle_text') or '').lower()
-    # "Partner" sozinho, nao "Partner with X"
-    return 'partner' in oracle_text and 'partner with' not in oracle_text
+    """Verifica se carta tem Partner (generico)"""
+    return pairing(card)['partner']
 
 
 def calculate_color_identity(commander: dict, partner: Optional[dict] = None) -> str:
@@ -140,7 +247,11 @@ def validate_commander_deck(
         ))
         return ValidationResult(False, errors, warnings)
 
-    if not is_valid_commander(commander):
+    partner = card_lookup(partner_name) if partner_name else None
+    paired = bool(partner) and can_pair(commander, partner)
+
+    # Um Background so comanda ao lado de quem tem Choose a Background
+    if not is_valid_commander(commander) and not (paired and is_background(commander)):
         errors.append(ValidationError(
             'INVALID_COMMANDER',
             f'"{commander_name}" nao pode ser comandante. Precisa ser Legendary Creature ou ter "can be your commander"',
@@ -148,25 +259,23 @@ def validate_commander_deck(
         ))
 
     # 2. Validar partner se existir
-    partner = None
     if partner_name:
-        partner = card_lookup(partner_name)
         if not partner:
             errors.append(ValidationError(
                 'PARTNER_NOT_FOUND',
                 f'Partner "{partner_name}" nao encontrado no banco de dados',
                 partner_name
             ))
-        elif not is_valid_commander(partner):
+        elif not paired:
+            errors.append(ValidationError(
+                'INVALID_PARTNER',
+                'Esses dois n\u00e3o podem comandar juntos. ' + pair_error(commander, partner)
+            ))
+        elif not is_valid_commander(partner) and not is_background(partner):
             errors.append(ValidationError(
                 'INVALID_PARTNER_COMMANDER',
                 f'"{partner_name}" nao pode ser comandante',
                 partner_name
-            ))
-        elif not has_partner(commander) or not has_partner(partner):
-            errors.append(ValidationError(
-                'INVALID_PARTNER',
-                'Ambos comandantes precisam ter a habilidade Partner'
             ))
 
     # 3. Calcular identidade de cor

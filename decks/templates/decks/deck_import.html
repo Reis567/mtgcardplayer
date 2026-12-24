@@ -213,7 +213,7 @@
                 {% icon 'magnifying-glass' %}
                 <input class="input" type="search" id="cardSearch" placeholder="Buscar na lista" aria-label="Buscar na lista" autocomplete="off">
             </div>
-            <label class="check"><input type="checkbox" id="partnerCheck"> Dois comandantes (Partner, Background)</label>
+            <label class="check"><input type="checkbox" id="partnerCheck"> Dois comandantes (Partner, Background, Doctor's companion)</label>
         </div>
 
         <div class="notice" id="allCardsNotice" style="margin-bottom: 18px" hidden>{% icon 'info' %}<span>Nenhuma criatura lendária foi reconhecida na lista. Mostrando todas as cartas para você escolher manualmente.</span></div>
@@ -224,6 +224,7 @@
             <div class="chosen-list" id="selectedCommanders">
                 <span class="muted" id="selectedHint">Clique na carta que será o comandante.</span>
                 <div class="chosen-list" id="selectedCommandersList"></div>
+                <span class="muted" id="pairHint" style="font-size: .86rem; max-width: 46ch" hidden></span>
             </div>
             <div class="row">
                 <button type="button" class="btn btn-ghost" id="btnBackTo1">{% icon 'arrow-left' %} Voltar</button>
@@ -285,6 +286,7 @@
     var selectedCommander = null;
     var selectedPartner = null;
     var partnerMode = false;
+    var pairMap = {};               // {nome: [nomes que podem comandar junto]}
 
     var textArea = document.getElementById('decklistText');
     var grid = document.getElementById('cardsGrid');
@@ -393,6 +395,7 @@
             }
 
             parsedCards = data.cards || [];
+            pairMap = data.pairs || {};
             if (parsedCards.length === 0) {
                 showError('Nenhuma carta encontrada na lista.');
                 showLoading(false);
@@ -456,7 +459,8 @@
         grid.innerHTML = filtered.map(function (card) {
             var isCommander = selectedCommander && selectedCommander.name === card.name;
             var isPartner = selectedPartner && selectedPartner.name === card.name;
-            var isDim = selectedCommander && !isCommander && !isPartner && (!partnerMode || selectedPartner);
+            var isDim = selectedCommander && !isCommander && !isPartner &&
+                (!partnerMode || selectedPartner || !canPair(selectedCommander, card));
 
             var badge = '';
             if (isCommander) badge = '<span class="chip pick-badge">' + UI.icon('crown') + ' Comandante</span>';
@@ -481,9 +485,29 @@
         }).join('');
     }
 
+    function canPair(first, second) {
+        return (pairMap[first.name] || []).indexOf(second.name) !== -1;
+    }
+
+    function shortName(card) { return card.name.split(' // ')[0]; }
+
+    // "Rose Tyler aceita como par um Doctor (Time Lord Doctor)."
+    function pairNeedsText(card) {
+        var needs = card.pair_needs || [];
+        if (!needs.length) return shortName(card) + ' não tem habilidade de dupla (Partner, Background, Doctor\'s companion).';
+        return shortName(card) + ' aceita como par ' + needs.join(' ou ') + '.';
+    }
+
     function selectCard(cardName) {
         var card = parsedCards.find(function (c) { return c.name === cardName; });
         if (!card) return;
+
+        var isChosen = (selectedCommander && selectedCommander.name === cardName) ||
+            (selectedPartner && selectedPartner.name === cardName);
+        if (partnerMode && selectedCommander && !isChosen && !canPair(selectedCommander, card)) {
+            UI.toast('Esses dois não podem comandar juntos. ' + pairNeedsText(selectedCommander) + ' ' + pairNeedsText(card), 'error');
+            return;
+        }
 
         if (partnerMode) {
             if (selectedCommander && selectedCommander.name === cardName) {
@@ -517,6 +541,9 @@
     document.getElementById('partnerCheck').addEventListener('change', function (event) {
         partnerMode = event.target.checked;
         if (!partnerMode) selectedPartner = null;
+        if (partnerMode && selectedCommander && !(selectedCommander.pair_needs || []).length) {
+            UI.toast(pairNeedsText(selectedCommander) + ' Escolha outro comandante para montar a dupla.', 'error');
+        }
         renderCardsGrid();
         updateSelectedCommanders();
     });
@@ -533,6 +560,9 @@
         var hint = document.getElementById('selectedHint');
         var next = document.getElementById('btnToStep3');
 
+        var pairHint = document.getElementById('pairHint');
+        pairHint.hidden = true;
+
         if (!selectedCommander) {
             list.innerHTML = '';
             hint.hidden = false;
@@ -545,6 +575,20 @@
         next.disabled = false;
         list.innerHTML = chosenHtml(selectedCommander, 'Comandante', '') +
             (selectedPartner ? chosenHtml(selectedPartner, 'Parceiro', 'is-partner') : '');
+
+        if (!selectedPartner) {
+            var options = pairMap[selectedCommander.name] || [];
+            var text = '';
+            if (partnerMode) {
+                text = options.length
+                    ? 'Agora escolha o par: ' + options.map(function (n) { return n.split(' // ')[0]; }).slice(0, 4).join(', ') + (options.length > 4 ? '...' : '') + '.'
+                    : pairNeedsText(selectedCommander) + (((selectedCommander.pair_needs || []).length) ? ' Nenhuma carta da lista serve.' : '');
+            } else if (options.length) {
+                text = shortName(selectedCommander) + ' pode ter um segundo comandante. Marque "Dois comandantes" para escolher.';
+            }
+            pairHint.textContent = text;
+            pairHint.hidden = !text;
+        }
 
         var nameInput = document.getElementById('deckName');
         if (!nameInput.value) nameInput.value = selectedCommander.name.split(',')[0];
