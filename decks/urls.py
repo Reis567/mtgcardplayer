@@ -14,6 +14,7 @@ urlpatterns = [
     path('builder/api/auto/', builder.BuilderAutoView.as_view(), name='deck_builder_auto'),
     path('builder/api/search/', builder.BuilderSearchView.as_view(), name='deck_builder_search'),
     path('builder/api/save/', builder.BuilderSaveView.as_view(), name='deck_builder_save'),
+    path('builder/api/partners/', builder.BuilderPartnersView.as_view(), name='deck_builder_partners'),
     path('analyzer/<uuid:deck_id>/', views.DeckAnalyzerView.as_view(), name='deck_analyzer'),
     path('mana-base/', views.ManaBaseGeneratorView.as_view(), name='mana_base_generator'),
     path('compare/', views.CardComparatorView.as_view(), name='card_comparator'),

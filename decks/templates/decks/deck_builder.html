@@ -43,6 +43,43 @@
     [data-mode="montar"] .cmd h2 { font-size: 1.3rem; }
     [data-mode="montar"] .cmd-cost { margin-top: 6px; }
 
+    /* Dois comandantes e o seletor do segundo */
+    .cmd-pair { position: relative; display: grid; grid-template-columns: 1fr; }
+    .cmd-pair .card-art + .card-art { position: absolute; left: 34%; top: 12%; width: 78%; transform: rotate(5deg); box-shadow: var(--shadow-2); }
+    .cmd.has-partner { grid-template-columns: 214px minmax(0, 1fr); }
+    .cmd.has-partner .cmd-pair { width: 150px; }
+    [data-mode="montar"] .cmd.has-partner { grid-template-columns: 104px minmax(0, 1fr); }
+    [data-mode="montar"] .cmd.has-partner .cmd-pair { width: 72px; }
+    [data-mode="montar"] .cmd-oracle-2 { display: none; }
+    .cmd-oracle-2 { margin-top: 8px; }
+    .cmd-oracle b { display: block; margin-bottom: 4px; color: var(--bone); font-size: .82rem; }
+    .duo { margin-top: 22px; padding: 20px 22px; }
+    .duo-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .duo-head h3 { display: flex; align-items: center; gap: 9px; font-size: 1.2rem; }
+    .duo-head .icon { color: var(--brass); }
+    .duo-note { margin: 6px 0 0; color: var(--bone-2); font-size: .92rem; max-width: 78ch; }
+    .duo-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 148px; gap: 16px; overflow-x: auto; margin-top: 16px; padding: 6px 4px 12px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+    .duo-item { display: flex; flex-direction: column; min-width: 0; scroll-snap-align: start; color: inherit; }
+    .duo-item .card-art { transition: transform .22s var(--ease), box-shadow .22s; }
+    .duo-item:hover .card-art, .duo-item:focus-visible .card-art { transform: translateY(-4px); box-shadow: var(--shadow-2); }
+    .duo-item.is-named .card-art { box-shadow: 0 0 0 3px var(--brass), var(--shadow-1); }
+    .duo-name { margin-top: 8px; font-size: .84rem; font-weight: 600; }
+    .duo-why { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+    .duo-colors { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: .76rem; color: var(--bone-3); }
+    .duo-colors .mana { width: 13px; height: 13px; margin: 0; }
+    .duo-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+
+    /* De onde vem as sugestoes */
+    .usage-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; padding: 11px 15px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); color: var(--bone-2); font-size: .9rem; }
+    .usage-note > .icon { flex: none; margin-top: 3px; color: var(--brass); }
+    .usage-note a { color: var(--bone-2); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+    .usage-note a:hover { color: var(--brass-hi); }
+    .usage-note.is-local > .icon { color: var(--bone-3); }
+    .why.is-use { color: #17132b; background: var(--brass); border-color: var(--brass); font-variant-numeric: tabular-nums; }
+    .why.is-gain { color: var(--brass-hi); background: var(--brass-wash); border-color: var(--line); }
+    .why.is-combo { color: var(--bone); background: var(--ink-3); border-color: var(--line); white-space: normal; }
+    .drow-use { flex: none; min-width: 34px; text-align: right; font-size: .72rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+
     .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 12px; text-align: center; color: var(--bone-3); font-size: .8rem; }
     .card-blank .icon { width: 28px; height: 28px; color: var(--ink-4); }
 
@@ -210,6 +247,10 @@
         .seek-box { padding: 18px; }
         .popular { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
         .cmd { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; padding: 16px; }
+        .cmd.has-partner { grid-template-columns: 128px minmax(0, 1fr); }
+        .cmd.has-partner .cmd-pair { width: 92px; }
+        .duo { padding: 16px; }
+        .duo-strip { grid-auto-columns: 128px; gap: 12px; }
         .cmd-oracle { grid-column: 1 / -1; font-size: .88rem; }
         .cmd-main { display: contents; }
         .cmd-main > .cmd-top { min-width: 0; }
@@ -229,7 +270,7 @@
         <div>
             <div class="eyebrow">Ferramentas</div>
             <h1>Construtor de deck</h1>
-            <p>Escolha o comandante, diga como prefere montar e saia com um deck de 99 cartas salvo na sua conta.</p>
+            <p>Escolha o comandante, diga como prefere montar e saia com um deck de {{ deck_size|default:99 }} cartas salvo na sua conta, montado com as cartas que mais se joga com ele.</p>
         </div>
     </header>
 
@@ -286,26 +327,50 @@
     {% endif %}
 
     {% else %}
-    <section class="panel cmd reveal">
+    <section class="panel cmd reveal{% if partner %} has-partner{% endif %}">
         {% if commander.image %}<img class="cmd-bg" src="{{ commander.image|art }}" alt="">{% endif %}
-        <a href="{% url 'card_detail' commander.id %}" class="card-art card-hover" target="_blank" rel="noopener">
-            {% if commander.image %}<img src="{{ commander.image }}" alt="{{ commander.name }}">{% else %}<span class="card-blank">{% icon 'cards' %}<span>{{ commander.name }}</span></span>{% endif %}
-        </a>
+        <div class="cmd-pair">
+            <a href="{% url 'card_detail' commander.id %}" class="card-art card-hover" target="_blank" rel="noopener">
+                {% if commander.image %}<img src="{{ commander.image }}" alt="{{ commander.name }}">{% else %}<span class="card-blank">{% icon 'cards' %}<span>{{ commander.name }}</span></span>{% endif %}
+            </a>
+            {% if partner %}
+            <a href="{% url 'card_detail' partner.id %}" class="card-art card-hover" target="_blank" rel="noopener">
+                {% if partner.image %}<img src="{{ partner.image }}" alt="{{ partner.name }}">{% else %}<span class="card-blank">{% icon 'cards' %}<span>{{ partner.name }}</span></span>{% endif %}
+            </a>
+            {% endif %}
+        </div>
         <div class="cmd-main">
             <div class="cmd-top">
-                <div class="eyebrow">{% if editing %}Editando o deck{% else %}Seu comandante{% endif %}</div>
-                <h2>{{ commander.name }}</h2>
-                <div class="cmd-type">{{ commander.type_line }}</div>
+                <div class="eyebrow">{% if editing %}Editando o deck{% elif partner %}Seus dois comandantes{% else %}Seu comandante{% endif %}</div>
+                <h2>{{ commander.name }}{% if partner %} <span class="dim">+</span> {{ partner.name }}{% endif %}</h2>
+                <div class="cmd-type">{{ commander.type_line }}{% if partner %} · {{ partner.type_line }}{% endif %}</div>
                 <div class="cmd-cost">
                     {% if commander.mana_cost %}<span class="mana-row">{{ commander.mana_cost|mana }}</span>{% endif %}
-                    <span class="chip">{{ commander.color_name }} <span class="mana-row">{{ commander.identity|pips }}</span></span>
+                    {% if partner and partner.mana_cost %}<span class="dim">+</span><span class="mana-row">{{ partner.mana_cost|mana }}</span>{% endif %}
+                    <span class="chip" id="identityChip">{{ merged.color_name }} <span class="mana-row">{{ merged.identity|pips }}</span></span>
                     {% for theme in themes|slice:':4' %}{% if theme.on %}<span class="chip chip-brass">{% icon theme.icon %} {{ theme.name }}</span>{% endif %}{% endfor %}
                 </div>
             </div>
-            {% if commander_card.oracle_text %}<div class="cmd-oracle oracle" data-oracle>{{ commander_card.oracle_text }}</div>{% endif %}
-            <div class="cmd-swap"><a href="/decks/builder/" class="btn btn-quiet btn-sm">{% icon 'shuffle' %} Trocar de comandante</a></div>
+            {% if commander_card.oracle_text %}<div class="cmd-oracle oracle">{% if partner %}<b>{{ commander.name }}</b>{% endif %}<span data-oracle>{{ commander_card.oracle_text }}</span></div>{% endif %}
+            {% if partner_card.oracle_text %}<div class="cmd-oracle cmd-oracle-2 oracle"><b>{{ partner.name }}</b><span data-oracle>{{ partner_card.oracle_text }}</span></div>{% endif %}
+            <div class="cmd-swap">
+                <a href="/decks/builder/" class="btn btn-quiet btn-sm">{% icon 'shuffle' %} Trocar de comandante</a>
+                {% if partner and not editing %}<a href="/decks/builder/?commander={{ commander.id }}" class="btn btn-quiet btn-sm" id="dropPartner">{% icon 'user-minus' %} Tirar o segundo comandante</a>{% endif %}
+            </div>
         </div>
     </section>
+
+    {% if not editing %}
+    <section class="panel duo" id="duo" hidden>
+        <div class="duo-head">
+            <h3>{% icon 'handshake' %} <span id="duoTitle">Segundo comandante</span></h3>
+            <span class="chip" id="duoState" hidden></span>
+        </div>
+        <p class="duo-note" id="duoNote"></p>
+        <div class="duo-strip" id="duoStrip"></div>
+        <div class="duo-foot"><span class="tiny dim" id="duoFoot"></span></div>
+    </section>
+    {% endif %}
 
     <!-- Passo 2: a pergunta -->
     <section class="ask" id="askMode">
@@ -324,10 +389,10 @@
                 <span class="way-tag">Só consulta</span>
                 <span class="way-icon">{% icon 'lightbulb' %}</span>
                 <h3>Quero só sugestões</h3>
-                <p>Veja as melhores cartas para esse comandante, separadas por função. Você monta do seu jeito.</p>
+                <p>Veja as cartas mais usadas com esse comandante, separadas por função. Você monta do seu jeito.</p>
                 <ul>
                     <li>{% icon 'check' %}Sinergia, ramp, compra, remoção, proteção e terrenos</li>
-                    <li>{% icon 'check' %}Cada carta mostra por que foi indicada</li>
+                    <li>{% icon 'check' %}Cada carta mostra em quantos decks dele ela aparece</li>
                 </ul>
                 <span class="way-go">Ver sugestões {% icon 'arrow-right' %}</span>
             </button>
@@ -346,9 +411,9 @@
                 <span class="way-tag">Mais rápido</span>
                 <span class="way-icon">{% icon 'magic-wand' %}</span>
                 <h3>Quero a lista pronta</h3>
-                <p>Um deck completo de 99 cartas em segundos. Depois é só trocar o que você quiser.</p>
+                <p>Um deck completo de {{ deck_size }} cartas em segundos, com as cartas mais usadas com esse comandante. Depois é só trocar o que você quiser.</p>
                 <ul>
-                    <li>{% icon 'check' %}Já vem equilibrado: curva, terrenos e respostas</li>
+                    <li>{% icon 'check' %}Já vem equilibrado: curva, terrenos das cores certas e respostas</li>
                     <li>{% icon 'check' %}Adicione e remova cartas à vontade antes de salvar</li>
                 </ul>
                 <span class="way-go">Gerar a lista {% icon 'arrow-right' %}</span>
@@ -359,6 +424,11 @@
     <details class="tune" id="tune">
         <summary>{% icon 'sliders' %}<span>Tema e orçamento: <b id="tuneSummary"></b></span>{% icon 'caret-down' 'caret' %}</summary>
         <div class="tune-body">
+            <div id="usageThemesBox" hidden>
+                <span class="label">Temas mais montados com ele</span>
+                <div class="tune-chips" id="usageThemes"></div>
+                <p class="hint" style="margin: 8px 0 0">Escolha um para ver só o que os decks desse tema jogam. Toque de novo para voltar a todos os decks.</p>
+            </div>
             <div>
                 <span class="label">Temas do deck</span>
                 <div class="tune-chips" id="themeChips"></div>
@@ -389,6 +459,7 @@
                 <button type="button" class="btn btn-primary btn-sm" data-way="pronta">{% icon 'magic-wand' %} Gerar a lista pronta</button>
             </div>
         </div>
+        <div class="usage-note" data-usage-note hidden></div>
         <nav class="jump" id="sugJump" aria-label="Funções"></nav>
         <div id="sugBody"><div class="loading">{% icon 'spinner' %}<span>Analisando as cartas para {{ commander.name }}…</span></div></div>
     </section>
@@ -403,6 +474,7 @@
                 </div>
                 <button type="button" class="btn btn-ghost" id="autoBtn">{% icon 'magic-wand' %} <span id="autoLabel">Gerar a lista pronta</span></button>
             </div>
+            <div class="usage-note" data-usage-note hidden></div>
             <nav class="steps" id="steps" aria-label="Passos da montagem"></nav>
             <div class="step-head" id="stepHead"></div>
             <div id="stepExtra"></div>
@@ -415,7 +487,7 @@
                     <input class="input grow" type="text" id="deckName" maxlength="100" placeholder="Nome do deck" aria-label="Nome do deck">
                     <button type="button" class="btn btn-quiet btn-icon deckbox-close" id="deckClose" title="Fechar a lista">{% icon 'x' %}</button>
                 </div>
-                <div class="deck-total"><b id="deckCount">0</b><span>de 99 cartas</span><em id="deckLeft"></em></div>
+                <div class="deck-total"><b id="deckCount">0</b><span>de {{ deck_size }} cartas</span><em id="deckLeft"></em></div>
                 <div class="progress"><span id="deckBar" style="width: 0"></span></div>
                 <div class="deck-curve" id="deckCurve" title="Curva de mana (sem os terrenos)"></div>
                 <div class="deck-facts" id="deckFacts"></div>
@@ -433,7 +505,7 @@
         </aside>
     </section>
 
-    <button type="button" class="deck-fab" id="deckFab">{% icon 'stack' %} <span id="deckFabText">Deck 0/99</span></button>
+    <button type="button" class="deck-fab" id="deckFab">{% icon 'stack' %} <span id="deckFabText">Deck 0/{{ deck_size }}</span></button>
 
     <div class="modal" id="confirmModal" role="dialog" aria-modal="true">
         <div class="modal-box">
@@ -546,8 +618,10 @@
     var ROLES = ['ramp', 'draw', 'removal', 'wipe', 'protection'];
     var CARD_URL = root.dataset.cardUrl;
     var EDITING = !!CFG.deck;
-    var DRAFT_KEY = 'mtgBuilder:' + CFG.commander.name;
+    var SIZE = CFG.size || 99;   // 99 cartas, ou 98 com dois comandantes
+    var DRAFT_KEY = 'mtgBuilder:' + CFG.commander.name + (CFG.partner ? '+' + CFG.partner.name : '');
     var SHORT = CFG.commander.name.split(' // ')[0];
+    if (CFG.partner) SHORT = SHORT.split(',')[0] + ' + ' + CFG.partner.name.split(' // ')[0].split(',')[0];
 
     var known = {};            // toda carta ja vista, pelo id
     var deck = {};             // id -> carta (com qty)
@@ -565,6 +639,10 @@
         budget: '',
         gc: true,
         shown: {},
+        theme: CFG.theme || '',     // tema da fonte de uso (um so)
+        usage: CFG.usage || null,   // de onde vem as sugestoes
+        stale: false,               // o deck mudou depois das ultimas sugestoes
+        pendingTries: 0,
     };
 
     document.querySelectorAll('[data-oracle]').forEach(function (el) {
@@ -635,6 +713,7 @@
         (list || []).forEach(function (card) { put(card, card.qty || 1); });
     }
     function changed(id) {
+        st.stale = true;
         renderDeck();
         renderSteps();
         renderStepHead();
@@ -660,8 +739,15 @@
     /* ------------------------------------------------------- servidor */
     function query() {
         var on = st.themes.filter(function (t) { return t.on; }).map(function (t) { return t.id; });
-        return 'commander=' + CFG.commander.id + '&themes=' + encodeURIComponent(on.join(',')) +
-            '&budget=' + encodeURIComponent(st.budget) + '&gc=' + (st.gc ? '1' : '0');
+        return 'commander=' + CFG.commander.id + (CFG.partner ? '&partner=' + CFG.partner.id : '') +
+            '&themes=' + encodeURIComponent(on.join(',')) +
+            '&budget=' + encodeURIComponent(st.budget) + '&gc=' + (st.gc ? '1' : '0') +
+            (st.theme ? '&theme=' + encodeURIComponent(st.theme) : '');
+    }
+    /* As cartas que ja estao no deck: as sugestoes dizem o que combina com elas */
+    function haveParam() {
+        var ids = cards().filter(function (card) { return !card.basic; }).map(function (card) { return card.id; }).slice(0, 150);
+        return ids.length ? '&have=' + ids.join(',') : '';
     }
     function api(name, extra) {
         return fetch(CFG.urls[name] + '?' + query() + (extra || ''), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
@@ -681,25 +767,59 @@
     }
 
     var suggestRequest = 0;
-    function loadSuggestions() {
+    /* quiet: troca as sugestoes sem mostrar "carregando" (o deck mudou, ou a fonte de uso respondeu) */
+    function loadSuggestions(quiet) {
         var current = ++suggestRequest;
-        st.sections = null;
-        renderViews();
-        return api('suggest').then(function (data) {
+        if (!quiet || st.sections === null) {
+            st.sections = null;
+            renderViews();
+        }
+        st.stale = false;
+        return api('suggest', haveParam()).then(function (data) {
             if (current !== suggestRequest) return;
             st.sections = data.sections || [];
             st.sections.forEach(function (section) {
                 section.cards.forEach(function (card) { known[card.id] = card; });
             });
+            setUsage(data.usage);
             renderViews();
+            // A fonte ainda nao tinha respondido: as sugestoes se completam sozinhas
+            if (data.usage && data.usage.pending && st.pendingTries < 2) {
+                st.pendingTries += 1;
+                setTimeout(function () { if (current === suggestRequest) loadSuggestions(true); }, 4000);
+            }
         }).catch(function (error) {
             if (current !== suggestRequest) return;
+            if (quiet && st.sections) return;
             st.sections = [];
             renderViews();
             UI.toast(error.message || 'Não consegui carregar as sugestões.', 'error', 6000);
         });
     }
-    function ensureSuggestions() { if (st.sections === null && !suggestRequest) loadSuggestions(); }
+    function ensureSuggestions() {
+        if (st.sections === null && !suggestRequest) loadSuggestions();
+        else if (st.stale && st.sections !== null) loadSuggestions(true);
+    }
+
+    /* De onde vem as sugestoes: os decks do comandante, os parecidos ou so o texto dele */
+    function setUsage(usage) {
+        if (!usage) return;
+        st.usage = usage;
+        if (usage.theme !== st.theme) st.theme = usage.theme || '';
+        renderUsage();
+        renderTune();
+    }
+    function renderUsage() {
+        var usage = st.usage;
+        document.querySelectorAll('[data-usage-note]').forEach(function (el) {
+            if (!usage || !usage.text) { el.hidden = true; return; }
+            var real = usage.source === 'usage' || usage.source === 'neighbors';
+            el.className = 'usage-note' + (real ? '' : ' is-local');
+            el.innerHTML = UI.icon(real ? 'chart-bar' : 'info') + '<span>' + E(usage.text) +
+                (usage.credit ? ' Dados de uso: <a href="' + E(usage.credit.url) + '" target="_blank" rel="noopener noreferrer">' + E(usage.credit.name) + '</a>.' : '') + '</span>';
+            el.hidden = false;
+        });
+    }
 
     function section(id) {
         return (st.sections || []).filter(function (s) { return s.id === id; })[0] || null;
@@ -713,13 +833,15 @@
         UI.toast(replace ? 'Montando a lista pronta…' : 'Completando o que falta…', 'info', 2200);
         return api('auto').then(function (data) {
             var list = data.cards || [];
+            list.forEach(function (card) { known[card.id] = card; });
+            setUsage(data.usage);
             if (replace) {
                 load(list);
             } else {
                 var landTarget = list.reduce(function (sum, card) { return sum + (card.g === 'land' ? card.qty || 1 : 0); }, 0);
                 var landsNow = cards().reduce(function (sum, card) { return sum + (card.g === 'land' ? card.qty : 0); }, 0);
                 var landRoom = Math.max(landTarget - landsNow, 0);
-                var spellRoom = Math.max(99 - Math.max(landTarget, landsNow) - (total() - landsNow), 0);
+                var spellRoom = Math.max(SIZE - Math.max(landTarget, landsNow) - (total() - landsNow), 0);
                 list.forEach(function (card) {
                     var isLand = card.g === 'land';
                     var room = isLand ? landRoom : spellRoom;
@@ -730,7 +852,7 @@
                     put(card, quantity);
                     if (isLand) landRoom -= quantity; else spellRoom -= quantity;
                 });
-                var missing = 99 - total();
+                var missing = SIZE - total();
                 if (missing > 0) addBasics(missing);
             }
             changed();
@@ -749,7 +871,7 @@
         if (!basics.length || amount <= 0) return 0;
         var weight = {};
         var sum = 0;
-        cards().concat([{ mc: CFG.commander.mc, qty: 3 }]).forEach(function (card) {
+        cards().concat([{ mc: CFG.commander.mc, qty: 3 }, { mc: CFG.partner ? CFG.partner.mc : '', qty: 3 }]).forEach(function (card) {
             (String(card.mc || '').match(/\{[^}]+\}/g) || []).forEach(function (symbol) {
                 basics.forEach(function (basic) {
                     if (basic.color && symbol.indexOf(basic.color) !== -1) {
@@ -770,10 +892,16 @@
 
     /* ------------------------------------------------------ desenho */
     function whyChips(card) {
-        var reasons = (card.why || []).slice(0, 3);
+        /* Primeiro o numero de uso real ("71% dos decks", "+27% sinergia", "combina com X que voce ja tem") */
+        var used = (card.used || []).map(function (text, index) {
+            var kind = index === 0 && card.use != null ? 'is-use' : /^combina com /.test(text) ? 'is-combo' : 'is-gain';
+            var title = kind === 'is-use' ? (card.useTitle || '') : kind === 'is-gain' ? 'Aparece esse tanto acima do normal para uma carta dessas cores' : '';
+            return '<span class="why ' + kind + '"' + (title ? ' title="' + E(title) + '"' : '') + '>' + E(text) + '</span>';
+        });
+        var reasons = (card.why || []).slice(0, Math.max(3 - used.length, 1));
         var strong = card.syn > 0 ? Math.max(reasons.length - (card.roles || []).filter(function (r) { return r !== 'land'; }).length, 1) : 0;
-        return reasons.map(function (reason, index) {
-            return '<span class="why' + (index < strong ? ' is-syn' : '') + '">' + E(reason) + '</span>';
+        return used.join('') + reasons.map(function (reason, index) {
+            return '<span class="why' + (index < strong && !used.length ? ' is-syn' : '') + '">' + E(reason) + '</span>';
         }).join('');
     }
     function tile(card, readonly) {
@@ -838,7 +966,7 @@
             return '<section class="shelf" id="sug-' + s.id + '"><div class="shelf-head">' +
                 '<span class="shelf-icon">' + UI.icon(s.icon) + '</span><h2>' + E(s.name) + '</h2>' +
                 '<span class="chip">' + UI.icon('target') + ' Leve umas ' + s.target + '</span>' +
-                '<span class="tiny dim">' + s.total + ' opções nas cores dele</span>' +
+                '<span class="tiny dim">' + (s.known ? s.known + ' com número de uso' : s.total + ' opções nas cores do deck') + '</span>' +
                 '<p>' + E(s.desc) + '</p></div>' +
                 (visible.length ? '<div class="pick-grid">' + visible.map(function (card) { return tile(card, true); }).join('') + '</div>'
                                 : '<p class="muted">Nada encontrado para essa função com os filtros atuais.</p>') +
@@ -875,13 +1003,13 @@
             '<span class="step-left' + (left <= 0 ? ' is-ok' : '') + '">' +
             (left > 0 ? 'Faltam ' + left + ' para a meta de ' + cat.target + '.' : 'Meta de ' + cat.target + ' batida. Pode seguir.') + '</span></div>' +
             (next ? '<button type="button" class="btn ' + (left <= 0 ? 'btn-primary' : 'btn-ghost') + '" data-step="' + next.id + '">Próximo: ' + E(next.name) + ' ' + UI.icon('arrow-right') + '</button>'
-                  : '<button type="button" class="btn ' + (total() >= 99 ? 'btn-primary' : 'btn-ghost') + '" data-act="review">' + UI.icon('stack') + ' Revisar a lista</button>');
+                  : '<button type="button" class="btn ' + (total() >= SIZE ? 'btn-primary' : 'btn-ghost') + '" data-act="review">' + UI.icon('stack') + ' Revisar a lista</button>');
     }
     function renderExtra() {
         var extra = $('stepExtra');
         if (st.search || st.sections === null) { extra.innerHTML = ''; return; }
         if (st.step === 'land') {
-            var missing = 99 - total();
+            var missing = SIZE - total();
             extra.innerHTML = '<div class="basics">' + CFG.basics.map(function (basic) {
                 var quantity = deck[basic.id] ? deck[basic.id].qty : 0;
                 return '<span class="basic" data-id="' + basic.id + '">' + (basic.color ? UI.mana('{' + basic.color + '}') : '') + E(basic.label) +
@@ -921,20 +1049,21 @@
     function renderDeck() {
         var list = cards();
         var sum = total();
-        var left = 99 - sum;
+        var left = SIZE - sum;
         $('deckCount').textContent = sum;
-        $('deckBar').style.width = Math.min(sum / 99 * 100, 100) + '%';
+        $('deckBar').style.width = Math.min(sum / SIZE * 100, 100) + '%';
         var leftEl = $('deckLeft');
         leftEl.textContent = left > 0 ? 'Faltam ' + left : left === 0 ? 'Completo' : 'Sobrando ' + (-left);
         leftEl.className = left === 0 ? 'is-ok' : left < 0 ? 'is-over' : '';
-        $('deckFabText').textContent = 'Deck ' + sum + '/99';
-        $('trailDeckLabel').textContent = sum ? 'Deck ' + sum + '/99' : 'Deck';
+        $('deckFabText').textContent = 'Deck ' + sum + '/' + SIZE;
+        $('trailDeckLabel').textContent = sum ? 'Deck ' + sum + '/' + SIZE : 'Deck';
         $('autoLabel').textContent = sum >= 60 ? 'Gerar outra lista' : 'Gerar a lista pronta';
         $('fillBtn').disabled = left <= 0;
         $('clearBtn').disabled = !sum;
         $('saveHint').textContent = !sum ? 'Adicione cartas para salvar.'
             : left > 0 ? 'Dá para salvar incompleto e terminar depois.'
-            : left < 0 ? 'Tire ' + (-left) + ' carta(s) para fechar em 99.' : 'Tudo certo: 99 cartas mais o comandante.';
+            : left < 0 ? 'Tire ' + (-left) + ' carta(s) para fechar em ' + SIZE + '.'
+            : 'Tudo certo: ' + SIZE + ' cartas mais ' + (CFG.partner ? 'os dois comandantes.' : 'o comandante.');
 
         var curve = [0, 0, 0, 0, 0, 0, 0, 0];
         var manaSum = 0, spells = 0, lands = 0, price = 0, priced = true;
@@ -983,6 +1112,7 @@
                     (card.basic ? '<span class="qty"><button type="button" data-act="dec" title="Menos um">' + UI.icon('minus') + '</button><b>' + card.qty +
                                   '</b><button type="button" data-act="inc" title="Mais um">' + UI.icon('plus') + '</button></span>' : '') +
                     '<a class="drow-name" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" data-peek="' + E(card.img || '') + '">' + E(card.basic && basicByName[card.name] ? basicByName[card.name].label : card.name) + '</a>' +
+                    (card.use != null ? '<span class="drow-use" title="' + E(card.useTitle || '') + '">' + card.use + '%</span>' : '') +
                     '<span class="mana-row">' + UI.mana(card.mc) + '</span>' +
                     '<button type="button" class="drow-x" data-act="remove" title="Tirar do deck">' + UI.icon('x') + '</button></div>';
             }).join('');
@@ -1015,6 +1145,16 @@
         }).join('');
         var on = st.themes.filter(function (theme) { return theme.on; }).map(function (theme) { return theme.name; });
         var budget = $('budget');
+        /* Temas da fonte de uso: um por vez, com quantos decks cada um tem */
+        var real = (st.usage && st.usage.themes) || [];
+        $('usageThemesBox').hidden = !real.length;
+        $('usageThemes').innerHTML = real.map(function (theme) {
+            var active = theme.slug === st.theme;
+            return '<button type="button" class="chip' + (active ? ' is-on' : '') + '" data-usage-theme="' + E(theme.slug) + '" aria-pressed="' + active + '">' +
+                UI.icon('tag') + E(theme.name) + ' <span class="tiny" style="opacity: .75">' + Number(theme.decks).toLocaleString('pt-BR') + ' decks</span></button>';
+        }).join('');
+        var picked = real.filter(function (theme) { return theme.slug === st.theme; })[0];
+        if (picked) on.unshift('só decks de ' + picked.name);
         $('tuneSummary').textContent = (on.length ? on.join(', ') : 'sem tema marcado') + ' · ' +
             budget.options[budget.selectedIndex].textContent.toLowerCase() + (st.gc ? '' : ' · sem Game Changers');
     }
@@ -1093,6 +1233,7 @@
             st.search = null;
             $('cardSearch').value = '';
             renderViews();
+            if (st.stale && st.sections !== null) loadSuggestions(true);
             if (step.closest('.step-head')) $('steps').scrollIntoView({ behavior: 'smooth', block: 'start' });
             var active = $('steps').querySelector('.is-active');
             if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -1104,6 +1245,14 @@
 
         var more = target.closest('[data-more]');
         if (more) { st.shown[more.dataset.more] = 999; renderSuggest(); return; }
+
+        var usageTheme = target.closest('[data-usage-theme]');
+        if (usageTheme) {
+            st.theme = st.theme === usageTheme.dataset.usageTheme ? '' : usageTheme.dataset.usageTheme;
+            st.pendingTries = 0;
+            tuned();
+            return;
+        }
 
         var theme = target.closest('[data-theme]');
         if (theme) {
@@ -1122,7 +1271,7 @@
             case 'inc': bump(id, 1); break;
             case 'dec': bump(id, -1); break;
             case 'basics':
-                addBasics(99 - total());
+                addBasics(SIZE - total());
                 changed();
                 renderExtra();
                 break;
@@ -1206,7 +1355,7 @@
         fetch(CFG.urls.save, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify({ commander: CFG.commander.id, name: $('deckName').value.trim(), cards: list, deck: EDITING ? CFG.deck.id : null }),
+            body: JSON.stringify({ commander: CFG.commander.id, partner: CFG.partner ? CFG.partner.id : null, name: $('deckName').value.trim(), cards: list, deck: EDITING ? CFG.deck.id : null }),
         }).then(function (response) {
             return response.json().then(function (data) { return { ok: response.ok, data: data }; });
         }).then(function (result) {
@@ -1245,6 +1394,45 @@
     });
     window.addEventListener('popstate', function () { start(null); });
 
+    /* ------------------------------------------- segundo comandante */
+    function renderDuo(data) {
+        var box = $('duo');
+        if (!box) return;
+        if (!data || !data.items || !data.items.length) { box.hidden = true; return; }
+        var chosen = CFG.partner ? CFG.partner.id : null;
+        $('duoTitle').textContent = chosen ? 'Trocar o segundo comandante' : (data.kind === 'with' ? 'Par certo: ' + data.items[0].name.split(' // ')[0] : 'Escolha o segundo comandante');
+        var note = data.note || '';
+        if (!chosen) note += ' O deck passa a ter 98 cartas e as cores dos dois.';
+        $('duoNote').textContent = note;
+        var state = $('duoState');
+        state.hidden = !!chosen;
+        state.textContent = data.kind === 'with' ? 'Feitos para comandar juntos' : 'Opcional';
+        var theme = st.theme ? '&theme=' + encodeURIComponent(st.theme) : '';
+        $('duoStrip').innerHTML = data.items.map(function (item) {
+            var mine = item.id === chosen;
+            var why = (item.why || []).map(function (text, index) {
+                return '<span class="why' + (item.named && index === 0 ? ' is-gain' : ' is-use') + '">' + E(text) + '</span>';
+            }).join('') + (mine ? '<span class="why is-gain">Escolhido</span>' : '');
+            return '<a class="duo-item' + (item.named ? ' is-named' : '') + '" href="/decks/builder/?commander=' + CFG.commander.id + '&partner=' + item.id + theme + '" title="Comandar junto com ' + E(item.name) + '">' +
+                '<span class="card-art">' + (item.img ? '<img src="' + E(item.img) + '" alt="' + E(item.name) + '" loading="lazy">' : blank(item.name)) + '</span>' +
+                '<span class="duo-name truncate">' + E(item.name) + '</span>' +
+                '<span class="duo-colors"><span class="mana-row">' + UI.pips(item.identity) + '</span>' + E(item.color_name) + '</span>' +
+                '<span class="duo-why">' + why + '</span></a>';
+        }).join('');
+        var foot = data.total > data.items.length ? 'Mostrando ' + data.items.length + ' de ' + data.total + ' opções, das mais usadas para as menos.' : '';
+        if (data.source !== 'usage') foot = 'Sem dados de uso de duplas agora: a ordem é a popularidade de cada carta. ' + foot;
+        else if (data.credit) foot += ' Dados de uso: ' + data.credit.name + '.';
+        $('duoFoot').textContent = foot.trim();
+        box.hidden = false;
+    }
+    renderDuo(CFG.pairing);
+    if (CFG.pairing && CFG.pairing.pending) {
+        fetch(CFG.urls.partners + '?commander=' + CFG.commander.id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (response) { return response.json(); })
+            .then(function (data) { if (data.pairing) renderDuo(data.pairing); })
+            .catch(function () { /* fica a ordem local */ });
+    }
+
     /* ---------------------------------------------------------- inicio */
     function start(push) {
         var way = new URL(location.href).searchParams.get('modo') || '';
@@ -1262,6 +1450,7 @@
         $('deckName').value = (draft && draft.name) || SHORT;
     }
     renderTune();
+    renderUsage();
     renderDeck();
     start(false);
 })();

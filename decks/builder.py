@@ -1,4 +1,9 @@
-"""Construtor de deck: escolhe o comandante, sugere, guia a montagem ou entrega a lista pronta."""
+"""Construtor de deck: escolhe o comandante, sugere, guia a montagem ou entrega a lista pronta.
+
+As sugestoes e a lista pronta vem de cards.deckplan: as cartas mais usadas de
+verdade com aquele comandante (ou com a dupla de comandantes), com a heuristica
+de estilos de cards.synergy como reserva quando nao ha dado de uso.
+"""
 import json
 
 from django.db import transaction
@@ -7,7 +12,7 @@ from django.shortcuts import redirect, render
 from django.views import View
 
 from accounts.views import get_current_player, parse_uuid
-from cards import commanders, synergy
+from cards import commanders, deckplan, pairing, synergy
 from cards.commander_archetypes import ARCHETYPES, BY_ID, GROUP_NAMES
 from cards.models import Card
 from engine.validators import BASIC_LANDS, validate_commander_deck
@@ -40,6 +45,17 @@ def find_commander(value):
     return None
 
 
+def find_partner(entry, value):
+    """Segundo comandante (entrada do indice) se ele pode dividir o comando com `entry`; senao None."""
+    other = find_commander(value)
+    if other is None or other['id'] == entry['id']:
+        return None
+    rows = {row['id']: row for row in Card.objects.filter(id__in=[entry['id'], other['id']]).values(*pairing.FIELDS)}
+    if len(rows) < 2 or not pairing.can_pair(rows[entry['id']], rows[other['id']]):
+        return None
+    return other
+
+
 def _options(params):
     """Tema, orcamento e Game Changers pedidos pelo navegador."""
     themes = [t for t in (params.get('themes') or '').split(',') if t in BY_ID]
@@ -61,6 +77,44 @@ def make_scorer(commander, params):
     return synergy.Scorer(index, commander, themes, budget, allow_gc)
 
 
+def make_plan(entry, partner, params, wait=0.0):
+    """Plano do construtor (cards.deckplan), ou None enquanto o indice de sinergia e montado."""
+    index = synergy.get_index()
+    if index is None:
+        return None
+    themes, budget, allow_gc = _options(params)
+    return deckplan.Plan(index, entry, partner, themes if 'themes' in params else None, budget, allow_gc,
+                         theme=(params.get('theme') or '').strip().lower(), wait=wait)
+
+
+def _have_ids(params):
+    """Ids das cartas que ja estao no deck, mandados pelo navegador."""
+    ids = []
+    for part in (params.get('have') or '').split(',')[:200]:
+        if part.isdigit():
+            ids.append(int(part))
+    return ids
+
+
+def pairing_payload(card, wait=0.0):
+    """Com quem o comandante divide o comando, para o seletor do segundo comandante."""
+    try:
+        found = pairing.partners_for(card, wait=wait, limit=18)
+    except Exception:  # noqa: BLE001 - sem o seletor o construtor segue funcionando
+        import logging
+        logging.getLogger(__name__).exception('Falha ao listar os parceiros de %s', getattr(card, 'id', card))
+        return None
+    if not found:
+        return None
+    found['credit'] = usage_credit() if found['source'] == 'usage' else None
+    return found
+
+
+def usage_credit():
+    from cards import usage
+    return usage.credit()
+
+
 def commander_payload(entry):
     return {
         'id': entry['id'], 'name': entry['name'], 'img': entry['image'] or '',
@@ -69,9 +123,9 @@ def commander_payload(entry):
     }
 
 
-def basics_for(entry):
-    """Terrenos basicos da identidade do comandante: [{id, name, label, color, img, ...}]."""
-    colors = entry['identity']
+def basics_for(entry, partner=None):
+    """Terrenos basicos da identidade do comandante (ou da dupla): [{id, name, label, color, img, ...}]."""
+    colors = deckplan.merge_entries(entry, partner)['identity']
     names = [(synergy.BASIC_BY_COLOR[c], c) for c in colors] or [('Wastes', '')]
     result = []
     for name, color in names:
@@ -123,7 +177,11 @@ def deck_payload(deck, scorer):
 
 
 class DeckBuilderView(View):
-    """Pagina do construtor. ?commander=<id ou nome> abre direto no comandante; ?deck=<id> edita um deck."""
+    """Pagina do construtor.
+
+    ?commander=<id ou nome> abre direto no comandante, ?partner=<id ou nome> ja com o
+    segundo comandante, ?theme=<tema da fonte de uso> ja com o tema, ?deck=<id> edita um deck.
+    """
 
     def get(self, request):
         player = get_current_player(request)
@@ -138,15 +196,25 @@ class DeckBuilderView(View):
                 'commander', 'partner_commander').first()
             if deck is None:
                 context['error'] = 'Esse deck não existe ou não é seu.'
-            elif deck.partner_commander_id:
-                context['error'] = 'Decks com dois comandantes ainda não podem ser editados no construtor.'
-                deck = None
 
         wanted = deck.commander_id if deck else request.GET.get('commander', '')
         entry = find_commander(wanted)
         if wanted and entry is None and 'error' not in context:
             context['error'] = 'Não achei esse comandante. Procure pelo nome abaixo.'
             deck = None
+
+        partner = None
+        wanted_partner = (deck.partner_commander_id or '') if deck else request.GET.get('partner', '')
+        if entry is not None and wanted_partner:
+            partner = find_partner(entry, wanted_partner)
+            if partner is None:
+                if deck:
+                    context['error'] = 'O segundo comandante deste deck não pode ser aberto no construtor.'
+                    deck, entry = None, None
+                else:
+                    context['error'] = 'Esses dois não podem comandar juntos. Escolha o segundo comandante abaixo.'
+            elif entry['kind'] == 'background' and not deck:
+                entry, partner = partner, entry  # o Background e sempre o segundo
 
         if entry is None:
             index = commanders.get_index()
@@ -155,21 +223,34 @@ class DeckBuilderView(View):
             context['popular'] = popular
             return render(request, 'decks/deck_builder.html', context)
 
-        themes = synergy.commander_themes(entry)
-        scorer = make_scorer(entry, {})
+        merged = deckplan.merge_entries(entry, partner)
+        themes = synergy.commander_themes(merged)
+        scorer = make_scorer(merged, {})
+        commander_card = Card.objects.filter(id=entry['id']).first()
+        theme = (request.GET.get('theme') or '').strip().lower()
+        # O que ja esta guardado sai na hora; o que falta e pedido a fonte em segundo plano
+        plan = make_plan(entry, partner, {'theme': theme}, wait=0.0)
         config = {
             'commander': commander_payload(entry),
+            'partner': commander_payload(partner) if partner else None,
+            'size': 98 if partner else 99,
+            'identity': merged['identity'],
+            'colorName': merged['color_name'],
+            'pairing': pairing_payload(commander_card) if commander_card and not deck else None,
+            'usage': plan.summary() if plan else None,
+            'theme': plan.theme if plan else '',
             'themes': themes,
             'allThemes': [{'id': a['id'], 'name': a['name'], 'icon': a['icon'], 'desc': a['desc'],
                            'group': GROUP_NAMES.get(a['group'], '')} for a in ARCHETYPES],
             'categories': synergy.CATEGORIES,
             'typeGroups': synergy.TYPE_GROUPS,
-            'basics': basics_for(entry),
-            'nonbasicLands': synergy.NONBASIC_LANDS.get(len(entry['identity']), 16),
+            'basics': basics_for(entry, partner),
+            'nonbasicLands': synergy.NONBASIC_LANDS.get(len(merged['identity']), 16),
             'deck': None,
             'urls': {
                 'suggest': '/decks/builder/api/suggest/', 'auto': '/decks/builder/api/auto/',
                 'search': '/decks/builder/api/search/', 'save': '/decks/builder/api/save/',
+                'partners': '/decks/builder/api/partners/',
             },
         }
         if deck:
@@ -177,7 +258,11 @@ class DeckBuilderView(View):
 
         context.update({
             'commander': entry,
-            'commander_card': Card.objects.filter(id=entry['id']).first(),
+            'commander_card': commander_card,
+            'partner': partner,
+            'partner_card': Card.objects.filter(id=partner['id']).first() if partner else None,
+            'merged': merged,
+            'deck_size': config['size'],
             'themes': themes,
             'editing': deck,
             'config': config,
@@ -186,48 +271,67 @@ class DeckBuilderView(View):
 
 
 class BuilderApiView(View):
-    """Base das respostas JSON: resolve o comandante e o scorer."""
+    """Base das respostas JSON: resolve o comandante (e o segundo) e o plano de sugestoes."""
+
+    wait = deckplan.WAIT_COMMANDER
 
     def prepare(self, request):
+        """(plano, None) ou (None, resposta pronta)."""
         entry = find_commander(request.GET.get('commander'))
         if entry is None:
-            return None, None, JsonResponse({'error': 'Comandante não encontrado.'}, status=404)
-        scorer = make_scorer(entry, request.GET)
-        if scorer is None:
-            return entry, None, JsonResponse({'building': True})
-        return entry, scorer, None
+            return None, JsonResponse({'error': 'Comandante não encontrado.'}, status=404)
+        partner = None
+        if request.GET.get('partner'):
+            partner = find_partner(entry, request.GET.get('partner'))
+            if partner is None:
+                return None, JsonResponse({'error': 'Esses dois não podem comandar juntos.'}, status=400)
+        plan = make_plan(entry, partner, request.GET, wait=self.wait)
+        if plan is None:
+            return None, JsonResponse({'building': True})
+        return plan, None
 
 
 class BuilderSuggestView(BuilderApiView):
     def get(self, request):
-        entry, scorer, early = self.prepare(request)
+        plan, early = self.prepare(request)
         if early:
             return early
-        return JsonResponse({'sections': synergy.suggestions(scorer), 'themes': list(scorer.weights)})
+        return JsonResponse({
+            'sections': deckplan.suggestions(plan, _have_ids(request.GET)),
+            'themes': list(plan.scorer.weights), 'usage': plan.summary(),
+        })
 
 
 class BuilderAutoView(BuilderApiView):
     def get(self, request):
-        entry, scorer, early = self.prepare(request)
+        plan, early = self.prepare(request)
         if early:
             return early
-        picks = synergy.autobuild(scorer, entry['mana_cost'])
-        cards = synergy.present(picks)
-        quantities = {record[synergy.R_ID]: quantity for record, _, _, quantity in picks}
-        for card in cards:
-            card['qty'] = quantities.get(card['id'], 1)
-        return JsonResponse({'cards': cards})
+        return JsonResponse({'cards': deckplan.present(plan, deckplan.autobuild(plan)), 'usage': plan.summary()})
 
 
 class BuilderSearchView(BuilderApiView):
+    wait = 0.0
+
     def get(self, request):
-        entry, scorer, early = self.prepare(request)
+        plan, early = self.prepare(request)
         if early:
             return early
         query = request.GET.get('q', '').strip()
         if len(query) < 2:
             return JsonResponse({'results': []})
-        return JsonResponse({'results': synergy.search_cards(scorer, query)})
+        return JsonResponse({'results': deckplan.search(plan, query)})
+
+
+class BuilderPartnersView(View):
+    """Com quem o comandante divide o comando, esperando um pouco pela fonte de uso."""
+
+    def get(self, request):
+        entry = find_commander(request.GET.get('commander'))
+        card = Card.objects.filter(id=entry['id']).first() if entry else None
+        if card is None:
+            return JsonResponse({'error': 'Comandante não encontrado.'}, status=404)
+        return JsonResponse({'pairing': pairing_payload(card, wait=2.5)})
 
 
 class BuilderSaveView(View):
@@ -248,6 +352,13 @@ class BuilderSaveView(View):
         commander = Card.objects.filter(id=entry['id']).first()
         if commander is None:
             return JsonResponse({'error': 'Comandante não encontrado.'}, status=400)
+        partner = None
+        if data.get('partner'):
+            partner_entry = find_partner(entry, data.get('partner'))
+            partner = Card.objects.filter(id=partner_entry['id']).first() if partner_entry else None
+            if partner is None:
+                return JsonResponse({'error': 'Esses dois não podem comandar juntos.'}, status=400)
+            entry = deckplan.merge_entries(entry, partner_entry)
 
         quantities = {}
         for item in (data.get('cards') or [])[:400]:
@@ -272,6 +383,8 @@ class BuilderSaveView(View):
 
         by_name = {card.name.lower(): card for card in cards.values()}
         by_name[commander.name.lower()] = commander
+        if partner is not None:
+            by_name[partner.name.lower()] = partner
         # Carta banida entra na lista, mas o deck nao fica pronto para jogar ate ela sair
         status = legal_status(by_name.values())
 
@@ -280,14 +393,18 @@ class BuilderSaveView(View):
             return card_info(card, status.get(card.id, '')) if card else None
 
         parsed = [(quantity, cards[card_id].name) for card_id, quantity in quantities.items()]
-        result = validate_commander_deck(parsed, commander.name, card_lookup)
+        result = validate_commander_deck(parsed, commander.name, card_lookup,
+                                         partner_name=partner.name if partner else None)
         # O indice de comandantes ja garante que ele pode comandar (veiculos lendarios, por exemplo)
-        errors = [e for e in result.errors if e.code != 'INVALID_COMMANDER']
+        errors = [e for e in result.errors if e.code not in ('INVALID_COMMANDER', 'INVALID_PARTNER_COMMANDER')]
         blocking = [e.message for e in errors if e.code in BLOCKING_ERRORS]
         if blocking:
             return JsonResponse({'error': ' '.join(blocking[:4])}, status=400)
 
-        name = (str(data.get('name') or '').strip() or commander.name.split(' // ')[0])[:100]
+        default_name = commander.name.split(' // ')[0]
+        if partner is not None:
+            default_name = '%s + %s' % (default_name.split(',')[0], partner.name.split(' // ')[0].split(',')[0])
+        name = (str(data.get('name') or '').strip() or default_name)[:100]
         ordered = sorted(parsed, key=lambda item: (item[1] in BASIC_LANDS, item[1]))
         raw_decklist = '\n'.join('%d %s' % (quantity, card_name) for quantity, card_name in ordered)
         is_valid = not errors
@@ -301,8 +418,10 @@ class BuilderSaveView(View):
                     return JsonResponse({'error': 'Esse deck não existe ou não é seu.'}, status=404)
                 if deck.commander_id != commander.id and deck.commander.name != commander.name:
                     return JsonResponse({'error': 'O comandante do deck não pode ser trocado aqui.'}, status=400)
+                old_partner = deck.partner_commander.name if deck.partner_commander_id else None
+                if old_partner != (partner.name if partner else None):
+                    return JsonResponse({'error': 'O segundo comandante do deck não pode ser trocado aqui.'}, status=400)
                 deck.name = name
-                deck.partner_commander = None
                 deck.color_identity = result.color_identity
                 deck.raw_decklist = raw_decklist
                 deck.is_valid = is_valid
@@ -311,7 +430,8 @@ class BuilderSaveView(View):
                 deck.cards.all().delete()
             else:
                 deck = Deck.objects.create(
-                    owner=player, name=name, commander=commander, color_identity=result.color_identity,
+                    owner=player, name=name, commander=commander, partner_commander=partner,
+                    color_identity=result.color_identity,
                     raw_decklist=raw_decklist, is_valid=is_valid,
                     validation_errors=[e.message for e in errors],
                 )
