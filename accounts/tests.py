@@ -122,12 +122,58 @@ class ProfilePageTests(TableTestCase):
     def test_consultas_nao_crescem_com_o_historico(self):
         self.seed()
         self.login(self.ana)
-        self.client.get(self.url)   # aquece o cache da ultima jogada
-        with self.assertNumQueries(8):
+        self.client.get(self.url)   # aquece o cache da ultima jogada e os resumos das partidas
+        # As 8 de antes e a que confere se as medias do grupo ainda valem
+        with self.assertNumQueries(9):
             self.client.get(self.url)
         for _ in range(12):
             game, seats = make_game([(self.ana, self.green), (self.bia, self.blue), (self.caio, self.black)])
             finish(game, seats[0])
         self.client.get(self.url)
-        with self.assertNumQueries(8):
+        with self.assertNumQueries(9):
             self.client.get(self.url)
+
+    def test_analises_do_jogador(self):
+        self.seed()
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        insights = response.context['insights']
+        # So as 4 partidas com vencedor entram: 3 vitorias; o esperado e 1 em cada mesa (2, 3, 3 e 2 lugares)
+        self.assertEqual((insights['games'], insights['won'], insights['rate'], insights['expected'], insights['solid']),
+                         (4, 3, 75, 42, True))
+        self.assertEqual([(row['label'], row['games']) for row in insights['places']], [('1º', 3), ('2º', 0), ('3º', 0)])
+        # Sem turnos nem saidas no registro, os paineis que dependem deles nao aparecem
+        self.assertEqual((insights['orders'], insights['exits']['count'], insights['turn'], insights['trend']), ([], 0, None, []))
+        self.assertContains(response, 'Comparado com o grupo')
+        self.assertNotContains(response, 'Por ordem de jogada')
+        self.assertNotContains(response, 'Tempo por turno')
+
+    def test_amostra_pequena_mostra_contagem_e_nao_porcentagem(self):
+        self.seed()
+        self.login(self.ana)
+        response = self.client.get(reverse('profile_detail', args=[self.caio.slug]))
+        totals, insights = response.context['totals'], response.context['insights']
+        # Caio: 1 vitoria em 2 partidas com vencedor
+        self.assertEqual((totals['decided'], totals['solid'], totals['rate_text']), (2, False, '1 de 2'))
+        self.assertEqual((insights['games'], insights['solid'], insights['rate']), (2, False, None))
+        self.assertContains(response, 'Vitórias com vencedor')
+        self.assertContains(response, 'a partir de 3 partidas')
+        self.assertNotContains(response, 'colocação média')
+
+    def test_perfil_so_com_partida_sem_vencedor(self):
+        game, _seats = make_game([(self.ana, self.green), (self.bia, self.blue)])
+        finish(game)
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.context['insights'], {'games': 0})
+        self.assertContains(response, 'depois da primeira partida que terminar com vencedor')
+
+    def test_evolucao_so_com_cinco_partidas(self):
+        for index in range(5):
+            game, seats = make_game([(self.ana, self.green), (self.bia, self.blue)])
+            finish(game, seats[index % 2]); age(game, 10 - index)
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        # Da mais antiga para a mais nova: V, D, V, D, V
+        self.assertEqual(response.context['insights']['trend'], [[1, 100], [2, 50], [3, 67], [4, 50], [5, 60]])
+        self.assertContains(response, 'id="insTrend"')

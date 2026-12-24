@@ -222,11 +222,24 @@ class ProfileDetailView(View):
             return redirect('login')
         from django.core.paginator import Paginator
         from decks.models import Deck
+        from game.insights import player_insights
         from game.stats import player_history
 
         profile = get_object_or_404(PlayerProfile, slug=slug)
         current = get_current_player(request)
         history = player_history(profile)
+        insights = player_insights(profile, history)
+        self._card_links(insights.get('cards') or [], history['seats'])
+        trend = insights.get('trend') or []
+        if trend:
+            # Grafico de 300 x 80: x pela ordem das partidas, y pelo aproveitamento acumulado
+            step = 300 / max(len(trend) - 1, 1)
+            insights['trend_path'] = ' '.join(
+                f'{"M" if index == 0 else "L"}{index * step:.1f} {80 - rate * .8:.1f}'
+                for index, (_game, rate) in enumerate(trend))
+            insights['trend_last'] = trend[-1][1]
+            insights['trend_expected'] = f'{80 - insights["expected"] * .8:.1f}'
+            insights['trend_end'] = f'{80 - trend[-1][1] * .8:.1f}'
 
         # Encerrar e voltar so aparecem para quem esta na partida
         for seat in history['live']:
@@ -244,6 +257,7 @@ class ProfileDetailView(View):
         return render(request, 'accounts/profile_detail.html', {
             'profile': profile,
             'history': history,
+            'insights': insights,
             'totals': totals,
             'finished_total': totals['games'] - totals['live'],
             'decks': decks,
@@ -254,6 +268,30 @@ class ProfileDetailView(View):
             'is_me': bool(current and current.pk == profile.pk),
             'active_page': 'profile',
         })
+
+
+    @staticmethod
+    def _card_links(cards, seats):
+        """Imagem e pagina das cartas mais jogadas, tiradas das listas dos decks usados."""
+        if not cards:
+            return
+        from decks.models import DeckCard
+        from game.insights import is_land
+        found, lands = {}, set()
+        for seat in seats:
+            for card in (seat.deck.commander, seat.deck.partner_commander):
+                if card:
+                    found.setdefault(card.name, (card.id, card.image_normal))
+        for name, card_id, image, type_line in DeckCard.objects.filter(
+                deck_id__in={seat.deck_id for seat in seats}, card__name__in=[card['name'] for card in cards],
+        ).values_list('card__name', 'card_id', 'card__image_normal', 'card__type_line'):
+            if is_land(type_line):
+                lands.add(name)
+            found.setdefault(name, (card_id, image))
+        # Terreno que entrou por outra fileira da mesa nao e "carta jogada"
+        cards[:] = [card for card in cards if card['name'] not in lands][:8]
+        for card in cards:
+            card['id'], card['image'] = found.get(card['name'], (None, ''))
 
 
 class LogoutView(View):

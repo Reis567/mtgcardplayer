@@ -28,7 +28,7 @@
     .form-dots i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: #10100c; background: var(--c); }
     .form-dots i.is-none { color: var(--bone); }
 
-    .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 18px; }
     .tile { display: flex; align-items: center; gap: 14px; padding: 16px 18px; min-width: 0; }
     .tile-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .26); }
     .tile .stat { min-width: 0; }
@@ -89,8 +89,14 @@
     .size-row span:last-child b { color: var(--bone); font-weight: 600; }
     .panel-note { padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 1px solid var(--line-soft); }
 
+    /* Analises */
+{% include 'includes/insight_styles.html' %}
+    .trend { position: relative; margin-top: 4px; }
+    .trend svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .trend text { fill: var(--bone-3); font-size: 10px; font-family: var(--font-body); }
+
     @media (max-width: 1020px) {
-        .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
     }
     @media (max-width: 860px) {
         .hero-main { flex-direction: column; text-align: center; padding: 26px 18px; gap: 20px; }
@@ -142,7 +148,7 @@
             <div class="hero-stats">
                 <div class="stat"><span class="stat-value">{{ totals.games }}</span><span class="stat-label">Partida{{ totals.games|pluralize }}</span></div>
                 <div class="stat"><span class="stat-value">{{ totals.won }}</span><span class="stat-label">Vitória{{ totals.won|pluralize }}</span></div>
-                <div class="stat" title="Vitórias sobre partidas que terminaram com vencedor"><span class="stat-value">{% if totals.rate is not None %}{{ totals.rate }}%{% else %}&ndash;{% endif %}</span><span class="stat-label">Aproveitamento</span></div>
+                <div class="stat" title="Vitórias sobre partidas que terminaram com vencedor"><span class="stat-value">{% if totals.solid %}{{ totals.rate }}%{% elif totals.decided %}{{ totals.won }} <small>de {{ totals.decided }}</small>{% else %}&ndash;{% endif %}</span><span class="stat-label">{% if totals.solid or not totals.decided %}Aproveitamento{% else %}Vitórias com vencedor{% endif %}</span></div>
                 <div class="stat" title="Últimas partidas com vencedor, sem interrupção"><span class="stat-value">{% if history.streak %}{{ history.streak }} <small>{% if history.streak_kind == 'won' %}vitória{{ history.streak|pluralize }}{% else %}derrota{{ history.streak|pluralize }}{% endif %}</small>{% else %}&ndash;{% endif %}</span><span class="stat-label">Sequência atual</span></div>
             </div>
         </div>
@@ -174,8 +180,8 @@
     {% if totals.games %}
     <div class="tiles">
         <div class="panel tile reveal" style="--i: 1"><span class="tile-icon">{% icon 'hourglass' %}</span><div class="stat"><span class="stat-value">{{ history.time_total|default:"–" }}</span><span class="stat-label" title="Do início de cada partida até a última jogada registrada">Tempo de jogo</span></div></div>
-        <div class="panel tile reveal" style="--i: 2"><span class="tile-icon">{% icon 'timer' %}</span><div class="stat"><span class="stat-value">{{ history.time_average|default:"–" }}</span><span class="stat-label">Duração média</span></div></div>
-        <div class="panel tile reveal" style="--i: 3"><span class="tile-icon">{% icon 'fire' %}</span><div class="stat"><span class="stat-value">{{ history.best_streak|default:"–" }}</span><span class="stat-label">Maior sequência de vitórias</span></div></div>
+        {% if history.timed > 1 %}<div class="panel tile reveal" style="--i: 2"><span class="tile-icon">{% icon 'timer' %}</span><div class="stat"><span class="stat-value">{{ history.time_average }}</span><span class="stat-label" title="Média de {{ history.timed }} partidas">Duração média</span></div></div>{% endif %}
+        {% if history.best_streak %}<div class="panel tile reveal" style="--i: 3"><span class="tile-icon">{% icon 'fire' %}</span><div class="stat"><span class="stat-value">{{ history.best_streak }}</span><span class="stat-label">Maior sequência de vitórias</span></div></div>{% endif %}
         <div class="panel tile reveal" style="--i: 4"><span class="tile-icon">{% icon 'stack' %}</span><div class="stat"><span class="stat-value">{{ history.decks|length }}</span><span class="stat-label">Deck{{ history.decks|length|pluralize }} jogado{{ history.decks|length|pluralize }}</span></div></div>
     </div>
     {% endif %}
@@ -224,8 +230,10 @@
                             </div>
                             <div class="perf-count"><b>{{ row.games }}</b> <span class="tiny dim">partida{{ row.games|pluralize }}</span><span class="tiny dim" style="display: block">{{ row.won }} V &middot; {{ row.lost }} D{% if row.none %} &middot; {{ row.none }} s/r{% endif %}</span></div>
                             <div class="perf-rate" title="Vitórias sobre partidas com vencedor">
-                                {% if row.rate is not None %}
+                                {% if row.solid %}
                                 <div class="progress"><span style="width: {{ row.rate }}%"></span></div><b>{{ row.rate }}%</b>
+                                {% elif row.decided %}
+                                <small>{{ row.won }} vitória{{ row.won|pluralize }} em {{ row.decided }} com vencedor</small>
                                 {% else %}
                                 <small>ainda sem partida com vencedor</small>
                                 {% endif %}
@@ -234,6 +242,122 @@
                         {% endfor %}
                     </div>
                 </div>
+            </section>
+            {% endif %}
+
+            {% if insights.games %}
+            <section id="analises">
+                <div class="section-title"><h2>{% icon 'chart-bar' %} Análises</h2><span class="tiny dim">{{ insights.games }} partida{{ insights.games|pluralize }} com vencedor</span></div>
+                <div class="ins-grid">
+                    {% if insights.places %}
+                    <div class="panel ins" id="insPlace">
+                        <div class="ins-head"><h3>{% icon 'medal' %} Colocação</h3><span class="ins-sample">{{ insights.placed }} partida{{ insights.placed|pluralize }}</span></div>
+                        {% if insights.placed >= 3 %}
+                        <div class="ins-figure"><b>{{ insights.place }}</b><span>colocação média &middot; o meio dessas mesas é {{ insights.place_middle }}</span></div>
+                        {% endif %}
+                        <div class="hbars" style="--label: 34px">
+                            {% for row in insights.places %}
+                            <div class="hbar"><span>{{ row.label }}</span><div class="progress {% if not row.games %}is-empty{% endif %}"><span style="width: {{ row.share }}%"></span></div><b>{{ row.games }}</b></div>
+                            {% endfor %}
+                        </div>
+                        <div class="ins-note">Quem sai por último fica em 2º, e assim por diante.{% if insights.placed < 3 %} A média aparece a partir de 3 partidas.{% endif %}</div>
+                    </div>
+                    {% endif %}
+
+                    <div class="panel ins" id="insGroup">
+                        <div class="ins-head"><h3>{% icon 'scales' %} Comparado com o grupo</h3></div>
+                        <div class="versus-line is-head"><span></span><span>{{ profile.nickname }}</span><span>Referência</span></div>
+                        <div class="versus-line">
+                            <span>Vitórias</span>
+                            <span><b>{{ insights.won }} de {{ insights.games }}</b>{% if insights.solid %} <span class="dim">({{ insights.rate }}%)</span>{% endif %}</span>
+                            <span title="Se todos na mesa tivessem a mesma chance: 1 em 4 numa mesa de quatro">{% if insights.solid %}{{ insights.expected }}% <span class="dim">esperado</span>{% else %}<span class="dim">a partir de 3 partidas</span>{% endif %}</span>
+                        </div>
+                        {% if insights.turn %}
+                        <div class="versus-line">
+                            <span>Tempo por turno</span>
+                            <span><b>{{ insights.turn }}</b></span>
+                            <span>{% if insights.group_turn %}{{ insights.group_turn }} <span class="dim">grupo</span>{% else %}<span class="dim">sem outros turnos para comparar</span>{% endif %}</span>
+                        </div>
+                        {% endif %}
+                        {% if insights.placed >= 3 %}
+                        <div class="versus-line">
+                            <span>Colocação</span>
+                            <span><b>{{ insights.place }}</b></span>
+                            <span>{{ insights.place_middle }} <span class="dim">meio da mesa</span></span>
+                        </div>
+                        {% endif %}
+                        <div class="ins-note">{% if insights.turn %}Tempo com a vez em {{ insights.turns }} turno{{ insights.turns|pluralize }} (turnos passados em menos de 10 segundos ficam de fora).{% endif %}{% if insights.longest %} Turno mais demorado: <a href="{% url 'game_summary' insights.longest.game_id %}">{{ insights.longest.text }}, no turno {{ insights.longest.turn }}</a>.{% endif %}</div>
+                    </div>
+
+                    {% if insights.orders %}
+                    <div class="panel ins" id="insOrder">
+                        <div class="ins-head"><h3>{% icon 'list-bullets' %} Por ordem de jogada</h3></div>
+                        <div class="hbars" style="--label: 84px">
+                            {% for row in insights.orders %}
+                            <div class="hbar"><span>{{ row.label }}</span><div class="progress"><span style="width: {{ row.share }}%"></span></div><b>{{ row.games }} <small>partida{{ row.games|pluralize }} &middot; {{ row.won }} V</small></b></div>
+                            {% endfor %}
+                        </div>
+                        <div class="ins-note">Posição na ordem dos turnos, a partir de quem começou.</div>
+                    </div>
+                    {% endif %}
+
+                    <div class="panel ins" id="insExit">
+                        <div class="ins-head"><h3>{% icon 'skull' %} Como sai das partidas</h3>{% if insights.exits.count %}<span class="ins-sample">{{ insights.exits.count }} saída{{ insights.exits.count|pluralize }}</span>{% endif %}</div>
+                        {% if insights.exits.count %}
+                        {% if insights.exits.solid %}<div class="ins-figure"><b>turno {{ insights.exits.turn }}</b><span>é o turno médio de saída</span></div>{% else %}<div class="ins-figure"><b>{% for turn in insights.exits.turns %}{% if not forloop.first %} e {% endif %}turno {{ turn }}{% endfor %}</b><span>{% if insights.exits.count == 1 %}foi quando saiu{% else %}foram as saídas{% endif %}</span></div>{% endif %}
+                        <div class="hbars is-long">
+                            {% for row in insights.exits.causes %}
+                            <div class="hbar"><span title="{{ row.label }}">{{ row.label }}</span><div class="progress"><span style="width: {{ row.share }}%"></span></div><b>{{ row.games }}</b></div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="ins-say">Ficou até o fim em {% if insights.games == 1 %}sua única partida{% else %}todas as {{ insights.games }} partidas{% endif %}.</div>
+                        {% endif %}
+                        {% if insights.killers or insights.victims %}
+                        <div class="ins-note">
+                            {% if insights.killers %}Eliminado por dano de comandante de {% for player, times in insights.killers %}{{ player.nickname }} ({{ times }}){% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
+                            {% if insights.victims %}Eliminou com o comandante {% for player, times in insights.victims %}{{ player.nickname }} ({{ times }}){% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
+                        </div>
+                        {% else %}
+                        <div class="ins-note">A mesa não anota quem causou cada dano: só dá para dizer quem eliminou quem quando foi dano de comandante.</div>
+                        {% endif %}
+                    </div>
+
+                    {% if insights.cards %}
+                    <div class="panel ins {% if not insights.trend %}is-wide{% endif %}" id="insCards">
+                        <div class="ins-head"><h3>{% icon 'cards' %} Cartas que mais põe em campo</h3><span class="ins-sample">sem terrenos nem fichas</span></div>
+                        {% for card in insights.cards %}
+                        {% if card.id %}<a class="ins-row" href="/cards/card/{{ card.id }}/">{% else %}<div class="ins-row">{% endif %}
+                            <span class="ins-thumb">{% if card.image %}<img src="{{ card.image|art }}" alt="" loading="lazy">{% endif %}</span>
+                            <span class="truncate">{{ card.name }}</span>
+                            <span class="ins-value">{{ card.times }}&times; <small>em {{ card.games }} partida{{ card.games|pluralize }}</small></span>
+                        {% if card.id %}</a>{% else %}</div>{% endif %}
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    {% if insights.trend %}
+                    <div class="panel ins" id="insTrend">
+                        <div class="ins-head"><h3>{% icon 'chart-line' %} Evolução</h3><span class="ins-sample">aproveitamento acumulado</span></div>
+                        <div class="ins-figure"><b>{{ insights.trend_last }}%</b><span>depois de {{ insights.games }} partidas</span></div>
+                        <div class="trend" role="img" aria-label="Aproveitamento acumulado, da primeira à última partida com vencedor: termina em {{ insights.trend_last }}%.">
+                            <svg viewBox="-30 -8 340 100" aria-hidden="true">
+                                <line x1="0" x2="300" y1="0" y2="0" stroke="#22302d"/><line x1="0" x2="300" y1="40" y2="40" stroke="#22302d"/><line x1="0" x2="300" y1="80" y2="80" stroke="#3b4d49"/>
+                                <text x="-5" y="3" text-anchor="end">100%</text><text x="-5" y="43" text-anchor="end">50%</text><text x="-5" y="83" text-anchor="end">0%</text>
+                                <line x1="0" x2="300" y1="{{ insights.trend_expected }}" y2="{{ insights.trend_expected }}" stroke="#7d857e" stroke-dasharray="3 4"/>
+                                <path d="{{ insights.trend_path }}" fill="none" stroke="#d4a84b" stroke-width="2" stroke-linejoin="round"/>
+                                <circle cx="300" cy="{{ insights.trend_end }}" r="4" fill="#d4a84b" stroke="#131b19" stroke-width="2"/>
+                            </svg>
+                        </div>
+                        <div class="ins-note">De 0% (embaixo) a 100% (em cima), da partida mais antiga à mais nova. A linha tracejada é o esperado pelo tamanho das mesas ({{ insights.expected }}%).</div>
+                    </div>
+                    {% endif %}
+                </div>
+            </section>
+            {% elif totals.games %}
+            <section id="analises">
+                <div class="section-title"><h2>{% icon 'chart-bar' %} Análises</h2></div>
+                <div class="panel ins"><div class="ins-say">Colocação, tempo de turno e cartas mais jogadas aparecem aqui depois da primeira partida que terminar com vencedor.</div></div>
             </section>
             {% endif %}
 
@@ -329,10 +453,10 @@
                 <div class="color-meter" style="--c: var(--mana-{{ row.letter|lower }})" title="{{ row.name }}: {{ row.games }} partida{{ row.games|pluralize }}, {{ row.won }} vitória{{ row.won|pluralize }}">
                     {{ row.letter|pips }}
                     <div class="progress"><span style="width: {{ row.share }}%"></span></div>
-                    <span><b>{{ row.games }}</b>{% if row.rate is not None %} &middot; {{ row.rate }}%{% endif %}</span>
+                    <span><b>{{ row.games }}</b>{% if row.solid %} &middot; {{ row.rate }}%{% elif row.decided %} &middot; {{ row.won }} V{% endif %}</span>
                 </div>
                 {% endfor %}
-                <div class="tiny dim" style="margin-top: 14px">Partidas com cada cor na identidade do deck e, ao lado, o aproveitamento.</div>
+                <div class="tiny dim" style="margin-top: 14px">Partidas com cada cor na identidade do deck e, ao lado, o aproveitamento (ou as vitórias, enquanto forem menos de 3 partidas com vencedor).</div>
             </div>
             {% endif %}
 
@@ -343,7 +467,7 @@
                 <div class="size-row">
                     {% icon 'users' %}
                     <span style="white-space: nowrap">{{ row.size }} jogador{{ row.size|pluralize:"es" }}</span>
-                    <span title="Partidas e aproveitamento nas que tiveram vencedor"><b>{{ row.games }}</b> partida{{ row.games|pluralize }}{% if row.rate is not None %} &middot; {{ row.rate }}%{% endif %}</span>
+                    <span title="Partidas e aproveitamento nas que tiveram vencedor"><b>{{ row.games }}</b> partida{{ row.games|pluralize }}{% if row.solid %} &middot; {{ row.rate }}%{% elif row.decided %} &middot; {{ row.won }} V em {{ row.decided }}{% endif %}</span>
                 </div>
                 {% endfor %}
             </div>
