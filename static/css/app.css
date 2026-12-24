@@ -75,9 +75,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .rule { height: var(--bw); border: 0; margin: 28px 0; background: var(--line); border-radius: 2px; }
 
-/* Faixa de blocos geometricos (assinatura da marca) */
-.faixa { height: 46px; background: #050506 url("../img/brand/faixa.svg") left center / auto 100% repeat-x; border-bottom: var(--contorno); }
-.faixa-sm { height: 26px; }
 /* Filete amarelo */
 .cinco { height: 5px; background: var(--w); }
 
@@ -338,7 +335,7 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
 .toast.is-leaving { opacity: 0; transform: translateY(8px); transition: opacity .25s, transform .25s; }
 
 /* ---------- Tela cheia centrada (codigo da mesa, escolha de perfil, erros) ----------
-   Bloco escuro com formas geometricas nos cantos: amarelo e tons do proprio fundo. */
+   Bloco escuro com dois quartos de circulo nos cantos: um amarelo, um do tom do fundo. */
 .stage {
     position: relative; isolation: isolate; overflow: hidden;
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -349,11 +346,6 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
         radial-gradient(circle at 100% 100%, var(--ink-4) 0 calc(var(--forma) * .8 - 3px), #050506 calc(var(--forma) * .8 - 3px) calc(var(--forma) * .8), transparent calc(var(--forma) * .8 + .5px)),
         var(--ink-1);
 }
-.stage::before, .stage::after { content: ''; position: absolute; z-index: -1; pointer-events: none; }
-/* listras no alto a direita */
-.stage::before { top: 0; right: 0; width: calc(var(--forma) * .95); height: calc(var(--forma) * .62); border-left: 3px solid #050506; border-bottom: 3px solid #050506; background: repeating-linear-gradient(90deg, var(--ink-4) 0 12px, var(--ink-2) 12px 24px); }
-/* pontos embaixo a esquerda */
-.stage::after { left: 0; bottom: 0; width: calc(var(--forma) * .95); height: calc(var(--forma) * .7); border-right: 3px solid #050506; border-top: 3px solid #050506; background: radial-gradient(circle, var(--w) 4px, transparent 4.6px) 0 0 / 26px 26px, var(--ink-3); }
 .stage-logo { display: block; width: min(250px, 62vw); height: auto; margin: 0 auto 22px; animation: logo-in .7s var(--ease) both; }
 .stage-logo-wide { width: min(300px, 74vw); margin-bottom: 26px; }
 @keyframes logo-in { from { opacity: 0; transform: translateY(10px) scale(.96) rotate(-2deg); } to { opacity: 1; transform: none; } }

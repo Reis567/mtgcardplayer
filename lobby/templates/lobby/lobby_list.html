@@ -18,7 +18,6 @@
 
     /* Cabecalho: saudacao + abrir mesa no mesmo bloco */
     .play { position: relative; overflow: hidden; padding: 0; background: var(--ink-2); }
-    .play::before { content: ''; display: block; height: 34px; background: #050506 url("{% asset 'img/brand/faixa.svg' %}") left center / auto 100% repeat-x; border-bottom: var(--bw) solid var(--tinta); }
     .play-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; opacity: .22; -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 82%); mask-image: linear-gradient(100deg, transparent 30%, #000 82%); pointer-events: none; }
     .play > :not(.play-bg) { position: relative; }
     .play-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap; padding: 26px 28px 22px; }
