@@ -1,5 +1,7 @@
+import asyncio
 import json
 import re
+import time
 from urllib.parse import parse_qs
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
@@ -87,6 +89,20 @@ def state_for_seat(state, seat):
     return {**state, 'zones_data': zones_data}
 
 
+# Sala de espera: quem esta com a pagina aberta. Uma queda de conexao (trocar de aba no
+# celular, rede ruim, reinicio do servidor) NAO tira ninguem da mesa na hora: o lugar fica
+# guardado por LOBBY_GRACE_SECONDS e a pagina reconecta sozinha. A mesa nunca e apagada
+# por ficar vazia aqui; a limpeza das mesas velhas fica na lista de mesas.
+LOBBY_GRACE_SECONDS = 300
+_lobby_online = {}      # (mesa, jogador) -> conexoes abertas
+_lobby_last_seen = {}   # (mesa, jogador) -> quando a ultima conexao caiu
+_lobby_sweeps = {}      # mesa -> tarefa que confere os ausentes
+
+
+def _lobby_key(lobby_id, player_id):
+    return str(lobby_id), str(player_id)
+
+
 class LobbyConsumer(AsyncJsonWebsocketConsumer):
     """Consumer para sala de espera com sincronização em tempo real"""
 
@@ -96,52 +112,109 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         self.player_id = None
         self.player_nickname = None
         self.tab_id = None
+        self.counted = False
 
         self.player_id, self.tab_id = await resolve_player_id(self.scope)
 
-        # Buscar nickname
+        seat = None
         if self.player_id:
             self.player_nickname = await self.get_player_nickname()
+            key = _lobby_key(self.lobby_id, self.player_id)
+            _lobby_online[key] = _lobby_online.get(key, 0) + 1
+            _lobby_last_seen.pop(key, None)
+            self.counted = True
+            # Quem voltou depois de perder o lugar senta de novo, se ainda couber
+            seat = await self.ensure_seat()
 
-        print(f"[WS Lobby connect] Adding {self.channel_name} to group {self.group_name}")
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
-        print(f"[WS Lobby connect] Connection accepted for player {self.player_nickname} (id={self.player_id})")
 
-        # Enviar estado inicial para quem conectou
+        if seat == 'closed':
+            await self.send_json({'type': 'lobby_closed', 'message': 'Essa mesa foi fechada.'})
+            return
+        if seat == 'full':
+            await self.send_json({'type': 'error', 'message': 'A mesa encheu enquanto você estava fora.'})
+
         await self.send_lobby_state()
-
-        # Notificar TODOS que alguém conectou (broadcast)
-        print(f"[WS Lobby connect] Broadcasting lobby state to all in group")
         await self.broadcast_lobby_state()
+        self._schedule_sweep()
 
     async def disconnect(self, close_code):
-        # Remover jogador do lobby quando desconectar
-        if self.player_id:
-            await self.remove_player_from_lobby()
+        if self.player_id and getattr(self, 'counted', False):
+            key = _lobby_key(self.lobby_id, self.player_id)
+            remaining = _lobby_online.get(key, 1) - 1
+            if remaining > 0:
+                _lobby_online[key] = remaining
+            else:
+                _lobby_online.pop(key, None)
+                _lobby_last_seen[key] = time.time()
+                self._schedule_sweep()
 
         await self.channel_layer.group_discard(self.group_name, self.channel_name)
-        # Notificar que alguém saiu
+        # Os outros veem que este jogador ficou sem conexao
         await self.broadcast_lobby_state()
 
-    @database_sync_to_async
-    def remove_player_from_lobby(self):
-        from lobby.models import Lobby, LobbyPlayer
-        from accounts.models import PlayerProfile
-        try:
-            player = PlayerProfile.objects.get(id=self.player_id)
-            lp = LobbyPlayer.objects.filter(lobby_id=self.lobby_id, player=player).first()
-            if lp:
-                lp.delete()
-                print(f"[WS Lobby] Removed {player.nickname} from lobby {self.lobby_id}")
+    def _schedule_sweep(self):
+        lobby_id = str(self.lobby_id)
+        task = _lobby_sweeps.get(lobby_id)
+        if task and not task.done():
+            return
+        _lobby_sweeps[lobby_id] = asyncio.ensure_future(self._sweep_later(lobby_id, time.time()))
 
-                # Verificar se lobby ficou vazio e deletar
-                lobby = Lobby.objects.filter(id=self.lobby_id).first()
-                if lobby and lobby.player_count() == 0:
-                    print(f"[WS Lobby] Lobby {self.lobby_id} is empty, deleting...")
-                    lobby.delete()
-        except Exception as e:
-            print(f"[WS Lobby] Error removing player: {e}")
+    async def _sweep_later(self, lobby_id, scheduled):
+        """Passada a carencia, libera o lugar de quem continua sem conexao."""
+        pending = False
+        try:
+            await asyncio.sleep(LOBBY_GRACE_SECONDS)
+            removed, pending = await self.remove_absent(lobby_id, scheduled)
+            if removed:
+                await self.broadcast_lobby_state()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            print(f"[WS Lobby] Erro ao conferir ausentes: {error}")
+        finally:
+            _lobby_sweeps.pop(lobby_id, None)
+        if pending:
+            self._schedule_sweep()
+
+    @database_sync_to_async
+    def remove_absent(self, lobby_id, scheduled):
+        """(lugares liberados, ainda ha ausente dentro da carencia)."""
+        from lobby.models import LobbyPlayer
+        now = time.time()
+        removed, pending = 0, False
+        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting'):
+            key = _lobby_key(lobby_id, seat.player_id)
+            if _lobby_online.get(key, 0) > 0:
+                continue
+            if now - _lobby_last_seen.get(key, scheduled) >= LOBBY_GRACE_SECONDS - 2:
+                seat.delete()
+                _lobby_last_seen.pop(key, None)
+                removed += 1
+            else:
+                pending = True
+        return removed, pending
+
+    @database_sync_to_async
+    def ensure_seat(self):
+        """Garante o lugar do jogador na mesa: 'ok', 'full', 'started' ou 'closed'."""
+        from lobby.models import Lobby, LobbyPlayer
+        lobby = Lobby.objects.filter(id=self.lobby_id).first()
+        if lobby is None:
+            return 'closed'
+        if LobbyPlayer.objects.filter(lobby=lobby, player_id=self.player_id).exists():
+            return 'ok'
+        if lobby.status != 'waiting':
+            return 'started'
+        taken = set(lobby.players.values_list('seat_position', flat=True))
+        if len(taken) >= lobby.max_players:
+            return 'full'
+        seat = 0
+        while seat in taken:
+            seat += 1
+        LobbyPlayer.objects.create(lobby=lobby, player_id=self.player_id, seat_position=seat)
+        return 'ok'
 
     @database_sync_to_async
     def get_player_nickname(self):
@@ -157,51 +230,64 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         from lobby.models import Lobby
         from lobby.state import build_lobby_state
         try:
-            return build_lobby_state(Lobby.objects.get(id=self.lobby_id))
+            state = build_lobby_state(Lobby.objects.get(id=self.lobby_id))
         except Lobby.DoesNotExist:
             return None
+        for seated in state['players']:
+            seated['online'] = _lobby_online.get(_lobby_key(self.lobby_id, seated['id']), 0) > 0
+        return state
+
+    def _my_seat(self):
+        """Lugar do jogador nesta mesa (senta de novo se a queda tirou), ou (None, motivo)."""
+        from lobby.models import Lobby, LobbyPlayer
+        lobby = Lobby.objects.filter(id=self.lobby_id).first()
+        if lobby is None:
+            return None, 'Essa mesa foi fechada. Volte para a lista e abra outra.'
+        seat = LobbyPlayer.objects.filter(lobby=lobby, player_id=self.player_id).first()
+        if seat:
+            return seat, None
+        if lobby.status != 'waiting':
+            return None, 'A partida desta mesa já começou.'
+        taken = set(lobby.players.values_list('seat_position', flat=True))
+        if len(taken) >= lobby.max_players:
+            return None, 'A mesa está cheia.'
+        position = 0
+        while position in taken:
+            position += 1
+        return LobbyPlayer.objects.create(lobby=lobby, player_id=self.player_id, seat_position=position), None
 
     @database_sync_to_async
     def do_select_deck(self, player_id, deck_id):
-        from lobby.models import LobbyPlayer
         from decks.models import Deck
-        from accounts.models import PlayerProfile
         try:
-            print(f"[WS select_deck] player_id={player_id}, deck_id={deck_id}")
-            player = PlayerProfile.objects.get(id=player_id)
-            print(f"[WS select_deck] Found player: {player.nickname}")
-            # Permitir selecionar qualquer deck válido (compartilhado)
-            deck = Deck.visible().get(id=deck_id, is_valid=True)
-            print(f"[WS select_deck] Found deck: {deck.name}")
-            lp = LobbyPlayer.objects.get(lobby_id=self.lobby_id, player=player)
-            lp.deck = deck
-            lp.is_ready = False  # Reset ready when changing deck
-            lp.save()
-            print(f"[WS select_deck] Deck selected successfully")
+            seat, problem = self._my_seat()
+            if seat is None:
+                return {'success': False, 'error': problem}
+            deck = Deck.visible().filter(id=deck_id, is_valid=True).first()
+            if deck is None:
+                return {'success': False, 'error': 'Esse deck não está mais disponível. Escolha outro.'}
+            seat.deck = deck
+            seat.is_ready = False  # trocar de deck tira o "pronto"
+            seat.save()
             return {'success': True, 'deck_name': deck.name}
-        except Exception as e:
-            print(f"[WS select_deck] Error: {e}")
-            return {'success': False, 'error': str(e)}
+        except Exception as error:
+            print(f"[WS select_deck] Error: {error}")
+            return {'success': False, 'error': 'Não foi possível escolher o deck. Recarregue a página e tente de novo.'}
 
     @database_sync_to_async
     def do_toggle_ready(self, player_id):
-        from lobby.models import LobbyPlayer
-        from accounts.models import PlayerProfile
         try:
-            print(f"[WS toggle_ready] Looking for player_id={player_id}")
-            player = PlayerProfile.objects.get(id=player_id)
-            print(f"[WS toggle_ready] Found player: {player.nickname}")
-            lp = LobbyPlayer.objects.get(lobby_id=self.lobby_id, player=player)
-            print(f"[WS toggle_ready] Found LobbyPlayer, current is_ready={lp.is_ready}, deck={lp.deck}")
-            if lp.deck:  # Só pode ficar pronto se tiver deck
-                lp.is_ready = not lp.is_ready
-                lp.save()
-                print(f"[WS toggle_ready] Toggled is_ready to {lp.is_ready}")
-                return {'success': True, 'is_ready': lp.is_ready}
-            return {'success': False, 'error': 'Selecione um deck primeiro'}
-        except Exception as e:
-            print(f"[WS toggle_ready] Error: {e}")
-            return {'success': False, 'error': str(e)}
+            seat, problem = self._my_seat()
+            if seat is None:
+                return {'success': False, 'error': problem}
+            if not seat.deck:
+                return {'success': False, 'error': 'Escolha um deck primeiro.'}
+            seat.is_ready = not seat.is_ready
+            seat.save()
+            return {'success': True, 'is_ready': seat.is_ready}
+        except Exception as error:
+            print(f"[WS toggle_ready] Error: {error}")
+            return {'success': False, 'error': 'Não foi possível marcar como pronto. Recarregue a página e tente de novo.'}
 
     @database_sync_to_async
     def do_start_game(self):
@@ -312,10 +398,12 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
             # ========== FIM SETUP GAME ==========
 
             return {'success': True, 'game_id': str(game_instance.id)}
-        except Exception as e:
+        except Lobby.DoesNotExist:
+            return {'success': False, 'error': 'Essa mesa foi fechada. Volte para a lista e abra outra.'}
+        except Exception:
             import traceback
             traceback.print_exc()
-            return {'success': False, 'error': str(e)}
+            return {'success': False, 'error': 'Não foi possível iniciar a partida. Tente de novo em instantes.'}
 
     async def receive_json(self, content):
         action = content.get('action')

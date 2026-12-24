@@ -1,5 +1,7 @@
 from datetime import timedelta
+from urllib.parse import quote
 
+from django.contrib import messages
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
@@ -34,12 +36,17 @@ class LobbyListView(View):
         if not player:
             return redirect('login')
 
-        # Voltar para a lista tira o jogador de qualquer sala de espera
-        LobbyPlayer.objects.filter(player=player).delete()
-        Lobby.objects.filter(status='waiting').annotate(total=Count('players')).filter(total=0).delete()
+        # Mesa nao some porque alguem saiu da pagina ou a conexao caiu: o link de convite
+        # tem de continuar valendo. So as esquecidas sao apagadas (vazias ha mais de 2 h,
+        # ou paradas na espera ha mais de 12 h).
+        now = timezone.now()
+        waiting = Lobby.objects.filter(status='waiting')
+        waiting.filter(created_at__lt=now - timedelta(hours=12)).delete()
+        waiting.annotate(total=Count('players')).filter(total=0, created_at__lt=now - timedelta(hours=2)).delete()
 
-        lobbies = list(Lobby.objects.filter(status__in=['waiting', 'ready']).prefetch_related(
-            'players__player', 'players__deck__commander'))
+        lobbies = list(Lobby.objects.filter(status__in=['waiting', 'ready']).annotate(
+            total=Count('players')).filter(Q(total__gt=0) | Q(created_at__gte=now - timedelta(minutes=30))
+        ).prefetch_related('players__player', 'players__deck__commander'))
         for lobby in lobbies:
             seats = list(lobby.players.all())
             lobby.seats = seats
@@ -130,15 +137,22 @@ class LobbyDetailView(View):
     def get(self, request, lobby_id):
         player = get_current_player(request)
         if not player:
-            return redirect('login')
+            return redirect('/perfis/?next=' + quote(request.get_full_path()))
 
-        lobby = get_object_or_404(Lobby, id=lobby_id)
+        lobby = Lobby.objects.filter(id=lobby_id).first()
+        if lobby is None:
+            messages.error(request, 'Essa mesa não existe mais. Abra outra ou entre em uma das abertas.')
+            return redirect('lobby_list')
         if lobby.game:
             return redirect('game_play', game_id=lobby.game.id)
 
         lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()
         if not lobby_player:
-            if lobby.status != 'waiting' or lobby.player_count() >= lobby.max_players:
+            if lobby.status != 'waiting':
+                messages.error(request, 'Essa mesa já fechou as inscrições.')
+                return redirect('lobby_list')
+            if lobby.player_count() >= lobby.max_players:
+                messages.error(request, 'Essa mesa está cheia.')
                 return redirect('lobby_list')
 
             taken = set(lobby.players.values_list('seat_position', flat=True))
@@ -162,8 +176,14 @@ class LobbyDetailView(View):
         if not player:
             return redirect('login')
 
-        lobby = get_object_or_404(Lobby, id=lobby_id)
-        lobby_player = get_object_or_404(LobbyPlayer, lobby=lobby, player=player)
+        lobby = Lobby.objects.filter(id=lobby_id).first()
+        if lobby is None:
+            messages.error(request, 'Essa mesa não existe mais. Abra outra ou entre em uma das abertas.')
+            return redirect('lobby_list')
+        lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()
+        if lobby_player is None:
+            # Perdeu o lugar (ficou fora tempo demais): a pagina da mesa senta de novo
+            return redirect('lobby_detail', lobby_id=lobby.id)
         action = request.POST.get('action')
 
         if action == 'select_deck':
@@ -179,9 +199,7 @@ class LobbyDetailView(View):
                 lobby_player.save()
 
         elif action == 'leave':
-            lobby_player.delete()
-            if lobby.player_count() == 0:
-                lobby.delete()
+            lobby_player.delete()  # a mesa fica: o link de convite continua valendo
             return redirect('lobby_list')
 
         elif action == 'start_game':

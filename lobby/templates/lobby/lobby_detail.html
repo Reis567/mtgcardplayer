@@ -12,6 +12,7 @@
     .seat-name { font-family: var(--font-display); font-size: 1.35rem; line-height: 1.1; margin-top: 6px; }
     .seat-deck { font-size: .84rem; color: var(--bone-2); min-height: 1.3em; }
     .seat-deck .icon { color: var(--brass); }
+    .seat-away { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: .76rem; font-weight: 600; color: #f0a093; }
     .seat.is-ready { border-color: var(--player); box-shadow: 0 0 0 1px var(--player), 0 0 44px color-mix(in srgb, var(--player) 34%, transparent); }
     .seat.is-me::before { content: 'você'; position: absolute; top: 12px; left: 12px; z-index: 2; padding: 3px 9px; font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #1a1406; background: var(--brass); border-radius: 999px; }
     .seat-empty { align-items: center; justify-content: center; gap: 12px; border-style: dashed; background: none; color: var(--bone-3); }
@@ -151,12 +152,25 @@ function setConnection(state) {
     document.getElementById('wsText').textContent = state === 'on' ? 'Conectado' : state === 'off' ? 'Reconectando' : 'Conectando';
 }
 
+let wsRetries = 0;
+
+// Mantem a conexao viva e percebe quando ela morreu sem avisar
+setInterval(() => {
+    if (wsConnected && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({action: 'ping'}));
+}, 25000);
+// Voltou para a aba (celular): reconecta na hora em vez de esperar a proxima tentativa
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !leaving && (!ws || ws.readyState > WebSocket.OPEN)) connectWS();
+});
+
 function connectWS() {
+    if (ws && ws.readyState <= WebSocket.OPEN) return;
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${protocol}//${location.host}/ws/lobby/${lobbyId}/`);
 
     ws.onopen = () => {
         wsConnected = true;
+        wsRetries = 0;
         setConnection('on');
         ws.send(JSON.stringify({action: 'get_state'}));
     };
@@ -164,7 +178,9 @@ function connectWS() {
         wsConnected = false;
         if (leaving) return;
         setConnection('off');
-        setTimeout(connectWS, 3000);
+        // Tenta de novo logo e vai espacando ate 10 s (o lugar na mesa fica guardado)
+        wsRetries += 1;
+        setTimeout(connectWS, Math.min(800 * wsRetries, 10000));
     };
     ws.onerror = (e) => console.error('WS Error:', e);
     ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
@@ -182,8 +198,12 @@ function handleMessage(data) {
     } else if (data.type === 'game_starting') {
         leaving = true;
         window.location.href = '/game/' + data.game_id + '/';
+    } else if (data.type === 'lobby_closed') {
+        leaving = true;
+        UI.toast(data.message || 'Essa mesa foi fechada.', 'error');
+        setTimeout(() => { window.location.href = '/lobby/'; }, 1800);
     } else if (data.type === 'error') {
-        UI.toast(data.message, 'error');
+        UI.toast(data.message || 'Algo deu errado. Tente de novo.', 'error');
     }
 }
 
@@ -198,6 +218,7 @@ function seatHtml(p) {
                 ${UI.avatar(p, 'lg')}
                 <div class="seat-name">${escapeHtml(p.nickname)}</div>
                 <div class="seat-deck">${p.commander_name ? UI.icon('crown', 'icon-sm') + ' ' + escapeHtml(p.commander_name) : 'Escolhendo o deck'}</div>
+                ${p.online === false && !isMe ? '<div class="seat-away">' + UI.icon('warning-circle', 'icon-sm') + ' Sem conexão, lugar guardado</div>' : ''}
                 ${p.is_ready
                     ? `<span class="chip chip-moss ready-badge ready">${UI.icon('check-circle')} Pronto</span>`
                     : `<span class="chip ready-badge waiting">${UI.icon('hourglass')} Aguardando</span>`}
