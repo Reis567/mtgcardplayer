@@ -9763,6 +9763,222 @@
             }, true);
         }
 
+        // ===== PENDENCIAS: imagem de carta que nao carrega =====
+        // Quando a imagem de uma carta falha (na mesa, na mao, nas janelas, na carta ampliada), a
+        // pagina tenta a mesma imagem de novo, depois outra impressao da mesma carta (o servidor
+        // diz quais) e, se nada carregar, desenha a carta em texto: nome, custo, tipo, regras e
+        // forca/resistencia. Vale para qualquer <img> da pagina, sem mexer em quem desenha a mesa.
+        const ART = {
+            fix: new Map(),      // endereco que falhou -> o que mostrar no lugar (outra impressao ou a carta em texto)
+            text: new Map(),     // carta em texto (data:) -> endereco original, para desfazer se a imagem voltar
+            info: new Map(),     // endereco -> dados da carta para o desenho em texto
+            busy: new Set(),     // enderecos sendo resolvidos
+            wait: new Map(),     // endereco -> quem espera a resposta do servidor
+            recheck: null,
+        };
+
+        function artIsCardImage(src) {
+            if (!/^https?:\/\//i.test(src)) return false;
+            try { return new URL(src).origin !== location.origin; } catch (e) { return false; }
+        }
+
+        function artProbe(url, done) {
+            const probe = new Image();
+            let over = false;
+            const end = ok => { if (!over) { over = true; done(ok); } };
+            probe.onload = () => end(true);
+            probe.onerror = () => end(false);
+            setTimeout(() => end(false), 9000);
+            probe.referrerPolicy = 'no-referrer';
+            probe.src = url;
+        }
+
+        // Os dados da carta: do estado da partida (a carta que usa esse endereco) ou, no minimo, o nome
+        function artInfoFor(url, img) {
+            let found = null;
+            const look = node => {
+                if (found || !node || typeof node !== 'object') return;
+                if (!Array.isArray(node) && typeof node.name === 'string') {
+                    for (const key in node) { if (node[key] === url) { found = node; return; } }
+                }
+                for (const key in node) { if (node[key] && typeof node[key] === 'object') look(node[key]); }
+            };
+            try { look(gameState && gameState.zones_data); } catch (e) {}
+            const holder = !found && img && img.closest ? img.closest('[data-id]') : null;
+            if (holder) found = findCardById(holder.dataset.id);
+            if (found) return { name: found.name, mana_cost: found.mana_cost, type_line: found.type_line, oracle_text: found.oracle_text, power: found.power, toughness: found.toughness, loyalty: found.loyalty };
+            return { name: (img && img.getAttribute('alt')) || '' };
+        }
+
+        function artWrap(text, perLine, maxLines) {
+            const lines = [];
+            String(text || '').split('\n').forEach(paragraph => {
+                let line = '';
+                paragraph.split(/\s+/).filter(Boolean).forEach(word => {
+                    if (line && (line + ' ' + word).length > perLine) { lines.push(line); line = word; }
+                    else line = line ? line + ' ' + word : word;
+                });
+                if (line) lines.push(line);
+            });
+            if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].replace(/.{0,3}$/, '') + '…'; }
+            return lines;
+        }
+
+        // A carta desenhada em texto, como imagem (SVG): ocupa o mesmo lugar da imagem que faltou
+        function artTextFace(url) {
+            const info = ART.info.get(url) || {};
+            const compact = /\/small\//.test(url);
+            const css = getComputedStyle(document.documentElement);
+            const tone = (name, fallback) => (css.getPropertyValue(name) || '').trim() || fallback;
+            const ink = tone('--ink-2', '#131b19'), ink3 = tone('--ink-3', '#1a2522'), line = tone('--line', '#2a3936');
+            const bone = tone('--bone', '#ece5d4'), bone2 = tone('--bone-2', '#b8b5a7'), bone3 = tone('--bone-3', '#7d857e'), brass = tone('--brass-hi', '#efcd80');
+            const esc = value => String(value == null ? '' : value).replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            const font = "font-family=\"Figtree, 'Segoe UI', system-ui, sans-serif\"";
+            const out = [];
+            let y = 0;
+            const put = (lines, size, weight, fill, gap) => lines.forEach(text => {
+                y += size + gap;
+                out.push(`<text x="16" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}" ${font}>${esc(text)}</text>`);
+            });
+            // Nome
+            const nameSize = compact ? 34 : 23;
+            y = 12;
+            put(artWrap(info.name || 'Carta', compact ? 11 : 17, compact ? 3 : 2), nameSize, 700, bone, 5);
+            // Custo de mana: uma bolinha por simbolo
+            const symbols = (String(info.mana_cost || '').match(/\{[^}]+\}/g) || []).slice(0, compact ? 7 : 9);
+            if (symbols.length) {
+                const r = compact ? 15 : 10;
+                const pip = { W: '#f3ecd2', U: '#a8d3ef', B: '#b3aaa6', R: '#f2a48a', G: '#9fd3a6' };
+                y += r + 8;
+                symbols.forEach((symbol, index) => {
+                    const label = symbol.slice(1, -1);
+                    const cx = 16 + r + index * (r * 2 + 5);
+                    out.push(`<circle cx="${cx}" cy="${y}" r="${r}" fill="${pip[label] || '#c8c4ba'}"/>`);
+                    out.push(`<text x="${cx}" y="${y + r * 0.38}" text-anchor="middle" font-size="${label.length > 1 ? r * 0.8 : r * 1.15}" font-weight="700" fill="#141a18" ${font}>${esc(label)}</text>`);
+                });
+                y += r;
+            }
+            // Tipo
+            y += 4;
+            put(artWrap(info.type_line, compact ? 20 : 27, 2), compact ? 19 : 14, 600, brass, 5);
+            y += 9;
+            out.push(`<rect x="16" y="${y}" width="220" height="1" fill="${line}"/>`);
+            y += 3;
+            // Regras: o que couber ate o rodape
+            const size = compact ? 15 : 12.5;
+            const room = Math.max(0, Math.floor((296 - y) / (size + 4)));
+            put(artWrap(info.oracle_text, compact ? 26 : 33, room), size, 400, bone2, 4);
+            // Rodape: forca/resistencia (ou lealdade) e o aviso de que e a carta sem a imagem
+            const corner = info.power || info.toughness ? `${info.power || '0'}/${info.toughness || '0'}` : (info.loyalty ? String(info.loyalty) : '');
+            if (corner) {
+                const w = Math.max(56, corner.length * (compact ? 17 : 14) + 22);
+                out.push(`<rect x="${236 - w}" y="${compact ? 300 : 306}" width="${w}" height="${compact ? 38 : 32}" rx="8" fill="${ink3}" stroke="${brass}" stroke-width="1.5"/>`);
+                out.push(`<text x="${236 - w / 2}" y="${compact ? 328 : 329}" text-anchor="middle" font-size="${compact ? 25 : 20}" font-weight="700" fill="${bone}" ${font}>${esc(corner)}</text>`);
+            }
+            out.push(`<text x="16" y="336" font-size="${compact ? 13 : 10.5}" fill="${bone3}" ${font}>sem imagem</text>`);
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 252 352" width="504" height="704"><rect x="1.5" y="1.5" width="249" height="349" rx="13" fill="${ink}" stroke="${line}" stroke-width="3"/>${out.join('')}</svg>`;
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29');
+        }
+
+        function artReplace(node, map) {
+            if (!node || typeof node !== 'object') return;
+            for (const key in node) {
+                const value = node[key];
+                if (typeof value === 'string') { if (value.length > 10 && map.has(value)) node[key] = map.get(value); }
+                else if (value && typeof value === 'object') artReplace(value, map);
+            }
+        }
+
+        // Fecha a questao de um endereco: `shown` e o que fica no lugar (null = a imagem original voltou)
+        function artSettle(url, shown) {
+            const before = ART.fix.get(url);
+            // So os <img> que ainda mostram esta carta (o elemento pode ter sido reaproveitado para outra)
+            const targets = Array.from(document.querySelectorAll('img')).filter(img => {
+                const current = img.getAttribute('src') || '';
+                if (current === url || (before && current === before)) return true;
+                if (!current.startsWith('data:image/svg+xml')) return false;
+                return ART.text.has(current) ? ART.text.get(current) === url : img.dataset.artOrig === url;
+            });
+            if (before && ART.text.has(before)) ART.text.delete(before);
+            if (shown) {
+                ART.fix.set(url, shown);
+                if (shown.startsWith('data:')) ART.text.set(shown, url);
+            } else {
+                ART.fix.delete(url);
+            }
+            targets.forEach(img => {
+                if (shown) { img.dataset.artOrig = url; if (img.getAttribute('src') !== shown) img.src = shown; }
+                else { delete img.dataset.artOrig; if (img.getAttribute('src') !== url) img.src = url; }
+            });
+            // O estado em uso passa a apontar para o que carrega: quem redesenhar a mesa ja pega certo
+            try {
+                if (shown) artReplace(gameState, new Map([[url, shown]].concat(before ? [[before, shown]] : [])));
+                else if (before) artReplace(gameState, new Map([[before, url]]));
+            } catch (e) {}
+            ART.busy.delete(url);
+            if (ART.text.size && !ART.recheck) ART.recheck = setInterval(artRecheck, 45000);
+        }
+
+        // De tempos em tempos tenta de novo as imagens que viraram texto (a rede pode ter voltado)
+        function artRecheck() {
+            if (!ART.text.size) { clearInterval(ART.recheck); ART.recheck = null; return; }
+            Array.from(ART.text.values()).slice(0, 12).forEach(url => artProbe(url, ok => { if (ok && ART.fix.has(url)) artSettle(url, null); }));
+        }
+
+        function artTryOptions(url, options) {
+            const size = /\/small\//.test(url) ? 'small' : (/\/large\//.test(url) ? 'large' : 'normal');
+            const list = (options || []).map(option => option && option[size]).filter(option => typeof option === 'string' && /^https:\/\//.test(option) && option !== url);
+            const next = () => {
+                if (!list.length) { artSettle(url, artTextFace(url)); return; }
+                const option = list.shift();
+                artProbe(option, ok => ok ? artSettle(url, option) : next());
+            };
+            next();
+        }
+
+        function artResolve(url) {
+            if (ART.busy.has(url)) return;
+            ART.busy.add(url);
+            // 1) a mesma imagem de novo (falha passageira); 2) outras impressoes; 3) fica o texto
+            setTimeout(() => artProbe(url, ok => {
+                if (ok) { artSettle(url, null); return; }
+                if (!socket || socket.readyState !== WebSocket.OPEN) { artSettle(url, artTextFace(url)); return; }
+                const timer = setTimeout(() => { if (ART.wait.delete(url)) artSettle(url, artTextFace(url)); }, 8000);
+                ART.wait.set(url, reply => {
+                    clearTimeout(timer);
+                    if (reply.card && typeof reply.card === 'object') ART.info.set(url, reply.card);
+                    artTryOptions(url, Array.isArray(reply.options) ? reply.options : []);
+                });
+                try { socket.send(JSON.stringify({ action: 'card_art', url })); } catch (e) {}
+            }), 900);
+        }
+
+        document.addEventListener('error', function(event) {
+            const img = event.target;
+            if (!img || img.tagName !== 'IMG') return;
+            const src = img.getAttribute('src') || '';
+            if (src.startsWith('data:') || !artIsCardImage(src) || img.closest('.token-official, .token-art')) return;
+            // A outra impressao, que vinha servindo, falhou neste elemento: a carta original fica em texto
+            const orig = img.dataset.artOrig;
+            if (orig && orig !== src && ART.fix.get(orig) === src) { artSettle(orig, artTextFace(orig)); return; }
+            img.dataset.artOrig = src;
+            if (ART.fix.has(src)) { img.src = ART.fix.get(src); return; }
+            if (!ART.info.has(src)) ART.info.set(src, artInfoFor(src, img));
+            img.src = artTextFace(src);
+            artResolve(src);
+        }, true);
+
+        const handleMessageBeforeArt = handleMessage;
+        handleMessage = function(data) {
+            if (data && data.type === 'card_art') {
+                const waiting = typeof data.url === 'string' ? ART.wait.get(data.url) : null;
+                if (waiting) { ART.wait.delete(data.url); waiting(data); }
+                return;
+            }
+            if (ART.fix.size && data && typeof data === 'object') { try { artReplace(data, ART.fix); } catch (e) {} }
+            return handleMessageBeforeArt(data);
+        };
+
         // Initialize local stack references
         updateLocalStackRefs();
 

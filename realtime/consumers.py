@@ -349,6 +349,53 @@ def save_token_art(game_id, object_ids, art):
     update_table(game_id, change)
 
 
+# PENDENCIAS: imagem de carta que nao carregou na tela de alguem. A pagina manda o endereco que
+# falhou e recebe as imagens de outras impressoes da mesma carta, mais o texto dela (para
+# desenhar a carta em texto se nenhuma imagem servir). So dados do banco de cartas, que
+# qualquer um na mesa pode ver; nada da partida.
+CARD_ART_SHOWN = 5
+CARD_ART_PER_MINUTE = 60
+_CARD_ART_RE = re.compile(r'/(front|back)/[0-9a-f]/[0-9a-f]/'
+                          r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.[a-z]{3,4}(?:\?[0-9]*)?$')
+
+
+def card_art_options(url):
+    """{'url', 'card', 'options'} para o endereco de imagem que falhou; vazio se nao for de carta do banco."""
+    from cards.models import Card
+    asked = url[:400] if isinstance(url, str) else ''
+    reply = {'url': asked, 'card': None, 'options': []}
+    found = _CARD_ART_RE.search(asked)
+    if not found:
+        return reply
+    back = found.group(1) == 'back'
+    card = Card.objects.filter(scryfall_id=found.group(2)).first()
+    if card is None:
+        return reply
+    two_sided = back and bool(card.back_face_name)
+    reply['card'] = {
+        'name': (card.back_face_name if two_sided else card.name) or '',
+        'mana_cost': (card.back_face_mana_cost if two_sided else card.mana_cost) or '',
+        'type_line': (card.back_face_type_line if two_sided else card.type_line) or '',
+        'oracle_text': (card.back_face_oracle_text if two_sided else card.oracle_text) or '',
+        'power': (card.back_face_power if two_sided else card.power) or '',
+        'toughness': (card.back_face_toughness if two_sided else card.toughness) or '',
+        'loyalty': (card.back_face_loyalty if two_sided else card.loyalty) or '',
+    }
+    same = Card.objects.filter(oracle_id=card.oracle_id) if card.oracle_id else Card.objects.filter(name=card.name)
+    for other in same.exclude(pk=card.pk).order_by('is_variant', '-released_at', 'pk')[:CARD_ART_SHOWN * 4]:
+        if back:
+            images = (other.back_face_image_small, other.back_face_image_normal, other.back_face_image_large)
+        else:
+            images = (other.image_small, other.image_normal, other.image_large)
+        if not (images[0] or images[1]):
+            continue
+        reply['options'].append({'small': images[0] or images[1], 'normal': images[1] or images[0],
+                                 'large': images[2] or images[1] or images[0]})
+        if len(reply['options']) >= CARD_ART_SHOWN:
+            break
+    return reply
+
+
 # PENDENCIAS: espectadores. Quem tem o acesso da mesa e um perfil, mas nao esta sentado
 # nesta partida, entra so para assistir: recebe o estado que qualquer um pode ver (sem mao,
 # sem biblioteca, sem carta virada para baixo) e nao envia jogada nenhuma.
@@ -3069,6 +3116,18 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 elapsed = time.monotonic() * 1000 - stamp
                 if 0 <= elapsed < 60000:
                     self.rtt = int(elapsed)
+            return
+
+        # PENDENCIAS: imagem que nao carregou. Vale para quem joga e para quem assiste: e so
+        # consulta ao banco de cartas, com teto por conexao.
+        if action == 'card_art':
+            now = time.monotonic()
+            asks = [moment for moment in getattr(self, '_art_asks', ()) if now - moment < 60]
+            if len(asks) < CARD_ART_PER_MINUTE:
+                asks.append(now)
+                reply = await database_sync_to_async(card_art_options)(content.get('url'))
+                await self.send_json({'type': 'card_art', **reply})
+            self._art_asks = asks
             return
 
         # PENDENCIAS: quem assiste so responde ao batimento e pode pedir de novo o estado que

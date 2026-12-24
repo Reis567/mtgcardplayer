@@ -858,3 +858,115 @@ class TokenArtTests(TransactionTestCase):
         self.assertEqual(self.field(), [])
         self.game.refresh_from_db()
         self.assertFalse(self.game.table_state.get('token_art'))
+
+
+class CardArtTests(TransactionTestCase):
+    """Imagem que nao carregou: a mesa oferece outra impressao da mesma carta e o texto dela."""
+
+    cookie = GameSocketTests.cookie
+    socket = GameSocketTests.socket
+    read_until = GameSocketTests.read_until
+    enter = GameSocketTests.enter
+    run_async = GameSocketTests.run_async
+    cookie_for = SpectatorTests.cookie_for
+    watch = SpectatorTests.watch
+
+    def setUp(self):
+        import datetime
+        GameSocketTests.setUp(self)
+        self.oracle = uuid.uuid4()
+
+        def printing(set_code, released, variant=False, **more):
+            sid = uuid.uuid4()
+            card = Card.objects.create(
+                scryfall_id=sid, name='Avo Teste', type_line='Legendary Creature — Human Peasant', set_code=set_code,
+                set_name='Teste', rarity='common', oracle_id=self.oracle, released_at=released, is_variant=variant,
+                mana_cost='{1}{U}', oracle_text='Vigilance\nWhenever <b>this</b> attacks, draw a card.', power='1', toughness='2',
+                **{'image_' + size: self.url(sid, size) for size in ('small', 'normal', 'large')}, **more)
+            return card
+        self.broken = printing('pw25', datetime.date(2025, 11, 1), variant=True)
+        self.old = printing('aaa', datetime.date(2020, 1, 1))
+        self.new = printing('bbb', datetime.date(2025, 11, 21))
+        self.other_card = make_card('Outra Carta')
+
+    @staticmethod
+    def url(sid, size='small', side='front'):
+        return 'https://cards.scryfall.io/%s/%s/%s/%s/%s.jpg?1783904325' % (size, side, str(sid)[0], str(sid)[1], sid)
+
+    def test_outra_impressao_da_mesma_carta_e_o_texto(self):
+        reply = consumers.card_art_options(self.url(self.broken.scryfall_id, 'normal'))
+        self.assertEqual(reply['url'], self.url(self.broken.scryfall_id, 'normal'))
+        # A impressao comum mais nova vem primeiro; a propria imagem que falhou nao volta
+        self.assertEqual([o['normal'] for o in reply['options']],
+                         [self.url(self.new.scryfall_id, 'normal'), self.url(self.old.scryfall_id, 'normal')])
+        self.assertEqual(reply['options'][0]['small'], self.url(self.new.scryfall_id, 'small'))
+        self.assertEqual(reply['card'], {
+            'name': 'Avo Teste', 'mana_cost': '{1}{U}', 'type_line': 'Legendary Creature — Human Peasant',
+            'oracle_text': 'Vigilance\nWhenever <b>this</b> attacks, draw a card.', 'power': '1', 'toughness': '2', 'loyalty': ''})
+        # Variante por ultimo, e no maximo CARD_ART_SHOWN
+        self.assertEqual(consumers.card_art_options(self.url(self.new.scryfall_id))['options'][-1]['small'],
+                         self.url(self.broken.scryfall_id))
+        for _ in range(consumers.CARD_ART_SHOWN + 3):
+            sid = uuid.uuid4()
+            Card.objects.create(scryfall_id=sid, name='Avo Teste', type_line='Creature', set_code='ccc', set_name='T',
+                                rarity='common', oracle_id=self.oracle, image_small=self.url(sid))
+        self.assertEqual(len(consumers.card_art_options(self.url(self.broken.scryfall_id))['options']), consumers.CARD_ART_SHOWN)
+
+    def test_verso_da_carta_dupla_e_carta_sem_outra_impressao(self):
+        sid, sid2 = uuid.uuid4(), uuid.uuid4()
+        oracle = uuid.uuid4()
+        for one, code in ((sid, 'aaa'), (sid2, 'bbb')):
+            Card.objects.create(
+                scryfall_id=one, name='Frente // Verso', type_line='Creature', set_code=code, set_name='T', rarity='common',
+                oracle_id=oracle, oracle_text='Texto da frente', image_small=self.url(one), image_normal=self.url(one, 'normal'),
+                back_face_name='Verso', back_face_type_line='Creature — Werewolf', back_face_oracle_text='Texto do verso',
+                back_face_power='5', back_face_toughness='5',
+                back_face_image_small=self.url(one, 'small', 'back'), back_face_image_normal=self.url(one, 'normal', 'back'))
+        reply = consumers.card_art_options(self.url(sid, 'small', 'back'))
+        self.assertEqual((reply['card']['name'], reply['card']['oracle_text'], reply['card']['power']), ('Verso', 'Texto do verso', '5'))
+        self.assertEqual(reply['options'], [{'small': self.url(sid2, 'small', 'back'), 'normal': self.url(sid2, 'normal', 'back'),
+                                            'large': self.url(sid2, 'normal', 'back')}])
+        alone = consumers.card_art_options(self.url(self.other_card.scryfall_id))
+        self.assertEqual((alone['card']['name'], alone['options']), ('Outra Carta', []))
+
+    def test_endereco_que_nao_e_de_carta_do_banco_volta_vazio(self):
+        for bad in (None, 5, {'a': 1}, '', 'x' * 5000, 'https://cards.scryfall.io/small/front/a/b/nada.jpg',
+                    self.url(uuid.uuid4()), "https://cards.scryfall.io/small/front/a/b/' OR 1=1 --.jpg",
+                    'https://evil.example/?q=' + str(self.broken.scryfall_id), str(self.broken.scryfall_id)):
+            reply = consumers.card_art_options(bad)
+            self.assertEqual((reply['card'], reply['options']), (None, []), bad)
+            self.assertLessEqual(len(reply['url']), 400)
+
+    def test_jogador_e_espectador_recebem_a_resposta_e_ha_teto_por_conexao(self):
+        a_gp, _ = self.seats
+        watcher = PlayerProfile.objects.create(nickname='Plateia-%s' % uuid.uuid4().hex[:6])
+        watcher_cookie = self.cookie_for(watcher)
+        asked = self.url(self.broken.scryfall_id)
+
+        async def body():
+            a = await self.enter(a_gp)
+            w, _ = await self.watch(watcher_cookie)
+            for comm in (a, w):
+                await comm.send_json_to({'action': 'card_art', 'url': asked})
+                reply = await self.read_until(comm, 'card_art')
+                self.assertEqual((reply['url'], reply['card']['name'], len(reply['options'])), (asked, 'Avo Teste', 2))
+            # Rajada: responde ate o teto e ignora o resto, sem derrubar a conexao
+            for _ in range(consumers.CARD_ART_PER_MINUTE + 25):
+                await w.send_json_to({'action': 'card_art', 'url': asked})
+            await w.send_json_to({'action': 'ping', 't': 77})
+            answers = 0
+            while True:
+                message = json.loads(await w.receive_from(timeout=5))
+                if message['type'] == 'card_art':
+                    answers += 1
+                elif message['type'] == 'pong' and message.get('t') == 77:
+                    break
+            self.assertEqual(answers, consumers.CARD_ART_PER_MINUTE - 1)
+            # O jogador nao recebeu nada do que a plateia pediu
+            await a.send_json_to({'action': 'ping', 't': 78})
+            while True:
+                message = json.loads(await a.receive_from(timeout=5))
+                self.assertNotEqual(message['type'], 'card_art')
+                if message['type'] == 'pong' and message.get('t') == 78:
+                    break
+        self.run_async(body)
