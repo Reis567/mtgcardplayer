@@ -488,3 +488,101 @@ class OtherListsTests(TableTestCase):
         self.assertEqual(cards[0], best)
         self.assertEqual(len(cards), 3)
         self.assertEqual(len({card.name for card in cards}), 3)
+
+
+class NumericAndColorFilterTests(TableTestCase):
+    """Poder e resistencia comparados como numero; cores resolvidas no banco."""
+
+    def setUp(self):
+        self.login(make_profile('Ana'))
+        self.url = reverse('card_catalog')
+        printings.forget()
+
+    def creature(self, name, power, toughness, **extra):
+        return make_print(name, power=power, toughness=toughness, type_line='Creature', **extra)
+
+    def seed_creatures(self):
+        self.creature('Dois', '2', '2')
+        self.creature('Nove', '9', '9')
+        self.creature('Dez', '10', '10')
+        self.creature('Doze', '12', '1')
+        self.creature('Estrela', '*', '*')
+        self.creature('Um Mais Estrela', '1+*', '1+*')
+        make_print('Magica', type_line='Instant')
+        printings.recompute_primary()
+
+    def found(self, **params):
+        return sorted(names(self.client.get(self.url, params)))
+
+    def test_poder_minimo_compara_numero_e_nao_texto(self):
+        self.seed_creatures()
+        # Como texto, '2' e '9' ficam acima de '10'
+        self.assertEqual(self.found(power_min='10'), ['Dez', 'Doze'])
+        self.assertEqual(self.found(power_min='3', power_max='10'), ['Dez', 'Nove'])
+        self.assertEqual(self.found(tough_min='10'), ['Dez'])
+        self.assertEqual(self.found(tough_min='2', tough_max='9'), ['Dois', 'Nove'])
+
+    def test_estrela_vale_zero_e_quem_nao_tem_poder_fica_de_fora(self):
+        self.seed_creatures()
+        self.assertEqual(self.found(power_max='1'), ['Estrela', 'Um Mais Estrela'])
+        self.assertEqual(self.found(power_min='0'),
+                         ['Dez', 'Dois', 'Doze', 'Estrela', 'Nove', 'Um Mais Estrela'])
+        self.assertEqual(self.found(tough_max='1'), ['Doze', 'Estrela', 'Um Mais Estrela'])
+
+    def test_ordem_por_poder_e_numerica(self):
+        self.seed_creatures()
+        ordered = names(self.client.get(self.url, {'order': 'power', 'dir': 'desc'}))
+        self.assertEqual(ordered[:4], ['Doze', 'Dez', 'Nove', 'Dois'])
+        self.assertEqual(ordered[-1], 'Magica')  # sem poder, por ultimo
+        ordered = names(self.client.get(self.url, {'order': 'power'}))
+        self.assertEqual(ordered[-4:], ['Nove', 'Dez', 'Doze', 'Magica'])
+        ordered = names(self.client.get(self.url, {'order': 'toughness', 'dir': 'desc'}))
+        self.assertEqual(ordered[:3], ['Dez', 'Nove', 'Dois'])
+
+    def test_ordem_por_raridade_segue_a_escala(self):
+        for rarity in ('mythic', 'common', 'rare', 'uncommon'):
+            make_print(f'Carta {rarity}', rarity=rarity)
+        printings.recompute_primary()
+        self.assertEqual(names(self.client.get(self.url, {'order': 'rarity'})),
+                         ['Carta common', 'Carta uncommon', 'Carta rare', 'Carta mythic'])
+
+    def test_parecidas_filtra_poder_como_numero(self):
+        self.seed_creatures()
+        response = self.client.get(reverse('card_assistant'), {'similar_to': 'Nove', 'power_min': '10'})
+        self.assertEqual(sorted(item['card'].name for item in response.context['similar_cards']), ['Dez', 'Doze'])
+
+    def seed_colors(self):
+        for identity in ('', 'W', 'U', 'U,W', 'B,U,W', 'G', 'B,G,R,U,W'):
+            make_print(identity or 'incolor', color_identity=identity)
+        printings.recompute_primary()
+
+    def test_cores_no_maximo_exatas_e_inclui(self):
+        self.seed_colors()
+        self.assertEqual(self.found(color=['W', 'U'], color_mode='at_most'), ['U', 'U,W', 'W', 'incolor'])
+        self.assertEqual(self.found(color=['U', 'W'], color_mode='exact'), ['U,W'])
+        self.assertEqual(self.found(color=['W', 'U']), ['B,G,R,U,W', 'B,U,W', 'U,W'])
+        self.assertEqual(self.found(color=['G'], color_mode='at_most'), ['G', 'incolor'])
+        self.assertEqual(self.found(color=['W', 'U', 'B', 'R', 'G'], color_mode='at_most'),
+                         ['B,G,R,U,W', 'B,U,W', 'G', 'U', 'U,W', 'W', 'incolor'])
+
+    def test_incolor(self):
+        self.seed_colors()
+        # Sozinho, so as cartas sem identidade (antes nao achava nenhuma)
+        self.assertEqual(self.found(color=['C']), ['incolor'])
+        self.assertEqual(self.found(color=['C'], color_mode='exact'), ['incolor'])
+        self.assertEqual(self.found(color=['C'], color_mode='at_most'), ['incolor'])
+        # Com outra cor, soma as incolores ao resultado
+        self.assertEqual(self.found(color=['C', 'G']), ['B,G,R,U,W', 'G', 'incolor'])
+        self.assertEqual(self.found(color=['C', 'G'], color_mode='exact'), ['G', 'incolor'])
+
+    def test_no_maximo_nao_percorre_as_cartas(self):
+        self.seed_colors()
+        for index in range(60):
+            make_print(f'Carta {index}', color_identity='B')
+        printings.recompute_primary()
+        params = {'color': ['W', 'U'], 'color_mode': 'at_most'}
+        self.client.get(self.url, params)
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.get(self.url, params)
+        self.assertEqual(response.context['result_count'], 4)
+        self.assertLessEqual(len(captured), 7)

@@ -1,11 +1,58 @@
 from django.views.generic import ListView, DetailView
 from django.views import View
-from django.db.models import Q, Count, F
-from django.db.models.functions import Lower
+from django.db.models import Case, Count, F, FloatField, IntegerField, Q, When
+from django.db.models.functions import Cast, Lower
 from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404
 from . import printings
 from .models import Card
+
+
+def numeric(field):
+    """Poder e resistencia sao texto no banco ('10', '*', '1+*'): comparados assim, '9'
+    fica acima de '10'. Aqui viram numero; '*' vale 0, como no Scryfall, e quem nao tem
+    o campo (nao e criatura) fica de fora de qualquer comparacao."""
+    return Cast(field, FloatField())
+
+
+# Da mais comum para a mais rara, na escala do Scryfall (em ordem alfabetica, mitica
+# vinha antes de rara)
+RARITY_SCALE = Case(
+    When(rarity='common', then=0), When(rarity='uncommon', then=1), When(rarity='rare', then=2),
+    When(rarity='special', then=3), When(rarity='mythic', then=4), When(rarity='bonus', then=5),
+    default=6, output_field=IntegerField(),
+)
+
+COLOR_CODES = 'WUBRG'
+
+
+def color_filter(colors, mode, colorless=False):
+    """Q do filtro de identidade de cor, ou None se nao ha cor valida.
+
+    include (padrao): a carta tem todas as cores marcadas; exact: exatamente essas;
+    at_most: nenhuma cor fora das marcadas (o que cabe num deck dessas cores).
+    "Incolor" (C) soma as cartas sem identidade ao resultado; sozinho, mostra so elas.
+    Tudo vira condicao no banco: nada de percorrer as cartas em Python.
+    """
+    chosen = [c for c in COLOR_CODES if c in colors]
+    no_color = Q(color_identity='') | Q(color_identity__isnull=True)
+    if not chosen:
+        return no_color if colorless or 'C' in colors else None
+    if mode == 'exact':
+        match = Q(color_identity=','.join(sorted(chosen)))
+    elif mode == 'at_most':
+        match = Q()
+        for other in COLOR_CODES:
+            if other not in chosen:
+                match &= ~Q(color_identity__contains=other)
+        return match  # ja inclui as incolores
+    else:
+        match = Q()
+        for color in chosen:
+            match &= Q(color_identity__contains=color)
+    if colorless or 'C' in colors:
+        match |= no_color
+    return match
 
 
 class CardListView(ListView):
@@ -65,9 +112,9 @@ class CardCatalogView(ListView):
     ORDER_FIELDS = {
         'name': Lower('name'),
         'cmc': F('cmc'),
-        'power': F('power'),
-        'toughness': F('toughness'),
-        'rarity': F('rarity'),
+        'power': numeric('power'),
+        'toughness': numeric('toughness'),
+        'rarity': RARITY_SCALE,
         'set': F('set_code'),
     }
     DEFAULT_ORDER = 'popular'
@@ -85,7 +132,9 @@ class CardCatalogView(ListView):
             first = rank.desc(nulls_last=True) if direction == 'desc' else rank.asc(nulls_last=True)
             return [first, 'name', 'id']
         field = self.ORDER_FIELDS[order]
-        return [field.desc() if direction == 'desc' else field.asc(), *printings.POPULAR]
+        # Quem nao tem o campo (poder de uma magica) vai para o fim nas duas direcoes
+        first = field.desc(nulls_last=True) if direction == 'desc' else field.asc(nulls_last=True)
+        return [first, *printings.POPULAR]
 
     def get_queryset(self):
         # Uma impressao por carta (cards.printings). `queryset` leva so os filtros que
@@ -102,32 +151,13 @@ class CardCatalogView(ListView):
                 Q(oracle_text__icontains=search)
             )
 
-        # Filtro de cores - multiplas cores
+        # Filtro de cores - multiplas cores (include, exact, at_most)
         colors = self.request.GET.getlist('color')
-        filtered = filtered or bool(colors)
-        color_mode = self.request.GET.get('color_mode', 'include')  # include, exact, at_most
-
-        if colors:
-            if color_mode == 'exact':
-                # Exatamente essas cores
-                color_str = ','.join(sorted(colors))
-                queryset = queryset.filter(color_identity=color_str)
-            elif color_mode == 'at_most':
-                # No maximo essas cores (pode ser subset)
-                for card in queryset:
-                    card_colors = set(card.color_identity.split(',')) if card.color_identity else set()
-                    allowed = set(colors)
-                    if not card_colors.issubset(allowed):
-                        queryset = queryset.exclude(id=card.id)
-            else:
-                # Inclui essas cores (default)
-                for c in colors:
-                    queryset = queryset.filter(color_identity__icontains=c)
-
-        # Filtro colorless
-        if 'C' in colors or self.request.GET.get('colorless'):
+        color_match = color_filter(
+            colors, self.request.GET.get('color_mode', 'include'), bool(self.request.GET.get('colorless')))
+        if color_match is not None:
             filtered = True
-            queryset = queryset.filter(Q(color_identity='') | Q(color_identity__isnull=True))
+            queryset = queryset.filter(color_match)
 
         # Filtro de tipo
         card_type = self.request.GET.get('type', '').strip()
@@ -147,33 +177,19 @@ class CardCatalogView(ListView):
         if cmc_max:
             queryset = queryset.filter(cmc__lte=float(cmc_max))
 
-        # Filtro de poder (para criaturas)
+        # Filtro de poder e de resistencia (para criaturas), comparados como numero
         power_min = self.request.GET.get('power_min', '').strip()
         power_max = self.request.GET.get('power_max', '').strip()
-        if power_min:
-            try:
-                queryset = queryset.filter(power__gte=str(int(power_min)))
-            except ValueError:
-                pass
-        if power_max:
-            try:
-                queryset = queryset.filter(power__lte=str(int(power_max)))
-            except ValueError:
-                pass
-
-        # Filtro de resistencia (para criaturas)
         tough_min = self.request.GET.get('tough_min', '').strip()
         tough_max = self.request.GET.get('tough_max', '').strip()
-        if tough_min:
-            try:
-                queryset = queryset.filter(toughness__gte=str(int(tough_min)))
-            except ValueError:
-                pass
-        if tough_max:
-            try:
-                queryset = queryset.filter(toughness__lte=str(int(tough_max)))
-            except ValueError:
-                pass
+        queryset = queryset.annotate(_power=numeric('power'), _toughness=numeric('toughness'))
+        for value, lookup in ((power_min, '_power__gte'), (power_max, '_power__lte'),
+                              (tough_min, '_toughness__gte'), (tough_max, '_toughness__lte')):
+            if value:
+                try:
+                    queryset = queryset.filter(**{lookup: int(value)})
+                except ValueError:
+                    pass
 
         # Busca no texto do oracle (keywords)
         oracle_text = self.request.GET.get('oracle', '').strip()
@@ -823,10 +839,14 @@ class CardAssistantView(View):
                 if filters['cmc_max']:
                     queryset = queryset.filter(cmc__lte=float(filters['cmc_max']))
 
-                if filters['power_min']:
-                    queryset = queryset.filter(power__gte=filters['power_min'])
-                if filters['power_max']:
-                    queryset = queryset.filter(power__lte=filters['power_max'])
+                # Poder comparado como numero (como texto, '9' ficava acima de '10')
+                queryset = queryset.annotate(_power=numeric('power'))
+                for value, lookup in ((filters['power_min'], '_power__gte'), (filters['power_max'], '_power__lte')):
+                    if value:
+                        try:
+                            queryset = queryset.filter(**{lookup: int(value)})
+                        except ValueError:
+                            pass
 
                 if filters['rarity']:
                     queryset = queryset.filter(rarity__in=filters['rarity'])
