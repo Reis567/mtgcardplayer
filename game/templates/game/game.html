@@ -2497,6 +2497,10 @@
                         renderPresence();
                     }
                     break;
+                case 'error':
+                    // O servidor recusou a mensagem (invalida ou grande demais)
+                    if (data.message) showToast(data.message);
+                    break;
                 case 'fatal':
                     // Sessao vencida ou lugar que nao existe mais: nao adianta reconectar
                     NET.fatal = { code: data.code, message: data.message };

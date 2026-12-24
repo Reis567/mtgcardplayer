@@ -227,6 +227,52 @@ CIDS_KEPT = 300
 CID_GAMES_KEPT = 100
 _CID_RE = re.compile(r'[A-Za-z0-9_-]{6,48}')
 
+# Limites de cada conexao. A folga e grande para o uso normal (selecionar a mesa inteira e
+# mover manda uma jogada por carta); o que passa disso e recusado sem derrubar ninguem.
+MAX_MESSAGE_CHARS = 32 * 1024
+RATE_CAPACITY = 150         # rajada permitida
+RATE_PER_SECOND = 30
+RATE_STRIKES_TO_CLOSE = 1500
+GENERIC_ERROR = 'Não foi possível executar a ação.'
+
+GAME_ACTIONS = frozenset([
+    'move_card', 'tap_card', 'change_life', 'add_counter', 'remove_counter',
+    'next_phase', 'next_turn', 'draw_card', 'shuffle_library', 'concede',
+    'scry', 'look_top', 'put_top', 'put_bottom', 'reveal_card',
+    'shuffle_into', 'reorder_scry', 'set_battlefield_row',
+    'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
+    'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
+    'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
+    'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
+    'attach', 'card_note', 'set_daynight', 'undo',
+])
+
+ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
+ARROW_KEYS_NUMBER = ('targetSeat', 'targetXPercent', 'targetYPercent', 'targetX', 'targetY')
+
+
+def clean_arrow(raw, seat):
+    """Seta desenhada por um jogador, so com os campos conhecidos (ela e repassada aos outros)."""
+    if not isinstance(raw, dict):
+        return None
+    arrow = {}
+    for key in ARROW_KEYS_TEXT:
+        value = raw.get(key)
+        if isinstance(value, str) and len(value) <= 64:
+            arrow[key] = clean_text(value, 64)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            arrow[key] = value
+    for key in ARROW_KEYS_NUMBER:
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and -100000 < value < 100000:
+            arrow[key] = value
+        elif value is None and key in raw:
+            arrow[key] = None
+    if not arrow.get('sourceCardId'):
+        return None
+    arrow['creatorSeat'] = seat
+    return arrow
+
 
 def presence_signature(seats):
     """O que muda a tela dos outros (a contagem de ausencia cada tela faz sozinha)."""
@@ -1308,8 +1354,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             game = Game.objects.get(id=self.game_id)
             player = PlayerProfile.objects.get(id=self.player_id)
             game_player = GamePlayer.objects.get(game=game, player=player)
-        except Exception as e:
-            return {'success': False, 'error': f'Game or player not found: {e}'}
+        except Exception:
+            return {'success': False, 'error': 'Você não está sentado nesta partida.'}
 
         # Partida encerrada a mao (sem vencedor) nao aceita mais jogadas
         if game.status == 'finished' and not game.winner_id and action != 'close_game':
@@ -2586,8 +2632,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
             elif action == 'set_starting_player':
                 # Set the starting player
+                if game.turn_number > 1:
+                    # Sortear de novo no meio da partida trocaria de quem e a vez, sem volta
+                    return {'success': False, 'error': 'O sorteio de quem começa só vale no primeiro turno.'}
                 seat = to_int(data.get('seat'), 0, 0, 20)
                 roll = to_int(data.get('roll'), 0, 0, 1000)
+                if not game.players.filter(seat_position=seat).exists():
+                    return {'success': False, 'error': 'Jogador não encontrado.'}
 
                 game.active_player_seat = seat
                 save_game(game)
@@ -2718,8 +2769,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
             return {'success': False, 'error': 'Unknown action'}
 
-        except Exception as e:
-            return {'success': False, 'error': str(e)}
+        except Exception:
+            # O detalhe fica no registro do servidor; o navegador recebe so o aviso
+            log.exception('erro na acao "%s" da partida %s, assento %s', action, self.game_id, self.seat)
+            return {'success': False, 'error': GENERIC_ERROR}
 
     def _check_winner(self, game):
         alive = game.players.filter(is_alive=True)
@@ -2787,6 +2840,64 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         return {'success': True, 'turn': game.turn_number, 'active_seat': game.active_player_seat}
 
+    def take_token(self, cost):
+        now = time.monotonic()
+        tokens = getattr(self, '_tokens', float(RATE_CAPACITY))
+        tokens = min(RATE_CAPACITY, tokens + (now - getattr(self, '_tokens_at', now)) * RATE_PER_SECOND)
+        self._tokens_at = now
+        if tokens < cost:
+            self._tokens = tokens
+            return False
+        self._tokens = tokens - cost
+        return True
+
+    async def receive(self, text_data=None, bytes_data=None, **kwargs):
+        if not self._joined or text_data is None:
+            return
+        self.last_seen = time.monotonic()
+        if len(text_data) > MAX_MESSAGE_CHARS:
+            log.warning('mensagem grande demais (%d) na partida %s, assento %s', len(text_data), self.game_id, self.seat)
+            await self.send_json({'type': 'error', 'code': 'too_big', 'message': 'Mensagem grande demais.'})
+            await self.close(code=4409)
+            return
+        try:
+            content = json.loads(text_data)
+        except ValueError:
+            content = None
+        if not isinstance(content, dict) or not isinstance(content.get('action'), str):
+            await self.send_json({'type': 'error', 'code': 'bad_message', 'message': 'Mensagem inválida.'})
+            return
+        action = content['action'] = content['action'][:40]
+        if not isinstance(content.get('data'), dict):
+            content['data'] = {}
+        cid = content.get('cid')
+        cid = cid if isinstance(cid, str) and _CID_RE.fullmatch(cid) else None
+
+        if not self.take_token(0.2 if action in ('ping', 'pong', 'presence') else 1):
+            self._strikes = getattr(self, '_strikes', 0) + 1
+            if self._strikes > RATE_STRIKES_TO_CLOSE:
+                log.warning('rajada de mensagens na partida %s, assento %s: conexao fechada', self.game_id, self.seat)
+                await self.close(code=4429)
+                return
+            if action in GAME_ACTIONS:
+                reply = {'type': 'action_result', 'action': action, 'result': {
+                    'success': False, 'code': 'rate',
+                    'error': 'Muitas ações de uma vez. Espere um instante e tente de novo.'}}
+                if cid:
+                    reply['cid'] = cid
+                await self.send_json(reply)
+            return
+
+        try:
+            await self.receive_json(content)
+        except Exception:
+            log.exception('erro ao tratar "%s" na partida %s, assento %s', action, self.game_id, self.seat)
+            if action in GAME_ACTIONS:
+                reply = {'type': 'action_result', 'action': action, 'result': {'success': False, 'error': GENERIC_ERROR}}
+                if cid:
+                    reply['cid'] = cid
+                await self.send_json(reply)
+
     async def receive_json(self, content):
         self.last_seen = time.monotonic()
         if not self._joined or not isinstance(content, dict):
@@ -2812,13 +2923,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             return
 
         if action == 'chat':
+            message = content.get('message')
+            if not isinstance(message, str) or not message.strip():
+                return
             player_info = await self.get_player_info()
             if player_info:
                 await self.channel_layer.group_send(
                     self.group_name,
                     {
                         'type': 'chat_message',
-                        'message': str(content.get('message', ''))[:500],
+                        'message': message.strip()[:500],
                         'sender': player_info['nickname']
                     }
                 )
@@ -2828,34 +2942,45 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         # Arrow actions (visual only, no persistence needed)
         elif action == 'create_arrows':
+            # As setas sao repassadas aos outros: so seguem os campos conhecidos, e no maximo 40 por vez
+            raw = (content.get('data') or {}).get('arrows')
+            new_arrows = [a for a in (clean_arrow(item, self.seat) for item in (raw if isinstance(raw, list) else [])[:40]) if a]
+            if not new_arrows:
+                return
             await self.channel_layer.group_send(
                 self.group_name,
                 {
                     'type': 'arrows_broadcast',
                     'action': 'add_arrows',
-                    'arrows': content.get('data', {}).get('arrows', []),
+                    'arrows': new_arrows,
                     'sender_channel': self.channel_name
                 }
             )
 
         elif action == 'remove_arrow':
+            arrow = clean_arrow((content.get('data') or {}).get('arrow'), self.seat)
+            if not arrow:
+                return
             await self.channel_layer.group_send(
                 self.group_name,
                 {
                     'type': 'arrows_broadcast',
                     'action': 'remove_arrow',
-                    'arrow': content.get('data', {}).get('arrow', {}),
+                    'arrow': arrow,
                     'sender_channel': self.channel_name
                 }
             )
 
         elif action == 'remove_arrows':
+            source = (content.get('data') or {}).get('sourceCardId')
+            if not isinstance(source, str) or len(source) > 64:
+                return
             await self.channel_layer.group_send(
                 self.group_name,
                 {
                     'type': 'arrows_broadcast',
                     'action': 'remove_from_card',
-                    'sourceCardId': content.get('data', {}).get('sourceCardId'),
+                    'sourceCardId': clean_text(source, 64),
                     'sender_channel': self.channel_name
                 }
             )
@@ -2926,15 +3051,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     )
             return
 
-        elif action in ['move_card', 'tap_card', 'change_life', 'add_counter', 'remove_counter',
-                        'next_phase', 'next_turn', 'draw_card', 'shuffle_library', 'concede',
-                        'scry', 'look_top', 'put_top', 'put_bottom', 'reveal_card',
-                        'shuffle_into', 'reorder_scry', 'set_battlefield_row',
-                        'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
-                        'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
-                        'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
-                        'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
-                        'attach', 'card_note', 'set_daynight', 'undo']:
+        elif action in GAME_ACTIONS:
             payload = content.get('data')
             cid = content.get('cid')
             if not (isinstance(cid, str) and _CID_RE.fullmatch(cid)):
