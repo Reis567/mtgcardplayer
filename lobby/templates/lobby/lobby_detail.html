@@ -4,7 +4,7 @@
 {% block extra_css %}
 <style>
     .seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
-    .seat { position: relative; min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; border-radius: var(--radius-lg); border: var(--bw) solid var(--line); background: color-mix(in srgb, var(--player) 62%, #fff6dd); box-shadow: var(--shadow-1); transition: box-shadow .2s var(--ease), transform .2s var(--ease); }
+    .seat { position: relative; min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; border-radius: var(--radius-lg); border: var(--bw) solid var(--line); background: color-mix(in srgb, var(--player) 38%, #191b20); box-shadow: var(--shadow-1); transition: box-shadow .2s var(--ease), transform .2s var(--ease); }
     .seat-art { position: absolute; inset: 0; }
     .seat-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; animation: fade .6s ease; }
     .seat-art::after { content: none; }
@@ -14,7 +14,7 @@
     .seat-deck { font-size: .84rem; color: var(--bone-2); min-height: 1.3em; }
     .seat-deck .icon { color: var(--brass); }
     .seat-away { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: .76rem; font-weight: 600; color: var(--blood); }
-    .seat.is-ready { transform: translate(-2px, -2px); box-shadow: 7px 7px 0 var(--g), 7px 7px 0 2.5px var(--tinta); }
+    .seat.is-ready { transform: translate(-2px, -2px); border-color: var(--g); box-shadow: 6px 6px 0 var(--g); }
     .seat.is-me::before { content: 'você'; position: absolute; top: 12px; left: 12px; z-index: 2; padding: 3px 9px; font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #17132b; background: var(--w); border: 2px solid var(--tinta); border-radius: 7px; box-shadow: var(--shadow-0); font-weight: 800; }
     .seat-empty { align-items: center; justify-content: center; gap: 12px; border-style: dashed; background: none; box-shadow: none; color: var(--bone-2); font-weight: 600; }
     .seat-empty .icon { width: 40px; height: 40px; color: var(--bone-3); }

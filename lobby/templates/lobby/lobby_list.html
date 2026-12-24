@@ -8,7 +8,7 @@
     .live-head { display: flex; align-items: center; gap: 8px; padding: 11px 18px 0; font-size: .7rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--bone); font-weight: 800; }
     .live-row { display: flex; align-items: center; gap: 12px 16px; padding: 13px 18px; color: var(--bone); transition: background .16s; }
     .live-row + .live-row { border-top: 2px solid var(--line); }
-    .live-row:hover { background: #a9ead3; }
+    .live-row:hover { background: rgba(52, 214, 164, .2); }
     .live-main { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; color: var(--bone); }
     .live-main:hover { color: var(--bone); }
     .live-text { flex: 1; min-width: 0; }
@@ -17,20 +17,20 @@
     .live-more { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 2px solid var(--line); color: var(--bone-2); font-size: .86rem; }
 
     /* Cabecalho: saudacao + abrir mesa no mesmo bloco */
-    .play { position: relative; overflow: hidden; padding: 0; background: var(--w); }
-    .play::before { content: ''; display: block; height: 34px; background: #17132b url("{% asset 'img/brand/faixa.svg' %}") left center / auto 100% repeat-x; border-bottom: var(--bw) solid var(--tinta); }
-    .play-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; display: none; opacity: .2; filter: saturate(1.1); -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 82%); mask-image: linear-gradient(100deg, transparent 30%, #000 82%); pointer-events: none; }
+    .play { position: relative; overflow: hidden; padding: 0; background: var(--ink-2); }
+    .play::before { content: ''; display: block; height: 34px; background: #050506 url("{% asset 'img/brand/faixa.svg' %}") left center / auto 100% repeat-x; border-bottom: var(--bw) solid var(--tinta); }
+    .play-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; opacity: .22; -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 82%); mask-image: linear-gradient(100deg, transparent 30%, #000 82%); pointer-events: none; }
     .play > :not(.play-bg) { position: relative; }
     .play-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap; padding: 26px 28px 22px; }
     .play-hello { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; color: var(--bone); font-weight: 700; }
     .play h1 { font-size: clamp(2.1rem, 4vw, 3.1rem); letter-spacing: -.03em; }
     .play-head p { margin: 8px 0 0; max-width: 54ch; color: var(--bone); font-weight: 500; }
     .play-record { display: flex; gap: 12px; }
-    .play-record .stat { padding: 10px 16px; background: var(--ink-2); border: var(--bw) solid var(--tinta); border-radius: 12px; box-shadow: var(--shadow-0); min-width: 92px; }
+    .play-record .stat { padding: 10px 16px; background: var(--ink-3); border: var(--bw) solid var(--tinta); border-radius: 12px; box-shadow: var(--shadow-0); min-width: 92px; }
     .play-record .stat + .stat { transform: rotate(1.5deg); }
     .play-record .stat-value { font-size: 1.6rem; }
-    .open-table { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: end; padding: 18px 28px 24px; border-top: var(--bw) solid var(--tinta); background: var(--anil); }
-    .open-table .label { color: #fff6dd; }
+    .open-table { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: end; padding: 18px 28px 24px; border-top: var(--bw) solid var(--tinta); background: var(--ink-1); }
+    .open-table .label { color: var(--bone); }
     .open-table .input { min-height: 52px; }
     .open-table .seg { height: 52px; align-items: center; }
     .open-table .seg span { height: 42px; min-width: 42px; }
@@ -49,7 +49,7 @@
     /* Mesas abertas */
     .table-card { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; align-items: stretch; overflow: hidden; color: var(--bone); background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); transition: transform .16s var(--ease), box-shadow .16s var(--ease); }
     a.table-card:hover { color: var(--bone); transform: translate(-3px, -3px); box-shadow: var(--shadow-2); }
-    .table-art { position: relative; min-height: 112px; background: repeating-linear-gradient(135deg, var(--u) 0 12px, var(--u-wash) 12px 24px); border-right: var(--bw) solid var(--line); display: grid; place-items: center; color: #17132b; }
+    .table-art { position: relative; min-height: 112px; background: repeating-linear-gradient(135deg, var(--ink-4) 0 12px, var(--ink-3) 12px 24px); border-right: var(--bw) solid var(--line); display: grid; place-items: center; color: var(--bone-3); }
     .table-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
     .table-art::after { content: none; }
     .table-art .icon { width: 36px; height: 36px; }
@@ -86,11 +86,8 @@
     /* Ferramentas */
     .tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
     .tool { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--bone); background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-0); transition: transform .14s var(--ease), box-shadow .14s var(--ease), background .14s; }
-    .tool:hover { color: var(--bone); transform: translate(-2px, -2px); box-shadow: var(--shadow-1); background: var(--ink-0); }
-    .tool-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; color: #17132b; background: var(--w); border: var(--bw) solid var(--line); box-shadow: var(--shadow-0); }
-    .tool:nth-child(4n + 2) .tool-icon { background: var(--u); }
-    .tool:nth-child(4n + 3) .tool-icon { background: var(--g); }
-    .tool:nth-child(4n + 4) .tool-icon { background: var(--b); }
+    .tool:hover { color: var(--bone); transform: translate(-2px, -2px); box-shadow: var(--shadow-1); background: var(--ink-3); }
+    .tool-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; color: var(--w); background: var(--ink-3); border: var(--bw) solid var(--line); }
     .tool strong { font-size: .98rem; }
     .tool span:last-child { color: var(--bone-3); font-size: .82rem; line-height: 1.4; }
 

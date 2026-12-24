@@ -6,7 +6,7 @@
     .profile-page { --mana-w: #ffc83d; --mana-u: #4a97ff; --mana-b: #8a68f5; --mana-r: #f6553f; --mana-g: #1fbd8c; --mana-c: #b9b3c9; }
 
     .hero { --player: {{ profile.avatar_color }}; position: relative; padding: 0; overflow: hidden; }
-    .hero::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 0 0, color-mix(in srgb, var(--player) 72%, #fff6dd) 0 257px, var(--tinta) 257px 260px, transparent 260.5px); pointer-events: none; }
+    .hero::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 0 0, color-mix(in srgb, var(--player) 82%, #101114) 0 257px, var(--tinta) 257px 260px, transparent 260.5px); pointer-events: none; }
     .hero > * { position: relative; }
     .hero-main { display: flex; align-items: center; gap: 30px; padding: 34px; }
     .hero h1 { font-size: clamp(2rem, 4vw, 3rem); overflow-wrap: anywhere; }
@@ -100,7 +100,7 @@
     }
     @media (max-width: 860px) {
         .hero-main { flex-direction: column; text-align: center; padding: 26px 18px; gap: 20px; }
-        .hero::before { background: radial-gradient(circle at 50% 0, color-mix(in srgb, var(--player) 72%, #fff6dd) 0 177px, var(--tinta) 177px 180px, transparent 180.5px); }
+        .hero::before { background: radial-gradient(circle at 50% 0, color-mix(in srgb, var(--player) 82%, #101114) 0 177px, var(--tinta) 177px 180px, transparent 180.5px); }
         .hero-stats { margin: 0; justify-content: center; gap: 22px 26px; }
         .hero .page-actions { justify-content: center; }
         .hero .eyebrow { justify-content: center; }

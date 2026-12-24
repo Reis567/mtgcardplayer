@@ -4,47 +4,47 @@
    inclusive na mesa de jogo (que tem a propria folha de estilos).
    ========================================================================== */
 
-/* Direcao "gibi": papel creme, tinta escura no contorno, blocos chapados nas cinco cores
-   do Magic (sol, azul, roxo, vermelho, verde). Nada de degrade nem de brilho: o volume
-   vem do contorno grosso e da sombra dura, como em desenho animado antigo. */
+/* Direcao "gibi noturno": fundo grafite, blocos chapados com contorno e sombra dura, texto
+   quase branco. Uma cor de destaque so (o amarelo). Vermelho e so perigo, verde e so "pronto".
+   As cinco cores do Magic aparecem apenas onde significam mana ou a cor de um jogador. */
 :root {
-    /* As cinco cores, mais a tinta do contorno */
-    --tinta: #17132b;
-    --w: #ffc83d;  --w-ink: #8a5a00;  --w-wash: #ffe9a8;
-    --u: #4a97ff;  --u-ink: #1f5fc4;  --u-wash: #cfe3ff;
-    --b: #8a68f5;  --b-ink: #5a3bd1;  --b-wash: #e2d9ff;
-    --r: #f6553f;  --r-ink: #c2301d;  --r-wash: #ffd3cb;
-    --g: #1fbd8c;  --g-ink: #0b7a58;  --g-wash: #c4f1e0;
-    --anil: #2a2452;      /* bloco escuro: barra de cima, telas de entrada */
-    --papel: #f7edd6;
+    --tinta: #050506;
+    /* As cinco cores do Magic: so para mana e para o que e de cada cor */
+    --w: #ffc83d;  --w-ink: #ffc83d;  --w-wash: rgba(255, 200, 61, .12);
+    --u: #4a97ff;  --u-ink: #c4c7d0;  --u-wash: #23262d;
+    --b: #8a68f5;  --b-ink: #c4c7d0;  --b-wash: #23262d;
+    --r: #ff6f5c;  --r-ink: #ff9484;  --r-wash: rgba(255, 111, 92, .14);
+    --g: #34d6a4;  --g-ink: #5fe0b7;  --g-wash: rgba(52, 214, 164, .12);
+    --anil: #191b20;      /* barra de cima */
+    --papel: #101114;
 
     /* Superficies, da mais funda (campos) a mais alta */
-    --ink-0: #fffdf6;
-    --ink-1: #f7edd6;
-    --ink-2: #fff9ea;
-    --ink-3: #f3e5c3;
-    --ink-4: #ead7a8;
-    --line: #17132b;
-    --line-soft: rgba(23, 19, 43, .13);
+    --ink-0: #0a0b0d;
+    --ink-1: #101114;
+    --ink-2: #191b20;
+    --ink-3: #23262d;
+    --ink-4: #30343d;
+    --line: #363a45;
+    --line-soft: rgba(255, 255, 255, .09);
 
-    --bone: #17132b;
-    --bone-2: #48425f;
-    --bone-3: #756f8c;
+    --bone: #f5f2ea;
+    --bone-2: #c4c7d0;
+    --bone-3: #969aa6;
 
     /* Destaque (nome antigo mantido: era o latao) */
-    --brass: #dc3d27;
-    --brass-hi: #b92a17;
-    --brass-lo: #ff9484;
-    --brass-wash: #ffd9d2;
+    --brass: #ffc83d;
+    --brass-hi: #ffdc7c;
+    --brass-lo: #b98a12;
+    --brass-wash: rgba(255, 200, 61, .12);
 
-    --blood: #c2301d;
-    --blood-wash: #ffd3cb;
-    --moss: #0b8a63;
-    --moss-wash: #c4f1e0;
-    --sky: #1f6fe0;
-    --sky-wash: #cfe3ff;
+    --blood: #ff6f5c;
+    --blood-wash: rgba(255, 111, 92, .14);
+    --moss: #34d6a4;
+    --moss-wash: rgba(52, 214, 164, .12);
+    --sky: #c4c7d0;
+    --sky-wash: #23262d;
 
-    --player: var(--r);
+    --player: var(--brass);
 
     --font-display: 'Figtree Titulo', 'Figtree', 'Segoe UI', system-ui, sans-serif;
     --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
@@ -53,7 +53,7 @@
     --radius: 12px;
     --radius-lg: 16px;
 
-    --bw: 2.5px;
+    --bw: 2px;
     --contorno: var(--bw) solid var(--tinta);
     --shadow-0: 2px 2px 0 var(--tinta);
     --shadow-1: 4px 4px 0 var(--tinta);
@@ -63,42 +63,12 @@
     --ease: cubic-bezier(.2, .8, .2, 1);
 }
 
-/* Bloco escuro: tudo o que estiver dentro passa a escrever claro. Vale para a barra de cima,
-   as telas de entrada e, por enquanto, a mesa de jogo inteira. */
-:root[data-tema="mesa"], .em-tinta, .nav, .stage {
-    --ink-0: #120f24;
-    --ink-1: #1b1736;
-    --ink-2: #241f47;
-    --ink-3: #2f2959;
-    --ink-4: #3d3570;
-    --line: #554b94;
-    --line-soft: rgba(255, 246, 221, .10);
-
-    --bone: #fff6dd;
-    --bone-2: #cbc4ea;
-    --bone-3: #9189bd;
-
-    --brass: #ffc83d;
-    --brass-hi: #ffdc7c;
-    --brass-lo: #b98a12;
-    --brass-wash: rgba(255, 200, 61, .16);
-
-    --blood: #ff6f5c;
-    --blood-wash: rgba(255, 111, 92, .18);
-    --moss: #34d6a4;
-    --moss-wash: rgba(52, 214, 164, .16);
-    --sky: #6fb0ff;
-    --sky-wash: rgba(111, 176, 255, .16);
-
-    --tinta: #0b0918;
-    --shadow-1: 4px 4px 0 var(--tinta);
-    --shadow-2: 7px 7px 0 var(--tinta);
-}
+/* Mesa de jogo: os mesmos tons; so a sombra e macia, para as cartas */
 :root[data-tema="mesa"] {
-    --player: var(--brass);
-    --felt: #1b1736;
-    --shadow-1: 0 8px 24px rgba(0, 0, 0, .34);
-    --shadow-2: 0 24px 60px rgba(0, 0, 0, .55);
+    --line: #3d424e;
+    --felt: #101114;
+    --shadow-1: 0 8px 24px rgba(0, 0, 0, .4);
+    --shadow-2: 0 24px 60px rgba(0, 0, 0, .6);
 }
 
 /* ---------- Icones ---------- */
@@ -118,7 +88,7 @@
     --size: 44px;
     position: relative; display: inline-grid; place-items: center; flex: none;
     width: var(--size); height: var(--size); border-radius: 50%;
-    background: color-mix(in srgb, var(--player) 70%, #17132b);
+    background: color-mix(in srgb, var(--player) 70%, #050506);
     box-shadow: 0 0 0 max(3px, var(--size) / 15) var(--player), 0 0 0 calc(max(3px, var(--size) / 15) + 2.5px) var(--tinta);
     overflow: hidden; isolation: isolate;
 }

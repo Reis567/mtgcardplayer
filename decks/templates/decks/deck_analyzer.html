@@ -17,7 +17,7 @@
     .an-hero { position: relative; padding: 0; overflow: hidden; }
     .an-hero-art { position: absolute; inset: 0; }
     .an-hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; }
-    .an-hero-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--ink-2) 0%, rgba(255, 249, 234, .92) 42%, rgba(255, 249, 234, .45) 100%); }
+    .an-hero-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--ink-2) 0%, rgba(25, 27, 32, .92) 42%, rgba(25, 27, 32, .45) 100%); }
     .an-hero-inner { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 26px 40px; flex-wrap: wrap; padding: 30px 34px; }
     .an-hero h1 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); overflow-wrap: anywhere; }
     .an-hero-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; color: var(--bone-2); }
@@ -75,7 +75,7 @@
         .an-grid > .an-roles, .an-grid > .an-curve, .an-grid > .an-colors { grid-column: 1 / -1; grid-row: auto; }
     }
     @media (max-width: 720px) {
-        .an-hero-art::after { background: linear-gradient(180deg, rgba(255, 249, 234, .7), var(--ink-2)); }
+        .an-hero-art::after { background: linear-gradient(180deg, rgba(25, 27, 32, .7), var(--ink-2)); }
         .an-hero-inner { padding: 22px 18px; }
         .an-numbers { gap: 26px; }
         .an-grid .bars { height: 150px; }
