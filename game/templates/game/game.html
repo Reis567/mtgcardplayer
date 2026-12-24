@@ -1616,7 +1616,7 @@
         body.is-spectator .my-zones-row, body.is-spectator .hand-toggle-btn, body.is-spectator .my-hand-container,
         body.is-spectator .chat-input-container, body.is-spectator .phase-next-btn, body.is-spectator .player-life button,
         body.is-spectator .absent-pass, body.is-spectator .game-controls .hd-sep,
-        body.is-spectator .settings-section ~ .settings-section { display: none !important; }
+        body.is-spectator .settings-section:not(.is-watch), body.is-spectator .settings-content .only-player { display: none !important; }   /* CONFIG: quem assiste ve so a secao de som e reacoes */
         body.is-spectator .phase-btn, body.is-spectator .generic-counter, body.is-spectator .threat-chips,
         body.is-spectator .daynight-chip, body.is-spectator .player-avatar, body.is-spectator .commander-tax,
         body.is-spectator .arrows-svg line { pointer-events: none !important; }
@@ -2406,34 +2406,52 @@
                 <button class="icon-close" onclick="closeSettingsModal()" title="Fechar">{% icon 'x' %}</button>
             </h2>
 
-            <div class="settings-section">
-                <h3>{% icon 'chat-circle' 'icon-sm' %} Comunicação</h3>
+            {# CONFIG: secoes com titulo, na ordem em que se usa. Cada opcao tem um nome curto e uma #}
+            {# linha de explicacao; ligar/desligar e sempre a mesma chave (.settings-check). A secao #}
+            {# "Assistente de Jogo" (#apSettings) entra antes destas, montada pelo assist.js a partir #}
+            {# do registro de modulos. Quem assiste ve so a secao .is-watch, sem as linhas .only-player. #}
+            <div class="settings-section only-player" id="cfSettings">
+                <h3>{% icon 'cards' 'icon-sm' %} Mesa e cartas</h3>
+                <label class="settings-check">
+                    <input type="checkbox" id="cfAutoDrawCheckbox" onchange="cfToggleAutoDraw(this)">
+                    <span><b>Compra automática</b><small>Compra a carta do turno sozinho quando a vez chega em você. Desvirar já é automático.</small></span>
+                </label>
+                <div class="settings-row">
+                    <span><b>Desvirar tudo</b><small>Desvira todas as suas permanentes agora.</small></span>
+                    <button class="settings-action" onclick="untapAll(); closeSettingsModal();" title="Desvirar todas as permanentes">
+                        {% icon 'arrow-counter-clockwise' %} Desvirar
+                    </button>
+                </div>
+            </div>
+
+            <div class="settings-section is-watch">
+                <h3>{% icon 'speaker-high' 'icon-sm' %} Som e reações</h3>
+                <label class="settings-check only-player">
+                    <input type="checkbox" id="cfSoundCheckbox" onchange="cfToggleSound(this)">
+                    <span><b>Som da sua vez</b><small>Toca um aviso curto quando chega a sua vez e quando alguém responde. Vale só neste aparelho.</small></span>
+                </label>
                 <label class="settings-check">
                     <input type="checkbox" id="muteEmotesCheckbox" onchange="toggleMuteEmotes()">
-                    <span>Silenciar emotes dos outros jogadores</span>
+                    <span><b>Silenciar reações dos outros</b><small>Você deixa de ver e ouvir as reações e os recados dos outros. A mesa mostra que você silenciou.</small></span>
                 </label>
                 <label class="settings-check">
                     <input type="checkbox" id="reactionVoiceCheckbox" onchange="toggleReactionVoice()">
-                    <span>Falar as reações em voz alta</span>
+                    <span><b>Ler reações em voz alta</b><small>O aparelho fala as reações que aparecem na mesa.</small></span>
                 </label>
             </div>
 
-            <div class="settings-section">
-                <h3>{% icon 'lightning' 'icon-sm' %} Ações rápidas</h3>
-                <button class="settings-action" onclick="untapAll(); closeSettingsModal();">
-                    {% icon 'arrow-counter-clockwise' %} Desvirar todas as permanentes
-                </button>
-            </div>
-
-            <div class="settings-section">
+            <div class="settings-section only-player">
                 <h3>{% icon 'flag' 'icon-sm' %} Partida</h3>
-                <button class="settings-action" id="closeGameBtn" onclick="closeGameForAll()">
-                    {% icon 'stop' %} Encerrar a partida para todos
-                </button>
+                <div class="settings-row">
+                    <span><b>Encerrar a partida</b><small>Termina para a mesa inteira, sem vencedor. A mesa pede confirmação antes.</small></span>
+                    <button class="settings-action is-danger" id="closeGameBtn" onclick="closeGameForAll()" title="Encerrar a partida para todos">
+                        {% icon 'stop' %} Encerrar
+                    </button>
+                </div>
             </div>
 
-            <div class="settings-section">
-                <h3>{% icon 'keyboard' 'icon-sm' %} Atalhos</h3>
+            <div class="settings-section only-player settings-keys">
+                <h3>{% icon 'keyboard' 'icon-sm' %} Atalhos do teclado</h3>
                 <div class="settings-shortcuts">
                     <div><kbd>Q</kbd> Emotes</div>
                     <div><kbd>U</kbd> Desvirar todas</div>
@@ -9727,7 +9745,7 @@
         // partida (vale em qualquer aparelho do jogador); o som e deste navegador.
         (function() {
             const content = document.querySelector('#settingsModal .settings-content');
-            if (!content) return;
+            if (!content || document.getElementById('cfSettings')) return;   // CONFIG: as duas opcoes ja vem no HTML da janela, cada uma na sua secao
             const section = document.createElement('div');
             section.className = 'settings-section';
             section.id = 'cfSettings';
