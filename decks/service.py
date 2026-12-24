@@ -424,6 +424,10 @@ def store_deck(owner, name, commander, partner, rows, deck=None, source=''):
         deck.validation_errors = check.messages
         deck.save()
         DeckCard.objects.bulk_create([DeckCard(deck=deck, card=card, quantity=quantity) for card, quantity in rows])
+        if not check.is_valid:
+            # Quem estava com ele escolhido numa sala de espera volta a escolher
+            from lobby.models import LobbyPlayer
+            LobbyPlayer.objects.filter(deck=deck, lobby__status='waiting').update(deck=None, is_ready=False)
     return deck, check
 
 

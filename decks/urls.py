@@ -16,4 +16,5 @@ urlpatterns = [
     path('mana-base/', views.ManaBaseGeneratorView.as_view(), name='mana_base_generator'),
     path('compare/', views.CardComparatorView.as_view(), name='card_comparator'),
     path('<uuid:deck_id>/', views.DeckDetailView.as_view(), name='deck_detail'),
+    path('<uuid:deck_id>/editar/', views.DeckEditView.as_view(), name='deck_edit'),
 ]

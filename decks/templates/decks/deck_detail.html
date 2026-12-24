@@ -247,7 +247,7 @@
                     {% if not deck.is_archived %}<a href="{% url 'lobby_list' %}" class="btn btn-primary">{% icon 'sword' %} Levar para a mesa</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
-                    {% if is_owner and not deck.is_archived and not deck.partner_commander %}<a href="/decks/builder/?deck={{ deck.id }}" class="btn btn-ghost">{% icon 'pencil-simple' %} Editar</a>{% endif %}
+                    {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
                     {% if is_owner %}
                     <form method="post" id="deleteForm">
                         {% csrf_token %}
@@ -267,6 +267,7 @@
         <div>
             <b>{% if deck.is_archived %}Este deck tinha pendências.{% else %}Este deck ainda não pode ir para a mesa.{% endif %}</b>
             <ul class="rule-list">{% for message in deck.validation_errors %}<li>{{ message.message|default:message }}</li>{% endfor %}</ul>
+            {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost btn-sm" style="margin-top: 12px">{% icon 'pencil-simple' %} Editar o deck</a>{% endif %}
         </div>
     </div>
     {% endif %}
@@ -321,7 +322,7 @@
                     <div class="decklist-none" hidden>Nenhuma carta com esse nome neste deck.</div>
                 </div>
                 {% else %}
-                <div class="panel empty">{% icon 'cards' %}<h3>Deck sem cartas</h3><p>Só o comandante foi salvo. Importe a lista novamente para completar as 99.</p></div>
+                <div class="panel empty">{% icon 'cards' %}<h3>Deck sem cartas</h3><p>Só o comandante foi salvo.{% if is_owner %} Use Editar para acrescentar as 99.{% endif %}</p></div>
                 {% endif %}
             </div>
 

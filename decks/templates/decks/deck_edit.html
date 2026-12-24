@@ -1,0 +1,716 @@
+{% extends 'base.html' %}
+
+{% block title %}Editar {{ deck.name }} - New XMagé{% endblock %}
+
+{% block navbar %}{% include 'includes/navbar.html' with active_page='decks' %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .crumb { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; color: var(--bone-3); font-size: .86rem; flex-wrap: wrap; }
+    .crumb a { display: inline-flex; align-items: center; gap: 6px; color: var(--bone-2); }
+    .crumb a:hover { color: var(--bone); }
+
+    .edit-page { padding-bottom: 110px; }
+    .edit-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; grid-template-areas: 'head side' 'add side' 'list side'; gap: 20px 26px; align-items: start; }
+    .edit-head { grid-area: head; }
+    .edit-add { grid-area: add; }
+    .edit-list { grid-area: list; }
+    .edit-side { grid-area: side; position: sticky; top: calc(var(--nav-h) + 18px); display: flex; flex-direction: column; gap: 18px; }
+
+    /* Nome e comandantes */
+    .edit-name .input { min-height: 54px; font-family: var(--font-display); font-size: 1.45rem; }
+    .cmd-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+    .cmd-slot { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink-0); min-height: 152px; }
+    .cmd-slot.is-empty { grid-template-columns: minmax(0, 1fr); place-items: center; border-style: dashed; text-align: center; color: var(--bone-3); }
+    .cmd-slot.is-empty .btn { margin-top: 8px; }
+    .cmd-slot .card-art { width: 92px; }
+    .cmd-slot small { display: block; font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brass); }
+    .cmd-slot.is-partner small { color: var(--sky); }
+    .cmd-slot b { display: block; font-family: var(--font-display); font-size: 1.12rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+    .cmd-slot .cmd-type { color: var(--bone-3); font-size: .8rem; margin-top: 2px; }
+    .cmd-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .cmd-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 8px; text-align: center; color: var(--bone-3); font-size: .72rem; }
+    .card-blank .icon { width: 22px; height: 22px; color: var(--ink-4); }
+
+    /* Acrescentar carta */
+    .edit-add .input { min-height: 50px; }
+    .add-hint { margin: 8px 0 0; }
+    .suggest-list .mana { width: 14px; height: 14px; }
+    .suggest-item .add-state { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--brass-wash); color: var(--brass-hi); }
+    .suggest-item.is-in .add-state { background: var(--moss-wash); color: #a5dcb6; }
+    .suggest-item .add-state .icon { width: 14px; height: 14px; }
+    .suggest-item .mana-row { flex: none; }
+
+    .row-flag {
+        flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px;
+        font-size: .66rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+        color: #f0a093; background: var(--blood-wash); border: 1px solid rgba(207, 86, 69, .32);
+    }
+    .row-flag .icon { width: 11px; height: 11px; }
+
+    /* A lista */
+    .elist { columns: 2 340px; column-gap: 26px; padding: 16px 12px; }
+    .egroup { break-inside: avoid-column; margin-bottom: 18px; }
+    .egroup-head { display: flex; align-items: center; gap: 9px; padding: 6px 10px 8px; border-bottom: 1px solid var(--line); font-family: var(--font-display); font-size: 1.04rem; }
+    .egroup-head span:last-child { margin-left: auto; font-family: var(--font-body); font-size: .8rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+    .erow { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 3px 4px 3px 8px; border-radius: 8px; break-inside: avoid; }
+    .erow:hover { background: var(--line-soft); }
+    .erow.is-flagged .erow-name { color: #f0a093; }
+    .erow-qty { flex: none; width: 1.7em; text-align: center; color: var(--bone-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .erow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
+    .erow-name:hover { color: var(--brass-hi); }
+    .erow .mana-row { flex: none; }
+    .erow .mana { width: 14px; height: 14px; }
+    .erow-btn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--bone-3); cursor: pointer; }
+    .erow-btn:hover { background: var(--ink-4); color: var(--bone); }
+    .erow-btn.is-danger:hover { background: var(--blood-wash); color: #f0a093; }
+    .erow-btn .icon { width: 14px; height: 14px; }
+    .qty { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--ink-0); }
+    .qty button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--bone-2); cursor: pointer; }
+    .qty button:hover { background: var(--ink-4); color: var(--bone); }
+    .qty .icon { width: 12px; height: 12px; }
+    .qty b { min-width: 24px; text-align: center; font-size: .88rem; font-variant-numeric: tabular-nums; }
+    .elist-empty { padding: 40px 20px; text-align: center; color: var(--bone-3); }
+
+    /* Validação */
+    .tally { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+    .tally b { font-size: 2.3rem; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .tally span { color: var(--bone-2); }
+    .tally em { margin-left: auto; font-style: normal; font-weight: 600; font-size: .88rem; color: var(--brass-hi); }
+    .tally em.is-ok { color: #a5dcb6; }
+    .tally em.is-over { color: #f0a093; }
+    .edit-side .progress { margin-top: 12px; }
+    .check-state { margin-top: 16px; }
+    .check-list { margin: 12px 0 0; padding: 0; list-style: none; }
+    .check-list li { display: flex; gap: 9px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line-soft); color: #f3b3a8; font-size: .9rem; line-height: 1.4; }
+    .check-list li .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--blood); }
+    .check-list button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .check-list button:hover { color: var(--bone); }
+    .check-ok { margin: 12px 0 0; color: var(--bone-2); font-size: .9rem; }
+    .side-link { display: flex; align-items: center; gap: 12px; color: var(--bone-2); }
+    .side-link:hover { color: var(--bone); }
+    .side-link > .icon:first-child { color: var(--brass); flex: none; }
+    .side-link > .icon:last-child { margin-left: auto; flex: none; }
+    .side-link b { display: block; color: var(--bone); font-weight: 600; }
+
+    /* Barra de salvar */
+    .save-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: rgba(13, 19, 18, .95); backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
+    .save-bar-inner { display: flex; align-items: center; gap: 14px; max-width: 1240px; margin: 0 auto; padding: 12px 24px; }
+    .save-info { display: flex; align-items: center; gap: 12px; min-width: 0; margin-right: auto; }
+    .save-info b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .save-info b.is-ok { color: #a5dcb6; }
+    .save-info b.is-bad { color: #f0a093; }
+    .save-info .chip { white-space: nowrap; }
+    .save-dirty { color: var(--bone-3); font-size: .86rem; white-space: nowrap; }
+
+    .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .7); pointer-events: none; }
+
+    /* Janela de escolher comandante */
+    .pick-results { margin-top: 14px; max-height: min(52vh, 460px); overflow: auto; }
+    .pick-results .suggest-item img:not(.mana) { width: 44px; }
+
+    @media (max-width: 1020px) {
+        .edit-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'add' 'side' 'list'; }
+        .edit-side { position: static; }
+        .peek { display: none; }
+    }
+    @media (max-width: 720px) {
+        .cmd-slots { grid-template-columns: minmax(0, 1fr); }
+        .cmd-slot { min-height: 0; }
+        .edit-name .input { font-size: 1.2rem; }
+        .elist { padding: 10px 4px; }
+        .erow .mana-row { display: none; }
+        .save-bar-inner { padding: 10px 14px; gap: 10px; }
+        .save-dirty, #barState, .wide-only { display: none; }
+        .save-bar .btn { padding-left: 14px; padding-right: 14px; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page edit-page" id="editor" data-card-url="/cards/card/0/">
+    <nav class="crumb" aria-label="Você está em">
+        <a href="{% url 'deck_list' %}">{% icon 'arrow-left' %} Decks</a>
+        <span>/</span>
+        <a href="{% url 'deck_detail' deck.id %}" class="truncate">{{ deck.name }}</a>
+        <span>/</span>
+        <span>Editar</span>
+    </nav>
+
+    <div class="edit-grid">
+        <section class="panel edit-head">
+            <div class="field edit-name">
+                <label class="label" for="deckName">Nome do deck</label>
+                <input class="input" type="text" id="deckName" maxlength="100" autocomplete="off">
+            </div>
+            <div class="cmd-slots" id="cmdSlots"></div>
+        </section>
+
+        <section class="panel edit-add">
+            <label class="label" for="addSearch">Acrescentar carta</label>
+            <div class="input-icon suggest">
+                {% icon 'magnifying-glass' %}
+                <input class="input" type="search" id="addSearch" placeholder="Digite o nome da carta em inglês" autocomplete="off" aria-controls="addResults">
+                <div class="suggest-list" id="addResults" role="listbox" hidden></div>
+            </div>
+            <p class="hint add-hint">Clique no resultado para pôr a carta no deck. As regras do Commander são conferidas a cada mudança.</p>
+        </section>
+
+        <aside class="edit-side">
+            <div class="panel" id="checkPanel" aria-live="polite">
+                <div class="section-title"><h3>{% icon 'shield-check' %} Regras do Commander</h3></div>
+                <div class="tally"><b id="tallyCount">0</b><span>de 100 cartas</span><em id="tallyLeft"></em></div>
+                <div class="progress"><span id="tallyBar" style="width: 0"></span></div>
+                <div class="check-state" id="checkState"></div>
+                <div id="checkBody"></div>
+            </div>
+            {% if not deck.partner_commander %}
+            <a class="panel side-link" href="/decks/builder/?deck={{ deck.id }}" id="builderLink">
+                {% icon 'lightbulb' %}
+                <span><b>Pedir sugestões</b><span class="tiny dim">O construtor indica cartas para este comandante</span></span>
+                {% icon 'caret-right' %}
+            </a>
+            {% endif %}
+        </aside>
+
+        <section class="panel panel-flush edit-list">
+            <div class="elist" id="deckList"></div>
+        </section>
+    </div>
+</main>
+
+<div class="save-bar">
+    <div class="save-bar-inner">
+        <div class="save-info">
+            <b id="barCount">0/100</b>
+            <span id="barState"></span>
+            <span class="save-dirty" id="barDirty"></span>
+        </div>
+        <button type="button" class="btn btn-ghost" id="cancelBtn">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="saveBtn">{% icon 'floppy-disk' %} <span>Salvar<span class="wide-only"> alterações</span></span></button>
+    </div>
+</div>
+
+<!-- Trocar o comandante -->
+<div class="modal" id="cmdModal" role="dialog" aria-modal="true" aria-labelledby="cmdModalTitle">
+    <div class="modal-box">
+        <div class="modal-head">
+            <h3 id="cmdModalTitle">Trocar o comandante</h3>
+            <button type="button" class="btn btn-quiet btn-icon" data-close title="Fechar">{% icon 'x' %}</button>
+        </div>
+        <div class="modal-body">
+            <div class="input-icon">
+                {% icon 'magnifying-glass' %}
+                <input class="input" type="search" id="cmdSearch" placeholder="Nome do comandante" autocomplete="off">
+            </div>
+            <p class="hint" id="cmdHint" style="margin: 8px 0 0"></p>
+            <div class="pick-results" id="cmdResults"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Confirmar -->
+<div class="modal" id="confirmModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+        <div class="modal-head"><h3 id="confirmTitle"></h3></div>
+        <div class="modal-body"><p id="confirmText" style="margin: 0; color: var(--bone-2)"></p></div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-quiet" id="confirmNo">Continuar editando</button>
+            <button type="button" class="btn btn-primary" id="confirmYes">Confirmar</button>
+        </div>
+    </div>
+</div>
+
+{% csrf_token %}
+{{ config|json_script:'editConfig' }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+
+    var E = UI.escapeHtml;
+    function $(id) { return document.getElementById(id); }
+    var CFG = JSON.parse($('editConfig').textContent);
+    var root = $('editor');
+
+    /* ------------------------------------------------------------ estado */
+    var st = {
+        commander: CFG.commander,
+        partner: CFG.partner,
+        cards: {},              // nome da carta -> carta (com qty); uma linha por carta
+        check: null,            // última resposta da validação
+        checking: false,
+        dirty: false,
+        saving: false,
+    };
+    CFG.cards.forEach(function (card) { st.cards[card.name] = card; });
+    var found = {};             // cartas vindas da busca, pelo id
+
+    function cards() { return Object.keys(st.cards).map(function (name) { return st.cards[name]; }); }
+    function total() {
+        return cards().reduce(function (sum, card) { return sum + card.qty; }, 0) + 1 + (st.partner ? 1 : 0);
+    }
+    function identity() { return (st.commander.color_identity || '') + (st.partner ? st.partner.color_identity || '' : ''); }
+    function outOfColors(card) {
+        var mine = identity();
+        return (card.color_identity || '').split('').some(function (color) { return mine.indexOf(color) === -1; });
+    }
+    function cardUrl(id) { return CFG.urls.card.replace('/0/', '/' + id + '/'); }
+    function shortName(card) { return card.name.split(' // ')[0]; }
+    function payload() {
+        return {
+            name: $('deckName').value.trim(),
+            commander: st.commander.id,
+            partner: st.partner ? st.partner.id : null,
+            cards: cards().map(function (card) { return { id: card.id, qty: card.qty }; }),
+        };
+    }
+    function send(url, body) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify(body),
+        }).then(function (response) {
+            if (response.status === 401 || response.redirected) { location.href = '/'; throw new Error('Entre de novo para continuar.'); }
+            return response.json();
+        });
+    }
+
+    /* ----------------------------------------------------------- marcas */
+    function legalFlag(card) {
+        if (card.legal === 'banned') return 'Banida';
+        if (card.legal === 'not_legal') return 'Não vale no Commander';
+        return '';
+    }
+    /* O que a validação disse da carta; antes de a resposta chegar, o que já dá para saber aqui */
+    function marksOf(card) {
+        var marks = st.check && !st.checking && st.check.marks ? (st.check.marks[card.name] || []).slice() : [];
+        var legal = legalFlag(card);
+        if (legal && marks.indexOf(legal) === -1) marks.unshift(legal);
+        return marks;
+    }
+    function flagsHtml(marks) {
+        return marks.map(function (mark) { return '<span class="row-flag">' + UI.icon('prohibit') + ' ' + E(mark) + '</span>'; }).join('');
+    }
+    function blank(name) { return '<span class="card-blank">' + UI.icon('cards') + '<span>' + E(name || '') + '</span></span>'; }
+    function artHtml(card) {
+        var image = card.image_normal || card.image_small;
+        return image ? '<img src="' + E(image) + '" alt="' + E(card.name) + '" loading="lazy">' : blank(card.name);
+    }
+
+    /* ------------------------------------------------------- comandantes */
+    function slotHtml(card, role) {
+        var label = role === 'partner' ? 'Segundo comandante' : 'Comandante';
+        if (!card) {
+            return '<div class="cmd-slot is-empty is-partner"><div><div>Sem segundo comandante</div>' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-cmd="partner">' + UI.icon('plus') + ' Acrescentar parceiro</button>' +
+                '<div class="tiny dim" style="margin-top: 8px">Partner, Background ou Doctor\'s companion</div></div></div>';
+        }
+        return '<div class="cmd-slot' + (role === 'partner' ? ' is-partner' : '') + '" data-role="' + role + '">' +
+            '<a class="card-art" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener">' + artHtml(card) + '</a>' +
+            '<div style="min-width: 0"><small>' + label + '</small><b>' + E(card.name) + '</b>' +
+            '<div class="cmd-type truncate">' + E(card.type_line) + '</div>' +
+            '<div class="cmd-flags">' + flagsHtml(marksOf(card)) + '</div>' +
+            '<div class="cmd-tools">' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-cmd="' + role + '">' + UI.icon('swap') + ' Trocar</button>' +
+            (role === 'partner' ? '<button type="button" class="btn btn-quiet btn-sm" data-cmd-drop>' + UI.icon('x') + ' Tirar</button>' : '') +
+            '</div></div></div>';
+    }
+    function renderCommanders() {
+        $('cmdSlots').innerHTML = slotHtml(st.commander, 'commander') + slotHtml(st.partner, 'partner');
+        var link = $('builderLink');
+        if (link) link.hidden = !!st.partner || st.dirty;
+    }
+
+    /* ------------------------------------------------------------ lista */
+    function rowHtml(card) {
+        var marks = marksOf(card);
+        var quantity = card.max === 1 && card.qty === 1
+            ? '<span class="erow-qty">1</span>'
+            : '<span class="qty"><button type="button" data-act="dec" title="Menos uma">' + UI.icon('minus') + '</button><b>' + card.qty +
+              '</b><button type="button" data-act="inc" title="Mais uma">' + UI.icon('plus') + '</button></span>';
+        return '<div class="erow' + (marks.length ? ' is-flagged' : '') + '" data-name="' + E(card.name) + '">' + quantity +
+            '<a class="erow-name" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" data-peek="' + E(card.image_normal || '') + '">' + E(card.name) + '</a>' +
+            flagsHtml(marks) +
+            '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' +
+            '<button type="button" class="erow-btn is-danger" data-act="remove" title="Tirar ' + E(card.name) + ' do deck">' + UI.icon('x') + '</button></div>';
+    }
+    function renderList() {
+        var all = cards();
+        if (!all.length) {
+            $('deckList').innerHTML = '<div class="elist-empty">' + UI.icon('stack') + '<div style="margin-top: 10px">O deck está sem cartas.<br>Procure pelo nome acima para acrescentar.</div></div>';
+            return;
+        }
+        $('deckList').innerHTML = CFG.groups.map(function (group) {
+            var rows = all.filter(function (card) { return card.group === group[0]; });
+            if (!rows.length) return '';
+            rows.sort(function (a, b) { return a.name.localeCompare(b.name); });
+            var amount = rows.reduce(function (sum, card) { return sum + card.qty; }, 0);
+            return '<div class="egroup"><div class="egroup-head"><span>' + E(group[1]) + '</span><span>' + amount + '</span></div>' +
+                rows.map(rowHtml).join('') + '</div>';
+        }).join('');
+    }
+
+    /* -------------------------------------------------------- validação */
+    function renderCheck() {
+        var sum = total();
+        var left = 100 - sum;
+        $('tallyCount').textContent = sum;
+        $('tallyBar').style.width = Math.min(sum, 100) + '%';
+        var leftEl = $('tallyLeft');
+        leftEl.textContent = left > 0 ? (left === 1 ? 'Falta 1' : 'Faltam ' + left) : left === 0 ? 'Completo' : (left === -1 ? 'Sobra 1' : 'Sobram ' + (-left));
+        leftEl.className = left === 0 ? 'is-ok' : left < 0 ? 'is-over' : '';
+        $('barCount').textContent = sum + '/100';
+        $('barCount').className = st.checking || !st.check ? '' : st.check.valid ? 'is-ok' : 'is-bad';
+
+        var state, body = '';
+        if (st.checking || !st.check) {
+            state = '<span class="chip">' + UI.icon('circle-notch') + ' Conferindo…</span>';
+        } else if (st.check.error) {
+            state = '<span class="chip chip-blood">' + UI.icon('warning') + ' Não consegui conferir</span>';
+            body = '<p class="check-ok">' + E(st.check.error) + '</p>';
+        } else if (st.check.valid) {
+            state = '<span class="chip chip-moss">' + UI.icon('seal-check') + ' Pronto para jogar</span>';
+            body = '<p class="check-ok">100 cartas, todas dentro da identidade de cor, sem repetidas e sem banidas.</p>';
+        } else {
+            state = st.check.only_count
+                ? '<span class="chip chip-blood">' + UI.icon('warning') + ' Incompleto</span>'
+                : '<span class="chip chip-blood">' + UI.icon('prohibit') + ' Fora das regras</span>';
+            body = '<ul class="check-list">' + st.check.errors.map(function (error) {
+                var text = E(error.message);
+                return '<li>' + UI.icon('warning-circle') + (error.card
+                    ? '<button type="button" data-goto="' + E(error.card) + '" title="Mostrar a carta na lista">' + text + '</button>'
+                    : '<span>' + text + '</span>') + '</li>';
+            }).join('') + '</ul>';
+        }
+        $('checkState').innerHTML = state;
+        $('checkBody').innerHTML = body;
+        $('barState').innerHTML = state;
+        $('barDirty').textContent = st.dirty ? 'Alterações ainda não salvas' : 'Nada para salvar';
+        $('saveBtn').disabled = !st.dirty || st.saving;
+    }
+
+    var checkTimer = null;
+    var checkRequest = 0;
+    function runCheck() {
+        var current = ++checkRequest;
+        send(CFG.urls.check, payload()).then(function (data) {
+            if (current !== checkRequest) return;
+            st.check = data;
+            st.checking = false;
+            render();
+        }).catch(function (error) {
+            if (current !== checkRequest) return;
+            st.check = { error: error.message || 'Sem resposta do servidor.' };
+            st.checking = false;
+            renderCheck();
+        });
+    }
+    function scheduleCheck(now) {
+        st.checking = true;
+        clearTimeout(checkTimer);
+        checkTimer = setTimeout(runCheck, now ? 0 : 320);
+    }
+
+    function render() {
+        renderCommanders();
+        renderList();
+        renderCheck();
+    }
+    function changed() {
+        st.dirty = true;
+        scheduleCheck();
+        render();
+    }
+
+    /* --------------------------------------------------------- ações */
+    function addCard(card) {
+        if (card.name === st.commander.name || (st.partner && card.name === st.partner.name)) {
+            UI.toast(shortName(card) + ' já é comandante deste deck.', 'error');
+            return;
+        }
+        var current = st.cards[card.name];
+        if (current) {
+            if (current.max === 1) { UI.toast(shortName(card) + ' já está no deck (vale só 1 cópia).', 'error'); return; }
+            current.qty = Math.min(current.qty + 1, 99);
+            UI.toast('Mais uma cópia de ' + shortName(card) + ': ' + current.qty + '.', 'ok', 1800);
+        } else {
+            var copy = {};
+            Object.keys(card).forEach(function (key) { copy[key] = card[key]; });
+            copy.qty = 1;
+            st.cards[card.name] = copy;
+            UI.toast(shortName(card) + ' entrou no deck.', 'ok', 1800);
+        }
+        changed();
+    }
+    function bump(name, delta) {
+        var card = st.cards[name];
+        if (!card) return;
+        card.qty = Math.min(card.qty + delta, 99);
+        if (card.qty <= 0) delete st.cards[name];
+        changed();
+    }
+    function removeCard(name) {
+        var card = st.cards[name];
+        if (!card) return;
+        delete st.cards[name];
+        UI.toast(shortName(card) + ' saiu do deck.', 'info', 1800);
+        changed();
+    }
+
+    $('deckList').addEventListener('click', function (event) {
+        var act = event.target.closest('[data-act]');
+        if (!act) return;
+        var row = act.closest('.erow');
+        var name = row && row.dataset.name;
+        if (act.dataset.act === 'inc') bump(name, 1);
+        else if (act.dataset.act === 'dec') bump(name, -1);
+        else if (act.dataset.act === 'remove') removeCard(name);
+    });
+
+    $('checkBody').addEventListener('click', function (event) {
+        var go = event.target.closest('[data-goto]');
+        if (!go) return;
+        var row = Array.prototype.filter.call(document.querySelectorAll('#deckList .erow'), function (el) { return el.dataset.name === go.dataset.goto; })[0];
+        var target = row || $('cmdSlots');
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (row) { row.style.background = 'var(--blood-wash)'; setTimeout(function () { row.style.background = ''; }, 1600); }
+    });
+
+    $('deckName').addEventListener('input', function () {
+        st.dirty = true;
+        renderCheck();
+    });
+
+    /* --------------------------------------------- busca para acrescentar */
+    var addInput = $('addSearch');
+    var addList = $('addResults');
+    var addTimer = null;
+    var addRequest = 0;
+    var addIndex = -1;
+    var addShown = [];
+
+    function resultHtml(card, picking) {
+        var inDeck = !picking && !!st.cards[card.name];
+        var flags = [];
+        var legal = legalFlag(card);
+        if (legal) flags.push(legal);
+        if (!picking && outOfColors(card)) flags.push('Fora da cor');
+        return '<div class="suggest-item' + (inDeck ? ' is-in' : '') + '" role="option" data-id="' + card.id + '">' +
+            (card.image_small ? '<img src="' + E(card.image_small) + '" alt="">' : '') +
+            '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + E(card.name) + '</span>' +
+            '<small class="truncate">' + E(card.type_line) + '</small></span>' +
+            flagsHtml(flags) +
+            '<span class="mana-row">' + (picking ? UI.pips(card.color_identity) : UI.mana(card.mana_cost)) + '</span>' +
+            (picking ? '' : '<span class="add-state" title="' + (inDeck ? 'Já está no deck' : 'Acrescentar') + '">' + UI.icon(inDeck ? 'check' : 'plus') + '</span>') +
+            '</div>';
+    }
+    function renderAdd() {
+        if (!addShown.length) {
+            addList.innerHTML = '<div class="hint" style="padding: 12px">Nenhuma carta com esse nome. Confira o nome em inglês.</div>';
+        } else {
+            addList.innerHTML = addShown.map(function (card) { return resultHtml(card, false); }).join('');
+        }
+        addList.hidden = false;
+        addIndex = -1;
+    }
+    addInput.addEventListener('input', function () {
+        var text = addInput.value.trim();
+        clearTimeout(addTimer);
+        if (text.length < 2) { addList.hidden = true; return; }
+        addTimer = setTimeout(function () {
+            var current = ++addRequest;
+            fetch(CFG.urls.search + '?q=' + encodeURIComponent(text), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (current !== addRequest) return;
+                    addShown = data.results || [];
+                    addShown.forEach(function (card) { found[card.id] = card; });
+                    renderAdd();
+                })
+                .catch(function () { addList.hidden = true; });
+        }, 200);
+    });
+    addInput.addEventListener('focus', function () { if (addShown.length && addInput.value.trim().length >= 2) addList.hidden = false; });
+    addList.addEventListener('mousedown', function (event) { event.preventDefault(); });      // o campo não perde o foco
+    addList.addEventListener('click', function (event) {
+        var item = event.target.closest('.suggest-item');
+        if (!item || !found[item.dataset.id]) return;
+        addCard(found[item.dataset.id]);
+        renderAdd();
+        addInput.focus();
+    });
+    addInput.addEventListener('keydown', function (event) {
+        var items = addList.querySelectorAll('.suggest-item');
+        if (event.key === 'Escape') { addList.hidden = true; return; }
+        if (addList.hidden || !items.length) return;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            addIndex = event.key === 'ArrowDown' ? Math.min(addIndex + 1, items.length - 1) : Math.max(addIndex - 1, 0);
+            items.forEach(function (item, index) { item.classList.toggle('is-active', index === addIndex); });
+            items[addIndex].scrollIntoView({ block: 'nearest' });
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            var chosen = items[Math.max(addIndex, 0)];
+            if (found[chosen.dataset.id]) { addCard(found[chosen.dataset.id]); renderAdd(); }
+        }
+    });
+    document.addEventListener('click', function (event) {
+        if (!addInput.contains(event.target) && !addList.contains(event.target)) addList.hidden = true;
+    });
+
+    /* ------------------------------------------------ trocar o comandante */
+    var cmdRole = 'commander';
+    var cmdTimer = null;
+    var cmdRequest = 0;
+    function openModal(id) { $(id).classList.add('is-open'); }
+    function closeModal(id) { $(id).classList.remove('is-open'); }
+
+    function openCommander(role) {
+        cmdRole = role;
+        $('cmdModalTitle').textContent = role === 'partner'
+            ? (st.partner ? 'Trocar o segundo comandante' : 'Acrescentar o segundo comandante') : 'Trocar o comandante';
+        $('cmdHint').textContent = role === 'partner'
+            ? 'Só valem duplas com Partner, Choose a Background ou Doctor\'s companion. A validação avisa se a dupla não puder.'
+            : 'Criaturas lendárias e cartas que dizem que podem ser comandante.';
+        $('cmdSearch').value = '';
+        $('cmdResults').innerHTML = '';
+        openModal('cmdModal');
+        setTimeout(function () { $('cmdSearch').focus(); }, 60);
+    }
+    $('cmdSlots').addEventListener('click', function (event) {
+        var swap = event.target.closest('[data-cmd]');
+        if (swap) { openCommander(swap.dataset.cmd); return; }
+        if (event.target.closest('[data-cmd-drop]')) {
+            UI.toast(shortName(st.partner) + ' deixou de ser comandante.', 'info', 2200);
+            st.partner = null;
+            changed();
+        }
+    });
+    $('cmdSearch').addEventListener('input', function () {
+        var text = this.value.trim();
+        clearTimeout(cmdTimer);
+        if (text.length < 2) { $('cmdResults').innerHTML = ''; return; }
+        cmdTimer = setTimeout(function () {
+            var current = ++cmdRequest;
+            fetch(CFG.urls.search + '?commander=1&q=' + encodeURIComponent(text), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (current !== cmdRequest) return;
+                    var results = data.results || [];
+                    results.forEach(function (card) { found[card.id] = card; });
+                    $('cmdResults').innerHTML = results.length
+                        ? results.map(function (card) { return resultHtml(card, true); }).join('')
+                        : '<div class="hint" style="padding: 12px">Nenhum comandante com esse nome.</div>';
+                })
+                .catch(function () { $('cmdResults').innerHTML = ''; });
+        }, 200);
+    });
+    $('cmdResults').addEventListener('click', function (event) {
+        var item = event.target.closest('.suggest-item');
+        var card = item && found[item.dataset.id];
+        if (!card) return;
+        var other = cmdRole === 'partner' ? st.commander : st.partner;
+        if (other && other.name === card.name) { UI.toast(shortName(card) + ' já é o outro comandante.', 'error'); return; }
+        if (cmdRole === 'partner') st.partner = card; else st.commander = card;
+        // Se ele estava entre as 99, sai de lá: comandante fica na zona de comando
+        if (st.cards[card.name]) delete st.cards[card.name];
+        closeModal('cmdModal');
+        UI.toast(shortName(card) + ' agora comanda o deck.', 'ok', 2200);
+        changed();
+    });
+
+    document.querySelectorAll('.modal').forEach(function (modal) {
+        modal.addEventListener('click', function (event) {
+            if (event.target === modal || event.target.closest('[data-close]')) modal.classList.remove('is-open');
+        });
+    });
+
+    /* ------------------------------------------------------- confirmar */
+    var confirmAction = null;
+    function confirmBox(title, text, yes, action) {
+        $('confirmTitle').textContent = title;
+        $('confirmText').textContent = text;
+        $('confirmYes').textContent = yes;
+        confirmAction = action;
+        openModal('confirmModal');
+        $('confirmYes').focus();
+    }
+    $('confirmNo').addEventListener('click', function () { closeModal('confirmModal'); });
+    $('confirmYes').addEventListener('click', function () {
+        var action = confirmAction;
+        closeModal('confirmModal');
+        if (action) action();
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        document.querySelectorAll('.modal.is-open').forEach(function (modal) { modal.classList.remove('is-open'); });
+    });
+
+    /* ---------------------------------------------------------- salvar */
+    function save() {
+        st.saving = true;
+        renderCheck();
+        send(CFG.urls.save, payload()).then(function (data) {
+            if (data.error || !data.url) throw new Error(data.error || 'Não foi possível salvar.');
+            location.href = data.url;
+        }).catch(function (error) {
+            st.saving = false;
+            renderCheck();
+            UI.toast(error.message || 'Não foi possível salvar.', 'error', 7000);
+        });
+    }
+    $('saveBtn').addEventListener('click', function () {
+        if (!cards().length) {
+            confirmBox('Salvar sem cartas?', 'O deck vai ficar só com o comandante e não poderá ir para a mesa.', 'Salvar assim', save);
+            return;
+        }
+        save();
+    });
+    $('cancelBtn').addEventListener('click', function () {
+        if (!st.dirty) { location.href = CFG.deck.url; return; }
+        confirmBox('Sair sem salvar?', 'As mudanças feitas agora no deck serão perdidas.', 'Sair sem salvar', function () { location.href = CFG.deck.url; });
+    });
+
+    /* Prévia da carta ao passar o mouse na lista */
+    var peek = null;
+    if (window.matchMedia('(hover: hover)').matches) {
+        $('deckList').addEventListener('mouseover', function (event) {
+            var name = event.target.closest('[data-peek]');
+            if (!name || !name.dataset.peek) return;
+            if (!peek) { peek = document.createElement('img'); peek.className = 'peek'; peek.alt = ''; document.body.appendChild(peek); }
+            var row = name.getBoundingClientRect();
+            peek.src = name.dataset.peek;
+            var left = row.right + 16;
+            if (left + 260 > window.innerWidth) left = Math.max(row.left - 266, 8);
+            peek.style.left = left + 'px';
+            peek.style.top = Math.max(Math.min(row.top - 150, window.innerHeight - 430), 8) + 'px';
+            peek.hidden = false;
+        });
+        $('deckList').addEventListener('mouseout', function (event) {
+            if (peek && event.target.closest('[data-peek]')) peek.hidden = true;
+        });
+    }
+
+    /* Imagem de carta que não carrega vira um cartão em branco com o nome */
+    document.addEventListener('error', function (event) {
+        var img = event.target;
+        if (!img || img.tagName !== 'IMG') return;
+        var holder = img.closest('.card-art');
+        if (!holder || holder.querySelector('.card-blank')) return;
+        img.insertAdjacentHTML('afterend', blank(img.alt));
+        img.remove();
+    }, true);
+
+    /* ---------------------------------------------------------- início */
+    $('deckName').value = CFG.deck.name;
+    render();
+    scheduleCheck(true);
+    st.dirty = false;
+    renderCheck();
+})();
+</script>
+{% endblock %}

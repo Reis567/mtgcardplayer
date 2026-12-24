@@ -13,6 +13,7 @@ from django.utils import timezone
 from accounts.views import ACCESS_SESSION_KEY
 from cards.models import Card
 from game.models import Game, GameAction, GamePlayer
+from lobby.start import start_game
 from game.stats import deck_history
 from game.tests import TableTestCase, log, make_card, make_deck, make_game, make_profile
 
@@ -614,3 +615,120 @@ class CardSearchTests(CatalogTestCase):
         forest = self.client.get(reverse('deck_card_search'), {'q': 'forest'}).json()['results'][0]
         self.assertEqual((banned['legal'], banned['max'], banned['group']), ('banned', 1, 'artifact'))
         self.assertEqual((forest['max'], forest['group'], forest['color_identity']), (0, 'land', 'G'))
+
+
+class EditTests(CatalogTestCase):
+    def setUp(self):
+        super().setUp()
+        self.deck, _check = store_deck(self.ana, 'Elfos', self.chief, None, [(self.ring, 1), (self.forest, 98)])
+        self.url = reverse('deck_edit', args=[self.deck.id])
+
+    def save(self, **body):
+        return self.client.post(self.url, data=json.dumps(body), content_type='application/json')
+
+    def test_pagina_de_edicao_traz_o_deck(self):
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        config = response.context['config']
+        self.assertEqual((config['deck']['name'], config['commander']['name'], config['partner']), ('Elfos', 'Chefe Verde', None))
+        cards = {card['name']: card for card in config['cards']}
+        self.assertEqual((cards['Forest']['qty'], cards['Forest']['max'], cards['Sol Ring']['max']), (98, 0, 1))
+
+    def test_so_o_dono_edita(self):
+        self.login(self.bia)
+        self.assertRedirects(self.client.get(self.url), reverse('deck_detail', args=[self.deck.id]), fetch_redirect_response=False)
+        response = self.save(name='Roubado', commander=self.chief.id, cards=[{'id': self.forest.id, 'qty': 99}])
+        self.assertEqual(response.status_code, 404)
+        self.deck.refresh_from_db()
+        self.assertEqual((self.deck.name, self.contents(self.deck)), ('Elfos', {'Sol Ring': 1, 'Forest': 98}))
+        # Quem não é dono não vê o botão; o dono vê
+        self.assertNotContains(self.client.get(reverse('deck_detail', args=[self.deck.id])), 'id="editButton"')
+        self.login(self.ana)
+        self.assertContains(self.client.get(reverse('deck_detail', args=[self.deck.id])), 'id="editButton"')
+
+    def test_deck_arquivado_nao_edita(self):
+        Deck.objects.filter(id=self.deck.id).update(is_archived=True)
+        self.login(self.ana)
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+        self.assertEqual(self.save(name='X', commander=self.chief.id, cards=[]).status_code, 404)
+
+    def test_troca_carta_quantidade_e_nome(self):
+        self.login(self.ana)
+        response = self.save(name='Elfos 2', commander=self.chief.id, partner=None, cards=[
+            {'id': self.vault.id, 'qty': 1}, {'id': self.forest.id, 'qty': 97}, {'id': self.forest.id, 'qty': 1}])
+        self.assertEqual(response.json(), {'url': reverse('deck_detail', args=[self.deck.id]), 'valid': True})
+        self.deck.refresh_from_db()
+        self.assertEqual((self.deck.name, Deck.objects.count()), ('Elfos 2', 1))
+        self.assertEqual(self.contents(self.deck), {"Lim-D\u00fbl's Vault": 1, 'Forest': 98})
+        self.assertIn('98 Forest', self.deck.raw_decklist)
+
+    def test_troca_o_comandante_e_tira_ele_das_99(self):
+        other = make_card('Chefe Azul', 'Legendary Creature \u2014 Merfolk', color_identity='U', commander_legal='legal')
+        island = make_card('Island', 'Basic Land \u2014 Island', color_identity='U', commander_legal='legal')
+        self.login(self.ana)
+        response = self.save(name='Elfos', commander=other.id, cards=[
+            {'id': other.id, 'qty': 1}, {'id': self.ring.id, 'qty': 1}, {'id': island.id, 'qty': 98}])
+        self.assertTrue(response.json()['valid'])
+        self.deck.refresh_from_db()
+        self.assertEqual((self.deck.commander, self.deck.color_identity), (other, 'U'))
+        self.assertEqual(self.contents(self.deck), {'Sol Ring': 1, 'Island': 98})
+
+    def test_dupla_de_comandantes(self):
+        text = 'Partner (You can have two commanders if both have partner.)'
+        first = make_card('Parceiro Um', 'Legendary Creature \u2014 Human', oracle_text=text, color_identity='G')
+        second = make_card('Parceiro Dois', 'Legendary Creature \u2014 Elf', oracle_text=text, color_identity='U')
+        self.login(self.ana)
+        body = dict(name='Dupla', commander=first.id, partner=second.id, cards=[{'id': self.forest.id, 'qty': 98}])
+        self.assertTrue(self.save(**body).json()['valid'])
+        self.deck.refresh_from_db()
+        self.assertEqual((self.deck.commander, self.deck.partner_commander, self.deck.color_identity), (first, second, 'UG'))
+        # Dupla que não pode: salva, mas fica pendente e diz por quê
+        body['partner'] = self.chief.id
+        self.assertFalse(self.save(**body).json()['valid'])
+        self.deck.refresh_from_db()
+        self.assertIn('Esses dois não podem comandar juntos', self.deck.validation_errors[0])
+        # E dá para voltar a um comandante só
+        body.update(partner=None, cards=[{'id': self.forest.id, 'qty': 99}])
+        self.assertTrue(self.save(**body).json()['valid'])
+        self.assertIsNone(Deck.objects.get(id=self.deck.id).partner_commander)
+
+    def test_validacao_diz_o_que_esta_errado(self):
+        self.login(self.ana)
+        response = self.client.post(reverse('deck_check'), content_type='application/json', data=json.dumps({
+            'commander': self.chief.id, 'cards': [
+                {'id': self.banned.id, 'qty': 1}, {'id': self.fire.id, 'qty': 1}, {'id': self.ring.id, 'qty': 2},
+                {'id': self.forest.id, 'qty': 90}]}))
+        data = response.json()
+        self.assertEqual([error['code'] for error in data['errors']],
+                         ['BANNED_CARD', 'COLOR_IDENTITY_VIOLATION', 'INVALID_CARD_COUNT', 'SINGLETON_VIOLATION'])
+        self.assertEqual(data['marks'], {'Anel Proibido': ['Banida'], 'Fire // Ice': ['Fora da cor'], 'Sol Ring': ['Cópias demais']})
+        self.assertEqual((data['valid'], data['count'], data['only_count']), (False, 95, False))
+
+    def test_deck_pendente_sai_da_sala_de_espera(self):
+        from lobby.models import Lobby, LobbyPlayer
+        lobby = Lobby.objects.create(name='Sala', status='waiting')
+        seat = LobbyPlayer.objects.create(lobby=lobby, player=self.ana, deck=self.deck, is_ready=True, seat_position=0)
+        self.login(self.ana)
+        self.save(name='Elfos', commander=self.chief.id, cards=[{'id': self.forest.id, 'qty': 99}])
+        seat.refresh_from_db()
+        self.assertEqual((seat.deck, seat.is_ready), (self.deck, True))      # continua válido: nada muda na sala
+        self.save(name='Elfos', commander=self.chief.id, cards=[{'id': self.forest.id, 'qty': 50}])
+        seat.refresh_from_db()
+        self.assertEqual((seat.deck, seat.is_ready), (None, False))
+
+    def test_partida_em_andamento_nao_muda_quando_o_deck_e_editado(self):
+        from game.models import GameObject
+        from lobby.models import Lobby, LobbyPlayer
+        other, _check = store_deck(self.bia, 'Outro', make_card('Chefe da Bia', color_identity='G'), None, [(self.forest, 99)])
+        lobby = Lobby.objects.create(name='Mesa', status='waiting')
+        LobbyPlayer.objects.create(lobby=lobby, player=self.ana, deck=self.deck, is_ready=True, seat_position=0)
+        LobbyPlayer.objects.create(lobby=lobby, player=self.bia, deck=other, is_ready=True, seat_position=1)
+        started = start_game(lobby.id)
+        self.assertTrue(started['success'], started)
+        mine = GameObject.objects.filter(game_id=started['game_id'], owner__player=self.ana)
+        before = sorted(mine.values_list('card__name', flat=True))
+        self.assertEqual((len(before), before.count('Sol Ring')), (100, 1))
+        self.login(self.ana)
+        self.save(name='Elfos', commander=self.chief.id, cards=[{'id': self.vault.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}])
+        self.assertEqual(sorted(mine.values_list('card__name', flat=True)), before)

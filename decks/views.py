@@ -14,7 +14,7 @@ from cards.models import Card
 from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
 from .service import (
-    DeckError, arrange, card_info, card_payload, check_cards, find_cards, legal_status, name_index,
+    TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards, legal_status, name_index,
     read_list, revalidate, rows_from_payload, search_cards, store_deck,
 )
 
@@ -436,6 +436,57 @@ class DeckDetailView(View):
 
         redirect_url = f'/decks/{deck_id}/?tab={tab_id}' if tab_id else f'/decks/{deck_id}/'
         return redirect(redirect_url)
+
+
+class DeckEditView(View):
+    """Editar um deck do jogador: cartas, quantidades, comandante e nome"""
+
+    def get(self, request, deck_id):
+        player = get_current_player(request)
+        if not player:
+            return redirect('login')
+        deck = get_object_or_404(Deck.objects.select_related('commander', 'partner_commander'), id=deck_id)
+        if deck.is_archived:
+            messages.error(request, 'Este deck foi excluído e não pode mais ser editado.')
+            return redirect('deck_detail', deck_id=deck.id)
+        if deck.owner_id != player.id:
+            messages.error(request, 'Só o dono pode editar este deck.')
+            return redirect('deck_detail', deck_id=deck.id)
+
+        rows = list(deck.cards.select_related('card').order_by('card__name'))
+        status = legal_status([deck.commander, deck.partner_commander] + [dc.card for dc in rows])
+
+        def payload(card):
+            return card_payload(card, status.get(card.id, ''))
+
+        config = {
+            'deck': {'id': str(deck.id), 'name': deck.name, 'url': reverse('deck_detail', args=[deck.id])},
+            'commander': payload(deck.commander),
+            'partner': payload(deck.partner_commander) if deck.partner_commander else None,
+            'cards': [dict(payload(dc.card), qty=dc.quantity) for dc in rows],
+            'groups': TYPE_GROUPS,
+            'urls': {
+                'save': reverse('deck_edit', args=[deck.id]), 'check': reverse('deck_check'),
+                'search': reverse('deck_card_search'), 'card': '/cards/card/0/',
+            },
+        }
+        return render(request, 'decks/deck_edit.html', {'deck': deck, 'player': player, 'config': config})
+
+    def post(self, request, deck_id):
+        player, denied = need_player(request)
+        if denied:
+            return denied
+        deck = Deck.objects.filter(id=deck_id, owner=player, is_archived=False).first()
+        if deck is None:
+            return JsonResponse({'error': 'Esse deck não existe ou não é seu.'}, status=404)
+        data = json_body(request)
+        try:
+            commander, partner, rows = rows_from_payload(data)
+            deck, check = store_deck(player, str(data.get('name') or '').strip() or deck.name, commander, partner, rows, deck=deck)
+        except DeckError as problem:
+            return JsonResponse({'error': str(problem)}, status=400)
+        messages.success(request, 'Deck salvo.' if check.is_valid else 'Deck salvo. Ainda há pendências para ele ir para a mesa.')
+        return JsonResponse({'url': reverse('deck_detail', args=[deck.id]), 'valid': check.is_valid})
 
 
 class DeckAnalyzerView(View):
