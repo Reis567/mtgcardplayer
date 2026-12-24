@@ -58,7 +58,7 @@ _COST_HINT = re.compile(r'\bcosts? [^.\n]*\bto cast\b', re.I)
 # dado por outra carta...). O Auto-Pay nao usa: so avisa, para o jogador pagar a mao se quiser.
 _ALT_HINTS = (
     re.compile(r'rather than pay(?:ing)? the mana costs? (?:for|of) ', re.I),
-    re.compile(r'rather than pay that mana', re.I),
+    re.compile(r'\bin a cost, you may pay [^.]* rather than pay that mana', re.I),
     re.compile(r'^(?:once (?:during )?each (?:of your )?turns?, )?(?:you|any player) may cast [^.:]*\bspells?\b[^.:]*'
                r' without paying (?:its|their) mana costs?', re.I),
     re.compile(r'^[^.:]*\bspells?\b[^.:]* may be cast without paying (?:its|their) mana costs?', re.I),
@@ -80,7 +80,7 @@ def unread_cost_lines(oracle_text):
     """Linhas de uma permanente que mudam o custo das magicas e que o Auto-Pay NAO calcula."""
     found = []
     for raw in (oracle_text or '').split('\n'):
-        line = raw.strip()
+        line = re.sub(r'\s*\([^()]*\)', '', raw).strip()   # texto de lembrete nao conta
         if not _COST_HINT.search(line) or 'this spell' in line.lower():
             continue   # "this spell": e o custo da propria carta, nao o das outras
         match = _COST_MOD.match(line)

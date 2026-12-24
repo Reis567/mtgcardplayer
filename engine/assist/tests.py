@@ -619,6 +619,12 @@ class PaymentTests(SimpleTestCase):
         # O custo da propria carta nao e aviso da mesa
         self.assertEqual(unread_cost_lines('As an additional cost to cast this spell, sacrifice a creature.'), [])
         self.assertEqual(unread_cost_lines('Flying\n{T}: Add {G}.'), [])
+        # Texto de lembrete entre parenteses nao e regra da mesa
+        self.assertEqual(unread_cost_lines("All morph costs cost {2} more. (This doesn't affect the cost to cast "
+                                           'creature spells face down.)'), [])
+        self.assertTrue(unread_cost_lines('As long as this artifact is untapped, each spell that would cost less '
+                                          'than three mana to cast costs three mana to cast. (Additional mana in '
+                                          'the cost may be paid with any color of mana or colorless mana.)'))
 
     def test_16_outro_jeito_de_pagar_no_campo_vira_aviso(self):
         mine = (
@@ -652,6 +658,8 @@ class PaymentTests(SimpleTestCase):
             'Whenever this creature attacks, the next spell you cast this turn has convoke.',
             'When this creature enters, you may cast a spell from your hand without paying its mana cost.',
             'You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.',
+            "{4}, {T}: Draw a card. For each mana in this ability's activation cost, you may tap an untapped "
+            'creature you control rather than pay that mana. Activate only as a sorcery.',     # Heirloom Epic
             'Flying',
             'Green spells you cast cost {1} less to cast.',
         ):
@@ -764,9 +772,10 @@ class SolverLimitTests(SimpleTestCase):
             ('{15}', {}),
             ('{X}{X}{C}', {'x': 9}),
         ):
-            started = time.perf_counter()
+            # Tempo de processador deste processo: a maquina ocupada com outra coisa nao derruba o teste
+            started = time.process_time()
             result = preview(cost, names, request=request)
-            elapsed = time.perf_counter() - started
+            elapsed = time.process_time() - started
             self.assertTrue(result['plan']['payable'], cost)
             self.assertLess(elapsed, 3.0, '%s levou %.2fs' % (cost, elapsed))
 
