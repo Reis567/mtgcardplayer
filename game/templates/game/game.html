@@ -2179,6 +2179,8 @@
     </style>
     {# AUTOPAY: Assistente de Jogo (painel do Auto-Pay e reserva de mana) #}
     <link rel="stylesheet" href="{% asset 'css/assist.css' %}">
+    {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
+    <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
 </head>
 <body>
     <div id="loadingOverlay" class="loading-overlay">
@@ -13324,5 +13326,7 @@
     </script>
     {# AUTOPAY: tela do Assistente de Jogo; usa as funcoes do script acima, por isso vem depois dele #}
     <script src="{% asset 'js/assist.js' %}"></script>
+    {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
+    <script src="{% asset 'js/bot.js' %}"></script>
 </body>
 </html>
