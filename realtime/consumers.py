@@ -847,6 +847,16 @@ def bot_public_state(game, table, players):
     return public_state(game, table, players)
 
 
+def bot_recent_actions(game, table, rows):
+    """BOT: o registro da mesa sem as linhas mecanicas do bot (fica a linha clara de cada jogada dele)."""
+    try:
+        from engine.bot.actions import recent_actions
+        return recent_actions(game, table, rows)
+    except Exception:
+        log.exception('falha ao enxugar o registro da partida %s', game.id)
+        return rows
+
+
 def bot_kick(game_id):
     """BOT: acorda o bot da partida (se houver) depois de uma conexao ou de uma jogada."""
     try:
@@ -1682,6 +1692,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'phase': action.phase,
                     'timestamp': action.timestamp.isoformat()
                 })
+            # BOT: na partida contra a maquina o registro nao repete as acoes mecanicas do bot (virar, mover...)
+            recent_actions = bot_recent_actions(game, table_now, recent_actions)
 
             # Commander damage
             cmd_damage = {}

@@ -32,6 +32,12 @@ COMMANDER_LETHAL = 21
 POISON_LETHAL = 10
 
 
+def paid_text(paid):
+    """' por {2}{W}' depois de "conjurou X": o custo que o Auto-Pay cobrou (nada se foi zero)."""
+    cost = str((paid or {}).get('cost') or '').strip()
+    return ' por %s' % cost if cost and cost != '{0}' else ''
+
+
 def humans_alive(game, seat_states):
     """(ha humano sentado, algum humano vivo)"""
     seated = alive = False
@@ -303,13 +309,13 @@ class Turn:
         if paid is None:
             self.skip(card.id)
             return None
-        data = {'card': info.name, 'image': card.image, 'card_id': card.id}
+        data = {'card': info.name, 'image': card.image, 'card_id': card.id, 'paid': paid['cost'], 'sources': paid['taps']}
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
             effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
             done = Applier(self.game.id, self.actor, self.brain, info.name).run(effects)
-            text = '%s conjurou %s' % (self.actor.nick, info.name)
+            text = '%s conjurou %s%s' % (self.actor.nick, info.name, paid_text(paid))
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
             self.say(text, 'cast_spell', marks=done.marks, todo=done.todo, **data)
@@ -342,7 +348,8 @@ class Turn:
             parts.extend(applier.parts)
             todo.extend(applier.todo)
             marks.extend(applier.marks)
-        text = '%s conjurou %s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name)
+        text = '%s conjurou %s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name,
+                                       paid_text({'cost': data.get('paid')}))
         if parts:
             text += ': ' + '; '.join(parts)
         unread = [line for line in info.unread if line]
