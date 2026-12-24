@@ -283,6 +283,7 @@ class BuilderSaveView(View):
             return {
                 'name': card.name, 'type_line': card.type_line, 'oracle_text': card.oracle_text,
                 'color_identity': card.color_identity, 'colors': card.colors,
+                'power': card.power, 'oracle_id': card.oracle_id,
             }
 
         parsed = [(quantity, cards[card_id].name) for card_id, quantity in quantities.items()]

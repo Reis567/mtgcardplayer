@@ -12,6 +12,7 @@ BASIC_LANDS = {
     'Wastes'
 }
 
+# So valem quando a carta chega sem o texto de regras (a regra de verdade vem do texto: copy_limit)
 RELENTLESS_CARDS = {
     'Relentless Rats',
     'Rat Colony',
@@ -19,6 +20,15 @@ RELENTLESS_CARDS = {
     'Persistent Petitioners',
     "Dragon's Approach",
 }
+
+_BASIC_NAMES = {name.lower() for name in BASIC_LANDS}
+_RELENTLESS_NAMES = {name.lower() for name in RELENTLESS_CARDS}
+_NUMBER_WORDS = {
+    'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8,
+    'nine': 9, 'ten': 10, 'eleven': 11, 'twelve': 12, 'thirteen': 13, 'twenty': 20,
+}
+_ANY_NUMBER = re.compile(r'a deck can have any number of cards named')
+_UP_TO = re.compile(r'a deck can have up to (\w+) cards named')
 
 
 @dataclass
@@ -80,6 +90,40 @@ def _types(card: dict) -> str:
 def _rules_text(card: dict) -> str:
     """Texto de regras em minusculas, sem o texto de lembrete entre parenteses"""
     return re.sub(r'\([^)]*\)', '', (card.get('oracle_text') or '').lower())
+
+
+def is_basic_land(card: dict) -> bool:
+    """Terreno basico pelo tipo (inclui os nevados e Wastes) ou, sem o tipo, pelo nome"""
+    main = _types(card).partition('\u2014')[0].strip()
+    if main:
+        return 'basic' in main and 'land' in main
+    return _front_name(card) in _BASIC_NAMES
+
+
+def copy_limit(card: dict) -> Optional[int]:
+    """
+    Quantas copias da carta um deck pode ter. None = quantas quiser.
+    Vem do texto da carta: "A deck can have any number of cards named ..." ou
+    "A deck can have up to seven cards named ...". Sem nada disso, uma so.
+    """
+    if is_basic_land(card):
+        return None
+    text = (card.get('oracle_text') or '').lower()
+    if _ANY_NUMBER.search(text):
+        return None
+    limited = _UP_TO.search(text)
+    if limited:
+        word = limited.group(1)
+        return int(word) if word.isdigit() else _NUMBER_WORDS.get(word, 1)
+    if not text and _front_name(card) in _RELENTLESS_NAMES:
+        return None
+    return 1
+
+
+def card_key(card: dict) -> str:
+    """Identifica a carta, seja qual for a impressao ou o jeito de escrever o nome"""
+    oracle_id = card.get('oracle_id')
+    return str(oracle_id) if oracle_id else _front_name(card)
 
 
 def is_background(card: dict) -> bool:
@@ -201,19 +245,26 @@ def has_partner(card: dict) -> bool:
     return pairing(card)['partner']
 
 
+def _identity(card: Optional[dict]) -> set:
+    """Cores da identidade, venha ela como 'W,U' (carta) ou 'WU' (deck)"""
+    return {c for c in ((card or {}).get('color_identity') or '').upper() if c in 'WUBRG'}
+
+
 def calculate_color_identity(commander: dict, partner: Optional[dict] = None) -> str:
     """Calcula identidade de cor combinada"""
-    colors = set()
+    colors = _identity(commander) | _identity(partner)
+    return ''.join(c for c in 'WUBRG' if c in colors)
 
-    for card in [commander, partner]:
-        if card:
-            identity = card.get('color_identity', '')
-            if identity:
-                colors.update(c.strip() for c in identity.split(',') if c.strip())
 
-    # Ordenar WUBRG
-    order = ['W', 'U', 'B', 'R', 'G']
-    return ''.join(c for c in order if c in colors)
+COLOR_WORDS = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
+
+
+def color_words(colors) -> str:
+    """'branco e azul' para {'W', 'U'}; 'incolor' para nada"""
+    names = [COLOR_WORDS[c] for c in 'WUBRG' if c in colors]
+    if not names:
+        return 'incolor'
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' e ' + names[-1]
 
 
 def validate_commander_deck(
@@ -242,7 +293,7 @@ def validate_commander_deck(
     if not commander:
         errors.append(ValidationError(
             'COMMANDER_NOT_FOUND',
-            f'Comandante "{commander_name}" nao encontrado no banco de dados',
+            f'N\u00e3o encontrei o comandante "{commander_name}" no cat\u00e1logo.',
             commander_name
         ))
         return ValidationResult(False, errors, warnings)
@@ -254,7 +305,8 @@ def validate_commander_deck(
     if not is_valid_commander(commander) and not (paired and is_background(commander)):
         errors.append(ValidationError(
             'INVALID_COMMANDER',
-            f'"{commander_name}" nao pode ser comandante. Precisa ser Legendary Creature ou ter "can be your commander"',
+            f'"{commander_name}" n\u00e3o pode ser comandante: precisa ser uma criatura lend\u00e1ria '
+            'ou dizer "can be your commander".',
             commander_name
         ))
 
@@ -263,7 +315,7 @@ def validate_commander_deck(
         if not partner:
             errors.append(ValidationError(
                 'PARTNER_NOT_FOUND',
-                f'Partner "{partner_name}" nao encontrado no banco de dados',
+                f'N\u00e3o encontrei o segundo comandante "{partner_name}" no cat\u00e1logo.',
                 partner_name
             ))
         elif not paired:
@@ -274,60 +326,63 @@ def validate_commander_deck(
         elif not is_valid_commander(partner) and not is_background(partner):
             errors.append(ValidationError(
                 'INVALID_PARTNER_COMMANDER',
-                f'"{partner_name}" nao pode ser comandante',
+                f'"{partner_name}" n\u00e3o pode ser comandante.',
                 partner_name
             ))
 
     # 3. Calcular identidade de cor
     color_identity = calculate_color_identity(commander, partner)
-    color_identity_set = set(color_identity) if color_identity else set()
+    color_identity_set = set(color_identity)
+    commander_keys = {card_key(card) for card in (commander, partner) if card}
 
     # 4. Validar cada carta
-    card_counts: Dict[str, int] = {}
+    # chave da carta -> [nome para mostrar, copias, limite de copias]
+    card_counts: Dict[str, list] = {}
     total_cards = 0
     cards_not_found = []
 
     for qty, name in decklist:
-        # Pular se for o comandante (comum incluir na lista)
-        if name.lower() == commander_name.lower():
-            warnings.append(f'Comandante "{commander_name}" encontrado na lista principal - sera ignorado')
-            continue
-        if partner_name and name.lower() == partner_name.lower():
-            warnings.append(f'Partner "{partner_name}" encontrado na lista principal - sera ignorado')
-            continue
-
         card = card_lookup(name)
         if not card:
             cards_not_found.append(name)
             continue
 
+        # Pular se for o comandante (comum incluir na lista)
+        if card_key(card) in commander_keys:
+            shown = card.get('name') or name
+            warnings.append(f'"{shown}" \u00e9 comandante e tamb\u00e9m estava na lista principal: contei uma vez s\u00f3.')
+            continue
+
+        shown = card.get('name') or name
         total_cards += qty
-        card_counts[name] = card_counts.get(name, 0) + qty
+        # A mesma carta pode vir escrita de dois jeitos ("forest" e "Forest") ou em duas impressoes
+        entry = card_counts.setdefault(card_key(card) or name.lower(), [shown, 0, copy_limit(card)])
+        entry[1] += qty
+        if entry[1] > qty:
+            continue    # ja conferida na primeira vez que apareceu
 
         # Validar identidade de cor
-        card_colors = card.get('color_identity', '')
-        if card_colors:
-            card_color_set = set(c.strip() for c in card_colors.split(',') if c.strip())
-            if card_color_set and not card_color_set <= color_identity_set:
-                invalid_colors = card_color_set - color_identity_set
-                errors.append(ValidationError(
-                    'COLOR_IDENTITY_VIOLATION',
-                    f'"{name}" tem cores {invalid_colors} que nao estao na identidade do comandante ({color_identity or "Incolor"})',
-                    name
-                ))
+        outside = _identity(card) - color_identity_set
+        if outside:
+            errors.append(ValidationError(
+                'COLOR_IDENTITY_VIOLATION',
+                f'"{shown}" tem {color_words(outside)}, fora da identidade de cor do comandante '
+                f'({color_words(color_identity_set)}).',
+                shown
+            ))
 
     # Adicionar erros de cartas nao encontradas
     if cards_not_found:
         for name in cards_not_found[:5]:  # Limitar a 5
             errors.append(ValidationError(
                 'CARD_NOT_FOUND',
-                f'Carta "{name}" nao encontrada no banco de dados',
+                f'N\u00e3o encontrei a carta "{name}" no cat\u00e1logo.',
                 name
             ))
         if len(cards_not_found) > 5:
             errors.append(ValidationError(
                 'CARDS_NOT_FOUND',
-                f'E mais {len(cards_not_found) - 5} cartas nao encontradas'
+                f'E mais {len(cards_not_found) - 5} cartas que n\u00e3o encontrei.'
             ))
 
     # 5. Adicionar comandante(s) na contagem
@@ -337,23 +392,24 @@ def validate_commander_deck(
 
     # 6. Validar total de 100 cartas
     if total_cards != 100:
+        gap = 100 - total_cards
+        detail = (f'Falta{"m" if gap != 1 else ""} {gap}' if gap > 0 else f'Sobra{"m" if gap != -1 else ""} {-gap}')
         errors.append(ValidationError(
             'INVALID_CARD_COUNT',
-            f'Deck tem {total_cards} cartas (precisa ter exatamente 100)'
+            f'O deck tem {total_cards} carta{"s" if total_cards != 1 else ""} contando o comandante. '
+            f'{detail} para fechar em 100.'
         ))
 
-    # 7. Validar singleton (exceto terrenos basicos e cartas especiais)
-    for name, count in card_counts.items():
-        if count > 1:
-            if name in BASIC_LANDS:
-                continue
-            if name in RELENTLESS_CARDS:
-                continue
-            errors.append(ValidationError(
-                'SINGLETON_VIOLATION',
-                f'"{name}" tem {count} copias (Commander e formato singleton - maximo 1 copia)',
-                name
-            ))
+    # 7. Copia unica, menos terrenos basicos e cartas que dizem outra coisa no proprio texto
+    for name, count, limit in card_counts.values():
+        if limit is None or count <= limit:
+            continue
+        if limit == 1:
+            message = (f'"{name}" aparece {count} vezes. No Commander s\u00f3 vale 1 c\u00f3pia de cada carta '
+                       '(menos terrenos b\u00e1sicos).')
+        else:
+            message = f'"{name}" aparece {count} vezes. O texto da carta permite at\u00e9 {limit} c\u00f3pias.'
+        errors.append(ValidationError('SINGLETON_VIOLATION', message, name))
 
     return ValidationResult(
         is_valid=len(errors) == 0,
