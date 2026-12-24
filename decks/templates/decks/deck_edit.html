@@ -489,8 +489,9 @@
         if (side) {
             var count = amountOf(st.board);
             note.innerHTML = UI.icon(BOARD[st.board].icon) + '<span><b>' + BOARD[st.board].label + '</b> · ' +
-                (count === 1 ? '1 carta fora das 100. Não conta nas regras nem vai para a mesa.'
-                             : count + ' cartas fora das 100. Não contam nas regras nem vão para a mesa.') + '</span>';
+                (count === 0 ? 'vazio. O que for guardado aqui fica fora das 100: não conta nas regras nem vai para a mesa.'
+                 : count === 1 ? '1 carta fora das 100. Não conta nas regras nem vai para a mesa.'
+                 : count + ' cartas fora das 100. Não contam nas regras nem vão para a mesa.') + '</span>';
         }
     }
     function renderList() {
