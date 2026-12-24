@@ -9,7 +9,7 @@ import re
 from dataclasses import asdict
 
 from . import costs as C
-from .plan import CostRule, TableSource, clean_pool, read_cost_rules, unread_cost_lines
+from .plan import CostRule, TableSource, alt_cost_lines, clean_pool, read_cost_rules, unread_cost_lines
 from .sources import BASIC_TYPES, Option, dedupe, is_land_type, land_subtypes, read_card
 
 CAST_ZONES = ('hand', 'command')
@@ -113,6 +113,7 @@ def gather(game, game_player, obj=None):
     nonbasic_mountains = False
     warnings = []
     cost_warnings = []
+    alt_costs = []
     rules = []
     for item in field:
         if item.id not in first:
@@ -132,6 +133,8 @@ def gather(game, game_player, obj=None):
         rules.extend(read_cost_rules(name, text, mine))
         if unread_cost_lines(text) and name not in cost_warnings:
             cost_warnings.append(name)
+        if alt_cost_lines(text, mine) and name not in alt_costs:
+            alt_costs.append(name)
     if nonbasic_mountains and (lantern or extra_land_colors):
         warnings.append('efeitos de terreno combinados')
 
@@ -152,6 +155,7 @@ def gather(game, game_player, obj=None):
     arrivals = None
     sources = []
     unrecognized = []
+    partial = []
     for item in my_field:
         name, type_line, text, image = faces[item.id]
         found = read_card(name, type_line, text, ctx)
@@ -175,6 +179,9 @@ def gather(game, game_player, obj=None):
             if unknown and name not in unrecognized:
                 unrecognized.append(name)
             continue
+        if unknown and name not in partial:
+            # E fonte, mas tem outra habilidade de mana que nao foi lida (terreno de filtro, Nykthos)
+            partial.append(name)
         front = re.split(r'\u2014| - ', type_line)[0]
         if 'Creature' in front:
             kind = 'creature'
@@ -215,12 +222,14 @@ def gather(game, game_player, obj=None):
         'pool': pool, 'life': game_player.life,
         'sources': [asdict(source) for source in sources],
         'rules': [asdict(rule) for rule in rules],
+        # Os avisos tambem: se entra uma Trinisphere entre a previa e a confirmacao, a previa ficou velha
+        'notices': [warnings, cost_warnings, alt_costs, unrecognized],
     }
     rev = hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode('utf-8')).hexdigest()[:16]
     return {
         'spell': spell, 'pool': pool, 'life': game_player.life, 'sources': sources, 'rules': rules,
         'warnings': warnings, 'cost_warnings': cost_warnings, 'unrecognized': unrecognized,
-        'identity': identity, 'rev': rev,
+        'partial': partial, 'alt_costs': alt_costs, 'identity': identity, 'rev': rev,
     }
 
 

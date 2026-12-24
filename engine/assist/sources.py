@@ -155,8 +155,9 @@ _ON_TAP_OTHER = re.compile(r'Whenever %s becomes tapped|Whenever you tap %s for 
 _GRANT_LANDS_ANY = re.compile(r'^Lands you control have "\{T\}: Add one mana of any color\."$')
 _ALL_LANDS_TYPE = re.compile(r'^Each land is an? (Plains|Island|Swamp|Mountain|Forest) in addition to its other land types\.$')
 _NONBASIC_MOUNTAINS = re.compile(r'^Nonbasic lands are Mountains\.$')
-# Cara de habilidade de mana (so para avisar que existe e nao foi reconhecida)
-_LOOKS_MANA = re.compile(r':[^"]*\bAdd\b')
+# Cara de habilidade de mana (so para avisar que existe e nao foi reconhecida). Sem diferenca de
+# maiuscula: "{T}: For each color among permanents you control, add one mana of that color."
+_LOOKS_MANA = re.compile(r':[^"]*\badd\b', re.I)
 # Efeito que mexe na mana e que o Auto-Pay nao calcula (so aviso, nunca automacao)
 _ALTERS_MANA = re.compile(
     r"tapped for mana|taps? an? [^.]*for mana|causes you to add|produces? [^.]*instead|"
@@ -346,9 +347,16 @@ def spell_allows(spend, spell_type_line, spell_colors):
     return False
 
 
-def flexibility(options):
-    """Quanto a fonte e versatil: quanto maior, mais vale guardar para depois."""
+def flexibility(options, identity=None):
+    """Quanto a fonte e versatil: quanto maior, mais vale guardar para depois.
+
+    Com a identidade do comandante conhecida, cor de fora dela nao conta: no deck azul e branco
+    um Swamp so paga generico, entao e gasto antes de uma Island (e antes de um terreno de {C},
+    que ainda paga custo incolor de verdade).
+    """
     colors = {mana for option in options for mana in option.mana if mana in COLORS}
+    if identity:
+        colors = {color for color in colors if color in identity}
     amount = max((len(option.mana) for option in options), default=0)
     return len(colors) * 10 + amount + (1 if any('C' in option.mana for option in options) else 0)
 

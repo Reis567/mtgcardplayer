@@ -51,8 +51,21 @@ class CostRule:
     mine: bool = True  # a permanente e de quem esta conjurando
 
 
-# Qualquer frase que mexa no custo de conjurar; a que nao casa com _COST_MOD vira aviso
-_COST_HINT = re.compile(r'\bcosts? [^.\n]*\b(?:less|more) to cast\b', re.I)
+# Qualquer frase que mexa no custo de conjurar; a que nao casa com _COST_MOD vira aviso.
+# Pega tambem "costs three mana to cast" (Trinisphere) e "cost an additional ... to cast".
+_COST_HINT = re.compile(r'\bcosts? [^.\n]*\bto cast\b', re.I)
+# Outro jeito de pagar que uma permanente oferece (Omniscience, Fist of Suns, K'rrik, convocar
+# dado por outra carta...). O Auto-Pay nao usa: so avisa, para o jogador pagar a mao se quiser.
+_ALT_HINTS = (
+    re.compile(r'rather than pay(?:ing)? the mana costs? (?:for|of) ', re.I),
+    re.compile(r'rather than pay that mana', re.I),
+    re.compile(r'^(?:once (?:during )?each (?:of your )?turns?, )?(?:you|any player) may cast [^.:]*\bspells?\b[^.:]*'
+               r' without paying (?:its|their) mana costs?', re.I),
+    re.compile(r'^[^.:]*\bspells?\b[^.:]* may be cast without paying (?:its|their) mana costs?', re.I),
+    re.compile(r'^[^.:]*\bspells?\b[^.:]* ha(?:s|ve) (?:convoke|improvise|delve|affinity for [^.]+)\.', re.I),
+)
+_ALT_EVERYONE = re.compile(r'any player|each player|its controller|^(?:[a-z]+ )?spells have ', re.I)
+_TRIGGER_START = re.compile(r'^(?:when|whenever|at the beginning) ', re.I)
 # Categorias que a mesa nao sabe conferir ("Commander spells you cast...")
 _UNSUPPORTED_WHAT = ('Commander', 'Premium')
 
@@ -68,12 +81,30 @@ def unread_cost_lines(oracle_text):
     found = []
     for raw in (oracle_text or '').split('\n'):
         line = raw.strip()
-        if not _COST_HINT.search(line) or 'this spell costs' in line.lower():
-            continue
+        if not _COST_HINT.search(line) or 'this spell' in line.lower():
+            continue   # "this spell": e o custo da propria carta, nao o das outras
         match = _COST_MOD.match(line)
         if match and _what_supported(match.group('what') or ''):
             continue
         found.append(line)
+    return found
+
+
+def alt_cost_lines(oracle_text, mine=True):
+    """Linhas de uma permanente que dao OUTRO jeito de pagar magicas (o Auto-Pay nao usa).
+
+    mine: a permanente e de quem esta conjurando. "You may..." de um oponente nao vale para mim.
+    """
+    found = []
+    for raw in (oracle_text or '').split('\n'):
+        line = re.sub(r'\s*\([^()]*\)', '', raw).strip()
+        low = line.lower()
+        if not line or 'this spell' in low or _TRIGGER_START.match(line):
+            continue
+        if not any(pattern.search(line) for pattern in _ALT_HINTS):
+            continue
+        if mine or _ALT_EVERYONE.search(line):
+            found.append(line)
     return found
 
 
@@ -261,7 +292,7 @@ class _Costing:
         return text
 
 
-def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4000):
+def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4000, identity=None):
     """Previa do pagamento.
 
     spell    {'object_id', 'name', 'image', 'faces': [Face], 'colors': [cores de cada face],
@@ -270,6 +301,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     pool     reserva do jogador
     sources  lista de TableSource (todas as reconhecidas, viradas ou nao)
     rules    lista de CostRule de todo o campo
+    identity cores do comandante ('' = desconhecida): desempata o que gastar no generico
     """
     request = clean_request(request)
     pool = clean_pool(pool)
@@ -369,7 +401,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
                 allowed = [(index, option) for index, option in allowed if index == wanted]
             choices = tuple(Choice(mana=option.mana, life=option.life_loss, penalty=option.penalty,
                                    restricted=bool(option.spend)) for _, option in allowed)
-            result.append((Source(id=sid, choices=choices, flex=flexibility([o for _, o in allowed]) + (3 if by_id[sid].kind == 'creature' else 0)), allowed))
+            result.append((Source(id=sid, choices=choices, flex=flexibility([o for _, o in allowed], identity) + (3 if by_id[sid].kind == 'creature' else 0)), allowed))
         return result
 
     def best_solution(ids, prefer, is_forced):

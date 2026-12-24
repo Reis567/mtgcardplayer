@@ -3607,9 +3607,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return None, None, None
             found = assist_table.gather(game, game_player, obj)
             preview = build_preview(found['spell'], request, found['pool'], found['sources'],
-                                    rules=found['rules'], life=found['life'])
+                                    rules=found['rules'], life=found['life'], identity=found['identity'])
             preview.update(rev=found['rev'], warnings=found['warnings'], unrecognized=found['unrecognized'],
-                           cost_warnings=found['cost_warnings'], zone=obj.zone, req=req)
+                           cost_warnings=found['cost_warnings'], partial=found['partial'],
+                           alt_costs=found['alt_costs'], zone=obj.zone, req=req)
             return obj, found, preview
 
         obj, found, preview = read_preview()

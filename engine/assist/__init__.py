@@ -26,7 +26,8 @@ MODULES = (
         'name': 'Auto-Pay',
         'title': 'Assistente de pagamento',
         'description': 'Ao jogar uma carta, sugere quais fontes virar para pagar o custo de mana. '
-                       'Nada acontece antes de você confirmar.',
+                       'Nada acontece antes de você confirmar. Desligado, a carta vai direto para o campo; '
+                       'o menu da carta continua com “Jogar (Auto-Pay)” para uma jogada só.',
         'available': True,
     },
     {

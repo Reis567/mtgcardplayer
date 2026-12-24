@@ -42,6 +42,15 @@ ORACLE = {
                                   'opponent creates a 1/1 colorless Spirit creature token.'),
     'Evolving Wilds': ('Land', '{T}, Sacrifice this land: Search your library for a basic land card, put it onto '
                                'the battlefield tapped, then shuffle.'),
+    'Trinisphere': ('Artifact', 'As long as this artifact is untapped, each spell that would cost less than three '
+                                'mana to cast costs three mana to cast.'),
+    'Omniscience': ('Enchantment', 'You may cast spells from your hand without paying their mana costs.'),
+    'Aluren': ('Enchantment', 'Any player may cast creature spells with mana value 3 or less without paying their '
+                              'mana costs and as though they had flash.'),
+    'Mystic Gate': ('Land', '{T}: Add {C}.\n{W/U}, {T}: Add {W}{W}, {W}{U}, or {U}{U}.'),
+    'Bloom Tender': ('Creature \u2014 Elf Druid', '{T}: For each color among permanents you control, add one mana '
+                                                  'of that color.'),
+    'Reliquary Tower': ('Land', 'You have no maximum hand size.\n{T}: Add {C}.'),
 }
 
 
@@ -269,6 +278,30 @@ class AutopayPaymentTests(AutopayBase):
         self.assertFalse(preview['plan']['payable'])
         self.assertEqual(preview['unrecognized'], ['Dimir Signet'])   # o jogador fica sabendo
 
+    def test_12_fonte_lida_pela_metade_e_fonte_nao_lida_sao_avisadas(self):
+        # Achados do testador: a Bloom Tender sumia; o terreno de filtro virava {C} sem aviso nenhum
+        self.permanent(self.a, 'Bloom Tender')
+        gate = self.permanent(self.a, 'Mystic Gate')
+        self.permanent(self.a, 'Island')
+        spell = self.in_hand(self.a, 'Counterspell', '{U}{U}', 'Instant', colors='U')
+        preview = self.preview(self.a, spell)
+        self.assertEqual(preview['unrecognized'], ['Bloom Tender'])
+        self.assertEqual(preview['partial'], ['Mystic Gate'])
+        self.assertFalse(preview['plan']['payable'])       # o filtro nao e adivinhado: fica para o jogador
+        entry = [source for source in preview['sources'] if source['id'] == str(gate.id)][0]
+        self.assertTrue(entry['partial'])
+        self.assertEqual([option['mana'] for option in entry['options']], [['C']])
+
+    def test_genericos_gastam_primeiro_a_cor_de_fora_do_deck(self):
+        # Comandante azul e vermelho: a Forest so paga generico, entao sai antes das Island
+        self.permanent(self.a, 'Island')
+        self.permanent(self.a, 'Island')
+        self.permanent(self.a, 'Reliquary Tower')
+        self.permanent(self.a, 'Forest')
+        spell = self.in_hand(self.a, 'Mind Stone', '{2}', 'Artifact')
+        preview = self.preview(self.a, spell)
+        self.assertEqual(sorted(tap['name'] for tap in preview['plan']['taps']), ['Forest', 'Reliquary Tower'])
+
     def test_12_efeitos_de_terreno_conhecidos(self):
         forest = self.permanent(self.a, 'Forest')
         spell = self.in_hand(self.a, 'Magica preta', '{B}', colors='B')
@@ -346,6 +379,27 @@ class AutopayPaymentTests(AutopayBase):
         adjusted = self.pay(self.a, spell, adjust=-1)
         self.assertEqual(adjusted['cost']['final'], '{1}{U}')
         self.assertEqual(len(adjusted['plan']['taps']), 2)
+
+    def test_16_trinisphere_e_avisada(self):
+        # Achado do testador: propunha pagar {R} por uma magica que custa tres, sem aviso
+        self.permanent(self.a, 'Mountain')
+        spell = self.in_hand(self.a, 'Lightning Bolt', '{R}', 'Instant', colors='R')
+        self.assertEqual(self.preview(self.a, spell)['cost_warnings'], [])
+        self.permanent(self.b, 'Trinisphere')      # a do oponente tambem vale
+        self.assertEqual(self.preview(self.a, spell)['cost_warnings'], ['Trinisphere'])
+
+    def test_16_outro_jeito_de_pagar_na_mesa_e_avisado(self):
+        self.permanent(self.a, 'Island')
+        spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
+        self.assertEqual(self.preview(self.a, spell)['alt_costs'], [])
+        self.permanent(self.b, 'Omniscience')      # a do oponente e so dele
+        self.assertEqual(self.preview(self.a, spell)['alt_costs'], [])
+        self.permanent(self.b, 'Aluren')           # "any player": vale para todos
+        self.permanent(self.a, 'Omniscience')
+        preview = self.preview(self.a, spell)
+        self.assertEqual(sorted(preview['alt_costs']), ['Aluren', 'Omniscience'])
+        # O Auto-Pay continua cobrando o custo normal: quem decide usar o outro jeito e o jogador
+        self.assertEqual(preview['cost']['final'], '{U}')
 
     def test_16_imposto_do_comandante(self):
         commander = GameObject.objects.get(game=self.game, owner=self.a, is_commander=True)
@@ -484,6 +538,17 @@ class AutopaySafetyTests(AutopayBase):
         self.assertNotEqual(fresh['rev'], preview['rev'])
         self.assertNotIn(str(used.id), self.tapped_ids(fresh))
         self.assertTrue(self.confirm(self.a, spell, fresh)['success'])
+
+    def test_18_efeito_de_custo_que_chegou_depois_da_previa(self):
+        self.permanent(self.a, 'Mountain')
+        spell = self.in_hand(self.a, 'Lightning Bolt', '{R}', 'Instant', colors='R')
+        preview = self.preview(self.a, spell)
+        self.permanent(self.b, 'Trinisphere')
+        before = self.snapshot()
+        result = self.confirm(self.a, spell, preview)
+        self.assertEqual((result['success'], result['code']), (False, 'stale'))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(result['preview']['cost_warnings'], ['Trinisphere'])   # a previa nova ja avisa
 
     def test_18_dois_pagamentos_com_as_mesmas_fontes(self):
         self.permanent(self.a, 'Island')

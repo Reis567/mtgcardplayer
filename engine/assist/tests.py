@@ -11,10 +11,11 @@ from django.test import SimpleTestCase
 from engine import assist
 from engine.assist import costs as C
 from engine.assist.plan import (
-    CostRule, TableSource, build_preview, clean_request, read_cost_rules, rule_applies, unread_cost_lines,
+    CostRule, TableSource, alt_cost_lines, build_preview, clean_request, read_cost_rules, rule_applies,
+    unread_cost_lines,
 )
 from engine.assist.solver import Choice, Source, solve
-from engine.assist.sources import read_card, spell_allows
+from engine.assist.sources import flexibility, read_card, spell_allows
 
 BASIC = {
     'Plains': ('Basic Land \u2014 Plains', '({T}: Add {W}.)'),
@@ -72,6 +73,12 @@ CARDS = {
     'Urborg, Tomb of Yawgmoth': ('Legendary Land', 'Each land is a Swamp in addition to its other land types.'),
     'Blood Moon': ('Enchantment', 'Nonbasic lands are Mountains.'),
     'Gyre Sage': ('Creature \u2014 Elf Druid', '{T}: Add {G} for each +1/+1 counter on this creature.'),
+    'Reliquary Tower': ('Land', 'You have no maximum hand size.\n{T}: Add {C}.'),
+    'Bloom Tender': ('Creature \u2014 Elf Druid', '{T}: For each color among permanents you control, add one mana '
+                                                  'of that color.'),
+    'Mystic Gate': ('Land', '{T}: Add {C}.\n{W/U}, {T}: Add {W}{W}, {W}{U}, or {U}{U}.'),
+    'Nykthos, Shrine to Nyx': ('Legendary Land', '{T}: Add {C}.\n{2}, {T}: Choose a color. Add an amount of mana of '
+                                                 'that color equal to your devotion to that color.'),
     'Path of Ancestry': ('Land', "This land enters tapped.\n{T}: Add one mana of any color in your commander's "
                                  'color identity. When that mana is spent to cast a creature spell that shares a '
                                  'creature type with your commander, scry 1. (Look at the top card of your '
@@ -108,7 +115,7 @@ def spell(mana_cost, type_line='Sorcery', name='Magica', colors=None, tax=0, lay
             'notes': [[] for _ in faces], 'tax': tax}
 
 
-def preview(mana_cost, names, pool=None, request=None, rules=(), life=40, **spell_args):
+def preview(mana_cost, names, pool=None, request=None, rules=(), life=40, identity=None, **spell_args):
     seen = {}
     sources = []
     for item in names:
@@ -117,7 +124,8 @@ def preview(mana_cost, names, pool=None, request=None, rules=(), life=40, **spel
             continue
         seen[item] = seen.get(item, 0) + 1
         sources.append(source(item, seen[item]))
-    return build_preview(spell(mana_cost, **spell_args), request or {}, pool or {}, sources, rules=rules, life=life)
+    return build_preview(spell(mana_cost, **spell_args), request or {}, pool or {}, sources, rules=rules, life=life,
+                         identity=identity)
 
 
 def tapped_names(result, plan=None):
@@ -250,14 +258,15 @@ class SourceTests(SimpleTestCase):
         self.assertTrue(found.unknown)   # aparece como "nao reconhecida", para o jogador saber
 
     def test_texto_condicional_nao_e_adivinhado(self):
-        for name in ('Exotic Orchard', 'Gemstone Caverns', 'Gyre Sage'):
+        # Bloom Tender: o "add" vem em minuscula no meio da frase, e tambem tem de ser avisado
+        for name in ('Exotic Orchard', 'Gemstone Caverns', 'Gyre Sage', 'Bloom Tender'):
             found = read(name)
             self.assertEqual(found.options, [], name)
             self.assertTrue(found.unknown, name)
 
     def test_habilidade_parcialmente_reconhecida(self):
-        # A linha de {C} vale; a da cor escolhida nao e adivinhada
-        for name in ('Cavern of Souls', 'Eldrazi Temple'):
+        # A linha de {C} vale; a outra (cor escolhida, filtro, devocao) nao e adivinhada
+        for name in ('Cavern of Souls', 'Eldrazi Temple', 'Mystic Gate', 'Nykthos, Shrine to Nyx'):
             found = read(name)
             self.assertEqual({''.join(o.mana) for o in found.options}, {'C'}, name)
             self.assertTrue(found.unknown, name)
@@ -597,6 +606,57 @@ class PaymentTests(SimpleTestCase):
         self.assertEqual(unread_cost_lines('Green spells you cast cost {1} less to cast.'), [])
         self.assertEqual(unread_cost_lines('This spell costs {1} less to cast for each artifact you control.'), [])
 
+    def test_16_custo_que_nao_e_mais_nem_menos_tambem_vira_aviso(self):
+        # Achado do testador: a Trinisphere passava calada
+        for text in (
+            'As long as this artifact is untapped, each spell that would cost less than three mana to cast costs '
+            'three mana to cast.',
+            'Spells your opponents cast that target this creature cost an additional 3 life to cast.',
+            'Spells cost an additional "Sacrifice a Swamp" to cast for each black mana symbol in their mana costs.',
+        ):
+            self.assertEqual(read_cost_rules('Carta', text, True), [], text)
+            self.assertTrue(unread_cost_lines(text), text)
+        # O custo da propria carta nao e aviso da mesa
+        self.assertEqual(unread_cost_lines('As an additional cost to cast this spell, sacrifice a creature.'), [])
+        self.assertEqual(unread_cost_lines('Flying\n{T}: Add {G}.'), [])
+
+    def test_16_outro_jeito_de_pagar_no_campo_vira_aviso(self):
+        mine = (
+            'You may cast spells from your hand without paying their mana costs.',                      # Omniscience
+            'You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells you cast.',           # Fist of Suns
+            'You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells that you cast.',      # Jodah
+            'For each {B} in a cost, you may pay 2 life rather than pay that mana.',                    # K'rrik
+            'Once each turn, you may pay {0} rather than pay the mana cost for a spell you cast with mana value X '
+            'or less, where X is the number of time counters on this enchantment.',                     # As Foretold
+            'Once during each of your turns, you may cast a spell from your hand or the top of your library '
+            'without paying its mana cost.',                                                            # One with the Multiverse
+            'Artifact spells you cast have convoke.',                                                   # Chief Engineer
+            'Spells you cast have affinity for artifacts.',
+            'Nonartifact spells you cast have improvise.',
+        )
+        for text in mine:
+            self.assertTrue(alt_cost_lines(text, True), text)
+            self.assertEqual(alt_cost_lines(text, False), [], text)    # "you": o do oponente nao vale para mim
+        everyone = (
+            'Any player may cast creature spells with mana value 3 or less without paying their mana costs and as '
+            'though they had flash.',                                                                   # Aluren
+            'Rather than pay the mana cost for a spell, its controller may discard a card that shares a color '
+            'with that spell.',                                                                         # Dream Halls
+            'The first spell each player casts during each of their turns may be cast without paying its mana cost.',
+        )
+        for text in everyone:
+            self.assertTrue(alt_cost_lines(text, False), text)
+        for text in (
+            "You may pay {W}{U}{B}{R}{G} rather than pay this spell's mana cost.",       # custo da propria carta
+            'Whenever you cast a spell that has convoke, scry 2, then draw a card.',
+            'Whenever this creature attacks, the next spell you cast this turn has convoke.',
+            'When this creature enters, you may cast a spell from your hand without paying its mana cost.',
+            'You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.',
+            'Flying',
+            'Green spells you cast cost {1} less to cast.',
+        ):
+            self.assertEqual(alt_cost_lines(text, True), [], text)
+
     def test_16_imposto_do_comandante(self):
         result = preview('{2}{U}', ['Island', 'Island', 'Island', 'Mountain', 'Mountain'], tax=2)
         self.assertEqual((result['cost']['tax'], result['cost']['final']), (2, '{4}{U}'))
@@ -638,6 +698,21 @@ class PaymentTests(SimpleTestCase):
         chosen = preview('{G}', [elves], request={'sources': [elves.id]})
         self.assertTrue(chosen['plan']['payable'])
         self.assertEqual(chosen['plan']['taps'][0]['warn'], 'entrou há pouco')
+
+    def test_generico_gasta_primeiro_o_que_serve_menos(self):
+        # Achado do testador: no deck azul e branco, a Island fica; o Swamp e a torre de {C} pagam o generico
+        names = ['Reliquary Tower', 'Island', 'Island', 'Swamp']
+        result = preview('{2}', names, identity=('W', 'U'))
+        self.assertEqual(tapped_names(result), ['Reliquary Tower', 'Swamp'])
+        one = preview('{1}', names, identity=('W', 'U'))
+        self.assertEqual(tapped_names(one), ['Swamp'])       # a torre ainda paga {C} de verdade
+        # Quando a cor faz falta, ela sai da Island do mesmo jeito
+        self.assertEqual(tapped_names(preview('{1}{U}', names, identity=('W', 'U'))), ['Island', 'Swamp'])
+        # Sem identidade conhecida, toda cor conta igual (nenhuma e "de fora")
+        swamp, island = source('Swamp'), source('Island')
+        self.assertEqual(flexibility(swamp.options), flexibility(island.options))
+        self.assertLess(flexibility(swamp.options, ('W', 'U')), flexibility(island.options, ('W', 'U')))
+        self.assertEqual(flexibility(swamp.options, ()), flexibility(swamp.options))
 
     def test_mana_vault_fica_por_ultimo_e_avisa(self):
         result = preview('{3}', ['Mana Vault', 'Island', 'Island', 'Island'])
