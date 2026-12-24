@@ -1115,6 +1115,9 @@ CURVE_CAPS = {0: 4, 1: 11, 2: 17, 3: 16, 4: 12, 5: 8, 6: 5, 7: 4}
 
 
 ROLE_ORDER = ('ramp', 'draw', 'removal', 'wipe', 'protection')
+
+# Quantas criaturas da tribo um deck tribal leva no minimo, quando existem tantas que prestam
+TRIBE_MINIMUM = 24
 # Quantas cartas de cada funcao cabem alem da meta antes de o deck virar so aquilo
 ROLE_SLACK = {'ramp': 3, 'draw': 4, 'removal': 4, 'wipe': 2, 'protection': 3}
 
@@ -1239,6 +1242,37 @@ def autobuild(scorer, commander_cost=''):
             else:
                 take(out, respect_curve=False, respect_caps=False)
                 replaceable.insert(0, out)
+
+    # 5. Deck tribal com pouca gente da tribo: as cartas mais fracas de fora dao lugar a membros.
+    #    Sem isso os outros estilos do comandante (fichas, agressivo...) ocupam o deck e um
+    #    Edgar Markov sai com 13 vampiros.
+    if scorer.tribes:
+        def in_tribe(record):
+            return bool(record[R_FLAGS] & F_CHANGELING) or any(t in scorer.tribes for t in record[R_TYPES])
+
+        def helps_tribe(item):
+            return in_tribe(item[0]) or any(t in scorer.tribes for t in item[0][R_MENTIONS])
+
+        missing = TRIBE_MINIMUM - sum(1 for item in order if in_tribe(item[0]))
+        if missing > 0:
+            members = sorted(
+                (item for item in scorer.pool()
+                 if in_tribe(item[0]) and item[0][R_FLAGS] & F_CREATURE and not item[0][R_FLAGS] & F_LAND
+                 and item[0][R_RANK] and item[0][R_ID] not in picked),
+                key=lambda item: (-scorer.synergy_score(item[1], item[3]), item[0][R_NAME]))
+            replaceable = [item for item in reversed(order)
+                           if not helps_tribe(item) and item[0][R_ID] not in locked
+                           and all(role_count[role] > targets[role] for role in roles_of(item[0]))]
+            for candidate in members:
+                if missing <= 0 or not replaceable:
+                    break
+                out = replaceable.pop(0)
+                drop(out)
+                if take(candidate, respect_caps=False):
+                    missing -= 1
+                else:
+                    take(out, respect_curve=False, respect_caps=False)
+                    replaceable.insert(0, out)
 
     result = [(record, strength, why, 1) for record, strength, why, _ in order]
 
