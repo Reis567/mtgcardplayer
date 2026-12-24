@@ -92,6 +92,9 @@
         }
         .hd-back:hover { filter: brightness(1.12); }
         .hd-back .icon { width: 16px; height: 16px; }
+        .hd-logo { width: 30px; height: 30px; flex: none; margin-left: -6px; object-fit: contain; }
+        @media (max-width: 1280px) { .hd-logo { display: none; } }
+        body.tq-one .hd-logo { display: none; }
 
         .turn-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .turn-info .turn {
@@ -1352,6 +1355,7 @@
         .g-toast.is-error { border-color: rgba(207, 86, 69, .55); }
         .g-toast.is-error .icon { color: var(--blood); }
         .g-toast.is-leaving { opacity: 0; }
+        .g-toast.is-lethal-news { border: 2px solid var(--blood); border-radius: 14px; font-weight: 700; box-shadow: 4px 4px 0 #050506; }
         @keyframes g-toast-in { from { opacity: 0; transform: translate(-50%, -8px); } }
         .dice-toast {
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5000;
@@ -2176,6 +2180,7 @@
     <div class="game-container" id="gameContainer" style="display: none;">
         <div class="game-header">
             <a class="hd-back" href="/lobby/" title="Voltar ao lobby">{% icon 'arrow-left' %}</a>
+            <img class="hd-logo" src="{% asset 'img/brand/icone.webp' %}" width="30" height="30" alt="New XMagé">
             <div class="turn-info" id="turnInfo">
                 <span class="turn" id="turnNumber">Turno 1</span>
                 <span class="active" id="activePlayer">-</span>
@@ -2888,7 +2893,7 @@
         }
 
         // Aviso rapido que não interrompe a partida (substitui alert)
-        function showToast(text, isError = true) {
+        function showToast(text, isError = true, ms = 2400) {
             document.querySelectorAll('.g-toast').forEach(el => el.remove());
             const msg = document.createElement('div');
             msg.className = 'g-toast' + (isError ? ' is-error' : '');
@@ -2898,7 +2903,7 @@
             setTimeout(() => {
                 msg.classList.add('is-leaving');
                 setTimeout(() => msg.remove(), 260);
-            }, 2400);
+            }, ms);
         }
 
         const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat_begin', 'combat_attackers',
@@ -8229,6 +8234,8 @@
 
         // ===== DANO DE COMANDANTE, VENENO, MONARCA E INICIATIVA =====
         let threatSeat = null;
+        // Quem ja estava no limite quando a mesa abriu nao gera aviso: so a passagem para 21 ou 10 avisa
+        let lethalSeen = null;
         let threatAffectsLife = true;
 
         function commanderDamageOn(seat) {
@@ -8272,6 +8279,32 @@
                 quick.classList.toggle('is-warn', mine >= 15 && mine < 21);
             }
             if (threatSeat !== null) renderThreatModal();
+            announceLethal();
+        }
+
+        // Aviso para a mesa inteira quando alguem chega a 21 de dano de um comandante ou a 10 de veneno.
+        // So avisa: quem tira o jogador da partida continua sendo a mesa.
+        function announceLethal() {
+            const first = lethalSeen === null;
+            const now = {};
+            const news = [];
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const worst = Math.max(0, ...Object.values(commanderDamageOn(seat)).map(Number));
+                const poison = Number(player.poison_counters) || 0;
+                now[seat] = { cmd: worst >= 21, poison: poison >= 10 };
+                if (first || !player.is_alive) return;
+                const before = lethalSeen[seat] || {};
+                const who = seat === mySeat ? 'Você chegou' : `${player.nickname} chegou`;
+                if (now[seat].cmd && !before.cmd) news.push(`${who} a ${worst} de dano de um mesmo comandante: pela regra, é derrota.`);
+                if (now[seat].poison && !before.poison) news.push(`${who} a ${poison} de veneno: pela regra, é derrota.`);
+            });
+            lethalSeen = now;
+            if (news.length) {
+                showToast(news.join(' '), true, 7000);
+                const toast = document.querySelector('.g-toast');
+                if (toast) toast.classList.add('is-lethal-news');
+            }
         }
 
         function openThreatModal(seat) {
