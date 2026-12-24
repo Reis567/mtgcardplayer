@@ -512,6 +512,8 @@ NUMBER_ROWS = [
     ('life_lost', 'Vida perdida', 'Soma de todas as quedas de vida'),
     ('life_gained', 'Vida ganha', ''),
     ('dice', 'Dados e moedas', ''),
+    ('lands', 'Terrenos baixados', 'Da mão para o campo'),
+    ('searches', 'Buscas na biblioteca', 'Vezes que abriu a biblioteca inteira'),
     ('turns', 'Turnos jogados', 'Turnos já terminados em que era a vez do jogador'),
 ]
 
@@ -521,8 +523,9 @@ class GameSummaryView(View):
 
     def get(self, request, game_id):
         from lobby.models import Lobby
+        from .insights import is_land, match_story
         from .stats import (COUNTER_LABELS, LOG_GROUPS, RESULT_LIVE, RESULT_NONE, RESULT_WON,
-                            build_summary, format_duration, seat_result)
+                            action_rows, build_summary, format_duration, seat_result)
 
         player = get_current_player(request)
         if not player:
@@ -531,7 +534,9 @@ class GameSummaryView(View):
         game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
         seats = list(game.players.select_related(
             'player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
-        summary = build_summary(game, seats)
+        rows = action_rows(game)
+        summary = build_summary(game, seats, rows)
+        story = match_story(game, seats, rows, summary['commander_owners'])
         my_seat = next((seat for seat in seats if seat.player_id == player.id), None)
         finished = game.status == 'finished'
         titles = (game.table_state or {}).get('titles') or {}
@@ -540,6 +545,7 @@ class GameSummaryView(View):
             seat.result = seat_result(game, seat)
             seat.exit = summary['exits'].get(seat.id)
             seat.numbers = summary['numbers'][seat.id]
+            seat.numbers.update({key: story['digest']['seats'][seat.seat_position][key] for key in ('lands', 'searches')})
             seat.damage = summary['damage_taken'][seat.id]
             seat.marks = [
                 {'color': color, 'label': label, 'amount': int((seat.counters or {}).get(color) or 0)}
@@ -590,6 +596,33 @@ class GameSummaryView(View):
             number_rows.append({'label': 'Tempo médio por turno', 'hint': 'Do começo do turno até passar a vez',
                                 'cells': [seat.turn_average or '–' for seat in seats]})
 
+        # Dano de comandante por par: quem bateu em quem, do maior para o menor
+        pairs = sorted(
+            ({'attacker': hit['owner'], 'target': seat, 'name': hit['name'], 'amount': hit['amount'],
+              'lethal': hit['lethal'], 'share': min(round(100 * hit['amount'] / 21), 100)}
+             for seat in seats for hit in seat.damage if hit['owner']),
+            key=lambda pair: -pair['amount'])
+
+        # Cartas mais mexidas: a imagem vem das listas dos decks da partida
+        top_cards = story['top_cards']
+        if top_cards:
+            from decks.models import DeckCard
+            found = {card.name: card for seat in seats
+                     for card in (seat.deck.commander, seat.deck.partner_commander) if card}
+            lands = set()
+            for name, card_id, image, type_line in DeckCard.objects.filter(
+                    deck_id__in={seat.deck_id for seat in seats}, card__name__in=[c['name'] for c in top_cards],
+            ).values_list('card__name', 'card_id', 'card__image_normal', 'card__type_line'):
+                if is_land(type_line):
+                    lands.add(name)
+                found.setdefault(name, {'id': card_id, 'image_normal': image})
+            # Terreno baixado em outra fileira da mesa nao entra nas cartas mais mexidas
+            top_cards = [card for card in top_cards if card['name'] not in lands][:8]
+            for card in top_cards:
+                match = found.get(card['name'])
+                card['id'] = (match['id'] if isinstance(match, dict) else match.id) if match else None
+                card['image'] = ((match['image_normal'] if isinstance(match, dict) else match.image_normal) or '') if match else ''
+
         winner = game.winner if finished and game.winner_id else None
         hero_seat = next((seat for seat in seats if winner and seat.id == winner.id), ranked[0] if ranked else None)
         closing = summary['closing']
@@ -612,6 +645,10 @@ class GameSummaryView(View):
             'number_rows': number_rows,
             'has_damage': any(seat.damage for seat in seats),
             'show_life_chart': summary['life_events'] >= 2,
+            'story': story,
+            'pairs': pairs,
+            'top_cards': top_cards,
+            'show_pace': len(story['pace']) >= 3,
             'page_data': {
                 'players': [{
                     'seat': seat.seat_position, 'nickname': seat.player.nickname,
@@ -620,6 +657,7 @@ class GameSummaryView(View):
                 } for seat in seats],
                 'life': {seat.seat_position: summary['life_series'][seat.id] for seat in seats},
                 'last_turn': summary['last_turn'],
+                'pace': story['pace'],
                 'groups': [[key, label] for key, label, _types in LOG_GROUPS] + [['other', 'Outras']],
                 'log': summary['log'],
             },

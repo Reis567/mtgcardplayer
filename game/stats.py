@@ -122,11 +122,20 @@ def _life_change(action_type, data, text):
         return None
 
 
-def build_summary(game, seats):
+ACTION_COLUMNS = ('player_id', 'action_type', 'data', 'display_text', 'timestamp', 'turn_number')
+
+
+def action_rows(game):
+    """O registro inteiro da partida, em ordem, nas colunas que as analises leem."""
+    return list(GameAction.objects.filter(game=game).order_by('timestamp').values_list(
+        *ACTION_COLUMNS).iterator(chunk_size=2000))
+
+
+def build_summary(game, seats, rows=None):
     """Tudo o que a pagina da partida mostra alem dos dados do proprio GamePlayer.
 
     seats: GamePlayers da partida (com player e deck carregados), em ordem de assento.
-    Le o registro inteiro uma vez so.
+    rows: o registro ja lido (action_rows); sem isso, le o registro inteiro uma vez.
     """
     by_id = {seat.id: seat for seat in seats}
     by_name = {seat.player.nickname: seat for seat in seats}
@@ -146,9 +155,9 @@ def build_summary(game, seats):
     last_play = None
     index = 0
 
-    rows = GameAction.objects.filter(game=game).order_by('timestamp').values_list(
-        'player_id', 'action_type', 'data', 'display_text', 'timestamp', 'turn_number')
-    for player_id, action_type, data, text, timestamp, turn in rows.iterator(chunk_size=2000):
+    if rows is None:
+        rows = action_rows(game)
+    for player_id, action_type, data, text, timestamp, turn in rows:
         index += 1
         seat = by_id.get(player_id)
         data = data if isinstance(data, dict) else {}
@@ -299,6 +308,7 @@ def build_summary(game, seats):
         'seconds': play_seconds(game, last_play),
         'exits': exits,
         'damage_taken': damage_taken,
+        'commander_owners': {key: obj.owner_id for key, obj in commanders.items()},
         'casts': casts,
         'life_events': len(life_events),
         'life_series': series,
@@ -328,9 +338,17 @@ def _count(tally, result):
     tally[result] += 1
 
 
+MIN_SAMPLE = 3     # com menos partidas decididas que isso, porcentagem engana: vira "1 de 1"
+
+
 def _finish(tally):
     tally['decided'] = tally['won'] + tally['lost']
     tally['rate'] = _rate(tally['won'], tally['decided'])
+    tally['solid'] = tally['decided'] >= MIN_SAMPLE
+    if tally['solid']:
+        tally['rate_text'] = f"{tally['rate']}%"
+    else:
+        tally['rate_text'] = f"{tally['won']} de {tally['decided']}" if tally['decided'] else None
     return tally
 
 
@@ -422,11 +440,13 @@ def player_history(profile):
         'form': [seat.result for seat in seats if seat.result != RESULT_LIVE][:10],
         'time_total': format_duration(seconds_total) if seconds_total >= 60 else None,
         'time_average': format_duration(sum(timed) / len(timed)) if timed else None,
+        'timed': len(timed),
         'first_game': seats[-1].game.created_at if seats else None,
         'decks': deck_rows,
         'colors': color_rows,
         'rivals': rival_rows,
         'sizes': size_rows,
+        'table': table,
     }
 
 
@@ -493,6 +513,9 @@ def deck_history(deck):
                          key=lambda entry: (-entry['games'], entry['commander'].name.lower())),
         'form': [seat.result for seat in seats if seat.result != RESULT_LIVE][:10],
         'time_average': format_duration(sum(timed) / len(timed)) if timed else None,
+        'timed': len(timed),
         'turn_average': round(sum(turns) / len(turns)) if turns else None,
+        'turn_games': len(turns),
         'last_played': seats[0].game.created_at if seats else None,
+        'table': table,
     }

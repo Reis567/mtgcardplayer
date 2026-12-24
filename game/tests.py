@@ -271,7 +271,7 @@ class GameSummaryTests(TableTestCase):
         self.play_to_the_end()
         self.login(self.duda)
         # sessao, perfil (3x: middleware, view, barra), partida, jogadores, registro, comandantes, mesa
-        with self.assertNumQueries(9):
+        with self.assertNumQueries(10):
             response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Ana venceu')
@@ -343,3 +343,139 @@ class GameSummaryTests(TableTestCase):
     def test_partida_inexistente(self):
         self.login(self.ana)
         self.assertEqual(self.client.get(reverse('game_summary', args=[uuid.uuid4()])).status_code, 404)
+
+
+def script(game, start, steps):
+    """Registro com horario marcado. steps: (segundos desde o inicio, assento, tipo, texto, dados, turno)."""
+    Game.objects.filter(id=game.id).update(created_at=start)
+    GameAction.objects.filter(game=game).update(timestamp=start)
+    for seconds, seat, action_type, text, data, turn in steps:
+        action = log(game, seat, action_type, text, data, turn=turn)
+        GameAction.objects.filter(id=action.id).update(timestamp=start + timedelta(seconds=seconds))
+
+
+class InsightsTests(TableTestCase):
+    """Analises tiradas do registro: turnos, ordem, saidas, variacoes de vida e cartas."""
+
+    def setUp(self):
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+        self.caio = make_profile('Caio')
+        decks = [make_deck(p, f'Deck {p.nickname}') for p in (self.ana, self.bia, self.caio)]
+        self.game, (self.s_ana, self.s_bia, self.s_caio) = make_game(
+            list(zip((self.ana, self.bia, self.caio), decks)), lobby_name='Mesa das analises')
+        self.url = reverse('game_summary', args=[self.game.id])
+        self.commander = 'Comandante de Deck Ana'
+
+    def play(self):
+        """Bia comeca; Caio passa o turno 2 em 4 s; Bia zera Caio; Ana derruba Bia com o comandante."""
+        ana, bia, caio = self.s_ana, self.s_bia, self.s_caio
+        hit = 'Bia: dano de comandante de Comandante de Deck Ana'
+        script(self.game, timezone.now() - timedelta(hours=2), [
+            (0, bia, 'starting_player', 'Bia começa', {'seat': 1, 'roll': 17, 'player': 'Bia'}, 1),
+            (10, bia, 'zone_change', 'Bia baixou Forest', {'card': 'Forest', 'from': 'hand', 'to': 'battlefield', 'row': 'lands'}, 1),
+            (20, bia, 'zone_change', 'Bia baixou Sol Ring', {'card': 'Sol Ring', 'from': 'hand', 'to': 'battlefield', 'row': 'creatures'}, 1),
+            (25, bia, 'zone_change', 'Bia moveu uma carta', {'card': 'uma carta virada', 'from': 'hand', 'to': 'battlefield'}, 1),
+            (60, bia, 'turn_change', 'Turno 2 - Caio', {}, 2),
+            (64, caio, 'turn_change', 'Turno 3 - Ana', {}, 3),
+            (70, ana, 'zone_change', 'Ana conjurou o comandante', {'card': self.commander, 'from': 'command', 'to': 'battlefield'}, 3),
+            (80, ana, 'zone_change', 'Ana baixou Llanowar Elves', {'card': 'Llanowar Elves', 'from': 'hand', 'to': 'battlefield'}, 3),
+            (90, ana, 'life_change', f'{hit} 0 -> 10, vida 40 -> 30', {'target': 'Bia', 'commander': self.commander, 'old': 0, 'new': 10}, 3),
+            (95, ana, 'life_change', f'{hit} 10 -> 21, vida 30 -> 19', {'target': 'Bia', 'commander': self.commander, 'old': 10, 'new': 21}, 3),
+            (184, ana, 'turn_change', 'Turno 4 - Bia', {}, 4),
+            (200, bia, 'life_change', 'Caio: 40 -> 0', {'target': 'Caio', 'old': 40, 'new': 0}, 4),
+            (244, bia, 'turn_change', 'Turno 5 - Ana', {}, 5),
+            (250, ana, 'life_change', f'{hit} 21 -> 40, vida 19 -> 0', {'target': 'Bia', 'commander': self.commander, 'old': 21, 'new': 40}, 5),
+            (304, ana, 'manual', 'Ana embaralhou a biblioteca', {}, 5),
+        ])
+        GamePlayer.objects.filter(id__in=[bia.id, caio.id]).update(is_alive=False, has_lost=True, life=0)
+        GamePlayer.objects.filter(id=ana.id).update(has_won=True)
+        Game.objects.filter(id=self.game.id).update(status='finished', winner=ana, turn_number=5)
+        self.game.refresh_from_db()
+        return list(GamePlayer.objects.filter(game=self.game).select_related('player', 'deck__commander').order_by('seat_position'))
+
+    def digest(self):
+        from .insights import digests
+        seats = self.play()
+        return digests([self.game], {self.game.id: seats})[self.game.id]
+
+    def test_turnos_ordem_e_tempo(self):
+        value = self.digest()
+        self.assertEqual((value['size'], value['turns'], value['winner'], value['start']), (3, 5, 0, 1))
+        # (turno, de quem, segundos, jogadas): troca de turno e sorteio nao contam como jogada
+        self.assertEqual(value['turn_list'], [(1, 1, 60, 3), (2, 2, 4, 0), (3, 0, 120, 4), (4, 1, 60, 1), (5, 0, 60, 2)])
+        ana, bia, caio = (value['seats'][pos] for pos in (0, 1, 2))
+        self.assertEqual([seat['order'] for seat in (ana, bia, caio)], [2, 0, 1])
+        self.assertEqual((ana['turns'], ana['turn_seconds'], ana['longest']), (2, 180, (120, 3)))
+        self.assertEqual((bia['turns'], bia['turn_seconds']), (2, 120))
+        # Turno passado em menos de 10 s nao entra na media de tempo
+        self.assertEqual((caio['turns'], caio['skipped'], caio['turn_seconds']), (0, 1, 0))
+        self.assertEqual((value['turns_played'], value['turn_seconds']), (4, 300))
+
+    def test_saidas_colocacao_e_autor(self):
+        value = self.digest()
+        ana, bia, caio = (value['seats'][pos] for pos in (0, 1, 2))
+        self.assertEqual((ana['place'], bia['place'], caio['place']), (1, 2, 3))
+        self.assertIsNone(ana['exit'])
+        self.assertEqual(caio['exit'], {'order': 1, 'turn': 4, 'cause': 'life', 'commander': None, 'by': None})
+        # So o dano de comandante diz quem eliminou
+        self.assertEqual(bia['exit'], {'order': 2, 'turn': 5, 'cause': 'commander', 'commander': self.commander, 'by': 0})
+        # A lideranca so aparece quando alguem fica sozinho na frente
+        self.assertEqual([(lead['turn'], lead['pos'], lead['first']) for lead in value['leads']], [(4, 0, True)])
+
+    def test_variacoes_de_vida_juntam_cliques(self):
+        value = self.digest()
+        swings = [(s['pos'], s['before'], s['after'], s['turn'], s['by']) for s in value['swings']]
+        # Os dois cliques seguidos em Bia viram uma queda so (40 -> 19)
+        self.assertEqual(swings, [(2, 40, 0, 4, 1), (1, 40, 19, 3, 0), (1, 19, 0, 5, 0)])
+        self.assertEqual(value['swings'][1]['commanders'], [self.commander])
+
+    def test_cartas_e_comandante(self):
+        value = self.digest()
+        ana, bia = value['seats'][0], value['seats'][1]
+        self.assertEqual((ana['casts'], ana['cast_turn'], ana['cast_own_turn']), (1, 3, 1))
+        self.assertEqual(dict(ana['played']), {self.commander: 1, 'Llanowar Elves': 1})
+        # Terreno e carta escondida ficam fora das cartas jogadas
+        self.assertEqual((bia['lands'], bia['onto_field'], dict(bia['played'])), (1, 3, {'Sol Ring': 1}))
+        self.assertEqual(sorted(name for name, _uses, _pos in value['top_cards']),
+                         [self.commander, 'Llanowar Elves', 'Sol Ring'])
+
+    def test_resumo_guardado_nao_consulta_de_novo(self):
+        from .insights import digests
+        seats = self.play()
+        digests([self.game], {self.game.id: seats})
+        with self.assertNumQueries(0):
+            digests([self.game], {self.game.id: seats})
+
+    def test_pagina_da_partida_mostra_as_analises(self):
+        self.play()
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        story = response.context['story']
+        self.assertEqual((story['longest']['seat'].player.nickname, story['longest']['turn'], story['longest']['text']),
+                         ('Ana', 3, '2 min'))
+        self.assertEqual(story['skipped'], 1)
+        titles = [moment['title'] for moment in story['moments']]
+        self.assertEqual(titles[0], 'Bia começa a partida')
+        self.assertEqual(titles[-1], 'Ana vence')
+        self.assertIn('Caio sai da partida', titles)
+        self.assertEqual([(s['seat'].player.nickname, s['delta']) for s in story['swings']],
+                         [('Caio', -40), ('Bia', -21), ('Bia', -19)])
+        self.assertTrue(response.context['show_pace'])
+        self.assertEqual(response.context['page_data']['pace'][2], [3, 0, 120, 4])
+        for heading in ('Momentos da partida', 'Maiores variações de vida', 'Ritmo e tempo de cada um', 'Cartas mais mexidas'):
+            self.assertContains(response, heading)
+
+    def test_partida_sem_troca_de_turno_nao_inventa_tempo(self):
+        """Partida antiga ou curta: sem turnos no registro, o painel de ritmo nao aparece."""
+        GamePlayer.objects.filter(id=self.s_ana.id).update(has_won=True)
+        Game.objects.filter(id=self.game.id).update(status='finished', winner=self.s_ana)
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['show_pace'])
+        self.assertEqual(response.context['story']['swings'], [])
+        self.assertNotContains(response, 'Ritmo e tempo de cada um')
+        self.assertNotContains(response, 'Maiores variações de vida')
+        self.assertNotContains(response, 'Cartas mais mexidas')

@@ -86,6 +86,67 @@
     .life-tip i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
     .life-tip b { margin-left: auto; padding-left: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+    /* Momentos da partida */
+    .moments { list-style: none; margin: 0; padding: 8px 0; }
+    .moment { position: relative; display: grid; grid-template-columns: 34px 30px minmax(0, 1fr); align-items: start; gap: 12px; padding: 9px 20px; }
+    .moment::before { content: ''; position: absolute; left: 80px; top: 0; bottom: 0; width: 2px; background: var(--line-soft); }
+    .moment:first-child::before { top: 20px; }
+    .moment:last-child::before { bottom: calc(100% - 20px); }
+    .moment-turn { padding-top: 7px; text-align: right; font-size: .74rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .moment-dot { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--bone-2); background: var(--ink-4); border: 1px solid var(--line); }
+    .moment-dot .icon { width: 15px; height: 15px; }
+    .moment.is-blood .moment-dot { color: #f0a093; background: #3a1f1b; border-color: rgba(207, 86, 69, .4); }
+    .moment.is-brass .moment-dot { color: #1a1406; background: var(--brass); border-color: var(--brass); }
+    .moment-text { padding-top: 4px; min-width: 0; }
+    .moment-text b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+    .moment-text small { display: block; color: var(--bone-2); font-size: .84rem; }
+
+    /* Variacoes de vida, tempo, dano por par, cartas */
+    .two-up { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+    .two-up > .only { grid-column: 1 / -1; }
+    .mini-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+    .mini-title h3 { display: flex; align-items: center; gap: 9px; font-size: 1.05rem; }
+    .mini-title h3 .icon { color: var(--brass); }
+    .swing { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 20px; border-bottom: 1px solid var(--line-soft); }
+    .swing:last-child { border-bottom: 0; }
+    .swing b { display: block; font-weight: 600; }
+    .swing small { display: block; color: var(--bone-2); font-size: .82rem; }
+    .delta { min-width: 46px; padding: 3px 8px; border-radius: 7px; text-align: center; font-weight: 700; font-size: .9rem; font-variant-numeric: tabular-nums; }
+    .delta.is-down { color: #f0a093; background: var(--blood-wash); }
+    .delta.is-up { color: #a5dcb6; background: var(--moss-wash); }
+    .time-row { --player: var(--brass); padding: 12px 20px; border-bottom: 1px solid var(--line-soft); }
+    .time-row:last-child { border-bottom: 0; }
+    .time-head { display: flex; align-items: center; gap: 10px; }
+    .time-head b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .time-row .progress { margin: 8px 0 6px; }
+    .time-row .progress > span { background: var(--player); }
+    .time-row small { display: block; color: var(--bone-2); font-size: .82rem; }
+    .pace-chart { position: relative; height: 230px; touch-action: pan-y; }
+    .pace-chart svg { display: block; width: 100%; height: 100%; }
+    .pace-chart text { fill: var(--bone-3); font-size: 10.5px; font-family: var(--font-body); }
+    .pace-chart .axis-name { fill: var(--bone-2); font-size: 10.5px; font-weight: 600; }
+    .pair { display: grid; grid-template-columns: auto minmax(0, 1fr) 46px; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line-soft); }
+    .pair:last-child { border-bottom: 0; }
+    .pair-faces { display: inline-flex; align-items: center; gap: 6px; color: var(--bone-3); }
+    .pair-faces .icon { width: 14px; height: 14px; }
+    .pair b { display: block; font-weight: 600; }
+    .pair small { display: block; color: var(--bone-2); font-size: .82rem; }
+    .pair .progress { margin-top: 7px; }
+    .pair .progress > span { background: var(--blood); }
+    .pair-amount { text-align: right; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .pair-amount small { color: var(--bone-3); font-size: .7rem; font-weight: 500; }
+    .used { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 20px; border-bottom: 1px solid var(--line-soft); color: inherit; }
+    .used:last-child { border-bottom: 0; }
+    a.used:hover { background: var(--line-soft); color: inherit; }
+    .used-thumb { width: 56px; height: 40px; border-radius: 7px; overflow: hidden; background: var(--ink-3); }
+    .used-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
+    .used b { display: block; font-weight: 600; }
+    .used small { display: flex; align-items: center; gap: 6px; color: var(--bone-2); font-size: .82rem; }
+    .used small .avatar { --size: 16px; }
+    .used-count { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .used-count small { display: block; color: var(--bone-3); font-size: .72rem; font-weight: 500; }
+    .foot-note { padding: 10px 20px 13px; color: var(--bone-3); font-size: .78rem; border-top: 1px solid var(--line-soft); }
+
     /* Numeros por jogador */
     .table-scroll { overflow-x: auto; }
     .numbers { min-width: 100%; }
@@ -136,6 +197,13 @@
         .match-stats .stat-value { font-size: 1.25rem; }
         .seats { grid-template-columns: minmax(0, 1fr); }
         .life-chart { height: 210px; }
+        .pace-chart { height: 200px; }
+        .two-up { grid-template-columns: minmax(0, 1fr); }
+        .moment { grid-template-columns: 30px 30px minmax(0, 1fr); gap: 10px; padding: 9px 14px; }
+        .moment::before { left: 68px; }
+        .mini-title, .swing, .time-row, .pair, .used, .foot-note { padding-left: 14px; padding-right: 14px; }
+        .mini-title .tiny { display: none; }
+        .swing .truncate, .pair .truncate { white-space: normal; overflow: visible; }
         .numbers th, .numbers td { padding: 9px 10px; }
         .numbers td:first-child { min-width: 118px; font-size: .86rem; }
         .numbers td:first-child small { display: none; }
@@ -281,12 +349,114 @@
         </div>
     </section>
 
+    {% if story.moments|length > 1 %}
+    <section class="block" id="momentos">
+        <div class="block-title"><h2>{% icon 'path' %} Momentos da partida</h2>{% if story.lead_changes %}<span class="tiny dim">a liderança de vida mudou de mãos {{ story.lead_changes }} vez{{ story.lead_changes|pluralize:"es" }}</span>{% endif %}</div>
+        <div class="panel panel-flush">
+            <ol class="moments">
+                {% for item in story.moments %}
+                <li class="moment {% if item.tone %}is-{{ item.tone }}{% endif %}">
+                    <span class="moment-turn" title="Turno {{ item.turn }}">T{{ item.turn }}</span>
+                    <span class="moment-dot">{% icon item.icon %}</span>
+                    <span class="moment-text"><b>{{ item.title }}</b>{% if item.text %}<small>{{ item.text }}</small>{% endif %}</span>
+                </li>
+                {% endfor %}
+            </ol>
+            <div class="foot-note">Tirado do registro de jogadas. A liderança é de quem termina o turno sozinho com a maior vida.</div>
+        </div>
+    </section>
+    {% endif %}
+
     {% if show_life_chart %}
     <section class="block">
         <div class="block-title"><h2>{% icon 'chart-line' %} Vida ao longo da partida</h2><span class="tiny dim">cada degrau é uma mudança de vida</span></div>
         <div class="panel">
             <div class="life-legend" id="lifeLegend"></div>
             <div class="life-chart" id="lifeChart" role="img" aria-label="Vida de cada jogador a cada turno. A vida final está no cartão de cada jogador."></div>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if story.swings or pairs %}
+    <section class="block" id="vida">
+        <div class="two-up">
+            {% if story.swings %}
+            <div class="panel panel-flush {% if not pairs %}only{% endif %}">
+                <div class="mini-title"><h3>{% icon 'heartbeat' %} Maiores variações de vida</h3></div>
+                {% for swing in story.swings %}
+                <div class="swing">
+                    {% avatar swing.seat.player 'sm' %}
+                    <span style="min-width: 0">
+                        <b class="truncate">{{ swing.seat.player.nickname }}: {{ swing.before }} para {{ swing.after }}</b>
+                        <small>Turno {{ swing.turn }}{% if swing.own_turn %}, o dele{% elif swing.turn_seat %}, de {{ swing.turn_seat.player.nickname }}{% endif %}{% if swing.commanders %} &middot; dano de comandante de {{ swing.commanders|join:" e " }}{% endif %}{% if swing.by %} &middot; anotado por {{ swing.by.player.nickname }}{% endif %}</small>
+                    </span>
+                    <span class="delta {% if swing.delta < 0 %}is-down{% else %}is-up{% endif %}">{% if swing.delta > 0 %}+{% else %}&minus;{% endif %}{{ swing.delta|cut:"-" }}</span>
+                </div>
+                {% endfor %}
+                <div class="foot-note">Cliques seguidos na vida do mesmo jogador contam como uma variação só. A mesa anota de quem é o turno, não quem causou o dano.</div>
+            </div>
+            {% endif %}
+
+            {% if pairs %}
+            <div class="panel panel-flush {% if not story.swings %}only{% endif %}">
+                <div class="mini-title"><h3>{% icon 'sword' %} Dano de comandante</h3><span class="tiny dim">quem bateu em quem</span></div>
+                {% for pair in pairs %}
+                <div class="pair" title="{{ pair.amount }} de dano de comandante; 21 eliminam">
+                    <span class="pair-faces">{% avatar pair.attacker.player 'sm' %}{% icon 'arrow-right' %}{% avatar pair.target.player 'sm' %}</span>
+                    <span style="min-width: 0">
+                        <b class="truncate">{{ pair.attacker.player.nickname }} em {{ pair.target.player.nickname }}</b>
+                        <small class="truncate">com {{ pair.name }}{% if pair.lethal %} &middot; letal{% endif %}</small>
+                        <div class="progress"><span style="width: {{ pair.share }}%"></span></div>
+                    </span>
+                    <span class="pair-amount">{{ pair.amount }}<small> de 21</small></span>
+                </div>
+                {% endfor %}
+                <div class="foot-note">Total que ficou anotado na mesa ao fim da partida.</div>
+            </div>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if story.time_rows %}
+    <section class="block" id="ritmo">
+        <div class="block-title"><h2>{% icon 'hourglass' %} Ritmo e tempo de cada um</h2>{% if story.longest %}<span class="tiny dim">turno mais longo: T{{ story.longest.turn }}, de {{ story.longest.seat.player.nickname }}, {{ story.longest.text }}</span>{% endif %}</div>
+        <div class="two-up">
+            {% if show_pace %}
+            <div class="panel">
+                <div class="life-legend" id="paceLegend"></div>
+                <div class="pace-chart" id="paceChart" role="img" aria-label="Duração e número de jogadas de cada turno. Os mesmos números por jogador estão na lista ao lado."></div>
+            </div>
+            {% endif %}
+            <div class="panel panel-flush {% if not show_pace %}only{% endif %}">
+                {% for row in story.time_rows %}
+                <div class="time-row" style="--player: {{ row.seat.player.avatar_color|default:'#c9a24b' }}">
+                    <div class="time-head">{% avatar row.seat.player 'sm' %}<span class="truncate">{{ row.seat.player.nickname }}</span><b>{{ row.total|default:"–" }}</b></div>
+                    <div class="progress" title="{{ row.share }}% do tempo de turno da partida"><span style="width: {{ row.share }}%"></span></div>
+                    <small>{% if row.turns %}{{ row.turns }} turno{{ row.turns|pluralize }} &middot; média {{ row.average }} &middot; mais longo {{ row.longest }} (T{{ row.longest_turn }}){% else %}sem turno jogado{% endif %}</small>
+                </div>
+                {% endfor %}
+                <div class="foot-note">Tempo com a vez, do começo do turno até passar.{% if story.skipped %} {{ story.skipped }} turno{{ story.skipped|pluralize }} passado{{ story.skipped|pluralize }} em menos de 10 segundos fica{{ story.skipped|pluralize:"m" }} fora da média.{% endif %}</div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if top_cards %}
+    <section class="block" id="cartas">
+        <div class="block-title"><h2>{% icon 'cards' %} Cartas mais mexidas</h2><span class="tiny dim">sem terrenos nem fichas</span></div>
+        <div class="panel panel-flush">
+            {% for card in top_cards %}
+            {% if card.id %}<a class="used" href="/cards/card/{{ card.id }}/">{% else %}<div class="used">{% endif %}
+                <span class="used-thumb">{% if card.image %}<img src="{{ card.image|art }}" alt="" loading="lazy">{% endif %}</span>
+                <span style="min-width: 0">
+                    <b class="truncate">{{ card.name }}</b>
+                    {% if card.seat %}<small>{% avatar card.seat.player 'xs' %}<span class="truncate">{{ card.seat.player.nickname }}</span></small>{% endif %}
+                </span>
+                <span class="used-count">{{ card.uses }}<small>jogada{{ card.uses|pluralize }}</small></span>
+            {% if card.id %}</a>{% else %}</div>{% endif %}
+            {% endfor %}
+            <div class="foot-note">Vezes em que a carta foi virada, desvirada, movida ou recebeu marcador.</div>
         </div>
     </section>
     {% endif %}
@@ -420,6 +590,95 @@
         drawLife();
         var resizeTimer;
         window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawLife, 120); });
+    }
+
+    /* ---------------- Ritmo: duracao e jogadas de cada turno ---------------- */
+    var pace = document.getElementById('paceChart');
+
+    function clockText(seconds) {
+        var minutes = Math.floor(seconds / 60), rest = seconds % 60;
+        return minutes ? minutes + ' min' + (rest ? ' ' + (rest < 10 ? '0' : '') + rest + ' s' : '') : rest + ' s';
+    }
+
+    /* Dois jogadores podem ter a mesma cor: o segundo ganha listras, o terceiro pontos */
+    function near(a, b) {
+        var d = 0;
+        for (var i = 1; i < 7; i += 2) d += Math.abs(parseInt(a.substr(i, 2), 16) - parseInt(b.substr(i, 2), 16));
+        return d < 90;
+    }
+    var FILL = {}, PATTERNS = '';
+    DATA.players.forEach(function (p, index) {
+        var rank = DATA.players.slice(0, index).filter(function (q) { return near(color(q), color(p)); }).length;
+        if (!rank) { FILL[p.seat] = color(p); return; }
+        var id = 'paceFill' + p.seat;
+        PATTERNS += rank === 1
+            ? '<pattern id="' + id + '" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" fill="#131b19"/><rect width="2" height="4" fill="' + color(p) + '"/></pattern>'
+            : '<pattern id="' + id + '" patternUnits="userSpaceOnUse" width="4" height="4"><rect width="4" height="4" fill="#131b19"/><circle cx="2" cy="2" r="1.3" fill="' + color(p) + '"/></pattern>';
+        FILL[p.seat] = 'url(#' + id + ')';
+    });
+
+    function drawPace() {
+        var width = pace.clientWidth, height = pace.clientHeight;
+        if (!width) return;
+        var rows = DATA.pace, m = { l: 34, r: 8, t: 16, b: 22 }, gap = 26;
+        var inner = height - m.t - m.b - gap, topH = Math.round(inner * .64), lowH = inner - topH;
+        var lowTop = m.t + topH + gap;
+        var maxMin = Math.max.apply(null, rows.map(function (r) { return r[2]; })) / 60;
+        var stepMin = maxMin > 20 ? 10 : maxMin > 8 ? 5 : maxMin > 4 ? 2 : 1;
+        maxMin = Math.max(stepMin, Math.ceil(maxMin / stepMin) * stepMin);
+        var maxActs = Math.max.apply(null, rows.map(function (r) { return r[3]; }));
+        var stepActs = maxActs > 200 ? 100 : maxActs > 80 ? 50 : maxActs > 30 ? 20 : maxActs > 12 ? 10 : 5;
+        maxActs = Math.max(stepActs, Math.ceil(maxActs / stepActs) * stepActs);
+        var slot = (width - m.l - m.r) / rows.length, bar = Math.max(2, Math.min(slot - 2, 26));
+        var svg = '';
+        for (var y = 0; y <= maxMin; y += stepMin) {
+            var py = m.t + topH - y / maxMin * topH;
+            svg += '<line x1="' + m.l + '" x2="' + (width - m.r) + '" y1="' + py + '" y2="' + py + '" stroke="' + (y === 0 ? '#3b4d49' : '#22302d') + '"/>' +
+                '<text x="' + (m.l - 7) + '" y="' + (py + 4) + '" text-anchor="end">' + y + '</text>';
+        }
+        for (var a = 0; a <= maxActs; a += stepActs) {
+            var pa = lowTop + lowH - a / maxActs * lowH;
+            svg += '<line x1="' + m.l + '" x2="' + (width - m.r) + '" y1="' + pa + '" y2="' + pa + '" stroke="' + (a === 0 ? '#3b4d49' : '#22302d') + '"/>';
+            if (a === 0 || a === maxActs) svg += '<text x="' + (m.l - 7) + '" y="' + (pa + 4) + '" text-anchor="end">' + a + '</text>';
+        }
+        svg += '<text class="axis-name" x="' + m.l + '" y="10">minutos por turno</text>' +
+            '<text class="axis-name" x="' + m.l + '" y="' + (lowTop - 8) + '">jogadas por turno</text>';
+        var every = Math.max(1, Math.ceil(rows.length / Math.max(1, Math.floor((width - m.l - m.r) / 40))));
+        rows.forEach(function (r, i) {
+            var p = PLAYERS[r[1]], x = m.l + i * slot + (slot - bar) / 2;
+            var h = r[2] / 60 / maxMin * topH, ha = r[3] / maxActs * lowH;
+            if (h > 0) svg += '<rect x="' + x + '" y="' + (m.t + topH - Math.max(h, 1.5)) + '" width="' + bar + '" height="' + Math.max(h, 1.5) + '" rx="' + Math.min(3, bar / 2) + '" fill="' + (p ? FILL[p.seat] : '#56625d') + '"' + (p && FILL[p.seat] !== color(p) ? ' stroke="' + color(p) + '" stroke-width="1"' : '') + '/>';
+            if (ha > 0) svg += '<rect x="' + x + '" y="' + (lowTop + lowH - Math.max(ha, 1.5)) + '" width="' + bar + '" height="' + Math.max(ha, 1.5) + '" rx="' + Math.min(2, bar / 2) + '" fill="#7d857e"/>';
+            if (i % every === 0) svg += '<text x="' + (x + bar / 2) + '" y="' + (height - 6) + '" text-anchor="middle">T' + r[0] + '</text>';
+        });
+        svg += '<rect id="paceBand" y="' + m.t + '" height="' + (height - m.t - m.b) + '" width="' + slot + '" fill="#e8e2d0" opacity=".07" visibility="hidden"/>';
+        pace.innerHTML = '<svg viewBox="0 0 ' + width + ' ' + height + '" aria-hidden="true"><defs>' + PATTERNS + '</defs>' + svg + '</svg><div class="life-tip" id="paceTip" hidden></div>';
+
+        var band = pace.querySelector('#paceBand'), tip = pace.querySelector('#paceTip');
+        function move(event) {
+            var box = pace.getBoundingClientRect();
+            var i = Math.min(rows.length - 1, Math.max(0, Math.floor((event.clientX - box.left - m.l) / slot)));
+            var r = rows[i], p = PLAYERS[r[1]];
+            band.setAttribute('x', m.l + i * slot); band.setAttribute('visibility', 'visible');
+            tip.innerHTML = '<h5>Turno ' + r[0] + '</h5>' +
+                (p ? '<div><i style="background:' + color(p) + '"></i>' + esc(p.nickname) + '</div>' : '') +
+                '<div>Duração<b>' + clockText(r[2]) + '</b></div><div>Jogadas<b>' + r[3] + '</b></div>';
+            tip.hidden = false;
+            var left = m.l + (i + 1) * slot + 8;
+            if (left + tip.offsetWidth > width) left = m.l + i * slot - tip.offsetWidth - 8;
+            tip.style.left = Math.max(0, left) + 'px';
+        }
+        function leave() { band.setAttribute('visibility', 'hidden'); tip.hidden = true; }
+        pace.onpointermove = move; pace.onpointerdown = move; pace.onpointerleave = leave;
+    }
+
+    if (pace && DATA.pace.length) {
+        document.getElementById('paceLegend').innerHTML = DATA.players.map(function (p) {
+            return '<span class="life-key"><svg width="14" height="14" aria-hidden="true"><rect x=".5" y=".5" width="13" height="13" rx="3" fill="' + FILL[p.seat] + '" stroke="' + color(p) + '"/></svg>' + UI.avatar(p, 'xs') + esc(p.nickname) + '</span>';
+        }).join('') + '<span class="life-key"><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="#7d857e"/></svg>jogadas</span>';
+        drawPace();
+        var paceTimer;
+        window.addEventListener('resize', function () { clearTimeout(paceTimer); paceTimer = setTimeout(drawPace, 120); });
     }
 
     /* ---------------- Destaque do maior numero de cada linha ---------------- */
