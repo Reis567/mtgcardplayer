@@ -541,6 +541,57 @@ UNDO_MERGE_SECONDS = 1.5   # jogadas iguais em sequencia (virar dez cartas) volt
 _undo = {}
 
 
+# REPLAY: a pilha de desfazer tambem fica no banco (realtime/undo_store.py), para um reinicio
+# do servico nao a apagar. `_undo` continua sendo a lista com que a mesa trabalha: quem
+# registra ou tira jogadas dela nao muda nada. O que muda e que ela e trazida do banco na
+# primeira vez que o processo mexe na partida (undo_load) e regravada depois de cada jogada
+# (undo_persist, na mesma transacao da jogada).
+def undo_load(game_id):
+    from . import undo_store
+    undo_store.load(_undo, str(game_id), _snapshot_tables(), UNDO_DEPTH)
+
+
+def undo_persist(game_id, undo_cid=None):
+    from . import undo_store
+    undo_store.persist(_undo, str(game_id), undo_cid)
+
+
+def undo_already_done(game_id, cid):
+    """REPLAY: reenvio de um pedido de desfazer que ja valeu (a lista de ids sobrevive ao reinicio)."""
+    from . import undo_store
+    return undo_store.already_undone(str(game_id), cid)
+
+
+def undo_committed(game_id):
+    from . import undo_store
+    undo_store.committed(str(game_id))
+
+
+def undo_expired(game):
+    """REPLAY: partida terminada ha mais tempo que o prazo do golpe final: nao se desfaz mais.
+
+    E o mesmo prazo com que a pilha guardada e descartada num reinicio; aqui ele vale
+    tambem para a pilha que ficou na memoria do processo."""
+    from . import undo_store
+    return undo_store.finished_too_long(game.status, game.finished_at)
+
+
+def undo_clear(game_id):
+    """REPLAY: partida encerrada fora da mesa (botao das paginas): a pilha some de vez."""
+    from . import undo_store
+    undo_store.clear(_undo, str(game_id))
+
+
+def replay_frame(game, kind='turn'):
+    """REPLAY: guarda o retrato publico da mesa (fim de turno ou fim de partida) para o replay.
+
+    So o que quem assiste ve; a montagem e a gravacao ficam em game/replay.py e uma falha
+    la nao atrapalha a jogada.
+    """
+    from game.replay import record_frame
+    record_frame(game, kind)
+
+
 def _snapshot_tables():
     from game.models import Game, GamePlayer, GameObject
     return (
@@ -588,6 +639,7 @@ def restore_snapshot(game_id, snap):
 
 
 def undo_info(game_id):
+    undo_load(game_id)   # REPLAY: depois de um reinicio, a pilha volta do banco
     stack = _undo.get(str(game_id))
     if not stack:
         return None
@@ -1518,7 +1570,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'notes': notes,
                 'daynight': table_now.get('daynight'),
                 # Quem pode desfazer agora (so o autor da ultima jogada da mesa) e o que seria desfeito
-                'undo': undo_info(game.id),
+                'undo': None if undo_expired(game) else undo_info(game.id),   # REPLAY: prazo do golpe final
                 # Relogio: inicio da partida, inicio do turno e tempo somado de cada jogador
                 'clock': {
                     'now': time.time(),
@@ -1577,6 +1629,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if done is not None:
                 # Reenvio depois de uma queda: a jogada ja valeu, so a resposta se perdeu
                 return {**done, 'duplicate': True}
+        undo_load(game_key)   # REPLAY: pilha de desfazer que o processo anterior deixou
+        if action == 'undo' and cid and undo_already_done(game_key, cid):
+            # REPLAY: a resposta se perdeu, o servico reiniciou e a tela reenviou o mesmo pedido:
+            # aquele desfazer ja valeu, e repetir voltaria outra jogada
+            return {'success': True, 'duplicate': True}
         with transaction.atomic():
             if action == 'undo':
                 result = self._undo_last()
@@ -1600,6 +1657,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         del stack[:-UNDO_DEPTH]
                 elif done and action in UNDO_BARRIERS:
                     _undo.pop(game_key, None)
+            # REPLAY: o banco fica igual a pilha, na transacao da jogada
+            undo_persist(game_key, cid if action == 'undo' and isinstance(result, dict) and result.get('success') else None)
+        undo_committed(game_key)   # REPLAY: a transacao fechou, a gravacao da pilha valeu
         _rev[0] += 1
         if isinstance(result, dict):
             result['rev'] = _rev[0]
@@ -1623,6 +1683,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         entry = stack[-1]
         if entry['seat'] != self.seat:
             return {'success': False, 'error': 'A última jogada da mesa não foi sua.'}
+        # REPLAY: partida encerrada a mao (sem vencedor) nao aceita desfazer, como nao aceita jogada
+        if Game.objects.filter(id=self.game_id, status='finished', winner__isnull=True).exists():
+            return {'success': False, 'error': 'Esta partida foi encerrada.'}
+        # REPLAY: com vencedor, o golpe final so se desfaz dentro do prazo (mesmo sem reinicio)
+        ended = Game.objects.filter(id=self.game_id, status='finished').only('status', 'finished_at').first()
+        if ended is not None and undo_expired(ended):
+            return {'success': False, 'error': 'Esta partida já terminou há tempo demais para desfazer.'}
         with _table_lock(self.game_id):
             current = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
             restore_snapshot(game_key, entry['snap'])
@@ -2146,6 +2213,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     game.status = 'finished'
                     game.finished_at = timezone.now()
                     save_game(game)
+                    replay_frame(game, 'end')   # REPLAY: a mesa como ficou
                     # Mesmo registro que o botao "Encerrar partida" das paginas (game.views.close_game)
                     Lobby.objects.filter(game_id=game.id).exclude(status='finished').update(status='finished')
                     GameAction.objects.create(
@@ -3132,6 +3200,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             game.status = 'finished'
             game.finished_at = timezone.now()
             save_game(game)
+            replay_frame(game, 'end')   # REPLAY: a mesa como ficou
 
     def _revive_player(self, game, target):
         """Desfaz uma eliminacao; se ela tinha encerrado a partida, reabre."""
@@ -3160,6 +3229,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         active = alive_players[(current_idx + 1) % len(alive_players)]
 
+        replay_frame(game, 'turn')   # REPLAY: a mesa no fim do turno, antes de qualquer mudanca
         old_seat = game.active_player_seat
         game.active_player_seat = active.seat_position
         game.turn_number += 1

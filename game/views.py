@@ -163,6 +163,13 @@ class GameView(View):
         data = json.loads(request.body)
         action = data.get('action')
 
+        # REPLAY: este caminho antigo muda a partida sem passar pela mesa nem pela pilha de
+        # desfazer. O que ele fizer nao pode ser atropelado por um desfazer de antes dele.
+        if action in ('move_card', 'tap_card', 'change_life', 'add_counter', 'remove_counter',
+                      'next_phase', 'next_turn', 'draw_card', 'shuffle_library', 'concede'):
+            from realtime.consumers import undo_clear
+            undo_clear(game.id)
+
         if action == 'move_card':
             return self.handle_move_card(game, game_player, data)
         elif action == 'tap_card':
@@ -454,6 +461,11 @@ def close_game(game, game_player):
 
     game.status = 'finished'
     game.finished_at = now
+    # REPLAY: partida encerrada nao guarda jogada para desfazer (nem na memoria, nem no banco)
+    from realtime.consumers import undo_clear
+    undo_clear(game.id)
+    from .replay import record_frame
+    record_frame(game, 'end')   # REPLAY: a mesa como ficou
     nickname = game_player.player.nickname
     GameAction.objects.create(
         game=game,
@@ -670,3 +682,40 @@ class GameSummaryView(View):
             },
             'active_page': 'lobby',
         })
+
+
+class GameReplayView(View):
+    """REPLAY: a partida turno a turno (mesa gravada no fim de cada turno + jogadas do registro).
+
+    So leitura. Ve quem pode ver a pagina da partida (qualquer perfil com o acesso da mesa).
+    Com a partida em andamento, vai ate o ultimo turno ja terminado: o retrato so tem o que
+    quem assiste ve, entao nao mostra mao nem biblioteca de ninguem.
+    """
+
+    def get(self, request, game_id):
+        from lobby.models import Lobby
+        from .replay import replay_data
+        from .stats import action_rows
+
+        player = get_current_player(request)
+        if not player:
+            return redirect('login')
+
+        game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
+        seats = list(game.players.select_related('player', 'deck__commander'))
+        data = replay_data(game, seats, action_rows(game))
+        finished = game.status == 'finished'
+        winner = game.winner if finished and game.winner_id else None
+        return render(request, 'game/game_replay.html', {
+            'game': game,
+            'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
+            'seats': seats,
+            'my_seat': next((seat for seat in seats if seat.player_id == player.id), None),
+            'finished': finished,
+            'winner': winner,
+            'no_result': finished and not winner,
+            'has_frames': data['frames'] > 0,
+            'page_data': data,
+            'active_page': 'lobby',
+        })
+

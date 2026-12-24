@@ -20,6 +20,45 @@ RANKING_TOP = 5       # posicoes do placar visiveis sem expandir
 LIVE_GAME_DAYS = 3    # partida aberta ha mais tempo que isso nao aparece mais como "em andamento"
 
 
+# REPLAY: partidas dos outros que estao rolando agora, para assistir a partir do inicio
+HOME_WATCH_GAMES = 6  # quantas aparecem no inicio
+WATCH_HOURS = 12      # sem jogada ha mais tempo que isso, a partida nao esta "rolando"
+
+
+def watchable_games(player, now=None):
+    """Partidas em andamento em que `player` NAO esta sentado, da jogada mais recente para a mais antiga.
+
+    Quem abre uma delas cai na mesa como espectador (game.views.GameView): ve o que e publico,
+    sem mao de ninguem. A partida em que o jogador esta sentado fica de fora: ela ja aparece
+    no alto do inicio, com "Voltar para a partida".
+    """
+    from game.models import Game
+    from game.stats import format_duration, last_plays
+
+    now = now or timezone.now()
+    games = list(Game.objects.filter(
+        status__in=('active', 'mulligans', 'paused'), created_at__gte=now - timedelta(days=LIVE_GAME_DAYS),
+    ).exclude(players__player=player).select_related('lobby').prefetch_related(
+        'players__player', 'players__deck__commander').order_by('-created_at')[:40])
+    plays = last_plays(games)
+    recent = []
+    for game in games:
+        seats = list(game.players.all())
+        last = plays.get(game.id) or game.created_at
+        # Partida so de perfis ocultos ou de teste nao aparece para a turma
+        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.active for seat in seats):
+            continue
+        game.seats = seats
+        game.last_play = last
+        game.title = getattr(getattr(game, 'lobby', None), 'name', '') or 'Partida de Commander'
+        game.since = format_duration((now - game.created_at).total_seconds())
+        game.art = next((seat.deck.commander.image_normal for seat in seats
+                         if seat.deck and seat.deck.commander and seat.deck.commander.image_normal), '')
+        recent.append(game)
+    recent.sort(key=lambda game: game.last_play, reverse=True)
+    return recent[:HOME_WATCH_GAMES]
+
+
 def decks_for(player):
     """Todos os decks validos (a mesa compartilha), com os do jogador primeiro."""
     return Deck.visible().filter(is_valid=True).select_related('commander', 'owner').annotate(
@@ -68,6 +107,7 @@ class LobbyListView(View):
         # Clique duplo ou mesa esquecida deixam partidas abertas: todas precisam ter como encerrar
         more_live = len(my_seats) > HOME_LIVE_GAMES
         my_seats = my_seats[:HOME_LIVE_GAMES]
+        watch_games = watchable_games(player, now)   # REPLAY: partidas dos outros, para assistir
 
         own = Deck.visible().filter(owner=player)
         my_decks = list(own.select_related('commander', 'partner_commander').annotate(
@@ -104,6 +144,7 @@ class LobbyListView(View):
             'has_decks': has_decks,
             'my_seats': my_seats,
             'more_live': more_live,
+            'watch_games': watch_games,   # REPLAY
             'my_decks': my_decks,
             'my_deck_total': my_deck_total,
             'deck_add_tile': len(my_decks) % 3 != 0,

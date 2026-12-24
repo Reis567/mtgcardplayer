@@ -230,3 +230,59 @@ class GameAction(models.Model):
 
     def __str__(self):
         return f"[T{self.turn_number}] {self.display_text}"
+
+
+# REPLAY: desfazer que sobrevive ao reinicio do servico. Uma linha por jogada que da para
+# voltar (as ultimas de cada partida), com o retrato das linhas da partida de antes dela,
+# comprimido. Quem grava e le e realtime/undo_store.py; a mesa continua usando a lista em
+# memoria de realtime/consumers.py, que e recarregada daqui quando o processo recomeca.
+class GameUndoEntry(models.Model):
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name='undo_entries')
+    seat = models.PositiveSmallIntegerField()
+    action = models.CharField(max_length=40)
+    label = models.CharField(max_length=80)
+    snap = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return f"Desfazer {self.action} (assento {self.seat})"
+
+
+# REPLAY: ate onde a pilha de desfazer acompanhou a partida.
+# last_action diz ate onde o registro (GameAction) da partida tinha ido na ultima vez em que
+# a mesa gravou a pilha: se o registro andou sem a pilha ver (versao anterior do servico no
+# ar, jogada por outro caminho), a pilha gravada nao vale mais e e descartada ao ser lida.
+# undo_cids sao os ids dos ultimos pedidos de desfazer aplicados (separados por espaco): o
+# reenvio de um deles depois de um reinicio nao desfaz outra jogada.
+class GameUndoMark(models.Model):
+    game = models.OneToOneField(Game, on_delete=models.CASCADE, primary_key=True, related_name='undo_mark')
+    last_action = models.BigIntegerField(default=0)
+    undo_cids = models.CharField(max_length=600, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Marca do desfazer ({self.game_id})"
+
+
+# REPLAY: retrato publico da mesa no fim de cada turno e no fim da partida (o que quem
+# assiste ve: campo, vida, marcadores, cemiterio, exilio e as contagens de mao e de
+# biblioteca; nunca as cartas da mao nem a ordem da biblioteca). Um por turno: turno
+# desfeito e passado de novo regrava o mesmo. Quem monta e le e game/replay.py.
+class GameReplayFrame(models.Model):
+    KIND_CHOICES = [('turn', 'Fim do turno'), ('end', 'Fim da partida')]
+
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name='replay_frames')
+    turn = models.PositiveIntegerField()
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES, default='turn')
+    data = models.BinaryField()
+    saved_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['turn']
+        unique_together = ['game', 'turn']
+
+    def __str__(self):
+        return f"Retrato do turno {self.turn} ({self.kind})"
