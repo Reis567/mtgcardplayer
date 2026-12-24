@@ -34,6 +34,10 @@ ORACLE = {
                                       '{T}: Add one mana of any color.'),
     'Urborg, Tomb of Yawgmoth': ('Legendary Land', 'Each land is a Swamp in addition to its other land types.'),
     'Blood Moon': ('Enchantment', 'Nonbasic lands are Mountains.'),
+    'Darksteel Mutation': ('Enchantment \u2014 Aura', 'Enchant creature\nEnchanted creature is an Insect artifact creature '
+                           'with base power and toughness 0/1 and has indestructible, and it loses all other '
+                           'abilities, card types, and creature types.'),
+    'Prismatic Omen': ('Enchantment', 'Lands you control are every basic land type in addition to their other types.'),
     'Goblin Electromancer': ('Creature \u2014 Goblin Wizard', 'Instant and sorcery spells you cast cost {1} less to cast.'),
     'Thalia, Guardian of Thraben': ('Legendary Creature \u2014 Human Soldier',
                                     'First strike\nNoncreature spells cost {1} more to cast.'),
@@ -51,6 +55,42 @@ ORACLE = {
     'Bloom Tender': ('Creature \u2014 Elf Druid', '{T}: For each color among permanents you control, add one mana '
                                                   'of that color.'),
     'Reliquary Tower': ('Land', 'You have no maximum hand size.\n{T}: Add {C}.'),
+    'Null Rod': ('Artifact', "Activated abilities of artifacts can't be activated."),
+    'Karn, the Great Creator': ('Legendary Planeswalker \u2014 Karn',
+                                "Activated abilities of artifacts your opponents control can't be activated.\n"
+                                '+1: Until your next turn, up to one target noncreature artifact becomes an artifact '
+                                'creature with power and toughness each equal to its mana value.\n'
+                                '\u22122: You may reveal an artifact card you own from outside the game or choose a '
+                                'face-up artifact card you own in exile. Put that card into your hand.'),
+    'Cursed Totem': ('Artifact', "Activated abilities of creatures can't be activated."),
+    'Harbinger of the Seas': ('Creature \u2014 Merfolk Wizard', 'Nonbasic lands are Islands.'),
+    'Celestial Dawn': ('Enchantment', 'Lands you control are Plains.\nNonland permanents you control are white. The '
+                                      "same is true for spells you control and nonland cards you own that aren't on "
+                                      'the battlefield.\nYou may spend white mana as though it were mana of any '
+                                      'color. You may spend other mana only as though it were colorless mana.'),
+    'Yasharn, Implacable Earth': ('Legendary Creature \u2014 Elemental Boar',
+                                  'When Yasharn enters, search your library for a basic Forest card and a basic '
+                                  'Plains card, reveal those cards, put them into your hand, then shuffle.\n'
+                                  "Players can't pay life or sacrifice nonland permanents to cast spells or "
+                                  'activate abilities.'),
+    "Karn's Sylex": ('Legendary Artifact', "Karn's Sylex enters tapped.\nPlayers can't pay life to cast spells or to "
+                                           "activate abilities that aren't mana abilities.\n{X}, {T}, Exile Karn's "
+                                           'Sylex: Destroy each nonland permanent with mana value X or less. Activate '
+                                           'only as a sorcery.'),
+    'Mana Confluence': ('Land', '{T}, Pay 1 life: Add one mana of any color.'),
+    'Contamination': ('Enchantment', 'At the beginning of your upkeep, sacrifice this enchantment unless you '
+                                     'sacrifice a creature.\nIf a land is tapped for mana, it produces {B} instead of '
+                                     'any other type and amount.'),
+    'Manabarbs': ('Enchantment', 'Whenever a player taps a land for mana, this enchantment deals 1 damage to that player.'),
+    "Mirari's Wake": ('Enchantment', 'Creatures you control get +1/+1.\nWhenever you tap a land for mana, add one '
+                                     'mana of any type that land produced.'),
+    'Imprisoned in the Moon': ('Enchantment \u2014 Aura', 'Enchant creature, land, or planeswalker\nEnchanted permanent '
+                                                          'is a colorless land with "{T}: Add {C}" and loses all other '
+                                                          'card types and abilities.'),
+    'Joraga Treespeaker': ('Creature \u2014 Elf Druid',
+                           'Level up {1}{G} ({1}{G}: Put a level counter on this. Level up only as a sorcery.)\n'
+                           'LEVEL 1-4\n1/2\n{T}: Add {G}{G}.\nLEVEL 5+\n1/4\n'
+                           'Elves you control have "{T}: Add {G}{G}."'),
 }
 
 
@@ -176,6 +216,7 @@ class AutopayPaymentTests(AutopayBase):
         summary = [text for text in texts if 'com o Auto-Pay' in text]
         self.assertEqual(len(summary), 1)
         self.assertIn('pagou {2}{G} por Cultivate', summary[0])
+        self.assertTrue(summary[0].endswith(': virou 3 Forest'), summary[0])    # fontes iguais juntas, sem cortar
         entry = GameAction.objects.get(game=self.game, action_type='cast_spell')
         self.assertEqual(entry.data['sources'], ['Forest', 'Forest', 'Forest'])
 
@@ -476,6 +517,253 @@ class AutopayPaymentTests(AutopayBase):
         preview = self.preview(self.a, spell)
         self.assertTrue(self.confirm(self.a, spell, preview, row='lands')['success'])
         self.assertEqual(self.fresh(spell).battlefield_row, 'lands')
+
+
+class AutopayTableEffectTests(AutopayBase):
+    """AUTOPAY-15 a 18: efeitos do campo que desligam ou trocam a mana das fontes."""
+
+    def entry(self, preview, obj):
+        return [source for source in preview['sources'] if source['id'] == str(obj.id)][0]
+
+    def test_null_rod_desliga_os_artefatos(self):
+        ring = self.permanent(self.a, 'Sol Ring')
+        stone = self.in_hand(self.a, 'Mind Stone', '{2}', 'Artifact')
+        self.assertTrue(self.preview(self.a, stone)['plan']['payable'])
+        self.permanent(self.b, 'Null Rod')
+        preview = self.preview(self.a, stone)
+        self.assertEqual((preview['plan']['payable'], preview['plan']['taps']), (False, []))
+        entry = self.entry(preview, ring)
+        self.assertEqual((entry['options'], entry['auto']), ([], False))
+        self.assertEqual(entry['blocked'], 'Null Rod no campo: habilidades de artefatos não podem ser ativadas')
+        # Nem escolhendo a dedo: a fonte e recusada e nada e pago
+        forced = self.preview(self.a, stone, sources=[str(ring.id)])
+        self.assertEqual(forced['invalid_sources'], [str(ring.id)])
+        before = self.snapshot()
+        self.assertEqual(self.confirm(self.a, stone, forced)['code'], 'invalid')
+        self.assertEqual(self.snapshot(), before)
+        # Com terrenos o pagamento continua, sem o Sol Ring
+        self.permanent(self.a, 'Island')
+        self.permanent(self.a, 'Island')
+        preview = self.pay(self.a, stone)
+        self.assertEqual(sorted(tap['name'] for tap in preview['plan']['taps']), ['Island', 'Island'])
+        self.assertFalse(self.fresh(ring).is_tapped)
+
+    def test_karn_so_desliga_os_artefatos_dos_oponentes(self):
+        ring = self.permanent(self.a, 'Sol Ring')
+        stone = self.in_hand(self.a, 'Mind Stone', '{2}', 'Artifact')
+        mine = self.permanent(self.a, 'Karn, the Great Creator')
+        self.assertEqual(self.tapped_ids(self.preview(self.a, stone)), [str(ring.id)])
+        mine.delete()
+        self.permanent(self.b, 'Karn, the Great Creator')
+        preview = self.preview(self.a, stone)
+        self.assertFalse(preview['plan']['payable'])
+        self.assertIn('Karn, the Great Creator', self.entry(preview, ring)['blocked'])
+
+    def test_cursed_totem_desliga_as_criaturas(self):
+        elf = self.permanent(self.a, 'Llanowar Elves')
+        spell = self.in_hand(self.a, 'Rancor', '{G}', 'Enchantment \u2014 Aura', colors='G')
+        self.assertEqual(self.tapped_ids(self.preview(self.a, spell)), [str(elf.id)])
+        self.permanent(self.b, 'Cursed Totem')
+        preview = self.preview(self.a, spell)
+        self.assertFalse(preview['plan']['payable'])
+        self.assertEqual(self.entry(preview, elf)['blocked'], 'Cursed Totem no campo: habilidades de criaturas não podem ser ativadas')
+
+    def test_harbinger_of_the_seas_transforma_terreno_nao_basico_em_ilha(self):
+        tower = self.permanent(self.a, 'Command Tower')
+        tomb = self.permanent(self.a, 'Ancient Tomb')
+        self.permanent(self.b, 'Harbinger of the Seas')
+        bolt = self.in_hand(self.a, 'Lightning Bolt', '{R}', 'Instant', colors='R')
+        self.assertFalse(self.preview(self.a, bolt)['plan']['payable'])       # a Command Tower so da {U}
+        self.assertEqual([option['mana'] for option in self.entry(self.preview(self.a, bolt), tower)['options']], [['U']])
+        # A Ancient Tomb e uma Ilha: uma mana azul, sem dano
+        stone = self.in_hand(self.a, 'Mind Stone', '{2}', 'Artifact')
+        preview = self.pay(self.a, stone)
+        self.assertEqual(sorted(tap['mana'][0] for tap in preview['plan']['taps']), ['U', 'U'])
+        self.assertEqual((preview['plan']['life_loss'], self.life()), (0, 40))
+        self.assertIn('Harbinger of the Seas', self.entry(preview, tomb)['notes'][0])
+
+    def test_prismatic_omen_da_todas_as_cores_so_aos_terrenos_de_quem_a_controla(self):
+        # AUTOPAY-26: "Lands you control are every basic land type": a Forest tambem e Ilha
+        forest = self.permanent(self.a, 'Forest')
+        omen = self.permanent(self.b, 'Prismatic Omen')
+        spell = self.in_hand(self.a, 'Magica azul', '{U}', colors='U')
+        self.assertFalse(self.preview(self.a, spell)['plan']['payable'])      # a do oponente nao vale para mim
+        omen.delete()
+        self.permanent(self.a, 'Prismatic Omen')
+        preview = self.preview(self.a, spell)
+        self.assertEqual((self.tapped_ids(preview), preview['plan']['taps'][0]['mana']), ([str(forest.id)], ['U']))
+        # com Blood Moon o resultado depende da ordem de entrada: manual
+        self.permanent(self.a, 'Command Tower')
+        self.permanent(self.b, 'Blood Moon')
+        self.assertEqual(self.preview(self.a, spell)['manual']['code'], 'effect')
+
+    def test_efeitos_de_terreno_que_se_misturam_deixam_o_pagamento_manual(self):
+        self.permanent(self.a, 'Command Tower')
+        self.permanent(self.b, 'Blood Moon')
+        bolt = self.in_hand(self.a, 'Lightning Bolt', '{R}', 'Instant', colors='R')
+        self.assertTrue(self.preview(self.a, bolt)['plan']['payable'])
+        harbinger = self.permanent(self.b, 'Harbinger of the Seas')
+        preview = self.preview(self.a, bolt)
+        self.assertEqual(preview['manual']['code'], 'effect')
+        self.assertIn('Blood Moon', preview['manual']['text'])
+        self.assertIn('Harbinger of the Seas', preview['manual']['text'])
+        harbinger.delete()
+        # Blood Moon com a minha Chromatic Lantern nao tem duvida: Montanha que tambem gera qualquer cor
+        self.permanent(self.a, 'Chromatic Lantern', tapped=True)
+        blue = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
+        preview = self.preview(self.a, blue)
+        self.assertIsNone(preview['manual'])
+        self.assertEqual((preview['plan']['payable'], preview['plan']['taps'][0]['name'], preview['plan']['taps'][0]['mana']),
+                         (True, 'Command Tower', ['U']))
+        # ... mas com Urborg (outro efeito de tipo de terreno) depende da ordem de entrada: manual
+        self.permanent(self.b, 'Urborg, Tomb of Yawgmoth')
+        self.assertEqual(self.preview(self.a, blue)['manual']['code'], 'effect')
+
+    def test_celestial_dawn_so_muda_a_mesa_de_quem_a_controla(self):
+        self.permanent(self.a, 'Mountain')
+        bolt = self.in_hand(self.a, 'Lightning Bolt', '{R}', 'Instant', colors='R')
+        theirs = self.permanent(self.b, 'Celestial Dawn')
+        self.assertTrue(self.preview(self.a, bolt)['plan']['payable'])
+        theirs.delete()
+        self.permanent(self.a, 'Celestial Dawn')
+        preview = self.preview(self.a, bolt)
+        self.assertEqual(preview['manual']['code'], 'effect')
+        self.assertIsNone(preview['plan'])
+
+    def test_contamination_e_manabarbs_deixam_o_pagamento_manual(self):
+        # AUTOPAY-18: o servidor sabe que os numeros estariam errados, entao nao sugere plano
+        for name in ('Contamination', 'Manabarbs'):
+            self.permanent(self.a, 'Island')
+            self.permanent(self.a, 'Island')
+            spell = self.in_hand(self.a, 'Counterspell', '{U}{U}', 'Instant', colors='U')
+            ready = self.preview(self.a, spell)
+            self.assertTrue(ready['plan']['payable'])
+            effect = self.permanent(self.b, name)
+            before = self.snapshot()
+            # A previa de antes ficou velha: nada e pago
+            self.assertEqual(self.confirm(self.a, spell, ready)['code'], 'stale')
+            preview = self.preview(self.a, spell)
+            self.assertEqual(preview['manual']['code'], 'effect')
+            self.assertIn(name, preview['manual']['text'])
+            self.assertIsNone(preview['plan'])
+            self.assertEqual(preview['warnings'], [])
+            self.assertEqual(self.confirm(self.a, spell, preview)['code'], 'manual')
+            self.assertEqual(self.snapshot(), before)
+            effect.delete()
+
+    def test_mana_a_mais_so_avisa(self):
+        self.permanent(self.a, 'Island')
+        spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
+        self.permanent(self.a, "Mirari's Wake")
+        preview = self.preview(self.a, spell)
+        self.assertIsNone(preview['manual'])
+        self.assertTrue(preview['plan']['payable'])
+        self.assertEqual((preview['warnings'], preview['held']), (["Mirari's Wake"], []))
+
+    def test_aura_que_pode_estar_numa_fonte_minha_a_tira_da_sugestao(self):
+        # AUTOPAY-15: a mesa nao guarda em que permanente a aura esta. O que ela pode ter atingido fica
+        # fora da sugestao (o jogador marca, se nao foi); o resto continua automatico.
+        island = self.permanent(self.a, 'Island')
+        ring = self.permanent(self.a, 'Sol Ring')
+        stone = self.in_hand(self.a, 'Mind Stone', '{2}', 'Artifact')
+        opt = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
+        ready = self.preview(self.a, opt)
+        self.assertEqual((ready['plan']['payable'], ready['held']), (True, []))
+        moon = self.permanent(self.b, 'Imprisoned in the Moon')     # encanta criatura, terreno ou planeswalker
+        self.assertEqual(self.confirm(self.a, opt, ready)['code'], 'stale')
+        preview = self.preview(self.a, stone)
+        self.assertEqual(preview['held'], ['Imprisoned in the Moon'])
+        self.assertEqual(self.tapped_ids(preview), [str(ring.id)])            # artefato: a aura nao encanta
+        self.assertEqual((self.entry(preview, island)['auto'], self.entry(preview, ring)['auto']), (False, True))
+        self.assertIn('Imprisoned in the Moon está no campo e pode estar nesta permanente', self.entry(preview, island)['warn'])
+        preview = self.preview(self.a, opt)
+        self.assertEqual((preview['plan']['payable'], preview['plan']['taps'], preview['manual']), (False, [], None))
+        # o jogador sabe que a aura nao esta na Island dele: marca e paga
+        chosen = self.preview(self.a, opt, sources=[str(island.id)])
+        self.assertTrue(chosen['plan']['payable'])
+        self.assertTrue(self.confirm(self.a, opt, chosen)['success'])
+        self.assertTrue(self.fresh(island).is_tapped)
+        moon.delete()
+        # aura que so encanta criatura nao mexe com terreno nem artefato
+        self.permanent(self.b, 'Darksteel Mutation')
+        forest = self.permanent(self.a, 'Forest')
+        preview = self.preview(self.a, stone)
+        self.assertEqual((preview['held'], self.entry(preview, forest)['auto']), ([], True))
+        self.assertEqual(sorted(self.tapped_ids(preview)), [str(ring.id)])
+
+    def test_yasharn_ninguem_paga_vida(self):
+        confluence = self.permanent(self.a, 'Mana Confluence')
+        self.permanent(self.a, 'Island')
+        self.permanent(self.b, 'Yasharn, Implacable Earth')
+        dismember = self.in_hand(self.a, 'Dismember', '{1}{B/P}{B/P}', 'Instant', colors='B')
+        preview = self.preview(self.a, dismember, phyrexian=[0, 1])
+        self.assertEqual(preview['request']['phyrexian'], [])
+        self.assertEqual(preview['cost']['no_life'], 'Yasharn, Implacable Earth')
+        self.assertEqual((preview['plan']['payable'], preview['plan']['life_loss']), (False, 0))
+        self.assertEqual(self.entry(preview, confluence)['blocked'], 'Yasharn, Implacable Earth no campo: ninguém pode pagar vida')
+        self.assertEqual(self.entry(preview, confluence)['options'], [])
+
+    def test_karns_sylex_so_proibe_a_vida_para_conjurar(self):
+        confluence = self.permanent(self.a, 'Mana Confluence')
+        self.permanent(self.b, "Karn's Sylex")
+        probe = self.in_hand(self.a, 'Gitaxian Probe', '{U/P}', 'Sorcery', colors='U')
+        preview = self.preview(self.a, probe, phyrexian=[0])
+        self.assertEqual(preview['request']['phyrexian'], [])
+        # ... mas a habilidade de mana da Mana Confluence continua podendo pedir vida
+        self.assertEqual(self.tapped_ids(preview), [str(confluence.id)])
+        self.assertEqual(preview['plan']['life_loss'], 1)
+
+    def test_carta_de_nivel_fica_para_o_jogador(self):
+        # AUTOPAY-16
+        self.permanent(self.a, 'Joraga Treespeaker')
+        self.permanent(self.a, 'Forest')
+        spell = self.in_hand(self.a, 'Cultivate', '{2}{G}', colors='G')
+        preview = self.preview(self.a, spell)
+        self.assertFalse(preview['plan']['payable'])
+        self.assertEqual([source['name'] for source in preview['sources']], ['Forest'])
+        self.assertEqual(preview['unrecognized'], ['Joraga Treespeaker'])
+
+    def test_nivel_de_classe_e_aftermath(self):
+        # Classe no nivel 1 (a mesa nao sabe o nivel): a reducao do nivel 2 nao e cobrada a menos
+        talent = card("Artist's Talent", 'Enchantment \u2014 Class', text=(
+            '(Gain the next level as a sorcery to add its ability.)\n'
+            'Whenever you cast a noncreature spell, you may discard a card. If you do, draw a card.\n'
+            '{2}{R}: Level 2\nNoncreature spells you cast cost {1} less to cast.\n{2}{R}: Level 3\n'
+            'If a source you control would deal noncombat damage to an opponent or a permanent an opponent '
+            'controls, it deals that much damage plus 2 instead.'))
+        GameObject.objects.create(game=self.game, card=talent, owner=self.a, controller=self.a, zone='battlefield')
+        for _ in range(5):
+            self.permanent(self.a, 'Plains')
+        spell = self.in_hand(self.a, 'Cultivate', '{2}{G}', colors='G')
+        preview = self.preview(self.a, spell)
+        self.assertEqual((preview['cost']['final'], preview['cost']['rules']), ('{2}{G}', []))
+        self.assertEqual(preview['cost_warnings'], ["Artist's Talent"])
+        # Aftermath: Dawn so se conjura do cemiterio; da mao o Auto-Pay so oferece (e so paga) Dusk
+        dusk = self.in_hand(self.a, 'Dusk // Dawn', '{2}{W}{W} // {3}{W}{W}', 'Sorcery // Sorcery', colors='W',
+                            layout='split', back_face_name='Dawn', back_face_mana_cost='{3}{W}{W}',
+                            back_face_type_line='Sorcery',
+                            back_face_oracle_text='Aftermath (Cast this spell only from your graveyard. Then exile '
+                                                  'it.)\nReturn all creature cards with power 2 or less from your '
+                                                  'graveyard to your hand.')
+        preview = self.preview(self.a, dusk, face=1)
+        self.assertEqual([face['name'] for face in preview['faces']], ['Dusk'])
+        self.assertEqual((preview['face'], preview['cost']['final']), (0, '{2}{W}{W}'))
+
+    def test_17_vida_paga_nao_passa_da_vida_que_se_tem(self):
+        # AUTOPAY-17: Gitaxian Probe com 1 de vida nao e paga com vida, nem com lethal_ok
+        GamePlayer.objects.filter(id=self.a.id).update(life=1)
+        probe = self.in_hand(self.a, 'Gitaxian Probe', '{U/P}', 'Sorcery', colors='U')
+        preview = self.preview(self.a, probe, phyrexian=[0])
+        self.assertEqual((preview['plan']['payable'], preview['plan']['life_loss']), (False, 0))
+        self.assertEqual(preview['cost']['phyrexian'][0]['can_life'], False)
+        before = self.snapshot()
+        result = self.confirm(self.a, probe, preview, lethal_ok=True)
+        self.assertEqual((result['success'], result['code']), (False, 'unpayable'))
+        self.assertEqual(self.snapshot(), before)
+        # Mana Confluence com vida 0: nao pode ser virada
+        GamePlayer.objects.filter(id=self.a.id).update(life=0)
+        self.permanent(self.a, 'Mana Confluence')
+        self.assertFalse(self.preview(self.a, probe)['plan']['payable'])
 
 
 class AutopaySafetyTests(AutopayBase):

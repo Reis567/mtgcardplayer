@@ -17,7 +17,7 @@ from engine.assist.plan import (
     unread_cost_lines,
 )
 from engine.assist.solver import Choice, Source, solve
-from engine.assist.sources import flexibility, read_card, spell_allows
+from engine.assist.sources import Option, effect_on_mana, flexibility, read_card, spell_allows
 
 BASIC = {
     'Plains': ('Basic Land \u2014 Plains', '({T}: Add {W}.)'),
@@ -85,6 +85,14 @@ CARDS = {
                                  'color identity. When that mana is spent to cast a creature spell that shares a '
                                  'creature type with your commander, scry 1. (Look at the top card of your '
                                  'library. You may put that card on the bottom.)'),
+    'Tropical Island': ('Land \u2014 Forest Island', '({T}: Add {G} or {U}.)'),
+    'Badlands': ('Land \u2014 Swamp Mountain', '({T}: Add {B} or {R}.)'),
+    'Rakdos Carnarium': ('Land', 'This land enters tapped.\nWhen this land enters, return a land you control to '
+                                 "its owner's hand.\n{T}: Add {B}{R}."),
+    'Joraga Treespeaker': ('Creature \u2014 Elf Druid',
+                           'Level up {1}{G} ({1}{G}: Put a level counter on this. Level up only as a sorcery.)\n'
+                           'LEVEL 1-4\n1/2\n{T}: Add {G}{G}.\nLEVEL 5+\n1/4\n'
+                           'Elves you control have "{T}: Add {G}{G}."'),
 }
 IDENTITY = ('U', 'R')
 
@@ -295,7 +303,156 @@ class SourceTests(SimpleTestCase):
         self.assertIn(('lands_any_color', None), read('Chromatic Lantern').grants)
         self.assertEqual(manas('Chromatic Lantern'), {'W', 'U', 'B', 'R', 'G'})
         self.assertIn(('all_lands_type', 'Swamp'), read('Urborg, Tomb of Yawgmoth').grants)
-        self.assertIn(('nonbasic_mountains', None), read('Blood Moon').grants)
+        self.assertIn(('nonbasic_type', 'Mountain'), read('Blood Moon').grants)
+
+    def grants(self, text, type_line='Enchantment', name='Carta'):
+        return read_card(name, type_line, text, {}).grants
+
+    def test_efeitos_que_desligam_fontes_sao_lidos(self):
+        # AUTOPAY-15: a familia do Null Rod, a do Blood Moon e a do Yasharn, linha inteira
+        self.assertEqual(self.grants("Activated abilities of artifacts can't be activated."),
+                         [('no_activate', (('artifact',), 'all'))])
+        self.assertEqual(self.grants("Activated abilities of creatures can't be activated."),
+                         [('no_activate', (('creature',), 'all'))])
+        self.assertEqual(self.grants("Activated abilities of artifacts your opponents control can't be activated."),
+                         [('no_activate', (('artifact',), 'opponents'))])
+        self.assertEqual(self.grants("Activated abilities of artifacts, creatures, and planeswalkers can't be activated."),
+                         [('no_activate', (('artifact', 'creature'), 'all'))])
+        # AUTOPAY-26: Prismatic Omen, Dryad of the Ilysian Grove, Leyline of the Guildpact
+        self.assertEqual(self.grants('Lands you control are every basic land type in addition to their other types.'),
+                         [('my_lands_type', name) for name in ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest')])
+        self.assertEqual(self.grants('All lands are Islands in addition to their other types.'), [('all_lands_type', 'Island')])
+        # "unless they're mana abilities": nao toca na mana, nao vira nada
+        self.assertEqual(self.grants("Activated abilities of artifacts and creatures can't be activated unless "
+                                     "they're mana abilities."), [])
+        self.assertEqual(self.grants('Nonbasic lands are Islands.'), [('nonbasic_type', 'Island')])
+        self.assertEqual(self.grants('All lands are Islands in addition to their other types.'), [('all_lands_type', 'Island')])
+        self.assertEqual(self.grants('Lands you control are Swamps in addition to their other types.'),
+                         [('my_lands_type', 'Swamp')])
+        self.assertEqual(self.grants("Players can't pay life or sacrifice nonland permanents to cast spells or "
+                                     'activate abilities.'), [('no_pay_life', 'all')])
+        self.assertEqual(self.grants("Players can't pay life or sacrifice creatures to cast spells or activate abilities."),
+                         [('no_pay_life', 'all')])
+        self.assertEqual(self.grants("Players can't pay life to cast spells or to activate abilities that aren't "
+                                     'mana abilities.'), [('no_pay_life', 'spells')])
+
+    def test_efeito_que_muda_a_mana_da_mesa(self):
+        # O que vale para a mesa inteira e nao e calculado BLOQUEIA o plano; o que vale para uma
+        # permanente que a mesa nao sabe qual e, ou e mana a mais, so avisa.
+        cases = {
+            'If a land is tapped for mana, it produces {B} instead of any other type and amount.': ('block', 'all'),
+            'If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.': ('block', 'all'),
+            'At the beginning of each player\'s upkeep, that player chooses a color. Until end of turn, lands tapped '
+            'for mana produce mana of the chosen color instead of any other color.': ('block', 'all'),
+            'Whenever a player taps a land for mana, this enchantment deals 1 damage to that player.': ('block', 'all'),
+            'Whenever a player taps a nonbasic land for mana, this enchantment deals 1 damage to that player.': ('block', 'all'),
+            'Whenever a player taps a land for mana, that player adds one mana of any type that land produced, and '
+            'this enchantment deals 1 damage to the player.': ('block', 'all'),
+            'Whenever a land is tapped for mana, return it to its owner\'s hand.': ('block', 'all'),
+            'Whenever an opponent taps a land for mana, tap all lands that player controls.': ('block', 'opponents'),
+            'Whenever you tap a nonbasic land for mana, each opponent creates a Food token.': ('block', 'you'),
+            'Lands you control are Plains.': ('block', 'you'),
+            'You may spend white mana as though it were mana of any color. You may spend other mana only as though '
+            'it were colorless mana.': ('block', 'you'),
+            'As long as ~ has a conqueror counter on him, nonbasic lands are Mountains.': ('block', 'all'),
+            'All creatures lose all abilities and have base power and toughness 1/1.': ('block', 'all'),
+            'Creatures lose all abilities.': ('block', 'all'),
+            'Other creatures you control lose all abilities, can\'t gain abilities, and get +2/+2.': ('block', 'you'),
+            'All lands lose all abilities except mana abilities.': ('block', 'all'),
+            'Hypertoxic Miasma \u2014 All lands have "{T}: Add one mana of any color" and lose all other abilities.': ('block', 'all'),
+            'Creatures with flying can\'t attack or block, and their activated abilities with {T} in their costs '
+            'can\'t be activated.': ('block', 'all'),
+            "Players can't pay life.": ('block', 'all'),
+            # ---- pode estar numa fonte minha: a mesa nao sabe em quem a aura esta, nem que nome foi escolhido
+            'Enchanted permanent is a colorless land with "{T}: Add {C}" and loses all other card types and abilities.': ('harm', None),
+            'Enchanted creature is an Insect artifact creature with base power and toughness 0/1 and has '
+            'indestructible, and it loses all other abilities, card types, and creature types.': ('harm', None),
+            'Enchanted land is a Swamp.': ('harm', None),
+            'Enchanted land is an Island.': ('harm', None),
+            'Enchanted permanent is a colorless Forest land.': ('harm', None),
+            'Enchanted creature can\'t attack or block, and its activated abilities can\'t be activated.': ('harm', None),
+            'Activated abilities of sources with the chosen name can\'t be activated.': ('harm', None),
+            # ---- so aviso: ja passou (habilidade ativada, gatilho)
+            '+1: Target artifact or creature loses all abilities and becomes a green Elk creature with base power '
+            'and toughness 3/3.': ('warn', None),
+            '{T}: Target land becomes an Island until end of turn.': ('warn', None),
+            # ---- mana a mais: o plano continua valendo
+            'Whenever you tap a land for mana, add one mana of any type that land produced.': ('warn', None),
+            'Whenever a player taps a land for mana, that player adds one mana of any type that land produced.': ('warn', None),
+            'Whenever a Forest is tapped for mana, its controller adds an additional {G}.': ('warn', None),
+            'Whenever enchanted land is tapped for mana, its controller adds an additional {G}.': ('warn', None),
+            'If you tap a permanent for mana, it produces twice as much of that mana instead.': ('warn', None),
+            'Creatures you control have "{T}: Add one mana of any color."': ('warn', None),
+            'You may spend mana as though it were mana of any color.': ('warn', None),
+            # ---- nao mexe na mana
+            'Cards in graveyards lose all abilities.': (None, None),
+            'Landfall \u2014 Whenever a land you control enters, put a +1/+1 counter on this creature. If that land '
+            'is a Forest, put two +1/+1 counters on this creature instead.': (None, None),
+            'Activated abilities of lands your opponents control can\'t be activated unless they\'re mana abilities.': (None, None),
+            'Nonlegendary creatures enchanted player controls have base power and toughness 3/3 and lose all creature types.': (None, None),
+            'Whenever an opponent taps a Mountain for mana, you may gain 1 life.': (None, None),
+            "You may have this Vehicle enter as a copy of a creature an opponent controls, except it's a Vehicle "
+            'artifact with crew 3 and it loses all other card types.': (None, None),
+            '~ Formula \u2014 When ~ enters, up to one other target creature loses all abilities and becomes a green ~ '
+            'creature with base power and toughness 4/4.': ('warn', None),
+            'Flying': (None, None),
+        }
+        for line, expected in cases.items():
+            self.assertEqual(effect_on_mana(line), expected, line)
+
+    def test_aura_diz_em_que_tipo_de_permanente_pode_estar(self):
+        def kinds(text, type_line='Enchantment \u2014 Aura'):
+            return [value[0] for kind, value in read_card('Carta', type_line, text, {}).grants if kind == 'target_effect']
+        everything, nonland = ('land', 'creature', 'artifact', 'other'), ('creature', 'artifact', 'other')
+        self.assertEqual(kinds('Enchant land\nWhen ~ enters, draw a card.\nEnchanted land is an Island.'), [('land',)])
+        self.assertEqual(kinds('Enchant nonland permanent\nEnchanted permanent loses all abilities.'), [nonland])
+        self.assertEqual(kinds('Bestow {5}{G}\nEnchanted creature loses all abilities and is a green Elk creature with '
+                               'base power and toughness 3/3.', 'Enchantment Creature \u2014 Elk'), [('creature',)])
+        # Alpine Moon: so os terrenos dos oponentes de quem a controla
+        self.assertEqual(read_card('Alpine Moon', 'Enchantment', 'As ~ enters, choose a nonbasic land card name.\nLands your '
+                                   'opponents control with the chosen name lose all land types and abilities, and they '
+                                   'gain "{T}: Add one mana of any color."', {}).grants,
+                         [('target_effect', (('land',), 'opponents'))])
+        self.assertEqual(kinds('Enchant creature\nEnchanted creature is an Insect artifact creature with base power and '
+                               'toughness 0/1 and has indestructible, and it loses all other abilities, card types, '
+                               'and creature types.'), [('creature',)])
+        self.assertEqual(kinds('Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with '
+                               '"{T}: Add {C}" and loses all other card types and abilities.'), [('land', 'creature')])
+        self.assertEqual(kinds('Enchant permanent\nEnchanted permanent is a colorless Forest land.'), [everything])
+        self.assertEqual(kinds("As ~ enters, choose a nonland card name.\nActivated abilities of sources with the chosen "
+                               "name can't be activated.", 'Artifact Creature \u2014 Phyrexian Horror'), [nonland])
+        # mana a mais numa aura nao tira fonte de ninguem
+        self.assertEqual(kinds('Enchant Forest\nWhenever enchanted Forest is tapped for mana, its controller adds an '
+                               'additional one mana of the chosen color.'), [])
+
+    def test_metade_com_aftermath_nao_e_conjurada_da_mao(self):
+        faces = C.spell_faces('Dusk // Dawn', '{2}{W}{W} // {3}{W}{W}', 'Sorcery // Sorcery', 'split', 'Dawn',
+                              '{3}{W}{W}', 'Sorcery', 'Aftermath (Cast this spell only from your graveyard. Then '
+                              'exile it.)\nReturn all creature cards with power 2 or less from your graveyard to your hand.')
+        self.assertEqual([(face.name, face.mana_cost) for face in faces], [('Dusk', '{2}{W}{W}')])
+
+    def test_nivel_de_classe_nao_e_adivinhado(self):
+        # A mesa nao sabe o nivel da Classe: a reducao do nivel 2 nao e aplicada, vira aviso
+        talent = ('(Gain the next level as a sorcery to add its ability.)\n'
+                  'Whenever you cast a noncreature spell, you may discard a card. If you do, draw a card.\n'
+                  '{2}{R}: Level 2\nNoncreature spells you cast cost {1} less to cast.\n{2}{R}: Level 3\n'
+                  'If a source you control would deal noncombat damage to an opponent or a permanent an opponent '
+                  'controls, it deals that much damage plus 2 instead.')
+        self.assertEqual(read_cost_rules("Artist's Talent", talent, True), [])
+        self.assertEqual(unread_cost_lines(talent), ['Noncreature spells you cast cost {1} less to cast.'])
+        # O que a Classe tem no nivel 1 continua valendo; habilidade de mana de nivel fica para o jogador
+        klass = ('(Gain the next level as a sorcery to add its ability.)\n{T}: Add {G}.\n{1}{G}: Level 2\n'
+                 '{T}: Add {G}{G}.\n{3}{G}: Level 3\nLands you control have "{T}: Add one mana of any color."')
+        found = read_card('Classe de teste', 'Enchantment \u2014 Class', klass, {})
+        self.assertEqual([''.join(option.mana) for option in found.options], ['G'])
+        self.assertEqual(found.unknown, ['{T}: Add {G}{G}.'])
+        self.assertEqual(found.grants, [('unknown_effect', None)])
+
+    def test_carta_de_nivel_nao_vira_fonte(self):
+        # AUTOPAY-16: "{T}: Add {G}{G}." so vale com marcadores de nivel, que o Auto-Pay nao le
+        found = read('Joraga Treespeaker')
+        self.assertEqual(found.options, [])
+        self.assertEqual(found.unknown, ['{T}: Add {G}{G}.'])
 
     def test_habilidade_dada_a_outras_cartas_nao_vira_fonte(self):
         found = read_card('Cryptolith Rite', 'Enchantment',
@@ -499,7 +656,7 @@ class PaymentTests(SimpleTestCase):
         self.assertTrue(preview('{G/W}{G/W}', ['Forest', 'Forest'])['plan']['payable'])
         result = preview('{G/W}{G/W}', ['Forest', 'Island'])
         self.assertFalse(result['plan']['payable'])
-        self.assertEqual(result['plan']['missing'], ['{W/G}'])
+        self.assertEqual(result['plan']['missing'], ['{G/W}'])     # como esta na carta: e o simbolo que tem desenho
 
     def test_13_hibrido_deixa_a_cor_certa_para_o_resto_do_custo(self):
         # {G/W}{W}: a Plains tem de ir para o {W}, e o hibrido fica com a Forest
@@ -546,7 +703,7 @@ class PaymentTests(SimpleTestCase):
         result = preview('{U/P}', ['Island'])
         self.assertEqual(tapped_names(result), ['Island'])
         self.assertEqual(result['plan']['life_loss'], 0)
-        self.assertEqual(result['cost']['phyrexian'], [{'index': 0, 'symbol': '{U/P}', 'life': False}])
+        self.assertEqual(result['cost']['phyrexian'], [{'index': 0, 'symbol': '{U/P}', 'life': False, 'can_life': True}])
         # Sem mana azul o Auto-Pay NAO decide pagar vida sozinho: diz o que falta
         missing = preview('{U/P}', ['Mountain'])
         self.assertFalse(missing['plan']['payable'])
@@ -562,6 +719,82 @@ class PaymentTests(SimpleTestCase):
         both = preview('{1}{B/P}{B/P}', ['Island'], request={'phyrexian': [0, 1]})
         self.assertEqual((both['plan']['payable'], both['plan']['life_loss']), (True, 4))
         self.assertEqual(tapped_names(both), ['Island'])
+
+    def test_14_vida_paga_so_com_a_vida_que_se_tem(self):
+        # AUTOPAY-17: pagar 2 de vida tendo 1 nao e um pagamento possivel (dano e outra coisa)
+        short = preview('{U/P}', [], request={'phyrexian': [0]}, life=1)
+        self.assertEqual(short['cost']['phyrexian'], [{'index': 0, 'symbol': '{U/P}', 'life': False, 'can_life': False}])
+        self.assertEqual(short['request']['phyrexian'], [])
+        self.assertEqual((short['plan']['payable'], short['plan']['life_loss']), (False, 0))
+        exact = preview('{U/P}', [], request={'phyrexian': [0]}, life=2)
+        self.assertEqual((exact['plan']['payable'], exact['plan']['life_after'], exact['plan']['lethal']), (True, 0, True))
+        # Dismember com 3 de vida: so um dos dois simbolos pode ser pago com vida
+        one = preview('{1}{B/P}{B/P}', ['Island', 'Swamp'], request={'phyrexian': [0, 1]}, life=3)
+        self.assertEqual([item['life'] for item in one['cost']['phyrexian']], [True, False])
+        self.assertEqual([item['can_life'] for item in one['cost']['phyrexian']], [True, False])
+        self.assertEqual((one['plan']['payable'], one['plan']['life_loss']), (True, 2))
+        # "{T}, Pay 1 life": com vida 0 a Mana Confluence nao pode ser virada
+        none = preview('{U}', ['Mana Confluence'], life=0)
+        self.assertFalse(none['plan']['payable'])
+        self.assertEqual(none['sources'][0]['blocked'], 'você não tem vida para pagar o custo desta fonte')
+        self.assertEqual(none['sources'][0]['options'], [])
+        last = preview('{U}', ['Mana Confluence'], life=1)
+        self.assertEqual((last['plan']['payable'], last['plan']['lethal']), (True, True))
+        # Duas Confluence com 1 de vida: a segunda nao tem como ser paga
+        two = preview('{U}{U}', ['Mana Confluence', 'Mana Confluence'], life=1)
+        self.assertEqual((two['plan']['payable'], two['plan']['life_short']), (False, True))
+        # Dano continua podendo matar: Ancient Tomb com 2 de vida e pagavel (e letal)
+        tomb = preview('{2}', ['Ancient Tomb'], life=2)
+        self.assertEqual((tomb['plan']['payable'], tomb['plan']['lethal'], tomb['plan']['life_short']), (True, True, False))
+
+    def test_14_dano_da_fonte_vem_antes_da_vida_phyrexiana(self):
+        # Com 3 de vida, a Ancient Tomb tira 2 antes de a mana phyrexiana pedir 2: nao ha como pagar
+        request = {'phyrexian': [0], 'sources': ['Ancient Tomb#1']}
+        short = preview('{2}{U/P}', ['Ancient Tomb'], request=request, life=3)
+        self.assertEqual((short['plan']['payable'], short['plan']['life_short'], short['plan']['missing']), (False, True, []))
+        enough = preview('{2}{U/P}', ['Ancient Tomb'], request=request, life=4)
+        self.assertEqual((enough['plan']['payable'], enough['plan']['life_after'], enough['plan']['lethal']), (True, 0, True))
+        # "Menos permanentes" nao escolhe um plano que a vida nao paga: fica o que perde menos vida
+        few = preview('{2}{U/P}', ['Ancient Tomb', 'Island', 'Island'], request={'phyrexian': [0], 'prefer': 'few'}, life=3)
+        self.assertEqual((few['plan']['payable'], tapped_names(few), few['plan']['life_loss']), (True, ['Island', 'Island'], 2))
+
+    def test_ninguem_pode_pagar_vida(self):
+        # Yasharn, Angel of Jubilation, Karn's Sylex: a phyrexiana so com mana
+        result = build_preview(spell('{1}{B/P}{B/P}', 'Instant'), {'phyrexian': [0, 1]}, {}, [source('Island')],
+                               no_life='Yasharn, Implacable Earth')
+        self.assertEqual(result['request']['phyrexian'], [])
+        self.assertEqual([item['can_life'] for item in result['cost']['phyrexian']], [False, False])
+        self.assertEqual(result['cost']['no_life'], 'Yasharn, Implacable Earth')
+        self.assertEqual((result['plan']['payable'], result['plan']['life_loss']), (False, 0))
+
+    def test_efeito_nao_calculado_na_mesa_deixa_o_pagamento_manual(self):
+        # AUTOPAY-15/18: com Contamination ou Manabarbs na mesa o Auto-Pay nao afirma cor nem vida
+        result = build_preview(spell('{U}{U}', 'Instant'), {}, {}, [source('Island', 1), source('Island', 2)],
+                               blockers=['Contamination'])
+        self.assertEqual(result['manual']['code'], 'effect')
+        self.assertIn('Contamination', result['manual']['text'])
+        self.assertIsNone(result['plan'])
+
+    def test_fonte_bloqueada_por_efeito_da_mesa(self):
+        ring = source('Sol Ring')
+        ring.blocked = 'Null Rod no campo: habilidades de artefatos não podem ser ativadas'
+        result = preview('{2}', [ring, 'Island', 'Mountain'])
+        self.assertEqual(tapped_names(result), ['Island', 'Mountain'])
+        entry = result['sources'][0]
+        self.assertEqual((entry['options'], entry['auto'], entry['blocked']), ([], False, ring.blocked))
+        forced = preview('{2}', [ring], request={'sources': [ring.id]})
+        self.assertEqual(forced['invalid_sources'], [ring.id])
+        self.assertFalse(forced['plan']['payable'])
+
+    def test_empate_gera_o_minimo_de_mana(self):
+        # AUTOPAY-19: com as mesmas viradas e a mesma vida, fica em pe a fonte que gera mais
+        result = preview('{2/U}{B}', ['Tropical Island', 'Rakdos Carnarium', 'Badlands'], identity=('W', 'U'))
+        self.assertEqual(tapped_names(result), ['Badlands', 'Tropical Island'])
+        # ... e a reserva e gasta antes ("utilizar primeiro a mana ja disponivel")
+        pooled = preview('{B/R}{B/G}{W}', ['Rakdos Carnarium', 'Swamp'], pool={'W': 1, 'R': 1})
+        self.assertEqual(tapped_names(pooled), ['Swamp'])
+        self.assertEqual(pooled['plan']['pool_used'], {'W': 1, 'R': 1})
+        self.assertEqual(pooled['plan']['pool_after'], {'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0, 'C': 0})
 
     def test_14_phyrexiano_hibrido(self):
         self.assertTrue(preview('{G/U/P}', ['Island'])['plan']['payable'])
@@ -818,6 +1051,75 @@ class SolverLimitTests(SimpleTestCase):
         self.assertTrue(solution.payable)
         self.assertLessEqual(solution.nodes, 200 + 50)
         self.assertEqual(len(solution.taps), 30)
+
+    @staticmethod
+    def distinct_sources(colors_list):
+        # fontes todas diferentes (o dano muda de uma para a outra): o agrupamento nao ajuda a busca
+        return [TableSource(id=str(n), name='T%d' % n, options=[Option(mana=(c,), damage=n % 3) for c in colors],
+                            kind='land') for n, colors in enumerate(colors_list)]
+
+    def assert_valid_payment(self, result, sources, cost):
+        # cada simbolo do custo pago por uma fonte diferente, com uma mana que ela gera
+        plan = result['plan']
+        self.assertTrue(plan['payable'], cost)
+        by_id = {item.id: item for item in sources}
+        taps = [(tap['id'], tap['mana'][0]) for tap in plan['taps']]
+        self.assertEqual(len({sid for sid, _ in taps}), len(taps))
+        for sid, mana in taps:
+            self.assertIn(mana, [option.mana[0] for option in by_id[sid].options])
+        self.assertEqual(sorted(mana for _, mana in taps), sorted(cost.replace('{', '').replace('}', '')))
+
+    def test_22_cor_escassa_e_resolvida_antes(self):
+        # AUTOPAY-22: doze fontes diferentes e doze simbolos com cor. Na ordem W, U, B, R, G a busca
+        # gastava as fontes de {G} com as outras cores e parava no teto dizendo "falta {G}".
+        colors_list = ['GU', 'BRU', 'RW', 'UW', 'UW', 'G', 'GR', 'R', 'RUW', 'GRW', 'BG', 'U']
+        cost = '{G}{W}{R}{G}{W}{G}{R}{R}{G}{G}{U}{R}'
+        sources = self.distinct_sources(colors_list)
+        self.assert_valid_payment(build_preview(spell(cost), {}, {}, sources), sources, cost)
+
+    def test_22_busca_cortada_fecha_o_pagamento_por_emparelhamento(self):
+        # Quinze fontes diferentes, quinze simbolos: a busca para no teto, mas o pagamento existe e sai
+        # (valido; `exhaustive` falso avisa que pode nao ser o mais barato)
+        colors_list = ['U', 'GR', 'BG', 'BG', 'G', 'RU', 'BG', 'RW', 'U', 'W', 'BGU', 'GR', 'GW', 'W', 'RU']
+        cost = '{R}{R}{U}{U}{W}{G}{B}{B}{G}{G}{B}{W}{G}{G}{W}'
+        sources = self.distinct_sources(colors_list)
+        result = build_preview(spell(cost), {}, {}, sources, node_limit=300)
+        self.assert_valid_payment(result, sources, cost)
+        self.assertFalse(result['plan']['exhaustive'])
+        for seed in range(60):
+            rng = random.Random(seed)
+            amount = rng.randint(12, 20)
+            colors_list = [''.join(sorted(set(rng.choices('WUBRG', k=rng.choice([1, 2, 2, 3]))))) for _ in range(amount)]
+            wanted = [rng.choice('WUBRG') for _ in range(rng.randint(amount - 4, amount))]
+            cost = ''.join('{%s}' % color for color in wanted)
+            sources = self.distinct_sources(colors_list)
+            result = build_preview(spell(cost), {}, {}, sources, node_limit=300)
+            # verdade: emparelhamento simbolo x fonte feito aqui, sem o motor
+            owner = {}
+
+            def place(index, seen):
+                for number, colors in enumerate(colors_list):
+                    if number in seen or wanted[index] not in colors:
+                        continue
+                    seen.add(number)
+                    if number not in owner or place(owner[number], seen):
+                        owner[number] = index
+                        return True
+                return False
+            payable = all(place(index, set()) for index in range(len(wanted)))
+            self.assertEqual(result['plan']['payable'], payable, (seed, cost, colors_list))
+            if payable:
+                self.assert_valid_payment(result, sources, cost)
+
+    def test_22_busca_cortada_sem_plano_nao_e_exaustiva(self):
+        # O teto corta antes de qualquer plano e o emparelhamento nao fecha (a fonte de duas manas so
+        # conta uma vez nele): a resposta vem sem plano e com `exhaustive` falso, que e o que faz a
+        # tela dizer "nao consegui calcular" em vez de "falta mana".
+        sources = [Source(id='a', choices=(Choice(mana=('G', 'G')),), flex=1)]
+        solution = solve([frozenset('G'), frozenset('G')], {}, sources, node_limit=1)
+        self.assertFalse(solution.payable)
+        self.assertFalse(solution.exhaustive)
+        self.assertTrue(solve([frozenset('G'), frozenset('G')], {}, sources).payable)
 
     def test_quarenta_fontes_plano_sem_dano_quando_da(self):
         result = preview('{4}{U}{B}', self.many_sources())

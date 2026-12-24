@@ -11,7 +11,7 @@ de ativacao em mana ficam de fora de proposito.
 import re
 from dataclasses import dataclass, field
 
-from .costs import COLORS, TYPES
+from .costs import COLORS, TYPES, level_lines
 
 BASIC_TYPES = {'Plains': 'W', 'Island': 'U', 'Swamp': 'B', 'Mountain': 'R', 'Forest': 'G'}
 _NUMBER_WORDS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8}
@@ -154,15 +154,147 @@ _ON_TAP_OTHER = re.compile(r'Whenever %s becomes tapped|Whenever you tap %s for 
 # Efeitos estaticos (valem para outras permanentes)
 _GRANT_LANDS_ANY = re.compile(r'^Lands you control have "\{T\}: Add one mana of any color\."$')
 _ALL_LANDS_TYPE = re.compile(r'^Each land is an? (Plains|Island|Swamp|Mountain|Forest) in addition to its other land types\.$')
-_NONBASIC_MOUNTAINS = re.compile(r'^Nonbasic lands are Mountains\.$')
+_ALL_LANDS_ALSO = re.compile(r'^All lands are (Plains|Island|Swamp|Mountain|Forest)s? in addition to their other types\.$')
+_MY_LANDS_ALSO = re.compile(r'^Lands you control are (Plains|Island|Swamp|Mountain|Forest)s? in addition to their other types\.$')
+# Prismatic Omen, Dryad of the Ilysian Grove, Leyline of the Guildpact
+_MY_LANDS_EVERY = re.compile(r'^Lands you control are every basic land type in addition to their other types\.$')
+# Blood Moon, Magus of the Moon, Harbinger of the Seas: o terreno nao basico perde o texto e so gera essa cor
+_NONBASIC_TYPE = re.compile(r'^Nonbasic lands are (Plains|Island|Swamp|Mountain|Forest)s?\.$')
+# Null Rod, Stony Silence, Collector Ouphe, Cursed Totem, Karn, Linvala, Clarion Conqueror: a habilidade
+# de mana tambem e uma habilidade ativada. Com "unless they're mana abilities" a linha nao casa (nem importa).
+_NO_ACTIVATE = re.compile(r"^Activated abilities of (artifacts|creatures|artifacts, creatures, and planeswalkers)"
+                          r"( your opponents control)? can't be activated\.$")
+# Yasharn, Angel of Jubilation (ninguem paga vida) e Karn's Sylex (so nao paga vida para conjurar)
+_NO_PAY_LIFE = re.compile(r"^Players can't pay life or sacrifice (?:nonland permanents|creatures) to cast spells or activate abilities\.$")
+_NO_PAY_LIFE_SPELLS = re.compile(r"^Players can't pay life to cast spells or to activate abilities that aren't mana abilities\.$")
+# Carta de nivel: o que vem depois de "LEVEL 1-4" so vale com marcadores, que o Auto-Pay nao le
+_LEVEL_LINE = re.compile(r'^LEVEL \d', re.I)
 # Cara de habilidade de mana (so para avisar que existe e nao foi reconhecida). Sem diferenca de
 # maiuscula: "{T}: For each color among permanents you control, add one mana of that color."
 _LOOKS_MANA = re.compile(r':[^"]*\badd\b', re.I)
 # Efeito que mexe na mana e que o Auto-Pay nao calcula (so aviso, nunca automacao)
 _ALTERS_MANA = re.compile(
     r"tapped for mana|taps? an? [^.]*for mana|causes you to add|produces? [^.]*instead|"
-    r"can't be tapped for mana|loses? all abilities|have \"\{T\}[^\"]*: Add|has \"\{T\}[^\"]*: Add|"
-    r"spend mana as though", re.I)
+    r"can't be tapped for mana|have \"\{T\}[^\"]*: Add|has \"\{T\}[^\"]*: Add|"
+    r"spend [a-z ]*mana (?:only )?as though|can't pay life", re.I)
+# ---- Efeitos que desligam ou trocam a mana das fontes. O que o Auto-Pay nao calcula e vale para a
+# mesa inteira BLOQUEIA o plano (o pagamento fica manual); o que vale para uma permanente so, que a
+# mesa nao sabe qual e (aura, equipamento, carta com nome escolhido), ou que ja passou (gatilho,
+# habilidade ativada), vira aviso.
+_LOSES_ALL = re.compile(r'\bloses? all (?:other )?(?:abilities|card types|land types)', re.I)
+_CANT_ACTIVATE = re.compile(r"can't be activated(?! unless they're mana abilities)", re.I)
+_LAND_BECOMES = re.compile(r'\b(?:lands?|permanents?)\b[^.]*? (?:is|are|becomes?) (?:an? )?(?:colorless )?'
+                           r'(?:Plains|Island|Swamp|Mountain|Forest)s?\b(?! in addition)', re.I)
+_PRODUCES_OTHER = re.compile(r'produces? [^.]*instead', re.I)
+_PRODUCES_MORE = re.compile(r'produces (?:twice|three times) as much of that mana instead', re.I)
+_TAP_TRIGGER = re.compile(r'^Whenever (?:(?:a player|an opponent|you) taps? an? [^,.]*for mana|an? [^,.]* is tapped for mana)', re.I)
+# "..., that player adds one mana of any type that land produced." e so: mana a mais, o plano continua valendo
+_TAP_ADDS = re.compile(r'^Whenever [^,.]*for mana[^,.]*,(?: if [^,.]*,)? (?:that player |its controller |they |you )?'
+                       r'(?:may )?adds? [^.]*\.$', re.I)
+_TAP_HARM = re.compile(r'damage|destroy|return|untap|sacrifice|\blose|gains? control|remove|create|\btap all', re.I)
+_ONLY_AS_THOUGH = re.compile(r'spend [a-z ]*mana only as though', re.I)
+_ACTIVATED = re.compile(r'^[^"]*?: ')                       # custo de ativacao antes de qualquer aspas
+_CHAPTER = re.compile(r'^(?:[IVX]+(?:, )?)+ \u2014 ')        # capitulo de saga
+_ABILITY_WORD = re.compile(r"^[A-Z~][A-Za-z~' -]{2,40} \u2014 ")
+_ONE_SHOT = re.compile(r'^(?:When |Whenever |At the beginning |Until |Target |\u2022)')
+_ATTACHED = re.compile(r'\b(?:enchanted|equipped|fortified) (?:creature|land|permanent|artifact|Plains|Island|Swamp|Mountain|Forest)\b'
+                       r'|\bchosen (?:name|permanent)\b', re.I)
+
+
+_ENCHANT_LINE = re.compile(r'^Enchant ([^\n(]+)', re.M)
+
+
+def _target_kinds(line, oracle_text):
+    """Em que tipo de permanente o efeito pode estar: tupla com 'land', 'creature', 'artifact', 'other'.
+
+    Aura: vale a linha "Enchant ..." da carta. Equipamento e aura sem essa linha (bestow): o que a
+    propria frase diz. Nome ou permanente escolhidos: qualquer uma, menos terreno quando a carta
+    manda escolher algo que nao seja terreno.
+    """
+    everything = ('land', 'creature', 'artifact', 'other')
+    nonland = ('creature', 'artifact', 'other')
+    match = _ENCHANT_LINE.search(oracle_text or '')
+    where = match.group(1).lower() if match else ''
+    low = line.lower()
+    if not where:
+        if 'equipped creature' in low or 'enchanted creature' in low:
+            return ('creature',)
+        if 'fortified land' in low or 'enchanted land' in low:
+            return ('land',)
+        if 'enchanted artifact' in low:
+            return ('artifact',)
+        if re.search(r'choose an? nonland', (oracle_text or '').lower()):
+            return nonland
+        if re.search(r'\blands? [^.]*with the chosen name', low) or 'choose a nonbasic land card name' in (oracle_text or '').lower():
+            return ('land',)
+        return everything
+    if 'nonland permanent' in where:
+        return nonland
+    if 'permanent' in where:
+        return everything
+    kinds = tuple(kind for kind in ('land', 'creature', 'artifact') if re.search(r'\b%s\b' % kind, where))
+    return kinds or everything
+
+
+def _scope(line):
+    """Para quem o efeito vale: 'you' (so quem controla a carta), 'opponents' ou 'all'."""
+    low = line.lower()
+    if re.search(r'\byou control\b|\bif you tap\b|\bwhenever you tap\b|\byou may spend\b', low):
+        return 'you'
+    if 'opponent' in low:
+        return 'opponents'
+    return 'all'
+
+
+def effect_on_mana(line):
+    """Uma linha (ja limpa) que nao e habilidade de mana da propria carta: o que ela faz com a mana da mesa?
+
+    Devolve ('block', para quem), ('harm', None), ('warn', None) ou (None, None). 'harm' e o efeito
+    que desliga ou troca a mana de UMA permanente que a mesa nao sabe qual e (aura, equipamento,
+    carta com nome escolhido): quem chama decide que fontes ficam fora da sugestao.
+    """
+    if 'in graveyards' in line or " isn't a spell" in line or line.startswith('You may have '):
+        return None, None    # Yixlid Jailer nao toca no campo; Dryad Arbor e as copias falam delas mesmas
+    one_shot = bool(_ACTIVATED.match(line) or _CHAPTER.match(line))
+    body = line
+    if not one_shot:
+        body = _ABILITY_WORD.sub('', line, count=1)
+    attached = bool(_ATTACHED.search(line))
+    if _TAP_TRIGGER.match(body):
+        adds = _TAP_ADDS.match(body) and body.count('.') == 1 and not _TAP_HARM.search(body)
+        if adds:
+            return 'warn', None          # mana a mais (Utopia Sprawl, Mirari's Wake): o plano continua valendo
+        if attached:
+            return 'harm', None
+        if re.search(r', you may gain \d+ life\.$', body):
+            return None, None            # Sanctimony: nao muda a mana de ninguem
+        return 'block', _scope(body)
+    one_shot = one_shot or bool(_ONE_SHOT.match(body))
+    if _PRODUCES_OTHER.search(line):
+        if _PRODUCES_MORE.search(line) or _ACTIVATED.match(line) or _CHAPTER.match(line):
+            return 'warn', None
+        if attached:
+            return 'harm', None
+        return 'block', _scope(line)     # Contamination, Damping Sphere, Hall of Gemstone (todo turno)
+    changes = (_LOSES_ALL.search(line) or _CANT_ACTIVATE.search(line) or _LAND_BECOMES.search(line)
+               or "can't be tapped for mana" in line or _ONLY_AS_THOUGH.search(line))
+    if changes:
+        if one_shot and _LAND_BECOMES.search(line) and not (_LOSES_ALL.search(line) or _CANT_ACTIVATE.search(line)):
+            # "If that land is a Swamp, ..." e so uma condicao; "becomes" e "for as long as" mudam o terreno
+            if not re.search(r'\bbecomes?\b|for as long as', line):
+                return None, None
+        if one_shot:
+            return 'warn', None
+        if attached:
+            return 'harm', None          # Spreading Seas, Darksteel Mutation, Phyrexian Revoker
+        return 'block', _scope(line)
+    if "can't pay life" in line:
+        return 'block', 'all'
+    if 'as though' in line and one_shot:
+        return None, None    # "you may spend mana as though..." so para as cartas exiladas por um gatilho
+    if _ALTERS_MANA.search(line):
+        return 'warn', None
+    return None, None
 
 
 def _clean_line(raw, name):
@@ -260,15 +392,24 @@ def read_card(name, type_line, oracle_text, ctx=None):
     found = Recognition()
     on_tap_damage = 0
     stays_tapped = 0
+    leveler = any(_LEVEL_LINE.match(raw.strip()) for raw in (oracle_text or '').split('\n'))
 
     for word in land_subtypes(type_line):
         found.options.append(Option(mana=(BASIC_TYPES[word],), pattern='tipo_basico'))
         if 'tipo_basico' not in found.patterns:
             found.patterns.append('tipo_basico')
 
-    for raw in (oracle_text or '').split('\n'):
+    for raw, gated in level_lines(oracle_text):
         line = _clean_line(raw, name)
         if not line:
+            continue
+        if gated:
+            # Faixa de nivel ou nivel de Classe: a mesa nao sabe se ja vale. Nada e automatico:
+            # habilidade de mana fica para o jogador, efeito sobre a mesa vira aviso.
+            if _COST.match(line) or _LOOKS_MANA.search(line.split('"')[0]):
+                found.unknown.append(line)
+            elif effect_on_mana(line)[0] or _NO_PAY_LIFE.match(line) or _NO_PAY_LIFE_SPELLS.match(line):
+                found.grants.append(('unknown_effect', None))
             continue
         match = _ON_TAP_DAMAGE.match(line)
         if match:
@@ -289,15 +430,47 @@ def read_card(name, type_line, oracle_text, ctx=None):
         if match:
             found.grants.append(('all_lands_type', match.group(1)))
             continue
-        if _NONBASIC_MOUNTAINS.match(line):
-            found.grants.append(('nonbasic_mountains', None))
+        match = _ALL_LANDS_ALSO.match(line)
+        if match:
+            found.grants.append(('all_lands_type', match.group(1)))
+            continue
+        match = _MY_LANDS_ALSO.match(line)
+        if match:
+            found.grants.append(('my_lands_type', match.group(1)))
+            continue
+        if _MY_LANDS_EVERY.match(line):
+            found.grants.extend(('my_lands_type', name) for name in BASIC_TYPES)
+            continue
+        match = _NONBASIC_TYPE.match(line)
+        if match:
+            found.grants.append(('nonbasic_type', match.group(1)))
+            continue
+        match = _NO_ACTIVATE.match(line)
+        if match:
+            kinds = tuple(kind for kind in ('artifact', 'creature') if kind in match.group(1))
+            found.grants.append(('no_activate', (kinds, 'opponents' if match.group(2) else 'all')))
+            continue
+        if _NO_PAY_LIFE.match(line):
+            found.grants.append(('no_pay_life', 'all'))
+            continue
+        if _NO_PAY_LIFE_SPELLS.match(line):
+            found.grants.append(('no_pay_life', 'spells'))
             continue
         options, key = read_ability(line, ctx)
+        if options is not None and leveler:
+            found.unknown.append(line)   # a faixa de nivel depende dos marcadores: fica para o jogador
+            continue
         if options is None:
             own = line.split('"')[0]
             if _LOOKS_MANA.search(own):
                 found.unknown.append(line)
-            elif _ALTERS_MANA.search(line):
+                continue
+            effect, scope = effect_on_mana(line)
+            if effect == 'block':
+                found.grants.append(('blocking_effect', scope))
+            elif effect == 'harm':
+                found.grants.append(('target_effect', (_target_kinds(line, oracle_text), _scope(line))))
+            elif effect == 'warn':
                 found.grants.append(('unknown_effect', None))
             continue
         if key.startswith('identidade'):
@@ -362,5 +535,5 @@ def flexibility(options, identity=None):
     return len(colors) * 10 + amount + (1 if any('C' in option.mana for option in options) else 0)
 
 
-__all__ = ['Option', 'Recognition', 'read_card', 'read_ability', 'spell_allows', 'flexibility', 'dedupe',
+__all__ = ['Option', 'Recognition', 'read_card', 'read_ability', 'effect_on_mana', 'spell_allows', 'flexibility', 'dedupe',
            'is_land_type', 'land_subtypes', 'BASIC_TYPES', 'SPEND_LABELS', 'EFFECTS', 'TAILS', 'TYPES']

@@ -3607,10 +3607,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return None, None, None
             found = assist_table.gather(game, game_player, obj)
             preview = build_preview(found['spell'], request, found['pool'], found['sources'],
-                                    rules=found['rules'], life=found['life'], identity=found['identity'])
+                                    rules=found['rules'], life=found['life'], identity=found['identity'],
+                                    blockers=found['blockers'], no_life=found['no_life'])
             preview.update(rev=found['rev'], warnings=found['warnings'], unrecognized=found['unrecognized'],
                            cost_warnings=found['cost_warnings'], partial=found['partial'],
-                           alt_costs=found['alt_costs'], zone=obj.zone, req=req)
+                           alt_costs=found['alt_costs'], held=found['held'], zone=obj.zone, req=req)
             return obj, found, preview
 
         obj, found, preview = read_preview()
@@ -3667,7 +3668,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 names = [tap['name'] for tap in plan['taps']]
                 text = f"{nick} pagou {plan['mana_used']} por {face.name} com o Auto-Pay"
                 if names:
-                    text += ': virou ' + ', '.join(names[:8]) + ('...' if len(names) > 8 else '')
+                    # Fontes iguais juntas ("3 Island"): a linha diz tudo sem ser cortada
+                    counted = {}
+                    for name in names:
+                        counted[name] = counted.get(name, 0) + 1
+                    parts = [name if amount == 1 else f'{amount} {name}' for name, amount in counted.items()]
+                    rest = sum(list(counted.values())[12:])
+                    text += ': virou ' + ', '.join(parts[:12]) + (f' e mais {rest}' if rest else '')
                 if plan['pool_used']:
                     text += f" (usou {pool_text(plan['pool_used'])} da reserva)"
                 if plan['life_loss']:

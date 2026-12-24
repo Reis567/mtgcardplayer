@@ -133,8 +133,30 @@ class Face:
 _TWO_HALVES = ('split', 'adventure')
 
 
-def spell_faces(name, mana_cost, type_line, layout='normal', back_name='', back_mana_cost='', back_type_line=''):
-    """Faces que podem ser conjuradas da mao. A primeira e sempre a frente."""
+_LEVEL_GATE = re.compile(r'^(?:LEVEL \d|.*: Level \d+$)')
+
+
+def level_lines(oracle_text):
+    """Linhas do texto de uma permanente, cada uma com a marca "so vale a partir de um nivel".
+
+    Carta de nivel ("LEVEL 1-4") e Classe ("{2}{R}: Level 2"): o que vem depois dessas linhas
+    depende de marcador ou do nivel da Classe, que a mesa nao guarda. Devolve [(linha, depende)].
+    """
+    gated = False
+    out = []
+    for raw in (oracle_text or '').split('\n'):
+        if _LEVEL_GATE.match(raw.strip()):
+            gated = True
+        out.append((raw, gated))
+    return out
+
+
+def spell_faces(name, mana_cost, type_line, layout='normal', back_name='', back_mana_cost='', back_type_line='',
+                back_text=''):
+    """Faces que podem ser conjuradas da mao. A primeira e sempre a frente.
+
+    A metade com Aftermath ("Cast this spell only from your graveyard") nao e oferecida.
+    """
     name = name or ''
     mana_cost = mana_cost or ''
     type_line = type_line or ''
@@ -147,7 +169,8 @@ def spell_faces(name, mana_cost, type_line, layout='normal', back_name='', back_
 
     front = Face(0, names[0], costs[0].strip(), types[0].strip(), is_land=land(types[0]))
     faces = [front]
-    if layout in _TWO_HALVES and len(names) > 1:
+    aftermath = (back_text or '').lstrip().lower().startswith('aftermath')
+    if layout in _TWO_HALVES and len(names) > 1 and not aftermath:
         second_cost = costs[1].strip() if len(costs) > 1 else (back_mana_cost or '')
         second_type = types[1].strip() if len(types) > 1 else (back_type_line or '')
         faces.append(Face(1, names[1], second_cost, second_type, is_land=land(second_type)))

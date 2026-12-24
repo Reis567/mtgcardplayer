@@ -39,6 +39,7 @@ class TableSource:
     auto: bool = True          # entra sozinha na sugestao
     warn: str = ''             # por que nao entra sozinha (enjoo de invocacao...)
     partial: bool = False      # tem outra habilidade de mana que nao foi reconhecida
+    blocked: str = ''          # por que nao pode ser usada agora (Null Rod, ninguem pode pagar vida...)
 
 
 @dataclass
@@ -79,14 +80,14 @@ def _what_supported(what):
 def unread_cost_lines(oracle_text):
     """Linhas de uma permanente que mudam o custo das magicas e que o Auto-Pay NAO calcula."""
     found = []
-    for raw in (oracle_text or '').split('\n'):
+    for raw, gated in C.level_lines(oracle_text):
         line = re.sub(r'\s*\([^()]*\)', '', raw).strip()   # texto de lembrete nao conta
         if not _COST_HINT.search(line) or 'this spell' in line.lower():
             continue   # "this spell": e o custo da propria carta, nao o das outras
         match = _COST_MOD.match(line)
-        if match and _what_supported(match.group('what') or ''):
+        if match and _what_supported(match.group('what') or '') and not gated:
             continue
-        found.append(line)
+        found.append(line)   # inclui a reducao do nivel 2 de uma Classe: a mesa nao sabe o nivel
     return found
 
 
@@ -111,10 +112,10 @@ def alt_cost_lines(oracle_text, mine=True):
 def read_cost_rules(name, oracle_text, mine):
     """Regras de custo escritas numa permanente do campo."""
     rules = []
-    for raw in (oracle_text or '').split('\n'):
+    for raw, gated in C.level_lines(oracle_text):
         match = _COST_MOD.match(raw.strip())
-        if not match or not _what_supported(match.group('what') or ''):
-            continue
+        if gated or not match or not _what_supported(match.group('what') or ''):
+            continue   # linha de nivel (Classe, carta de nivel): nao e aplicada, vira aviso
         amount = int(match.group('n'))
         who = {' you cast': 'you', ' your opponents cast': 'opponents'}.get(match.group('who') or '', '')
         rules.append(CostRule(source=name, amount=-amount if match.group('dir') == 'less' else amount,
@@ -213,14 +214,16 @@ def clean_request(raw):
     }
 
 
-def _missing_text(missing):
+def _missing_text(missing, names=None):
+    """O que faltou pagar, em simbolos. names: vaga hibrida -> o simbolo como esta na carta ({G/W}),
+    que e o que tem desenho; montado noutra ordem ({W/G}) o simbolo nao existe."""
     generic = sum(1 for slot in missing if slot == ANY)
     out = []
     for slot in missing:
         if slot == ANY:
             continue
         ordered = [m for m in C.TYPES if m in slot]
-        out.append('{%s}' % '/'.join(ordered))
+        out.append((names or {}).get(slot) or '{%s}' % '/'.join(ordered))
     if generic:
         out.insert(0, '{%d}' % generic)
     return out
@@ -292,7 +295,8 @@ class _Costing:
         return text
 
 
-def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4000, identity=None):
+def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4000, identity=None,
+                  blockers=(), no_life=''):
     """Previa do pagamento.
 
     spell    {'object_id', 'name', 'image', 'faces': [Face], 'colors': [cores de cada face],
@@ -302,6 +306,12 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     sources  lista de TableSource (todas as reconhecidas, viradas ou nao)
     rules    lista de CostRule de todo o campo
     identity cores do comandante ('' = desconhecida): desempata o que gastar no generico
+    blockers cartas do campo que mudam a mana das fontes de um jeito que o Auto-Pay nao calcula
+             (Contamination, Manabarbs, Humility...): com alguma, nao ha plano, o pagamento e manual
+    no_life  carta do campo que impede pagar vida para conjurar (Yasharn): sem phyrexiana com vida
+
+    Vida PAGA (mana phyrexiana, "{T}, Pay 1 life") so se paga tendo essa vida; dano (Ancient Tomb,
+    City of Brass) pode levar a zero, e ai a previa marca `lethal`.
     """
     request = clean_request(request)
     pool = clean_pool(pool)
@@ -334,14 +344,26 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     elif cost.unsupported:
         shown = ' '.join(symbol.text for symbol in cost.unsupported)
         out['manual'] = {'code': 'symbol', 'text': 'O custo tem um símbolo que o Auto-Pay não sabe pagar (%s). O pagamento é manual.' % shown}
+    elif blockers:
+        names = ', '.join(blockers)
+        out['manual'] = {'code': 'effect', 'text': 'Na mesa: %s. Esse efeito muda a mana que as fontes geram e o Auto-Pay não o calcula. O pagamento é manual.' % names}
 
     # ---- custo final
     applied = [rule for rule in rules if rule_applies(rule, face.type_line, colors)]
     rules_total = sum(rule.amount for rule in applied)
     tax = int(spell.get('tax') or 0)
     x = request['x'] if cost.x_count else 0
-    phyrexian = [index for index in request['phyrexian'] if index < len(cost.phyrexian)]
+    # Mana phyrexiana com vida: so com a vida para pagar, e se nada no campo proibir
+    phyrexian = []
+    life_budget = 0 if no_life else life
+    for index in request['phyrexian']:
+        if index < len(cost.phyrexian) and life_budget >= C.PHYREXIAN_LIFE:
+            phyrexian.append(index)
+            life_budget -= C.PHYREXIAN_LIFE
     costing = _Costing(cost, x, phyrexian, tax, rules_total, request['adjust'])
+    for item in costing.phyrexian:
+        item['can_life'] = item['life'] or life_budget >= C.PHYREXIAN_LIFE
+    life_budget = max(0, life - costing.phyrexian_life)   # o que ainda da para pagar de vida nas fontes
     out['cost'] = {
         'text': face.mana_cost,
         'symbols': [symbol.text for symbol in cost.symbols],
@@ -349,6 +371,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
         'x': x,
         'phyrexian': costing.phyrexian,
         'phyrexian_life': costing.phyrexian_life,
+        'no_life': no_life,
         'tax': tax,
         'rules': [{'name': rule.source, 'amount': rule.amount} for rule in applied],
         'adjust': request['adjust'],
@@ -358,6 +381,10 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     }
     request['x'] = x
     request['phyrexian'] = phyrexian
+    slot_names = {}
+    for symbol in cost.symbols:
+        if len(symbol.colors) > 1:
+            slot_names.setdefault(frozenset(symbol.colors), '{%s/%s}' % tuple(symbol.colors[:2]))
 
     # ---- fontes
     usable = {}
@@ -365,6 +392,15 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     for source in sources:
         allowed = [(index, option) for index, option in enumerate(source.options)
                    if spell_allows(option.spend, face.type_line, colors)]
+        blocked = source.blocked
+        if not blocked and not allowed:
+            blocked = 'a mana desta fonte não paga esta carta' if source.options else 'não pode ser ativada agora'
+        if not blocked and all(option.life > life_budget for _, option in allowed):
+            blocked = 'você não tem vida para pagar o custo desta fonte'
+        if blocked:
+            allowed = []
+        else:
+            allowed = [(index, option) for index, option in allowed if option.life <= life_budget]
         entry = {
             'id': source.id, 'name': source.name, 'image': source.image, 'kind': source.kind,
             'tapped': source.tapped, 'auto': source.auto and not source.tapped and bool(allowed),
@@ -372,7 +408,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             'options': [{'i': index, 'mana': list(option.mana), 'damage': option.damage, 'life': option.life,
                          'notes': list(option.notes), 'spend': SPEND_LABELS.get(option.spend, '')}
                         for index, option in allowed],
-            'blocked': '' if allowed else ('a mana desta fonte não paga esta carta' if source.options else 'não pode ser ativada agora'),
+            'blocked': blocked,
         }
         out['sources'].append(entry)
         if not source.tapped and allowed:
@@ -449,14 +485,16 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
         if costing.phyrexian_life:
             life_parts.append({'name': 'mana phyrexiana', 'amount': costing.phyrexian_life, 'kind': 'phyrexian'})
         life_loss = solution.life + costing.phyrexian_life
+        short = life_short(solution, lookup)
         pool_after = {m: pool[m] - solution.pool_used.get(m, 0) + solution.leftover.get(m, 0) for m in C.TYPES}
         if any(solution.leftover.values()):
             effects.append('Sobra %s: fica na sua reserva.' % pool_text(solution.leftover))
         if any(solution.wasted.values()):
             effects.append('Sobra %s com uso restrito: essa mana se perde.' % pool_text(solution.wasted))
         return {
-            'payable': solution.payable,
-            'missing': _missing_text(solution.missing),
+            'payable': solution.payable and not short,
+            'life_short': short,
+            'missing': _missing_text(solution.missing, slot_names),
             'taps': taps,
             'pool_used': {m: solution.pool_used.get(m, 0) for m in C.TYPES if solution.pool_used.get(m)},
             'pool_after': pool_after,
@@ -470,7 +508,26 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             'exhaustive': solution.exhaustive,
         }
 
+    def life_short(solution, lookup):
+        """O plano pede PAGAR mais vida do que o jogador tem? (dano nao entra: dano pode matar)
+
+        As habilidades de mana vem antes de pagar o custo da magica: o dano delas ja saiu da vida
+        quando chega a hora de pagar a mana phyrexiana.
+        """
+        paid = damage = 0
+        for sid, choice in solution.taps:
+            source, allowed = lookup[sid]
+            option = allowed[source.choices.index(choice)][1]
+            paid += option.life
+            damage += option.damage
+        if paid > life:
+            return True
+        return bool(costing.phyrexian_life) and paid + damage + costing.phyrexian_life > life
+
     solution, lookup = best_solution(chosen_ids, request['prefer'], forced)
+    if not forced and request['prefer'] == 'few' and solution.payable and life_short(solution, lookup):
+        # menos permanentes custava vida que nao ha: vale o plano que perde menos vida
+        solution, lookup = best_solution(chosen_ids, 'safe', False)
     out['plan'] = plan_of(solution, lookup)
     out['mode'] = 'custom' if forced else request['prefer']
 
@@ -481,7 +538,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
         main = out['plan']
         if alt_solution.payable and solution.payable:
             alt = plan_of(alt_solution, alt_lookup)
-            if (len(alt['taps']), alt['life_loss']) != (len(main['taps']), main['life_loss']):
+            if alt['payable'] and main['payable'] and (len(alt['taps']), alt['life_loss']) != (len(main['taps']), main['life_loss']):
                 label = 'Virar menos permanentes' if other == 'few' else 'Perder menos vida'
                 out['alternatives'].append({'prefer': other, 'label': label, 'plan': alt})
         if cost.x_count:
