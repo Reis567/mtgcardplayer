@@ -321,6 +321,75 @@ class ReplayPageTests(ReplayBase):
         self.assertEqual(marks, [('out', 1), ('win', 0)])
         self.assertEqual(last['plays'][-1][1], '%s venceu a partida' % self.a.player.nickname)
 
+    def replay(self):
+        self.login(self.a.player)
+        return self.data(self.client.get(reverse('game_replay', args=[self.game.id])))
+
+    @staticmethod
+    def flags(turn):
+        return [(play[3], play[4]) for play in turn['plays'] if play[3] in ('out', 'back', 'win')]
+
+    def test_golpe_final_desfeito_nao_marca_eliminacao_no_replay(self):
+        """Achado REPLAY-13: a jogada desfeita continua na lista, mas ninguem foi eliminado."""
+        a = self.a.player.nickname
+        self.act(self.a, 'next_turn')
+        self.act(self.b, 'change_life', {'target_seat': 0, 'delta': -40})
+        self.assertEqual(Game.objects.get(id=self.game.id).status, 'finished')
+        self.act(self.b, 'undo')
+        self.act(self.b, 'move_card', {'object_id': str(self.zone(self.b, 'hand')[0].id), 'zone': 'battlefield'})
+        self.act(self.b, 'next_turn')
+        data = self.replay()
+        turn = data['turns'][1]
+        self.assertEqual(self.flags(turn), [])
+        self.assertIn(f'{a}: 40 -> 0', [play[1] for play in turn['plays']])
+        self.assertEqual((data['winner'], data['finished']), (None, False))
+
+    def test_varias_mudancas_de_vida_juntadas_e_desfeitas_nao_marcam_eliminacao(self):
+        for delta in (-38, -1, -1):
+            self.act(self.a, 'change_life', {'target_seat': 1, 'delta': delta})
+        self.assertEqual(self.flags(self.replay()['turns'][0]), [('out', 1), ('win', 0)])
+        self.act(self.a, 'undo')
+        self.assertEqual(GamePlayer.objects.get(id=self.b.id).life, 40)   # as tres voltaram juntas
+        self.assertEqual(self.flags(self.replay()['turns'][0]), [])
+
+    def test_eliminacao_que_valeu_continua_marcada_quando_outra_jogada_e_desfeita(self):
+        card = self.zone(self.a, 'hand')[0]
+        self.act(self.a, 'move_card', {'object_id': str(card.id), 'zone': 'battlefield'})
+        self.act(self.a, 'change_life', {'target_seat': 1, 'delta': -40})
+        self.act(self.a, 'tap_card', {'object_id': str(card.id)})
+        self.act(self.a, 'undo')
+        self.assertEqual(Game.objects.get(id=self.game.id).status, 'finished')
+        self.assertEqual(self.flags(self.replay()['turns'][0]), [('out', 1), ('win', 0)])
+
+    def test_volta_de_um_eliminado_desfeita_deixa_a_eliminacao_marcada(self):
+        merge, consumers.UNDO_MERGE_SECONDS = consumers.UNDO_MERGE_SECONDS, 0   # cada jogada com o seu desfazer
+        self.addCleanup(setattr, consumers, 'UNDO_MERGE_SECONDS', merge)
+        self.act(self.a, 'change_life', {'target_seat': 1, 'delta': -40})
+        self.act(self.a, 'change_life', {'target_seat': 1, 'delta': 5})
+        self.assertEqual(self.flags(self.replay()['turns'][0]), [('out', 1), ('back', 1)])
+        self.act(self.a, 'undo')
+        self.assertEqual(Game.objects.get(id=self.game.id).status, 'finished')
+        self.assertEqual(self.flags(self.replay()['turns'][0]), [('out', 1), ('win', 0)])
+        self.act(self.a, 'undo')
+        self.assertEqual(Game.objects.get(id=self.game.id).status, 'active')
+        self.assertEqual(self.flags(self.replay()['turns'][0]), [])
+
+    def test_passar_de_turno_desfeito_nao_cria_turno_no_replay(self):
+        """Achado REPLAY-14: o turno que o desfazer apagou nao aparece, nem repete a linha depois."""
+        a, b = self.a.player.nickname, self.b.player.nickname
+        self.act(self.a, 'next_turn')
+        self.act(self.a, 'undo')
+        data = self.replay()
+        self.assertEqual([turn['n'] for turn in data['turns']], [1])
+        plays = [(play[1], play[3]) for play in data['turns'][0]['plays']]
+        self.assertIn((f'Turno 2 - {b}', ''), plays)   # continua na lista do turno 1, sem ser um turno
+        self.assertEqual(plays[-1], (f'{a} desfez a última jogada (passar o turno)', ''))
+        self.act(self.a, 'next_turn')
+        data = self.replay()
+        self.assertEqual([(turn['n'], turn['active']) for turn in data['turns']], [(1, 0), (2, 1)])
+        second = [(play[1], play[3]) for play in data['turns'][1]['plays']]
+        self.assertEqual(second, [(f'Turno 2 - {b}', 'turn')])
+
     def test_partida_antiga_sem_retratos_mostra_so_as_jogadas(self):
         self.play()
         self.act(self.a, 'concede')

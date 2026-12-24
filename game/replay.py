@@ -293,6 +293,48 @@ def play_text(text):
     return text
 
 
+# O registro guarda tudo o que foi feito, inclusive o que depois foi desfeito, e cada linha
+# leva o turno em que foi escrita. Para o replay, uma linha "desfez a ultima jogada" muda o
+# que as linhas de antes dela querem dizer:
+#   - a mesa voltou para um turno anterior: o turno de depois nao existiu, e o que foi
+#     escrito nele passa para a lista do turno em que a mesa voltou;
+#   - a mudanca de vida desfeita deixa de marcar a eliminacao (ou a volta) que tinha marcado.
+# As linhas continuam na lista, como qualquer jogada desfeita: so perdem o destaque.
+_LIFE_ACTIONS = ('change_life', 'commander_damage')
+_MERGE_GAP_MS = 2500   # jogadas iguais juntadas num desfazer so (a mesa junta com ate 1,5 s entre elas)
+
+
+def _take_back(played, undo, action, text, active_of, out):
+    turn = undo['turn']
+    for item in played:
+        if item['turn'] > turn:
+            item['turn'] = turn
+            if item['entry'][3] == 'turn':
+                item['entry'][3], item['entry'][4] = '', None
+    for later in [number for number in active_of if number > turn]:
+        del active_of[later]
+    if action not in _LIFE_ACTIONS:
+        return
+    many = (text or '').endswith('(várias))')
+    newer = None
+    for item in reversed(played):
+        if item['by'] != undo['by'] or item['kind'] != action or item['gone']:
+            continue
+        if newer is not None and newer - item['entry'][2] > _MERGE_GAP_MS:
+            break
+        item['gone'] = True
+        entry = item['entry']
+        if entry[3] == 'out':
+            entry[3] = ''
+            out.discard(item['target'])
+        elif entry[3] == 'back':
+            entry[3] = ''
+            out.add(item['target'])
+        if not many:
+            break
+        newer = entry[2]
+
+
 def replay_data(game, seats, rows):
     """Tudo o que a pagina de replay desenha, pronto para virar JSON.
 
@@ -307,7 +349,7 @@ def replay_data(game, seats, rows):
     frames = visible_frames(game)
 
     # ----- jogadas de cada turno: [assento de quem fez, texto, horario em ms, destaque, assento de quem sofreu]
-    plays = {}
+    played = []   # as jogadas na ordem em que aconteceram, com o que o desfazer precisa saber delas
     active_of = {}
     out = set()
     for player_id, action_type, data, text, timestamp, turn in rows:
@@ -315,6 +357,11 @@ def replay_data(game, seats, rows):
         data = data if isinstance(data, dict) else {}
         turn = max(int(turn or 1), 1)
         entry = [seat.seat_position if seat else None, play_text(text), int(timestamp.timestamp() * 1000), '', None]
+        item = {'turn': turn, 'entry': entry, 'by': player_id, 'kind': None, 'target': None, 'gone': False}
+        if action_type == 'life_change':
+            item['kind'] = 'commander_damage' if 'commander' in data else 'change_life'
+        if action_type == 'manual' and data.get('undo'):
+            _take_back(played, item, data['undo'], text, active_of, out)
         if action_type == 'turn_change':
             active = next((s for name, s in by_name.items() if (text or '').endswith(f' - {name}')), None)
             if active:
@@ -333,13 +380,18 @@ def replay_data(game, seats, rows):
         if change and change[0] in by_name:
             target = by_name[change[0]]
             entry[4] = target.seat_position
+            item['target'] = target.id
             if change[2] <= 0 < change[1]:
                 entry[3] = 'out'
                 out.add(target.id)
             elif change[1] <= 0 < change[2] and target.id in out:
                 entry[3] = 'back'
                 out.discard(target.id)
-        plays.setdefault(turn, []).append(entry)
+        played.append(item)
+
+    plays = {}
+    for item in played:
+        plays.setdefault(item['turn'], []).append(item['entry'])
 
     last_turn = max([game.turn_number, 1] + list(plays) + list(frames))
     winner = by_id.get(game.winner_id) if game.status == 'finished' and game.winner_id else None
