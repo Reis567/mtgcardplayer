@@ -958,6 +958,22 @@
        Deck pronto: o botao envia o pedido e a sala nasce com ele. Deck com pendencia: o botao
        abre a janela que explica. A mesma janela pergunta "para qual sala" quando o servidor
        devolve o pedido porque o jogador ja esta numa sala aberta (?levar=1). */
+    // Um pedido por clique: o segundo clique de um clique duplo nao pede outra sala
+    document.querySelectorAll('#playForm, #takeModal form').forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+            if (form.dataset.sent === '1') { event.preventDefault(); return; }
+            form.dataset.sent = '1';
+            var button = form.querySelector('button[type="submit"]');
+            if (button) button.setAttribute('aria-busy', 'true');
+        });
+    });
+    window.addEventListener('pageshow', function () {   // voltou pelo botao do navegador: libera de novo
+        document.querySelectorAll('#playForm, #takeModal form').forEach(function (form) {
+            form.dataset.sent = '';
+            var button = form.querySelector('button[type="submit"]');
+            if (button) button.removeAttribute('aria-busy');
+        });
+    });
     var takeModal = document.getElementById('takeModal');
     var playButton = document.getElementById('playBlocked') || document.getElementById('playButton');
     if (takeModal && playButton) {
