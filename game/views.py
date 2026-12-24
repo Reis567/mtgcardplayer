@@ -454,6 +454,9 @@ def close_game(game, game_player):
 
     game.status = 'finished'
     game.finished_at = now
+    # REPLAY: partida encerrada nao guarda jogada para desfazer (nem na memoria, nem no banco)
+    from realtime.consumers import undo_clear
+    undo_clear(game.id)
     nickname = game_player.player.nickname
     GameAction.objects.create(
         game=game,

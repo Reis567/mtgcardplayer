@@ -541,6 +541,27 @@ UNDO_MERGE_SECONDS = 1.5   # jogadas iguais em sequencia (virar dez cartas) volt
 _undo = {}
 
 
+# REPLAY: a pilha de desfazer tambem fica no banco (realtime/undo_store.py), para um reinicio
+# do servico nao a apagar. `_undo` continua sendo a lista com que a mesa trabalha: quem
+# registra ou tira jogadas dela nao muda nada. O que muda e que ela e trazida do banco na
+# primeira vez que o processo mexe na partida (undo_load) e regravada depois de cada jogada
+# (undo_persist, na mesma transacao da jogada).
+def undo_load(game_id):
+    from . import undo_store
+    undo_store.load(_undo, str(game_id), _snapshot_tables(), UNDO_DEPTH)
+
+
+def undo_persist(game_id):
+    from . import undo_store
+    undo_store.persist(_undo, str(game_id))
+
+
+def undo_clear(game_id):
+    """REPLAY: partida encerrada fora da mesa (botao das paginas): a pilha some de vez."""
+    from . import undo_store
+    undo_store.clear(_undo, str(game_id))
+
+
 def _snapshot_tables():
     from game.models import Game, GamePlayer, GameObject
     return (
@@ -588,6 +609,7 @@ def restore_snapshot(game_id, snap):
 
 
 def undo_info(game_id):
+    undo_load(game_id)   # REPLAY: depois de um reinicio, a pilha volta do banco
     stack = _undo.get(str(game_id))
     if not stack:
         return None
@@ -1577,6 +1599,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if done is not None:
                 # Reenvio depois de uma queda: a jogada ja valeu, so a resposta se perdeu
                 return {**done, 'duplicate': True}
+        undo_load(game_key)   # REPLAY: pilha de desfazer que o processo anterior deixou
         with transaction.atomic():
             if action == 'undo':
                 result = self._undo_last()
@@ -1600,6 +1623,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         del stack[:-UNDO_DEPTH]
                 elif done and action in UNDO_BARRIERS:
                     _undo.pop(game_key, None)
+            undo_persist(game_key)   # REPLAY: o banco fica igual a pilha, na transacao da jogada
         _rev[0] += 1
         if isinstance(result, dict):
             result['rev'] = _rev[0]

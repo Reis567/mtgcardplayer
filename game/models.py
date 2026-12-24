@@ -230,3 +230,22 @@ class GameAction(models.Model):
 
     def __str__(self):
         return f"[T{self.turn_number}] {self.display_text}"
+
+
+# REPLAY: desfazer que sobrevive ao reinicio do servico. Uma linha por jogada que da para
+# voltar (as ultimas de cada partida), com o retrato das linhas da partida de antes dela,
+# comprimido. Quem grava e le e realtime/undo_store.py; a mesa continua usando a lista em
+# memoria de realtime/consumers.py, que e recarregada daqui quando o processo recomeca.
+class GameUndoEntry(models.Model):
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name='undo_entries')
+    seat = models.PositiveSmallIntegerField()
+    action = models.CharField(max_length=40)
+    label = models.CharField(max_length=80)
+    snap = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return f"Desfazer {self.action} (assento {self.seat})"
