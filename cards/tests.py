@@ -586,3 +586,123 @@ class NumericAndColorFilterTests(TableTestCase):
             response = self.client.get(self.url, params)
         self.assertEqual(response.context['result_count'], 4)
         self.assertLessEqual(len(captured), 7)
+
+
+class JunkInTheUrlTests(TableTestCase):
+    """Lixo nos parametros da URL: a pagina abre normal e o filtro invalido e ignorado."""
+
+    JUNK = ['abc', ' ', '1e999', '-1e999', 'nan', 'inf', '-inf', '9' * 40, '-' + '9' * 40, '1,5', '0x10',
+            '\u0661\u0662\u0663', '\u00b2', '%', '_', "'", '"', '\x00', 'a\x00b', '<script>', 'x' * 3000, '[]',
+            'null', '1;DROP TABLE cards_card', '\n', '--']
+
+    def setUp(self):
+        self.login(make_profile('Ana'))
+        printings.forget()
+        for index, power in enumerate(('1', '5', '12')):
+            make_print(f'Bicho {power}', power=power, toughness=power, cmc=index + 1, edhrec_rank=index + 1)
+        make_print('Magica', type_line='Instant', cmc=2, edhrec_rank=9, oracle_text='Create a token.')
+        printings.recompute_primary()
+        self.everything = ['Bicho 1', 'Bicho 5', 'Bicho 12', 'Magica']
+
+    def test_catalogo_ignora_numero_invalido(self):
+        url = reverse('card_catalog')
+        for param in ('cmc_min', 'cmc_max', 'power_min', 'power_max', 'tough_min', 'tough_max', 'page'):
+            for junk in self.JUNK:
+                with self.subTest(param=param, junk=junk[:20]):
+                    response = self.client.get(url, {param: junk})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(names(response), self.everything)
+                    if param != 'page':
+                        # Nem volta para o formulario como se fosse um filtro ligado
+                        self.assertEqual(response.context[param], '')
+
+    def test_catalogo_com_lixo_em_tudo_de_uma_vez(self):
+        url = reverse('card_catalog')
+        params = ['q', 'color', 'color_mode', 'colorless', 'type', 'subtype', 'cmc_min', 'cmc_max', 'power_min',
+                  'power_max', 'tough_min', 'tough_max', 'rarity', 'set', 'oracle', 'order', 'dir', 'view', 'page']
+        for junk in self.JUNK:
+            with self.subTest(junk=junk[:20]):
+                self.assertEqual(self.client.get(url, {name: junk for name in params}).status_code, 200)
+
+    def test_o_filtro_valido_ao_lado_do_invalido_continua_valendo(self):
+        response = self.client.get(reverse('card_catalog'), {'power_min': '5', 'cmc_max': 'abc', 'page': 'xyz'})
+        self.assertEqual(names(response), ['Bicho 5', 'Bicho 12'])
+        self.assertEqual(response.context['power_min'], '5')
+        self.assertEqual(response.context['cmc_max'], '')
+        # Numero com casas e com espacos em volta vale
+        response = self.client.get(reverse('card_catalog'), {'cmc_min': ' 1.5 '})
+        self.assertEqual(names(response), ['Bicho 5', 'Bicho 12', 'Magica'])
+        self.assertEqual(response.context['cmc_min'], '1.5')
+
+    def test_pagina_fora_do_intervalo(self):
+        for index in range(60):
+            make_print(f'Carta {index:02d}', edhrec_rank=100 + index)
+        printings.recompute_primary()
+        url = reverse('card_catalog')
+        first = names(self.client.get(url))
+        last = names(self.client.get(url, {'page': '2'}))
+        self.assertEqual(len(last), 64 - 48)
+        for junk in ('abc', '0', '-3', '1.5', '', 'nan'):
+            with self.subTest(page=junk):
+                self.assertEqual(names(self.client.get(url, {'page': junk})), first)
+        # Alem do fim abre a ultima, em vez de "pagina nao encontrada"
+        for beyond in ('3', '999', '9' * 40, 'last'):
+            with self.subTest(page=beyond):
+                response = self.client.get(url, {'page': beyond})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(names(response), last)
+        # A pesquisa rapida tambem
+        self.assertEqual(self.client.get(reverse('card_list'), {'page': 'abc'}).status_code, 200)
+        self.assertEqual(self.client.get(reverse('card_list'), {'page': '999'}).status_code, 200)
+
+    def test_raridade_desconhecida_e_ignorada(self):
+        response = self.client.get(reverse('card_catalog'), {'rarity': ['lendaria', 'rare']})
+        self.assertEqual(names(response), self.everything)
+        self.assertEqual(response.context['selected_rarities'], ['rare'])
+        response = self.client.get(reverse('card_catalog'), {'rarity': 'lendaria'})
+        self.assertEqual(names(response), self.everything)
+        self.assertEqual(names(self.client.get(reverse('card_list'), {'rarity': 'lendaria'})), self.everything)
+
+    def test_parecidas_e_arquetipos_ignoram_numero_invalido(self):
+        cases = (
+            (reverse('card_assistant'), {'similar_to': 'Bicho 5'}, ('cmc_min', 'cmc_max', 'power_min', 'power_max')),
+            (reverse('archetype_finder'), {'theme': 'tokens'}, ('cmc_min', 'cmc_max')),
+            (reverse('archetype_finder'), {}, ('cmc_min', 'cmc_max')),
+        )
+        for url, base, params in cases:
+            normal = self.client.get(url, base)
+            self.assertEqual(normal.status_code, 200)
+            for param in params:
+                for junk in self.JUNK:
+                    with self.subTest(url=url, param=param, junk=junk[:20]):
+                        response = self.client.get(url, {**base, param: junk})
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.context['filters'][param], '')
+        # O filtro valido continua valendo
+        response = self.client.get(reverse('card_assistant'), {'similar_to': 'Bicho 5', 'power_min': '10', 'cmc_max': 'x'})
+        self.assertEqual([item['card'].name for item in response.context['similar_cards']], ['Bicho 12'])
+
+    def test_filtros_dos_comandantes_ignoram_numero_invalido(self):
+        from django.http import QueryDict
+
+        from . import commanders
+        from .views import clean_commander_params
+
+        numbers = ('cmc_min', 'cmc_max', 'pmin', 'pmax', 'tmin', 'tmax', 'power_min', 'power_max',
+                   'tough_min', 'tough_max', 'price', 'mv', 'nc', 'page')
+        for param in numbers:
+            for junk in self.JUNK:
+                with self.subTest(param=param, junk=junk[:20]):
+                    query = QueryDict(mutable=True)
+                    query[param] = junk
+                    commanders.parse_filters(clean_commander_params(query))  # nao levanta
+        # Sem a limpeza, o leitor de filtros quebrava com estes
+        with self.assertRaises((ValueError, OverflowError)):
+            commanders.parse_filters(QueryDict('cmc_min=inf'))
+        # E o valor valido passa inteiro
+        filters = commanders.parse_filters(clean_commander_params(QueryDict('mv=3&mv=abc&cmc_min=2&pmin=4&nc=2')))
+        self.assertEqual(filters['power_min'], 4)
+        cleaned = clean_commander_params(QueryDict('mv=3&mv=abc&cmc_min=nan&pmin=4'))
+        self.assertEqual(cleaned.getlist('mv'), ['3'])
+        self.assertNotIn('cmc_min', cleaned)
+        self.assertEqual(cleaned['pmin'], '4')

@@ -1,3 +1,5 @@
+import re
+
 from django.views.generic import ListView, DetailView
 from django.views import View
 from django.db.models import Case, Count, F, FloatField, IntegerField, Q, When
@@ -6,6 +8,70 @@ from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404
 from . import printings
 from .models import Card
+
+
+# So algarismos comuns, com sinal e casas opcionais: nada de 'inf', 'nan', '1e999' ou '²'
+PLAIN_NUMBER = re.compile(r'[+-]?(?:[0-9]{1,12}(?:\.[0-9]{0,6})?|\.[0-9]{1,6})')
+
+
+def clean_number(value, limit=1000000):
+    """Numero vindo da URL, ou None se nao serve: texto, vazio ou um valor absurdo.
+    Quem chama ignora o filtro em vez de devolver erro."""
+    text = str(value).strip() if value is not None else ''
+    if not PLAIN_NUMBER.fullmatch(text):
+        return None
+    number = float(text)
+    if abs(number) > limit:
+        return None
+    return int(number) if number == int(number) else number
+
+
+def number_text(value):
+    """O numero limpo de volta para o campo do formulario ('' se era invalido)."""
+    number = clean_number(value)
+    return '' if number is None else str(number)
+
+
+RARITIES = [key for key, _ in Card.RARITY_CHOICES]
+
+
+def clean_commander_params(params):
+    """Os parametros da busca de comandantes sem os numeros invalidos.
+
+    O leitor de filtros de cards.commanders faz conta com eles ('inf' e '²' derrubavam
+    a pagina); a limpeza fica aqui porque mexer naquele arquivo obriga a remontar o
+    indice de comandantes no deploy.
+    """
+    params = params.copy()
+    for name in ('cmc_min', 'cmc_max', 'pmin', 'pmax', 'tmin', 'tmax', 'power_min', 'power_max',
+                 'tough_min', 'tough_max', 'price'):
+        if name in params and clean_number(params.get(name), limit=100000) is None:
+            del params[name]
+    for name in ('mv', 'nc'):
+        if name in params:
+            params.setlist(name, [v for v in params.getlist(name) if v.isascii() and v.isdigit() and len(v) <= 3])
+    return params
+
+
+class ForgivingPagesMixin:
+    """Numero de pagina invalido na URL nao e erro: lixo abre a primeira pagina e um
+    numero alem do fim abre a ultima."""
+
+    def paginate_queryset(self, queryset, page_size):
+        paginator = self.get_paginator(
+            queryset, page_size, orphans=self.get_paginate_orphans(),
+            allow_empty_first_page=self.get_allow_empty())
+        asked = str(self.kwargs.get(self.page_kwarg) or self.request.GET.get(self.page_kwarg) or 1).strip()
+        if asked == 'last':
+            number = paginator.num_pages
+        elif asked.isascii() and asked.isdigit() and len(asked) <= 9:
+            number = min(max(int(asked), 1), paginator.num_pages)
+        elif asked.isascii() and asked.isdigit():
+            number = paginator.num_pages
+        else:
+            number = 1
+        page = paginator.page(number)
+        return paginator, page, page.object_list, page.has_other_pages()
 
 
 def numeric(field):
@@ -55,7 +121,7 @@ def color_filter(colors, mode, colorless=False):
     return match
 
 
-class CardListView(ListView):
+class CardListView(ForgivingPagesMixin, ListView):
     """View simples de listagem de cards (legado)"""
     model = Card
     template_name = 'cards/card_list.html'
@@ -86,7 +152,8 @@ class CardListView(ListView):
 
         self.facts = printings.facts()
         return printings.card_list(
-            queryset.order_by(*printings.POPULAR), set_code=set_code, rarities=[rarity],
+            queryset.order_by(*printings.POPULAR), set_code=set_code,
+            rarities=[rarity] if rarity in RARITIES else [],
             filtered=bool(search or color), known=self.facts,
         )
 
@@ -100,7 +167,7 @@ class CardListView(ListView):
         return context
 
 
-class CardCatalogView(ListView):
+class CardCatalogView(ForgivingPagesMixin, ListView):
     """Catalogo completo de cards com filtros avancados"""
     model = Card
     template_name = 'cards/card_catalog.html'
@@ -170,40 +237,37 @@ class CardCatalogView(ListView):
             queryset = queryset.filter(type_line__icontains=subtype)
 
         # Filtro de CMC (custo de mana convertido)
-        cmc_min = self.request.GET.get('cmc_min', '').strip()
-        cmc_max = self.request.GET.get('cmc_max', '').strip()
-        if cmc_min:
-            queryset = queryset.filter(cmc__gte=float(cmc_min))
-        if cmc_max:
-            queryset = queryset.filter(cmc__lte=float(cmc_max))
+        # Valor que nao e numero (ou e absurdo) e ignorado, em vez de derrubar a pagina
+        cmc_min = clean_number(self.request.GET.get('cmc_min'))
+        cmc_max = clean_number(self.request.GET.get('cmc_max'))
+        if cmc_min is not None:
+            queryset = queryset.filter(cmc__gte=cmc_min)
+        if cmc_max is not None:
+            queryset = queryset.filter(cmc__lte=cmc_max)
 
         # Filtro de poder e de resistencia (para criaturas), comparados como numero
-        power_min = self.request.GET.get('power_min', '').strip()
-        power_max = self.request.GET.get('power_max', '').strip()
-        tough_min = self.request.GET.get('tough_min', '').strip()
-        tough_max = self.request.GET.get('tough_max', '').strip()
+        power_min = clean_number(self.request.GET.get('power_min'))
+        power_max = clean_number(self.request.GET.get('power_max'))
+        tough_min = clean_number(self.request.GET.get('tough_min'))
+        tough_max = clean_number(self.request.GET.get('tough_max'))
         queryset = queryset.annotate(_power=numeric('power'), _toughness=numeric('toughness'))
         for value, lookup in ((power_min, '_power__gte'), (power_max, '_power__lte'),
                               (tough_min, '_toughness__gte'), (tough_max, '_toughness__lte')):
-            if value:
-                try:
-                    queryset = queryset.filter(**{lookup: int(value)})
-                except ValueError:
-                    pass
+            if value is not None:
+                queryset = queryset.filter(**{lookup: value})
 
         # Busca no texto do oracle (keywords)
         oracle_text = self.request.GET.get('oracle', '').strip()
         if oracle_text:
             queryset = queryset.filter(oracle_text__icontains=oracle_text)
 
-        filtered = filtered or bool(
-            card_type or subtype or cmc_min or cmc_max or power_min or power_max
-            or tough_min or tough_max or oracle_text
+        filtered = filtered or bool(card_type or subtype or oracle_text) or any(
+            value is not None for value in (cmc_min, cmc_max, power_min, power_max, tough_min, tough_max)
         )
 
         # Raridade e colecao mudam de impressao para impressao: a carta aparece se
         # alguma impressao dela passa, mostrada por essa impressao
-        rarities = [r for r in self.request.GET.getlist('rarity') if r]
+        rarities = [r for r in self.request.GET.getlist('rarity') if r in RARITIES]
         set_code = self.request.GET.get('set', '').strip().lower()
 
         self.facts = printings.facts()
@@ -228,16 +292,14 @@ class CardCatalogView(ListView):
         context['selected_colors'] = [
             c for c in self.request.GET.getlist('color') if c in ('W', 'U', 'B', 'R', 'G', 'C')
         ]
-        context['color_mode'] = self.request.GET.get('color_mode', 'include')
+        color_mode = self.request.GET.get('color_mode')
+        context['color_mode'] = color_mode if color_mode in ('exact', 'at_most') else 'include'
         context['selected_type'] = self.request.GET.get('type', '')
         context['selected_subtype'] = self.request.GET.get('subtype', '')
-        context['cmc_min'] = self.request.GET.get('cmc_min', '')
-        context['cmc_max'] = self.request.GET.get('cmc_max', '')
-        context['power_min'] = self.request.GET.get('power_min', '')
-        context['power_max'] = self.request.GET.get('power_max', '')
-        context['tough_min'] = self.request.GET.get('tough_min', '')
-        context['tough_max'] = self.request.GET.get('tough_max', '')
-        context['selected_rarities'] = self.request.GET.getlist('rarity')
+        # Os numericos voltam ao formulario ja limpos: um valor invalido some, nao vira etiqueta
+        for name in ('cmc_min', 'cmc_max', 'power_min', 'power_max', 'tough_min', 'tough_max'):
+            context[name] = number_text(self.request.GET.get(name))
+        context['selected_rarities'] = [r for r in self.request.GET.getlist('rarity') if r in RARITIES]
         context['selected_set'] = self.request.GET.get('set', '')
         context['oracle'] = self.request.GET.get('oracle', '')
         context['order'], context['dir'] = self.get_order()
@@ -800,11 +862,12 @@ class CardAssistantView(View):
             'colors': request.GET.getlist('color'),
             'type': request.GET.get('type', '').strip(),
             'subtype': request.GET.get('subtype', '').strip(),
-            'cmc_min': request.GET.get('cmc_min', ''),
-            'cmc_max': request.GET.get('cmc_max', ''),
-            'power_min': request.GET.get('power_min', ''),
-            'power_max': request.GET.get('power_max', ''),
-            'rarity': request.GET.getlist('rarity'),
+            # Numero invalido na URL fica vazio e o filtro e ignorado
+            'cmc_min': number_text(request.GET.get('cmc_min')),
+            'cmc_max': number_text(request.GET.get('cmc_max')),
+            'power_min': number_text(request.GET.get('power_min')),
+            'power_max': number_text(request.GET.get('power_max')),
+            'rarity': [r for r in request.GET.getlist('rarity') if r in RARITIES],
             'oracle': request.GET.get('oracle', '').strip(),
             'exclude_colors': request.GET.getlist('exclude_color'),
         }
@@ -843,10 +906,7 @@ class CardAssistantView(View):
                 queryset = queryset.annotate(_power=numeric('power'))
                 for value, lookup in ((filters['power_min'], '_power__gte'), (filters['power_max'], '_power__lte')):
                     if value:
-                        try:
-                            queryset = queryset.filter(**{lookup: int(value)})
-                        except ValueError:
-                            pass
+                        queryset = queryset.filter(**{lookup: float(value)})
 
                 if filters['rarity']:
                     queryset = queryset.filter(rarity__in=filters['rarity'])
@@ -905,7 +965,7 @@ class CommanderIdeasView(View):
         from .commander_archetypes import ARCHETYPES, GROUPS, POPULAR
 
         index = commanders.get_index()
-        filters = commanders.parse_filters(request.GET)
+        filters = commanders.parse_filters(clean_commander_params(request.GET))
         results, facets = commanders.search(filters)
 
         if request.GET.get('random') and results:
@@ -1910,9 +1970,10 @@ class ArchetypeFinderView(View):
             'color_mode': request.GET.get('color_mode', 'at_most'),
             'themes': request.GET.getlist('theme'),
             'card_type': request.GET.get('card_type', ''),
-            'cmc_min': request.GET.get('cmc_min', ''),
-            'cmc_max': request.GET.get('cmc_max', ''),
-            'rarity': request.GET.getlist('rarity'),
+            # Numero invalido na URL fica vazio e o filtro e ignorado
+            'cmc_min': number_text(request.GET.get('cmc_min')),
+            'cmc_max': number_text(request.GET.get('cmc_max')),
+            'rarity': [r for r in request.GET.getlist('rarity') if r in RARITIES],
             'order': request.GET.get('order', 'relevance'),  # Default para relevancia
             'dir': request.GET.get('dir', 'desc'),
         }
