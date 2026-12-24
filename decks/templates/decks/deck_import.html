@@ -54,8 +54,8 @@
     /* Passo 1b: linhas que não existem no catálogo */
     .fix-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
     .fix-head p { margin: 6px 0 0; color: var(--bone-2); max-width: 62ch; }
-    .fix-list { margin-top: 18px; border-top: 1px solid var(--line-soft); }
-    .fix-row { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 10px 22px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+    .fix-list { margin-top: 18px; border-top: 2px solid var(--line-soft); }
+    .fix-row { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 10px 22px; align-items: start; padding: 16px 0; border-bottom: 2px solid var(--line-soft); }
     .fix-what { min-width: 0; }
     .fix-text { display: block; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .92rem; color: var(--bone); overflow-wrap: anywhere; }
     .fix-what small { display: block; margin-top: 3px; color: var(--bone-3); font-size: .76rem; }
@@ -75,7 +75,7 @@
     .row-flag {
         flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px;
         font-size: .66rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
-        color: #f0a093; background: var(--blood-wash); border: 1px solid rgba(207, 86, 69, .32);
+        color: var(--blood); background: var(--blood-wash); border: var(--bw) solid var(--line);
     }
     .row-flag .icon { width: 11px; height: 11px; }
 
@@ -122,7 +122,7 @@
     .confirm-stats { display: flex; gap: 34px; flex-wrap: wrap; }
     .confirm-list { columns: 2 220px; column-gap: 22px; max-height: 420px; overflow: auto; padding: 10px 6px; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: var(--radius); }
     .confirm-list .card-row { break-inside: avoid; padding: 5px 10px; font-size: .9rem; }
-    .confirm-list .card-row.is-flagged .card-row-name { color: #f0a093; }
+    .confirm-list .card-row.is-flagged .card-row-name { color: var(--blood); }
     .rule-list { margin: 6px 0 0; padding: 0; list-style: none; }
     .rule-list li + li { margin-top: 3px; }
     .left-out { color: var(--bone-2); font-size: .88rem; }

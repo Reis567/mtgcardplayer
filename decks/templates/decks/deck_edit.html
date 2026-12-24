@@ -20,7 +20,7 @@
     /* Nome e comandantes */
     .edit-name .input { min-height: 54px; font-family: var(--font-display); font-size: 1.45rem; }
     .cmd-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
-    .cmd-slot { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink-0); min-height: 152px; }
+    .cmd-slot { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-0); min-height: 152px; }
     .cmd-slot.is-empty { grid-template-columns: minmax(0, 1fr); place-items: center; border-style: dashed; text-align: center; color: var(--bone-3); }
     .cmd-slot.is-empty .btn { margin-top: 8px; }
     .cmd-slot .card-art { width: 92px; }
@@ -38,25 +38,25 @@
     .add-hint { margin: 8px 0 0; }
     .suggest-list .mana { width: 14px; height: 14px; }
     .suggest-item .add-state { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--brass-wash); color: var(--brass-hi); }
-    .suggest-item.is-in .add-state { background: var(--moss-wash); color: #a5dcb6; }
+    .suggest-item.is-in .add-state { background: var(--moss-wash); color: var(--moss); }
     .suggest-item .add-state .icon { width: 14px; height: 14px; }
     .suggest-item .mana-row { flex: none; }
 
     .row-flag {
         flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px;
         font-size: .66rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
-        color: #f0a093; background: var(--blood-wash); border: 1px solid rgba(207, 86, 69, .32);
+        color: var(--blood); background: var(--blood-wash); border: var(--bw) solid var(--line);
     }
     .row-flag .icon { width: 11px; height: 11px; }
 
     /* A lista */
     .elist { columns: 2 340px; column-gap: 26px; padding: 16px 12px; }
     .egroup { break-inside: avoid-column; margin-bottom: 18px; }
-    .egroup-head { display: flex; align-items: center; gap: 9px; padding: 6px 10px 8px; border-bottom: 1px solid var(--line); font-family: var(--font-display); font-size: 1.04rem; }
+    .egroup-head { display: flex; align-items: center; gap: 9px; padding: 6px 10px 8px; border-bottom: 2px solid var(--line); font-family: var(--font-display); font-size: 1.04rem; }
     .egroup-head span:last-child { margin-left: auto; font-family: var(--font-body); font-size: .8rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
     .erow { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 3px 4px 3px 8px; border-radius: 8px; break-inside: avoid; }
     .erow:hover { background: var(--line-soft); }
-    .erow.is-flagged .erow-name { color: #f0a093; }
+    .erow.is-flagged .erow-name { color: var(--blood); }
     .erow-qty { flex: none; width: 1.7em; text-align: center; color: var(--bone-3); font-weight: 600; font-variant-numeric: tabular-nums; }
     .erow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
     .erow-name:hover { color: var(--brass-hi); }
@@ -64,9 +64,9 @@
     .erow .mana { width: 14px; height: 14px; }
     .erow-btn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--bone-3); cursor: pointer; }
     .erow-btn:hover { background: var(--ink-4); color: var(--bone); }
-    .erow-btn.is-danger:hover { background: var(--blood-wash); color: #f0a093; }
+    .erow-btn.is-danger:hover { background: var(--blood-wash); color: var(--blood); }
     .erow-btn .icon { width: 14px; height: 14px; }
-    .qty { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--ink-0); }
+    .qty { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: var(--bw) solid var(--line); border-radius: 8px; background: var(--ink-0); }
     .qty button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--bone-2); cursor: pointer; }
     .qty button:hover { background: var(--ink-4); color: var(--bone); }
     .qty .icon { width: 12px; height: 12px; }
@@ -78,12 +78,12 @@
     .tally b { font-size: 2.3rem; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
     .tally span { color: var(--bone-2); }
     .tally em { margin-left: auto; font-style: normal; font-weight: 600; font-size: .88rem; color: var(--brass-hi); }
-    .tally em.is-ok { color: #a5dcb6; }
-    .tally em.is-over { color: #f0a093; }
+    .tally em.is-ok { color: var(--moss); }
+    .tally em.is-over { color: var(--blood); }
     .edit-side .progress { margin-top: 12px; }
     .check-state { margin-top: 16px; }
     .check-list { margin: 12px 0 0; padding: 0; list-style: none; }
-    .check-list li { display: flex; gap: 9px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line-soft); color: #f3b3a8; font-size: .9rem; line-height: 1.4; }
+    .check-list li { display: flex; gap: 9px; align-items: flex-start; padding: 8px 0; border-top: 2px solid var(--line-soft); color: var(--blood); font-size: .9rem; line-height: 1.4; }
     .check-list li .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--blood); }
     .check-list button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .check-list button:hover { color: var(--bone); }
@@ -95,16 +95,16 @@
     .side-link b { display: block; color: var(--bone); font-weight: 600; }
 
     /* Barra de salvar */
-    .save-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: rgba(13, 19, 18, .95); backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
+    .save-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: rgba(255, 249, 234, .95); border-top: 2px solid var(--line); }
     .save-bar-inner { display: flex; align-items: center; gap: 14px; max-width: 1240px; margin: 0 auto; padding: 12px 24px; }
     .save-info { display: flex; align-items: center; gap: 12px; min-width: 0; margin-right: auto; }
     .save-info b { font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .save-info b.is-ok { color: #a5dcb6; }
-    .save-info b.is-bad { color: #f0a093; }
+    .save-info b.is-ok { color: var(--moss); }
+    .save-info b.is-bad { color: var(--blood); }
     .save-info .chip { white-space: nowrap; }
     .save-dirty { color: var(--bone-3); font-size: .86rem; white-space: nowrap; }
 
-    .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .7); pointer-events: none; }
+    .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: var(--shadow-2); pointer-events: none; }
 
     .erow-set { flex: none; min-width: 3.2em; text-align: center; font-size: .68rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bone-3); }
 
@@ -114,8 +114,8 @@
     .art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; }
     .art-pick { display: block; padding: 0; border: 0; background: none; color: var(--bone); font: inherit; text-align: left; cursor: pointer; }
     .art-pick .card-art { transition: transform .2s var(--ease), box-shadow .2s; }
-    .art-pick:hover .card-art, .art-pick:focus-visible .card-art { transform: translateY(-4px); box-shadow: 0 18px 36px rgba(0, 0, 0, .6); }
-    .art-pick.is-current .card-art { box-shadow: 0 0 0 3px var(--brass), 0 14px 30px rgba(212, 168, 75, .28); }
+    .art-pick:hover .card-art, .art-pick:focus-visible .card-art { transform: translateY(-4px); box-shadow: var(--shadow-2); }
+    .art-pick.is-current .card-art { box-shadow: 0 0 0 3px var(--brass), 0 14px 30px var(--brass-wash); }
     .art-pick b { display: block; margin-top: 8px; font-size: .82rem; font-weight: 600; line-height: 1.25; }
     .art-pick small { display: block; margin-top: 2px; color: var(--bone-3); font-size: .74rem; }
     .art-pick .is-now { color: var(--brass-hi); }
