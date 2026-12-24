@@ -203,20 +203,10 @@ class LobbyDetailView(View):
             return redirect('lobby_list')
 
         elif action == 'start_game':
-            if lobby.can_start():
-                from game.models import Game, GamePlayer
-                from game.views import setup_game
-
-                game = Game.objects.create()
-                lobby.game = game
-                lobby.status = 'in_game'
-                lobby.started_at = timezone.now()
-                lobby.save()
-
-                for lp in lobby.players.all():
-                    GamePlayer.objects.create(game=game, player=lp.player, deck=lp.deck, seat_position=lp.seat_position)
-
-                setup_game(game)
-                return redirect('game_play', game_id=game.id)
+            from lobby.start import start_game
+            result = start_game(lobby.id)
+            if result['success']:
+                return redirect('game_play', game_id=result['game_id'])
+            messages.error(request, result['error'])
 
         return redirect('lobby_detail', lobby_id=lobby_id)
