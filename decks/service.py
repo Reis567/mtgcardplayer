@@ -529,3 +529,17 @@ def search_cards(text, limit=20, commanders=False):
     # O que não vale no formato (planos, esquemas, cartas de brincadeira) vai para o fim
     results.sort(key=lambda card: card['legal'] == 'not_legal')
     return results[:limit]
+
+
+def printings(card):
+    """Todas as impressões da carta, da mais nova para a mais antiga, para escolher a arte."""
+    same = Card.objects.filter(oracle_id=card.oracle_id) if card.oracle_id else Card.objects.filter(name=card.name)
+    rows = list(same.order_by().values(
+        'id', 'name', 'set_code', 'set_name', 'released_at', 'image_small', 'image_normal', 'is_variant', 'digital'))
+    rows.sort(key=lambda row: (-(row['released_at'].toordinal() if row['released_at'] else 0), row['set_code'], row['id']))
+    return [{
+        'id': row['id'], 'name': row['name'], 'set_code': row['set_code'] or '', 'set_name': row['set_name'] or '',
+        'year': row['released_at'].year if row['released_at'] else None,
+        'image_small': row['image_small'] or '', 'image_normal': row['image_normal'] or '',
+        'variant': row['is_variant'], 'digital': row['digital'],
+    } for row in rows if row['image_normal'] or row['id'] == card.id]

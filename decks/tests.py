@@ -732,3 +732,65 @@ class EditTests(CatalogTestCase):
         self.login(self.ana)
         self.save(name='Elfos', commander=self.chief.id, cards=[{'id': self.vault.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}])
         self.assertEqual(sorted(mine.values_list('card__name', flat=True)), before)
+
+
+class ArtTests(CatalogTestCase):
+    def setUp(self):
+        super().setUp()
+        oracle = uuid.uuid4()
+        Card.objects.filter(id=self.ring.id).update(oracle_id=oracle, released_at='2023-08-04', image_normal='https://img/cmm.jpg')
+        self.ring.refresh_from_db()
+        self.old = print_card('Sol Ring', 'Artifact', set_code='lea', oracle_id=oracle, released_at='1993-08-05',
+                              image_normal='https://img/lea.jpg', commander_legal='legal')
+        self.showcase = print_card('Sol Ring // Sol Ring', 'Artifact', set_code='sld', oracle_id=oracle, released_at='2025-01-01',
+                                   image_normal='https://img/sld.jpg', is_variant=True, commander_legal='legal')
+        print_card('Sol Ring', 'Artifact', set_code='noimg', oracle_id=oracle, commander_legal='legal')
+        self.deck, _check = store_deck(self.ana, 'Elfos', self.chief, None, [(self.ring, 1), (self.forest, 98)])
+
+    def test_lista_as_impressoes_da_carta(self):
+        self.login(self.ana)
+        data = self.client.get(reverse('deck_printings'), {'card': self.ring.id}).json()
+        self.assertEqual((data['name'], data['current']), ('Sol Ring', self.ring.id))
+        # Da mais nova para a mais antiga; a sem imagem fica de fora
+        self.assertEqual([(row['set_code'], row['year'], row['variant']) for row in data['printings']],
+                         [('sld', 2025, True), ('cmm', 2023, False), ('lea', 1993, False)])
+        self.assertEqual(data['printings'][0]['name'], 'Sol Ring // Sol Ring')
+        self.assertEqual(self.client.get(reverse('deck_printings'), {'card': 'x'}).status_code, 404)
+        self.assertEqual(self.client.get(reverse('deck_printings'), {'card': 999999}).status_code, 404)
+
+    def test_arte_escolhida_fica_no_deck_e_vai_para_a_mesa(self):
+        from game.models import GameObject
+        from lobby.models import Lobby, LobbyPlayer
+        self.login(self.ana)
+        response = self.client.post(reverse('deck_edit', args=[self.deck.id]), content_type='application/json', data=json.dumps({
+            'name': 'Elfos', 'commander': self.chief.id, 'cards': [{'id': self.old.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}]}))
+        self.assertTrue(response.json()['valid'])
+        self.assertEqual(set(self.deck.cards.values_list('card_id', flat=True)), {self.old.id, self.forest.id})
+        # Reabrir o editor mostra a impressão escolhida
+        config = self.client.get(reverse('deck_edit', args=[self.deck.id])).context['config']
+        ring = [card for card in config['cards'] if card['name'] == 'Sol Ring'][0]
+        self.assertEqual((ring['id'], ring['set_code'], ring['image_normal']), (self.old.id, 'lea', 'https://img/lea.jpg'))
+
+        other, _check = store_deck(self.bia, 'Outro', make_card('Chefe da Bia', color_identity='G'), None, [(self.forest, 99)])
+        lobby = Lobby.objects.create(name='Mesa', status='waiting')
+        LobbyPlayer.objects.create(lobby=lobby, player=self.ana, deck=self.deck, is_ready=True, seat_position=0)
+        LobbyPlayer.objects.create(lobby=lobby, player=self.bia, deck=other, is_ready=True, seat_position=1)
+        started = start_game(lobby.id)
+        self.assertTrue(started['success'], started)
+        on_table = GameObject.objects.filter(game_id=started['game_id'], owner__player=self.ana, card__name='Sol Ring')
+        self.assertEqual(list(on_table.values_list('card_id', flat=True)), [self.old.id])
+
+    def test_duas_artes_da_mesma_carta_contam_como_a_mesma(self):
+        self.login(self.ana)
+        response = self.client.post(reverse('deck_check'), content_type='application/json', data=json.dumps({
+            'commander': self.chief.id,
+            'cards': [{'id': self.old.id, 'qty': 1}, {'id': self.showcase.id, 'qty': 1}, {'id': self.forest.id, 'qty': 97}]}))
+        self.assertEqual([error['code'] for error in response.json()['errors']], ['SINGLETON_VIOLATION'])
+
+    def test_comandante_tambem_troca_de_arte(self):
+        other_print = print_card('Chefe Verde', 'Legendary Creature \u2014 Elf', set_code='alt', color_identity='G', commander_legal='legal')
+        self.login(self.ana)
+        self.client.post(reverse('deck_edit', args=[self.deck.id]), content_type='application/json', data=json.dumps({
+            'name': 'Elfos', 'commander': other_print.id, 'cards': [{'id': self.ring.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}]}))
+        self.deck.refresh_from_db()
+        self.assertEqual((self.deck.commander_id, self.deck.is_valid), (other_print.id, True))

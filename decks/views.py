@@ -15,7 +15,7 @@ from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
 from .service import (
     TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards, legal_status, name_index,
-    read_list, revalidate, rows_from_payload, search_cards, store_deck,
+    printings, read_list, revalidate, rows_from_payload, search_cards, store_deck,
 )
 
 # Uma lista de deck não passa disso nem com comentários e edição em cada linha
@@ -117,6 +117,22 @@ class DeckCardSearchView(View):
         if len(query) < 2:
             return JsonResponse({'results': []})
         return JsonResponse({'results': search_cards(query, commanders=request.GET.get('commander') == '1')})
+
+
+class DeckPrintingsView(View):
+    """Impressões de uma carta, para o jogador escolher a arte que vai para a mesa"""
+
+    def get(self, request):
+        _player, denied = need_player(request)
+        if denied:
+            return denied
+        try:
+            card = Card.objects.filter(id=int(request.GET.get('card', ''))).first()
+        except ValueError:
+            card = None
+        if card is None:
+            return JsonResponse({'error': 'Carta não encontrada.'}, status=404)
+        return JsonResponse({'name': card.name, 'current': card.id, 'printings': printings(card)})
 
 
 class DeckCheckView(View):
@@ -467,7 +483,8 @@ class DeckEditView(View):
             'groups': TYPE_GROUPS,
             'urls': {
                 'save': reverse('deck_edit', args=[deck.id]), 'check': reverse('deck_check'),
-                'search': reverse('deck_card_search'), 'card': '/cards/card/0/',
+                'search': reverse('deck_card_search'), 'printings': reverse('deck_printings'),
+                'card': '/cards/card/0/',
             },
         }
         return render(request, 'decks/deck_edit.html', {'deck': deck, 'player': player, 'config': config})

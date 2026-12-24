@@ -106,6 +106,21 @@
 
     .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .7); pointer-events: none; }
 
+    .erow-set { flex: none; min-width: 3.2em; text-align: center; font-size: .68rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bone-3); }
+
+    /* Janela de escolher a arte */
+    .art-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .art-tools .input-icon { flex: 1 1 220px; }
+    .art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; }
+    .art-pick { display: block; padding: 0; border: 0; background: none; color: var(--bone); font: inherit; text-align: left; cursor: pointer; }
+    .art-pick .card-art { transition: transform .2s var(--ease), box-shadow .2s; }
+    .art-pick:hover .card-art, .art-pick:focus-visible .card-art { transform: translateY(-4px); box-shadow: 0 18px 36px rgba(0, 0, 0, .6); }
+    .art-pick.is-current .card-art { box-shadow: 0 0 0 3px var(--brass), 0 14px 30px rgba(212, 168, 75, .28); }
+    .art-pick b { display: block; margin-top: 8px; font-size: .82rem; font-weight: 600; line-height: 1.25; }
+    .art-pick small { display: block; margin-top: 2px; color: var(--bone-3); font-size: .74rem; }
+    .art-pick .is-now { color: var(--brass-hi); }
+    #artModal .modal-body { min-height: 240px; }
+
     /* Janela de escolher comandante */
     .pick-results { margin-top: 14px; max-height: min(52vh, 460px); overflow: auto; }
     .pick-results .suggest-item img:not(.mana) { width: 44px; }
@@ -120,7 +135,8 @@
         .cmd-slot { min-height: 0; }
         .edit-name .input { font-size: 1.2rem; }
         .elist { padding: 10px 4px; }
-        .erow .mana-row { display: none; }
+        .erow .mana-row, .erow-set { display: none; }
+        .art-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
         .save-bar-inner { padding: 10px 14px; gap: 10px; }
         .save-dirty, #barState, .wide-only { display: none; }
         .save-bar .btn { padding-left: 14px; padding-right: 14px; }
@@ -206,6 +222,28 @@
             </div>
             <p class="hint" id="cmdHint" style="margin: 8px 0 0"></p>
             <div class="pick-results" id="cmdResults"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Escolher a arte -->
+<div class="modal" id="artModal" role="dialog" aria-modal="true" aria-labelledby="artTitle">
+    <div class="modal-box modal-wide">
+        <div class="modal-head">
+            <div style="min-width: 0">
+                <h3 id="artTitle" class="truncate">Arte da carta</h3>
+                <div class="tiny dim" id="artSub"></div>
+            </div>
+            <button type="button" class="btn btn-quiet btn-icon" data-close title="Fechar">{% icon 'x' %}</button>
+        </div>
+        <div class="modal-body">
+            <div class="art-tools" id="artTools" hidden>
+                <div class="input-icon">
+                    {% icon 'magnifying-glass' %}
+                    <input class="input" type="search" id="artFilter" placeholder="Filtrar por edição ou ano" autocomplete="off">
+                </div>
+            </div>
+            <div class="art-grid" id="artGrid"></div>
         </div>
     </div>
 </div>
@@ -316,6 +354,7 @@
             '<div class="cmd-flags">' + flagsHtml(marksOf(card)) + '</div>' +
             '<div class="cmd-tools">' +
             '<button type="button" class="btn btn-ghost btn-sm" data-cmd="' + role + '">' + UI.icon('swap') + ' Trocar</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-art="' + role + '">' + UI.icon('image') + ' Arte</button>' +
             (role === 'partner' ? '<button type="button" class="btn btn-quiet btn-sm" data-cmd-drop>' + UI.icon('x') + ' Tirar</button>' : '') +
             '</div></div></div>';
     }
@@ -336,6 +375,8 @@
             '<a class="erow-name" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" data-peek="' + E(card.image_normal || '') + '">' + E(card.name) + '</a>' +
             flagsHtml(marks) +
             '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' +
+            '<span class="erow-set" title="' + E(card.set_name || '') + '">' + E(card.set_code || '') + '</span>' +
+            '<button type="button" class="erow-btn" data-act="art" title="Trocar a arte de ' + E(card.name) + '">' + UI.icon('image') + '</button>' +
             '<button type="button" class="erow-btn is-danger" data-act="remove" title="Tirar ' + E(card.name) + ' do deck">' + UI.icon('x') + '</button></div>';
     }
     function renderList() {
@@ -469,6 +510,7 @@
         if (act.dataset.act === 'inc') bump(name, 1);
         else if (act.dataset.act === 'dec') bump(name, -1);
         else if (act.dataset.act === 'remove') removeCard(name);
+        else if (act.dataset.act === 'art') openArt({ row: name });
     });
 
     $('checkBody').addEventListener('click', function (event) {
@@ -584,6 +626,8 @@
     $('cmdSlots').addEventListener('click', function (event) {
         var swap = event.target.closest('[data-cmd]');
         if (swap) { openCommander(swap.dataset.cmd); return; }
+        var art = event.target.closest('[data-art]');
+        if (art) { openArt({ role: art.dataset.art }); return; }
         if (event.target.closest('[data-cmd-drop]')) {
             UI.toast(shortName(st.partner) + ' deixou de ser comandante.', 'info', 2200);
             st.partner = null;
@@ -627,6 +671,79 @@
         modal.addEventListener('click', function (event) {
             if (event.target === modal || event.target.closest('[data-close]')) modal.classList.remove('is-open');
         });
+    });
+
+    /* ------------------------------------------------- escolher a arte */
+    var artTarget = null;       // {row: nome} para carta da lista, {role: 'commander' | 'partner'} para comandante
+    var artPrints = [];
+    var artRequest = 0;
+
+    function artCard() {
+        if (!artTarget) return null;
+        return artTarget.row ? st.cards[artTarget.row] : st[artTarget.role];
+    }
+    function renderArt() {
+        var card = artCard();
+        var term = $('artFilter').value.trim().toLowerCase();
+        var shown = artPrints.filter(function (print) {
+            return !term || (print.set_name + ' ' + print.set_code + ' ' + (print.year || '')).toLowerCase().indexOf(term) !== -1;
+        });
+        $('artGrid').innerHTML = shown.length ? shown.map(function (print) {
+            var current = card && print.id === card.id;
+            var notes = [print.set_code.toUpperCase(), print.year].filter(Boolean).join(' · ') +
+                (print.variant ? ' · variante' : '') + (print.digital ? ' · digital' : '');
+            return '<button type="button" class="art-pick' + (current ? ' is-current' : '') + '" data-print="' + print.id + '" aria-pressed="' + current + '">' +
+                '<span class="card-art">' + (print.image_normal ? '<img src="' + E(print.image_normal) + '" alt="' + E(print.set_name) + '" loading="lazy">' : blank(print.set_name)) + '</span>' +
+                '<b>' + E(print.set_name || print.set_code.toUpperCase()) + '</b>' +
+                '<small>' + E(notes) + '</small>' + (current ? '<small class="is-now">Em uso</small>' : '') + '</button>';
+        }).join('') : '<p class="muted" style="grid-column: 1 / -1; margin: 0">Nenhuma impressão com esse filtro.</p>';
+    }
+    function openArt(target) {
+        artTarget = target;
+        var card = artCard();
+        if (!card) return;
+        var current = ++artRequest;
+        artPrints = [];
+        $('artTitle').textContent = 'Arte de ' + card.name;
+        $('artSub').textContent = 'Procurando as impressões…';
+        $('artFilter').value = '';
+        $('artTools').hidden = true;
+        $('artGrid').innerHTML = '<div class="loading" style="grid-column: 1 / -1">' + UI.icon('spinner') + '<span>Carregando…</span></div>';
+        openModal('artModal');
+        fetch(CFG.urls.printings + '?card=' + card.id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (response) { return response.json(); })
+            .then(function (data) {
+                if (current !== artRequest) return;
+                if (data.error) throw new Error(data.error);
+                artPrints = data.printings || [];
+                $('artSub').textContent = (artPrints.length === 1 ? 'Só existe 1 impressão.' : artPrints.length + ' impressões.') + ' A escolhida é a que aparece na mesa.';
+                $('artTools').hidden = artPrints.length <= 12;
+                renderArt();
+            })
+            .catch(function (error) {
+                if (current !== artRequest) return;
+                $('artSub').textContent = '';
+                $('artGrid').innerHTML = '<p class="muted" style="grid-column: 1 / -1; margin: 0">' + E(error.message || 'Não consegui carregar as impressões.') + '</p>';
+            });
+    }
+    $('artFilter').addEventListener('input', renderArt);
+    $('artGrid').addEventListener('click', function (event) {
+        var pick = event.target.closest('[data-print]');
+        var card = artCard();
+        if (!pick || !card) return;
+        var print = artPrints.filter(function (item) { return String(item.id) === pick.dataset.print; })[0];
+        if (!print) return;
+        closeModal('artModal');
+        if (print.id === card.id) return;
+        var oldName = card.name;
+        ['id', 'name', 'set_code', 'set_name', 'image_small', 'image_normal'].forEach(function (key) { card[key] = print[key]; });
+        // Impressão reversível vem como "Nome // Nome": a linha acompanha o nome novo
+        if (artTarget.row && oldName !== card.name) {
+            delete st.cards[oldName];
+            st.cards[card.name] = card;
+        }
+        UI.toast('Arte trocada: ' + (print.set_name || print.set_code.toUpperCase()) + '.', 'ok', 2200);
+        changed();
     });
 
     /* ------------------------------------------------------- confirmar */
