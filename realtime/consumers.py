@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import json
+import logging
+import os
 import re
 import threading
 import time
@@ -14,6 +16,7 @@ from django.db.models import Count, F
 from django.utils import timezone
 import random
 
+log = logging.getLogger('realtime.game')
 
 VALID_ZONES = ('library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stack')
 VALID_ROWS = ('creatures', 'enchantments', 'lands', 'other')
@@ -113,6 +116,7 @@ def _presence_seat(game_id, seat):
     table = _presence.setdefault(str(game_id), {})
     return table.setdefault(int(seat), {
         'conns': 0, 'emotes_off': False, 'voice_off': False, 'hover': None, 'viewing': None,
+        'left_at': None,
     })
 
 
@@ -128,6 +132,7 @@ def presence_leave(game_id, seat):
         if entry['conns'] == 0:
             entry['hover'] = None
             entry['viewing'] = None
+            entry['left_at'] = time.monotonic()
 
 
 def presence_update(game_id, seat, data):
@@ -154,17 +159,107 @@ def presence_update(game_id, seat, data):
 
 
 def presence_snapshot(game_id):
+    key = str(game_id)
+    now = time.monotonic()
+    # Latencia de cada assento: a menor entre as conexoes dele (dois aparelhos no mesmo perfil)
+    rtts = {}
+    for conn in _game_conns.get(key, ()):
+        if conn.rtt is not None and (conn.seat not in rtts or conn.rtt < rtts[conn.seat]):
+            rtts[conn.seat] = conn.rtt
     with _presence_guard:
         return {
             str(seat): {
                 'online': entry['conns'] > 0,
+                'n': entry['conns'],
+                'rtt': rtts.get(seat) if entry['conns'] > 0 else None,
+                # Ha quantos segundos o assento esta sem nenhuma conexao (0 = conectado)
+                'away': 0 if entry['conns'] > 0 else int(now - (entry['left_at'] or now)),
                 'emotes_off': entry['emotes_off'],
                 'voice_off': entry['voice_off'],
                 'hover': entry['hover'],
                 'viewing': entry['viewing'],
             }
-            for seat, entry in _presence.get(str(game_id), {}).items()
+            for seat, entry in _presence.get(key, {}).items()
         }
+
+
+def seat_away_seconds(game_id, seat):
+    """Ha quantos segundos o assento esta sem nenhuma conexao (0 = conectado).
+
+    Quem nunca apareceu desde que o servidor subiu conta a partir da primeira conexao
+    que chegou a esta partida: depois de um reinicio todos tem o mesmo prazo para voltar.
+    """
+    key = str(game_id)
+    now = time.monotonic()
+    with _presence_guard:
+        entry = _presence.get(key, {}).get(int(seat))
+        if entry and entry['conns'] > 0:
+            return 0
+        since = entry['left_at'] if entry and entry['left_at'] else _game_seen_at.get(key, now)
+    return max(0.001, now - since)
+
+
+# Conexoes abertas em cada partida (so neste processo). Servem para o batimento: o servidor
+# pergunta a cada poucos segundos, derruba a conexao que ficou muda (rede que sumiu sem
+# fechar nada: wifi -> 4G, tunel, aparelho dormindo) e os outros ficam sabendo logo que
+# aquele jogador caiu, em vez de olhar para uma mesa parada sem explicacao.
+_game_conns = {}        # partida -> conexoes abertas
+_game_tickers = {}      # partida -> tarefa de acompanhamento
+_game_seen_at = {}      # partida -> quando a primeira conexao chegou (neste processo)
+_presence_sent = {}     # partida -> assinatura da ultima presenca enviada
+HEARTBEAT_SECONDS = 5
+HEARTBEAT_TIMEOUT = 16  # conexao que ja respondeu ao batimento e ficou muda por esse tempo cai
+# Jogador sem conexao na propria vez: depois deste prazo qualquer outro pode passar o turno dele
+ABSENT_PASS_SECONDS = int(os.environ.get('GAME_ABSENT_PASS_SECONDS', '60'))
+
+FATAL_MESSAGES = {
+    'auth': 'Sua sessão expirou. Entre de novo para voltar à mesa.',
+    'not_player': 'Você não está sentado nesta partida.',
+    'not_found': 'Esta partida não existe mais.',
+}
+FATAL_CLOSE_CODES = {'auth': 4401, 'not_player': 4403, 'not_found': 4404}
+
+# Jogadas ja aplicadas, pelo id que a tela mandou junto. Quando a conexao cai antes de a
+# resposta chegar, a tela reenvia com o mesmo id e a jogada vale uma vez so.
+# Vive na memoria: um reinicio do servidor esquece a lista.
+_recent_cids = {}       # partida -> {id: resultado}
+CIDS_KEPT = 300
+CID_GAMES_KEPT = 100
+_CID_RE = re.compile(r'[A-Za-z0-9_-]{6,48}')
+
+
+def presence_signature(seats):
+    """O que muda a tela dos outros (a contagem de ausencia cada tela faz sozinha)."""
+    return tuple(sorted(
+        (seat, info['online'], info['n'], None if info['rtt'] is None else round(info['rtt'] / 25),
+         info['emotes_off'], info['voice_off'], info['hover'], json.dumps(info['viewing'], sort_keys=True))
+        for seat, info in seats.items()))
+
+
+async def _game_tick(game_key):
+    """Enquanto ha gente na mesa: pergunta se cada conexao esta viva e atualiza a presenca."""
+    try:
+        while _game_conns.get(game_key):
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            now = time.monotonic()
+            for conn in list(_game_conns.get(game_key) or ()):
+                if conn.heartbeat and now - conn.last_seen > HEARTBEAT_TIMEOUT:
+                    await conn.drop_dead()
+            conns = list(_game_conns.get(game_key) or ())
+            # O servidor tambem pergunta: aba em segundo plano atrasa os temporizadores do
+            # navegador, mas responde a uma mensagem na hora
+            ping = json.dumps({'type': 'ping', 't': int(now * 1000)})
+            for conn in conns:
+                try:
+                    await conn.send(text_data=ping)
+                except Exception:
+                    pass
+            if conns:
+                await conns[0].broadcast_presence(only_if_changed=True)
+    except Exception:
+        log.exception('falha no acompanhamento da partida %s', game_key)
+    finally:
+        _game_tickers.pop(game_key, None)
 
 
 # Envio do estado para a mesa: varias jogadas em sequencia viram um envio so.
@@ -734,51 +829,122 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
 class GameConsumer(AsyncJsonWebsocketConsumer):
     """Consumer principal do jogo com sincronização em tempo real"""
 
+    seat = None
+    rtt = None            # latencia medida pelo batimento, em ms
+    heartbeat = False     # a pagina desta conexao responde ao batimento (a anterior nao respondia)
+    last_seen = 0.0
+    _joined = False
+    _present = False
+
     async def connect(self):
         self.game_id = self.scope['url_route']['kwargs']['game_id']
         self.group_name = f'game_{self.game_id}'
         self.player_id = None
         self.tab_id = None
+        self.last_seen = time.monotonic()
 
         self.player_id, self.tab_id = await resolve_player_id(self.scope)
 
-        # Assento deste jogador na partida (None para quem so assiste)
-        self.seat = None
-        player_info = await self.get_player_info()
-        if player_info:
-            self.seat = player_info['seat']
+        # So entra quem esta sentado nesta partida. Quem nao esta recebe o motivo e a
+        # pagina para de tentar (sessao vencida deixava a mesa reconectando para sempre).
+        session = self.scope.get('session')
+        allowed = session is not None and await database_sync_to_async(lambda: bool(session.get('table_access')))()
+        player_info = await self.get_player_info() if allowed else None
+        if not player_info:
+            code = await self.refusal_code()
+            await self.accept()
+            await self.send_json({'type': 'fatal', 'code': code, 'message': FATAL_MESSAGES[code]})
+            await self.close(code=FATAL_CLOSE_CODES[code])
+            return
+        self.seat = player_info['seat']
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
+        self._joined = True
+
+        key = str(self.game_id)
+        _game_seen_at.setdefault(key, time.monotonic())
+        _game_conns.setdefault(key, set()).add(self)
+        if key not in _game_tickers:
+            _game_tickers[key] = asyncio.ensure_future(_game_tick(key))
 
         # Enviar estado inicial
         await self.send_game_state()
 
         # Avisa a mesa de que este jogador esta com a pagina aberta
-        self._present = False
-        if self.seat is not None:
-            presence_join(self.game_id, self.seat)
-            self._present = True
+        presence_join(self.game_id, self.seat)
+        self._present = True
         await self.broadcast_presence()
 
+    @database_sync_to_async
+    def refusal_code(self):
+        from game.models import Game
+        session = self.scope.get('session')
+        if session is None or not session.get('table_access') or not self.player_id:
+            return 'auth'
+        try:
+            exists = Game.objects.filter(id=self.game_id).exists()
+        except Exception:
+            exists = False
+        return 'not_player' if exists else 'not_found'
+
+    def _leave(self):
+        """Tira esta conexao da mesa. Devolve True se ela ainda contava como presente."""
+        key = str(self.game_id)
+        conns = _game_conns.get(key)
+        if conns is not None:
+            conns.discard(self)
+            if not conns:
+                _game_conns.pop(key, None)
+        if not self._present:
+            return False
+        self._present = False
+        presence_leave(self.game_id, self.seat)
+        return True
+
     async def disconnect(self, close_code):
-        group_name = getattr(self, 'group_name', None)
-        if not group_name:
+        if not self._joined:
             return
-        await self.channel_layer.group_discard(group_name, self.channel_name)
-        if getattr(self, '_present', False):
-            self._present = False
-            presence_leave(self.game_id, self.seat)
+        self._joined = False
+        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if self._leave():
             await self.broadcast_presence()
 
-    async def broadcast_presence(self):
+    async def drop_dead(self):
+        """Conexao muda (a rede sumiu sem fechar nada): sai da mesa ja e o canal e fechado."""
+        log.info('conexao muda na partida %s, assento %s: derrubada', self.game_id, self.seat)
+        try:
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+            if self._leave():
+                await self.broadcast_presence()
+            await self.close(code=4408)
+        except Exception:
+            log.exception('falha ao derrubar conexao muda da partida %s', self.game_id)
+
+    async def broadcast_presence(self, only_if_changed=False):
+        key = str(self.game_id)
+        seats = presence_snapshot(self.game_id)
+        signature = presence_signature(seats)
+        if only_if_changed and _presence_sent.get(key) == signature:
+            return
+        _presence_sent[key] = signature
         await self.channel_layer.group_send(
             self.group_name,
-            {'type': 'presence_message', 'seats': presence_snapshot(self.game_id)}
+            {
+                'type': 'presence_message',
+                'seats': seats,
+                # Ha quanto tempo esta mesa tem alguem conectado neste processo: assento que
+                # nao aparece em `seats` esta fora desde entao
+                'up': int(time.monotonic() - _game_seen_at.get(key, time.monotonic())),
+                'pass_after': ABSENT_PASS_SECONDS,
+            }
         )
 
     async def presence_message(self, event):
-        await self.send_json({'type': 'presence', 'seats': event['seats']})
+        await self.send_json({
+            'type': 'presence', 'seats': event['seats'],
+            'up': event.get('up', 0), 'pass_after': event.get('pass_after', ABSENT_PASS_SECONDS),
+        })
 
     @database_sync_to_async
     def get_game_state(self):
@@ -1051,10 +1217,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             return None
 
     @database_sync_to_async
-    def execute_game_action(self, action, data):
+    def execute_game_action(self, action, data, cid=None):
         # Uma transacao por jogada: embaralhar ou devolver carta ao topo grava cem cartas,
         # e antes cada uma ia sozinha para o disco (era o que mais travava a mesa)
         game_key = str(self.game_id)
+        if cid:
+            cid = '%s:%s' % (self.seat, cid)   # cada assento tem os seus ids
+            done = _recent_cids.get(game_key, {}).get(cid)
+            if done is not None:
+                # Reenvio depois de uma queda: a jogada ja valeu, so a resposta se perdeu
+                return {**done, 'duplicate': True}
         with transaction.atomic():
             if action == 'undo':
                 result = self._undo_last()
@@ -1081,6 +1253,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         _rev[0] += 1
         if isinstance(result, dict):
             result['rev'] = _rev[0]
+            if cid and result.get('success') and not result.get('private'):
+                if game_key not in _recent_cids and len(_recent_cids) >= CID_GAMES_KEPT:
+                    _recent_cids.pop(next(iter(_recent_cids)))
+                recent = _recent_cids.setdefault(game_key, {})
+                recent[cid] = result
+                while len(recent) > CIDS_KEPT:
+                    recent.pop(next(iter(recent)))
         return result
 
     def _undo_last(self):
@@ -1472,6 +1651,25 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return {'success': True, 'phase': game.current_phase}
 
             elif action == 'next_turn':
+                absent = None
+                if data.get('absent') and game.active_player_seat != game_player.seat_position:
+                    # Turno de quem esta sem conexao, passado por outro jogador
+                    absent = game.players.select_related('player').filter(
+                        seat_position=game.active_player_seat).first()
+                    away = seat_away_seconds(game.id, game.active_player_seat)
+                    if absent is None or away < ABSENT_PASS_SECONDS:
+                        if absent is None or away == 0:
+                            return {'success': False, 'error': 'Quem está na vez está conectado.'}
+                        wait = int(ABSENT_PASS_SECONDS - away) + 1
+                        return {'success': False, 'error': f'{absent.player.nickname} caiu agora há pouco: dá para passar a vez em {wait} s.'}
+                    GameAction.objects.create(
+                        game=game,
+                        action_type='manual',
+                        player=game_player,
+                        display_text=f"{game_player.player.nickname} passou o turno de {absent.player.nickname} (sem conexão)",
+                        turn_number=game.turn_number,
+                        phase=game.current_phase
+                    )
                 return self._advance_turn(game, game_player)
 
             elif action == 'untap_all':
@@ -2590,7 +2788,28 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         return {'success': True, 'turn': game.turn_number, 'active_seat': game.active_player_seat}
 
     async def receive_json(self, content):
+        self.last_seen = time.monotonic()
+        if not self._joined or not isinstance(content, dict):
+            return
         action = content.get('action')
+
+        # Batimento: a pagina pergunta (e conta a latencia que mediu) e responde ao servidor
+        if action == 'ping':
+            self.heartbeat = True
+            rtt = content.get('rtt')
+            if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) and 0 <= rtt < 600000:
+                self.rtt = int(rtt)
+            stamp = content.get('t')
+            await self.send_json({'type': 'pong', 't': stamp if isinstance(stamp, (int, float)) else 0})
+            return
+        if action == 'pong':
+            self.heartbeat = True
+            stamp = content.get('t')
+            if isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
+                elapsed = time.monotonic() * 1000 - stamp
+                if 0 <= elapsed < 60000:
+                    self.rtt = int(elapsed)
+            return
 
         if action == 'chat':
             player_info = await self.get_player_info()
@@ -2716,15 +2935,21 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
                         'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
                         'attach', 'card_note', 'set_daynight', 'undo']:
-            result = await self.execute_game_action(action, content.get('data', {}))
+            payload = content.get('data')
+            cid = content.get('cid')
+            if not (isinstance(cid, str) and _CID_RE.fullmatch(cid)):
+                cid = None
+            result = await self.execute_game_action(action, payload if isinstance(payload, dict) else {}, cid)
 
             # Send action result to the sender
-            await self.send_json({
-                'type': 'action_result',
-                'action': action,
-                'result': result
-            })
+            reply = {'type': 'action_result', 'action': action, 'result': result}
+            if cid:
+                reply['cid'] = cid
+            await self.send_json(reply)
 
+            if result.get('duplicate'):
+                # Ja valeu e a mesa ja recebeu; quem reenviou acabou de receber o estado ao reconectar
+                return
             if result.get('success'):
                 # Check if it's a private action (only sender sees)
                 if result.get('private'):

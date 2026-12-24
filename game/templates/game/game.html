@@ -101,6 +101,7 @@
         .turn-info .active {
             display: inline-flex; align-items: center; gap: 9px; min-width: 0;
             font-family: var(--font-display); font-size: 1.12rem; line-height: 1; color: var(--bone); white-space: nowrap;
+            overflow: hidden;
         }
         .turn-info .active .avatar { --size: 26px; }
         .turn-info .active small { font-family: var(--font-body); font-size: .72rem; color: var(--bone-3); }
@@ -737,6 +738,69 @@
         .player-area.is-offline .player-avatar { filter: grayscale(1) opacity(.5); }
         .player-area.is-offline .name-text { color: var(--bone-3); }
 
+        /* ===== CONEXAO, PRESENCA E LATENCIA ===== */
+        .connection-ping { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--bone-3); }
+        .connection-ping:empty, .connection-ping:not(.slow) { display: none; }
+        /* Cabecalho apertado: a fase ja aparece na barra logo abaixo; o nome de quem esta na vez tem prioridade */
+        @media (max-width: 1560px) { .phase-now { display: none; } }
+        .connection-ping.slow { color: var(--brass-hi); }
+
+        .net-banner {
+            position: fixed; top: 8px; left: 50%; transform: translate(-50%, -160%); z-index: 7000;
+            display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 16px);
+            padding: 8px 10px 8px 14px; font-size: .84rem; color: var(--bone);
+            background: #2a1512; border: 1px solid var(--blood); border-radius: 12px; box-shadow: var(--shadow-pop);
+            transition: transform .22s ease; pointer-events: none;
+        }
+        .net-banner.show { transform: translate(-50%, 0); pointer-events: auto; }
+        .net-banner .icon { width: 18px; height: 18px; flex: none; color: var(--blood); }
+        .net-banner:not(.is-fatal) .icon { animation: net-pulse 1.2s ease-in-out infinite; }
+        .net-banner button, .net-banner a {
+            flex: none; min-height: 34px; padding: 0 12px; display: inline-flex; align-items: center;
+            font: inherit; font-weight: 600; color: #1a1406; text-decoration: none; cursor: pointer;
+            background: var(--brass); border: 0; border-radius: 8px;
+        }
+        .net-banner [hidden] { display: none; }
+        @keyframes net-pulse { 50% { opacity: .35; } }
+        @media (max-width: 640px) {
+            .net-banner { left: 8px; right: 8px; transform: translateY(-180%); max-width: none; }
+            .net-banner.show { transform: none; }
+        }
+
+        /* Sem conexao a mesa nao aceita toque: nada e enviado as cegas */
+        body.net-down .players-grid, body.net-down .my-zones-row, body.net-down .my-hand-container,
+        body.net-down .phase-tracker, body.net-down .game-controls, body.net-down .hand-toggle-btn { pointer-events: none; opacity: .55; }
+
+        .net-state {
+            display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; flex: none;
+            font-family: var(--font-body); font-size: .66rem; font-weight: 600; letter-spacing: 0;
+            font-variant-numeric: tabular-nums; color: var(--bone-3); white-space: nowrap;
+        }
+        .net-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--moss); }
+        .net-state.slow::before { background: var(--brass-hi); }
+        .net-state.slow { color: var(--brass-hi); }
+        .net-state.off { color: var(--blood); }
+        .net-state.off::before { display: none; }
+        .net-state:not(.on):not(.off):not(.slow) { display: none; }
+        .player-area.is-away .player-battlefield { opacity: .6; }
+        .player-area.is-away { border-style: dashed; }
+        @container area (max-width: 760px) {
+            .net-state.on span, .net-state.slow span { display: none; }
+        }
+
+        /* Fica dentro da area de quem caiu, na vez dele */
+        .absent-pass {
+            position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6;
+            display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px;
+            max-width: calc(100% - 20px);
+            font: inherit; font-size: .8rem; font-weight: 600; color: #1a1406; cursor: pointer; white-space: nowrap;
+            background: var(--brass-hi); border: 0; border-radius: 10px; box-shadow: var(--shadow-pop);
+        }
+        .absent-pass[hidden] { display: none; }
+        .absent-pass:disabled { color: var(--bone-2); background: var(--ink-3); border: 1px dashed var(--line); cursor: default; }
+        .absent-pass .icon { width: 14px; height: 14px; flex: none; }
+        .absent-pass span { overflow: hidden; text-overflow: ellipsis; }
+
         /* Mao revelada para a mesa */
         .hand-reveal { position: fixed; inset: 0; z-index: 2900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; background: rgba(4, 7, 6, .92); }
         .hand-reveal h3 { margin: 0; font-family: var(--font-display); font-size: 1.5rem; color: var(--bone); text-align: center; }
@@ -1364,6 +1428,14 @@
         </defs>
     </svg>
 
+    <!-- Aviso de conexao -->
+    <div class="net-banner" id="netBanner" role="status" aria-live="polite">
+        {% icon 'wifi-slash' %}
+        <span id="netBannerText"></span>
+        <button type="button" id="netBannerRetry" onclick="NET.attempts = 0; reconnectNow()">Tentar agora</button>
+        <a id="netBannerLink" href="/lobby/" hidden>Voltar às mesas</a>
+    </div>
+
     <div class="game-container" id="gameContainer" style="display: none;">
         <div class="game-header">
             <a class="hd-back" href="/lobby/" title="Voltar ao lobby">{% icon 'arrow-left' %}</a>
@@ -1373,9 +1445,10 @@
                 <span class="phase-now" id="phaseNow"></span>
                 <span class="clock-chip" id="clockChip" title="Tempo de partida e tempo do turno atual">{% icon 'timer' %}<span class="clock-label">Partida</span><b id="matchClock">0:00</b><span class="clock-label">Turno</span><b class="clock-turn" id="turnClock">--</b></span>
             </div>
-            <div class="connection-status">
+            <div class="connection-status" title="Sua conexão com a mesa">
                 <div class="connection-dot" id="connectionDot"></div>
                 <span id="connectionText">Conectando...</span>
+                <b class="connection-ping" id="connectionPing"></b>
             </div>
             <div class="game-controls">
                 <button onclick="drawCard()" title="Comprar carta (D)">{% icon 'cards' %}<span>Comprar</span></button>
@@ -2159,20 +2232,54 @@
         }
 
         // ===== WEBSOCKET =====
+        // Queda de conexao: a mesa trava (nada e enviado as cegas), reconecta sozinha, recebe
+        // o estado inteiro de novo e reenvia so o que ficou sem resposta, com o mesmo id,
+        // para o servidor nao aplicar duas vezes.
+        const NET = {
+            pingEvery: 5000, deadAfter: 12000, lastMessageAt: 0, lastPingAt: 0, rtt: null,
+            timer: null, attempts: 0, fatal: null, online: false, nextTryAt: 0, warnedAt: 0,
+            fresh: false,         // conexao nova, ainda sem o primeiro estado
+            stateTimer: null, resyncTimer: null, lastRepairAt: -1e9,
+            pending: new Map(),   // id -> {action, data, at, tries}: enviadas, ainda sem resposta
+            cidBase: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), cidSeq: 0,
+            up: 0, presenceAt: 0, passAfter: 60,
+        };
+        // Recados que o servidor nao responde um a um
+        const NO_ACK_ACTIONS = new Set(['create_arrows', 'remove_arrow', 'remove_arrows', 'clear_arrows',
+                                        'sync_stacks', 'send_emote', 'presence', 'get_state', 'chat']);
+        // Olhar cartas so vale na hora: nao e repetido depois de uma queda
+        const NO_RESEND_ACTIONS = new Set(['scry', 'look_top', 'view_library']);
+        const RESEND_MAX_AGE = 30000;
+        const RESEND_MAX_TRIES = 2;
+
         function connectWebSocket() {
+            if (NET.fatal) return;
             // Nunca abrir uma segunda conexão por cima de uma viva ou em andamento
             if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+            clearTimeout(reconnectTimer);
 
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             const wsUrl = `${protocol}//${window.location.host}/ws/game/${gameId}/`;
             const ws = new WebSocket(wsUrl);
             socket = ws;
+            // Rede que aceita a conexão e não responde: desiste e tenta de novo
+            const openTimer = setTimeout(() => { if (socket === ws && ws.readyState !== WebSocket.OPEN) dropSocket(ws); }, 8000);
 
             ws.onopen = function() {
-                reconnectAttempts = 0;
+                clearTimeout(openTimer);
+                if (socket !== ws) return;
+                NET.lastMessageAt = performance.now();
+                NET.lastPingAt = 0;
+                NET.fresh = true;
                 lastResultRev = 0;
-                updateConnectionStatus(true);
-                ws.send(JSON.stringify({ action: 'get_state' }));
+                clearInterval(NET.timer);
+                NET.timer = setInterval(netTick, 1000);
+                sendPing();
+                // O servidor manda o estado ao aceitar a conexão; se não vier, a mesa pede
+                clearTimeout(NET.stateTimer);
+                NET.stateTimer = setTimeout(() => {
+                    if (socket === ws && NET.fresh && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'get_state' }));
+                }, 2500);
                 // Conexao nova: o servidor nao sabe mais o que eu silenciei nem o que estou olhando
                 hoverSent = null;
                 viewingSent = false;
@@ -2180,23 +2287,195 @@
             };
 
             ws.onclose = function() {
+                clearTimeout(openTimer);
                 if (socket !== ws) return;  // ja existe uma conexão mais nova
-                updateConnectionStatus(false);
-                // Tenta de novo sem limite, com espera crescente ate 15s
-                reconnectAttempts++;
-                clearTimeout(reconnectTimer);
-                reconnectTimer = setTimeout(connectWebSocket, Math.min(2000 * reconnectAttempts, 15000));
+                socket = null;
+                connectionLost();
             };
 
-            ws.onerror = function() { if (socket === ws) updateConnectionStatus(false); };
-            ws.onmessage = function(e) { if (socket === ws) handleMessage(JSON.parse(e.data)); };
+            ws.onerror = function() {};
+            ws.onmessage = function(e) {
+                if (socket !== ws) return;
+                NET.lastMessageAt = performance.now();
+                let data;
+                try { data = JSON.parse(e.data); } catch (err) { return; }
+                try {
+                    handleMessage(data);
+                } catch (err) {
+                    console.error('Falha ao tratar mensagem da mesa', data && data.type, err);
+                    // A tela não pode ficar numa fotografia pela metade: pede o estado de novo
+                    const now = performance.now();
+                    if (data && data.type === 'game_state' && now - NET.lastRepairAt > 3000) {
+                        NET.lastRepairAt = now;
+                        requestResync();
+                    }
+                }
+            };
         }
+
+        // Larga uma conexão que não responde sem esperar o navegador perceber
+        function dropSocket(ws) {
+            if (socket !== ws) return;
+            socket = null;
+            try { ws.close(); } catch (e) {}
+            connectionLost();
+        }
+
+        function connectionLost() {
+            clearInterval(NET.timer);
+            NET.timer = setInterval(netTick, 1000);
+            clearTimeout(NET.stateTimer);
+            NET.online = false;
+            NET.fresh = false;
+            updateConnectionStatus(false);
+            if (NET.fatal) return;
+            NET.attempts++;
+            // Espera crescente com sorteio: varios jogadores caindo juntos não voltam todos no mesmo instante
+            const base = Math.min(10000, 400 * Math.pow(1.8, NET.attempts - 1));
+            const wait = Math.round(base * (0.7 + Math.random() * 0.6));
+            NET.nextTryAt = Date.now() + wait;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectWebSocket, wait);
+            renderNetBanner();
+        }
+
+        function reconnectNow() {
+            if (NET.fatal) return;
+            if (socket && socket.readyState === WebSocket.OPEN) return;
+            if (socket) { const ws = socket; socket = null; try { ws.close(); } catch (e) {} }
+            NET.nextTryAt = Date.now();
+            connectWebSocket();
+            renderNetBanner();
+        }
+
+        function sendPing() {
+            if (!socket || socket.readyState !== WebSocket.OPEN) return;
+            NET.lastPingAt = performance.now();
+            socket.send(JSON.stringify({ action: 'ping', t: NET.lastPingAt, rtt: NET.rtt }));
+        }
+
+        // Uma vez por segundo: batimento, detecção de conexão morta e relogios da tela
+        function netTick() {
+            const ws = socket;
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                const now = performance.now();
+                if (now - NET.lastMessageAt > NET.deadAfter) {
+                    dropSocket(ws);   // rede sumiu sem fechar a conexão (wifi -> 4G, tunel)
+                } else if (now - NET.lastPingAt >= NET.pingEvery) {
+                    sendPing();
+                }
+            }
+            if (NET.online && NET.pending.size) {
+                // Sem resposta ha muito tempo com a conexão de pe: não vale mais reenviar
+                const limit = Date.now() - RESEND_MAX_AGE;
+                NET.pending.forEach((item, cid) => { if (item.at < limit) NET.pending.delete(cid); });
+            }
+            if (!NET.online) renderNetBanner();
+            renderPresence();
+        }
+
+        // Voltou para a aba (celular congela a pagina em segundo plano) ou a rede mudou:
+        // confirma na hora se a conexão ainda existe em vez de esperar o batimento.
+        function checkConnectionNow() {
+            if (NET.fatal) return;
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                NET.lastMessageAt = Math.min(NET.lastMessageAt, performance.now() - (NET.deadAfter - 3000));
+                sendPing();
+            } else if (!socket || socket.readyState !== WebSocket.CONNECTING) {
+                NET.attempts = 0;
+                reconnectNow();
+            }
+        }
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) checkConnectionNow(); });
+        window.addEventListener('online', checkConnectionNow);
+        window.addEventListener('offline', checkConnectionNow);
+        window.addEventListener('pageshow', e => { if (e.persisted) checkConnectionNow(); });
 
         function updateConnectionStatus(connected) {
             const dot = document.getElementById('connectionDot');
             const text = document.getElementById('connectionText');
             dot.classList.toggle('connected', connected);
             text.textContent = connected ? 'Conectado' : 'Reconectando...';
+            document.body.classList.toggle('net-down', !connected && !!gameState);
+            renderNetBanner();
+            updatePingLabel();
+        }
+
+        function updatePingLabel() {
+            const el = document.getElementById('connectionPing');
+            if (!el) return;
+            const show = NET.online && NET.rtt != null;
+            el.textContent = show ? `${NET.rtt} ms` : '';
+            el.classList.toggle('slow', show && NET.rtt > 400);
+            el.parentElement.title = 'Sua conexão com a mesa' + (show ? ` · ${NET.rtt} ms` : '');
+        }
+
+        function renderNetBanner() {
+            const banner = document.getElementById('netBanner');
+            if (!banner) return;
+            const text = document.getElementById('netBannerText');
+            const retry = document.getElementById('netBannerRetry');
+            const link = document.getElementById('netBannerLink');
+            if (NET.fatal) {
+                banner.classList.add('show', 'is-fatal');
+                text.textContent = NET.fatal.message || 'Não foi possível entrar na mesa.';
+                retry.hidden = true;
+                link.hidden = false;
+                link.href = NET.fatal.code === 'auth' ? '/login/?next=' + encodeURIComponent(location.pathname) : '/lobby/';
+                link.textContent = NET.fatal.code === 'auth' ? 'Entrar de novo' : 'Voltar às mesas';
+                return;
+            }
+            const down = !NET.online && !!gameState;
+            banner.classList.toggle('show', down);
+            if (!down) return;
+            const offline = navigator.onLine === false;
+            const secs = Math.max(0, Math.ceil((NET.nextTryAt - Date.now()) / 1000));
+            const connecting = socket && socket.readyState !== WebSocket.CLOSED;
+            let label = offline ? 'Sem internet. A mesa volta sozinha quando a rede voltar.'
+                : 'Conexão perdida. Reconectando' + (connecting || secs === 0 ? '...' : ` em ${secs} s...`);
+            if (NET.pending.size) label += NET.pending.size === 1 ? ' 1 jogada aguardando.' : ` ${NET.pending.size} jogadas aguardando.`;
+            if (text.textContent !== label) text.textContent = label;
+            retry.hidden = false;
+            link.hidden = true;
+        }
+
+        // Jogada pedida sem conexão: avisa (sem repetir a cada tecla) e não envia nada
+        function warnOffline() {
+            const now = Date.now();
+            if (now - NET.warnedAt > 1500) {
+                NET.warnedAt = now;
+                showToast(NET.fatal ? (NET.fatal.message || 'Você saiu desta mesa.') : 'Sem conexão: a jogada não foi enviada. Reconectando...');
+            }
+            if (!NET.fatal && (!socket || socket.readyState === WebSocket.CLOSED)) reconnectNow();
+        }
+
+        // Pede o estado inteiro de novo (desfaz o que a tela adiantou e o servidor recusou)
+        function requestResync() {
+            clearTimeout(NET.resyncTimer);
+            NET.resyncTimer = setTimeout(() => {
+                if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ action: 'get_state' }));
+            }, 120);
+        }
+
+        // Conexão de volta e mesa atualizada: repete o que ficou sem resposta, com o mesmo id
+        function resendPending() {
+            const now = Date.now();
+            let dropped = 0;
+            Object.keys(pendingCounterDeltas).forEach(key => delete pendingCounterDeltas[key]);
+            NET.pending.forEach((item, cid) => {
+                if (NO_RESEND_ACTIONS.has(item.action) || now - item.at > RESEND_MAX_AGE || item.tries >= RESEND_MAX_TRIES) {
+                    NET.pending.delete(cid);
+                    if (!NO_RESEND_ACTIONS.has(item.action)) dropped++;
+                    return;
+                }
+                item.tries++;
+                if (item.action === 'player_counter' && item.data && item.data.delta) {
+                    const key = item.data.target_seat + ':' + item.data.color;
+                    pendingCounterDeltas[key] = (pendingCounterDeltas[key] || 0) + item.data.delta;
+                }
+                socket.send(JSON.stringify({ action: item.action, data: item.data, cid }));
+            });
+            if (dropped) showToast(dropped === 1 ? 'Uma jogada antiga não foi reenviada. Confira a mesa.' : `${dropped} jogadas antigas não foram reenviadas. Confira a mesa.`);
         }
 
         // Ordem das jogadas: o servidor numera cada resposta e cada estado.
@@ -2207,7 +2486,47 @@
 
         function handleMessage(data) {
             switch (data.type) {
+                case 'ping':
+                    // Pergunta do servidor: responde na hora (funciona com a aba em segundo plano)
+                    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ action: 'pong', t: data.t }));
+                    break;
+                case 'pong':
+                    if (data.t) {
+                        NET.rtt = Math.max(0, Math.round(performance.now() - data.t));
+                        updatePingLabel();
+                        renderPresence();
+                    }
+                    break;
+                case 'fatal':
+                    // Sessao vencida ou lugar que nao existe mais: nao adianta reconectar
+                    NET.fatal = { code: data.code, message: data.message };
+                    NET.online = false;
+                    clearTimeout(reconnectTimer);
+                    updateConnectionStatus(false);
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    break;
                 case 'game_state':
+                    if (NET.fresh) {
+                        // Primeiro estado de uma conexão nova: vale o que o servidor diz, e o que
+                        // tinha ficado sem resposta e reenviado
+                        NET.fresh = false;
+                        clearTimeout(NET.stateTimer);
+                        clearTimeout(staleStateTimer);
+                        staleStateTimer = null;
+                        gameState = data.state;
+                        NET.online = true;
+                        NET.attempts = 0;
+                        pendingTaps.clear();
+                        pendingRowChanges.clear();
+                        pendingRemovals.clear();
+                        pendingAdditions.clear();
+                        updateConnectionStatus(true);
+                        syncClock();
+                        syncStacksFromState();
+                        renderGame();
+                        resendPending();
+                        break;
+                    }
                     if (data.state && data.state.rev && data.state.rev < lastResultRev) {
                         if (!staleStateTimer) {
                             staleStateTimer = setTimeout(() => {
@@ -2244,6 +2563,7 @@
                     addChatMessage(data.sender, data.message);
                     break;
                 case 'action_result':
+                    if (data.cid) NET.pending.delete(data.cid);
                     if (data.result && data.result.rev > lastResultRev) lastResultRev = data.result.rev;
                     if (data.action === 'player_counter') settleCounter(data.result);
                     if (data.action === 'undo' && data.result.success) {
@@ -2260,9 +2580,7 @@
                         pendingAdditions.clear();
                         pendingRowChanges.clear();
                         pendingTaps.clear();
-                        if (socket && socket.readyState === WebSocket.OPEN) {
-                            socket.send(JSON.stringify({ action: 'get_state' }));
-                        }
+                        requestResync();
                     }
                     break;
                 case 'private_action':
@@ -2300,8 +2618,13 @@
                     showClosedNotice(data.by || '');
                     break;
                 case 'presence':
+                    // Conexão de cada assento (no ar, latencia, ha quanto tempo caiu) e o que cada
+                    // um silenciou ou esta olhando
                     presence = data.seats || {};
                     presenceLoaded = true;
+                    NET.up = data.up || 0;
+                    NET.presenceAt = Date.now();
+                    NET.passAfter = data.pass_after || NET.passAfter;
                     applyPresence();
                     break;
                 case 'hand_revealed':
@@ -2324,21 +2647,138 @@
             }
         }
 
+        // Toda jogada leva um id: se a conexão cair antes da resposta, ela e reenviada com o
+        // mesmo id e o servidor aplica uma vez so.
         function sendAction(action, data = {}) {
-            if (socket && socket.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({ action, data }));
-            } else {
-                showToast('Conexão perdida. Reconectando... tente de novo em instantes.');
-                connectWebSocket();
+            if (!NET.online || !socket || socket.readyState !== WebSocket.OPEN) {
+                warnOffline();
+                return false;
             }
+            const message = { action, data };
+            if (!NO_ACK_ACTIONS.has(action)) {
+                message.cid = `${NET.cidBase}-${(++NET.cidSeq).toString(36)}`;
+                NET.pending.set(message.cid, { action, data, at: Date.now(), tries: 0 });
+            }
+            socket.send(JSON.stringify(message));
+            return true;
         }
 
         function sendChat() {
             const input = document.getElementById('chatInput');
             const message = input.value.trim();
-            if (message && socket && socket.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({ action: 'chat', message }));
-                input.value = '';
+            if (!message) return;
+            if (!NET.online || !socket || socket.readyState !== WebSocket.OPEN) {
+                warnOffline();   // o texto fica no campo para enviar quando a conexão voltar
+                return;
+            }
+            socket.send(JSON.stringify({ action: 'chat', message }));
+            input.value = '';
+        }
+
+        // ===== LATENCIA E TURNO DE QUEM CAIU =====
+        function formatAway(seconds) {
+            if (seconds < 60) return `${seconds} s`;
+            const minutes = Math.floor(seconds / 60);
+            return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
+        }
+
+        // Ha quantos segundos o assento esta sem conexão (null = conectado ou ainda não se sabe)
+        function awaySeconds(seat) {
+            if (!NET.online || !presenceLoaded) return null;
+            const info = presence[seat] || presence[String(seat)] || null;
+            if (info && info.online) return null;
+            // Quem não apareceu desde que o servidor subiu conta a partir da primeira conexão da mesa
+            const base = info ? (info.away || 0) : NET.up;
+            return base + Math.max(0, Math.round((Date.now() - NET.presenceAt) / 1000));
+        }
+
+        function renderPresence() {
+            if (!gameState || !gameState.players) return;
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const area = document.getElementById(`playerArea-${seat}`);
+                const el = area && area.querySelector('.net-state');
+                if (!el) return;
+                const info = presence[seat] || presence[String(seat)] || null;
+                let state = '', label = '', title = '';
+                if (seat === mySeat) {
+                    if (NET.online) {
+                        state = NET.rtt != null && NET.rtt > 400 ? 'slow' : 'on';
+                        label = NET.rtt != null ? `${NET.rtt} ms` : '';
+                        title = 'Sua conexão com a mesa';
+                    } else {
+                        state = 'off';
+                        label = 'sem conexão';
+                    }
+                } else if (NET.online && presenceLoaded) {
+                    if (info && info.online) {
+                        state = info.rtt != null && info.rtt > 400 ? 'slow' : 'on';
+                        label = info.rtt != null ? `${info.rtt} ms` : '';
+                        title = (info.n > 1 ? `Conectado em ${info.n} aparelhos` : 'Conectado') + (label ? ` · ${label}` : '');
+                    } else {
+                        state = 'off';
+                        label = info ? `caiu há ${formatAway(awaySeconds(seat))}` : 'fora da mesa';
+                        title = 'Sem conexão com a mesa. O lugar continua guardado.';
+                    }
+                }
+                const signature = state + '|' + label;
+                if (el.dataset.sig !== signature) {
+                    el.dataset.sig = signature;
+                    el.className = 'net-state' + (state ? ' ' + state : '');
+                    el.innerHTML = `<span>${escapeHtml(label)}</span>`;
+                    el.title = title;
+                }
+                area.classList.toggle('is-away', state === 'off' && seat !== mySeat);
+            });
+            updateAbsentPass();
+        }
+
+        function canPassAbsentTurn() {
+            if (!gameState || isMyTurn() || gameState.status === 'finished') return false;
+            const active = findPlayerBySeat(gameState.active_player_seat);
+            if (!active || !active.is_alive) return false;
+            const away = awaySeconds(active.seat_position);
+            return away !== null && away >= NET.passAfter;
+        }
+
+        // Um botao so, guardado aqui: a area do jogador e redesenhada e ele e recolocado nela
+        let absentPassBtn = null;
+
+        function updateAbsentPass() {
+            if (!gameState) return;
+            if (!absentPassBtn) {
+                absentPassBtn = document.createElement('button');
+                absentPassBtn.type = 'button';
+                absentPassBtn.className = 'absent-pass';
+                absentPassBtn.id = 'absentPassBtn';
+                absentPassBtn.hidden = true;
+                absentPassBtn.innerHTML = UI.icon('skip-forward') + '<span></span>';
+                absentPassBtn.onclick = (e) => { e.stopPropagation(); passAbsentTurn(); };
+            }
+            const button = absentPassBtn;
+            const active = findPlayerBySeat(gameState.active_player_seat);
+            const away = active && active.seat_position !== mySeat && active.is_alive && gameState.status !== 'finished'
+                ? awaySeconds(active.seat_position) : null;
+            const area = away === null ? null : document.getElementById(`playerArea-${active.seat_position}`);
+            if (!area) {
+                if (!button.hidden) button.hidden = true;
+                return;
+            }
+            if (button.parentElement !== area) area.appendChild(button);
+            const ready = away >= NET.passAfter;
+            const label = ready ? `Passar a vez de ${active.nickname}`
+                : `${active.nickname} sem conexão: passar a vez em ${NET.passAfter - away} s`;
+            button.hidden = false;
+            button.disabled = !ready;
+            const span = button.querySelector('span');
+            if (span.textContent !== label) span.textContent = label;
+        }
+
+        function passAbsentTurn() {
+            const active = findPlayerBySeat(gameState.active_player_seat);
+            if (!active || !canPassAbsentTurn()) return;
+            if (confirm(`${active.nickname} está sem conexão. Passar o turno de ${active.nickname}? Ninguém sai da partida: quando voltar, joga normalmente.`)) {
+                sendAction('next_turn', { absent: true });
             }
         }
 
@@ -2455,7 +2895,9 @@
 
         function nextTurn() {
             if (!isMyTurn()) {
-                showNotMyTurnMessage();
+                // Quem esta na vez caiu ha mais de um minuto: outro jogador pode passar por ele
+                if (canPassAbsentTurn()) passAbsentTurn();
+                else showNotMyTurnMessage();
                 return;
             }
             sendAction('next_turn');
@@ -3011,7 +3453,7 @@
                              onclick="event.stopPropagation(); startArrowToPlayer(${player.seat_position})"
                              title="Clique para apontar uma seta">${UI.avatar(player, 'sm')}</div>
                         <div class="player-info">
-                            <div class="name"><span class="name-text">${escapeHtml(player.nickname)}</span><span class="title-badges" id="titleBadges-${player.seat_position}"></span><span class="presence-badges" id="presenceBadges-${player.seat_position}"></span>${isMe ? '<span class="you-tag">Você</span>' : ''}<span class="turn-tag">Na vez</span></div>
+                            <div class="name"><span class="name-text">${escapeHtml(player.nickname)}</span><span class="title-badges" id="titleBadges-${player.seat_position}"></span><span class="presence-badges" id="presenceBadges-${player.seat_position}"></span>${isMe ? '<span class="you-tag">Você</span>' : ''}<span class="turn-tag">Na vez</span><span class="net-state"></span></div>
                             ${zones.command && zones.command.length > 0 ? `
                                 <div class="commander-link" onclick="event.stopPropagation(); showCommanderCards(${player.seat_position})" title="Ver comandante(s)">${UI.icon('crown')}<span>${escapeHtml(zones.command.map(c => c.name).join(' + '))}</span></div>
                             ` : ''}
@@ -3834,8 +4276,8 @@
             const current = playerCounters[seat]?.[color] || 0;
             if (current + delta < 0) return;
             // Mostra na hora e manda para o servidor, que grava e avisa todo mundo
-            if (!socket || socket.readyState !== WebSocket.OPEN) {
-                sendAction('player_counter', {});   // so avisa da conexao e tenta reconectar
+            if (!NET.online || !socket || socket.readyState !== WebSocket.OPEN) {
+                warnOffline();
                 return;
             }
             const key = seat + ':' + color;
@@ -7007,6 +7449,7 @@
                 }
             });
             lastWatchKeys = nowKeys;
+            renderPresence();
         }
 
         // ===== CARTA VIRADA PARA BAIXO =====
