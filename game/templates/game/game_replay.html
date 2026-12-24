@@ -26,7 +26,8 @@ da mesa e nao fala com o WebSocket.
     .rp-buttons { display: inline-flex; align-items: center; gap: 6px; }
     .rp-buttons .btn-primary { width: 52px; }
     .rp-now { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px; }
-    .rp-now-text { min-width: 0; }
+    .rp-now-text { min-width: 0; flex: 1 1 auto; }
+    .rp-now .chip { flex: none; }
     .rp-now-text b { display: block; font-family: var(--font-display); font-size: 1.18rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
     .rp-now-text span { display: block; color: var(--bone-2); font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rp-speed { display: inline-flex; align-items: center; gap: 8px; color: var(--bone-3); font-size: .78rem; font-weight: 700; }
@@ -108,6 +109,8 @@ da mesa e nao fala com o WebSocket.
     .rp-badge-n { right: -3px; bottom: -3px; background: var(--brass); }
     .rp-badge-c { left: -3px; top: -3px; }
     .rp-badge-t { right: -3px; top: -3px; }
+    .rp-badge-a { left: -3px; bottom: -3px; }
+    .rp-group > .rp-card + .rp-card .rp-badge-a { left: 44%; }
 
     /* Jogadas do turno */
     .rp-plays { position: sticky; top: calc(var(--nav-h) + 180px); max-height: calc(100vh - var(--nav-h) - 204px); display: flex; flex-direction: column; }
@@ -343,13 +346,16 @@ da mesa e nao fala com o WebSocket.
         var info = cardInfo(card), key = 'k' + (thumb.n = (thumb.n || 0) + 1);
         shown[key] = { card: card, info: info, extra: extra || {} };
         var total = counterTotal(card);
-        var label = info.name + (card.t ? ', virada' : '') + (total ? ', ' + plural(total, 'marcador', 'marcadores') : '');
+        var note = extra && extra.note;
+        var label = info.name + (card.t ? ', virada' : '') + (total ? ', ' + plural(total, 'marcador', 'marcadores') : '') +
+            (note ? ', com anotação: ' + note : '');
         return '<button type="button" class="rp-card' + (card.t ? ' is-tapped' : '') + (extra && extra.isNew ? ' is-new' : '') +
             '" data-key="' + key + '" aria-label="' + esc(label) + '">' +
             '<span class="rp-face">' + faceHtml(info, false) + '</span>' +
             (card.m ? '<span class="rp-badge rp-badge-c" title="Comandante">' + icon('crown') + '</span>' : '') +
             ((info.token && info.kind === 'card') || info.copy ? '<span class="rp-badge rp-badge-t" title="' + (info.copy ? 'Cópia' : 'Ficha') + '">' + icon(info.copy ? 'copy' : 'hexagon') + '</span>' : '') +
             (total ? '<span class="rp-badge rp-badge-n">' + total + '</span>' : '') +
+            (note ? '<span class="rp-badge rp-badge-a" title="Anotação: ' + esc(note) + '">' + icon('note') + '</span>' : '') +
             '</button>';
     }
 
@@ -520,9 +526,12 @@ da mesa e nao fala com o WebSocket.
             : turn.live ? 'em andamento'
             : turn.frame ? 'mesa no fim do turno'
             : '';
+        var dayNight = turn.frame ? turn.frame.daynight : '';
         $('rpNow').innerHTML = (who ? UI.avatar(who, 'sm') : '') +
             '<div class="rp-now-text"><b>Turno ' + turn.n + ' de ' + TURNS.length + '</b>' +
-            '<span>' + (who ? 'vez de ' + esc(who.nickname) : 'sem registro de quem jogava') + (state ? ' &middot; ' + state : '') + '</span></div>';
+            '<span>' + (who ? 'vez de ' + esc(who.nickname) : 'sem registro de quem jogava') + (state ? ' &middot; ' + state : '') + '</span></div>' +
+            (dayNight ? '<span class="chip chip-sky" id="rpDayNight" title="Como a mesa estava no fim do turno">' +
+                icon(dayNight === 'night' ? 'moon' : 'sun') + (dayNight === 'night' ? ' Noite' : ' Dia') + '</span>' : '');
     }
 
     function go(index, keepPlaying) {

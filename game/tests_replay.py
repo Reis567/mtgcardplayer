@@ -157,6 +157,25 @@ class ReplayFrameTests(ReplayBase):
         self.assertEqual(token['tk'], ['Goblin', 'Creature Token', '1', '1', ''])
         self.assertEqual(token['a'], 'https://cards.scryfall.io/normal/front/a/b/x.jpg')
 
+    def test_dia_e_noite_ficam_no_retrato_e_a_pagina_os_mostra(self):
+        """Achados REPLAY-11 e 12: a mesa do replay diz se era dia ou noite e marca a carta anotada."""
+        self.act(self.a, 'next_turn')
+        self.act(self.b, 'set_daynight', {'value': 'night'})
+        self.act(self.b, 'next_turn')
+        self.act(self.a, 'set_daynight', {'value': None})
+        self.act(self.a, 'next_turn')
+        frames = self.frames()
+        self.assertNotIn('daynight', frames[1][1])
+        self.assertEqual(frames[2][1]['daynight'], 'night')
+        self.assertNotIn('daynight', frames[3][1])
+        self.login(self.a.player)
+        response = self.client.get(reverse('game_replay', args=[self.game.id]))
+        turns = response.context['page_data']['turns']
+        self.assertEqual([turn['frame'].get('daynight') for turn in turns[:3]], [None, 'night', None])
+        html = response.content.decode()
+        self.assertIn('turn.frame.daynight', html)      # a pagina desenha a etiqueta Dia/Noite
+        self.assertIn('rp-badge-a', html)               # e o sinal de anotacao na miniatura
+
     def test_fim_de_partida_grava_o_ultimo_retrato(self):
         self.act(self.a, 'next_turn')
         self.act(self.b, 'change_life', {'target_seat': 0, 'delta': -40})
