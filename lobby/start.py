@@ -35,6 +35,8 @@ def start_game(lobby_id):
 
         # Alguem ja iniciou: todo mundo vai para a mesma partida
         if lobby.game_id:
+            if lobby.game.status == 'finished':
+                return {'success': False, 'error': 'A partida dessa mesa já foi encerrada. Abra outra mesa.'}
             return {'success': True, 'game_id': str(lobby.game_id)}
 
         if lobby.status != 'waiting' or not lobby.can_start():

@@ -8,6 +8,10 @@
     .hero > * { position: relative; }
     .hero h1 { font-size: clamp(2rem, 4vw, 3rem); }
     .hero-stats { display: flex; gap: 38px; margin-left: auto; flex-wrap: wrap; }
+    .live-item { flex-wrap: wrap; gap: 10px 14px; }
+    .live-item-actions { display: flex; gap: 8px; flex: 1 1 100%; }
+    .live-item-actions > form { flex: 1; min-width: 0; }
+    .live-item-actions form .btn { width: 100%; }
     @media (max-width: 860px) { .hero { flex-direction: column; text-align: center; padding: 26px 18px; } .hero-stats { margin: 0; justify-content: center; gap: 26px; } .hero .page-actions { justify-content: center; } }
 </style>
 {% endblock %}
@@ -51,7 +55,30 @@
             {% endif %}
         </section>
 
-        <aside class="panel panel-flush">
+        <aside class="stack">
+            {% if live %}
+            <div class="panel panel-flush" id="andamento">
+                <div class="panel-head"><h3>{% icon 'play' %} Em andamento</h3><span class="chip chip-moss">{{ live|length }}</span></div>
+                <div class="list">
+                    {% for seat in live %}
+                    <div class="list-item live-item">
+                        <span class="grow">
+                            <span class="truncate" style="display: block">{{ seat.game.lobby.name|default:"Partida de Commander" }}</span>
+                            <span class="tiny dim truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; {{ seat.game.created_at|date:"d/m/Y H:i" }} &middot; turno {{ seat.game.turn_number }}</span>
+                        </span>
+                        {% if seat.can_close %}
+                        <span class="live-item-actions">
+                            <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} Voltar</a>
+                            {% include 'game/_close_form.html' with game_id=seat.game_id next=request.path %}
+                        </span>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="panel panel-flush">
             <div class="panel-head"><h3>{% icon 'clock-counter-clockwise' %} Últimas partidas</h3></div>
             {% if recent %}
             <div class="list">
@@ -70,6 +97,7 @@
             {% else %}
             <div class="empty">{% icon 'sword' %}<p>Nenhuma partida registrada.</p></div>
             {% endif %}
+            </div>
         </aside>
     </div>
 </main>

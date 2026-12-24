@@ -231,11 +231,17 @@ class ProfileDetailView(View):
         decks = Deck.visible().filter(owner=profile).select_related('commander', 'partner_commander')
         recent = seats.select_related('game', 'deck__commander').order_by('-game__created_at')[:8]
         current = get_current_player(request)
+        # Em andamento, sem limite de data: partida esquecida aberta precisa ter como encerrar
+        live = list(seats.exclude(game__status='finished').select_related(
+            'game__lobby', 'deck__commander').prefetch_related('game__players').order_by('-game__created_at'))
+        for seat in live:
+            seat.can_close = bool(current) and any(gp.player_id == current.pk for gp in seat.game.players.all())
         return render(request, 'accounts/profile_detail.html', {
             'profile': profile,
             'stats': stats,
             'decks': decks,
             'recent': recent,
+            'live': live,
             'is_me': bool(current and current.pk == profile.pk),
             'active_page': 'profile',
         })

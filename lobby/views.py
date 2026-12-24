@@ -15,6 +15,7 @@ from .state import build_lobby_state
 
 
 HOME_DECKS = 6        # decks do jogador mostrados na home
+HOME_LIVE_GAMES = 4   # partidas em andamento mostradas na home (as outras ficam no perfil)
 RANKING_TOP = 5       # posicoes do placar visiveis sem expandir
 LIVE_GAME_DAYS = 3    # partida aberta ha mais tempo que isso nao aparece mais como "em andamento"
 
@@ -60,9 +61,13 @@ class LobbyListView(View):
 
         # Partidas recentes que este jogador deixou em andamento
         since = timezone.now() - timedelta(days=LIVE_GAME_DAYS)
-        my_seats = list(GamePlayer.objects.filter(player=player, game__created_at__gte=since).exclude(
-            game__status='finished').select_related('game', 'deck__commander').prefetch_related(
-            'game__players__player').order_by('-game__created_at')[:2])
+        live = GamePlayer.objects.filter(player=player, game__created_at__gte=since).exclude(
+            game__status='finished')
+        my_seats = list(live.select_related('game__lobby', 'deck__commander').prefetch_related(
+            'game__players__player').order_by('-game__created_at')[:HOME_LIVE_GAMES + 1])
+        # Clique duplo ou mesa esquecida deixam partidas abertas: todas precisam ter como encerrar
+        more_live = len(my_seats) > HOME_LIVE_GAMES
+        my_seats = my_seats[:HOME_LIVE_GAMES]
 
         own = Deck.visible().filter(owner=player)
         my_decks = list(own.select_related('commander', 'partner_commander').annotate(
@@ -73,10 +78,12 @@ class LobbyListView(View):
         shared_decks = Deck.visible().filter(is_valid=True).exclude(owner=player).count()
         has_decks = shared_decks > 0 or any(deck.is_valid for deck in my_decks) or own.filter(is_valid=True).exists()
 
-        # Placar: so quem ja terminou alguma partida (perfis ocultos e de teste ficam de fora)
+        # Placar: so quem ja terminou alguma partida (perfis ocultos e de teste ficam de fora).
+        # Partida encerrada a mao, sem vencedor, nao entra: nao e derrota de ninguem.
+        decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False)
         ranking = list(PlayerProfile.objects.filter(active=True).annotate(
-            played=Count('gameplayer', filter=Q(gameplayer__game__status='finished')),
-            won=Count('gameplayer', filter=Q(gameplayer__game__status='finished', gameplayer__has_won=True)),
+            played=Count('gameplayer', filter=decided),
+            won=Count('gameplayer', filter=decided & Q(gameplayer__has_won=True)),
         ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
         me = next((row for row in ranking if row.id == player.id), None)
 
@@ -96,6 +103,7 @@ class LobbyListView(View):
             'player': player,
             'has_decks': has_decks,
             'my_seats': my_seats,
+            'more_live': more_live,
             'my_decks': my_decks,
             'my_deck_total': my_deck_total,
             'deck_add_tile': len(my_decks) % 3 != 0,
@@ -144,6 +152,12 @@ class LobbyDetailView(View):
             messages.error(request, 'Essa mesa não existe mais. Abra outra ou entre em uma das abertas.')
             return redirect('lobby_list')
         if lobby.game:
+            if lobby.game.status == 'finished':
+                # Mesa de partida encerrada nao leva ninguem de volta para ela
+                if lobby.status != 'finished':
+                    Lobby.objects.filter(id=lobby.id).update(status='finished')
+                messages.info(request, 'A partida dessa mesa já foi encerrada. Abra outra mesa para jogar de novo.')
+                return redirect('lobby_list')
             return redirect('game_play', game_id=lobby.game.id)
 
         lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()

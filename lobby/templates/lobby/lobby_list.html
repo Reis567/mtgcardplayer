@@ -5,11 +5,16 @@
 <style>
     /* Partida em andamento */
     .live { margin-bottom: 16px; padding: 0; overflow: hidden; border-color: rgba(102, 181, 127, .45); background: linear-gradient(90deg, var(--moss-wash), transparent 62%), var(--ink-2); }
-    .live-row { display: flex; align-items: center; gap: 16px; padding: 13px 18px; color: var(--bone); transition: background .16s; }
+    .live-head { display: flex; align-items: center; gap: 8px; padding: 11px 18px 0; font-size: .7rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #a5dcb6; }
+    .live-row { display: flex; align-items: center; gap: 12px 16px; padding: 13px 18px; color: var(--bone); transition: background .16s; }
     .live-row + .live-row { border-top: 1px solid rgba(102, 181, 127, .18); }
-    .live-row:hover { color: var(--bone); background: rgba(102, 181, 127, .07); }
+    .live-row:hover { background: rgba(102, 181, 127, .07); }
+    .live-main { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; color: var(--bone); }
+    .live-main:hover { color: var(--bone); }
     .live-text { flex: 1; min-width: 0; }
     .live-text strong { display: block; }
+    .live-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .live-more { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid rgba(102, 181, 127, .18); color: var(--bone-2); font-size: .86rem; }
 
     /* Cabecalho: saudacao + abrir mesa no mesmo bloco */
     .play { position: relative; overflow: hidden; padding: 0; }
@@ -134,9 +139,14 @@
         .deck-row .deck-card-foot { flex-direction: column; align-items: flex-end; gap: 4px; font-size: .74rem; }
         .deck-all { display: flex; margin-top: 12px; }
         .first-deck { grid-template-columns: minmax(0, 1fr); }
-        .live-row { flex-wrap: wrap; gap: 10px 12px; padding: 14px 16px; }
+        .live-row { flex-wrap: wrap; padding: 14px 16px; }
+        .live-main { flex: 1 1 100%; gap: 12px; }
         .live-row .avatar-stack { display: none; }
-        .live-row .btn { width: 100%; }
+        .live-actions { flex: 1 1 100%; }
+        .live-actions > .btn, .live-actions > form { flex: 1 1 0; min-width: 0; }
+        .live-actions form .btn { width: 100%; }
+        .live-more { padding: 10px 16px; }
+        .live-long { display: none; }
         .block-actions .btn { flex: 1; }
         .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
         .tool { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 2px 14px; padding: 14px; align-items: center; }
@@ -149,17 +159,26 @@
 <main class="page">
     {% if my_seats %}
     <section class="panel live reveal" aria-label="Partidas em andamento">
+        <div class="live-head">{% icon 'play' %} Você tem {% if my_seats|length > 1 or more_live %}partidas{% else %}uma partida{% endif %} em andamento</div>
         {% for seat in my_seats %}
-        <a href="/game/{{ seat.game_id }}/" class="live-row">
-            <span class="dot dot-on"></span>
-            <span class="live-text">
-                <strong>{% if forloop.first %}Você tem {% if my_seats|length > 1 %}partidas{% else %}uma partida{% endif %} em andamento{% else %}Outra partida{% endif %}</strong>
-                <span class="small muted truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }} &middot; começou em {{ seat.game.created_at|date:"d/m" }}</span>
-            </span>
-            <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
-            <span class="btn btn-success btn-sm">{% icon 'play' %} Voltar para a partida</span>
-        </a>
+        <div class="live-row">
+            <a href="/game/{{ seat.game_id }}/" class="live-main">
+                <span class="dot dot-on"></span>
+                <span class="live-text">
+                    <strong class="truncate">{{ seat.game.lobby.name|default:"Partida de Commander" }}</strong>
+                    <span class="small muted truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }} &middot; começou em {{ seat.game.created_at|date:"d/m \à\s H:i" }}</span>
+                </span>
+                <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
+            </a>
+            <div class="live-actions">
+                <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Voltar<span class="live-long"> para a partida</span></span></a>
+                {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}
+            </div>
+        </div>
         {% endfor %}
+        {% if more_live %}
+        <a class="live-more" href="/perfis/{{ player.slug }}/#andamento">{% icon 'list-bullets' %} Há mais partidas em andamento. Ver todas no seu perfil {% icon 'arrow-right' 'icon-sm' %}</a>
+        {% endif %}
     </section>
     {% endif %}
 

@@ -1,7 +1,9 @@
+from django.contrib import messages
 from django.shortcuts import render, redirect, get_object_or_404
+from django.utils import timezone
 from django.views import View
 from django.http import JsonResponse
-from accounts.views import get_current_player, get_tab_id
+from accounts.views import _safe_next, get_current_player, get_tab_id
 from .models import Game, GamePlayer, GameObject, GameAction, CommanderDamage
 import random
 import json
@@ -90,6 +92,11 @@ class GameView(View):
         game_player = GamePlayer.objects.filter(game=game, player=player).first()
 
         if not game_player:
+            return redirect('lobby_list')
+
+        # Encerrada a mao, sem vencedor: nao ha mesa para onde voltar
+        if game.status == 'finished' and not game.winner_id:
+            messages.info(request, 'Essa partida foi encerrada.')
             return redirect('lobby_list')
 
         # Buscar dados do jogo
@@ -421,3 +428,71 @@ class GameView(View):
             game.save()
 
         return JsonResponse({'success': True})
+
+
+def close_game(game, game_player):
+    """Encerra a partida a pedido de um jogador, sem vencedor.
+
+    Retorna True se encerrou agora e False se ela ja estava encerrada. A gravacao
+    nao toca em table_state (pilhas, dano de comandante), que tem trava propria.
+    """
+    from lobby.models import Lobby
+
+    now = timezone.now()
+    closed = Game.objects.filter(id=game.id).exclude(status='finished').update(
+        status='finished', finished_at=now)
+    # A mesa de onde a partida saiu deixa de estar "em jogo", tenha sido agora ou antes
+    Lobby.objects.filter(game_id=game.id).exclude(status='finished').update(status='finished')
+    if not closed:
+        return False
+
+    game.status = 'finished'
+    game.finished_at = now
+    nickname = game_player.player.nickname
+    GameAction.objects.create(
+        game=game,
+        action_type='game_end',
+        player=game_player,
+        data={'manual': True, 'by': nickname},
+        display_text=f'{nickname} encerrou a partida',
+        turn_number=game.turn_number,
+        phase=game.current_phase,
+    )
+
+    # Quem esta com a mesa aberta fica sabendo na hora
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        async_to_sync(get_channel_layer().group_send)(
+            f'game_{game.id}', {'type': 'game_closed', 'by': nickname})
+    except Exception as error:  # o aviso nao pode derrubar o encerramento
+        print(f'[game_close] Aviso aos jogadores falhou: {error}')
+    return True
+
+
+class GameCloseView(View):
+    """Encerrar a partida manualmente (so quem joga nela). Nao define vencedor."""
+
+    def post(self, request, game_id):
+        wants_json = ('application/json' in request.headers.get('Accept', '')
+                      or request.headers.get('x-requested-with') == 'XMLHttpRequest')
+        player = get_current_player(request)
+        if not player:
+            if wants_json:
+                return JsonResponse({'ok': False, 'error': 'Escolha um perfil para continuar.'}, status=401)
+            return redirect('login')
+
+        game = get_object_or_404(Game, id=game_id)
+        game_player = GamePlayer.objects.filter(game=game, player=player).select_related('player').first()
+        if not game_player:
+            error = 'Só quem está na partida pode encerrá-la.'
+            if wants_json:
+                return JsonResponse({'ok': False, 'error': error}, status=403)
+            messages.error(request, error)
+            return redirect(_safe_next(request, '/lobby/'))
+
+        closed_now = close_game(game, game_player)
+        if wants_json:
+            return JsonResponse({'ok': True, 'closed_now': closed_now})
+        messages.success(request, 'Partida encerrada.' if closed_now else 'Essa partida já estava encerrada.')
+        return redirect(_safe_next(request, '/lobby/'))

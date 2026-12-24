@@ -1,0 +1,6 @@
+{# Botao de encerrar a partida. Uso: {% include 'game/_close_form.html' with game_id=... next=request.get_full_path %} #}
+<form method="post" action="{% url 'game_close' game_id %}" class="close-game {{ form_class }}" onsubmit="return confirm('Encerrar esta partida para todos os jogadores?\n\nEla sai das partidas em andamento e fica registrada sem vencedor. Não dá para reabrir.');">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="btn btn-danger {{ btn_class|default:'btn-sm' }}">{% icon 'stop' %} Encerrar partida</button>
+</form>
