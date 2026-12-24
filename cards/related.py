@@ -256,9 +256,10 @@ def _commander_usage(index, entry, plan, solo_decks=None):
                 'e a sinergia é o quanto isso passa do normal para uma carta dessas cores.'
                 % (played.thousands(plan.shown_decks), plan.short))
         if plan.partner is not None and solo_decks is not None:
-            lead = ('%s quase sempre comanda em dupla (sozinho são %s decks). ' % (
-                name.split(',')[0], played.thousands(solo_decks))) + lead.replace(
-                'O que os', 'Estes são os números da dupla mais usada: o que os', 1)
+            lead = ('%s quase sempre comanda em dupla (sem dupla são %s decks). Abaixo, o que os %s decks da '
+                    'dupla mais usada, %s, realmente jogam: a porcentagem é em quantos deles a carta aparece, e a '
+                    'sinergia é o quanto isso passa do normal para uma carta dessas cores.'
+                    % (name.split(',')[0], played.thousands(solo_decks), played.thousands(plan.shown_decks), plan.short))
         top = None
     else:
         # Sem pagina propria: na frente o que o texto dele pede, depois o que os parecidos jogam
