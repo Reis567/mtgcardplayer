@@ -83,8 +83,7 @@ class _Search:
         self.stopped = False
         slots = [frozenset(slot) if slot is not None else ANY for slot in slots]
         self.total_slots = len(slots)
-        self.colored = sorted((slot for slot in slots if slot != ANY),
-                              key=lambda slot: (len(slot), sorted(_ORDER[m] for m in slot)))
+        colored = [slot for slot in slots if slot != ANY]
         self.generic = sum(1 for slot in slots if slot == ANY)
         self.pool = {mana: max(0, int(pool.get(mana, 0))) for mana in TYPES}
         self.pool_start = dict(self.pool)
@@ -104,6 +103,20 @@ class _Search:
         self.types.sort(key=lambda t: (min((c.life, c.penalty) for c in t['choices']), t['flex'],
                                        -max(len(c.mana) for c in t['choices']), t['ids'][0]))
         self.left = [len(t['ids']) for t in self.types]
+        # Vagas com cor: primeiro a mais apertada (menos folga entre as fontes que a pagam e as vagas
+        # iguais a ela). Com a cor escassa resolvida antes, a busca nao gasta nos caminhos em que as
+        # fontes dela ja foram para outra cor (AUTOPAY-22). Vagas iguais continuam vizinhas.
+        demand = {}
+        for slot in colored:
+            demand[slot] = demand.get(slot, 0) + 1
+
+        def slack(slot):
+            supply = sum(self.pool[mana] for mana in slot)
+            for info in self.types:
+                if any(mana in slot for choice in info['choices'] for mana in choice.mana):
+                    supply += len(info['ids'])
+            return supply - demand[slot]
+        self.colored = sorted(colored, key=lambda slot: (slack(slot), len(slot), sorted(_ORDER[m] for m in slot)))
         # Para o generico: fontes de 1 mana (pela opcao mais barata) e fontes de mais de 1
         self.single_cost = {}
         self.multi_picks = {}
@@ -370,6 +383,62 @@ class _Search:
         self.best = self.snapshot(chosen, jokers, need, surplus, total_life, total_penalty, self.flex + flex)
         self.best['generated'] = generated
 
+    def rescue(self):
+        """A busca foi cortada pelo teto de nos sem achar plano que pague tudo (AUTOPAY-22).
+
+        Fecha as vagas com cor por emparelhamento (cada vaga com uma fonte ou com uma mana da
+        reserva): se existe pagamento com uma vaga por fonte, o emparelhamento acha. O generico
+        segue pelo caminho de sempre. O plano que sai daqui e valido, mas pode nao ser o mais
+        barato; `exhaustive` continua falso e a tela avisa.
+        """
+        givers = [('pool', mana) for mana in TYPES for _ in range(self.pool[mana])]
+        givers += [('source', type_index) for type_index, info in enumerate(self.types) for _ in info['ids']]
+
+        def pays(giver, slot):
+            kind, value = giver
+            if kind == 'pool':
+                return value in slot
+            return any(mana in slot for choice in self.types[value]['choices'] for mana in choice.mana)
+
+        owner = {}   # indice em givers -> indice da vaga
+
+        def place(slot_index, seen):
+            slot = self.colored[slot_index]
+            for giver_index, giver in enumerate(givers):
+                if giver_index in seen or not pays(giver, slot):
+                    continue
+                seen.add(giver_index)
+                if giver_index not in owner or place(owner[giver_index], seen):
+                    owner[giver_index] = slot_index
+                    return True
+            return False
+
+        if not all(place(slot_index, set()) for slot_index in range(len(self.colored))):
+            return
+        undo = []
+        for giver_index, slot_index in sorted(owner.items()):
+            kind, value = givers[giver_index]
+            slot = self.colored[slot_index]
+            if kind == 'pool':
+                undo.append(('pool', value, self.take(value)))
+                continue
+            choices = self.types[value]['choices']
+            choice_index = min((index for index, choice in enumerate(choices) if any(m in slot for m in choice.mana)),
+                               key=lambda index: (choices[index].life, choices[index].penalty, index))
+            mana = min((m for m in choices[choice_index].mana if m in slot), key=_ORDER.get)
+            self.tap(value, choice_index)
+            box = self.extra_r if choices[choice_index].restricted else self.extra
+            box[mana] -= 1
+            undo.append(('source', value, choice_index, box, mana))
+        self.leaves = 0
+        self.finish()
+        for step in reversed(undo):
+            if step[0] == 'pool':
+                self.give_back(step[1], step[2])
+            else:
+                step[3][step[4]] += 1
+                self.untap(step[1], step[2])
+
     def snapshot(self, chosen, generic_jokers, need, surplus, life, penalty, flex):
         """Fotografia do plano atual, ja com o generico resolvido."""
         pool = dict(self.pool)
@@ -418,6 +487,8 @@ def solve(slots, pool, sources, forced=False, prefer='safe', node_limit=4000):
     """
     search = _Search(slots, pool or {}, sources, forced, prefer, node_limit)
     search.search(0, 0)
+    if search.stopped and (search.best is None or search.best['missing']):
+        search.rescue()
     found = search.best
     if found is None:
         # so acontece se o teto de nos for minusculo: plano vazio, tudo faltando
