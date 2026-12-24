@@ -309,12 +309,23 @@ def _gain(match):
 # "put a counter on it": so nestes acontecimentos "it" e com certeza a propria permanente
 _IT_IS_SELF = (ENTERS_SELF, ATTACKS_SELF, PHASE, GAIN_LIFE, DRAW)
 _REMINDER = re.compile(r'\s*\([^()]*\)')
+# Gatilho que so existe com a carta FORA do campo (Bloodghast, Vengevine, Squee: "return this card
+# from your graveyard"; suspender: "if this card is suspended"). No campo ele nao acontece, entao
+# nao vira lembrete. "This card" e como o texto atual chama a carta fora do campo; os gatilhos de
+# sair do campo podem falar dela ("When enchanted creature dies, return this card to its owner's
+# hand") e os que dizem "also triggers if this card is in exile" valem nos dois lugares.
+_OFF_FIELD = re.compile(r"\bthis card\b|~ from (?:your|a|its owner's) graveyard|\bif ~ is (?:in |suspended|exiled)", re.I)
+_BOTH_PLACES = re.compile(r'\balso triggers\b', re.I)
+_FROM_FIELD = (DIES_SELF, LEAVES_SELF, GRAVE_SELF, ATTACHED_DIES)
+_NEVER_ON_FIELD = ('Instant', 'Sorcery')
 
 
 @lru_cache(maxsize=4096)
 def read_triggers(name, type_line, oracle_text):
     """Gatilhos da face que a mesa sabe acompanhar. Devolve tupla de Trigger."""
     found = []
+    if any(kind in _NEVER_ON_FIELD for kind in front_types(type_line)):
+        return ()   # magica instantanea ou feitico nao fica no campo: gatilho dela e de outra zona
     for line in lines(oracle_text, name):
         if line.chapters or line.gated or line.level:
             continue   # capitulo de Saga e do modulo de marcadores; nivel a mesa nao confere
@@ -327,7 +338,10 @@ def read_triggers(name, type_line, oracle_text):
                 continue
             effect_text = body[match.end():].strip()
             effect_text = effect_text[:1].upper() + effect_text[1:]
+            off_field = bool(_OFF_FIELD.search(body)) and not _BOTH_PLACES.search(body)
             for fields in build(match):
+                if off_field and fields['event'] not in _FROM_FIELD:
+                    continue
                 read = E.read(effect_text, it_is_self=fields['event'] in _IT_IS_SELF)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,

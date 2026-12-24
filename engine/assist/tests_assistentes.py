@@ -527,6 +527,60 @@ class TriggerReadingTests(SimpleTestCase):
         ):
             self.assertEqual(T.read_triggers('Teste', 'Creature \u2014 Bear', text), (), text)
 
+    def test_gatilho_que_so_vale_fora_do_campo_nao_vira_lembrete(self):
+        # ASSIST-1: "this card" e a carta no cemiterio, no exilio ou suspensa; no campo o gatilho nao existe
+        for name, type_line, text in (
+            ('Bloodghast', 'Creature \u2014 Vampire Spirit',
+             "Bloodghast can't block.\nBloodghast has haste as long as an opponent has 10 or less life.\n"
+             'Landfall \u2014 Whenever a land you control enters, you may return this card from your graveyard to the battlefield.'),
+            ('Vengevine', 'Creature \u2014 Elemental',
+             "Haste\nWhenever you cast a spell, if it's the second creature spell you cast this turn, "
+             'you may return this card from your graveyard to the battlefield.'),
+            ('Squee, Goblin Nabob', 'Legendary Creature \u2014 Goblin',
+             'At the beginning of your upkeep, you may return this card from your graveyard to your hand.'),
+            ('Arclight Phoenix', 'Creature \u2014 Phoenix',
+             "Flying, haste\nAt the beginning of combat on your turn, if you've cast three or more instant and "
+             'sorcery spells this turn, return this card from your graveyard to the battlefield.'),
+            ('Deep-Sea Kraken', 'Creature \u2014 Kraken',
+             "This creature can't be blocked.\nSuspend 9\u2014{2}{U}\n"
+             'Whenever an opponent casts a spell, if this card is suspended, remove a time counter from it.'),
+            ('Nether Traitor', 'Creature \u2014 Spirit',
+             'Haste\nShadow\nWhenever another creature is put into your graveyard from the battlefield, '
+             'you may pay {B}. If you do, return this card from your graveyard to the battlefield.'),
+            # texto antigo, com o nome no lugar de "this card"
+            ('Bloodghast', 'Creature \u2014 Vampire Spirit',
+             'Landfall \u2014 Whenever a land enters the battlefield under your control, you may return Bloodghast '
+             'from your graveyard to the battlefield.'),
+        ):
+            self.assertEqual(T.read_triggers(name, type_line, text), (), name)
+        # magica instantanea ou feitico nao fica no campo
+        self.assertEqual(T.read_triggers(
+            'Reach of Branches', 'Kindred Instant \u2014 Treefolk',
+            'Create a 2/5 green Treefolk Shaman creature token.\n'
+            'Whenever a Forest you control enters, you may return this card from your graveyard to your hand.'), ())
+        self.assertEqual(T.read_triggers('Teste', 'Sorcery', 'When this spell enters, draw a card.'), ())
+
+    def test_gatilho_de_sair_do_campo_pode_falar_da_carta(self):
+        # o acontecimento e no campo; "this card" e so para onde a carta vai depois
+        destiny = T.read_triggers(
+            'Angelic Destiny', 'Enchantment \u2014 Aura',
+            'Enchant creature\nEnchanted creature gets +4/+4, has flying and first strike, and is an Angel in addition '
+            "to its other types.\nWhen enchanted creature dies, return this card to its owner's hand.")
+        self.assertEqual([item.event for item in destiny], [T.ATTACHED_DIES])
+        giant = T.read_triggers('Cyclopean Giant', 'Creature \u2014 Zombie Giant',
+                                'When this creature dies, target land becomes a Swamp. Exile this card.')
+        self.assertEqual([item.event for item in giant], [T.DIES_SELF])
+        # "also triggers if this card is in exile": vale no campo tambem
+        both = T.read_triggers(
+            'Teste', 'Creature \u2014 Frog',
+            'Whenever you cast a noncreature spell, put a +1/+1 counter on this creature. '
+            'This ability also triggers if this card is in exile.')
+        self.assertEqual([item.event for item in both], [T.CAST])
+        # e o de sempre continua: terreno meu que entra com a carta no campo
+        self.assertEqual([item.event for item in T.read_triggers(
+            'Lotus Cobra', 'Creature \u2014 Snake',
+            'Landfall \u2014 Whenever a land you control enters, add one mana of any color.')], [T.ENTERS])
+
 
 class CounterReadingTests(SimpleTestCase):
     def test_entra_com_marcadores(self):
