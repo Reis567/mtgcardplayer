@@ -5,6 +5,7 @@ verdade com aquele comandante (ou com a dupla de comandantes), com a heuristica
 de estilos de cards.synergy como reserva quando nao ha dado de uso.
 """
 import json
+import re
 
 from django.db import transaction
 from django.http import JsonResponse
@@ -141,6 +142,77 @@ def basics_for(entry, partner=None):
     return result
 
 
+# --------------------------------------------------- cores dos terrenos (resumo do deck)
+
+_BASIC_TYPE_COLOR = {'Plains': 'W', 'Island': 'U', 'Swamp': 'B', 'Mountain': 'R', 'Forest': 'G'}
+_ADD_SENTENCE = re.compile(r'[Aa]dds?\b[^.\n]*')
+_ANY_COLOR = re.compile(r'any (?:one )?color|any type|any combination of colors|mana of any', re.I)
+_COLOR_SYMBOL = re.compile(r'\{(?:[^{}]*?/)?([WUBRG])(?:/[^{}]*)?\}')
+_LAND_SEARCH = re.compile(r'[Ss]earch your library for (?:up to (?:one|two|three) |an? )?([^.]*?) cards?\b')
+
+
+def land_colors(type_line, oracle_text, identity):
+    """Cores da identidade que um terreno fornece, fazendo a mana ou buscando o terreno certo.
+
+    "WU" para Hallowed Fountain, todas as cores do deck para Command Tower e para quem
+    busca basico, "" para terreno que so faz incolor.
+    """
+    front = (type_line or '').split(' // ')[0]
+    colors = {color for name, color in _BASIC_TYPE_COLOR.items() if name in front}
+    for sentence in _ADD_SENTENCE.findall(oracle_text or ''):
+        colors.update(_COLOR_SYMBOL.findall(sentence))
+        if _ANY_COLOR.search(sentence):
+            colors.update(identity)
+    for wanted in _LAND_SEARCH.findall(oracle_text or ''):
+        named = {color for name, color in _BASIC_TYPE_COLOR.items() if name in wanted}
+        if named:
+            colors.update(named)
+        elif 'land' in wanted:
+            colors.update(identity)
+    return ''.join(color for color in 'WUBRG' if color in colors and color in identity)
+
+
+def add_land_sources(cards, identity):
+    """Poe em cada terreno da lista o campo `src`: as cores do deck que ele fornece."""
+    lands = [card for card in cards if card.get('g') == 'land']
+    if not lands:
+        return cards
+    rows = {row['id']: row for row in Card.objects.filter(id__in=[card['id'] for card in lands]).values(
+        'id', 'type_line', 'oracle_text')}
+    for card in lands:
+        row = rows.get(card['id'])
+        card['src'] = land_colors(row['type_line'], row['oracle_text'], identity) if row else ''
+    return cards
+
+
+def reference_payload(plan):
+    """Como e o deck medio do comandante na fonte de uso (para o resumo comparar), ou None."""
+    data = plan.data if plan and plan.source == 'usage' else None
+    types = (data or {}).get('types') or {}
+    if not types.get('land'):
+        return None
+    curve = [0] * 8
+    weight = 0
+    for cost, amount in ((data or {}).get('curve') or {}).items():
+        try:
+            curve[min(int(cost), 7)] += int(amount)
+            weight += int(cost) * int(amount)
+        except (TypeError, ValueError):
+            continue
+    return {
+        'name': plan.short, 'decks': plan.shown_decks, 'lands': types.get('land'), 'basics': types.get('basic'),
+        'creatures': types.get('creature'), 'curve': curve if any(curve) else None,
+        'avg': round(weight / sum(curve), 2) if any(curve) else None,
+    }
+
+
+def usage_payload(plan):
+    """De onde vem as sugestoes (plan.summary) mais o deck medio do comandante."""
+    summary = plan.summary()
+    summary['reference'] = reference_payload(plan)
+    return summary
+
+
 def _fallback_payload(card):
     """Carta fora do indice de sinergia (banida, por exemplo): so o basico para listar."""
     type_line = (card.type_line or '').split(' // ')[0]
@@ -155,22 +227,36 @@ def _fallback_payload(card):
     }
 
 
-def deck_payload(deck, scorer):
-    """Cartas de um deck salvo, no formato que o construtor usa."""
+def deck_payload(deck, scorer, plan=None):
+    """Cartas de um deck salvo, no formato que o construtor usa.
+
+    Com o plano, cada carta leva tambem o numero de uso com o comandante ("71% dos decks").
+    """
     rows = list(deck.cards.select_related('card'))
     records = synergy.lookup(scorer.index, [dc.card.name for dc in rows]) if scorer else {}
+    used = {}
+    if plan is not None:
+        for record, use, gain, decks, tag in plan.pool():
+            used[record[synergy.R_ID]] = (record, use, gain, decks, tag)
     cards = []
     for deck_card in rows:
         card = deck_card.card
         record = records.get(card.name.lower()) or records.get(card.name.split(' // ')[0].lower())
-        if record:
+        hit = used.get(record[synergy.R_ID]) if record else None
+        if hit:
+            payload = deckplan.present(plan, [deckplan._item(plan, *hit)])
+            payload = payload[0] if payload else None
+        else:
+            payload = None
+        if payload is None and record:
             strength, why = scorer.synergy(record)
             payload = synergy.card_payload(record, {
                 'image_normal': card.image_normal, 'mana_cost': card.mana_cost, 'type_line': card.type_line,
             }, strength, why)
-            payload['id'] = card.id  # mantem a impressao que o jogador ja tinha
-        else:
+        if payload is None:
             payload = _fallback_payload(card)
+        # mantem a impressao que o jogador ja tinha
+        payload.update(id=card.id, img=card.image_normal or payload.get('img') or '')
         payload['qty'] = deck_card.quantity
         cards.append(payload)
     return cards
@@ -237,12 +323,13 @@ class DeckBuilderView(View):
             'identity': merged['identity'],
             'colorName': merged['color_name'],
             'pairing': pairing_payload(commander_card) if commander_card and not deck else None,
-            'usage': plan.summary() if plan else None,
+            'usage': usage_payload(plan) if plan else None,
             'theme': plan.theme if plan else '',
             'themes': themes,
             'allThemes': [{'id': a['id'], 'name': a['name'], 'icon': a['icon'], 'desc': a['desc'],
                            'group': GROUP_NAMES.get(a['group'], '')} for a in ARCHETYPES],
             'categories': synergy.CATEGORIES,
+            'floors': deckplan.ROLE_FLOORS,
             'typeGroups': synergy.TYPE_GROUPS,
             'basics': basics_for(entry, partner),
             'nonbasicLands': synergy.NONBASIC_LANDS.get(len(merged['identity']), 16),
@@ -254,7 +341,8 @@ class DeckBuilderView(View):
             },
         }
         if deck:
-            config['deck'] = {'id': str(deck.id), 'name': deck.name, 'cards': deck_payload(deck, scorer)}
+            config['deck'] = {'id': str(deck.id), 'name': deck.name, 'cards': add_land_sources(
+                deck_payload(deck, scorer, plan), merged['identity'])}
 
         context.update({
             'commander': entry,
@@ -296,10 +384,10 @@ class BuilderSuggestView(BuilderApiView):
         plan, early = self.prepare(request)
         if early:
             return early
-        return JsonResponse({
-            'sections': deckplan.suggestions(plan, _have_ids(request.GET)),
-            'themes': list(plan.scorer.weights), 'usage': plan.summary(),
-        })
+        sections = deckplan.suggestions(plan, _have_ids(request.GET))
+        for section in sections:
+            add_land_sources(section['cards'], plan.merged['identity'])
+        return JsonResponse({'sections': sections, 'themes': list(plan.scorer.weights), 'usage': usage_payload(plan)})
 
 
 class BuilderAutoView(BuilderApiView):
@@ -307,7 +395,8 @@ class BuilderAutoView(BuilderApiView):
         plan, early = self.prepare(request)
         if early:
             return early
-        return JsonResponse({'cards': deckplan.present(plan, deckplan.autobuild(plan)), 'usage': plan.summary()})
+        cards = add_land_sources(deckplan.present(plan, deckplan.autobuild(plan)), plan.merged['identity'])
+        return JsonResponse({'cards': cards, 'usage': usage_payload(plan)})
 
 
 class BuilderSearchView(BuilderApiView):
@@ -320,7 +409,7 @@ class BuilderSearchView(BuilderApiView):
         query = request.GET.get('q', '').strip()
         if len(query) < 2:
             return JsonResponse({'results': []})
-        return JsonResponse({'results': deckplan.search(plan, query)})
+        return JsonResponse({'results': add_land_sources(deckplan.search(plan, query), plan.merged['identity'])})
 
 
 class BuilderPartnersView(View):

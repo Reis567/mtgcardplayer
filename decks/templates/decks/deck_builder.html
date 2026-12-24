@@ -224,8 +224,85 @@
     .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: var(--shadow-2); pointer-events: none; }
     .work-wait { grid-column: 1 / -1; }
 
+    /* Segundo comandante depois do passo 2: so um atalho na barra do comandante */
+    [data-mode="sugestoes"] .duo, [data-mode="montar"] .duo { display: none; }
+    [data-mode="ask"] .duo-open { display: none; }
+    .duo { scroll-margin-top: calc(var(--nav-h) + 14px); }
+    .duo-open .icon { color: var(--brass); }
+
+    /* Esqueleto enquanto as sugestoes nao chegam */
+    .wait-line { display: flex; align-items: center; gap: 10px; padding: 2px; color: var(--bone-2); font-weight: 600; font-size: .92rem; }
+    .wait-line .icon { flex: none; color: var(--brass); animation: spin 1s linear infinite; }
+    .skel { pointer-events: none; animation: skel 1.2s ease-in-out infinite alternate; }
+    .skel-art { display: block; aspect-ratio: 488 / 680; border-radius: 4.6% / 3.3%; background: var(--ink-3); }
+    .skel-line { display: block; height: 11px; margin-top: 10px; border-radius: 4px; background: var(--ink-3); }
+    .skel-line.is-short { width: 58%; margin-top: 7px; }
+    .skel-row { display: block; height: 13px; margin: 13px 8px; border-radius: 4px; background: var(--ink-3); }
+    .skel-row:nth-child(3n) { width: 62%; }
+    .skel-row:nth-child(3n + 1) { width: 78%; }
+    .deck-wait { padding: 14px 8px 4px; }
+    @keyframes skel { from { opacity: 1; } to { opacity: .38; } }
+    @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+    /* Nota de origem: esperando a fonte, ou caiu para a heuristica local */
+    .usage-note.is-wait > .icon { animation: spin 1s linear infinite; }
+    .usage-note b { color: var(--bone); font-weight: 600; }
+    .usage-act { margin-left: 4px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--brass-hi); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+    .usage-act:hover { color: var(--brass); }
+
+    /* Resumo do deck */
+    .sum { margin-top: 16px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); overflow: hidden; }
+    .sum > summary { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 12px 16px; cursor: pointer; list-style: none; font-size: .92rem; }
+    .sum > summary::-webkit-details-marker { display: none; }
+    .sum > summary > .icon:first-child { color: var(--brass); flex: none; }
+    .sum > summary > b { color: var(--bone); font-weight: 600; }
+    .sum > summary .caret { margin-left: auto; color: var(--bone-3); transition: transform .2s; }
+    .sum[open] > summary .caret { transform: rotate(180deg); }
+    .sum-quick { display: flex; gap: 2px 14px; flex-wrap: wrap; color: var(--bone-3); font-size: .82rem; font-variant-numeric: tabular-nums; }
+    .sum-verdict { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; color: var(--bone-2); background: var(--ink-3); }
+    .sum-verdict .icon { width: 13px; height: 13px; }
+    .sum-verdict.is-ok { color: var(--moss); background: var(--moss-wash); }
+    .sum-verdict.is-look { color: var(--brass-hi); background: var(--brass-wash); }
+    .sum-body { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; background: var(--line-soft); border-top: 2px solid var(--line); }
+    .sum-block, .sum-notes { min-width: 0; padding: 14px 16px 16px; background: var(--ink-2); }
+    .sum-notes { grid-column: 1 / -1; display: grid; gap: 6px; padding-bottom: 14px; font-size: .86rem; color: var(--bone); }
+    .sum-notes span { display: flex; gap: 8px; align-items: flex-start; }
+    .sum-notes .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--brass); }
+    .sum-block h4 { margin: 0 0 10px; font-size: .68rem; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--bone-3); }
+    .sum-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px 40px; gap: 8px; align-items: baseline; padding: 3px 0; font-size: .86rem; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+    .sum-row b { color: var(--bone); font-weight: 600; text-align: right; }
+    .sum-row small { margin-left: 4px; color: var(--bone-3); font-size: .74rem; white-space: nowrap; }
+    .sum-row em { text-align: right; font-style: normal; font-size: .78rem; color: var(--bone-3); }
+    .sum-row.is-head { padding-bottom: 5px; font-size: .66rem; letter-spacing: .04em; color: var(--bone-3); }
+    .sum-row.is-head span + span { text-align: right; }
+    .sum-row.no-ref { grid-template-columns: minmax(0, 1fr) 34px; }
+    .sum-foot { margin: 10px 0 0; font-size: .74rem; line-height: 1.45; color: var(--bone-3); }
+    .sum-curve { display: flex; gap: 5px; height: 112px; }
+    .sum-curve i { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-style: normal; }
+    .sum-curve b { font-size: .7rem; font-weight: 600; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+    .sum-curve .bar { position: relative; flex: 1; width: 100%; display: flex; align-items: flex-end; }
+    .sum-curve u { display: block; width: 100%; min-height: 2px; border-radius: 3px 3px 1px 1px; background: var(--w); text-decoration: none; transition: height .35s var(--ease); }
+    .sum-curve s { position: absolute; left: -2px; right: -2px; height: 3px; margin-bottom: -1px; background: var(--bone); box-shadow: 0 0 0 1px var(--ink-2); text-decoration: none; }
+    .sum-curve small { font-size: .66rem; color: var(--bone-3); }
+    .sum-key { display: inline-block; width: 12px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--w); vertical-align: baseline; }
+    .sum-key.is-ref { height: 3px; margin-left: 10px; background: var(--bone); vertical-align: middle; }
+    .sum-role, .sum-color { display: grid; grid-template-columns: 88px minmax(18px, 1fr) 22px 42px; gap: 8px; align-items: center; padding: 4px 0; font-size: .86rem; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+    .sum-color { grid-template-columns: 20px minmax(34px, 1fr) 36px 66px; }
+    .sum-role > span:first-child { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sum-role > span:first-child .icon { flex: none; width: 14px; height: 14px; color: var(--bone-3); }
+    .sum-role b, .sum-color b { color: var(--bone); font-weight: 600; text-align: right; }
+    .sum-role em, .sum-color em { font-style: normal; font-size: .72rem; color: var(--bone-3); text-align: right; white-space: nowrap; }
+    .sum-role.is-ok em { color: var(--moss); }
+    .sum-role.is-low em, .sum-color.is-low em { color: var(--brass-hi); font-weight: 600; }
+    .sum-color .mana { width: 17px; height: 17px; margin: 0; }
+    .sum-meter { display: block; height: 6px; border-radius: 3px; background: var(--ink-0); overflow: hidden; }
+    .sum-meter i { display: block; height: 100%; border-radius: 3px; background: var(--bone-3); transition: width .35s var(--ease); }
+    .sum-role.is-ok .sum-meter i { background: var(--moss); }
+    .sum-role.is-low .sum-meter i { background: var(--w); }
+
     @media (max-width: 1280px) {
         .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .sum-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .popular { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     @media (max-width: 1020px) {
@@ -259,6 +336,9 @@
         .trail li + li::before { width: 10px; }
         .trail-step { padding-right: 11px; font-size: .8rem; }
         .step-head .btn { width: 100%; }
+        .sum-body { grid-template-columns: minmax(0, 1fr); }
+        .sum > summary { padding: 11px 13px; }
+        .sum-block, .sum-notes { padding: 13px; }
     }
 </style>
 {% endblock %}
@@ -349,6 +429,7 @@
                     {% if partner and partner.mana_cost %}<span class="dim">+</span><span class="mana-row">{{ partner.mana_cost|mana }}</span>{% endif %}
                     <span class="chip" id="identityChip">{{ merged.color_name }} <span class="mana-row">{{ merged.identity|pips }}</span></span>
                     {% for theme in themes|slice:':4' %}{% if theme.on %}<span class="chip chip-brass">{% icon theme.icon %} {{ theme.name }}</span>{% endif %}{% endfor %}
+                    {% if not editing %}<button type="button" class="chip duo-open" id="duoOpen" hidden>{% icon 'handshake' %} <span id="duoOpenText">Segundo comandante</span></button>{% endif %}
                 </div>
             </div>
             {% if commander_card.oracle_text %}<div class="cmd-oracle oracle">{% if partner %}<b>{{ commander.name }}</b>{% endif %}<span data-oracle>{{ commander_card.oracle_text }}</span></div>{% endif %}
@@ -475,6 +556,10 @@
                 <button type="button" class="btn btn-ghost" id="autoBtn">{% icon 'magic-wand' %} <span id="autoLabel">Gerar a lista pronta</span></button>
             </div>
             <div class="usage-note" data-usage-note hidden></div>
+            <details class="sum" id="deckSum" hidden>
+                <summary>{% icon 'chart-bar' %}<b>Resumo do deck</b><span class="sum-quick" id="sumQuick"></span><span id="sumVerdict"></span>{% icon 'caret-down' 'caret' %}</summary>
+                <div class="sum-body" id="sumBody"></div>
+            </details>
             <nav class="steps" id="steps" aria-label="Passos da montagem"></nav>
             <div class="step-head" id="stepHead"></div>
             <div id="stepExtra"></div>
@@ -622,6 +707,7 @@
     var DRAFT_KEY = 'mtgBuilder:' + CFG.commander.name + (CFG.partner ? '+' + CFG.partner.name : '');
     var SHORT = CFG.commander.name.split(' // ')[0];
     if (CFG.partner) SHORT = SHORT.split(',')[0] + ' + ' + CFG.partner.name.split(' // ')[0].split(',')[0];
+    var WHO = CFG.partner ? SHORT : SHORT.split(',')[0];   // "Krenko", "Tymna + Kraum": como a fonte de uso chama
 
     var known = {};            // toda carta ja vista, pelo id
     var deck = {};             // id -> carta (com qty)
@@ -643,6 +729,9 @@
         usage: CFG.usage || null,   // de onde vem as sugestoes
         stale: false,               // o deck mudou depois das ultimas sugestoes
         pendingTries: 0,
+        gaveUp: false,              // a fonte de uso nao respondeu a tempo: ficou a heuristica local
+        autoBusy: '',               // texto de espera enquanto a lista pronta e montada
+        autoLocal: false,           // a ultima lista pronta saiu sem os dados de uso
     };
 
     document.querySelectorAll('[data-oracle]').forEach(function (el) {
@@ -777,17 +866,22 @@
         st.stale = false;
         return api('suggest', haveParam()).then(function (data) {
             if (current !== suggestRequest) return;
+            var wasLocal = st.sections !== null && st.usage && st.usage.source === 'local';
             st.sections = data.sections || [];
             st.sections.forEach(function (section) {
                 section.cards.forEach(function (card) { known[card.id] = card; });
             });
-            setUsage(data.usage);
-            renderViews();
-            // A fonte ainda nao tinha respondido: as sugestoes se completam sozinhas
-            if (data.usage && data.usage.pending && st.pendingTries < 2) {
+            // A fonte ainda nao tinha respondido: as sugestoes se completam sozinhas, e se nao vier fica o aviso
+            var pending = !!(data.usage && data.usage.pending && data.usage.source === 'local');
+            if (pending && st.pendingTries < 2) {
                 st.pendingTries += 1;
                 setTimeout(function () { if (current === suggestRequest) loadSuggestions(true); }, 4000);
+            } else if (pending) {
+                st.gaveUp = true;
             }
+            setUsage(data.usage);
+            renderViews();
+            if (wasLocal && data.usage && data.usage.source !== 'local') UI.toast('Os dados de uso chegaram. Sugestões atualizadas.', 'ok', 3600);
         }).catch(function (error) {
             if (current !== suggestRequest) return;
             if (quiet && st.sections) return;
@@ -805,20 +899,43 @@
     function setUsage(usage) {
         if (!usage) return;
         st.usage = usage;
+        if (usage.source !== 'local') st.gaveUp = false;
         if (usage.theme !== st.theme) st.theme = usage.theme || '';
         renderUsage();
         renderTune();
+        if (st.mode === 'montar') renderDeck();
     }
+    /* Tres estados: dados de uso de verdade, esperando a fonte, ou so a heuristica local (com "tentar de novo") */
     function renderUsage() {
         var usage = st.usage;
         document.querySelectorAll('[data-usage-note]').forEach(function (el) {
             if (!usage || !usage.text) { el.hidden = true; return; }
             var real = usage.source === 'usage' || usage.source === 'neighbors';
-            el.className = 'usage-note' + (real ? '' : ' is-local');
-            el.innerHTML = UI.icon(real ? 'chart-bar' : 'info') + '<span>' + E(usage.text) +
-                (usage.credit ? ' Dados de uso: <a href="' + E(usage.credit.url) + '" target="_blank" rel="noopener noreferrer">' + E(usage.credit.name) + '</a>.' : '') + '</span>';
+            var waiting = !real && usage.pending && !st.gaveUp;
+            var listToo = st.autoLocal && total() > 0;
+            var html;
+            if (real) {
+                html = E(usage.text) +
+                    (usage.credit ? ' Dados de uso: <a href="' + E(usage.credit.url) + '" target="_blank" rel="noopener noreferrer">' + E(usage.credit.name) + '</a>.' : '') +
+                    (listToo ? ' <b>A lista atual foi montada antes de esses dados chegarem.</b> <button type="button" class="usage-act" data-act="auto-again">Gerar de novo com os dados de uso</button>' : '');
+            } else if (waiting) {
+                html = E(usage.text);
+            } else {
+                html = '<b>Heurística local.</b> ' +
+                    E(st.gaveUp ? 'Os dados de uso de ' + WHO + ' não chegaram a tempo. As sugestões vêm do texto dele e das cartas mais usadas no Commander nas cores do deck, sem o número de uso com ele.' : usage.text) +
+                    (listToo ? ' A lista pronta também foi montada assim.' : '') +
+                    ' <button type="button" class="usage-act" data-act="usage-retry">Tentar de novo</button>';
+            }
+            el.className = 'usage-note' + (real ? '' : waiting ? ' is-wait' : ' is-local');
+            el.dataset.state = real ? 'real' : waiting ? 'wait' : 'local';
+            el.innerHTML = UI.icon(real ? 'chart-bar' : waiting ? 'spinner' : 'info') + '<span>' + html + '</span>';
             el.hidden = false;
         });
+    }
+    function retryUsage() {
+        st.pendingTries = 0;
+        st.gaveUp = false;
+        loadSuggestions();
     }
 
     function section(id) {
@@ -830,10 +947,27 @@
         var button = $('autoBtn');
         button.disabled = $('fillBtn').disabled = true;
         $('pickGrid').classList.add('is-busy');
-        UI.toast(replace ? 'Montando a lista pronta…' : 'Completando o que falta…', 'info', 2200);
-        return api('auto').then(function (data) {
+        st.autoBusy = replace ? 'Montando a lista pronta…' : 'Completando o que falta…';
+        renderDeck();
+        UI.toast(st.autoBusy, 'info', 2200);
+        /* A fonte de uso ainda nao respondeu: espera um pouco e pede de novo antes de aceitar a heuristica local */
+        function ask(attempt) {
+            return api('auto').then(function (data) {
+                var usage = data.usage || {};
+                if (!(usage.pending && usage.source === 'local') || attempt >= 2) return data;
+                setUsage(usage);
+                st.autoBusy = 'Esperando os dados de uso de ' + WHO + '…';
+                renderDeck();
+                return new Promise(function (resolve) { setTimeout(resolve, 2500); }).then(function () { return ask(attempt + 1); });
+            });
+        }
+        return ask(0).then(function (data) {
             var list = data.cards || [];
+            var local = !data.usage || data.usage.source === 'local';
             list.forEach(function (card) { known[card.id] = card; });
+            if (local && data.usage && data.usage.pending) st.gaveUp = true;
+            st.autoBusy = '';
+            st.autoLocal = local;
             setUsage(data.usage);
             if (replace) {
                 load(list);
@@ -856,12 +990,17 @@
                 if (missing > 0) addBasics(missing);
             }
             changed();
-            UI.toast(replace ? 'Lista pronta com ' + total() + ' cartas. Troque o que quiser.' : 'Deck completado: ' + total() + ' cartas.', 'ok', 4200);
+            renderUsage();
+            if (local) UI.toast((replace ? 'Lista pronta com ' : 'Deck completado: ') + total() + ' cartas, pela heurística local: os dados de uso não chegaram.', 'info', 8000);
+            else UI.toast(replace ? 'Lista pronta com ' + total() + ' cartas. Troque o que quiser.' : 'Deck completado: ' + total() + ' cartas.', 'ok', 4200);
         }).catch(function (error) {
             UI.toast(error.message || 'Não consegui montar a lista.', 'error', 6000);
         }).then(function () {
-            button.disabled = $('fillBtn').disabled = false;
+            var waiting = st.autoBusy;
+            st.autoBusy = '';
+            button.disabled = false;
             $('pickGrid').classList.remove('is-busy');
+            if (waiting) renderDeck(); else $('fillBtn').disabled = total() >= SIZE;
         });
     }
 
@@ -936,13 +1075,20 @@
             }
         });
     }
-    function waitingHtml() {
-        return '<div class="loading work-wait">' + UI.icon('spinner') + '<span>' +
-            (st.waiting ? 'Preparando o catálogo de sinergia pela primeira vez. Leva cerca de um minuto…'
-                        : 'Analisando as cartas para ' + E(SHORT) + '…') + '</span></div>';
+    /* Enquanto as sugestoes nao chegam: a grade ja aparece no lugar, em esqueleto, e e preenchida depois */
+    function skeleton(amount) {
+        var tiles = '';
+        for (var i = 0; i < amount; i++) tiles += '<div class="pick skel" aria-hidden="true"><span class="skel-art"></span><span class="skel-line"></span><span class="skel-line is-short"></span></div>';
+        return tiles;
     }
+    function waitingHtml() {
+        return '<div class="wait-line work-wait" role="status">' + UI.icon('spinner') + '<span>' +
+            (st.waiting ? 'Preparando o catálogo de sinergia pela primeira vez. Leva cerca de um minuto…'
+                        : 'Buscando o que os decks de ' + E(WHO) + ' jogam…') + '</span></div>' + skeleton(12);
+    }
+    function shelfWaiting() { return '<div class="pick-grid" style="margin-top: 26px">' + waitingHtml() + '</div>'; }
     function renderWaiting() {
-        if (st.mode === 'sugestoes') $('sugBody').innerHTML = waitingHtml();
+        if (st.mode === 'sugestoes') $('sugBody').innerHTML = shelfWaiting();
         if (st.mode === 'montar' && st.sections === null) $('pickGrid').innerHTML = waitingHtml();
     }
 
@@ -950,7 +1096,7 @@
     function renderSuggest() {
         var body = $('sugBody');
         var jump = $('sugJump');
-        if (st.sections === null) { body.innerHTML = waitingHtml(); jump.innerHTML = ''; return; }
+        if (st.sections === null) { body.innerHTML = shelfWaiting(); jump.innerHTML = ''; return; }
         if (!st.sections.length) {
             body.innerHTML = '<div class="panel empty" style="margin-top: 22px">' + UI.icon('magnifying-glass') + '<h3>Sem sugestões</h3><p>Tente marcar outros temas ou tirar o limite de preço.</p></div>';
             jump.innerHTML = '';
@@ -1065,41 +1211,26 @@
             : left < 0 ? 'Tire ' + (-left) + ' carta(s) para fechar em ' + SIZE + '.'
             : 'Tudo certo: ' + SIZE + ' cartas mais ' + (CFG.partner ? 'os dois comandantes.' : 'o comandante.');
 
-        var curve = [0, 0, 0, 0, 0, 0, 0, 0];
-        var manaSum = 0, spells = 0, lands = 0, price = 0, priced = true;
-        list.forEach(function (card) {
-            if (card.price != null) price += card.price * (card.basic ? 0 : card.qty); else if (!card.basic) priced = false;
-            if (card.g === 'land') { lands += card.qty; return; }
-            curve[Math.min(Math.round(card.cmc || 0), 7)] += card.qty;
-            manaSum += (card.cmc || 0) * card.qty;
-            spells += card.qty;
-        });
-        var top = Math.max.apply(null, curve.concat([1]));
-        $('deckCurve').innerHTML = curve.map(function (n, cmc) {
+        var s = stats();
+        var top = Math.max.apply(null, s.curve.concat([1]));
+        $('deckCurve').innerHTML = s.curve.map(function (n, cmc) {
             return '<i title="' + n + ' carta(s) de custo ' + (cmc === 7 ? '7 ou mais' : cmc) + '"><u style="height: ' + Math.round(n / top * 100) + '%"></u>' + (cmc === 7 ? '7+' : cmc) + '</i>';
         }).join('');
-        $('deckFacts').innerHTML = '<span><b>' + lands + '</b> terrenos</span><span><b>' + spells + '</b> mágicas</span>' +
-            '<span>custo médio <b>' + (spells ? (manaSum / spells).toFixed(1) : '0') + '</b></span>' +
-            (sum ? '<span>' + (priced ? '' : 'a partir de ') + '<b>' + money(price) + '</b></span>' : '');
+        $('deckFacts').innerHTML = '<span><b>' + s.lands + '</b> terrenos</span><span><b>' + s.spells + '</b> mágicas</span>' +
+            '<span>custo médio <b>' + dec(s.avg) + '</b></span>' +
+            (sum ? '<span>' + (s.priced ? '' : 'a partir de ') + '<b>' + money(s.price) + '</b></span>' : '');
 
-        /* Alertas de equilibrio: so quando a lista ja tem corpo */
-        var warns = [];
-        if (sum >= 60) {
-            var have = counts();
-            var creatures = list.reduce(function (n, card) { return n + (card.g === 'creature' ? card.qty : 0); }, 0);
-            if (lands < 33) warns.push('Só ' + lands + ' terrenos. O comum fica entre 35 e 38.');
-            if (lands > 41) warns.push(lands + ' terrenos é demais. O comum fica entre 35 e 38.');
-            if ((have.ramp || 0) > 17) warns.push((have.ramp) + ' cartas de ramp. Passou de 16, sobra pouco espaço para o plano do deck.');
-            if ((have.ramp || 0) < 6) warns.push('Pouco ramp (' + (have.ramp || 0) + '). Tente chegar perto de 10.');
-            if ((have.draw || 0) < 6) warns.push('Pouca compra de cartas (' + (have.draw || 0) + '). Tente chegar perto de 10.');
-            if ((have.removal || 0) + (have.wipe || 0) < 6) warns.push('Poucas respostas (' + ((have.removal || 0) + (have.wipe || 0)) + ' remoções e limpezas).');
-            if (creatures < 8) warns.push('Só ' + creatures + ' criaturas. A maioria dos decks leva de 20 a 30.');
-        }
+        /* Alertas de equilibrio (so quando a lista ja tem corpo) e o resumo que explica cada um */
+        var warns = review(s);
         $('deckWarn').hidden = !warns.length;
         $('deckWarn').innerHTML = warns.map(function (text) { return '<span>' + UI.icon('warning-circle') + E(text) + '</span>'; }).join('');
+        renderSummary(s, warns);
 
         if (!list.length) {
-            $('deckList').innerHTML = '<div class="deck-empty">' + UI.icon('stack') + '<div>A lista está vazia.<br>Toque nas cartas ao lado para adicionar.</div></div>';
+            $('deckList').innerHTML = st.autoBusy
+                ? '<div class="deck-wait"><div class="wait-line" role="status">' + UI.icon('spinner') + '<span>' + E(st.autoBusy) + '</span></div>' +
+                  '<div class="skel" aria-hidden="true">' + new Array(11).join('<span class="skel-row"></span>') + '</div></div>'
+                : '<div class="deck-empty">' + UI.icon('stack') + '<div>A lista está vazia.<br>Toque nas cartas ao lado para adicionar.</div></div>';
             return;
         }
         $('deckList').innerHTML = CFG.typeGroups.map(function (group) {
@@ -1118,6 +1249,174 @@
             }).join('');
         }).join('');
     }
+
+    /* ------------------------------------------------- resumo do deck */
+    var FLOORS = CFG.floors || {};
+    var COLOR_NAMES = { W: 'branco', U: 'azul', B: 'preto', R: 'vermelho', G: 'verde' };
+    var CAT_BY_ID = {};
+    CATS.forEach(function (cat) { CAT_BY_ID[cat.id] = cat; });
+    function dec(value) { return Number(value || 0).toFixed(1).replace('.', ','); }
+    function plural(amount, one, many) { return amount + ' ' + (amount === 1 ? one : many); }
+
+    /* Tudo o que o resumo conta. As funcoes nao sao exclusivas: uma carta que acelera e compra conta nas duas. */
+    function stats() {
+        var s = { total: 0, lands: 0, basics: 0, spells: 0, creatures: 0, manaSum: 0, curve: [0, 0, 0, 0, 0, 0, 0, 0],
+                  roles: {}, plan: 0, pips: {}, pipSum: 0, sources: {}, colorless: 0, unknown: 0, price: 0, priced: true };
+        cards().forEach(function (card) {
+            var qty = card.qty;
+            s.total += qty;
+            if (card.price != null) s.price += card.price * (card.basic ? 0 : qty); else if (!card.basic) s.priced = false;
+            if (card.g === 'land') {
+                s.lands += qty;
+                if (card.basic) s.basics += qty;
+                var src = card.src != null ? card.src : (card.basic ? (card.color || '') : null);
+                if (src == null) { s.unknown += qty; return; }
+                if (!src) s.colorless += qty;
+                src.split('').forEach(function (color) { s.sources[color] = (s.sources[color] || 0) + qty; });
+                return;
+            }
+            s.spells += qty;
+            if (card.g === 'creature') s.creatures += qty;
+            s.curve[Math.min(Math.round(card.cmc || 0), 7)] += qty;
+            s.manaSum += (card.cmc || 0) * qty;
+            var roles = card.roles || [];
+            var any = false;
+            ROLES.forEach(function (role) {
+                if (roles.indexOf(role) === -1) return;
+                s.roles[role] = (s.roles[role] || 0) + qty;
+                any = true;
+            });
+            if (!any || card.syn > 0) s.plan += qty;
+            (String(card.mc || '').match(/\{[^}]+\}/g) || []).forEach(function (symbol) {
+                'WUBRG'.split('').forEach(function (color) {
+                    if (symbol.indexOf(color) === -1) return;
+                    s.pips[color] = (s.pips[color] || 0) + qty;
+                    s.pipSum += qty;
+                });
+            });
+        });
+        s.avg = s.spells ? s.manaSum / s.spells : 0;
+        return s;
+    }
+    /* Quantos terrenos precisam dar uma cor, pela parte dela nos simbolos de mana das cartas */
+    function sourceNeed(share, lands) {
+        var base = share >= .3 ? 14 : share >= .15 ? 10 : share >= .06 ? 7 : 0;
+        return Math.round(base * Math.min(lands, 36) / 36);
+    }
+    function colorRows(s) {
+        return String(CFG.identity || '').split('').map(function (color) {
+            var share = s.pipSum ? (s.pips[color] || 0) / s.pipSum : 0;
+            var have = s.sources[color] || 0;
+            return { color: color, share: share, have: have, low: !s.unknown && s.lands >= 20 && have < sourceNeed(share, s.lands) };
+        });
+    }
+    function review(s) {
+        var notes = [];
+        if (s.total < 60) return notes;
+        var ref = st.usage && st.usage.reference;
+        var low = ref && ref.lands ? Math.min(33, ref.lands - 1) : 33;
+        if (s.lands < low) notes.push('Só ' + s.lands + ' terrenos. ' + (ref && ref.lands ? 'Os decks de ' + ref.name + ' levam ' + ref.lands + ' em média.' : 'O comum fica entre 35 e 38.'));
+        if (s.lands > 41) notes.push(s.lands + ' terrenos é demais. O comum fica entre 35 e 38.');
+        var ramp = s.roles.ramp || 0, draw = s.roles.draw || 0, removal = s.roles.removal || 0, wipe = s.roles.wipe || 0;
+        // So reclama de excesso bem acima do que os decks de ramp de verdade levam (a lista pronta segue esses decks)
+        if (ramp > 24) notes.push(ramp + ' cartas de ramp. Sobra pouco espaço para o plano do deck.');
+        if (ramp < (FLOORS.ramp || 9) - 2) notes.push('Pouco ramp: ' + ramp + '. O mínimo saudável é ' + (FLOORS.ramp || 9) + '.');
+        if (draw < (FLOORS.draw || 8) - 2) notes.push('Pouca compra de cartas: ' + draw + '. O mínimo saudável é ' + (FLOORS.draw || 8) + '.');
+        if (removal + wipe < (FLOORS.removal || 6)) notes.push('Poucas respostas: ' + plural(removal, 'remoção', 'remoções') + ' e ' + plural(wipe, 'limpeza', 'limpezas') + '.');
+        if (s.creatures < 8 && (!ref || ref.creatures >= 16)) notes.push('Só ' + plural(s.creatures, 'criatura', 'criaturas') + '. ' + (ref ? 'Os decks de ' + ref.name + ' levam ' + ref.creatures + ' em média.' : 'A maioria dos decks leva de 20 a 30.'));
+        if (ref && ref.avg && s.avg > ref.avg + .5) notes.push('Lista mais pesada que o normal: custo médio ' + dec(s.avg) + ', contra ' + dec(ref.avg) + ' nos decks de ' + ref.name + '.');
+        else if (!ref && s.avg > 3.9) notes.push('Custo médio alto: ' + dec(s.avg) + '. Acima de 3,5 o deck demora para andar.');
+        colorRows(s).forEach(function (row) {
+            if (row.low) notes.push('Poucos terrenos para o ' + COLOR_NAMES[row.color] + ': ' + plural(row.have, 'fonte', 'fontes') + ' para ' + Math.round(row.share * 100) + '% dos símbolos de mana.');
+        });
+        return notes;
+    }
+    function meter(part, whole) {
+        return '<span class="sum-meter"><i style="width: ' + Math.round(Math.min(whole ? part / whole : 0, 1) * 100) + '%"></i></span>';
+    }
+    function renderSummary(s, notes) {
+        var box = $('deckSum');
+        box.hidden = s.total < 20;
+        if (box.hidden) return;
+        var ref = st.usage && st.usage.reference;
+        $('sumQuick').innerHTML = '<span>' + s.lands + ' terrenos</span><span>custo médio ' + dec(s.avg) + '</span>' +
+            '<span>' + (s.roles.ramp || 0) + ' ramp</span><span>' + (s.roles.draw || 0) + ' compra</span>' +
+            '<span>' + ((s.roles.removal || 0) + (s.roles.wipe || 0)) + ' respostas</span>';
+        var verdict = $('sumVerdict');
+        verdict.className = 'sum-verdict' + (s.total < 60 ? '' : notes.length ? ' is-look' : ' is-ok');
+        verdict.innerHTML = s.total < 60 ? 'Em montagem: ' + s.total + ' de ' + SIZE
+            : notes.length ? UI.icon('warning-circle') + plural(notes.length, 'ponto', 'pontos') + ' para olhar'
+            : UI.icon('check') + 'Equilibrado';
+
+        /* Composicao, ao lado da media dos decks do comandante quando ha dados de uso */
+        function row(label, small, value, average) {
+            return '<div class="sum-row' + (ref ? '' : ' no-ref') + '"><span>' + label + (small ? '<small>' + small + '</small>' : '') + '</span><b>' + value + '</b>' +
+                (ref ? '<em>' + (average == null ? '' : average) + '</em>' : '') + '</div>';
+        }
+        var others = s.spells - s.creatures;
+        var build = (ref ? '<div class="sum-row is-head"><span></span><span>lista</span><span>média</span></div>' : '') +
+            row('Terrenos', plural(s.basics, 'básico', 'básicos'), s.lands, ref ? ref.lands : null) +
+            row('Criaturas', '', s.creatures, ref ? ref.creatures : null) +
+            row('Outras mágicas', '', others, ref && ref.lands != null && ref.creatures != null ? Math.max(SIZE - ref.lands - ref.creatures, 0) : null) +
+            row('Custo médio', '', dec(s.avg), ref && ref.avg ? dec(ref.avg) : null) +
+            (ref ? '<p class="sum-foot">Média dos ' + Number(ref.decks || 0).toLocaleString('pt-BR') + ' decks de ' + E(ref.name) + '.</p>' : '');
+
+        /* Curva, com o traco da media dele na mesma escala */
+        var refCurve = ref && ref.curve;
+        var refSum = refCurve ? refCurve.reduce(function (a, b) { return a + b; }, 0) : 0;
+        var scale = refSum ? s.spells / refSum : 0;
+        var top = Math.max.apply(null, s.curve.concat(refCurve ? refCurve.map(function (n) { return n * scale; }) : [], [1]));
+        var curve = '<div class="sum-curve">' + s.curve.map(function (n, cmc) {
+            var usual = refCurve ? refCurve[cmc] * scale : null;
+            return '<i title="' + n + ' carta(s) de custo ' + (cmc === 7 ? '7 ou mais' : cmc) + (usual == null ? '' : '. Pela média dele seriam ' + Math.round(usual)) + '">' +
+                '<b>' + n + '</b><span class="bar"><u style="height: ' + Math.round(n / top * 100) + '%"></u>' +
+                (usual == null ? '' : '<s style="bottom: ' + Math.round(usual / top * 100) + '%"></s>') + '</span><small>' + (cmc === 7 ? '7+' : cmc) + '</small></i>';
+        }).join('') + '</div><p class="sum-foot"><span class="sum-key"></span>sua lista' +
+            (refCurve ? '<span class="sum-key is-ref"></span>média dos decks de ' + E(ref.name) : '') + '</p>';
+
+        /* Cotas por funcao */
+        var roles = ROLES.map(function (role) {
+            var cat = CAT_BY_ID[role] || { name: role, icon: 'tag' };
+            var n = s.roles[role] || 0;
+            var floor = FLOORS[role] || 0;
+            var ok = n >= floor;
+            return '<div class="sum-role ' + (ok ? 'is-ok' : 'is-low') + '" title="' + E(cat.desc || '') + '"><span>' + UI.icon(cat.icon) + E(cat.name) + '</span>' +
+                meter(n, Math.max(cat.target || floor, floor)) + '<b>' + n + '</b><em>' + (ok ? 'mín. ' + floor : 'faltam ' + (floor - n)) + '</em></div>';
+        }).join('') +
+            '<div class="sum-role" title="Cartas que fazem o que o comandante pede"><span>' + UI.icon(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.icon : 'sparkle') + E(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.name : 'Sinergia') + '</span><span></span><b>' + s.plan + '</b><em></em></div>' +
+            '<p class="sum-foot">Uma carta que faz duas coisas conta nas duas.</p>';
+
+        /* Cores: simbolos de mana das cartas contra os terrenos que dao cada cor */
+        var rows = colorRows(s);
+        var widest = Math.max.apply(null, rows.map(function (item) { return item.share; }).concat([.01]));
+        var colors = rows.length ? rows.map(function (item) {
+            return '<div class="sum-color' + (item.low ? ' is-low' : '') + '" title="' + Math.round(item.share * 100) + '% dos símbolos de mana das cartas são dessa cor">' +
+                UI.mana('{' + item.color + '}') + meter(item.share, widest) + '<b>' + Math.round(item.share * 100) + '%</b>' +
+                '<em>' + (s.unknown ? 'ao menos ' : '') + plural(item.have, 'fonte', 'fontes') + '</em></div>';
+        }).join('') +
+            (s.colorless ? '<div class="sum-row no-ref"><span>Terrenos só de incolor</span><b>' + s.colorless + '</b></div>' : '') +
+            '<p class="sum-foot">A barra é a parte de cada cor nos símbolos de mana das cartas. Fonte é o terreno que faz ou busca a cor.</p>'
+            : '<p class="sum-foot" style="margin-top: 0">Deck incolor: qualquer terreno serve.</p>';
+
+        $('sumBody').innerHTML =
+            (notes.length ? '<div class="sum-notes">' + notes.map(function (text) { return '<span>' + UI.icon('warning-circle') + E(text) + '</span>'; }).join('') + '</div>' : '') +
+            '<div class="sum-block"><h4>Composição</h4>' + build + '</div>' +
+            '<div class="sum-block"><h4>Curva de mana</h4>' + curve + '</div>' +
+            '<div class="sum-block"><h4>Funções</h4>' + roles + '</div>' +
+            '<div class="sum-block"><h4>Cores</h4>' + colors + '</div>';
+    }
+    (function () {
+        var box = $('deckSum');
+        var saved = null;
+        try { saved = localStorage.getItem('mtgBuilder:resumo'); } catch (error) { /* sem armazenamento */ }
+        box.open = saved ? saved === '1' : window.innerWidth > 1020;
+        box.querySelector('summary').addEventListener('click', function () {
+            setTimeout(function () {
+                try { localStorage.setItem('mtgBuilder:resumo', box.open ? '1' : '0'); } catch (error) { /* nao guarda */ }
+            }, 0);
+        });
+    })();
+
     function renderViews() {
         if (st.mode === 'sugestoes') renderSuggest();
         if (st.mode === 'montar') { renderSteps(); renderStepHead(); renderExtra(); renderGrid(); }
@@ -1280,6 +1579,8 @@
                 $('cardSearch').value = '';
                 renderViews();
                 break;
+            case 'usage-retry': retryUsage(); break;
+            case 'auto-again': choose('pronta'); break;
             case 'review':
                 root.classList.add('deck-open');
                 $('deckBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1398,8 +1699,13 @@
     function renderDuo(data) {
         var box = $('duo');
         if (!box) return;
-        if (!data || !data.items || !data.items.length) { box.hidden = true; return; }
+        var shortcut = $('duoOpen');
+        if (!data || !data.items || !data.items.length) { box.hidden = true; if (shortcut) shortcut.hidden = true; return; }
         var chosen = CFG.partner ? CFG.partner.id : null;
+        if (shortcut) {
+            $('duoOpenText').textContent = chosen ? 'Trocar o segundo comandante' : (data.kind === 'with' ? 'Par certo: ' + data.items[0].name.split(' // ')[0] : 'Segundo comandante');
+            shortcut.hidden = false;
+        }
         $('duoTitle').textContent = chosen ? 'Trocar o segundo comandante' : (data.kind === 'with' ? 'Par certo: ' + data.items[0].name.split(' // ')[0] : 'Escolha o segundo comandante');
         var note = data.note || '';
         if (!chosen) note += ' O deck passa a ter 98 cartas e as cores dos dois.';
@@ -1420,12 +1726,16 @@
                 '<span class="duo-why">' + why + '</span></a>';
         }).join('');
         var foot = data.total > data.items.length ? 'Mostrando ' + data.items.length + ' de ' + data.total + ' opções, das mais usadas para as menos.' : '';
-        if (data.source !== 'usage') foot = 'Sem dados de uso de duplas agora: a ordem é a popularidade de cada carta. ' + foot;
+        if (data.source !== 'usage' && data.kind !== 'with' && data.items.length > 1) foot = 'Sem dados de uso de duplas agora: a ordem é a popularidade de cada carta. ' + foot;
         else if (data.credit) foot += ' Dados de uso: ' + data.credit.name + '.';
         $('duoFoot').textContent = foot.trim();
         box.hidden = false;
     }
     renderDuo(CFG.pairing);
+    if ($('duoOpen')) $('duoOpen').addEventListener('click', function () {
+        show('ask', '', true);
+        setTimeout(function () { $('duo').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+    });
     if (CFG.pairing && CFG.pairing.pending) {
         fetch(CFG.urls.partners + '?commander=' + CFG.commander.id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (response) { return response.json(); })
