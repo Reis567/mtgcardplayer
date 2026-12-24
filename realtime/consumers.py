@@ -4070,9 +4070,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             moved = abs(new - old)
             many = '' if moved == 1 else 'es'
             if new > old:
-                text = f"{nick} pôs {moved} marcador{many} {counter} em {name}"
+                text = f"{nick} pôs {moved} marcador{many} {assist_effects.counter_name(counter)} em {name}"
             else:
-                text = f"{nick} tirou {moved} marcador{many} {counter} de {name}"
+                text = f"{nick} tirou {moved} marcador{many} {assist_effects.counter_name(counter)} de {name}"
             log_line('counter_change', f"{text} ({old} -> {new}){note}",
                      {'card': name, 'counter': counter, 'add': new > old, 'old': old, 'new': new, 'assist': True})
             return old, new
@@ -4372,7 +4372,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     target.counters = counters
                     target.save(update_fields=['counters'])
                     cards += 1
-                    parts.append(f"{public_name(target)} ({', '.join(kinds)})")
+                    shown_kinds = [assist_effects.counter_name(kind).removeprefix('de ') for kind in kinds]
+                    parts.append(f"{public_name(target)} ({', '.join(shown_kinds)})")
                 for target_seat in dict.fromkeys(seats):
                     target = players[target_seat]
                     got = []

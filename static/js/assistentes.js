@@ -798,6 +798,36 @@ const AS = (function () {
         // Celular: logo abaixo do cabecalho da minha area (o canto de baixo fica sobre os terrenos)
         const header = area.querySelector('.player-header');
         pill.style.setProperty('--as-top', (header ? header.offsetTop + header.offsetHeight + 6 : 60) + 'px');
+        if (document.body.classList.contains('tq-phone')) dodge(pill, area);
+    }
+
+    // Celular: o botao nao fica em cima de outro controle da minha area (etiqueta do Auto-Pay, reserva
+    // de mana, "+ Marcador"...). Se encostar em algum, desce para baixo dele.
+    function dodge(pill, area) {
+        for (let turn = 0; turn < 4; turn++) {
+            const mine = pill.getBoundingClientRect();
+            let below = 0;
+            area.querySelectorAll('button, [role="button"], .ap-row > *').forEach(el => {
+                if (el === pill || pill.contains(el) || el.closest('.card') || !el.getClientRects().length) return;
+                const rect = el.getBoundingClientRect();
+                if (rect.right <= mine.left - 4 || rect.left >= mine.right + 4 || rect.bottom <= mine.top || rect.top >= mine.bottom) return;
+                below = Math.max(below, rect.bottom);
+            });
+            if (!below) return;
+            pill.style.setProperty('--as-top', Math.round(below - area.getBoundingClientRect().top + 3) + 'px');
+        }
+    }
+
+    // "loyalty: 5" nao cabe na carta pequena e esta em ingles: o marcador de lealdade vira o escudo
+    // com o numero (como na carta de verdade). O clique no marcador continua o mesmo.
+    function tidyBadges() {
+        document.querySelectorAll('.player-battlefield .card .counter-badge.generic[data-counter="loyalty"]:not(.as-loyalty)').forEach(badge => {
+            const count = (badge.textContent.match(/\d+\s*$/) || ['0'])[0].trim();
+            badge.classList.add('as-loyalty');
+            badge.title = `Lealdade: ${count}`;
+            badge.setAttribute('aria-label', `Lealdade: ${count}`);
+            badge.innerHTML = `${UI.icon('shield-star')}<b>${esc(count)}</b>`;
+        });
     }
 
     function toggleTray() {
@@ -1098,6 +1128,7 @@ const AS = (function () {
 
     cfAfterRender.push(function () {
         watchSheet();
+        tidyBadges();
         drawPill();
         mark(null);
         decorateSheet();
