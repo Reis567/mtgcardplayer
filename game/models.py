@@ -48,6 +48,10 @@ class Game(models.Model):
         related_name='games_won'
     )
 
+    # Organizacao visual da mesa que precisa sobreviver a recarga e a reinicio
+    # do servidor: {'arrows': [...], 'stacks': {assento: [...]}}
+    table_state = models.JSONField(default=dict, blank=True)
+
     class Meta:
         ordering = ['-created_at']
 
@@ -74,6 +78,12 @@ class GamePlayer(models.Model):
     has_won = models.BooleanField(default=False)
 
     lands_played_this_turn = models.PositiveSmallIntegerField(default=0)
+
+    # Marcadores livres do jogador (energia, experiencia...): {cor: quantidade}
+    counters = models.JSONField(default=dict, blank=True)
+    # Ids das ultimas acoes aplicadas deste jogador: uma acao reenviada depois
+    # de uma queda de conexao nao vale duas vezes
+    recent_action_ids = models.JSONField(default=list, blank=True)
 
     class Meta:
         unique_together = ['game', 'seat_position']

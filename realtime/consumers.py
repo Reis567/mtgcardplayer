@@ -5,11 +5,14 @@ import time
 from urllib.parse import parse_qs
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
+from django.db import transaction
 import random
 
 
 VALID_ZONES = ('library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stack')
 VALID_ROWS = ('creatures', 'enchantments', 'lands', 'other')
+# Marcadores livres de cada jogador (os cinco circulos ao lado da vida)
+PLAYER_COUNTER_COLORS = {'red': 'vermelho', 'blue': 'azul', 'green': 'verde', 'yellow': 'amarelo', 'purple': 'roxo'}
 # Fileiras que a mesa desenha. 'other' e so o valor inicial do banco: carta com
 # essa fileira nao tinha onde aparecer e sumia da tela de quem estava assistindo.
 SHOWN_ROWS = ('creatures', 'enchantments', 'lands')
@@ -466,6 +469,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'seat_position': gp.seat_position,
                     'life': gp.life,
                     'poison_counters': gp.poison_counters,
+                    'counters': {color: int((gp.counters or {}).get(color) or 0) for color in PLAYER_COUNTER_COLORS},
                     'is_alive': gp.is_alive,
                     'has_won': gp.has_won,
                     'commander_name': gp.deck.commander.name if gp.deck and gp.deck.commander else None
@@ -852,6 +856,37 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     phase=game.current_phase
                 )
                 return {'success': True, 'new_life': target.life}
+
+            elif action == 'player_counter':
+                # Marcador livre do jogador (radiacao, energia, experiencia...). Fica gravado
+                # e vai para todos, como a vida; qualquer jogador ajusta o de qualquer um.
+                color = data.get('color')
+                if color not in PLAYER_COUNTER_COLORS:
+                    return {'success': False, 'error': 'Marcador desconhecido'}
+                delta = to_int(data.get('delta'), 0, -1000, 1000)
+                target_seat = to_int(data.get('target_seat'), None, 0, 20)
+                with transaction.atomic():
+                    target = GamePlayer.objects.select_for_update().select_related('player').filter(
+                        game=game, seat_position=target_seat).first()
+                    if not target:
+                        return {'success': False, 'error': 'Player not found'}
+                    counters = dict(target.counters or {})
+                    old = int(counters.get(color) or 0)
+                    new = max(0, min(9999, old + delta))
+                    counters[color] = new
+                    target.counters = counters
+                    target.save(update_fields=['counters'])
+                if new != old:
+                    GameAction.objects.create(
+                        game=game,
+                        action_type='counter_change',
+                        player=game_player,
+                        data={'target': target.player.nickname, 'color': color, 'old': old, 'new': new},
+                        display_text=f"{target.player.nickname}: marcador {PLAYER_COUNTER_COLORS[color]} {old} -> {new}",
+                        turn_number=game.turn_number,
+                        phase=game.current_phase
+                    )
+                return {'success': True, 'seat': target.seat_position, 'color': color, 'delta': delta, 'value': new}
 
             elif action == 'add_counter':
                 obj_id = data.get('object_id')
@@ -1725,7 +1760,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'scry', 'look_top', 'put_top', 'put_bottom', 'reveal_card',
                         'shuffle_into', 'reorder_scry', 'set_battlefield_row',
                         'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
-                        'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object']:
+                        'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
+                        'player_counter']:
             result = await self.execute_game_action(action, content.get('data', {}))
 
             # Send action result to the sender

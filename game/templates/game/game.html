@@ -1853,6 +1853,8 @@
 
         // Counter modal state
         let counterModalData = { seat: null, color: null };
+        const COUNTER_COLORS = ['red', 'blue', 'green', 'yellow', 'purple'];
+        const pendingCounterDeltas = {};   // 'assento:cor' -> soma pedida e ainda nao confirmada
 
         // Player counters (local state for generic counters)
         let playerCounters = {}; // seat -> {red: 0, blue: 0, green: 0, yellow: 0, purple: 0}
@@ -1950,6 +1952,7 @@
                     addChatMessage(data.sender, data.message);
                     break;
                 case 'action_result':
+                    if (data.action === 'player_counter') settleCounter(data.result);
                     if (!data.result.success && !data.result.private) {
                         showToast(data.result.error || 'Não foi possível executar a ação.');
                         // A mesa ja tinha mexido na carta por conta propria: volta ao que o servidor diz
@@ -2221,12 +2224,21 @@
                 }
             }
 
-            // Initialize player counters if not exists
+            // Marcadores por jogador: o valor vem do servidor (todos veem o mesmo),
+            // somado ao que este navegador ja pediu e ainda nao foi confirmado
             gameState.players.forEach(p => {
-                if (!playerCounters[p.seat_position]) {
-                    playerCounters[p.seat_position] = { red: 0, blue: 0, green: 0, yellow: 0, purple: 0 };
-                }
+                const seat = p.seat_position;
+                const server = p.counters || {};
+                playerCounters[seat] = {};
+                COUNTER_COLORS.forEach(color => {
+                    const pending = pendingCounterDeltas[seat + ':' + color] || 0;
+                    playerCounters[seat][color] = Math.max(0, (server[color] || 0) + pending);
+                });
             });
+            if (counterModalData.seat !== null && document.getElementById('counterModal').classList.contains('show')) {
+                document.getElementById('counterValue').textContent =
+                    playerCounters[counterModalData.seat]?.[counterModalData.color] || 0;
+            }
 
             renderPlayersGrid();
             renderMyZones();
@@ -3470,10 +3482,34 @@
 
         function adjustCounter(delta) {
             const { seat, color } = counterModalData;
-            if (!playerCounters[seat]) playerCounters[seat] = { red: 0, blue: 0, green: 0, yellow: 0, purple: 0 };
-            playerCounters[seat][color] = Math.max(0, (playerCounters[seat][color] || 0) + delta);
-            document.getElementById('counterValue').textContent = playerCounters[seat][color];
+            if (seat === null || !color) return;
+            const current = playerCounters[seat]?.[color] || 0;
+            if (current + delta < 0) return;
+            // Mostra na hora e manda para o servidor, que grava e avisa todo mundo
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                sendAction('player_counter', {});   // so avisa da conexao e tenta reconectar
+                return;
+            }
+            const key = seat + ':' + color;
+            pendingCounterDeltas[key] = (pendingCounterDeltas[key] || 0) + delta;
+            sendAction('player_counter', { target_seat: seat, color: color, delta: delta });
             renderGame();
+        }
+
+        // O servidor confirmou (ou recusou) um ajuste de marcador
+        function settleCounter(result) {
+            if (!result || !result.success) {
+                Object.keys(pendingCounterDeltas).forEach(key => delete pendingCounterDeltas[key]);
+                return;
+            }
+            const key = result.seat + ':' + result.color;
+            pendingCounterDeltas[key] = (pendingCounterDeltas[key] || 0) - result.delta;
+            if (!pendingCounterDeltas[key]) delete pendingCounterDeltas[key];
+            const player = gameState && gameState.players.find(p => p.seat_position === result.seat);
+            if (player) {
+                player.counters = player.counters || {};
+                player.counters[result.color] = result.value;
+            }
         }
 
         // ===== DRAG AND DROP =====
@@ -5166,7 +5202,7 @@
                 power: '',
                 toughness: '',
                 colors: 'C',
-                abilities: 'Marcador de radiação (rad). Use os marcadores da ficha para contar.',
+                abilities: 'No início da sua fase principal pré-combate, triture uma carta para cada marcador de radiação que você tem. Para cada carta não-terreno triturada assim, você perde 1 de vida e remove 1 marcador de radiação. (Conte os marcadores nesta ficha.)',
                 row: 'enchantments'
             },
             treasure: {
@@ -5834,6 +5870,13 @@
                 modalImage.style.display = 'block';
                 modalTokenDisplay.style.display = 'none';
                 modalImage.src = imageUrl;
+            }
+
+            // Carta de outro jogador: so da para olhar. (A janela aberta por "Ver carta"
+            // mostrava os botoes de mover para qualquer um.)
+            const known = cardData || findCardById(objId);
+            if (known && known.owner_seat !== undefined && known.owner_seat !== mySeat && known.controller_seat !== mySeat) {
+                isMe = false;
             }
 
             let actions = '<button class="close" onclick="closeModal()">Fechar</button>';
