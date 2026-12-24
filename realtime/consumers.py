@@ -3223,11 +3223,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         if not alive_players:
             return {'success': False, 'error': 'No alive players'}
 
-        current_idx = next(
-            (i for i, p in enumerate(alive_players) if p.seat_position == game.active_player_seat),
-            0
-        )
-        active = alive_players[(current_idx + 1) % len(alive_players)]
+        # O proximo vivo depois do assento da vez. Vale tambem quando quem estava na vez acabou de
+        # sair (desistiu ou foi eliminado no proprio turno): antes, nesse caso, um jogador era pulado.
+        later = [p for p in alive_players if p.seat_position > game.active_player_seat]
+        active = later[0] if later else alive_players[0]
 
         replay_frame(game, 'turn')   # REPLAY: a mesa no fim do turno, antes de qualquer mudanca
         old_seat = game.active_player_seat
