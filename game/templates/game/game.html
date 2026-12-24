@@ -572,9 +572,38 @@
 
         /* Eliminados saem da mesa e viram um aviso no topo */
         .player-area.is-collapsed { display: none !important; }
-        #eliminatedStrip { margin-left: auto; flex: none; }
+        .phase-extras { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+        .phase-extras + .phase-next-btn { margin-left: 8px; }
         #eliminatedStrip:empty { display: none; }
-        #eliminatedStrip:not(:empty) + .phase-next-btn { margin-left: 8px; }
+
+        /* Dia e noite */
+        .daynight-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--ink-4);
+            background: var(--ink-3); color: var(--bone); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .daynight-chip[hidden] { display: none; }
+        .daynight-chip .icon { width: 14px; height: 14px; }
+        .daynight-chip.is-day { color: #1a1406; background: linear-gradient(180deg, #f4d98a, #e0b64f); border-color: #e0b64f; }
+        .daynight-chip.is-night { color: #dfe6ff; background: linear-gradient(180deg, #2c3566, #1a2047); border-color: #4a57a0; }
+
+        /* Desfazer */
+        #undoBtn:disabled { opacity: .35; cursor: default; }
+
+        /* Anexos e anotacoes nas cartas */
+        .card .att-tag, .card .att-count { position: absolute; z-index: 6; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 8px); padding: 1px 5px; border-radius: 4px;
+            font-size: .5rem; font-weight: 700; line-height: 1.5; color: #e7f3ff; background: rgba(28, 60, 96, .94); border: 1px solid rgba(120, 180, 240, .55); pointer-events: none; }
+        .card .att-tag { left: 3px; top: 3px; }
+        .card .att-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .card .att-count { right: 3px; bottom: 3px; }
+        .card .att-tag .icon, .card .att-count .icon { width: 9px; height: 9px; flex: none; }
+        .card.att-glow { box-shadow: 0 0 0 2px #78b4f0, 0 0 16px rgba(120, 180, 240, .7) !important; }
+        .card .note-tag { position: absolute; left: 3px; right: 3px; bottom: 16px; z-index: 6; padding: 2px 5px; border-radius: 4px; font-size: .54rem; font-weight: 600; line-height: 1.25;
+            color: #1a1406; background: rgba(244, 226, 160, .96); border: 1px solid rgba(160, 120, 30, .6); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+            pointer-events: none; }
+        body.attach-mode .player-battlefield .card { cursor: crosshair !important; }
+        body.attach-mode .player-battlefield .card:hover { box-shadow: 0 0 0 2px #78b4f0, 0 0 16px rgba(120, 180, 240, .7) !important; }
+        .attach-banner { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); z-index: 2500; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 999px;
+            color: #e7f3ff; background: rgba(28, 60, 96, .97); border: 1px solid rgba(120, 180, 240, .6); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-size: .84rem; }
+        .attach-banner .icon { width: 15px; height: 15px; }
+        .attach-banner button { height: 26px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(120, 180, 240, .6); background: transparent; color: inherit; font: inherit; font-size: .78rem; cursor: pointer; }
         .elim-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px dashed var(--bone-3); background: transparent;
             color: var(--bone-3); font: inherit; font-size: .76rem; cursor: pointer; white-space: nowrap; }
         .elim-chip .icon { width: 12px; height: 12px; }
@@ -1351,6 +1380,7 @@
             <div class="game-controls">
                 <button onclick="drawCard()" title="Comprar carta (D)">{% icon 'cards' %}<span>Comprar</span></button>
                 <button onclick="nextTurn()" class="primary" title="Passar o turno (P)">{% icon 'skip-forward' %}<span>Passar turno</span></button>
+                <button class="hd-icon" id="undoBtn" onclick="undoLast()" title="Desfazer a última jogada (Ctrl+Z)" disabled>{% icon 'arrow-counter-clockwise' %}</button>
                 <span class="hd-sep"></span>
                 <button class="hd-icon" onclick="showStartSelection()" title="Sortear quem começa">{% icon 'target' %}</button>
                 <button class="hd-icon" onclick="openDiceModal()" title="Dados (R)">{% icon 'dice-five' %}</button>
@@ -1396,7 +1426,10 @@
                 <button class="phase-btn" data-phase="end" onclick="goToPhase('end')">Etapa final</button>
                 <button class="phase-btn" data-phase="cleanup" onclick="goToPhase('cleanup')">Limpeza</button>
             </div>
-            <span id="eliminatedStrip"></span>
+            <span class="phase-extras">
+                <button type="button" class="daynight-chip" id="dayNightChip" onclick="flipDayNight()" title="Clique para trocar entre dia e noite" hidden></button>
+                <span id="eliminatedStrip"></span>
+            </span>
             <button class="phase-next-btn" onclick="nextPhase()" title="Próxima fase (N)">Próxima fase {% icon 'arrow-right' %}<kbd>N</kbd></button>
         </div>
 
@@ -2213,6 +2246,13 @@
                 case 'action_result':
                     if (data.result && data.result.rev > lastResultRev) lastResultRev = data.result.rev;
                     if (data.action === 'player_counter') settleCounter(data.result);
+                    if (data.action === 'undo' && data.result.success) {
+                        // A mesa volta ao que o servidor disser: nada do que eu adiantei na tela vale mais
+                        pendingRemovals.clear();
+                        pendingAdditions.clear();
+                        pendingRowChanges.clear();
+                        pendingTaps.clear();
+                    }
                     if (!data.result.success && !data.result.private) {
                         showToast(data.result.error || 'Não foi possível executar a ação.');
                         // A mesa ja tinha mexido na carta por conta propria: volta ao que o servidor diz
@@ -5440,6 +5480,16 @@
                         : { label: 'Esconder (virar para baixo)', icon: 'eye-slash', action: `sendAction('face_down', {object_id: '${card.id}'}); hideContextMenu();` });
                 }
 
+                // Anexar a outra carta (equipamento, aura) e anotar na carta
+                if (!isMultiSelect) {
+                    const hostId = (gameState.attachments || {})[card.id];
+                    const host = hostId ? findCardById(hostId) : null;
+                    items.push(hostId
+                        ? { label: `Soltar de ${escapeHtml(host ? host.name : 'outra carta')}`, icon: 'link', action: `detachCard('${card.id}'); hideContextMenu();` }
+                        : { label: 'Anexar a uma carta...', icon: 'link', action: `startAttach('${card.id}'); hideContextMenu();` });
+                    items.push({ label: (gameState.notes || {})[card.id] ? 'Editar anotação...' : 'Anotar na carta...', icon: 'note', action: `promptNote('${card.id}'); hideContextMenu();` });
+                }
+
                 // Flip/Transform option for double-faced cards
                 if (card.is_double_faced && !isMultiSelect) {
                     const flipLabel = card.is_transformed ? 'Destransformar' : 'Transformar';
@@ -7143,6 +7193,11 @@
                         ${titleButton('monarch', 'crown-simple', 'monarca')}
                         ${titleButton('initiative', 'castle-turret', 'dono da iniciativa')}
                     </div>
+                    <h4>Dia e noite</h4>
+                    <div class="th-titles">
+                        <button type="button" class="${gameState.daynight === 'day' ? 'is-on' : ''}" data-daynight="day" onclick="setDayNight('day')">${UI.icon('sun')}${gameState.daynight === 'day' ? 'É dia' : 'Ficou dia'}</button>
+                        <button type="button" class="${gameState.daynight === 'night' ? 'is-on' : ''}" data-daynight="night" onclick="setDayNight('night')">${UI.icon('moon')}${gameState.daynight === 'night' ? 'É noite' : 'Ficou noite'}</button>
+                    </div>
                 </div>`;
             modal.querySelector('.threat-box').scrollTop = scroll;
         }
@@ -7366,6 +7421,169 @@
             document.body.appendChild(box);
         }
 
+        // ===== ANEXAR UMA CARTA A OUTRA =====
+        let attachSource = null;
+
+        function fieldCardEl(cardId) {
+            return document.querySelector(`.player-battlefield .card[data-id="${cardId}"]`);
+        }
+
+        function startAttach(cardId) {
+            cancelAttach();
+            attachSource = cardId;
+            document.body.classList.add('attach-mode');
+            const card = findCardById(cardId);
+            const banner = document.createElement('div');
+            banner.className = 'attach-banner';
+            banner.innerHTML = `${UI.icon('link')}<span></span><button type="button">Cancelar</button>`;
+            banner.querySelector('span').textContent = `Clique na carta que vai receber ${card ? card.name : 'o anexo'}`;
+            banner.querySelector('button').addEventListener('click', e => { e.stopPropagation(); cancelAttach(); });
+            document.body.appendChild(banner);
+        }
+
+        function cancelAttach() {
+            attachSource = null;
+            document.body.classList.remove('attach-mode');
+            document.querySelectorAll('.attach-banner').forEach(el => el.remove());
+        }
+
+        function detachCard(cardId) {
+            sendAction('attach', { object_id: cardId, target_id: null });
+            if (getStackForCard(cardId)) unstackCard(cardId);
+        }
+
+        // Com "anexar" ligado, o proximo clique em uma carta do campo escolhe quem recebe
+        document.addEventListener('click', function(e) {
+            if (!attachSource) return;
+            if (e.target.closest && e.target.closest('.attach-banner')) return;
+            const el = e.target.closest && e.target.closest('.player-battlefield .card[data-id]');
+            e.preventDefault();
+            e.stopPropagation();
+            const sourceId = attachSource;
+            cancelAttach();
+            if (!el || el.dataset.id === sourceId) return;
+            const targetId = el.dataset.id;
+            sendAction('attach', { object_id: sourceId, target_id: targetId });
+            // No meu proprio campo o anexo vai para tras da carta que o recebe
+            const source = findCardById(sourceId), target = findCardById(targetId);
+            if (source && target && source.controller_seat === mySeat && target.controller_seat === mySeat) {
+                try { stackCards(sourceId, targetId); } catch (err) { console.error(err); }
+            }
+        }, true);
+        document.addEventListener('contextmenu', function(e) {
+            if (!attachSource) return;
+            e.preventDefault();
+            e.stopPropagation();
+            cancelAttach();
+        }, true);
+
+        function applyAttachments() {
+            document.querySelectorAll('.att-tag, .att-count, .note-tag').forEach(el => el.remove());
+            const tag = (el, className, html, title) => {
+                const span = document.createElement('span');
+                span.className = className;
+                span.title = title;
+                span.innerHTML = html;
+                el.appendChild(span);
+            };
+            const guests = {};
+            Object.entries(gameState.attachments || {}).forEach(([childId, hostId]) => {
+                const host = findCardById(hostId);
+                const child = findCardById(childId);
+                if (!host || !child) return;
+                (guests[hostId] = guests[hostId] || []).push(child.name);
+                const el = fieldCardEl(childId);
+                if (el) tag(el, 'att-tag', `${UI.icon('link')}<span>${escapeHtml(host.name)}</span>`, `Anexada a ${host.name}`);
+            });
+            Object.entries(guests).forEach(([hostId, names]) => {
+                const el = fieldCardEl(hostId);
+                if (el) tag(el, 'att-count', `${UI.icon('link')}${names.length}`, `Anexos: ${names.join(', ')}`);
+            });
+            Object.entries(gameState.notes || {}).forEach(([cardId, text]) => {
+                const el = fieldCardEl(cardId);
+                if (!el) return;
+                const span = document.createElement('span');
+                span.className = 'note-tag';
+                span.title = text;
+                span.textContent = text;
+                el.appendChild(span);
+            });
+        }
+
+        // Passar o mouse em uma carta acende as cartas ligadas a ela
+        document.addEventListener('mouseover', function(e) {
+            const links = gameState && gameState.attachments;
+            if (!links || !Object.keys(links).length) return;
+            const el = e.target.closest && e.target.closest('.player-battlefield .card[data-id]');
+            document.querySelectorAll('.card.att-glow').forEach(other => other.classList.remove('att-glow'));
+            if (!el) return;
+            const id = el.dataset.id;
+            const linked = [];
+            if (links[id]) linked.push(links[id]);
+            Object.entries(links).forEach(([childId, hostId]) => { if (hostId === id) linked.push(childId); });
+            linked.forEach(otherId => { const other = fieldCardEl(otherId); if (other) other.classList.add('att-glow'); });
+        });
+
+        // ===== ANOTACAO NA CARTA =====
+        function promptNote(cardId) {
+            const current = (gameState.notes || {})[cardId] || '';
+            const text = prompt('Anotação na carta, vista por todos (deixe vazio para apagar):', current);
+            if (text === null) return;
+            sendAction('card_note', { object_id: cardId, text: text.trim().slice(0, 60) });
+        }
+
+        // ===== DIA E NOITE =====
+        function setDayNight(value) {
+            sendAction('set_daynight', { value: gameState.daynight === value ? '' : value });
+        }
+
+        function flipDayNight() {
+            sendAction('set_daynight', { value: gameState.daynight === 'day' ? 'night' : 'day' });
+        }
+
+        function applyDayNight() {
+            const chip = document.getElementById('dayNightChip');
+            if (!chip) return;
+            const value = gameState.daynight;
+            chip.hidden = !value;
+            if (!value) return;
+            const html = UI.icon(value === 'day' ? 'sun' : 'moon') + (value === 'day' ? 'Dia' : 'Noite');
+            if (chip.dataset.value !== value) {
+                chip.dataset.value = value;
+                chip.className = 'daynight-chip is-' + value;
+                chip.innerHTML = html;
+            }
+        }
+
+        // ===== DESFAZER =====
+        function canUndo() {
+            return !!(gameState && gameState.undo && gameState.undo.seat === mySeat);
+        }
+
+        function undoLast() {
+            if (!canUndo()) {
+                showToast(gameState && gameState.undo ? 'A última jogada da mesa não foi sua.' : 'Não há jogada para desfazer.');
+                return;
+            }
+            sendAction('undo');
+        }
+
+        function applyUndo() {
+            const button = document.getElementById('undoBtn');
+            if (!button) return;
+            const mine = canUndo();
+            button.disabled = !mine;
+            button.title = mine ? `Desfazer: ${gameState.undo.label} (Ctrl+Z)` : 'Desfazer a última jogada (Ctrl+Z)';
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') cancelAttach();
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !e.target.matches('input, textarea, select')) {
+                e.preventDefault();
+                undoLast();
+            }
+        });
+
         const renderPlayersGridBase = renderPlayersGrid;
         let lastFaceDownSignature = '';
         let lastAliveSignature = '';
@@ -7387,6 +7605,9 @@
                 placeSeats();
                 applyFaceDown();
                 applyCopyMarks();
+                applyAttachments();
+                applyDayNight();
+                applyUndo();
                 applyThreats();
                 applyPresence();
                 tickClock();

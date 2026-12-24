@@ -7,7 +7,9 @@ import time
 from urllib.parse import parse_qs
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
-from django.db import transaction
+import datetime
+import uuid
+from django.db import connection, transaction
 from django.db.models import Count, F
 from django.utils import timezone
 import random
@@ -197,6 +199,102 @@ def cached_cards(card_ids):
         for card in Card.objects.filter(id__in=missing[start:start + 400]):
             _card_cache[card.id] = card
     return _card_cache
+
+
+def update_table(game_id, change):
+    """Le o table_state mais recente, aplica change(table) e grava. Devolve o que change devolver.
+
+    Sempre na mesma ordem (transacao do banco, depois a trava da mesa), para nunca cruzar
+    com uma jogada que ja esta gravando.
+    """
+    from game.models import Game
+    with transaction.atomic(), _table_lock(game_id):
+        fresh = Game.objects.filter(id=game_id).first()
+        if fresh is None:
+            return None
+        table = dict(fresh.table_state or {})
+        result = change(table)
+        fresh.table_state = table
+        fresh.save(update_fields=['table_state'])
+        return result
+
+
+# ---------------------------------------------------------------- desfazer
+# Antes de cada jogada que da para voltar, guarda-se uma copia das linhas da partida
+# (partida, jogadores e cartas). Desfazer e regravar essas linhas. Fica so na memoria:
+# reiniciar o servidor esvazia a lista, e a partida continua normalmente.
+UNDOABLE = {
+    'move_card': 'mover carta', 'tap_card': 'virar carta', 'change_life': 'mudar a vida',
+    'add_counter': 'pôr marcador', 'remove_counter': 'tirar marcador',
+    'next_phase': 'avançar a fase', 'next_turn': 'passar o turno', 'go_to_phase': 'mudar de fase',
+    'draw_card': 'comprar carta', 'put_top': 'pôr no topo', 'put_bottom': 'pôr no fundo',
+    'set_battlefield_row': 'mudar de fileira', 'create_token': 'criar ficha', 'untap_all': 'desvirar tudo',
+    'flip_card': 'transformar', 'mill': 'triturar', 'copy_object': 'criar cópia',
+    'player_counter': 'marcador de jogador', 'face_down': 'virar para baixo',
+    'commander_damage': 'dano de comandante', 'poison': 'veneno', 'set_title': 'título da mesa',
+    'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
+}
+# Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
+UNDO_BARRIERS = {
+    'shuffle_library', 'shuffle_into', 'reorder_scry', 'zone_to_library', 'discard_random',
+    'set_starting_player', 'concede', 'close_game',
+}
+UNDO_DEPTH = 8
+UNDO_MERGE_SECONDS = 1.5   # jogadas iguais em sequencia (virar dez cartas) voltam de uma vez
+_undo = {}
+
+
+def _snapshot_tables():
+    from game.models import Game, GamePlayer, GameObject
+    return (
+        ('game', Game._meta.db_table, 'id'),
+        ('players', GamePlayer._meta.db_table, 'game_id'),
+        ('objects', GameObject._meta.db_table, 'game_id'),
+    )
+
+
+def take_snapshot(game_id):
+    key = uuid.UUID(str(game_id)).hex
+    snap = {}
+    with connection.cursor() as cursor:
+        for name, table, column in _snapshot_tables():
+            cursor.execute(f'SELECT * FROM "{table}" WHERE "{column}" = %s', [key])
+            columns = [item[0] for item in cursor.description]
+            rows = [
+                tuple(str(value) if isinstance(value, (datetime.datetime, datetime.date, datetime.time)) else value
+                      for value in row)
+                for row in cursor.fetchall()
+            ]
+            snap[name] = (columns, rows)
+    return snap
+
+
+def restore_snapshot(game_id, snap):
+    key = uuid.UUID(str(game_id)).hex
+    tables = {name: table for name, table, _ in _snapshot_tables()}
+    with connection.cursor() as cursor:
+        # Cartas: saem as de agora (inclusive fichas criadas depois) e voltam as de antes
+        columns, rows = snap['objects']
+        cursor.execute(f'DELETE FROM "{tables["objects"]}" WHERE "game_id" = %s', [key])
+        if rows:
+            names = ', '.join(f'"{column}"' for column in columns)
+            marks = ', '.join(['%s'] * len(columns))
+            cursor.executemany(f'INSERT INTO "{tables["objects"]}" ({names}) VALUES ({marks})', rows)
+        # Jogadores e partida: mesmas linhas, valores de antes
+        for name in ('players', 'game'):
+            columns, rows = snap[name]
+            id_index = columns.index('id')
+            sets = ', '.join(f'"{column}" = %s' for column in columns if column != 'id')
+            for row in rows:
+                values = [value for column, value in zip(columns, row) if column != 'id']
+                cursor.execute(f'UPDATE "{tables[name]}" SET {sets} WHERE "id" = %s', values + [row[id_index]])
+
+
+def undo_info(game_id):
+    stack = _undo.get(str(game_id))
+    if not stack:
+        return None
+    return {'seat': stack[-1]['seat'], 'label': stack[-1]['label']}
 
 
 def clock_turn_change(game_id, old_seat):
@@ -847,6 +945,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     if obj.zone == 'battlefield':
                         field_ids.setdefault(seat, set()).add(str(obj.id))
 
+            # Anexos e anotacoes so valem enquanto as cartas estao no campo;
+            # o que ficou para tras (carta saiu) e apagado de vez
+            table_now = game.table_state or {}
+            on_field = set().union(*field_ids.values()) if field_ids else set()
+            saved_links = table_now.get('attach') or {}
+            saved_notes = table_now.get('notes') or {}
+            attachments = {child: host for child, host in saved_links.items() if child in on_field and host in on_field}
+            notes = {card_id: text for card_id, text in saved_notes.items() if card_id in on_field}
+            if len(attachments) != len(saved_links) or len(notes) != len(saved_notes):
+                def prune(table):
+                    table['attach'] = {c: h for c, h in (table.get('attach') or {}).items() if c in on_field and h in on_field}
+                    table['notes'] = {c: t for c, t in (table.get('notes') or {}).items() if c in on_field}
+                update_table(game.id, prune)
+
             # Ações recentes
             recent_actions = []
             for action in GameAction.objects.filter(game=game).order_by('-timestamp')[:50]:
@@ -889,6 +1001,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Dano de comandante por alvo e por comandante, e quem tem cada titulo da mesa
                 'commander_damage': (game.table_state or {}).get('cmd_damage') or {},
                 'titles': (game.table_state or {}).get('titles') or {},
+                'attachments': attachments,
+                'notes': notes,
+                'daynight': table_now.get('daynight'),
+                # Quem pode desfazer agora (so o autor da ultima jogada da mesa) e o que seria desfeito
+                'undo': undo_info(game.id),
                 # Relogio: inicio da partida, inicio do turno e tempo somado de cada jogador
                 'clock': {
                     'now': time.time(),
@@ -937,12 +1054,68 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
     def execute_game_action(self, action, data):
         # Uma transacao por jogada: embaralhar ou devolver carta ao topo grava cem cartas,
         # e antes cada uma ia sozinha para o disco (era o que mais travava a mesa)
+        game_key = str(self.game_id)
         with transaction.atomic():
-            result = self._execute_game_action(action, data)
+            if action == 'undo':
+                result = self._undo_last()
+            else:
+                stack = _undo.get(game_key) or []
+                now = time.monotonic()
+                merge = bool(
+                    stack and stack[-1]['seat'] == self.seat and stack[-1]['action'] == action
+                    and now - stack[-1]['at'] < UNDO_MERGE_SECONDS
+                )
+                snap = take_snapshot(game_key) if action in UNDOABLE and self.seat is not None and not merge else None
+                result = self._execute_game_action(action, data)
+                done = isinstance(result, dict) and result.get('success')
+                if done and action in UNDOABLE and self.seat is not None:
+                    if merge:
+                        stack[-1]['at'] = now
+                        stack[-1]['label'] = UNDOABLE[action] + ' (várias)'
+                    elif snap is not None:
+                        stack = _undo.setdefault(game_key, [])
+                        stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now})
+                        del stack[:-UNDO_DEPTH]
+                elif done and action in UNDO_BARRIERS:
+                    _undo.pop(game_key, None)
         _rev[0] += 1
         if isinstance(result, dict):
             result['rev'] = _rev[0]
         return result
+
+    def _undo_last(self):
+        from game.models import Game, GamePlayer, GameAction
+        game_key = str(self.game_id)
+        stack = _undo.get(game_key) or []
+        if self.seat is None or not self.player_id:
+            return {'success': False, 'error': 'Not authenticated'}
+        if not stack:
+            return {'success': False, 'error': 'Não há jogada para desfazer.'}
+        entry = stack[-1]
+        if entry['seat'] != self.seat:
+            return {'success': False, 'error': 'A última jogada da mesa não foi sua.'}
+        with _table_lock(self.game_id):
+            current = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
+            restore_snapshot(game_key, entry['snap'])
+            game = Game.objects.get(id=self.game_id)
+            if 'stacks' in current:
+                # As pilhas sao arrumacao de cada jogador: ficam como estao agora
+                table = dict(game.table_state or {})
+                table['stacks'] = current['stacks']
+                game.table_state = table
+                game.save(update_fields=['table_state'])
+        stack.pop()
+        game_player = GamePlayer.objects.select_related('player').filter(game=game, seat_position=self.seat).first()
+        GameAction.objects.create(
+            game=game,
+            action_type='manual',
+            player=game_player,
+            data={'undo': entry['action']},
+            display_text=f"{game_player.player.nickname} desfez a última jogada ({entry['label']})",
+            turn_number=game.turn_number,
+            phase=game.current_phase
+        )
+        return {'success': True}
 
     def _execute_game_action(self, action, data):
         from game.models import Game, GamePlayer, GameObject, GameAction, CommanderDamage
@@ -1494,6 +1667,113 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         phase=game.current_phase
                     )
                 return {'success': True, 'poison': target.poison_counters}
+
+            elif action == 'attach':
+                # Equipamento ou aura presa a outra carta do campo (de qualquer jogador).
+                # target_id vazio solta a carta.
+                def field_card(raw):
+                    if not _ID_RE.fullmatch(str(raw or '')):
+                        return None
+                    return GameObject.objects.filter(id=raw, game=game, zone='battlefield').select_related(
+                        'card', 'controller__player').first()
+                source = field_card(data.get('object_id'))
+                if not source:
+                    return {'success': False, 'error': 'A carta não está no campo'}
+                if game_player.id not in (source.controller_id, source.owner_id):
+                    return {'success': False, 'error': 'Essa carta não é sua'}
+                target = None
+                if data.get('target_id'):
+                    target = field_card(data.get('target_id'))
+                    if not target or target.id == source.id:
+                        return {'success': False, 'error': 'Escolha outra carta do campo'}
+                source_key = str(source.id)
+                target_key = str(target.id) if target else None
+
+                def change_links(table):
+                    links = dict(table.get('attach') or {})
+                    before = links.get(source_key)
+                    if target_key:
+                        # Sem voltas: o alvo nao pode estar preso, direto ou nao, a esta carta
+                        step, seen = target_key, set()
+                        while step and step not in seen:
+                            if step == source_key:
+                                return 'volta'
+                            seen.add(step)
+                            step = links.get(step)
+                        links[source_key] = target_key
+                    else:
+                        links.pop(source_key, None)
+                    table['attach'] = links
+                    return before
+                before = update_table(self.game_id, change_links)
+                if before == 'volta':
+                    return {'success': False, 'error': 'A outra carta já está anexada a esta'}
+                if before != target_key:
+                    nick = game_player.player.nickname
+                    if target:
+                        whose = '' if target.controller_id == game_player.id else f" (de {target.controller.player.nickname})"
+                        text = f"{nick} anexou {public_name(source)} a {public_name(target)}{whose}"
+                    else:
+                        text = f"{nick} soltou {public_name(source)}"
+                    GameAction.objects.create(
+                        game=game, action_type='manual', player=game_player,
+                        data={'attach': source_key, 'to': target_key},
+                        display_text=text, turn_number=game.turn_number, phase=game.current_phase
+                    )
+                return {'success': True}
+
+            elif action == 'card_note':
+                # Anotacao curta presa a uma carta do campo, vista por todos
+                obj = GameObject.objects.filter(
+                    id=data.get('object_id'), game=game, zone='battlefield'
+                ).select_related('card').first() if _ID_RE.fullmatch(str(data.get('object_id') or '')) else None
+                if not obj:
+                    return {'success': False, 'error': 'A carta não está no campo'}
+                if game_player.id not in (obj.controller_id, obj.owner_id):
+                    return {'success': False, 'error': 'Essa carta não é sua'}
+                note = clean_text(data.get('text'), 60)
+                note_key = str(obj.id)
+
+                def change_notes(table):
+                    notes = dict(table.get('notes') or {})
+                    before = notes.get(note_key) or ''
+                    if note:
+                        notes[note_key] = note
+                    else:
+                        notes.pop(note_key, None)
+                    table['notes'] = notes
+                    return before
+                before = update_table(self.game_id, change_notes)
+                if before != note:
+                    nick = game_player.player.nickname
+                    GameAction.objects.create(
+                        game=game, action_type='manual', player=game_player,
+                        data={'note': note_key},
+                        display_text=(f"{nick} anotou em {public_name(obj)}: {note}" if note
+                                      else f"{nick} apagou a anotação de {public_name(obj)}"),
+                        turn_number=game.turn_number, phase=game.current_phase
+                    )
+                return {'success': True}
+
+            elif action == 'set_daynight':
+                # Dia ou noite (ou nenhum dos dois): vale para a mesa inteira
+                value = data.get('value') if data.get('value') in ('day', 'night') else None
+
+                def change_daynight(table):
+                    before = table.get('daynight')
+                    table['daynight'] = value
+                    return before
+                before = update_table(self.game_id, change_daynight)
+                if before != value:
+                    nick = game_player.player.nickname
+                    GameAction.objects.create(
+                        game=game, action_type='manual', player=game_player,
+                        data={'daynight': value},
+                        display_text={'day': f"{nick}: ficou dia", 'night': f"{nick}: ficou noite"}.get(
+                            value, f"{nick} tirou o marcador de dia e noite"),
+                        turn_number=game.turn_number, phase=game.current_phase
+                    )
+                return {'success': True}
 
             elif action == 'set_title':
                 # Monarca e iniciativa: um jogador por vez tem cada um (ou ninguem)
@@ -2425,7 +2705,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
                         'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
                         'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
-                        'face_down', 'commander_damage', 'poison', 'set_title', 'close_game']:
+                        'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
+                        'attach', 'card_note', 'set_daynight', 'undo']:
             result = await self.execute_game_action(action, content.get('data', {}))
 
             # Send action result to the sender
