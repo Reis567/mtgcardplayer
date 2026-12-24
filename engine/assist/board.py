@@ -1,0 +1,665 @@
+"""ASSISTENTES: liga os modulos de habilidades, gatilhos e marcadores a partida gravada.
+
+Como table.py faz para o Auto-Pay, este arquivo LE a partida do banco e entrega dados prontos.
+Nao grava nada: quem aplica o que o jogador confirmou, e quem guarda os lembretes, e o consumer
+(bloco ASSISTENTES de realtime/consumers.py), pelas mesmas acoes que o jogador usaria a mao.
+
+Tres partes:
+    flags / hints        que modulos cada assento ligou; quantas habilidades e sugestoes cada carta tem
+    ability_context      tudo o que a previa de uma habilidade precisa (fontes, reserva, vida...)
+    before / after       o que uma jogada fez de interessante para os lembretes (entrou, morreu,
+                         conjurou, comprou, atacou, virou o turno) e os lembretes que isso gera
+"""
+import hashlib
+import json
+import time
+import uuid
+
+from . import abilities as A
+from . import counters as K
+from . import effects as E
+from . import triggers as T
+from .reader import front_types
+from .table import SICK_WARN, TOKEN_WARN, _recent_arrivals, gather
+
+MODULES = ('abilities', 'triggers', 'counters')
+FLAGS_SECONDS = 30
+REMINDERS_KEPT = 40
+DONE_KEPT = 120
+PHASES = ('upkeep', 'draw', 'main1', 'combat_begin', 'main2', 'end')
+PHASE_NAMES = {
+    'upkeep': 'Manutenção', 'draw': 'Etapa de compra', 'main1': 'Fase principal',
+    'combat_begin': 'Início do combate', 'main2': 'Segunda fase principal', 'end': 'Etapa final',
+}
+FACE_DOWN_THING = {'types': ('Creature',), 'subtypes': (), 'is_token': False, 'colors': ''}
+
+# Que modulos cada assento ligou, por partida. A preferencia mora no perfil; reler o perfil de
+# todos a cada jogada seria uma consulta a mais em toda jogada da mesa, entao a resposta vale
+# por alguns segundos (e e esquecida na hora quando alguem liga ou desliga um modulo).
+_flags = {}
+
+
+def forget_flags(game_id=None):
+    if game_id is None:
+        _flags.clear()
+    else:
+        _flags.pop(str(game_id), None)
+
+
+def flags(game_id, fresh=False):
+    """{assento: {'abilities': bool, 'triggers': bool, 'counters': bool, 'nick': apelido}}"""
+    from game.models import GamePlayer
+    from . import is_enabled
+    key = str(game_id)
+    saved = _flags.get(key)
+    now = time.monotonic()
+    if saved and not fresh and now - saved[0] < FLAGS_SECONDS:
+        return saved[1]
+    out = {}
+    for seat, nick, raw in GamePlayer.objects.filter(game_id=game_id).values_list(
+            'seat_position', 'player__nickname', 'player__assist'):
+        out[seat] = {module: is_enabled(raw, module) for module in MODULES}
+        out[seat]['nick'] = nick
+    if len(_flags) > 300:
+        _flags.clear()
+    _flags[key] = (now, out)
+    return out
+
+
+def any_on(seat_flags, *modules):
+    return any(item.get(module) for item in seat_flags.values() for module in (modules or MODULES))
+
+
+# ---------------------------------------------------------------- a carta no campo
+def face(obj, card=None):
+    """A face que esta para cima: nome, tipo, texto, imagem e lealdade impressa."""
+    card = card if card is not None else (obj.card if obj.card_id else None)
+    if obj.is_token and card is None:
+        return {'name': obj.token_name or 'Ficha', 'type_line': obj.token_type or '', 'text': obj.token_abilities or '',
+                'image': '', 'loyalty': '', 'colors': obj.token_colors or '', 'keywords': ''}
+    if card is None:
+        return {'name': 'Carta', 'type_line': '', 'text': '', 'image': '', 'loyalty': '', 'colors': '', 'keywords': ''}
+    two = card.is_double_faced()
+    if obj.is_transformed and two and card.back_face_name:
+        return {'name': card.back_face_name, 'type_line': card.back_face_type_line or '',
+                'text': card.back_face_oracle_text or '', 'image': card.back_face_image_small or card.image_small or '',
+                'loyalty': card.back_face_loyalty or '', 'colors': card.colors or '', 'keywords': ''}
+    return {'name': card.name.split(' // ')[0] if two or ' // ' in card.name else card.name,
+            'type_line': (card.type_line or '').split(' // ')[0], 'text': card.oracle_text or '',
+            'image': card.image_small or '', 'loyalty': card.loyalty or '', 'colors': card.colors or '',
+            'keywords': card.keywords or ''}
+
+
+def thing(obj, info):
+    if obj.is_face_down:
+        return dict(FACE_DOWN_THING)
+    return T.describe_thing(info['type_line'], is_token=obj.is_token, colors=info['colors'])
+
+
+def hints(objects, cards, seat_of, seat_flags):
+    """{id da carta: {'a': habilidades ativadas no menu, 'c': sugestoes de marcador}} para o campo de
+    quem ligou os modulos. O texto e publico, entao isto pode ir para a mesa inteira."""
+    out = {}
+    for obj in objects:
+        if obj.zone != 'battlefield' or obj.is_face_down:
+            continue
+        mine = seat_flags.get(seat_of.get(obj.controller_id)) or {}
+        if not (mine.get('abilities') or mine.get('counters')):
+            continue
+        info = face(obj, cards.get(obj.card_id) if obj.card_id else None)
+        entry = {}
+        if mine.get('abilities'):
+            count = len(A.listed(A.read_abilities(info['name'], info['type_line'], info['text'])))
+            if count:
+                entry['a'] = count
+        if mine.get('counters'):
+            count = len(counter_options(obj, info))
+            if count:
+                entry['c'] = count
+        if entry:
+            out[str(obj.id)] = entry
+    return out
+
+
+# ---------------------------------------------------------------- habilidades
+def abilities_of(obj):
+    info = face(obj)
+    return info, A.listed(A.read_abilities(info['name'], info['type_line'], info['text']))
+
+
+def ability_rows(obj):
+    """Lista para a tela: o que a carta oferece, sem calcular pagamento."""
+    info, found = abilities_of(obj)
+    rows = []
+    for ability in found:
+        rows.append({
+            'index': ability.index, 'kind': ability.kind, 'word': ability.word, 'gate': ability.gate,
+            'cost': shown(ability.cost_text, info['name']), 'effect': shown(ability.effect_text, info['name']),
+            'manual': list(ability.manual), 'notes': list(ability.notes),
+            'effects': [E.describe(effect) for effect in ability.effects],
+        })
+    return info, rows
+
+
+def shown(text, name):
+    """Texto com o nome da carta de volta no lugar do ~."""
+    return (text or '').replace('~', name or 'esta permanente')
+
+
+def ability_context(game, game_player, obj, ability):
+    """O que a previa de uma habilidade precisa, lido do banco agora. Devolve (perm, found, blocked, rev)."""
+    found = gather(game, game_player)
+    info = face(obj)
+    types = front_types(info['type_line'])
+    blocked = ''
+    for word, label in (('artifact', 'artefatos'), ('creature', 'criaturas')):
+        if word in found['no_activate'] and word.capitalize() in types:
+            blocked = '%s no campo: habilidades de %s não podem ser ativadas.' % (found['no_activate'][word], label)
+            break
+    warn = ''
+    if 'Creature' in types and (ability.has(A.TAP) or ability.has(A.UNTAP)):
+        keywords = [word.strip() for word in (info['keywords'] or '').split(',')]
+        if obj.is_token:
+            warn = TOKEN_WARN
+        elif 'Haste' not in keywords:
+            names, uncertain = _recent_arrivals(game, game_player, game.players.count())
+            if uncertain or info['name'] in names:
+                warn = SICK_WARN
+    perm = {'id': str(obj.id), 'name': info['name'], 'image': info['image'], 'tapped': obj.is_tapped,
+            'counters': dict(obj.counters or {}), 'loyalty': info['loyalty'], 'warn': warn}
+    payload = [found['rev'], str(obj.id), obj.zone, obj.is_tapped, obj.is_transformed, obj.is_face_down,
+               str(obj.controller_id), perm['counters'], ability.index, ability.cost_text, blocked]
+    rev = hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode('utf-8')).hexdigest()[:16]
+    return perm, found, blocked, rev
+
+
+# ---------------------------------------------------------------- marcadores
+def counter_options(obj, info=None):
+    """Sugestoes de marcador que valem para esta permanente AGORA (para o menu da carta)."""
+    info = info or face(obj)
+    counters = obj.counters or {}
+    out = []
+    for item in K.read_counters(info['name'], info['type_line'], info['text'], info['loyalty']):
+        have = int(counters.get(item.counter) or 0)
+        if item.key == 'lore-in':
+            continue   # a entrada da Saga e a mesma sugestao do "proximo capitulo"
+        if item.when == K.ENTERS and have:
+            continue   # ja entrou com os marcadores dela
+        if item.amount < 0 and have <= 0:
+            continue
+        out.append(item)
+    for trigger in T.read_triggers(info['name'], info['type_line'], info['text']):
+        if trigger.counters_only:
+            for effect in trigger.effects:
+                if effect.amount < 0 and int(counters.get(effect.counter) or 0) <= 0:
+                    continue
+                out.append(K.Suggestion(K.ANYTIME, effect.counter, effect.amount, text=trigger.text,
+                                        label=E.describe(effect), key='t%d-%s' % (trigger.index, effect.counter)))
+    return out
+
+
+def counter_rows(obj):
+    info = face(obj)
+    chapters = K.saga_chapters(info['name'], info['type_line'], info['text'])
+    lore = int((obj.counters or {}).get('lore') or 0)
+    rows = []
+    for item in counter_options(obj, info):
+        row = {'key': item.key, 'counter': item.counter, 'amount': item.amount, 'ask': item.ask,
+               'label': item.label, 'text': item.text, 'check': item.check,
+               'have': int((obj.counters or {}).get(item.counter) or 0),
+               'name': E.counter_name(item.counter)}
+        if item.saga:
+            if lore >= max(chapters or {0: 0}):
+                continue   # ultimo capitulo ja foi: nao ha marcador a por
+            row['chapter'] = lore + 1
+            row['text'] = chapters.get(lore + 1, '')
+            row['label'] = 'Saga: capítulo %d' % (lore + 1)
+        rows.append(row)
+    return info, rows
+
+
+# ---------------------------------------------------------------- lembretes
+def _reminder(module, seat, turn, obj_id, info, title, text, key, stable, **extra):
+    """Um lembrete (ou sugestao de marcador) para um assento. Privado de quem recebe."""
+    base = '%s|%s|%s' % (module, obj_id, key)
+    if stable:
+        ident = hashlib.sha1(('%s|%s|%s' % (base, turn, seat)).encode('utf-8')).hexdigest()[:12]
+    else:
+        ident = uuid.uuid4().hex[:12]
+    out = {'id': ident, 'm': module, 'seat': seat, 'turn': turn, 'key': base, 'stable': bool(stable),
+           'obj': str(obj_id), 'name': info['name'], 'img': info['image'], 'title': title, 'text': text, 'n': 1}
+    out.update({name: value for name, value in extra.items() if value not in (None, '', False, [], {})})
+    return out
+
+
+def _whose(seat, active, seat_flags):
+    if seat == active:
+        return 'seu turno'
+    return 'turno de %s' % (seat_flags.get(active) or {}).get('nick', 'outro jogador')
+
+
+def _nick(seat, seat_flags, viewer):
+    return 'Você' if seat == viewer else (seat_flags.get(seat) or {}).get('nick', 'Outro jogador')
+
+
+def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, stable=False, **extra):
+    mine = seat_flags.get(seat) or {}
+    module = 'triggers' if mine.get('triggers') else ('counters' if mine.get('counters') and trigger.counters_only else '')
+    if not module:
+        return None
+    return _reminder(
+        module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
+        fx=[effect.as_dict() for effect in trigger.effects], cond=trigger.conditional, check=trigger.check,
+        prolif='proliferate' in trigger.effect_text.lower(), **extra)
+
+
+def field(game, seats=None):
+    """Permanentes de face para cima no campo, com quem controla: [(obj, info, assento)]."""
+    from game.models import GameObject
+    found = GameObject.objects.filter(game_id=game.id, zone='battlefield').select_related('card', 'controller')
+    out = []
+    for obj in found.order_by('id'):
+        seat = obj.controller.seat_position
+        if obj.is_face_down or (seats is not None and seat not in seats):
+            continue
+        out.append((obj, face(obj), seat))
+    return out
+
+
+def phase_reminders(game, seat_flags, only_seat=None, only_obj=None, after_phase=None):
+    """Lembretes das etapas do turno atual: gatilhos de "At the beginning of ..." e marcadores de
+    manutencao e de Saga. after_phase: so as etapas que ainda vem (carta que entrou no meio do turno)."""
+    watching = {seat for seat, item in seat_flags.items()
+                if (item.get('triggers') or item.get('counters')) and (only_seat is None or seat == only_seat)}
+    if not watching:
+        return []
+    active = game.active_player_seat
+    turn = game.turn_number
+    floor = T.PHASE_ORDER.index(after_phase) if after_phase in T.PHASE_ORDER else -1
+    phases = [phase for phase in PHASES if T.PHASE_ORDER.index(phase) > floor]
+    out = []
+    for obj, info, seat in field(game, watching):
+        if only_obj is not None and str(obj.id) != str(only_obj):
+            continue
+        perm = {'id': str(obj.id), 'seat': seat, 'host': None}
+        mine = seat_flags[seat]
+        for trigger in T.read_triggers(info['name'], info['type_line'], info['text']):
+            if trigger.event != T.PHASE or trigger.phase not in phases:
+                continue
+            if not T.match(trigger, {'kind': T.PHASE, 'phase': trigger.phase, 'active': active}, perm):
+                continue
+            title = '%s · %s' % (PHASE_NAMES[trigger.phase], _whose(seat, active, seat_flags))
+            made = _trigger_reminder(trigger, seat, turn, obj, info, title, trigger.phase, seat_flags, stable=True,
+                                     phase=trigger.phase)
+            if made:
+                out.append(made)
+        if mine.get('counters') and seat == active:
+            counters = obj.counters or {}
+            chapters = K.saga_chapters(info['name'], info['type_line'], info['text'])
+            for item in K.read_counters(info['name'], info['type_line'], info['text'], info['loyalty']):
+                if item.when not in (K.UPKEEP, K.MAIN) or item.when not in phases:
+                    continue
+                if item.amount < 0 and int(counters.get(item.counter) or 0) <= 0 and item.key not in ('vanishing', 'fading'):
+                    continue
+                title = '%s · seu turno' % PHASE_NAMES[item.when]
+                out.append(_reminder(
+                    'counters', seat, turn, obj.id, info, title, item.text or item.label, 'c|%s|%s' % (item.key, item.when),
+                    True, phase=item.when, label=item.label,
+                    ctr={'counter': item.counter, 'amount': item.amount, 'ask': item.ask, 'name': E.counter_name(item.counter)},
+                    saga={str(number): text for number, text in chapters.items()} if item.saga else None))
+    return out
+
+
+def current_reminders(game, seat_flags, seat):
+    """Lembretes de etapa de um assento, da etapa atual em diante (modulo ligado no meio do turno)."""
+    index = T.PHASE_ORDER.index(game.current_phase) if game.current_phase in T.PHASE_ORDER else 0
+    return phase_reminders(game, seat_flags, only_seat=seat, after_phase=T.PHASE_ORDER[index - 1] if index else None)
+
+
+def close_for_object(table, seat, object_id, counter):
+    """O jogador pos o marcador pelo menu da carta: a sugestao aberta para o mesmo marcador sai."""
+    saved = table.get('assist_rem') if isinstance(table.get('assist_rem'), dict) else {}
+    mine = [item for item in (saved.get(str(seat)) or []) if isinstance(item, dict)]
+    found = next((item for item in mine if item.get('obj') == str(object_id)
+                  and isinstance(item.get('ctr'), dict) and item['ctr'].get('counter') == counter), None)
+    if found is None:
+        return False
+    saved = dict(saved)
+    saved[str(seat)] = [item for item in mine if item is not found]
+    table['assist_rem'] = saved
+    return True
+
+
+def enter_reminders(game, obj, info, seat, seat_flags, x=0):
+    """Sugestoes de marcador de uma permanente que acabou de entrar no campo de `seat`."""
+    mine = seat_flags.get(seat) or {}
+    if not mine.get('counters') or obj.is_face_down:
+        return []
+    out = []
+    counters = obj.counters or {}
+    chapters = K.saga_chapters(info['name'], info['type_line'], info['text'])
+    for item in K.read_counters(info['name'], info['type_line'], info['text'], info['loyalty']):
+        if item.when != K.ENTERS or int(counters.get(item.counter) or 0):
+            continue
+        ctr = {'counter': item.counter, 'amount': item.amount, 'ask': item.ask, 'name': E.counter_name(item.counter)}
+        if item.ask and x:
+            ctr['x'] = int(x)
+        out.append(_reminder(
+            'counters', seat, game.turn_number, obj.id, info, 'Entrou no campo', item.text or item.label,
+            'c|%s|in' % item.key, False, label=item.label, check=item.check, ctr=ctr,
+            saga={str(number): text for number, text in chapters.items()} if item.saga else None))
+    return out
+
+
+def event_reminders(game, events, seat_flags):
+    """Lembretes que os acontecimentos de UMA jogada geram, para todos os assentos que ligaram."""
+    from game.models import Game
+    watching = {seat for seat, item in seat_flags.items() if item.get('triggers') or item.get('counters')}
+    if not watching or not events:
+        return []
+    table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+    links = table.get('attach') if isinstance(table.get('attach'), dict) else {}
+    on_field = field(game, watching)
+    turn = game.turn_number
+    out = []
+    for event in events:
+        kind = event['kind']
+        who = event.get('seat')
+        name = event.get('name', '')
+        # a propria carta que saiu do campo ja nao esta em `perms`: os gatilhos dela vem do que foi lido antes
+        gone = event.get('gone')
+        # o anexo se solta quando a criatura sai: quem estava nela vem do que foi lido antes da jogada
+        hosted = {child: event.get('id') for child in event.get('children') or []}
+        candidates = [(obj, info, seat, {'id': str(obj.id), 'seat': seat,
+                                         'host': links.get(str(obj.id)) or hosted.get(str(obj.id))})
+                      for obj, info, seat in on_field]
+        if gone and gone['seat'] in watching:
+            candidates.append((gone['obj'], gone['info'], gone['seat'],
+                               {'id': str(gone['obj'].id), 'seat': gone['seat'], 'host': None}))
+        for obj, info, seat, perm in candidates:
+            is_self = str(event.get('id')) == perm['id']
+            for trigger in T.read_triggers(info['name'], info['type_line'], info['text']):
+                if trigger.event == T.PHASE or not T.match(trigger, event, perm):
+                    continue
+                stable = trigger.once
+                tag = kind
+                if trigger.event in (T.ENTERS_SELF,):
+                    title = 'Entrou no campo'
+                elif trigger.event == T.ATTACKS_SELF:
+                    title = 'Atacou'
+                elif trigger.event == T.DIES_SELF:
+                    title = 'Morreu'
+                elif trigger.event in (T.LEAVES_SELF, T.GRAVE_SELF):
+                    title = 'Saiu do campo'
+                elif trigger.event == T.ENTERS:
+                    title = 'Entrou: %s' % name
+                elif trigger.event == T.DIES:
+                    title = 'Morreu: %s' % name
+                elif trigger.event == T.CAST:
+                    title = '%s conjurou %s' % (_nick(who, seat_flags, seat), name)
+                elif trigger.event == T.DRAW:
+                    title = '%s comprou carta' % _nick(who, seat_flags, seat)
+                elif trigger.event == T.ATTACKS:
+                    title = ('%s atacou' % _nick(who, seat_flags, seat)) if trigger.once else 'Atacou: %s' % name
+                elif trigger.event == T.ATTACKED:
+                    title = '%s atacou você' % _nick(who, seat_flags, seat)
+                elif trigger.event == T.ATTACHED_ATTACKS:
+                    title = 'Atacou: %s' % name
+                elif trigger.event == T.ATTACHED_DIES:
+                    title = 'Morreu: %s' % name
+                elif trigger.event == T.GAIN_LIFE:
+                    title = 'Você ganhou vida'
+                else:
+                    title = ''
+                made = _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, stable=stable)
+                if made:
+                    made['n'] = max(1, int(event.get('count') or 1)) if not stable else 1
+                    out.append(made)
+            if kind == 'enters' and is_self:
+                out.extend(enter_reminders(game, obj, info, seat, seat_flags, event.get('x') or 0))
+                # gatilhos de etapa desta carta para o resto do turno ("At the beginning of your end step")
+                out.extend(phase_reminders(game, seat_flags, only_seat=seat, only_obj=obj.id, after_phase=game.current_phase))
+    return out
+
+
+def merge_reminders(table, fresh, turn):
+    """Junta lembretes novos aos guardados em `table` (o table_state). Devolve True se mudou.
+
+    Lembrete estavel (de etapa, "uma vez por ataque"): um so por turno, e nao volta depois de
+    fechado. Os outros: o mesmo gatilho disparando de novo soma na contagem do que esta aberto.
+    """
+    saved = table.get('assist_rem') if isinstance(table.get('assist_rem'), dict) else {}
+    done = table.get('assist_done') if isinstance(table.get('assist_done'), dict) else {}
+    saved = {seat: [item for item in items if isinstance(item, dict)] for seat, items in saved.items()
+             if isinstance(items, list)}
+    changed = False
+    for item in fresh:
+        seat = str(item['seat'])
+        mine = saved.setdefault(seat, [])
+        closed = done.get(seat) if isinstance(done.get(seat), list) else []
+        if item.get('stable'):
+            if item['id'] in closed or any(old.get('id') == item['id'] for old in mine):
+                continue
+            mine.append(item)
+        else:
+            same = next((old for old in mine if old.get('key') == item['key'] and old.get('turn') == turn
+                         and not old.get('stable')), None)
+            if same is not None:
+                same['n'] = min(99, int(same.get('n') or 1) + int(item.get('n') or 1))
+                same['title'] = item['title']
+            else:
+                mine.append(item)
+        changed = True
+    for seat in list(saved):
+        if len(saved[seat]) > REMINDERS_KEPT:
+            saved[seat] = saved[seat][-REMINDERS_KEPT:]
+    if changed:
+        table['assist_rem'] = saved
+    return changed
+
+
+def drop_old(table, turn, seat=None, modules=None):
+    """Tira os lembretes de turnos passados (ou, com seat e modules, os de um modulo desligado)."""
+    saved = table.get('assist_rem') if isinstance(table.get('assist_rem'), dict) else {}
+    kept = {}
+    changed = False
+    for key, items in saved.items():
+        rows = []
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                changed = True
+                continue
+            old = int(item.get('turn') or 0) < turn
+            off = seat is not None and str(seat) == str(key) and item.get('m') in (modules or ())
+            if old or off:
+                changed = True
+                continue
+            rows.append(item)
+        if rows:
+            kept[key] = rows
+        elif items:
+            changed = True
+    if changed:
+        table['assist_rem'] = kept
+    return changed
+
+
+def close_reminder(table, seat, ident, whole, remember, expect=None):
+    """Fecha um lembrete do assento (um disparo ou todos). Devolve o lembrete como estava, ou None.
+
+    expect: quantos disparos a tela mostrava; se ja nao for isso, o pedido e um reenvio e nada muda.
+    """
+    saved = table.get('assist_rem') if isinstance(table.get('assist_rem'), dict) else {}
+    mine = [item for item in (saved.get(str(seat)) or []) if isinstance(item, dict)]
+    found = next((item for item in mine if item.get('id') == ident), None)
+    if found is None:
+        return None
+    if expect is not None and not whole and int(found.get('n') or 1) != expect:
+        return None
+    before = dict(found)
+    left = 0 if whole else int(found.get('n') or 1) - 1
+    if left > 0:
+        found['n'] = left
+    else:
+        mine = [item for item in mine if item is not found]
+        if remember:
+            done = dict(table.get('assist_done') if isinstance(table.get('assist_done'), dict) else {})
+            closed = [item for item in (done.get(str(seat)) or []) if isinstance(item, str)]
+            closed.append(ident)
+            done[str(seat)] = closed[-DONE_KEPT:]
+            table['assist_done'] = done
+    saved = dict(saved)
+    saved[str(seat)] = mine
+    table['assist_rem'] = saved
+    return before
+
+
+def keep_closed(restored, current):
+    """Depois de um desfazer: o que o jogador ja tinha fechado continua fechado. Muda `restored`."""
+    done = current.get('assist_done') if isinstance(current.get('assist_done'), dict) else {}
+    if not done and 'assist_done' not in restored:
+        return False
+    saved = restored.get('assist_rem') if isinstance(restored.get('assist_rem'), dict) else {}
+    kept = {}
+    for seat, items in saved.items():
+        closed = set(done.get(seat) or [])
+        kept[seat] = [item for item in (items if isinstance(items, list) else [])
+                      if isinstance(item, dict) and item.get('id') not in closed]
+    changed = kept != saved or restored.get('assist_done') != done
+    restored['assist_rem'] = kept
+    restored['assist_done'] = done
+    return changed
+
+
+def shown_reminders(table, seat, turn):
+    """Os lembretes de um assento que ainda valem (do turno atual), prontos para a tela."""
+    saved = table.get('assist_rem') if isinstance(table.get('assist_rem'), dict) else {}
+    out = []
+    for item in saved.get(str(seat)) or []:
+        if not isinstance(item, dict) or int(item.get('turn') or 0) != turn:
+            continue
+        row = {key: value for key, value in item.items() if key not in ('seat', 'key', 'stable')}
+        if row.get('fx'):
+            row['fx'] = [dict(effect, text=E.describe(E.Effect(
+                effect['kind'], effect.get('amount', 0), effect.get('counter', ''),
+                tuple(tuple(option) for option in effect.get('options', ()))))) for effect in row['fx']]
+        out.append(row)
+    return out
+
+
+# ---------------------------------------------------------------- o que a jogada fez
+WATCHED = frozenset(['move_card', 'autopay_confirm', 'create_token', 'copy_object', 'draw_card', 'next_turn',
+                     'next_phase', 'declare_attack', 'change_life'])
+
+
+def before(action, data, game, game_player):
+    """Antes da jogada: guarda o que so da para saber antes (de onde a carta saiu, a vida que havia)."""
+    from game.models import GameObject, GamePlayer
+    if action in ('move_card', 'autopay_confirm'):
+        object_id = data.get('object_id')
+        if object_id == 'library_top':
+            obj = GameObject.objects.filter(game_id=game.id, owner=game_player, zone='library').select_related(
+                'card', 'controller').order_by('zone_position').first()
+        else:
+            try:
+                obj = GameObject.objects.filter(game_id=game.id, id=object_id).select_related('card', 'controller').first()
+            except (ValueError, TypeError, Exception):
+                obj = None
+        if obj is None:
+            return None
+        links = (game.table_state or {}).get('attach') if obj.zone == 'battlefield' else None
+        children = [child for child, host in (links if isinstance(links, dict) else {}).items() if host == str(obj.id)]
+        return {'obj': obj, 'zone': obj.zone, 'seat': obj.controller.seat_position, 'info': face(obj),
+                'face_down': obj.is_face_down, 'thing': thing(obj, face(obj)), 'children': children}
+    if action == 'change_life':
+        target = GamePlayer.objects.filter(game_id=game.id, seat_position=data.get('target_seat')).first() \
+            if isinstance(data.get('target_seat'), int) else None
+        return {'life': target.life, 'seat': target.seat_position} if target else None
+    if action in ('next_turn', 'next_phase'):
+        return {'turn': game.turn_number}
+    return {}
+
+
+def after(action, data, result, ctx, game, game_player):
+    """Depois da jogada (que deu certo): os acontecimentos que interessam aos lembretes.
+
+    Devolve (partida relida, lista de acontecimentos, virou o turno?).
+    """
+    from game.models import Game, GameAction, GameObject
+    game = Game.objects.get(id=game.id)
+    seat = game_player.seat_position
+    events = []
+    if action in ('next_turn', 'next_phase'):
+        turned = ctx is not None and game.turn_number != ctx.get('turn')
+        if turned and GameAction.objects.filter(game_id=game.id, turn_number=game.turn_number, action_type='draw',
+                                                data__auto=True).exists():
+            events.append({'kind': 'draw', 'seat': game.active_player_seat, 'count': 1})
+        return game, events, turned
+    if action == 'draw_card':
+        return game, [{'kind': 'draw', 'seat': seat, 'count': 1}], False
+    if action == 'change_life':
+        if ctx and isinstance(result.get('new_life'), int) and result['new_life'] > ctx['life']:
+            events.append({'kind': 'gain_life', 'seat': ctx['seat']})
+        return game, events, False
+    if action in ('create_token', 'copy_object'):
+        made = list(GameObject.objects.filter(game_id=game.id, id__in=result.get('token_ids') or [],
+                                              zone='battlefield').select_related('card', 'controller'))
+        for obj in made:
+            info = face(obj)
+            events.append({'kind': 'enters', 'seat': obj.controller.seat_position, 'id': str(obj.id),
+                           'name': info['name'], 'thing': thing(obj, info)})
+        return game, events, False
+    if action == 'declare_attack':
+        if data.get('target_seat') is None or not result.get('attacking'):
+            return game, [], False
+        ids = [item for item in (data.get('object_ids') or []) if isinstance(item, str)][:100]
+        for obj in GameObject.objects.filter(game_id=game.id, id__in=ids, zone='battlefield').select_related('card', 'controller'):
+            info = face(obj)
+            events.append({'kind': 'attacks', 'seat': obj.controller.seat_position, 'id': str(obj.id),
+                           'name': 'carta virada para baixo' if obj.is_face_down else info['name'],
+                           'thing': thing(obj, info), 'defender': data.get('target_seat')})
+        return game, events, False
+    # move_card e autopay_confirm
+    if not ctx or 'obj' not in ctx:
+        return game, [], False
+    old_zone = ctx['zone']
+    obj = GameObject.objects.filter(game_id=game.id, id=ctx['obj'].id).select_related('card', 'controller').first()
+    new_zone = obj.zone if obj is not None else (data.get('zone') if action == 'move_card' else 'battlefield')
+    if obj is None and not result.get('token_destroyed'):
+        return game, [], False
+    if old_zone == new_zone:
+        return game, [], False
+    if new_zone == 'battlefield':
+        info = face(obj)
+        what = thing(obj, info)
+        name = 'uma carta virada para baixo' if obj.is_face_down else info['name']
+        types = [item.lower() for item in what['types']]
+        permanent = 'instant' not in types and 'sorcery' not in types
+        own_cast = old_zone in ('hand', 'command') and ctx['obj'].owner_id == game_player.id and not obj.is_face_down
+        if own_cast and 'land' not in types:
+            events.append({'kind': 'cast', 'seat': seat, 'id': str(obj.id), 'name': name, 'thing': what})
+        if permanent:
+            x = data.get('x') if action == 'autopay_confirm' and isinstance(data.get('x'), int) else 0
+            events.append({'kind': 'enters', 'seat': obj.controller.seat_position, 'id': str(obj.id), 'name': name,
+                           'thing': what, 'x': x})
+    elif old_zone == 'battlefield':
+        what = ctx['thing']
+        name = 'uma carta virada para baixo' if ctx['face_down'] else ctx['info']['name']
+        gone = None if ctx['face_down'] else {'obj': ctx['obj'], 'info': ctx['info'], 'seat': ctx['seat']}
+        base = {'seat': ctx['seat'], 'id': str(ctx['obj'].id), 'name': name, 'thing': what, 'to': new_zone, 'gone': gone,
+                'children': ctx.get('children') or []}
+        events.append(dict(base, kind='leaves'))
+        if new_zone == 'graveyard' and 'creature' in [item.lower() for item in what['types']]:
+            events.append(dict(base, kind='dies'))
+    elif old_zone in ('hand', 'command') and new_zone == 'stack' and ctx['obj'].owner_id == game_player.id:
+        info = ctx['info']
+        if 'land' not in [item.lower() for item in ctx['thing']['types']]:
+            events.append({'kind': 'cast', 'seat': seat, 'id': str(ctx['obj'].id), 'name': info['name'], 'thing': ctx['thing']})
+    elif old_zone == 'library' and new_zone == 'hand' and ctx['obj'].owner_id == game_player.id:
+        events.append({'kind': 'draw', 'seat': seat, 'count': 1})
+    return game, events, False
+
+
+__all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
+           'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
+           'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES']

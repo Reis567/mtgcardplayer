@@ -1229,13 +1229,14 @@ class SolverBruteForceTests(SimpleTestCase):
 
 
 class RegistryTests(SimpleTestCase):
-    """Assistente de Jogo: a estrutura aceita outros modulos; so o Auto-Pay existe hoje."""
+    """Assistente de Jogo: cada modulo e ligado por conta propria; modulo inventado nao liga."""
 
     def test_so_o_auto_pay_pode_ser_ligado(self):
-        self.assertEqual(assist.AVAILABLE_KEYS, ('autopay',))
+        # ASSISTENTES: habilidades, gatilhos e marcadores passaram a existir (antes, so o Auto-Pay)
+        self.assertEqual(assist.AVAILABLE_KEYS, ('autopay', 'abilities', 'triggers', 'counters'))
         self.assertEqual(assist.MODULE_KEYS, ('autopay', 'abilities', 'triggers', 'counters'))
         self.assertEqual(assist.set_module({}, 'autopay', True), {'autopay': True})
-        self.assertIsNone(assist.set_module({}, 'triggers', True))
+        self.assertEqual(assist.set_module({'autopay': True}, 'triggers', True), {'autopay': True, 'triggers': True})
         self.assertIsNone(assist.set_module({}, 'inventado', True))
 
     def test_preferencia_gravada_e_limpa(self):
@@ -1244,6 +1245,8 @@ class RegistryTests(SimpleTestCase):
         self.assertEqual(assist.clean_assist('quebrado')['autopay'], False)
         self.assertTrue(assist.is_enabled({'autopay': True}, 'autopay'))
         self.assertFalse(assist.is_enabled({'autopay': 1}, 'autopay'))
-        self.assertFalse(assist.is_enabled({'triggers': True}, 'triggers'))
+        self.assertTrue(assist.is_enabled({'triggers': True}, 'triggers'))   # ASSISTENTES
+        self.assertFalse(assist.is_enabled({'triggers': True}, 'counters'))
+        self.assertFalse(assist.is_enabled({'inventado': True}, 'inventado'))
         # Ligar um modulo nao apaga o que ja estava gravado dos outros
         self.assertEqual(assist.set_module({'autopay': True, 'x': 1}, 'autopay', False), {'autopay': False})

@@ -296,6 +296,7 @@ def gather(game, game_player, obj=None):
         'warnings': warnings, 'cost_warnings': cost_warnings, 'unrecognized': unrecognized,
         'partial': partial, 'alt_costs': alt_costs, 'identity': identity, 'rev': rev,
         'blockers': blockers, 'no_life': no_life, 'held': held,
+        'no_activate': no_activate,   # ASSISTENTES: o assistente de habilidades tambem respeita o Null Rod
     }
 
 
