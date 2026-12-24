@@ -161,7 +161,8 @@ _LOOKS_MANA = re.compile(r':[^"]*\badd\b', re.I)
 # Efeito que mexe na mana e que o Auto-Pay nao calcula (so aviso, nunca automacao)
 _ALTERS_MANA = re.compile(
     r"tapped for mana|taps? an? [^.]*for mana|causes you to add|produces? [^.]*instead|"
-    r"can't be tapped for mana|loses? all abilities|have \"\{T\}[^\"]*: Add|has \"\{T\}[^\"]*: Add", re.I)
+    r"can't be tapped for mana|loses? all abilities|have \"\{T\}[^\"]*: Add|has \"\{T\}[^\"]*: Add|"
+    r"spend mana as though", re.I)
 
 
 def _clean_line(raw, name):

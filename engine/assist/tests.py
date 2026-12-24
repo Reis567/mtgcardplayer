@@ -4,6 +4,8 @@ Sem banco: os textos das cartas estao aqui como vem do Scryfall. Os numeros entr
 nos nomes das classes e dos testes sao os dos testes pedidos na especificacao (secao 13).
 A execucao na mesa (dano, reserva, duplo clique, desfazer...) esta em realtime/tests_autopay.py.
 """
+import itertools
+import random
 import time
 
 from django.test import SimpleTestCase
@@ -301,6 +303,14 @@ class SourceTests(SimpleTestCase):
         self.assertEqual(found.options, [])
         self.assertIn(('unknown_effect', None), found.grants)
 
+    def test_mana_que_vale_por_qualquer_cor_vira_aviso(self):
+        # Chromatic Orrery: a mesa nao calcula; a propria pedra continua fonte de {C}
+        found = read_card('Chromatic Orrery', 'Legendary Artifact',
+                          'You may spend mana as though it were mana of any color.\n{T}: Add {C}{C}{C}{C}{C}.\n'
+                          '{5}, {T}: Draw a card for each color among permanents you control.', {})
+        self.assertEqual({''.join(o.mana) for o in found.options}, {'CCCCC'})
+        self.assertIn(('unknown_effect', None), found.grants)
+
 
 class PaymentTests(SimpleTestCase):
     """Os testes pedidos na secao 13 que sao so calculo."""
@@ -505,6 +515,27 @@ class PaymentTests(SimpleTestCase):
         mixed = preview('{2/W}{2/W}{2/W}', ['Plains', 'Plains', 'Island', 'Island'])
         self.assertTrue(mixed['plan']['payable'])
         self.assertEqual(len(mixed['plan']['taps']), 4)
+
+    def test_13_dois_hibridos_iguais_pagos_pela_mesma_fonte(self):
+        # Achado do auditor: a mana que sobra da fonte virada para um hibrido nao pagava o hibrido gemeo
+        turf = preview('{1}{R/G}{R/G}', ['Gruul Turf', 'Sol Ring'])
+        self.assertTrue(turf['plan']['payable'], turf['plan']['missing'])
+        self.assertEqual(tapped_names(turf), ['Gruul Turf', 'Sol Ring'])
+        lotus = preview('{R/W}{R/W}{R/W}', ['Gilded Lotus'])
+        self.assertTrue(lotus['plan']['payable'], lotus['plan']['missing'])
+        self.assertEqual(lotus['plan']['leftover'], {})
+        # Com plano sem dano na mesa, nada de cobrar vida (e muito menos de marcar como letal)
+        redcap = preview('{2}{B/R}{B/R}', ['Gilded Lotus', 'Sol Ring', 'City of Brass'], life=1)
+        self.assertEqual(tapped_names(redcap), ['Gilded Lotus', 'Sol Ring'])
+        self.assertEqual((redcap['plan']['life_loss'], redcap['plan']['lethal']), (0, False))
+        # O terreno de duas manas sozinho paga os dois hibridos; o resto fica em pe
+        two = preview('{R/G}{R/G}', ['Gruul Turf', 'Forest', 'Mountain'])
+        self.assertEqual(tapped_names(two), ['Gruul Turf'])
+        # Hibrido e hibrido-phyrexiano das mesmas cores
+        self.assertTrue(preview('{R/G}{R/G/P}', ['Gruul Turf'])['plan']['payable'])
+        # Controle: uma mana por fonte continua pagando igual
+        self.assertEqual(tapped_names(preview('{1}{R/G}{R/G}', ['Forest', 'Mountain', 'Sol Ring'])),
+                         ['Forest', 'Mountain', 'Sol Ring'])
 
     def test_13_hibrido_com_incolor(self):
         self.assertTrue(preview('{C/W}', ['Wastes'])['plan']['payable'])
@@ -794,6 +825,105 @@ class SolverLimitTests(SimpleTestCase):
         # Gilded Lotus (tres de uma cor) + Sol Ring + um terreno; a Mana Vault fica guardada
         self.assertEqual(len(result['plan']['taps']), 3)
         self.assertNotIn('Mana Vault', tapped_names(result))
+
+
+class SolverBruteForceTests(SimpleTestCase):
+    """O resolvedor contra a forca bruta (todas as combinacoes de fontes) em casos pequenos sorteados.
+
+    Sementes fixas: o teste e sempre o mesmo. Confere pagavel/impagavel e o melhor plano na ordem
+    declarada ('safe': vida, consequencia, viradas, mana gerada; 'few': viradas, vida, consequencia,
+    mana gerada).
+    """
+    KIT = (
+        (('W',),), (('U',),), (('B',),), (('R',),), (('G',),), (('C',),),
+        (('W',), ('U',)), (('B',), ('R',)), (('R',), ('G',)),          # terreno duplo
+        (('R', 'G'),), (('W', 'U'),),                                   # terreno de retorno
+        (('C', 'C'),),                                                  # Sol Ring
+        tuple((color,) * 3 for color in 'WUBRG'),                       # Gilded Lotus
+    )
+    SLOTS = (('W',), ('U',), ('B',), ('R',), ('G',), ('C',), ('W', 'U'), ('R', 'G'), ('B', 'R'), ('R', 'W'), None, None, None)
+
+    def case(self, seed):
+        rng = random.Random(seed)
+        slots = [rng.choice(self.SLOTS) for _ in range(rng.randint(1, 4))]
+        if rng.random() < 0.6:      # vagas gemeas: foi onde o resolvedor errou
+            twin = rng.choice([slot for slot in self.SLOTS if slot and len(slot) == 2])
+            slots += [twin] * rng.randint(2, 3)
+        slots = [frozenset(slot) if slot else None for slot in slots]
+        sources = []
+        for number in range(rng.randint(0, 5)):
+            kind = rng.random()
+            if kind < 0.12:       # City of Brass
+                choices = tuple(Choice(mana=(color,), life=1) for color in 'WUBRG')
+            elif kind < 0.2:      # Ancient Tomb
+                choices = (Choice(mana=('C', 'C'), life=2),)
+            elif kind < 0.26:     # Mana Vault
+                choices = (Choice(mana=('C', 'C', 'C'), penalty=1),)
+            else:
+                choices = tuple(Choice(mana=mana) for mana in rng.choice(self.KIT))
+            sources.append(Source(id=str(number), choices=choices, flex=len(choices)))
+        pool = {mana: 0 for mana in C.TYPES}
+        if rng.random() < 0.3:
+            pool[rng.choice(C.TYPES)] += rng.randint(1, 2)
+        return slots, pool, sources
+
+    def covers(self, avail, colored, generic):
+        if sum(avail.values()) < len(colored) + generic:
+            return False
+        if not colored:
+            return True
+        for mana in colored[0]:
+            if avail[mana] > 0:
+                avail[mana] -= 1
+                found = self.covers(avail, colored[1:], generic)
+                avail[mana] += 1
+                if found:
+                    return True
+        return False
+
+    def brute(self, slots, pool, sources):
+        colored = [slot for slot in slots if slot is not None]
+        generic = len(slots) - len(colored)
+        safe = few = None
+        for picks in itertools.product(*[(None,) + source.choices for source in sources]):
+            avail = dict(pool)
+            life = penalty = taps = made = 0
+            for choice in picks:
+                if choice is None:
+                    continue
+                taps += 1
+                life += choice.life
+                penalty += choice.penalty
+                made += len(choice.mana)
+                for mana in choice.mana:
+                    avail[mana] += 1
+            if not self.covers(avail, colored, generic):
+                continue
+            safe = min(safe or (life, penalty, taps, made), (life, penalty, taps, made))
+            few = min(few or (taps, life, penalty, made), (taps, life, penalty, made))
+        return safe, few
+
+    def test_resolvedor_bate_com_a_forca_bruta(self):
+        payable = 0
+        for seed in range(1, 501):
+            slots, pool, sources = self.case(seed)
+            safe, few = self.brute(slots, pool, sources)
+            for prefer, expected in (('safe', safe), ('few', few)):
+                solution = solve(slots, pool, sources, prefer=prefer, node_limit=20000)
+                label = 'semente %d (%s)' % (seed, prefer)
+                self.assertTrue(solution.exhaustive, label)
+                self.assertEqual(solution.payable, expected is not None, label)
+                if expected is None:
+                    continue
+                made = sum(len(choice.mana) for _, choice in solution.taps)
+                self.assertEqual(made, solution.generated, label)
+                found = (solution.life, solution.penalty, len(solution.taps), made)
+                if prefer == 'few':
+                    found = (len(solution.taps), solution.life, solution.penalty, made)
+                self.assertEqual(found, expected, label)
+            payable += 1 if safe is not None else 0
+        self.assertGreater(payable, 100)     # o sorteio tem de exercitar os dois lados
+        self.assertLess(payable, 450)
 
 
 class RegistryTests(SimpleTestCase):

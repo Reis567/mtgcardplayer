@@ -9,7 +9,7 @@ Como decide, nesta ordem (modo 'safe', o padrao):
     2. perde o minimo de vida
     3. evita outras consequencias (fonte que nao desvira no proximo turno)
     4. vira o minimo de permanentes
-    5. desperdica o minimo de mana
+    5. gera o minimo de mana (usa a reserva antes e deixa em pe a fonte que gera mais)
     6. guarda as fontes mais versateis (gasta Mountain antes de Command Tower)
 No modo 'few' o item 4 vem antes do 2 (menos permanentes, mesmo custando vida).
 A reserva e sempre usada antes de virar qualquer coisa.
@@ -25,6 +25,7 @@ from .costs import TYPES
 
 ANY = frozenset(TYPES)
 _ORDER = {mana: index for index, mana in enumerate(TYPES)}
+_UNPAID = 10 ** 9   # "posicao" de uma vaga deixada sem pagar: as vagas iguais seguintes tambem ficam
 # Na hora de gastar mana solta no generico: primeiro a incolor, depois as cores
 _SPEND_FIRST = ('C', 'W', 'U', 'B', 'R', 'G')
 
@@ -55,6 +56,7 @@ class Solution:
     life: int = 0
     penalty: int = 0
     surplus: int = 0
+    generated: int = 0     # mana que as fontes viradas geram, somada
     flex: int = 0
     nodes: int = 0
     exhaustive: bool = True
@@ -123,16 +125,16 @@ class _Search:
         self.max_choices = max((len(t['choices']) for t in self.types), default=1)
         self.taps = []          # [(indice do grupo, indice da opcao)]
         self.jokers = []        # vagas com cor que ficaram sem pagar
-        self.life = self.penalty = self.flex = 0
+        self.life = self.penalty = self.flex = self.made = 0
         self.best = None
         self.best_key = None
         self.memo = {}
 
     # ---- ordem de preferencia
-    def key(self, jokers, life, penalty, taps, surplus, flex):
+    def key(self, jokers, life, penalty, taps, generated, flex):
         if self.prefer == 'few':
-            return (jokers, taps, life, penalty, surplus, flex)
-        return (jokers, life, penalty, taps, surplus, flex)
+            return (jokers, taps, life, penalty, generated, flex)
+        return (jokers, life, penalty, taps, generated, flex)
 
     def lower_bound(self, index):
         """A melhor chave que ainda da para alcancar a partir daqui: serve para podar.
@@ -153,7 +155,8 @@ class _Search:
             if amount:
                 more_taps = -(-need // amount)
                 more_flex = more_taps * flex
-        return self.key(len(self.jokers), self.life, self.penalty, len(self.taps) + more_taps, 0, self.flex + more_flex)
+        return self.key(len(self.jokers), self.life, self.penalty, len(self.taps) + more_taps,
+                        self.made + max(0, need), self.flex + more_flex)
 
     # ---- mana solta (reserva primeiro, depois a com restricao, depois a comum)
     def take(self, mana):
@@ -180,6 +183,7 @@ class _Search:
         self.life += choice.life
         self.penalty += choice.penalty
         self.flex += info['flex']
+        self.made += len(choice.mana)
 
     def untap(self, type_index, choice_index):
         info = self.types[type_index]
@@ -192,6 +196,7 @@ class _Search:
         self.life -= choice.life
         self.penalty -= choice.penalty
         self.flex -= info['flex']
+        self.made -= len(choice.mana)
 
     # ---- vagas com cor
     def search(self, index, min_rank):
@@ -216,16 +221,19 @@ class _Search:
             go(0)
             self.give_back(accepted[0], name)
             return
-        # 1) mana que ja esta solta
-        for mana in accepted:
-            rank = _ORDER[mana]
-            if rank < min_rank or self.floating(mana) <= 0:
-                continue
-            name = self.take(mana)
-            go(rank)
-            self.give_back(mana, name)
-            if self.stopped:
-                return
+        # 1) mana que ja esta solta. A ordem entre vagas iguais (min_rank) vale so para as fontes
+        #    viradas: a mana solta pode ter acabado de sair da fonte virada para a vaga gemea
+        #    (terreno de duas manas pagando dois hibridos iguais), e ai nao existia "antes".
+        #    Depois de uma vaga deixada sem pagar, as gemeas tambem ficam (_UNPAID).
+        if min_rank < _UNPAID:
+            for mana in accepted:
+                if self.floating(mana) <= 0:
+                    continue
+                name = self.take(mana)
+                go(min_rank)
+                self.give_back(mana, name)
+                if self.stopped:
+                    return
         # 2) virar uma fonte que gere um tipo aceito
         for type_index, info in enumerate(self.types):
             if self.left[type_index] <= 0:
@@ -247,7 +255,7 @@ class _Search:
                         return
         # 3) nao pagar esta vaga (so vale se nao houver plano que pague tudo)
         self.jokers.append(slot)
-        go(10 ** 9)
+        go(_UNPAID)
         self.jokers.pop()
 
     # ---- generico: o que estiver solto e, se faltar, programacao dinamica nas fontes que restam
@@ -352,11 +360,15 @@ class _Search:
         pool_for_generic = min(self.generic, pool_floating)
         generated_for_generic = from_floating - pool_for_generic
         surplus = (generated_floating - generated_for_generic) + max(0, produced - need)
-        rank = self.key(total_jokers, total_life, total_penalty, total_taps, surplus, self.flex + flex)
+        # Empate em vida e em viradas: ganha o plano que GERA menos mana. E o que usa a reserva
+        # antes (ela se perde na virada do turno) e deixa em pe a fonte que gera mais.
+        generated = self.made + produced
+        rank = self.key(total_jokers, total_life, total_penalty, total_taps, generated, self.flex + flex)
         if self.best_key is not None and rank >= self.best_key:
             return
         self.best_key = rank
         self.best = self.snapshot(chosen, jokers, need, surplus, total_life, total_penalty, self.flex + flex)
+        self.best['generated'] = generated
 
     def snapshot(self, chosen, generic_jokers, need, surplus, life, penalty, flex):
         """Fotografia do plano atual, ja com o generico resolvido."""
@@ -410,5 +422,6 @@ def solve(slots, pool, sources, forced=False, prefer='safe', node_limit=4000):
     if found is None:
         # so acontece se o teto de nos for minusculo: plano vazio, tudo faltando
         found = {'taps': [], 'missing': [frozenset(s) if s is not None else ANY for s in slots],
-                 'pool_used': {}, 'leftover': {}, 'wasted': {}, 'life': 0, 'penalty': 0, 'surplus': 0, 'flex': 0}
+                 'pool_used': {}, 'leftover': {}, 'wasted': {}, 'life': 0, 'penalty': 0, 'surplus': 0, 'flex': 0,
+                 'generated': 0}
     return Solution(nodes=search.nodes, exhaustive=not search.stopped, **found)

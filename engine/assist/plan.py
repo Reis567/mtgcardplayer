@@ -229,8 +229,8 @@ def _missing_text(missing):
 def _rank(solution, prefer):
     taps = len(solution.taps)
     if prefer == 'few':
-        return (len(solution.missing), taps, solution.life, solution.penalty, solution.surplus, solution.flex)
-    return (len(solution.missing), solution.life, solution.penalty, taps, solution.surplus, solution.flex)
+        return (len(solution.missing), taps, solution.life, solution.penalty, solution.generated, solution.flex)
+    return (len(solution.missing), solution.life, solution.penalty, taps, solution.generated, solution.flex)
 
 
 class _Costing:
