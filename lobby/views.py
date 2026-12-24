@@ -48,7 +48,7 @@ def watchable_games(player, now=None):
         seats = list(game.players.all())
         last = plays.get(game.id) or game.created_at
         # Partida so de perfis ocultos ou de teste nao aparece para a turma
-        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.active for seat in seats):
+        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.listed for seat in seats):
             continue
         game.seats = seats
         game.last_play = last
@@ -156,18 +156,19 @@ class LobbyListView(View):
         # So partidas que contam (game/history.py): teste e contra a maquina nao entram no placar
         decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False) & counted_q(
             'gameplayer__game__')
-        ranking = list(PlayerProfile.objects.filter(active=True).annotate(
+        ranking = list(PlayerProfile.people().annotate(
             played=Count('gameplayer', filter=decided),
             won=Count('gameplayer', filter=decided & Q(gameplayer__has_won=True)),
         ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
         me = next((row for row in ranking if row.id == player.id), None)
 
-        recent_games = list(Game.objects.counted().filter(status='finished', winner__player__active=True).select_related(
+        recent_games = list(Game.objects.counted().filter(
+            status='finished', winner__player__active=True, winner__player__is_bot=False).select_related(
             'winner__player', 'winner__deck__commander').prefetch_related('players__player').order_by(
             F('finished_at').desc(nulls_last=True), '-created_at')[:4])
         for game in recent_games:
             game.when = game.finished_at or game.created_at
-            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.active]
+            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.listed]
 
         hero_art = next((deck.commander.image_normal for deck in my_decks
                          if deck.commander and deck.commander.image_normal), '')

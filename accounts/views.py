@@ -80,7 +80,7 @@ def get_current_player(request):
     player_id = parse_uuid(request.session.get(PLAYER_SESSION_KEY))
     if not player_id:
         return None
-    return PlayerProfile.objects.filter(id=player_id, active=True).first()
+    return PlayerProfile.people().filter(id=player_id).first()
 
 
 def get_tab_id(request):
@@ -141,7 +141,7 @@ class ProfilePickerView(View):
     def get(self, request):
         if not has_table_access(request):
             return redirect('login')
-        profiles = PlayerProfile.objects.filter(active=True).annotate(deck_count=Count('decks'))
+        profiles = PlayerProfile.people().annotate(deck_count=Count('decks'))
         return render(request, 'accounts/profiles.html', {
             'profiles': profiles,
             'current': get_current_player(request),
@@ -151,7 +151,7 @@ class ProfilePickerView(View):
     def post(self, request):
         if not has_table_access(request):
             return redirect('login')
-        profile = get_object_or_404(PlayerProfile, id=parse_uuid(request.POST.get('profile_id')), active=True)
+        profile = get_object_or_404(PlayerProfile.people(), id=parse_uuid(request.POST.get('profile_id')))
         if not is_unlocked(request, profile):
             error = None
             wait = pin_locked_for(profile.id)
@@ -298,6 +298,17 @@ class ProfileDetailView(View):
 
         profile = get_object_or_404(PlayerProfile, slug=slug)
         current = get_current_player(request)
+        if profile.is_bot:
+            # PAGINAS: bot nao e jogador: nada de historico, decks ou numeros. Uma pagina curta
+            # dizendo o que ele e, para o endereco (digitado ou vindo de um link) nao dar erro.
+            from engine.bot import LEVEL_NAMES, LEVEL_NOTES
+            return render(request, 'accounts/profile_bot.html', {
+                'profile': profile,
+                'level_name': LEVEL_NAMES.get(profile.bot_level, ''),
+                'level_note': LEVEL_NOTES.get(profile.bot_level, ''),
+                'can_play': bool(current),
+                'active_page': 'lobby',
+            })
         history = player_history(profile)
         insights = player_insights(profile, history)
         self._card_links(insights.get('cards') or [], history['seats'])

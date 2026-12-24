@@ -847,7 +847,7 @@ def group_overview():
 
     ranking = []
     for person in players.values():
-        if not person['player'].active:
+        if not person['player'].listed:
             continue
         person['record'] = record(person['won'], person['games'])
         person['place'] = decimal(average(person['places']))

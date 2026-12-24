@@ -67,6 +67,17 @@ class PlayerProfile(models.Model):
             self.slug = PlayerProfile.unique_slug(self.nickname, exclude_pk=self.pk)
         super().save(*args, **kwargs)
 
+    # PAGINAS: ponto unico de "quem e gente da turma". Toda lista de jogadores (escolha de
+    # perfil, placar, grupo, adversarios, quem pode assistir) passa por aqui: perfil oculto
+    # e perfil de bot ficam de fora, mesmo que um bot apareca ativo por engano.
+    @classmethod
+    def people(cls):
+        return cls.objects.filter(active=True, is_bot=False)
+
+    @property
+    def listed(self):
+        return self.active and not self.is_bot
+
     @property
     def has_pin(self):
         return bool(self.pin_hash)
