@@ -1,6 +1,8 @@
+import json
 import uuid
 from datetime import timedelta
 from io import StringIO
+from unittest import mock
 
 from django.core.management import call_command
 from django.db import connection
@@ -8,12 +10,22 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.views import ACCESS_SESSION_KEY
+from cards.models import Card
 from game.models import Game, GameAction, GamePlayer
 from game.stats import deck_history
 from game.tests import TableTestCase, log, make_card, make_deck, make_game, make_profile
 
+from . import service
 from .models import Deck, DeckCard
-from .service import legal_status, revalidate
+from .service import fold, legal_status, revalidate, store_deck
+
+
+def print_card(name, type_line='Legendary Creature', set_code='tst', **extra):
+    """Como make_card, mas escolhendo a edição (uma impressão da carta)."""
+    return Card.objects.create(
+        scryfall_id=uuid.uuid4(), name=name, type_line=type_line, set_code=set_code,
+        set_name='Edição %s' % set_code.upper(), rarity='rare', **extra)
 
 
 def full_deck(owner, name='Completo', commander=None, extra=()):
@@ -313,3 +325,173 @@ class LegalityTests(TableTestCase):
         call_command('revalidate_decks', stdout=StringIO())
         self.assertFalse(Deck.objects.get(id=deck.id).is_valid)
         self.assertTrue(Deck.objects.get(id=fine.id).is_valid)
+
+
+class CatalogTestCase(TableTestCase):
+    """Catálogo pequeno com os casos que a importação precisa entender."""
+
+    def setUp(self):
+        service.forget_names()
+        self.addCleanup(service.forget_names)
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+        self.chief = make_card('Chefe Verde', 'Legendary Creature \u2014 Elf', color_identity='G', commander_legal='legal')
+        self.forest = print_card('Forest', 'Basic Land \u2014 Forest', color_identity='G', set_code='old', commander_legal='legal')
+        self.ring = print_card('Sol Ring', 'Artifact', mana_cost='{1}', cmc=1, commander_legal='legal', set_code='cmm')
+        self.vault = make_card("Lim-D\u00fbl's Vault", 'Instant', commander_legal='legal')
+        self.goldbug = make_card("Goldbug, Humanity's Ally // Goldbug, Scrappy Scout", 'Legendary Artifact Creature \u2014 Robot',
+                                 layout='transform', commander_legal='legal')
+        self.fire = make_card('Fire // Ice', 'Instant // Instant', layout='split', color_identity='R,U', commander_legal='legal')
+        self.solar = make_card('Solar Ring of Fire', 'Artifact', commander_legal='legal')
+        self.banned = make_card('Anel Proibido', 'Artifact', commander_legal='banned')
+
+    def import_post(self, decklist, commander='Chefe Verde', partner='', name='Importado'):
+        return self.client.post(reverse('deck_import'), {
+            'name': name, 'commander': commander, 'partner': partner, 'decklist': decklist})
+
+    def parse(self, text):
+        return self.client.post(reverse('deck_parse'), data=json.dumps({'decklist': text}), content_type='application/json')
+
+    def contents(self, deck):
+        return {dc.card.name: dc.quantity for dc in deck.cards.select_related('card')}
+
+
+class NameIndexTests(CatalogTestCase):
+    def test_nome_sem_acento_caixa_e_aspas(self):
+        self.assertEqual(fold('Lim-D\u00fbl\u2019s  Vault'), "lim-dul's vault")
+        index = service.name_index()
+        self.assertEqual(index.find("lim-dul's vault"), "Lim-D\u00fbl's Vault")
+        self.assertEqual(index.find('SOL RING'), 'Sol Ring')
+
+    def test_carta_de_duas_faces_pela_frente_ou_inteira(self):
+        index = service.name_index()
+        full = "Goldbug, Humanity's Ally // Goldbug, Scrappy Scout"
+        self.assertEqual(index.find("goldbug, humanity's ally"), full)
+        self.assertEqual(index.find(full), full)
+        for text in ('Fire // Ice', 'Fire/Ice', 'fire /// ice', 'Fire'):
+            self.assertEqual(index.find(text), 'Fire // Ice', text)
+
+    def test_nada_de_carta_parecida(self):
+        index = service.name_index()
+        for text in ('Ring', 'Sol', 'Sideboard', 'Sol Rin', 'Solar Ring'):
+            self.assertIsNone(index.find(text), text)
+        self.assertEqual(index.suggest('Sol Rng')[0], 'Sol Ring')
+        self.assertEqual(index.suggest('Lim Duls Vault'), ["Lim-D\u00fbl's Vault"])
+
+    def test_indice_percebe_carta_nova(self):
+        self.assertIsNone(service.name_index().find('Carta Nova'))
+        make_card('Carta Nova', 'Artifact')
+        service._names['checked'] = 0.0     # como se o intervalo de conferência tivesse passado
+        self.assertEqual(service.name_index().find('Carta Nova'), 'Carta Nova')
+
+    def test_impressao_da_edicao_pedida(self):
+        newer = print_card('Sol Ring', 'Artifact', set_code='new', released_at='2026-01-01')
+        variant = print_card('Sol Ring', 'Artifact', set_code='new', released_at='2026-01-01', is_variant=True)
+        service.forget_names()
+        default, in_set, unknown_set, none = service.find_cards(
+            [('sol ring', ''), ('Sol Ring', 'CMM'), ('Sol Ring', 'zzz'), ('Sol Rng', '')])
+        self.assertEqual((default.id, in_set.id, unknown_set.id, none), (newer.id, self.ring.id, newer.id, None))
+        self.assertNotEqual(default.id, variant.id)
+
+
+class ImportTests(CatalogTestCase):
+    def test_importa_lista_com_nomes_escritos_de_varios_jeitos(self):
+        self.login(self.ana)
+        response = self.import_post("1 sol ring\n1x Lim-Dul's Vault\n1 Goldbug, Humanity's Ally\n96 Forest")
+        deck = Deck.objects.get(name='Importado')
+        self.assertRedirects(response, reverse('deck_detail', args=[deck.id]), fetch_redirect_response=False)
+        self.assertEqual(self.contents(deck), {
+            'Sol Ring': 1, "Lim-D\u00fbl's Vault": 1, "Goldbug, Humanity's Ally // Goldbug, Scrappy Scout": 1, 'Forest': 96})
+        self.assertTrue(deck.is_valid)
+        self.assertEqual((deck.owner, deck.commander, deck.color_identity), (self.ana, self.chief, 'G'))
+
+    def test_duas_linhas_da_mesma_carta_somam(self):
+        self.login(self.ana)
+        self.import_post('1 Sol Ring\n30 Forest\n30 forest\n38 FOREST\n1 Chefe Verde')
+        deck = Deck.objects.get(name='Importado')
+        self.assertEqual(self.contents(deck), {'Sol Ring': 1, 'Forest': 98})
+        self.assertEqual(deck.card_count(), 100)
+        self.assertTrue(deck.is_valid)
+
+    def test_nome_que_nao_existe_nao_vira_carta_parecida(self):
+        self.login(self.ana)
+        response = self.import_post('1 Ring\n1 Sideboard\n97 Forest')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Não encontrei &quot;Ring&quot; no catálogo')
+        self.assertContains(response, 'Não encontrei &quot;Sideboard&quot; no catálogo')
+        self.assertFalse(Deck.objects.exists())
+
+    def test_comandante_que_nao_existe(self):
+        self.login(self.ana)
+        response = self.import_post('99 Forest', commander='Chefe Inventado')
+        self.assertContains(response, 'Não encontrei &quot;Chefe Inventado&quot;')
+        self.assertFalse(Deck.objects.exists())
+
+    def test_erro_no_meio_nao_deixa_deck_pela_metade(self):
+        self.login(self.ana)
+        with mock.patch.object(DeckCard.objects, 'bulk_create', side_effect=RuntimeError('caiu')):
+            with self.assertRaises(RuntimeError):
+                self.import_post('1 Sol Ring\n98 Forest')
+        self.assertFalse(Deck.objects.exists())
+        self.assertFalse(DeckCard.objects.exists())
+
+    def test_deck_fora_das_regras_e_salvo_como_pendente(self):
+        self.login(self.ana)
+        self.import_post('1 Anel Proibido\n1 Fire // Ice\n90 Forest')
+        deck = Deck.objects.get(name='Importado')
+        self.assertFalse(deck.is_valid)
+        self.assertEqual(deck.validation_errors, [
+            '"Anel Proibido" está banida no Commander.',
+            '"Fire // Ice" tem azul e vermelho, fora da identidade de cor do comandante (verde).',
+            'O deck tem 93 cartas contando o comandante. Faltam 7 para fechar em 100.',
+        ])
+
+    def test_poucas_consultas_para_cem_cartas(self):
+        names = ['Carta %03d' % number for number in range(98)]
+        for name in names:
+            make_card(name, 'Artifact', commander_legal='legal', oracle_id=uuid.uuid4())
+        service.forget_names()
+        self.login(self.ana)
+        text = '\n'.join('1 ' + name for name in names) + '\n1 Forest'
+        self.parse(text)        # monta o índice de nomes
+        with CaptureQueriesContext(connection) as reading:
+            cards = self.parse(text).json()['cards']
+        self.assertEqual(len(cards), 99)
+        self.assertLessEqual(len(reading), 8)
+        with CaptureQueriesContext(connection) as saving:
+            self.import_post(text)
+        self.assertLessEqual(len(saving), 14)
+        self.assertTrue(Deck.objects.get(name='Importado').is_valid)
+
+    def test_troca_o_conteudo_de_um_deck_de_uma_vez(self):
+        deck, check = store_deck(self.ana, 'Primeiro', self.chief, None, [(self.ring, 1), (self.forest, 98)])
+        self.assertTrue(check.is_valid)
+        same, check = store_deck(self.ana, 'Segundo', self.chief, None, [(self.forest, 50), (self.forest, 10), (self.chief, 1)], deck=deck)
+        self.assertEqual((same.id, Deck.objects.count(), same.name), (deck.id, 1, 'Segundo'))
+        self.assertEqual(self.contents(same), {'Forest': 60})
+        self.assertFalse(same.is_valid)
+
+
+class ParseApiTests(CatalogTestCase):
+    def test_precisa_de_perfil(self):
+        self.assertEqual(self.parse('1 Sol Ring').status_code, 302)     # sem o código da mesa
+        session = self.client.session
+        session[ACCESS_SESSION_KEY] = True
+        session.save()
+        self.assertIn(self.parse('1 Sol Ring').status_code, (302, 401))     # com o código, sem perfil
+
+    def test_devolve_achadas_e_nao_achadas(self):
+        self.login(self.ana)
+        data = self.parse('1 sol ring\n2 Forest\n3 forest\n1 Ring\n1 Anel Proibido').json()
+        cards = {card['name']: card for card in data['cards']}
+        self.assertEqual(cards['Forest']['qty'], 5)
+        self.assertEqual((cards['Sol Ring']['found'], cards['Sol Ring']['id']), (True, self.ring.id))
+        self.assertFalse(cards['Ring']['found'])
+        self.assertEqual(cards['Anel Proibido']['legal'], 'banned')
+        self.assertEqual(len(data['cards']), 4)
+
+    def test_lista_vazia_ou_estragada(self):
+        self.login(self.ana)
+        self.assertIn('error', self.parse('   ').json())
+        response = self.client.post(reverse('deck_parse'), data='{nada', content_type='application/json')
+        self.assertIn('error', response.json())

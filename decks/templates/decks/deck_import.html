@@ -141,7 +141,7 @@
     <div class="notice notice-error server-note" style="margin-bottom: 18px">
         {% icon 'warning-circle' %}
         <div>
-            <b>O deck não passou na validação do formato Commander.</b>
+            <b>Não deu para salvar o deck.</b>
             {% if error %}<div>{{ error }}</div>{% endif %}
             {% for message in errors %}<div>{{ message.message|default:message }}</div>{% endfor %}
         </div>
@@ -661,7 +661,9 @@
 
     function confirmImport() {
         var deckName = document.getElementById('deckName').value.trim() || selectedCommander.name;
-        var decklistText = deckWithoutCommanders().map(function (c) { return c.qty + ' ' + c.name; }).join('\n');
+        // Só o que existe no catálogo: as não encontradas ficam de fora, como a tela avisou
+        var decklistText = deckWithoutCommanders().filter(function (c) { return c.found; })
+            .map(function (c) { return c.qty + ' ' + c.name; }).join('\n');
 
         document.getElementById('formDeckName').value = deckName;
         document.getElementById('formCommander').value = selectedCommander.name;

@@ -11,90 +11,76 @@ from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
 from cards.models import Card
 from .models import Deck, DeckCard
-from engine.validators import (
-    parse_decklist, validate_commander_deck, can_pair, pair_needs, is_background,
-)
-from .service import card_info, legal_status, revalidate
+from engine.validators import parse_decklist, can_pair, pair_needs
+from .service import DeckError, card_info, find_cards, legal_status, revalidate, store_deck
+
+# Uma lista de deck não passa disso nem com comentários e edição em cada linha
+MAX_LIST_CHARS = 60000
+
+
+def card_payload(card, status=''):
+    """Carta no formato que as telas de importar e de editar usam."""
+    return {
+        'id': card.id,
+        'name': card.name,
+        'type_line': card.type_line or '',
+        'oracle_text': card.oracle_text or '',
+        'mana_cost': card.mana_cost or '',
+        'color_identity': card.color_identity or '',
+        'image_small': card.image_small or '',
+        'image_normal': card.image_normal or '',
+        'set_code': card.set_code or '',
+        'legal': status,
+    }
 
 
 class ParseDecklistView(View):
-    """API para parsear lista de cartas e retornar info"""
+    """Lê a lista colada e devolve as cartas achadas e as que não existem no catálogo"""
 
     def post(self, request):
+        if not get_current_player(request):
+            return JsonResponse({'error': 'Escolha um perfil para continuar.'}, status=401)
         try:
             data = json.loads(request.body)
-            decklist_text = data.get('decklist', '').strip()
+        except ValueError:
+            return JsonResponse({'error': 'Pedido inválido.'})
+        decklist_text = str(data.get('decklist') or '').strip() if isinstance(data, dict) else ''
+        if not decklist_text:
+            return JsonResponse({'error': 'A lista está vazia.'})
+        if len(decklist_text) > MAX_LIST_CHARS:
+            return JsonResponse({'error': 'A lista é grande demais para um deck.'})
 
-            if not decklist_text:
-                return JsonResponse({'error': 'Lista vazia'})
+        parsed, ignored = parse_decklist(decklist_text)
+        if not parsed:
+            return JsonResponse({'error': 'Não achei nenhuma carta na lista.'})
 
-            # Parse the decklist
-            parsed, ignored = parse_decklist(decklist_text)
+        found = find_cards([(name, '') for _qty, name in parsed])
+        status = legal_status(found)
 
-            if not parsed:
-                return JsonResponse({'error': 'Nenhuma carta encontrada na lista'})
+        # Duas linhas que dão na mesma carta viram uma só, com as quantidades somadas
+        cards, by_name = [], {}
+        for (qty, name), card in zip(parsed, found):
+            if card is None:
+                cards.append({'qty': qty, 'name': name, 'found': False})
+            elif card.name in by_name:
+                by_name[card.name]['qty'] += qty
+            else:
+                entry = dict(card_payload(card, status.get(card.id, '')), qty=qty, found=True)
+                by_name[card.name] = entry
+                cards.append(entry)
 
-            # Look up each card in the database
-            cards = []
-            found = {}
-            for qty, name in parsed:
-                # Try exact match first
-                card = Card.objects.filter(name__iexact=name).first()
+        # Quem pode dividir o comando com quem, entre as cartas da lista
+        infos = {card.name: card_info(card) for card in found if card}
+        needs = {name: pair_needs(info) for name, info in infos.items()}
+        able = [name for name, value in needs.items() if value]
+        pairs = {
+            name: [other for other in able if other != name and can_pair(infos[name], infos[other])]
+            for name in able
+        }
+        for entry in by_name.values():
+            entry['pair_needs'] = needs.get(entry['name'], [])
 
-                # If not found, try matching the front face of double-faced cards (Name // OtherName)
-                if not card:
-                    card = Card.objects.filter(name__istartswith=name + ' //').first()
-
-                # If still not found, try a more flexible search (contains)
-                if not card:
-                    card = Card.objects.filter(name__icontains=name).first()
-
-                card_data = {
-                    'qty': qty,
-                    'name': name,
-                    'found': card is not None,
-                }
-
-                if card:
-                    card_data.update({
-                        'name': card.name,  # Use exact name from DB
-                        'type_line': card.type_line or '',
-                        'oracle_text': card.oracle_text or '',
-                        'mana_cost': card.mana_cost or '',
-                        'color_identity': card.color_identity or '',
-                        'image_small': card.image_small or '',
-                        'image_normal': card.image_normal or '',
-                    })
-
-                    found[card.name] = {
-                        'name': card.name, 'type_line': card.type_line,
-                        'oracle_text': card.oracle_text, 'power': card.power,
-                    }
-
-                cards.append(card_data)
-
-            # Quem pode dividir o comando com quem, entre as cartas da lista
-            needs = {name: pair_needs(info) for name, info in found.items()}
-            able = [name for name, value in needs.items() if value]
-            pairs = {
-                name: [other for other in able if other != name and can_pair(found[name], found[other])]
-                for name in able
-            }
-            for card_data in cards:
-                if card_data['found']:
-                    card_data['pair_needs'] = needs.get(card_data['name'], [])
-
-            return JsonResponse({
-                'cards': cards,
-                'pairs': pairs,
-                'ignored': ignored,
-                'total': len(cards)
-            })
-
-        except json.JSONDecodeError:
-            return JsonResponse({'error': 'JSON invalido'})
-        except Exception as e:
-            return JsonResponse({'error': str(e)})
+        return JsonResponse({'cards': cards, 'pairs': pairs, 'ignored': ignored, 'total': len(cards)})
 
 
 class DeckListView(View):
@@ -143,109 +129,45 @@ class DeckImportView(View):
 
         deck_name = request.POST.get('name', 'Meu Deck').strip()[:100]
         commander_name = request.POST.get('commander', '').strip()
-        partner_name = request.POST.get('partner', '').strip() or None
+        partner_name = request.POST.get('partner', '').strip()
         decklist_text = request.POST.get('decklist', '').strip()
 
+        def again(**problem):
+            return render(request, 'decks/deck_import.html', dict(problem, player=player, tab_id=tab_id, form_data={
+                'name': deck_name, 'commander': commander_name, 'partner': partner_name or None,
+                'decklist': decklist_text,
+            }))
+
         if not commander_name:
-            return render(request, 'decks/deck_import.html', {
-                'player': player,
-                'tab_id': tab_id,
-                'error': 'Nome do comandante e obrigatorio',
-                'form_data': {
-                    'name': deck_name,
-                    'commander': commander_name,
-                    'partner': partner_name,
-                    'decklist': decklist_text
-                }
-            })
-
+            return again(error='Diga quem é o comandante do deck.')
         if not decklist_text:
-            return render(request, 'decks/deck_import.html', {
-                'player': player,
-                'tab_id': tab_id,
-                'error': 'Lista de cartas e obrigatoria',
-                'form_data': {
-                    'name': deck_name,
-                    'commander': commander_name,
-                    'partner': partner_name,
-                    'decklist': decklist_text
-                }
-            })
+            return again(error='Cole a lista de cartas do deck.')
+        if len(decklist_text) > MAX_LIST_CHARS:
+            return again(error='A lista é grande demais para um deck.')
 
-        # Funcao de lookup (suporta cartas de duas faces como "Name // OtherName")
-        def card_lookup(name):
-            card = Card.objects.filter(name__iexact=name).first()
-            if not card:
-                card = Card.objects.filter(name__istartswith=name + ' //').first()
-            if not card:
-                card = Card.objects.filter(name__icontains=name).first()
-            if card:
-                return card_info(card, legal_status([card])[card.id])
-            return None
-
-        # O Background sempre fica como segundo comandante, nao importa a ordem do clique
-        if partner_name:
-            first, second = card_lookup(commander_name), card_lookup(partner_name)
-            if first and second and is_background(first) and not is_background(second):
-                commander_name, partner_name = partner_name, commander_name
-
-        # Parsear e validar
         parsed, _ = parse_decklist(decklist_text)
-        result = validate_commander_deck(parsed, commander_name, card_lookup, partner_name)
+        wanted = [(commander_name, '')] + ([(partner_name, '')] if partner_name else []) + [(name, '') for _qty, name in parsed]
+        found = find_cards(wanted)
+        commander = found[0]
+        partner = found[1] if partner_name else None
+        cards = found[2 if partner_name else 1:]
 
-        if not result.is_valid:
-            return render(request, 'decks/deck_import.html', {
-                'player': player,
-                'tab_id': tab_id,
-                'errors': result.errors,
-                'warnings': result.warnings,
-                'form_data': {
-                    'name': deck_name,
-                    'commander': commander_name,
-                    'partner': partner_name,
-                    'decklist': decklist_text
-                }
-            })
+        # Nada de carta "parecida": o que não existe no catálogo volta para o jogador corrigir
+        missing = [name for (_qty, name), card in zip(parsed, cards) if card is None]
+        if commander is None:
+            missing.insert(0, commander_name)
+        if partner_name and partner is None:
+            missing.insert(0, partner_name)
+        if missing:
+            return again(errors=['Não encontrei "%s" no catálogo. Confira o nome em inglês.' % name for name in missing[:12]]
+                         + (['E mais %d que não encontrei.' % (len(missing) - 12)] if len(missing) > 12 else []))
 
-        # Criar deck - usar mesma logica de lookup para cartas de duas faces
-        commander = Card.objects.filter(name__iexact=commander_name).first()
-        if not commander:
-            commander = Card.objects.filter(name__istartswith=commander_name + ' //').first()
-        if not commander:
-            commander = Card.objects.filter(name__icontains=commander_name).first()
-
-        partner = None
-        if partner_name:
-            partner = Card.objects.filter(name__iexact=partner_name).first()
-            if not partner:
-                partner = Card.objects.filter(name__istartswith=partner_name + ' //').first()
-            if not partner:
-                partner = Card.objects.filter(name__icontains=partner_name).first()
-
-        deck = Deck.objects.create(
-            owner=player,
-            name=deck_name,
-            commander=commander,
-            partner_commander=partner,
-            color_identity=result.color_identity,
-            raw_decklist=decklist_text,
-            is_valid=True,
-        )
-
-        # Adicionar cartas - usar mesma logica de lookup para cartas de duas faces
-        for qty, name in parsed:
-            if name.lower() == commander_name.lower():
-                continue
-            if partner_name and name.lower() == partner_name.lower():
-                continue
-
-            card = Card.objects.filter(name__iexact=name).first()
-            if not card:
-                card = Card.objects.filter(name__istartswith=name + ' //').first()
-            if not card:
-                card = Card.objects.filter(name__icontains=name).first()
-            if card:
-                DeckCard.objects.create(deck=deck, card=card, quantity=qty)
+        try:
+            deck, _check = store_deck(
+                player, deck_name, commander, partner,
+                [(card, qty) for (qty, _name), card in zip(parsed, cards)], source=decklist_text)
+        except DeckError as problem:
+            return again(error=str(problem))
 
         redirect_url = f'/decks/{deck.id}/?tab={tab_id}' if tab_id else f'/decks/{deck.id}/'
         return redirect(redirect_url)
