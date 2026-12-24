@@ -1207,6 +1207,31 @@
         .cf-actions .cf-ok kbd { color: #1a1406; background: rgba(26, 20, 6, .14); border-color: rgba(26, 20, 6, .3); }
         .cf-dialog.is-danger .cf-ok { color: #fff; background: linear-gradient(180deg, #dd6a59, var(--blood)); border-color: var(--blood); }
         .cf-dialog.is-danger .cf-ok kbd { color: #fff; background: rgba(0, 0, 0, .18); border-color: rgba(0, 0, 0, .3); }
+
+        /* CONFORTO: vida. O numero abre uma janela para digitar o total ou a diferenca */
+        .player-life .life { cursor: pointer; border-radius: 7px; transition: background .14s, box-shadow .14s; }
+        .player-life .life:hover, .player-life .life.cf-open { background: var(--ink-3); box-shadow: 0 0 0 1px var(--line); }
+        .player-life button.cf-life5 { display: none; width: auto; min-width: 30px; padding: 0 6px; border-radius: 999px; font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .player-life button.cf-life5.is-down:hover { color: #f0a093; border-color: rgba(207, 86, 69, .6); }
+        .player-life button.cf-life5.is-up:hover { color: #a5dcb6; border-color: rgba(102, 181, 127, .6); }
+        @container area (min-width: 1000px) { .player-life button.cf-life5 { display: grid; } }
+        .cf-life { position: fixed; z-index: 4600; width: 256px; max-width: calc(100vw - 16px); padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--ink-2); box-shadow: var(--shadow-pop); animation: pop .16s var(--ease); }
+        .cf-life[hidden] { display: none; }
+        .cf-life-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: .8rem; color: var(--bone-2); }
+        .cf-life-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cf-life-head b { font-size: 1.35rem; line-height: 1; color: var(--bone); font-variant-numeric: tabular-nums; }
+        .cf-life .cf-input { height: 40px; text-align: center; }
+        .cf-life-set, .cf-life-quick { display: grid; gap: 5px; margin-top: 7px; }
+        .cf-life-set { grid-template-columns: repeat(3, 1fr); }
+        .cf-life-quick { grid-template-columns: repeat(6, 1fr); }
+        .cf-life button { min-height: 34px; padding: 0 4px; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bone-2); background: var(--ink-3); border: 1px solid var(--line); border-radius: 8px; transition: color .14s, border-color .14s, background .14s; }
+        .cf-life button:hover:not(:disabled) { color: var(--bone); background: var(--ink-4); }
+        .cf-life button:disabled { opacity: .45; cursor: default; }
+        .cf-life button.is-down:hover:not(:disabled) { color: #f0a093; border-color: rgba(207, 86, 69, .6); }
+        .cf-life button.is-up:hover:not(:disabled) { color: #a5dcb6; border-color: rgba(102, 181, 127, .6); }
+        .cf-life button.is-default:not(:disabled) { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); border-color: var(--brass-hi); }
+        .cf-life button.is-default:hover:not(:disabled) { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); border-color: var(--brass-hi); filter: brightness(1.08); }
+        .cf-life .cf-hint { min-height: 0; margin-top: 8px; }
         /* ===== CONFORTO: fim do bloco ===== */
 
         /* Avisos rapidos */
@@ -8624,6 +8649,202 @@
             askConfirm('Conceder a partida?', 'Você sai da partida e os outros continuam jogando.', 'Conceder', true)
                 .then(ok => { if (ok) sendAction('concede'); });
         }
+
+        // CONFORTO: ganchos. O pacote redesenha o que e dele depois que a mesa e desenhada e ouve as
+        // mensagens novas do servidor, sem mexer nas funcoes da mesa.
+        const cfAfterRender = [];   // funcoes chamadas depois de cada desenho da mesa
+        const cfOnMessage = {};     // tipo da mensagem -> funcao
+        const renderPlayersGridCfBase = renderPlayersGrid;
+        renderPlayersGrid = function(forceRender = false) {
+            const result = renderPlayersGridCfBase(forceRender);
+            if (gameState) cfAfterRender.forEach(apply => { try { apply(); } catch (err) { console.error(err); } });
+            return result;
+        };
+        const handleMessageCfBase = handleMessage;
+        handleMessage = function(data) {
+            handleMessageCfBase(data);
+            const listener = data && cfOnMessage[data.type];
+            if (listener) { try { listener(data); } catch (err) { console.error(err); } }
+        };
+
+        // CONFORTO: vida. Clicar no numero abre a janela de vida: digitar o total (32) ou a diferenca
+        // (-7, +3), ou usar os atalhos de 1, 5 e 10. Cada mudanca e uma mensagem so para o servidor.
+        let cfLifeSeat = null;   // assento da janela de vida aberta
+
+        function cfLifeParse(raw) {
+            const match = /^([+-]?)(\d{1,4})$/.exec(String(raw).replace(/\s+/g, '').replace('−', '-'));
+            return match ? { sign: match[1], number: Number(match[2]) } : null;
+        }
+
+        // change: { delta } soma ou tira; { value } define o total
+        function cfLifeApply(seat, change) {
+            const target = findPlayerBySeat(seat);
+            if (!target) return;
+            if (change.delta !== undefined) {
+                if (change.delta) changeLife(seat, change.delta);
+                return;
+            }
+            if (change.value === target.life) return;
+            const send = () => sendAction('change_life', { target_seat: seat, value: change.value });
+            if (target.is_alive && change.value <= 0) {
+                const who = seat === mySeat ? 'Você fica' : `${target.nickname} fica`;
+                askConfirm(seat === mySeat ? 'Sair da partida?' : `Tirar ${target.nickname} da partida?`,
+                    `${who} com ${change.value} de vida e sai da partida.`, 'Confirmar', true).then(ok => { if (ok) send(); });
+                return;
+            }
+            send();
+        }
+
+        function cfLifeBox() {
+            let box = document.getElementById('cfLifeBox');
+            if (box) return box;
+            box = document.createElement('div');
+            box.id = 'cfLifeBox';
+            box.className = 'cf-life';
+            box.hidden = true;
+            box.setAttribute('role', 'dialog');
+            box.innerHTML = `
+                <div class="cf-life-head"><span></span><b></b></div>
+                <input class="cf-input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="32, -7 ou +3" aria-label="Total de vida ou diferença">
+                <div class="cf-life-set">
+                    <button type="button" class="is-down" data-mode="lose" title="Tira da vida o número digitado">Perder</button>
+                    <button type="button" class="is-up" data-mode="gain" title="Soma à vida o número digitado">Ganhar</button>
+                    <button type="button" data-mode="set" title="A vida passa a ser o número digitado">Definir</button>
+                </div>
+                <div class="cf-life-quick">
+                    ${[-10, -5, -1, 1, 5, 10].map(n => `<button type="button" class="${n < 0 ? 'is-down' : 'is-up'}" data-delta="${n}">${n < 0 ? '−' : '+'}${Math.abs(n)}</button>`).join('')}
+                </div>
+                <p class="cf-hint"></p>`;
+            const input = box.querySelector('input');
+            box._refresh = () => {
+                const parsed = cfLifeParse(input.value);
+                // O botao dourado e o que o Enter faz
+                const byEnter = !parsed ? '' : parsed.sign === '-' ? 'lose' : parsed.sign === '+' ? 'gain' : 'set';
+                box.querySelectorAll('.cf-life-set button').forEach(button => {
+                    button.disabled = !parsed;
+                    button.classList.toggle('is-default', button.dataset.mode === byEnter);
+                });
+                const hint = box.querySelector('.cf-hint');
+                hint.classList.remove('is-error');
+                hint.textContent = !parsed ? 'Digite o total (32) ou a diferença (-7, +3).'
+                    : parsed.sign ? `Enter ${parsed.sign === '-' ? 'tira' : 'soma'} ${parsed.number}.`
+                    : `Enter define a vida em ${parsed.number}.`;
+            };
+            input.addEventListener('input', box._refresh);
+            box.addEventListener('click', e => {
+                const button = e.target.closest('button');
+                if (!button || cfLifeSeat === null) return;
+                if (button.dataset.delta) cfLifeApply(cfLifeSeat, { delta: Number(button.dataset.delta) });
+                else cfLifeSubmit(button.dataset.mode);
+            });
+            document.body.appendChild(box);
+            return box;
+        }
+
+        // mode: 'lose', 'gain' ou 'set'; sem mode vale o sinal digitado (sem sinal define o total)
+        function cfLifeSubmit(mode) {
+            const box = cfLifeBox();
+            const input = box.querySelector('input');
+            const parsed = cfLifeParse(input.value);
+            if (!parsed || cfLifeSeat === null) {
+                const hint = box.querySelector('.cf-hint');
+                hint.textContent = 'Digite um número, como 32, -7 ou +3.';
+                hint.classList.add('is-error');
+                input.focus();
+                return;
+            }
+            const seat = cfLifeSeat;
+            const how = mode || (parsed.sign === '-' ? 'lose' : parsed.sign === '+' ? 'gain' : 'set');
+            closeLifeBox();
+            if (how === 'lose') cfLifeApply(seat, { delta: -parsed.number });
+            else if (how === 'gain') cfLifeApply(seat, { delta: parsed.number });
+            else cfLifeApply(seat, { value: parsed.sign === '-' ? -parsed.number : parsed.number });
+        }
+
+        function openLifeBox(seat, anchor) {
+            if (!findPlayerBySeat(seat)) return;
+            const box = cfLifeBox();
+            closeLifeBox();
+            cfLifeSeat = seat;
+            box.hidden = false;
+            anchor.classList.add('cf-open');
+            box.querySelector('input').value = '';
+            box._refresh();
+            cfLifeRefresh();
+            const rect = anchor.getBoundingClientRect();
+            const width = box.offsetWidth, height = box.offsetHeight;
+            let top = rect.bottom + 8;
+            if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 8);
+            box.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2)) + 'px';
+            box.style.top = top + 'px';
+            // No toque o teclado so sobe se o jogador tocar no campo: os atalhos ficam a vista
+            if (!window.matchMedia('(pointer: coarse)').matches) box.querySelector('input').focus();
+        }
+
+        function closeLifeBox() {
+            const box = document.getElementById('cfLifeBox');
+            if (box) box.hidden = true;
+            cfLifeSeat = null;
+            document.querySelectorAll('.player-life .life.cf-open').forEach(el => el.classList.remove('cf-open'));
+        }
+
+        // Depois de cada desenho: atalhos de 5 ao lado do + e do - (so aparecem em area larga) e o total na janela
+        function cfLifeRefresh() {
+            document.querySelectorAll('.player-life').forEach(wrap => {
+                const life = wrap.querySelector('.life');
+                if (life && !life.title) life.title = 'Clique para digitar a vida, ou somar e tirar de 5 em 5';
+                const down = wrap.querySelector('.life-down'), up = wrap.querySelector('.life-up');
+                if (!down || !up || wrap.querySelector('.cf-life5')) return;
+                down.title = 'Perder 1 de vida (com Shift, 5)';
+                up.title = 'Ganhar 1 de vida (com Shift, 5)';
+                down.insertAdjacentHTML('beforebegin', '<button type="button" class="cf-life5 is-down" data-delta="-5" title="Perder 5 de vida">−5</button>');
+                up.insertAdjacentHTML('afterend', '<button type="button" class="cf-life5 is-up" data-delta="5" title="Ganhar 5 de vida">+5</button>');
+            });
+            if (cfLifeSeat === null) return;
+            const target = findPlayerBySeat(cfLifeSeat);
+            if (!target) { closeLifeBox(); return; }
+            const box = cfLifeBox();
+            box.querySelector('.cf-life-head span').textContent = cfLifeSeat === mySeat ? 'Sua vida' : `Vida de ${target.nickname}`;
+            box.querySelector('.cf-life-head b').textContent = target.life;
+        }
+        cfAfterRender.push(cfLifeRefresh);
+
+        // Antes dos cliques da mesa: o numero abre a janela, -5 e +5 agem direto e Shift no - e no + vale 5
+        document.addEventListener('click', function(e) {
+            const wrap = e.target.closest ? e.target.closest('.player-area .player-life') : null;
+            if (!wrap || arrowMode || document.body.classList.contains('attach-mode')) return;
+            const seat = Number(wrap.closest('.player-area').dataset.seat);
+            const five = e.target.closest('.cf-life5');
+            const life = e.target.closest('.life');
+            const step = e.shiftKey ? e.target.closest('.life-down, .life-up') : null;
+            if (!five && !life && !step) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (five) changeLife(seat, Number(five.dataset.delta));
+            else if (step) changeLife(seat, step.classList.contains('life-up') ? 5 : -5);
+            else if (cfLifeSeat === seat) closeLifeBox();
+            else openLifeBox(seat, life);
+        }, true);
+
+        document.addEventListener('pointerdown', function(e) {
+            if (cfLifeSeat === null || !e.target.closest) return;
+            if (!e.target.closest('#cfLifeBox, .player-life .life, .cf-dialog')) closeLifeBox();
+        }, true);
+
+        document.addEventListener('keydown', function(e) {
+            if (cfLifeSeat === null || cfDialogNow) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeLifeBox();
+            } else if (e.key === 'Enter' && e.target.closest && e.target.closest('#cfLifeBox input')) {
+                e.preventDefault();
+                e.stopPropagation();
+                cfLifeSubmit();
+            }
+        }, true);
+
+        window.addEventListener('resize', closeLifeBox);
         // ===== CONFORTO: fim do bloco =====
 
         // ===== UNTAP ALL =====
