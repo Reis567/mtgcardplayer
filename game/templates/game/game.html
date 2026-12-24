@@ -1279,6 +1279,12 @@
         @media (max-width: 700px) { .cf-banner { top: 96px; padding: 10px 16px 10px 12px; } .cf-banner b { font-size: 1.2rem; } }
         @media (prefers-reduced-motion: reduce) { .cf-banner, body.cf-turn-flash .player-area.is-me.active-turn, body.cf-turn-flash .turn-info.my-turn .active { animation: none; } }
         .cf-settings-note { margin: -2px 0 8px 28px; font-size: .76rem; line-height: 1.35; color: var(--bone-3); }
+
+        /* CONFORTO: mulligan London. O numero mostra a ordem em que as cartas vao para o fundo */
+        .mulligan-card.selected[data-order]::after { content: attr(data-order); position: absolute; top: 6px; left: 6px; display: grid; place-items: center; width: 24px; height: 24px;
+            font-size: .8rem; font-weight: 700; color: #fff; background: var(--blood); border-radius: 50%; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
+        .mulligan-modal p { max-width: 640px; text-align: center; }
+        .mulligan-modal .mulligan-info { flex-wrap: wrap; justify-content: center; }
         /* ===== CONFORTO: fim do bloco ===== */
 
         /* Avisos rapidos */
@@ -1857,11 +1863,13 @@
     <!-- Mulligan -->
     <div class="mulligan-modal" id="mulliganModal">
         <h3>Mulligan</h3>
-        <p id="mulliganInstructions">Selecione as cartas para devolver ao topo da biblioteca</p>
+        <p id="mulliganInstructions">Escolha as cartas para devolver ao fundo da biblioteca</p>
         <div class="mulligan-cards" id="mulliganCards"></div>
         <div class="mulligan-info">
             <span class="mulligan-count" id="mulliganSelectionCount">0 / 1 selecionadas</span>
-            <button class="confirm" id="mulliganConfirmBtn" onclick="confirmMulligan()" disabled>Confirmar</button>
+            <button class="confirm" id="mulliganConfirmBtn" onclick="confirmMulligan()" disabled>Ficar com esta mão</button>
+            <!-- CONFORTO: outro mulligan sem sair da janela -->
+            <button type="button" id="mulliganAgainBtn" onclick="performMulligan()">{% icon 'shuffle' %} Mulligan de novo</button>
         </div>
     </div>
 
@@ -5770,9 +5778,11 @@
         }
 
         function showLibraryContextMenu(e) {
-            const mulliganLabel = mulliganCount === 0
-                ? 'Mulligan (compra 7, devolve 1)'
-                : `Mulligan (compra 7, devolve ${mulliganCount + 1})`;
+            // CONFORTO: o custo do proximo mulligan vem da contagem gravada no servidor
+            const mulliganCost = cfMulliganNextCost();
+            const mulliganLabel = mulliganCost === 0
+                ? 'Mulligan (compra 7, grátis)'
+                : `Mulligan (compra 7, devolve ${mulliganCost} ao fundo)`;
 
             showContextMenu(e, [
                 { label: 'Comprar carta', action: "sendAction('draw_card'); hideContextMenu();" },
@@ -5819,50 +5829,20 @@
         let mulliganSelection = new Set(); // Cards selected to return in mulligan
 
         function performMulligan() {
-            // Step 1: Return all hand cards to library
-            const zones = gameState.zones_data[mySeat];
-            if (zones && zones.hand) {
-                zones.hand.forEach(card => {
-                    sendAction('move_card', { object_id: card.id, zone: 'library' });
-                });
-            }
-
-            // Step 2: Shuffle library
-            sendAction('shuffle_library');
-            animateShuffle();
-
-            // Step 3: Draw 7 cards
-            for (let i = 0; i < 7; i++) {
-                sendAction('draw_card');
-            }
-
-            // Step 4: Increment mulligan count and set pending cards to return
-            mulliganCount++;
-            mulliganPending = mulliganCount;
-
-            // Wait for cards to appear in hand, then show modal
-            waitForHandCards(7, () => {
-                showMulliganModal();
+            // CONFORTO: mulligan London numa jogada so, feita no servidor: a mao volta para a
+            // biblioteca, que e embaralhada, e o jogador compra 7. A contagem fica gravada na partida
+            // e a janela das cartas do fundo abre pelo estado que o servidor manda (cfMulliganSync).
+            const number = cfMulliganInfo().count + 1;
+            const cost = cfMulliganNextCost();
+            askConfirm(`Fazer o ${number}º mulligan?`,
+                'Sua mão volta para a biblioteca, que é embaralhada, e você compra 7 cartas. ' + (cost
+                    ? `Se ficar com a nova mão, devolve ${cost} ${cost === 1 ? 'carta' : 'cartas'} ao fundo da biblioteca.`
+                    : 'Este não custa carta.'),
+                'Fazer mulligan').then(ok => {
+                if (!ok || !sendAction('mulligan')) return;
+                animateShuffle();
+                if (!cost) showToast('Mulligan grátis: nova mão de 7 cartas.', false);
             });
-        }
-
-        function waitForHandCards(expectedCount, callback, maxAttempts = 20) {
-            let attempts = 0;
-            const check = () => {
-                attempts++;
-                const zones = gameState.zones_data[mySeat];
-                const handCount = zones && zones.hand ? zones.hand.length : 0;
-
-                if (handCount >= expectedCount) {
-                    callback();
-                } else if (attempts < maxAttempts) {
-                    setTimeout(check, 300);
-                } else {
-                    // Fallback: show modal anyway after max attempts
-                    callback();
-                }
-            };
-            setTimeout(check, 500);
         }
 
         function showMulliganModal() {
@@ -5872,7 +5852,9 @@
 
             mulliganSelection.clear();
 
-            instructions.textContent = `Selecione ${mulliganPending} carta${mulliganPending > 1 ? 's' : ''} para devolver ao topo da biblioteca`;
+            // CONFORTO: as cartas escolhidas vao para o FUNDO, na ordem dos cliques
+            instructions.textContent = `${cfMulliganInfo().count}º mulligan: escolha ${mulliganPending} ${mulliganPending > 1 ? 'cartas' : 'carta'} da nova mão para o fundo da biblioteca`
+                + (mulliganPending > 1 ? ', na ordem em que devem ficar (a última escolhida fica por baixo).' : '.');
 
             // Get current hand
             const zones = gameState.zones_data[mySeat];
@@ -5884,7 +5866,7 @@
                              onmouseenter="showCardHoverPreview(event, '${imageUrl}')"
                              onmousemove="updateCardHoverPosition(event)"
                              onmouseleave="hideCardHoverPreview()">
-                            <img src="${imageUrl}" alt="${card.name || 'Card'}" draggable="false">
+                            <img src="${imageUrl}" alt="${escapeHtml(card.name || 'Carta')}" draggable="false">
                         </div>`;
             }).join('');
 
@@ -5914,18 +5896,24 @@
 
             // Enable confirm button only when exact count is selected
             btn.disabled = mulliganSelection.size !== mulliganPending;
+
+            // CONFORTO: cada carta escolhida mostra a posicao em que vai para o fundo
+            const order = [...mulliganSelection];
+            document.querySelectorAll('#mulliganCards .mulligan-card').forEach(el => {
+                const position = order.indexOf(el.dataset.id);
+                if (position >= 0) el.dataset.order = position + 1;
+                else delete el.dataset.order;
+            });
         }
 
         function confirmMulligan() {
             if (mulliganSelection.size !== mulliganPending) return;
 
-            // Move selected cards to top of library
-            mulliganSelection.forEach(cardId => {
-                sendAction('move_card', { object_id: cardId, zone: 'library', to_top: true });
-            });
-
-            // Close modal
-            closeMulliganModal();
+            // CONFORTO: uma mensagem so. O servidor confere a contagem e poe as cartas no fundo,
+            // na ordem escolhida; a janela fecha quando o estado novo chegar (cfMulliganSync).
+            if (sendAction('mulligan_keep', { object_ids: [...mulliganSelection] })) {
+                document.getElementById('mulliganConfirmBtn').disabled = true;
+            }
         }
 
         function closeMulliganModal() {
@@ -9187,6 +9175,51 @@
             hideCardHoverPreview();
             moveCard(el.dataset.id, 'battlefield');
         }, true);
+
+        // CONFORTO: mulligan London feito no servidor. A contagem e as cartas devidas vem no estado da
+        // partida, entao a escolha das cartas do fundo reaparece depois de F5 ou em outro aparelho.
+        let cfMullSig = '';
+
+        function cfMulliganInfo() {
+            const saved = ((gameState && gameState.mulligans) || {})[mySeat] || {};
+            const hand = ((gameState && gameState.zones_data[mySeat]) || {}).hand || [];
+            return {
+                count: Number(saved.count) || 0,
+                owed: Math.min(Number(saved.owed) || 0, hand.length),
+                free: Number(gameState && gameState.mulligan_free) || 0,
+                hand,
+            };
+        }
+
+        // Quantas cartas o proximo mulligan custa (em Commander com 3 ou mais jogadores o primeiro e gratis)
+        function cfMulliganNextCost() {
+            const info = cfMulliganInfo();
+            return Math.max(0, info.count + 1 - info.free);
+        }
+
+        function cfMulliganSync() {
+            const info = cfMulliganInfo();
+            mulliganCount = info.count;
+            const modal = document.getElementById('mulliganModal');
+            if (info.owed > 0) {
+                const sig = `${info.count}:${info.owed}:${info.hand.map(card => card.id).sort().join(',')}`;
+                if (sig !== cfMullSig || !modal.classList.contains('show')) {
+                    cfMullSig = sig;
+                    mulliganPending = info.owed;
+                    showMulliganModal();
+                }
+            } else if (cfMullSig) {
+                cfMullSig = '';
+                mulliganPending = 0;
+                closeMulliganModal();
+            }
+        }
+        cfAfterRender.push(cfMulliganSync);
+
+        // O servidor recusou a escolha (a mao mudou, por exemplo): o botao volta a valer
+        cfOnMessage.action_result = function(data) {
+            if (data.action === 'mulligan_keep' && data.result && !data.result.success) updateMulliganUI();
+        };
         // ===== CONFORTO: fim do bloco =====
 
         // ===== UNTAP ALL =====
