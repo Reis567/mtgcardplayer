@@ -745,38 +745,72 @@ const AP = (function () {
     }
 
     // ---------------------------------------------------------------- reserva de mana
+    // MESA: a etiqueta do Auto-Pay e a reserva moram dentro do cabecalho do jogador, junto das
+    // zonas e do relogio (no celular, na linha dos marcadores, que ja existe). Nao ha mais linha
+    // propria: com o Auto-Pay ligado a mesa tem a mesma altura que tem com ele desligado.
+    function phoneLayout() {
+        return window.matchMedia('(max-width: 640px)').matches;
+    }
+
+    function poolText(pool) {
+        return TYPES.filter(mana => pool[mana] > 0).map(mana => `${MANA_NAMES[mana]} ${pool[mana]}`).join(', ');
+    }
+
+    function chipsHtml(player, mine) {
+        const pool = poolOf(player.seat_position);
+        const total = poolTotal(pool);
+        const kinds = TYPES.filter(mana => pool[mana] > 0).length;
+        const on = mine && enabled();
+        let html = '';
+        if (mine) {
+            // (a classe ap-flag so existe com o Auto-Pay ligado: e por ela que os roteiros conferem o estado)
+            const title = on ? 'Auto-Pay ligado: ao jogar uma carta, a mesa sugere o pagamento. Clique para desligar.'
+                : 'Auto-Pay desligado. Clique para ligar: ao jogar uma carta, a mesa sugere o pagamento.';
+            html += `<button type="button" class="ap-chip ap-toggle${on ? ' ap-flag' : ''}" data-ap="toggle" aria-pressed="${on}" aria-label="Auto-Pay ${on ? 'ligado' : 'desligado'}" title="${title}">${UI.icon('magic-wand')}<span>Auto-Pay</span></button>`;
+        }
+        const filled = `<span class="ap-pool-syms">${poolSymbols(pool)}</span><b class="ap-pool-n">${total}</b>`;
+        const shape = `${total ? '' : ' is-empty'}${kinds > 3 ? ' is-many' : ''}`;
+        if (mine && (on || total)) {
+            const title = total ? `Sua reserva de mana (todos veem): ${poolText(pool)}. Clique para ajustar; ela esvazia ao passar o turno.`
+                : 'Sua reserva de mana está vazia. Clique para ajustar; todos veem e ela esvazia ao passar o turno.';
+            html += `<button type="button" class="ap-chip ap-pool${shape}" data-ap="pool" aria-label="Reserva de mana" title="${title}">${UI.icon('drop')}${total ? filled : ''}</button>`;
+        } else if (total) {
+            html += `<span class="ap-chip ap-pool is-readonly${shape}" title="Reserva de mana de ${esc(player.nickname)}: ${poolText(pool)}">${UI.icon('drop')}${filled}</span>`;
+        }
+        return html;
+    }
+
     function drawRows() {
         if (!gameState || !gameState.players) return;
+        const phone = phoneLayout();
         gameState.players.forEach(player => {
             const seat = player.seat_position;
             const area = document.getElementById(`playerArea-${seat}`);
             const header = area && area.querySelector('.player-header');
             if (!header) return;
             const mine = seat === mySeat && !IS_SPECTATOR;
-            const pool = poolOf(seat);
-            const total = poolTotal(pool);
-            const on = mine && enabled();
-            let html = '';
-            if (on) {
-                html += `<button type="button" class="ap-flag" data-ap="settings" title="Auto-Pay ligado: ao jogar uma carta, a mesa sugere o pagamento. Clique para abrir o Assistente de Jogo.">${UI.icon('magic-wand')}Auto-Pay ligado</button>`;
+            const html = chipsHtml(player, mine);
+            let dock = area.querySelector('.ap-dock');
+            if (!html) {
+                if (dock) dock.remove();
+                return;
             }
-            if (mine && (on || total)) {
-                html += `<button type="button" class="ap-pool" data-ap="pool" title="Sua reserva de mana (todos veem). Clique para ajustar; ela esvazia ao passar o turno.">
-                    <span>Reserva</span>${total ? poolSymbols(pool) : '<em>vazia</em>'}${UI.icon('pencil-simple')}</button>`;
-            } else if (total) {
-                html += `<span class="ap-pool is-readonly" title="Reserva de mana de ${esc(player.nickname)}"><span>Reserva</span>${poolSymbols(pool)}</span>`;
+            // Celular: na minha area as zonas do cabecalho somem e a linha dos marcadores ja existe
+            const named = phone && mine ? area.querySelector('.cf-named') : null;
+            const home = named || header.querySelector('.player-zones-mini') || header;
+            if (!dock) {
+                dock = document.createElement('span');
+                dock.className = 'ap-dock';
+                dock.addEventListener('click', onRowClick);
             }
-            let row = area.querySelector('.ap-row');
-            if (!row) {
-                if (!html) return;
-                row = document.createElement('div');
-                row.className = 'ap-row';
-                row.addEventListener('click', onRowClick);
-                header.after(row);
-            }
-            if (row.dataset.sig !== html) {
-                row.dataset.sig = html;
-                row.innerHTML = html;
+            if (dock.parentNode !== home) {
+                if (named) home.appendChild(dock);
+                else home.insertBefore(dock, home.firstChild);
+            } else if (named && home.lastElementChild !== dock) home.appendChild(dock);
+            dock.classList.toggle('is-named', !!named);
+            if (dock.dataset.sig !== html) {
+                dock.dataset.sig = html;
+                dock.innerHTML = html;
             }
         });
     }
@@ -785,8 +819,18 @@ const AP = (function () {
         const el = e.target.closest('[data-ap]');
         if (!el) return;
         e.stopPropagation();
-        if (el.dataset.ap === 'settings') openSettings();
+        if (el.dataset.ap === 'toggle') flip();
         else if (el.dataset.ap === 'pool') openPool(el);
+    }
+
+    // Liga ou desliga o Auto-Pay direto na etiqueta (o mesmo que a caixa das configuracoes)
+    function flip() {
+        if (IS_SPECTATOR) return;
+        const on = !enabled();
+        if (!sendActionBase('assist_set', { module: 'autopay', value: on })) return;
+        if (!on) close();
+        showToast(on ? 'Auto-Pay ligado: ao jogar uma carta, a mesa sugere o pagamento.'
+            : 'Auto-Pay desligado: as cartas vão direto para o campo.', false, 3400);
     }
 
     function openPool(anchor) {
@@ -914,7 +958,7 @@ const AP = (function () {
         if (sendActionBase('assist_set', { module, value: box.checked })) {
             touchedAt = Date.now();
             // Sem aviso flutuante: ele caia em cima da propria opcao. A caixa marcada, a frase
-            // logo abaixo dela e o selo "Auto-Pay ligado" na mesa ja dizem o estado.
+            // logo abaixo dela e a etiqueta do Auto-Pay no cabecalho do jogador ja dizem o estado.
             if (module === 'autopay' && !box.checked) close();
         } else box.checked = !box.checked;
     }
@@ -975,6 +1019,7 @@ const AP = (function () {
     window.addEventListener('resize', function () {
         if (pay) place(pay.root, pay.shade, anchorOf(pay.id));
         if (poolBox) paintPool();
+        drawRows();   // MESA: a etiqueta muda de lugar entre a tela larga e a de celular
     });
 
     return { open, close, toggle, openSettings, openPool, enabled };
