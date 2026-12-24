@@ -8,13 +8,15 @@ Do humano sentado numa partida com bot:
     bot_control  comecar, pausar, continuar, forcar o bot a passar, ritmo
     bot_block    resposta ao ataque de um bot (bloqueadores por atacante)
     bot_attack   declarar ataque contra um bot (o bot bloqueia conforme o nivel)
+    bot_preview  a conta de um bloqueio ou de um ataque, sem mexer na mesa
+    bot_bury     mover de uma vez as criaturas do humano que morreram no combate
 """
 from . import LEVEL_NAMES, LIMITS, level_name
 from . import seats as S
 from .view import bot_state
 
 BOT_ONLY = frozenset(['bot_say', 'bot_tap'])
-HUMAN = frozenset(['bot_control', 'bot_block', 'bot_attack'])
+HUMAN = frozenset(['bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 ACTIONS = BOT_ONLY | HUMAN
 LOG_KINDS = frozenset(['manual', 'cast_spell', 'attack', 'block', 'damage', 'concede'])
 FEED_SIZE = 14
@@ -56,6 +58,10 @@ def handle(consumer, action, data, game, game_player):
         return refuse('Esta partida já terminou.')
     if action == 'bot_block':
         return fight.human_blocks(consumer, game, game_player, data)
+    if action == 'bot_preview':
+        return fight.preview(game, game_player, data)
+    if action == 'bot_bury':
+        return fight.bury(consumer, game, game_player, data)
     return fight.human_attacks(consumer, game, game_player, data)
 
 
@@ -109,15 +115,35 @@ def public_state(game, table, players):
     from game.models import GameAction
     seats = {}
     humans_alive = False
+    combat = state.get('combat')
+    if not (isinstance(combat, dict) and combat.get('turn') == game.turn_number):
+        combat = None
+    started = bool(state.get('started')) or game.turn_number > 1
+    for player in players:
+        key = str(player['seat_position'])
+        if not isinstance(saved_seats.get(key), dict):
+            humans_alive = humans_alive or bool(player.get('is_alive'))
     for player in players:
         key = str(player['seat_position'])
         saved = saved_seats.get(key)
         if not isinstance(saved, dict):
-            humans_alive = humans_alive or bool(player.get('is_alive'))
             continue
         level = saved.get('level') or ''
-        seats[key] = {'level': level, 'level_name': level_name(level),
-                      'stage': saved.get('stage') if saved.get('turn') == game.turn_number else ''}
+        mine = game.active_player_seat == player['seat_position'] and game.status != 'finished'
+        seats[key] = {
+            'level': level, 'level_name': level_name(level),
+            # start, main1, combat, blocks (esperando os bloqueios do humano), main2, end; '' fora da vez dele
+            'stage': (saved.get('stage') or '') if mine and saved.get('turn') == game.turn_number else '',
+            'thinking': bool(mine and started and humans_alive and not state.get('paused') and combat is None
+                             and player.get('is_alive')),
+        }
+    try:
+        from .fight import all_units
+        units = all_units(game)
+    except Exception:
+        import logging
+        logging.getLogger('engine.bot').exception('falha ao montar as criaturas da partida %s', game.id)
+        units = {}
     feed = []
     for row in GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE]:
         data = row.data if isinstance(row.data, dict) else {}
@@ -127,18 +153,16 @@ def public_state(game, table, players):
             'marks': data.get('marks') or [], 'todo': data.get('todo') or [], 'unread': data.get('unread') or [],
             'problem': bool(data.get('problem')), 'control': data.get('control') or '',
         })
-    combat = state.get('combat')
-    if not (isinstance(combat, dict) and combat.get('turn') == game.turn_number):
-        combat = None
     last = state.get('last') if isinstance(state.get('last'), dict) else None
     return {'bot': {
         'seats': seats,
-        'started': bool(state.get('started')) or game.turn_number > 1,
+        'started': started,
         'paused': bool(state.get('paused')),
         'speed': state.get('speed') if state.get('speed') in S.SPEEDS else 'normal',
         'combat': combat,
         'last': last,
         'feed': feed,
+        'units': units,
         'stopped': not humans_alive,
         'levels': LEVEL_NAMES,
         'limits': list(LIMITS),

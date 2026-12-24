@@ -249,7 +249,7 @@ GAME_ACTIONS = frozenset([
     'attach', 'card_note', 'set_daynight', 'undo',
     'named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack',  # CONFORTO
     'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm',  # AUTOPAY
-    'bot_control', 'bot_block', 'bot_attack',  # BOT
+    'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury',  # BOT
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -532,7 +532,7 @@ UNDOABLE = {
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
     'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
-    'bot_block': 'bloqueio contra o bot', 'bot_attack': 'ataque ao bot',  # BOT
+    'bot_block': 'bloqueio contra o bot', 'bot_attack': 'ataque ao bot', 'bot_bury': 'mover as criaturas mortas',  # BOT
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
 UNDO_BARRIERS = {
@@ -835,7 +835,8 @@ _autopay_keys = {}
 # pelas mesmas acoes de mesa. Daqui so saem os desvios para la:
 #   bot_say, bot_tap                      so o proprio bot (engine/bot/actor.py) consegue chamar
 #   bot_control, bot_block, bot_attack    do humano: comecar/pausar/forcar passar e o combate com o bot
-BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack'])
+#   bot_preview, bot_bury                 do humano: conta do combate sem mexer na mesa; mover as mortas
+BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 # Escolhas do humano sobre os bots: nao voltam com o desfazer
 BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started')
 

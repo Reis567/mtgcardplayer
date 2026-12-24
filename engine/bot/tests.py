@@ -857,6 +857,103 @@ class CombatProtocolTests(BotTableBase):
         self.assertFalse(refused['success'])
         self.assertEqual(self.life(self.bot), 40)
 
+    def test_previa_do_bloqueio_nao_mexe_em_nada(self):
+        attacker, = self.bot_swings('Hill Giant')
+        self.run_bot()
+        mine = self.put(self.me, 'Hill Giant', 'battlefield')
+        flyer_block = self.put(self.me, 'Grizzly Bears', 'battlefield')
+        combat = self.state()['combat']
+        actions_before = GameAction.objects.filter(game=self.game).count()
+        result = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {str(attacker.id): [str(mine.id)]}})
+        self.assertTrue(result['success'] and result['private'], result)
+        preview = result['preview']
+        self.assertEqual(preview['problem'], '')
+        self.assertEqual((preview['player_damage'], preview['life_before'], preview['life_after']), (0, 40, 40))
+        self.assertEqual({entry['id'] for entry in preview['dead']}, {str(attacker.id), str(mine.id)})
+        self.assertEqual(preview['rows'][0]['blockers'][0]['id'], str(mine.id))
+        self.assertIn('kw', preview['rows'][0])
+        # sem bloqueio: 3 de dano, nao letal
+        none = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertEqual((none['player_damage'], none['lethal']), (3, False))
+        # nada mudou: mesma vida, mesmo ataque pendente, nenhuma linha no registro, nada para desfazer
+        self.assertEqual(self.life(self.me), 40)
+        self.assertEqual(self.state()['combat']['id'], combat['id'])
+        self.assertEqual(GameAction.objects.filter(game=self.game).count(), actions_before)
+        self.assertEqual(self.zone(attacker), 'battlefield')
+        self.assertNotEqual((self.public()['undo'] or {}).get('action'), 'bot_preview')
+        self.assertIsNotNone(flyer_block)
+
+    def test_previa_de_bloqueio_ilegal_diz_o_motivo(self):
+        attacker, = self.bot_swings('Wind Drake')
+        self.run_bot()
+        mine = self.put(self.me, 'Hill Giant', 'battlefield')
+        combat = self.state()['combat']
+        result = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {str(attacker.id): [str(mine.id)]}})
+        self.assertTrue(result['success'])
+        self.assertIn('voar', result['preview']['problem'])
+        self.assertEqual(result['preview']['rows'], [])
+        forced = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {str(attacker.id): [str(mine.id)]},
+                                                   'force': True})
+        self.assertEqual(forced['preview']['problem'], '')
+        self.assertEqual(self.act(self.me, 'bot_preview', {'combat_id': 'c-velho', 'blocks': {}})['code'], 'gone')
+
+    def test_previa_do_ataque_do_humano_nao_revela_o_bloqueio(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        mine = self.put(self.me, 'Grizzly Bears', 'battlefield')
+        self.put(self.bot, 'Craw Wurm', 'battlefield')
+        self.turn_of(self.me)
+        result = self.act(self.me, 'bot_preview', {'target_seat': 1, 'attackers': [str(mine.id)]})
+        self.assertTrue(result['success'], result)
+        preview = result['preview']
+        self.assertEqual((preview['player_damage'], preview['life_after'], preview['lethal']), (2, 38, False))
+        self.assertEqual(preview['rows'][0]['blockers'], [])
+        self.assertEqual(self.life(self.bot), 40)
+        self.assertFalse(GameObject.objects.get(id=mine.id).is_tapped)
+        GamePlayer.objects.filter(id=self.bot.id).update(life=2)
+        lethal = self.act(self.me, 'bot_preview', {'target_seat': 1, 'attackers': [str(mine.id)]})['preview']
+        self.assertTrue(lethal['lethal'])
+
+    def test_mover_de_uma_vez_as_criaturas_do_humano_que_morreram(self):
+        attacker, = self.bot_swings('Craw Wurm')
+        self.run_bot()
+        mine = self.put(self.me, 'Grizzly Bears', 'battlefield')
+        commander = GameObject.objects.get(game=self.game, owner=self.me, is_commander=True)
+        GameObject.objects.filter(id=commander.id).update(zone='battlefield')
+        combat = self.state()['combat']
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {str(attacker.id): [str(mine.id), str(commander.id)]}})
+        dead = [entry['id'] for entry in self.state()['last']['dead_human']]
+        self.assertEqual(set(dead), {str(mine.id), str(commander.id)})
+        result = self.act(self.me, 'bot_bury', {'object_ids': dead})
+        self.assertEqual(result.get('moved'), 2, result)
+        self.assertEqual(self.zone(mine), 'graveyard')
+        self.assertEqual(self.zone(commander), 'command')
+        # uma entrada so no desfazer: volta tudo junto
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assertEqual((self.zone(mine), self.zone(commander)), ('battlefield', 'battlefield'))
+        # carta do bot nao entra
+        self.assertFalse(self.act(self.me, 'bot_bury', {'object_ids': [str(attacker.id)]})['success'])
+
+    def test_estado_traz_as_criaturas_como_o_servidor_as_ve(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        drake = self.put(self.bot, 'Wind Drake', 'battlefield')
+        mine = self.put(self.me, 'Giant Spider', 'battlefield', tapped=True)
+        self.put(self.me, 'Forest', 'battlefield')
+        self.turn_of(self.bot)
+        seats.change(self.game.id, lambda state: state.update(paused=True))
+        public = self.public()['bot']
+        units = public['units']
+        self.assertEqual(set(units), {str(drake.id), str(mine.id)})        # so criaturas
+        self.assertEqual(units[str(drake.id)]['kw'], ['flying'])
+        self.assertEqual(units[str(drake.id)]['keywords'], ['voar'])
+        self.assertEqual((units[str(mine.id)]['power'], units[str(mine.id)]['toughness']), (2, 4))
+        self.assertTrue(units[str(mine.id)]['tapped'])
+        self.assertFalse(units[str(mine.id)]['can_block'])
+        self.assertFalse(public['seats']['1']['thinking'])                 # pausado
+        seats.change(self.game.id, lambda state: state.update(paused=False))
+        self.assertTrue(self.public()['bot']['seats']['1']['thinking'])
+
     def test_ajuste_de_poder_do_atacante_do_humano(self):
         self.clear(self.bot)
         self.clear(self.me)
