@@ -1287,7 +1287,8 @@
         .mulligan-modal .mulligan-info { flex-wrap: wrap; justify-content: center; }
 
         /* CONFORTO: "respondo" e "sem resposta" na barra de fases, e as marcas no cabecalho de cada jogador */
-        .cf-respond { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+        /* A barra de fases rola de lado quando falta largura: os botoes ficam presos na ponta direita */
+        .cf-respond { position: sticky; right: 0; z-index: 2; display: inline-flex; align-items: center; gap: 6px; flex: none; padding-left: 6px; background: var(--ink-0); }
         .cf-respond:empty { display: none; }
         .cf-respond + .phase-next-btn { margin-left: 4px; }
         .phase-tracker.cf-responding .phase-next-btn { display: none; }
@@ -1311,13 +1312,28 @@
         .cf-mark.is-pass { color: #a5dcb6; background: color-mix(in srgb, var(--moss) 24%, var(--ink-0)); }
         .player-area.cf-area-respond { border-color: var(--blood); box-shadow: 0 0 0 1px var(--blood), 0 0 30px rgba(207, 86, 69, .4); }
         .cf-banner.is-respond { --c: var(--blood); }
+        @media (max-width: 1500px) { .cf-resp-btn { gap: 5px; padding: 0 9px; } }
         @media (max-width: 900px) {
-            /* A barra de fases rola de lado: os botoes ficam presos na ponta direita, so com o icone */
-            .cf-respond { position: sticky; right: 0; z-index: 2; padding-left: 8px; background: var(--ink-0); box-shadow: -12px 0 12px var(--ink-0); }
+            /* Tela estreita: so o icone */
+            .cf-respond { box-shadow: -10px 0 10px var(--ink-0); }
             .cf-resp-btn { padding: 0 10px; }
             .cf-resp-btn span { display: none; }
             .cf-resp-sum { max-width: 120px; }
         }
+
+        /* CONFORTO: atacantes declarados. O selo e a borda da carta usam a cor do jogador atacado */
+        .card.cf-attacking { --atk: var(--blood); border-color: var(--atk); box-shadow: 0 0 0 1px var(--atk), 0 0 14px color-mix(in srgb, var(--atk) 60%, transparent); }
+        .card.cf-attacking.selected { border-color: var(--brass-hi); }
+        /* Carta em pe: uma faixa de lado a lado, para o nome caber mesmo com a carta pequena */
+        .card .cf-atk { position: absolute; left: 0; right: 0; top: 42%; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 2px; padding: 2px 3px;
+            font-size: .54rem; font-weight: 800; line-height: 1.25; color: var(--bone); background: rgba(8, 12, 11, .92);
+            border-top: 1.5px solid var(--atk); border-bottom: 1.5px solid var(--atk); box-shadow: 0 2px 8px rgba(0, 0, 0, .6); transform: translateY(-50%); pointer-events: none; }
+        .card .cf-atk .icon { flex: none; width: 9px; height: 9px; color: var(--atk); }
+        .card .cf-atk span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* Carta virada: o selo desvira e ocupa o comprimento da carta, para continuar legivel */
+        .card.tapped .cf-atk { left: 50%; right: auto; top: 50%; display: inline-flex; max-width: calc(140% - 12px); padding: 2px 6px 2px 5px;
+            border: 1.5px solid var(--atk); border-radius: 999px; transform: translate(-50%, -50%) rotate(-90deg); }
+        .cf-mark.is-attacked { color: #fff; background: color-mix(in srgb, var(--blood) 72%, var(--ink-0)); }
         /* ===== CONFORTO: fim do bloco ===== */
 
         /* Avisos rapidos */
@@ -3102,7 +3118,7 @@
             if (!isMyTurn()) {
                 // Quem esta na vez caiu ha mais de um minuto: outro jogador pode passar por ele
                 if (canPassAbsentTurn()) passAbsentTurn();
-                else showNotMyTurnMessage();
+                else confirmPassOtherTurn();   // CONFORTO: passar o turno de outro pede confirmacao na tela
                 return;
             }
             sendAction('next_turn');
@@ -6098,6 +6114,9 @@
                 } else {
                     items.push({ label: tapLabel, action: `toggleTap('${card.id}'); hideContextMenu();` });
                 }
+
+                // CONFORTO: declarar atacantes (uma criatura ou as selecionadas)
+                cfAttackItems(card, isMultiSelect, countLabel).forEach(item => items.push(item));
 
                 // Virada para baixo: os outros jogadores deixam de ver a carta
                 if (!isMultiSelect) {   // PENDENCIAS: ficha tambem vira para baixo
@@ -9351,6 +9370,102 @@
             // Quem silenciou os outros jogadores ve o aviso, mas nao ouve
             if (!emoteMuted) cfBeep('respond', [[784, 0, .09], [784, .13, .09], [1047, .26, .18]]);
         };
+
+        // CONFORTO: declarar atacantes. No menu das suas criaturas (uma ou as selecionadas): "Atacar
+        // <jogador>". O servidor grava quem ataca quem e todos veem o selo, na cor do jogador atacado,
+        // ate o combate ou o turno acabar. Atacar na propria vez leva a mesa para a fase "Atacantes".
+        function cfCanAttack(card) {
+            return rowOf(card) === 'creatures' || /creature|criatura|vehicle|ve[ií]culo/i.test(card.type_line || '');
+        }
+
+        // Itens que entram no menu de uma carta sua no campo
+        function cfAttackItems(card, isMultiSelect, countLabel) {
+            const others = gameState.players.filter(p => p.seat_position !== mySeat && p.is_alive);
+            if (!others.length || gameState.status === 'finished') return [];
+            if (!isMultiSelect && !cfCanAttack(card)) return [];
+            const arg = isMultiSelect ? 'null' : `'${card.id}'`;
+            const attacks = gameState.attacks || {};
+            const ids = isMultiSelect ? [...selectedCards] : [card.id];
+            const items = [];
+            if (others.length === 1) {
+                items.push({ label: `Atacar ${escapeHtml(others[0].nickname)}${countLabel}`, icon: 'sword', action: `declareAttack(${arg}, ${Number(others[0].seat_position)});` });
+            } else {
+                items.push({ label: `Atacar${countLabel}`, submenu: true, icon: 'sword', action: `showAttackMenu(event, ${arg});` });
+            }
+            if (ids.some(id => attacks[id] !== undefined)) {
+                items.push({ label: `Tirar do ataque${countLabel}`, icon: 'x', action: `declareAttack(${arg}, null);` });
+            }
+            return items;
+        }
+
+        function showAttackMenu(e, cardId) {
+            e.stopPropagation();
+            const others = gameState.players.filter(p => p.seat_position !== mySeat && p.is_alive);
+            if (!others.length) return;
+            showContextMenu(e, others.map(p => ({
+                label: `Atacar ${escapeHtml(p.nickname)}`, icon: 'sword',
+                action: `declareAttack(${cardId ? `'${cardId}'` : 'null'}, ${Number(p.seat_position)});`
+            })));
+        }
+
+        // cardId: a carta do menu, ou null para todas as selecionadas. seat: o jogador atacado, ou null para tirar do ataque
+        function declareAttack(cardId, seat) {
+            hideContextMenu();
+            const mine = new Set((((gameState.zones_data || {})[mySeat] || {}).battlefield || []).map(card => card.id));
+            const ids = (cardId ? [cardId] : [...selectedCards]).filter(id => mine.has(id));
+            if (!ids.length) return;
+            sendAction('declare_attack', { object_ids: ids, target_seat: seat });
+            if (!cardId) {
+                selectedCards.clear();
+                updateCardSelectionVisual();
+            }
+        }
+
+        function applyAttacks() {
+            document.querySelectorAll('.card .cf-atk').forEach(el => el.remove());
+            document.querySelectorAll('.card.cf-attacking').forEach(el => {
+                el.classList.remove('cf-attacking');
+                el.style.removeProperty('--atk');
+            });
+            Object.entries(gameState.attacks || {}).forEach(([cardId, seat]) => {
+                const target = findPlayerBySeat(seat);
+                const el = fieldCardEl(cardId);
+                if (!target || !el) return;
+                el.classList.add('cf-attacking');
+                el.style.setProperty('--atk', playerColor(target));
+                const tag = document.createElement('span');
+                tag.className = 'cf-atk';
+                tag.innerHTML = UI.icon('sword') + '<span></span>';
+                tag.querySelector('span').textContent = target.nickname;
+                el.appendChild(tag);
+            });
+        }
+        cfAfterRender.push(applyAttacks);
+
+        // Ao lado do nome de quem esta sendo atacado: quantas criaturas vem
+        cfMarkParts.push(player => {
+            const count = Object.values(gameState.attacks || {}).filter(seat => seat === player.seat_position).length;
+            if (!count) return '';
+            const title = `${count} ${count === 1 ? 'criatura atacando' : 'criaturas atacando'} ${player.nickname}`;
+            return `<span class="cf-mark is-attacked" title="${escapeHtml(title)}">${UI.icon('sword')}${count}</span>`;
+        });
+
+        // CONFORTO: passar o turno de outro jogador continua possivel, mas pede confirmacao na tela
+        // (o registro mostra "X passou o turno de Y"). Quem caiu segue pelo caminho de ausencia.
+        function confirmPassOtherTurn() {
+            const active = findPlayerBySeat(gameState.active_player_seat);
+            if (!active || gameState.status === 'finished') {
+                showNotMyTurnMessage();
+                return;
+            }
+            const turn = gameState.turn_number;
+            askConfirm(`Passar o turno de ${active.nickname}?`,
+                `A vez é de ${active.nickname}, não sua. O registro vai mostrar que você passou o turno por ${active.nickname}.`,
+                'Passar o turno').then(ok => {
+                // Se a vez mudou enquanto a pergunta estava aberta, nao passa o turno de mais ninguem
+                if (ok && gameState.turn_number === turn && gameState.active_player_seat === active.seat_position) sendAction('next_turn');
+            });
+        }
         // ===== CONFORTO: fim do bloco =====
 
         // ===== UNTAP ALL =====
