@@ -17,6 +17,7 @@ linhas completas da pagina pedida.
 """
 import threading
 import time
+from collections import namedtuple
 
 from django.db.models import CharField, F, Min
 from django.db.models.functions import Cast, Coalesce
@@ -264,3 +265,57 @@ def primary_of(card):
         return card
     same = Card.objects.filter(oracle_id=card.oracle_id) if card.oracle_id else Card.objects.filter(name=card.name)
     return same.filter(is_primary=True).order_by().first() or card
+
+
+def primaries(cards=None):
+    """So as impressoes principais (todas, enquanto a marca nao foi calculada)."""
+    cards = Card.objects.all() if cards is None else cards
+    return cards.filter(is_primary=True) if has_marks() else cards
+
+
+def find_by_name(text):
+    """A carta com esse nome, pela impressao principal. Aceita o nome sem maiusculas ou
+    so um pedaco dele (a mais usada entre as que casam; as digitais "A-..." por ultimo)."""
+    text = (text or '').strip()
+    if not text:
+        return None
+    exact = Card.objects.filter(name=text).order_by('-is_primary', 'id').first()
+    if exact:
+        return exact
+    pool = primaries().order_by(*POPULAR).values_list('id', flat=True)
+    found = (
+        pool.filter(name__iexact=text).first()
+        or pool.filter(name__icontains=text).exclude(name__startswith='A-').first()
+        or pool.filter(name__icontains=text).first()
+    )
+    return Card.objects.filter(id=found).first() if found else None
+
+
+# O que as buscas por pontuacao (cartas parecidas, arquetipos) olham em cada candidata.
+# Tudo isto esta no indice card_primary_browse: avaliar milhares de cartas nao le a tabela.
+LIGHT_FIELDS = ('id', 'name', 'type_line', 'oracle_text', 'color_identity', 'cmc', 'power',
+                'toughness', 'edhrec_rank')
+Light = namedtuple('Light', LIGHT_FIELDS)
+
+
+def most_used(cards, limit):
+    """As `limit` cartas mais usadas de `cards` (uma impressao por carta), em versao leve.
+
+    E o corte das buscas que pontuam em Python: entram as mais jogadas DEPOIS dos
+    filtros, e nao as primeiras do alfabeto. `cards` leva so filtros de carta.
+    """
+    marked = has_marks()
+    pool = cards.filter(is_primary=True) if marked else cards
+    rows = pool.order_by(*POPULAR).values_list(*LIGHT_FIELDS)
+    if marked:
+        return [Light(*row) for row in rows[:limit]]
+    # Sem a marca as impressoes se repetem: fica a primeira de cada nome
+    found, seen = [], set()
+    for row in rows[:limit * 4]:
+        if row[1] not in seen:
+            seen.add(row[1])
+            found.append(Light(*row))
+            if len(found) >= limit:
+                break
+    return found
+

@@ -326,3 +326,165 @@ class CatalogTests(TableTestCase):
         # pagina. Com colecao ou raridade, mais as da escolha das impressoes.
         self.assertEqual(after[0], 7)
         self.assertLessEqual(max(after), 9)
+
+
+class OtherListsTests(TableTestCase):
+    """Pesquisa rapida, autocompletar, cartas parecidas, arquetipos e carta aleatoria:
+    uma linha por carta, as mais usadas primeiro, e o corte por popularidade."""
+
+    def setUp(self):
+        self.login(make_profile('Ana'))
+        printings.forget()
+        self.sol_old = make_print('Sol Ring', set_code='lea', released=date(1993, 8, 5), edhrec_rank=1,
+                                  type_line='Artifact', oracle_text='{T}: Add {C}{C}.', rarity='uncommon')
+        self.sol = make_print('Sol Ring', set_code='cmm', released=date(2023, 8, 4), edhrec_rank=1,
+                              type_line='Artifact', oracle_text='{T}: Add {C}{C}.', rarity='uncommon')
+        self.solemn = make_print('Solemn Simulacrum', edhrec_rank=40, type_line='Artifact Creature — Golem',
+                                 oracle_text='When this creature dies, you may draw a card.',
+                                 colors='', color_identity='')
+        self.joke = make_print('"Sol" de Brincadeira', type_line='Creature', colors='W', color_identity='W')
+        self.absolute = make_print('Rule of Law', edhrec_rank=900, type_line='Enchantment', colors='W',
+                                   color_identity='W', oracle_text='All creatures have protection from red.')
+        printings.recompute_primary()
+
+    # ----- pesquisa rapida
+
+    def test_pesquisa_rapida(self):
+        url = reverse('card_list')
+        response = self.client.get(url)
+        self.assertEqual(names(response), ['Sol Ring', 'Solemn Simulacrum', 'Rule of Law', '"Sol" de Brincadeira'])
+        self.assertEqual(response.context['total_cards'], 4)
+
+        response = self.client.get(url, {'search': 'sol'})
+        self.assertEqual(names(response), ['Sol Ring', 'Solemn Simulacrum', '"Sol" de Brincadeira'])
+        self.assertEqual(response.context['page_obj'].paginator.count, 3)
+        self.assertEqual(names(self.client.get(url, {'color': 'w'})), ['Rule of Law', '"Sol" de Brincadeira'])
+        self.assertEqual(list(self.client.get(url, {'set': 'LEA'}).context['cards']), [self.sol_old])
+        self.assertEqual(list(self.client.get(url, {'rarity': 'uncommon'}).context['cards']), [self.sol])
+
+    # ----- autocompletar
+
+    def autocomplete(self, text):
+        response = self.client.get(reverse('card_autocomplete'), {'q': text})
+        self.assertEqual(response.status_code, 200)
+        return response.json()['results']
+
+    def test_autocompletar_uma_por_carta_e_mais_usada_primeiro(self):
+        results = self.autocomplete('sol')
+        # Comecam com o texto, pela mais usada; depois as que so contem
+        self.assertEqual([row['name'] for row in results], ['Sol Ring', 'Solemn Simulacrum', '"Sol" de Brincadeira'])
+        self.assertEqual(results[0]['id'], self.sol.id)
+        self.assertEqual(set(results[0]), {'id', 'name', 'mana_cost', 'type_line', 'image_small'})
+        self.assertEqual([row['name'] for row in self.autocomplete('OF LA')], ['Rule of Law'])
+        self.assertEqual(self.autocomplete('x'), [])
+        self.assertEqual(self.autocomplete('nao existe'), [])
+
+    def test_autocompletar_junta_a_carta_reversivel(self):
+        make_print('Faca // Faca', layout='reversible_card', edhrec_rank=5)
+        printings.recompute_primary()
+        self.assertEqual([row['name'] for row in self.autocomplete('fac')], ['Faca'])
+
+    def test_autocompletar_sem_a_marca(self):
+        Card.objects.update(is_primary=False)
+        self.assertEqual([row['name'] for row in self.autocomplete('sol')],
+                         ['Sol Ring', 'Solemn Simulacrum', '"Sol" de Brincadeira'])
+
+    # ----- carta pelo nome e carta aleatoria
+
+    def test_carta_pelo_nome_abre_a_impressao_principal(self):
+        response = self.client.get(reverse('card_detail_by_name', args=['Sol Ring']))
+        self.assertEqual(response.context['card'], self.sol)
+        self.assertEqual(self.client.get(reverse('card_detail_by_name', args=['sol ring'])).context['card'], self.sol)
+        # Um pedaco do nome: a mais usada entre as que casam
+        self.assertEqual(self.client.get(reverse('card_detail_by_name', args=['sol'])).context['card'], self.sol)
+        self.assertEqual(self.client.get(reverse('card_detail_by_name', args=['zzzz'])).status_code, 404)
+
+    def test_carta_aleatoria_sorteia_cartas_e_nao_impressoes(self):
+        seen = set()
+        for _ in range(40):
+            response = self.client.get(reverse('card_random'))
+            self.assertEqual(response.status_code, 302)
+            seen.add(int(response['Location'].rstrip('/').rsplit('/', 1)[1]))
+        self.assertNotIn(self.sol_old.id, seen)
+        self.assertTrue(seen <= {self.sol.id, self.solemn.id, self.joke.id, self.absolute.id})
+        self.assertGreater(len(seen), 1)
+
+    # ----- cartas parecidas
+
+    def test_parecidas_nao_repete_e_usa_a_principal_de_referencia(self):
+        other_old = make_print('Thran Dynamo', set_code='old', released=date(2000, 1, 1), edhrec_rank=30,
+                               type_line='Artifact', oracle_text='{T}: Add {C}{C}{C}.')
+        other = make_print('Thran Dynamo', set_code='new', released=date(2024, 1, 1), edhrec_rank=30,
+                           type_line='Artifact', oracle_text='{T}: Add {C}{C}{C}.')
+        printings.recompute_primary()
+
+        response = self.client.get(reverse('card_assistant'), {'similar_to': 'sol ring'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['selected_card'], self.sol)
+        found = [item['card'] for item in response.context['similar_cards']]
+        self.assertEqual(found[0], other)
+        self.assertNotIn(other_old, found)
+        self.assertNotIn(self.sol_old, found)
+        self.assertEqual(len(found), len({card.name for card in found}))
+
+    def test_parecidas_olha_as_mais_usadas_e_nao_o_comeco_do_alfabeto(self):
+        from .views import CardAssistantView
+
+        for index in range(6):  # no comeco do alfabeto, sem uso nenhum
+            make_print(f'Aaa Pedra {index}', type_line='Artifact', oracle_text='{T}: Add {C}.')
+        best = make_print('Zzz Mana Vault', edhrec_rank=3, type_line='Artifact', oracle_text='{T}: Add {C}{C}{C}.')
+        printings.recompute_primary()
+
+        with mock.patch.object(CardAssistantView, 'CANDIDATE_LIMIT', 3):
+            response = self.client.get(reverse('card_assistant'), {'similar_to': 'Sol Ring'})
+        found = [item['card'].name for item in response.context['similar_cards']]
+        self.assertIn(best.name, found)
+        self.assertFalse([name for name in found if name.startswith('Aaa')])
+
+    def test_parecidas_respeita_os_filtros_antes_do_corte(self):
+        from .views import CardAssistantView
+
+        make_print('Serra Angel', edhrec_rank=100, type_line='Creature — Angel', colors='W', color_identity='W',
+                   oracle_text='Flying, vigilance')
+        angel = make_print('Angel of Light', edhrec_rank=10, type_line='Creature — Angel', colors='W',
+                           color_identity='W', oracle_text='Flying, vigilance')
+        printings.recompute_primary()
+
+        with mock.patch.object(CardAssistantView, 'CANDIDATE_LIMIT', 1):
+            alone = self.client.get(reverse('card_assistant'), {'similar_to': 'Serra Angel'})
+            filtered = self.client.get(reverse('card_assistant'), {'similar_to': 'Serra Angel', 'type': 'Creature'})
+        # Sem filtro, a unica vaga vai para a mais usada do catalogo (Sol Ring, que nao
+        # parece). Com filtro, o corte vem depois dele: a vaga e da criatura mais usada.
+        self.assertEqual(alone.context['similar_cards'], [])
+        self.assertEqual([item['card'] for item in filtered.context['similar_cards']], [angel])
+
+    # ----- arquetipos
+
+    def test_arquetipos_lista_inicial_pelas_mais_usadas(self):
+        response = self.client.get(reverse('archetype_finder'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([card.name for card in response.context['cards']],
+                         ['Sol Ring', 'Solemn Simulacrum', 'Rule of Law', '"Sol" de Brincadeira'])
+        self.assertEqual(response.context['cards'][0], self.sol)
+
+        by_name = self.client.get(reverse('archetype_finder'), {'order': 'name', 'dir': 'asc'})
+        self.assertEqual([card.name for card in by_name.context['cards']],
+                         ['"Sol" de Brincadeira', 'Rule of Law', 'Sol Ring', 'Solemn Simulacrum'])
+
+    def test_arquetipos_pontua_as_mais_usadas_e_nao_o_comeco_do_alfabeto(self):
+        from .views import ArchetypeFinderView
+
+        text = 'Create a token. Populate. Creature tokens you control get +1/+1.'
+        for index in range(6):
+            make_print(f'Aaa Fichas {index}', type_line='Enchantment', oracle_text=text)
+        make_print('Zzz Fichas', set_code='old', released=date(2001, 1, 1), edhrec_rank=7,
+                   type_line='Enchantment', oracle_text=text)
+        best = make_print('Zzz Fichas', set_code='new', edhrec_rank=7, type_line='Enchantment', oracle_text=text)
+        printings.recompute_primary()
+
+        with mock.patch.object(ArchetypeFinderView, 'CANDIDATE_LIMIT', 3):
+            response = self.client.get(reverse('archetype_finder'), {'theme': 'tokens'})
+        cards = list(response.context['cards'])
+        self.assertEqual(cards[0], best)
+        self.assertEqual(len(cards), 3)
+        self.assertEqual(len({card.name for card in cards}), 3)

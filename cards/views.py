@@ -16,6 +16,7 @@ class CardListView(ListView):
     paginate_by = 50
 
     def get_queryset(self):
+        # Uma impressao por carta, mais usadas primeiro (como o catalogo)
         queryset = Card.objects.all()
 
         search = self.request.GET.get('search', '').strip()
@@ -28,17 +29,19 @@ class CardListView(ListView):
 
         color = self.request.GET.get('color', '').strip().upper()
         if color:
-            queryset = queryset.filter(colors__icontains=color)
+            # A cor da carta sempre esta na identidade, e a identidade esta no indice:
+            # conferi-la antes poupa ler a linha das cartas de outras cores
+            queryset = queryset.filter(color_identity__icontains=color, colors__icontains=color)
 
+        # Colecao e raridade valem por impressao (ver printings.card_list)
         set_code = self.request.GET.get('set', '').strip().lower()
-        if set_code:
-            queryset = queryset.filter(set_code=set_code)
-
         rarity = self.request.GET.get('rarity', '').strip().lower()
-        if rarity:
-            queryset = queryset.filter(rarity=rarity)
 
-        return queryset
+        self.facts = printings.facts()
+        return printings.card_list(
+            queryset.order_by(*printings.POPULAR), set_code=set_code, rarities=[rarity],
+            filtered=bool(search or color), known=self.facts,
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -46,7 +49,7 @@ class CardListView(ListView):
         context['color'] = self.request.GET.get('color', '')
         context['set'] = self.request.GET.get('set', '')
         context['rarity'] = self.request.GET.get('rarity', '')
-        context['total_cards'] = Card.objects.count()
+        context['total_cards'] = self.facts['cards']
         return context
 
 
@@ -260,11 +263,8 @@ class CardDetailView(View):
         if card_id:
             card = get_object_or_404(Card, id=card_id)
         elif card_name:
-            # Busca por nome (pode ter multiplas versoes)
-            card = Card.objects.filter(name__iexact=card_name).first()
-            if not card:
-                # Tenta busca parcial
-                card = Card.objects.filter(name__icontains=card_name).first()
+            # Pelo nome, abre a impressao principal da carta (ou a mais usada que case)
+            card = printings.find_by_name(card_name)
             if not card:
                 from django.http import Http404
                 raise Http404("Card nao encontrado")
@@ -336,25 +336,31 @@ class CardAutocompleteView(View):
                 'color_identity': entry['identity'],
             } for entry in commanders.suggest(q)]})
 
-        # Uma linha por nome (as impressoes repetem), comecando pelos nomes que
-        # abrem com o texto e, entre eles, pelas cartas mais jogadas
-        results, seen = [], set()
+        # Uma linha por carta (so as impressoes principais), comecando pelos nomes que
+        # abrem com o texto e, entre eles, pelas cartas mais jogadas. Os nomes saem do
+        # indice das principais; as linhas completas, so das 15 escolhidas.
+        marked = printings.has_marks()
+        pool = (Card.objects.filter(is_primary=True) if marked else Card.objects.all()).exclude(
+            name__startswith='A-').order_by(*printings.POPULAR).values_list('id', 'name')
+        chosen, seen = [], set()
         for lookup in ('name__istartswith', 'name__icontains'):
-            rows = Card.objects.filter(**{lookup: q}).exclude(name__startswith='A-').order_by(
-                F('edhrec_rank').asc(nulls_last=True), 'name', 'is_variant', '-released_at',
-            ).values('id', 'name', 'mana_cost', 'type_line', 'image_small')[:400]
-            for row in rows:
-                faces = row['name'].split(' // ')
+            for card_id, name in pool.filter(**{lookup: q})[:40 if marked else 400]:
+                faces = name.split(' // ')
                 if len(faces) == 2 and faces[0] == faces[1]:
-                    row['name'] = faces[0]  # carta reversivel
-                if row['name'] in seen:
+                    name = faces[0]  # carta reversivel
+                if name in seen:
                     continue
-                seen.add(row['name'])
-                results.append(row)
-                if len(results) >= 15:
+                seen.add(name)
+                chosen.append((card_id, name))
+                if len(chosen) >= 15:
                     break
-            if len(results) >= 15:
+            if len(chosen) >= 15:
                 break
+        rows = Card.objects.in_bulk([card_id for card_id, _ in chosen])
+        results = [{
+            'id': card_id, 'name': name, 'mana_cost': rows[card_id].mana_cost,
+            'type_line': rows[card_id].type_line, 'image_small': rows[card_id].image_small,
+        } for card_id, name in chosen if card_id in rows]
         return JsonResponse({'results': results})
 
 
@@ -362,10 +368,20 @@ class RandomCardView(View):
     """Retorna um card aleatorio"""
 
     def get(self, request):
-        card = Card.objects.order_by('?').first()
-        if card:
-            from django.shortcuts import redirect
-            return redirect('card_detail', card_id=card.id)
+        # Uma carta ao acaso, e nao uma impressao: senao as cartas com mais
+        # reimpressoes saem mais vezes
+        import random
+        from django.shortcuts import redirect
+
+        known = printings.facts()
+        pool = Card.objects.filter(is_primary=True) if known['marked'] else Card.objects.all()
+        pool = pool.order_by(*printings.POPULAR).values_list('id', flat=True)
+        if known['cards']:
+            position = random.randrange(known['cards'])
+            # O total fica na memoria por um tempo: se a posicao ja nao existe, vale a primeira
+            picked = list(pool[position:position + 1]) or list(pool[:1])
+            if picked:
+                return redirect('card_detail', card_id=picked[0])
         return JsonResponse({'error': 'Nenhum card encontrado'})
 
 
@@ -586,57 +602,95 @@ class CardAssistantView(View):
             'tab_id': get_tab_id(request)
         }
 
-    def extract_mechanics(self, oracle_text):
-        """Extrai mecanicas do texto do oracle com seus pesos"""
-        import re
+    # Quantas candidatas sao pontuadas: as mais usadas que passam nos filtros
+    CANDIDATE_LIMIT = 4000
+
+    # Keywords que indicam estrategias/archetypes especificos (fora das mecanicas principais)
+    KEYWORDS = [
+        # Habilidades de evasao/combate secundarias
+        'haste', 'vigilance', 'reach', 'deathtouch', 'first strike', 'double strike',
+        'flash', 'defender', 'prowess', 'skulk',
+        # Mechanics de set especificas que indicam sinergias
+        'landfall', 'cascade', 'storm', 'modular', 'persist', 'undying',
+        'evolve', 'exploit', 'fabricate', 'convoke', 'annihilator', 'infect',
+        'extort', 'heroic', 'constellation', 'ferocious', 'raid', 'enrage',
+        'explore', 'ascend', 'surveil', 'afterlife', 'adapt', 'mutate',
+        'escape', 'foretell', 'ward', 'training', 'connive', 'alliance',
+        'toxic', 'incubate', 'backup', 'bargain', 'offspring',
+    ]
+    MAIN_TYPES = {'creature', 'instant', 'sorcery', 'enchantment', 'artifact', 'planeswalker', 'land'}
+    IGNORED_WORDS = {'the', 'a', 'an', 'to', 'of', 'and', 'or', 'is', 'it', 'if', 'that', 'this', 'you', 'your'}
+
+    _compiled_mechanics = None
+
+    @classmethod
+    def compiled_mechanics(cls):
+        """MECHANIC_KEYWORDS pronto para uso, montado uma vez so: os padroes que sao texto
+        puro (a maioria) viram busca simples; so os que sao expressao regular compilam."""
+        if cls._compiled_mechanics is None:
+            import re
+            special = set('.^$*+?{}[]\\|()')
+            compiled = []
+            for name, patterns, weight in cls.MECHANIC_KEYWORDS:
+                plain = [pattern.lower() for pattern in patterns if not special & set(pattern)]
+                regex = [re.compile(pattern, re.IGNORECASE) for pattern in patterns if special & set(pattern)]
+                compiled.append((name, plain, regex, weight))
+            cls._compiled_mechanics = compiled
+        return cls._compiled_mechanics
+
+    def extract_mechanics(self, oracle_text, only=None, lowered=False):
+        """Extrai mecanicas do texto do oracle com seus pesos.
+
+        `only` limita a procura a essas mecanicas: para comparar com uma carta de
+        referencia so interessam as que ela tem.
+        """
         if not oracle_text:
             return {}
 
-        text = oracle_text.lower()
+        text = oracle_text if lowered else oracle_text.lower()
         found_mechanics = {}  # nome -> peso
 
-        for mechanic_name, patterns, weight in self.MECHANIC_KEYWORDS:
-            for pattern in patterns:
-                if re.search(pattern, text, re.IGNORECASE):
-                    found_mechanics[mechanic_name] = weight
-                    break
+        for mechanic_name, plain, regex, weight in self.compiled_mechanics():
+            if only is not None and mechanic_name not in only:
+                continue
+            if any(pattern in text for pattern in plain) or any(pattern.search(text) for pattern in regex):
+                found_mechanics[mechanic_name] = weight
 
         return found_mechanics
 
-    def extract_keywords(self, oracle_text):
+    def extract_keywords(self, oracle_text, only=None, lowered=False):
         """Extrai keywords especificas de MTG que nao estao nas mecanicas principais"""
-        # Keywords que indicam estrategias/archetypes especificos
-        KEYWORDS = [
-            # Habilidades de evasao/combate secundarias
-            'haste', 'vigilance', 'reach', 'deathtouch', 'first strike', 'double strike',
-            'flash', 'defender', 'prowess', 'skulk',
-            # Mechanics de set especificas que indicam sinergias
-            'landfall', 'cascade', 'storm', 'modular', 'persist', 'undying',
-            'evolve', 'exploit', 'fabricate', 'convoke', 'annihilator', 'infect',
-            'extort', 'heroic', 'constellation', 'ferocious', 'raid', 'enrage',
-            'explore', 'ascend', 'surveil', 'afterlife', 'adapt', 'mutate',
-            'escape', 'foretell', 'ward', 'training', 'connive', 'alliance',
-            'toxic', 'incubate', 'backup', 'bargain', 'offspring',
-        ]
-
         if not oracle_text:
             return set()
 
-        text = oracle_text.lower()
-        found = set()
-        for kw in KEYWORDS:
-            if kw in text:
-                found.add(kw)
-        return found
+        text = oracle_text if lowered else oracle_text.lower()
+        return {kw for kw in (self.KEYWORDS if only is None else only) if kw in text}
 
-    def calculate_similarity(self, reference_card, candidate_card, filters):
+    def profile(self, card):
+        """O que a pontuacao olha numa carta. A de referencia e avaliada uma vez so."""
+        types = set(card.type_line.lower().split()) if card.type_line else set()
+        return {
+            'mechanics': self.extract_mechanics(card.oracle_text),
+            'keywords': self.extract_keywords(card.oracle_text),
+            'colors': set(card.color_identity.split(',')) if card.color_identity else set(),
+            'main_types': types & self.MAIN_TYPES,
+            'subtypes': types - self.MAIN_TYPES - {'legendary', '—', '-'},
+            'words': set(card.oracle_text.lower().split()) - self.IGNORED_WORDS if card.oracle_text else set(),
+        }
+
+    def calculate_similarity(self, reference_card, candidate_card, filters, reference=None):
         """Calcula score de similaridade entre duas cartas"""
         score = 0
         reasons = []
+        if reference is None:
+            reference = self.profile(reference_card)
+
+        # O texto da candidata em minusculas, uma vez so para todas as comparacoes
+        cand_text = (candidate_card.oracle_text or '').lower()
 
         # 1. Mecanicas do oracle text (peso baseado na especificidade da mecanica)
-        ref_mechanics = self.extract_mechanics(reference_card.oracle_text)
-        cand_mechanics = self.extract_mechanics(candidate_card.oracle_text)
+        ref_mechanics = reference['mechanics']
+        cand_mechanics = self.extract_mechanics(cand_text, only=ref_mechanics, lowered=True) if ref_mechanics else {}
 
         # Calcular overlap com pesos
         mechanic_overlap = set(ref_mechanics.keys()) & set(cand_mechanics.keys())
@@ -646,22 +700,20 @@ class CardAssistantView(View):
             score += min(mechanic_score, 60)  # Cap em 60 pontos
 
             # Mostrar as mecanicas mais importantes (com maior peso)
-            sorted_mechanics = sorted(mechanic_overlap, key=lambda m: ref_mechanics[m], reverse=True)[:3]
+            sorted_mechanics = sorted(mechanic_overlap, key=lambda m: (-ref_mechanics[m], m))[:3]
             mechanic_names = [m.replace('_', ' ') for m in sorted_mechanics]
             reasons.append(f"Mecanicas: {', '.join(mechanic_names)}")
 
         # 2. Keywords de MTG (peso baixo - 15 pontos max, ja que mecanicas cobrem muito)
-        ref_keywords = self.extract_keywords(reference_card.oracle_text)
-        cand_keywords = self.extract_keywords(candidate_card.oracle_text)
-        keyword_overlap = ref_keywords & cand_keywords
+        keyword_overlap = self.extract_keywords(cand_text, only=reference['keywords'], lowered=True)
         if keyword_overlap:
             kw_score = len(keyword_overlap) * 3
             score += min(kw_score, 15)
             if len(reasons) < 2:  # So mostrar se nao tiver muitas mecanicas
-                reasons.append(f"Keywords: {', '.join(list(keyword_overlap)[:2])}")
+                reasons.append(f"Keywords: {', '.join(sorted(keyword_overlap)[:2])}")
 
         # 3. Cor identity (peso medio - 15 pontos)
-        ref_colors = set(reference_card.color_identity.split(',')) if reference_card.color_identity else set()
+        ref_colors = reference['colors']
         cand_colors = set(candidate_card.color_identity.split(',')) if candidate_card.color_identity else set()
         color_overlap = ref_colors & cand_colors
         if ref_colors and cand_colors:
@@ -670,30 +722,27 @@ class CardAssistantView(View):
                 reasons.append("Cores identicas")
             elif color_overlap:
                 score += len(color_overlap) * 5
-                reasons.append(f"Cores em comum: {', '.join(color_overlap)}")
+                reasons.append(f"Cores em comum: {', '.join(sorted(color_overlap))}")
 
         # 4. Tipo de carta (peso medio - 15 pontos)
-        ref_types = set(reference_card.type_line.lower().split()) if reference_card.type_line else set()
         cand_types = set(candidate_card.type_line.lower().split()) if candidate_card.type_line else set()
 
         # Tipos principais
-        main_types = {'creature', 'instant', 'sorcery', 'enchantment', 'artifact', 'planeswalker', 'land'}
-        ref_main = ref_types & main_types
-        cand_main = cand_types & main_types
+        ref_main = reference['main_types']
+        cand_main = cand_types & self.MAIN_TYPES
 
         if ref_main == cand_main:
             score += 10
-            reasons.append(f"Mesmo tipo: {' '.join(ref_main)}")
+            reasons.append(f"Mesmo tipo: {' '.join(sorted(ref_main))}")
         elif ref_main & cand_main:
             score += 5
 
         # Subtipos
-        ref_subtypes = ref_types - main_types - {'legendary', '—', '-'}
-        cand_subtypes = cand_types - main_types - {'legendary', '—', '-'}
-        subtype_overlap = ref_subtypes & cand_subtypes
+        cand_subtypes = cand_types - self.MAIN_TYPES - {'legendary', '—', '-'}
+        subtype_overlap = reference['subtypes'] & cand_subtypes
         if subtype_overlap:
             score += min(len(subtype_overlap) * 3, 5)
-            reasons.append(f"Subtipos: {', '.join(list(subtype_overlap)[:2])}")
+            reasons.append(f"Subtipos: {', '.join(sorted(subtype_overlap)[:2])}")
 
         # 5. CMC similar (peso baixo - 5 pontos)
         if abs(reference_card.cmc - candidate_card.cmc) <= 1:
@@ -703,32 +752,20 @@ class CardAssistantView(View):
 
         # 6. Power/Toughness similar para criaturas (peso baixo - 5 pontos)
         if reference_card.power and candidate_card.power:
-            try:
-                ref_power = int(reference_card.power) if reference_card.power.isdigit() else 0
-                cand_power = int(candidate_card.power) if candidate_card.power.isdigit() else 0
-                if abs(ref_power - cand_power) <= 1:
-                    score += 3
-            except:
-                pass
+            ref_power = int(reference_card.power) if reference_card.power.isdigit() else 0
+            cand_power = int(candidate_card.power) if candidate_card.power.isdigit() else 0
+            if abs(ref_power - cand_power) <= 1:
+                score += 3
 
         if reference_card.toughness and candidate_card.toughness:
-            try:
-                ref_tough = int(reference_card.toughness) if reference_card.toughness.isdigit() else 0
-                cand_tough = int(candidate_card.toughness) if candidate_card.toughness.isdigit() else 0
-                if abs(ref_tough - cand_tough) <= 1:
-                    score += 2
-            except:
-                pass
+            ref_tough = int(reference_card.toughness) if reference_card.toughness.isdigit() else 0
+            cand_tough = int(candidate_card.toughness) if candidate_card.toughness.isdigit() else 0
+            if abs(ref_tough - cand_tough) <= 1:
+                score += 2
 
         # 7. Texto oracle similar (palavras chave especificas)
-        if reference_card.oracle_text and candidate_card.oracle_text:
-            ref_words = set(reference_card.oracle_text.lower().split())
-            cand_words = set(candidate_card.oracle_text.lower().split())
-            # Palavras significativas (excluir comuns)
-            ignore = {'the', 'a', 'an', 'to', 'of', 'and', 'or', 'is', 'it', 'if', 'that', 'this', 'you', 'your'}
-            ref_words = ref_words - ignore
-            cand_words = cand_words - ignore
-            overlap = len(ref_words & cand_words)
+        if reference['words'] and cand_text:
+            overlap = len(reference['words'].intersection(cand_text.split()))
             if overlap > 5:
                 score += min(overlap // 2, 10)
 
@@ -757,27 +794,14 @@ class CardAssistantView(View):
         }
 
         if similar_to:
-            # Buscar o card de referencia
-            # Nome exato primeiro; as versoes digitais "A-..." (Alchemy) ficam por ultimo
-            selected_card = (
-                Card.objects.filter(name__iexact=similar_to).first()
-                or Card.objects.filter(name__icontains=similar_to).exclude(name__startswith='A-').first()
-                or Card.objects.filter(name__icontains=similar_to).first()
-            )
+            # A carta de referencia, pela impressao principal (nome exato primeiro)
+            selected_card = printings.find_by_name(similar_to)
 
             if selected_card:
-                # Buscar cards candidatos (excluindo o proprio e duplicatas por nome)
-                # Usar distinct no nome para evitar multiplas versoes da mesma carta
-                from django.db.models import Min
-
-                # Pegar apenas um ID por nome de carta (o menor, que geralmente e a versao original)
-                unique_card_ids = Card.objects.exclude(
-                    name=selected_card.name
-                ).values('name').annotate(
-                    first_id=Min('id')
-                ).values_list('first_id', flat=True)
-
-                queryset = Card.objects.filter(id__in=unique_card_ids)
+                # Candidatas: as outras cartas, uma impressao de cada
+                queryset = Card.objects.exclude(name=selected_card.name)
+                if selected_card.oracle_id:
+                    queryset = queryset.exclude(oracle_id=selected_card.oracle_id)
 
                 # Aplicar filtros opcionais
                 if filters['colors']:
@@ -810,30 +834,25 @@ class CardAssistantView(View):
                 if filters['oracle']:
                     queryset = queryset.filter(oracle_text__icontains=filters['oracle'])
 
-                # Limitar para processamento
-                candidates = queryset[:3000]
+                # Pontua as mais usadas entre as que passaram nos filtros (antes eram as
+                # 3000 primeiras do alfabeto)
+                candidates = printings.most_used(queryset, self.CANDIDATE_LIMIT)
+                reference = self.profile(selected_card)
 
-                # Calcular similaridade
                 scored_cards = []
-                seen_names = set()  # Backup para garantir unicidade
-
-                for card in candidates:
-                    # Pular se ja vimos essa carta (backup de seguranca)
-                    if card.name in seen_names:
-                        continue
-                    seen_names.add(card.name)
-
-                    score, reasons = self.calculate_similarity(selected_card, card, filters)
+                for position, card in enumerate(candidates):
+                    score, reasons = self.calculate_similarity(selected_card, card, filters, reference)
                     if score > 10:  # Threshold minimo para incluir mais cartas
-                        scored_cards.append({
-                            'card': card,
-                            'score': score,
-                            'reasons': reasons
-                        })
+                        scored_cards.append((-score, position, card.id, reasons))
 
-                # Ordenar por score
-                scored_cards.sort(key=lambda x: x['score'], reverse=True)
-                similar_cards = scored_cards[:48]  # Top 48
+                # Da mais parecida para a menos; no empate, a mais usada
+                scored_cards.sort()
+                top = scored_cards[:48]
+                rows = Card.objects.in_bulk([card_id for _, _, card_id, _ in top])
+                similar_cards = [
+                    {'card': rows[card_id], 'score': -negative, 'reasons': reasons}
+                    for negative, _, card_id, reasons in top if card_id in rows
+                ]
 
         context.update({
             'similar_to': similar_to,
@@ -1707,100 +1726,105 @@ class ArchetypeFinderView(View):
         ('landfall', 'tokens'): 4,
     }
 
-    def calculate_theme_score(self, card, theme_ids):
-        """Calcula pontuacao de relevancia de uma carta para os temas selecionados"""
+    RESULT_LIMIT = 100
+    # Quantas candidatas sao pontuadas: as mais usadas que passam nos filtros
+    CANDIDATE_LIMIT = 3000
+
+    _theme_plans = {}
+
+    @classmethod
+    def theme_plan(cls, theme_id):
+        """O que conferir numa carta para um tema, preparado uma vez (limpar os padroes
+        a cada carta era o que mais pesava na pontuacao)."""
+        plan = cls._theme_plans.get(theme_id)
+        if plan is not None:
+            return plan
         import re
 
+        plan = {
+            'negatives': [pattern for key, patterns in cls.NEGATIVE_PATTERNS.items() if key in theme_id
+                          for pattern in patterns],
+            'high': [pattern.lower() for pattern in cls.HIGH_PRIORITY_PATTERNS.get(theme_id, [])],
+            'patterns': [],   # (texto limpo, regex de palavra inteira ou None)
+            'tribal': None,
+            'found': False,
+        }
+        for theme_name, tid, patterns, desc, cat in cls.DECK_THEMES:
+            if tid != theme_id:
+                continue
+            plan['found'] = True
+            for pattern in patterns:
+                # Limpar pattern - manter texto e simbolos de mana
+                clean_pattern = pattern.replace('.*', ' ').replace('\\+', '+').replace('\\', '')
+                clean_pattern = re.sub(r'[^a-zA-Z0-9\s\'/+-{}]', '', clean_pattern).strip().lower()
+
+                # Exigir pelo menos 4 chars ou simbolo de mana
+                if len(clean_pattern) < 4 and '{' not in clean_pattern:
+                    continue
+
+                # Palavra curta sozinha: so vale como palavra inteira, para evitar
+                # pedacos de palavras longas. Frases e palavras longas casam direto.
+                whole_word = None
+                if len(clean_pattern.split()) == 1 and len(clean_pattern) < 6:
+                    whole_word = re.compile(r'\b' + re.escape(clean_pattern) + r'\b')
+                plan['patterns'].append((clean_pattern, whole_word))
+            if cat == 'Tribal':
+                # Tipo da criatura a partir do theme_id (sem o 's' do plural)
+                plan['tribal'] = re.compile(r'\b' + re.escape(theme_id.rstrip('s')) + r'\b', re.IGNORECASE)
+            break
+        cls._theme_plans[theme_id] = plan
+        return plan
+
+    def calculate_theme_score(self, card, theme_ids):
+        """Calcula pontuacao de relevancia de uma carta para os temas selecionados"""
         if not theme_ids:
             return 0
 
         oracle = (card.oracle_text or '').lower()
         type_line = (card.type_line or '').lower()
         name = (card.name or '').lower()
-        keywords = (card.keywords or '').lower() if hasattr(card, 'keywords') and card.keywords else ''
-
-        # Texto combinado para busca
-        full_text = f"{oracle} {type_line} {name} {keywords}"
 
         total_score = 0
         themes_matched = []
-        matched_patterns_detail = {}
 
         for theme_id in theme_ids:
             theme_score = 0
             patterns_matched = 0
             high_priority_matched = False
+            plan = self.theme_plan(theme_id)
 
-            for theme_name, tid, patterns, desc, cat in self.DECK_THEMES:
-                if tid == theme_id:
-                    # Verificar padroes negativos primeiro
-                    has_negative = False
-                    for neg_key, neg_patterns in self.NEGATIVE_PATTERNS.items():
-                        if neg_key in theme_id:
-                            for neg_pat in neg_patterns:
-                                if neg_pat in oracle:
-                                    has_negative = True
-                                    break
+            # Padroes negativos anulam o tema para esta carta
+            if plan['found'] and not any(pattern in oracle for pattern in plan['negatives']):
+                # Padroes de alta prioridade valem muito mais
+                for pattern in plan['high']:
+                    if pattern in oracle or pattern in type_line:
+                        theme_score += 8
+                        high_priority_matched = True
+                        patterns_matched += 1
 
-                    if has_negative:
-                        continue
+                for clean_pattern, whole_word in plan['patterns']:
+                    if whole_word is not None:
+                        in_oracle = whole_word.search(oracle)
+                        in_type = whole_word.search(type_line)
+                    else:
+                        in_oracle = clean_pattern in oracle
+                        in_type = clean_pattern in type_line
+                    if in_oracle:
+                        theme_score += 3
+                        patterns_matched += 1
+                    if in_type:
+                        theme_score += 5  # Type line match vale mais (tribais)
+                        patterns_matched += 1
 
-                    # Verificar padroes de alta prioridade
-                    if theme_id in self.HIGH_PRIORITY_PATTERNS:
-                        for hp in self.HIGH_PRIORITY_PATTERNS[theme_id]:
-                            hp_lower = hp.lower()
-                            if hp_lower in oracle or hp_lower in type_line:
-                                theme_score += 8  # Alta prioridade vale muito mais
-                                high_priority_matched = True
-                                patterns_matched += 1
+                    # Bonus para match no nome (carta dedicada ao tema)
+                    if clean_pattern in name:
+                        theme_score += 4
+                        patterns_matched += 1
 
-                    for pattern in patterns:
-                        # Limpar pattern - manter texto e simbolos de mana
-                        clean_pattern = pattern.replace('.*', ' ').replace('\\+', '+').replace('\\', '')
-                        clean_pattern = re.sub(r'[^a-zA-Z0-9\s\'/+-{}]', '', clean_pattern).strip().lower()
-
-                        # Exigir pelo menos 4 chars ou simbolo de mana
-                        if len(clean_pattern) < 4 and '{' not in clean_pattern:
-                            continue
-
-                        # Usar word boundary para evitar matches parciais em palavras longas
-                        # Mas permitir matches em frases compostas
-                        pattern_words = clean_pattern.split()
-
-                        # Para patterns de uma palavra, usar match mais estrito
-                        if len(pattern_words) == 1 and len(clean_pattern) < 6:
-                            # Palavra curta - verificar se e palavra completa
-                            word_pattern = r'\b' + re.escape(clean_pattern) + r'\b'
-                            if re.search(word_pattern, oracle):
-                                theme_score += 3
-                                patterns_matched += 1
-                            if re.search(word_pattern, type_line):
-                                theme_score += 5  # Type line match vale mais
-                                patterns_matched += 1
-                        else:
-                            # Frase ou palavra longa - match normal
-                            if clean_pattern in oracle:
-                                theme_score += 3
-                                patterns_matched += 1
-                            if clean_pattern in type_line:
-                                theme_score += 5  # Type line match vale mais (tribais)
-                                patterns_matched += 1
-
-                        # Bonus para match no nome (carta dedicada ao tema)
-                        if clean_pattern in name:
-                            theme_score += 4
-                            patterns_matched += 1
-
-                    # Verificar categoria tribal - bonus se tipo da criatura bate
-                    if cat == 'Tribal':
-                        # Extrair tipo da criatura do theme_id
-                        creature_type = theme_id.rstrip('s')  # Remove 's' plural
-                        type_pattern = r'\b' + re.escape(creature_type) + r'\b'
-                        if re.search(type_pattern, type_line, re.IGNORECASE):
-                            theme_score += 6  # E uma criatura do tipo tribal!
-                            patterns_matched += 1
-
-                    break
+                # Categoria tribal: bonus se a carta e uma criatura do tipo
+                if plan['tribal'] is not None and plan['tribal'].search(type_line):
+                    theme_score += 6
+                    patterns_matched += 1
 
             # Bonus por ter multiplos patterns matched do mesmo tema
             if patterns_matched >= 3:
@@ -1814,7 +1838,6 @@ class ArchetypeFinderView(View):
 
             if theme_score > 0:
                 themes_matched.append(theme_id)
-                matched_patterns_detail[theme_id] = patterns_matched
                 total_score += theme_score
 
         # Bonus para cartas que combinam multiplos temas
@@ -1856,7 +1879,6 @@ class ArchetypeFinderView(View):
         return []
 
     def get(self, request):
-        from django.db.models import Min
         import re
 
         context = self.get_player_context(request)
@@ -1875,19 +1897,13 @@ class ArchetypeFinderView(View):
             'dir': request.GET.get('dir', 'desc'),
         }
 
-        # Base query - excluir basic lands e tokens
+        # Base query - excluir basic lands e tokens. Uma impressao por carta: a
+        # principal entra mais abaixo, em printings.most_used
         queryset = Card.objects.exclude(
             type_line__icontains='Basic Land'
         ).exclude(
             type_line__icontains='Token'
         )
-
-        # Deduplicar por nome (pegar versao mais recente)
-        unique_ids = queryset.values('name').annotate(
-            first_id=Min('id')
-        ).values_list('first_id', flat=True)
-
-        queryset = Card.objects.filter(id__in=unique_ids)
 
         # Filtro por nome/texto
         if filters['search']:
@@ -2015,59 +2031,55 @@ class ArchetypeFinderView(View):
             if theme_q:
                 queryset = queryset.filter(theme_q)
 
-        # Obter cartas e calcular scores
-        # Limitar busca inicial para performance
-        cards_raw = list(queryset[:500])
-
-        # Calcular score de relevancia para cada carta
-        scored_cards = []
-        for card in cards_raw:
-            score = self.calculate_theme_score(card, filters['themes'])
-
-            # Bonus por ter oracle text relevante (cartas com mais texto geralmente sao mais sinergicas)
-            if card.oracle_text:
-                text_len = len(card.oracle_text)
-                if text_len > 100:
-                    score += 2  # Texto longo = mais efeitos
-                elif text_len > 50:
-                    score += 1
-
-            # Penalidade para vanilla creatures (sem habilidades)
-            if card.oracle_text is None or len(card.oracle_text.strip()) == 0:
-                if 'creature' in (card.type_line or '').lower():
-                    score -= 3  # Vanilla creature sem sinergia
-
-            scored_cards.append({
-                'card': card,
-                'score': score
-            })
-
-        # Ordenacao
-        if filters['order'] == 'relevance' and filters['themes']:
-            # Ordenar por relevancia (score descendente)
-            scored_cards.sort(key=lambda x: (-x['score'], x['card'].name))
-        elif filters['order'] == 'cmc':
-            reverse = filters['dir'] == 'desc'
-            scored_cards.sort(key=lambda x: (x['card'].cmc or 0, x['card'].name), reverse=reverse)
-        elif filters['order'] == 'name':
-            reverse = filters['dir'] == 'desc'
-            scored_cards.sort(key=lambda x: x['card'].name, reverse=reverse)
-        else:
-            # Default: relevancia se tiver temas, senao nome
-            if filters['themes']:
-                scored_cards.sort(key=lambda x: (-x['score'], x['card'].name))
+        reverse = filters['dir'] == 'desc'
+        if not filters['themes']:
+            # Sem tema nao ha o que pontuar: o banco ordena e corta. "Mais relevantes"
+            # aqui sao as mais usadas (antes eram as primeiras do alfabeto).
+            if filters['order'] == 'cmc':
+                ordering = [F('cmc').desc() if reverse else F('cmc').asc(), *printings.POPULAR]
+            elif filters['order'] == 'name':
+                ordering = [Lower('name').desc() if reverse else Lower('name').asc(), 'id']
             else:
-                scored_cards.sort(key=lambda x: x['card'].name)
+                ordering = list(printings.POPULAR)
+            ids = printings.primaries(queryset).order_by(*ordering).values_list('id', flat=True)[:self.RESULT_LIMIT]
+            cards = printings.fetch(ids)
+        else:
+            # Com tema: pontua as mais usadas entre as que passaram nos filtros (antes
+            # eram as 500 primeiras do alfabeto)
+            scored_cards = []
+            for position, card in enumerate(printings.most_used(queryset, self.CANDIDATE_LIMIT)):
+                score = self.calculate_theme_score(card, filters['themes'])
 
-        # Filtrar cartas com score baixo se temas foram selecionados (remover falsos positivos)
-        if filters['themes']:
-            # Score minimo dinamico baseado no numero de temas selecionados
+                # Bonus por ter oracle text relevante (cartas com mais texto geralmente sao mais sinergicas)
+                if card.oracle_text:
+                    text_len = len(card.oracle_text)
+                    if text_len > 100:
+                        score += 2  # Texto longo = mais efeitos
+                    elif text_len > 50:
+                        score += 1
+
+                # Penalidade para vanilla creatures (sem habilidades)
+                if card.oracle_text is None or len(card.oracle_text.strip()) == 0:
+                    if 'creature' in (card.type_line or '').lower():
+                        score -= 3  # Vanilla creature sem sinergia
+
+                scored_cards.append({'card': card, 'score': score, 'position': position})
+
+            # Remover falsos positivos: score minimo dinamico pelo numero de temas
             # 1 tema = minimo 5, 2 temas = minimo 8, etc.
             min_score = 5 + (len(filters['themes']) - 1) * 3
             scored_cards = [sc for sc in scored_cards if sc['score'] >= min_score]
 
-        # Limitar resultado final
-        cards = [sc['card'] for sc in scored_cards[:100]]
+            # Ordenacao (no empate, a mais usada primeiro)
+            if filters['order'] == 'cmc':
+                scored_cards.sort(key=lambda x: (x['card'].cmc or 0, x['card'].name.lower()), reverse=reverse)
+            elif filters['order'] == 'name':
+                scored_cards.sort(key=lambda x: x['card'].name.lower(), reverse=reverse)
+            else:
+                scored_cards.sort(key=lambda x: (-x['score'], x['position']))
+
+            # Limitar resultado final e so entao buscar as linhas completas
+            cards = printings.fetch(sc['card'].id for sc in scored_cards[:self.RESULT_LIMIT])
 
         # Organizar temas por categoria
         themes_by_category = {}
