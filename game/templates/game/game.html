@@ -2218,6 +2218,8 @@
     <link rel="stylesheet" href="{% asset 'css/assist.css' %}">
     {# ASSISTENTES: habilidades ativadas, lembretes de gatilho e marcadores (usa a casca do Auto-Pay) #}
     <link rel="stylesheet" href="{% asset 'css/assistentes.css' %}">
+    {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
+    <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
 </head>
 <body>
     <div id="loadingOverlay" class="loading-overlay">
@@ -13701,5 +13703,7 @@
     <script src="{% asset 'js/assist.js' %}"></script>
     {# ASSISTENTES: os outros tres modulos do Assistente de Jogo; vem depois do Auto-Pay, que ele fecha ao abrir um painel #}
     <script src="{% asset 'js/assistentes.js' %}"></script>
+    {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
+    <script src="{% asset 'js/bot.js' %}"></script>
 </body>
 </html>
