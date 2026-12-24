@@ -612,6 +612,27 @@ class AutopaySafetyTests(AutopayBase):
         self.assertTrue(self.confirm(self.a, commander, again)['success'])
         self.assertEqual(self.life(), 37)
 
+    def test_19_dois_pagamentos_seguidos_sao_duas_entradas_no_desfazer(self):
+        # A mesa junta jogadas iguais feitas em sequencia (virar dez cartas); pagamento, nunca
+        islands = [self.permanent(self.a, 'Island') for _ in range(2)]
+        first = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
+        second = self.in_hand(self.a, 'Ponder', '{U}', colors='U')
+        self.pay(self.a, first)
+        self.pay(self.a, second)
+        stack = consumers._undo[str(self.game.id)]
+        self.assertEqual([entry['label'] for entry in stack], ['pagamento (Auto-Pay)'] * 2)
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.fresh(first).zone, self.fresh(second).zone), ('battlefield', 'hand'))
+        self.assertEqual(sum(1 for land in islands if self.fresh(land).is_tapped), 1)
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.fresh(first).zone, self.fresh(second).zone), ('hand', 'hand'))
+        self.assertEqual(sum(1 for land in islands if self.fresh(land).is_tapped), 0)
+        # A regra geral continua valendo para o resto (ajustes da reserva em sequencia: uma entrada)
+        entries = len(consumers._undo.get(str(self.game.id), ()))
+        for _ in range(3):
+            self.assertTrue(self.act(self.a, 'mana_pool', {'mana': 'G', 'delta': 1})['success'])
+        self.assertEqual(len(consumers._undo[str(self.game.id)]), entries + 1)
+
     def test_19_outro_jogador_nao_desfaz_o_pagamento(self):
         self.permanent(self.a, 'Island')
         spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')

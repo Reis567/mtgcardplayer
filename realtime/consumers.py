@@ -762,6 +762,9 @@ def conforto_state(game, table, on_field, players):
 # guarda a linha inteira da partida, ela volta junto com as cartas e a vida.
 AUTOPAY_ACTIONS = frozenset(['assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm'])
 AUTOPAY_KEYS_KEPT = 24
+# Jogadas iguais em sequencia viram uma entrada so no desfazer (virar dez cartas). Dois pagamentos
+# seguidos nao: desfazer devolve um pagamento, nunca dois.
+AUTOPAY_UNDO_ALONE = frozenset(['autopay_confirm'])
 AUTOPAY_STALE = 'A mesa mudou depois da prévia. Confira o pagamento de novo.'
 # Tentativas de pagamento ja aplicadas, pela chave que a tela mandou: (partida, assento) -> [chaves].
 # Um segundo clique no Confirmar (ou um reenvio) com a mesma chave nao paga duas vezes.
@@ -1629,6 +1632,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 merge = bool(
                     stack and stack[-1]['seat'] == self.seat and stack[-1]['action'] == action
                     and now - stack[-1]['at'] < UNDO_MERGE_SECONDS
+                    and action not in AUTOPAY_UNDO_ALONE   # AUTOPAY: cada pagamento tem a sua entrada
                 )
                 snap = take_snapshot(game_key) if action in UNDOABLE and self.seat is not None and not merge else None
                 result = self._execute_game_action(action, data)
