@@ -1413,6 +1413,7 @@
                 <div class="token-preset" onclick="selectTokenPreset('food')">Food</div>
                 <div class="token-preset" onclick="selectTokenPreset('clue')">Clue</div>
                 <div class="token-preset" onclick="selectTokenPreset('blood')">Blood</div>
+                <div class="token-preset" onclick="selectTokenPreset('rad')">Radiação</div>
                 <div class="token-preset" onclick="selectTokenPreset('gnome')">Gnome 1/1</div>
                 <div class="token-preset" onclick="selectTokenPreset('soldier')">Soldier 1/1</div>
                 <div class="token-preset" onclick="selectTokenPreset('zombie')">Zombie 2/2</div>
@@ -1951,6 +1952,14 @@
                 case 'action_result':
                     if (!data.result.success && !data.result.private) {
                         showToast(data.result.error || 'Não foi possível executar a ação.');
+                        // A mesa ja tinha mexido na carta por conta propria: volta ao que o servidor diz
+                        pendingRemovals.clear();
+                        pendingAdditions.clear();
+                        pendingRowChanges.clear();
+                        pendingTaps.clear();
+                        if (socket && socket.readyState === WebSocket.OPEN) {
+                            socket.send(JSON.stringify({ action: 'get_state' }));
+                        }
                     }
                     break;
                 case 'private_action':
@@ -4546,6 +4555,8 @@
             [/Remover da pilha|Desempilhar/, 'stack-simple'],
             [/^Empilhar/, 'stack'],
             [/Auto-Pay/, 'coins'],
+            [/^Triturar/, 'skull'],
+            [/^Copiar/, 'copy'],
             [/^Descartar|Cemit|^Destruir/, 'skull'],
             [/^Exilar/, 'prohibit'],
             [/Lançar|^Jogar|Campo|^Reanimar/, 'sword'],
@@ -4610,6 +4621,9 @@
                 { label: 'Ver topo (3)', action: "sendAction('look_top', {count: 3}); hideContextMenu();" },
                 { label: 'Vidência (Scry)...', action: "promptScry(); hideContextMenu();" },
                 { divider: true },
+                { label: 'Triturar 1 (mill)', action: "sendAction('mill', {count: 1}); hideContextMenu();" },
+                { label: 'Triturar várias (mill)...', action: "promptMill(); hideContextMenu();" },
+                { divider: true },
                 { label: 'Ver toda biblioteca', action: "sendAction('view_library'); hideContextMenu();" },
                 { label: 'Embaralhar', action: "sendAction('shuffle_library'); animateShuffle(); hideContextMenu();" },
                 { divider: true },
@@ -4619,6 +4633,14 @@
 
         function showLibraryMenu() {
             showLibraryContextMenu({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2, preventDefault: () => {} });
+        }
+
+        // Triturar (mill): do topo da sua biblioteca direto para o cemiterio
+        function promptMill() {
+            const answer = prompt('Quantas cartas do topo vão para o cemitério?', '3');
+            if (answer === null) return;
+            const count = parseInt(answer);
+            if (!isNaN(count) && count > 0) sendAction('mill', { count: Math.min(count, 100) });
         }
 
         function promptDrawCards() {
@@ -4849,6 +4871,8 @@
 
             // Ver carta option (always single card) - use helper for tokens
             items.push({ label: 'Ver carta', action: `showBattlefieldCardModal();` });
+            // Vale para carta de qualquer jogador: a copia entra como ficha no seu campo
+            items.push({ label: 'Copiar para o meu campo', action: `sendAction('copy_object', {object_id: '${card.id}'}); hideContextMenu();` });
 
             if (isMe) {
                 items.push({ divider: true });
@@ -5136,6 +5160,15 @@
 
         // ===== TOKEN CREATION =====
         const tokenPresets = {
+            rad: {
+                name: 'Radiação',
+                type: 'Marcador',
+                power: '',
+                toughness: '',
+                colors: 'C',
+                abilities: 'Marcador de radiação (rad). Use os marcadores da ficha para contar.',
+                row: 'enchantments'
+            },
             treasure: {
                 name: 'Treasure',
                 type: 'Artifact Token',

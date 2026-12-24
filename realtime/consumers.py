@@ -27,6 +27,18 @@ def row_for(obj):
         return 'lands'
     return 'enchantments'
 
+NOT_YOURS = {'success': False, 'error': 'Essa carta é de outro jogador: só o dono ou quem a controla mexe nela.'}
+
+
+def can_touch(obj, game_player):
+    """So o dono da carta, ou quem a controla agora, pode mexer nela.
+
+    A tela ja escondia as opcoes nas cartas dos outros, mas o servidor aceitava
+    o pedido de qualquer jogador (selecao multipla, atalho de teclado...).
+    """
+    return game_player.id in (obj.owner_id, obj.controller_id)
+
+
 # Caracteres que nao entram em texto digitado por jogador e mostrado aos outros
 # (nome de token, tipo de marcador...): a mesa monta HTML com esses textos.
 _UNSAFE_CHARS = re.compile(r'[<>&"`\\\x00-\x1f\x7f]')
@@ -670,6 +682,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 old_zone = obj.zone
                 old_controller = obj.controller
@@ -754,6 +768,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game, zone='battlefield').first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 obj.is_tapped = not obj.is_tapped
                 obj.save()
@@ -777,6 +793,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 # Verificar se a carta tem duas faces
                 if obj.card and obj.card.is_double_faced():
@@ -841,6 +859,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 counters = obj.counters or {}
                 counters[counter_type] = counters.get(counter_type, 0) + 1
@@ -865,6 +885,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 counters = obj.counters or {}
                 counters[counter_type] = max(0, counters.get(counter_type, 0) - 1)
@@ -953,6 +975,42 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     phase=game.current_phase
                 )
                 return {'success': True, 'card_id': str(library.id)}
+
+            elif action == 'mill':
+                count = to_int(data.get('count'), 1, 1, 100)
+                top = list(GameObject.objects.filter(
+                    game=game, owner=game_player, zone='library'
+                ).select_related('card').order_by('zone_position')[:count])
+                if not top:
+                    return {'success': False, 'error': 'Sua biblioteca esta vazia'}
+
+                last = GameObject.objects.filter(
+                    game=game, owner=game_player, zone='graveyard'
+                ).order_by('-zone_position').values_list('zone_position', flat=True).first()
+                position = (last if last is not None else -1) + 1
+                names = []
+                for obj in top:
+                    obj.zone = 'graveyard'
+                    obj.zone_position = position
+                    obj.is_tapped = False
+                    obj.is_revealed = False
+                    obj.controller = game_player
+                    obj.save()
+                    position += 1
+                    names.append(obj.card.name if obj.card else 'Unknown')
+
+                shown = ', '.join(names[:8]) + ('...' if len(names) > 8 else '')
+                quantity = 'uma carta' if len(names) == 1 else f'{len(names)} cartas'
+                GameAction.objects.create(
+                    game=game,
+                    action_type='zone_change',
+                    player=game_player,
+                    data={'cards': names, 'from': 'library', 'to': 'graveyard', 'mill': True},
+                    display_text=f"{game_player.player.nickname} triturou {quantity}: {shown}"[:250],
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {'success': True, 'milled': len(names)}
 
             elif action == 'shuffle_library':
                 library_cards = list(GameObject.objects.filter(
@@ -1048,6 +1106,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 # Tokens can't go to library - they cease to exist
                 if obj.is_token:
@@ -1101,6 +1161,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 # Tokens can't go to library - they cease to exist
                 if obj.is_token:
@@ -1148,6 +1210,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).select_related('card').first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 obj.is_revealed = True
                 obj.save()
@@ -1183,6 +1247,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 # Tokens can't go to library - they cease to exist
                 if obj.is_token:
@@ -1287,6 +1353,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj = GameObject.objects.filter(id=obj_id, game=game, zone='battlefield').first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found on battlefield'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
 
                 obj.battlefield_row = row if row in SHOWN_ROWS else row_for(obj)
                 obj.save()
@@ -1396,6 +1464,54 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'seat': seat,
                     'roll': roll
                 }
+
+            elif action == 'copy_object':
+                # Copia uma carta ou ficha que esta no campo (de qualquer jogador) como
+                # ficha de quem pediu: um jogador cria, os outros copiam.
+                source = GameObject.objects.filter(
+                    id=data.get('object_id'), game=game, zone='battlefield'
+                ).select_related('card').first()
+                if not source:
+                    return {'success': False, 'error': 'Só dá para copiar o que está no campo de batalha.'}
+                count = to_int(data.get('count'), 1, 1, 20)
+
+                if source.is_token:
+                    fields = {
+                        'token_name': source.token_name, 'token_type': source.token_type,
+                        'token_power': source.token_power, 'token_toughness': source.token_toughness,
+                        'token_colors': source.token_colors, 'token_abilities': source.token_abilities,
+                    }
+                else:
+                    card = source.card
+                    back = bool(card and source.is_transformed and card.back_face_name)
+                    fields = {
+                        'token_name': clean_text((card.back_face_name if back else card.name.split(' // ')[0]) if card else 'Cópia', 100),
+                        'token_type': clean_text(((card.back_face_type_line if back else card.type_line) or '').split(' // ')[0] if card else '', 100),
+                        'token_power': clean_text((card.back_face_power if back else card.power) or '' if card else '', 10),
+                        'token_toughness': clean_text((card.back_face_toughness if back else card.toughness) or '' if card else '', 10),
+                        'token_colors': clean_text((card.colors or '').replace(',', '') if card else '', 50),
+                        'token_abilities': clean_text((card.back_face_oracle_text if back else card.oracle_text) or '' if card else '', 500),
+                    }
+                row = source.battlefield_row if source.battlefield_row in SHOWN_ROWS else row_for(source)
+
+                created = [
+                    str(GameObject.objects.create(
+                        game=game, card=None, is_token=True, owner=game_player, controller=game_player,
+                        zone='battlefield', battlefield_row=row, **fields
+                    ).id)
+                    for _ in range(count)
+                ]
+                count_text = f"{count}x " if count > 1 else ""
+                GameAction.objects.create(
+                    game=game,
+                    action_type='create_token',
+                    player=game_player,
+                    data={'token_name': fields['token_name'], 'count': count, 'copy_of': str(source.id)},
+                    display_text=f"{game_player.player.nickname} copiou {count_text}{fields['token_name']}",
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {'success': True, 'token_ids': created}
 
             elif action == 'create_token':
                 # Create token(s) on the battlefield
@@ -1609,7 +1725,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'scry', 'look_top', 'put_top', 'put_bottom', 'reveal_card',
                         'shuffle_into', 'reorder_scry', 'set_battlefield_row',
                         'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
-                        'create_token', 'untap_all', 'flip_card']:
+                        'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object']:
             result = await self.execute_game_action(action, content.get('data', {}))
 
             # Send action result to the sender
