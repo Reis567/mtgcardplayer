@@ -37,6 +37,12 @@ class PlayerProfile(models.Model):
     # que existem estao em engine/assist/__init__.py.
     assist = models.JSONField(default=dict, blank=True)
 
+    # BOT: perfil de sistema de um oponente controlado pela maquina (engine/bot). Fica sempre
+    # com active=False: nao aparece na escolha de perfil, no placar, no grupo nem em busca, e
+    # ninguem entra nele. bot_level: 'noob', 'medio', 'bom' ou 'hard'.
+    is_bot = models.BooleanField(default=False, db_index=True)
+    bot_level = models.CharField(max_length=10, blank=True, default='')
+
     class Meta:
         ordering = ['-is_preset', 'nickname']
 
