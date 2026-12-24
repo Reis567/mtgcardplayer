@@ -1,4 +1,13 @@
 {% for item in commanders %}
+{% if item.head %}
+<header class="sec-head sec-{{ item.head.id }}" data-section="{{ item.head.id }}">
+    <span class="sec-mark">{% icon item.head.icon %}</span>
+    <div>
+        <h3>{{ item.head.title }} <span class="sec-n">{{ item.head.count }}</span></h3>
+        <p>{{ item.head.text }}</p>
+    </div>
+</header>
+{% endif %}
 <article class="cmd-tile reveal" style="--i: {% if forloop.counter0 < 12 %}{{ forloop.counter0 }}{% else %}12{% endif %}">
     <a href="{% url 'card_detail' card_id=item.id %}" class="card-tile">
         <div class="tile-art">
@@ -14,7 +23,7 @@
         <span class="cmd-guild"><span class="mana-row">{{ item.identity|pips }}</span> {{ item.color_name }}{% if item.power and item.toughness %} &middot; {{ item.power }}/{{ item.toughness }}{% elif item.loyalty %} &middot; lealdade {{ item.loyalty }}{% endif %}</span>
         <span class="card-tile-meta">{% if item.year %}{{ item.year }}{% endif %}{% if item.price_text %}{% if item.year %} &middot; {% endif %}{{ item.price_text }}{% endif %}{% if item.tribe_text %}{% if item.year or item.price_text %} &middot; {% endif %}{{ item.tribe_text }}{% endif %}</span>
     </a>
-    {% if item.tribe_note %}<span class="cmd-tribe cmd-tribe-{{ item.tribe_tier }}">{% icon 'paw-print' %} {{ item.tribe_note }}</span>{% endif %}
+    {% if item.tribe_note %}<span class="cmd-tribe cmd-tribe-{{ item.section }}">{% icon 'paw-print' %} {{ item.tribe_note }}</span>{% endif %}
     {% if item.tags %}
     <div class="tile-tags">
         {% for tag in item.tags %}<span class="tile-tag {% if tag.on %}is-on{% endif %}">{% icon tag.icon %}<span>{{ tag.name }}</span></span>{% endfor %}

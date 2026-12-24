@@ -76,18 +76,26 @@ SORT_OPTIONS = [
 ]
 
 TRIBE_MODES = [
-    ('both', 'Tudo'), ('lead', 'Dá bônus'), ('is', 'É do tipo'),
+    ('both', 'Líderes e lendários'), ('lead', 'Só líderes'), ('is', 'Só lendários'),
+    ('wild', 'Curingas'), ('all', 'Tudo'),
 ]
 
-# Nome em portugues dos tipos de criatura mais procurados (a busca aceita os dois)
+# As tres camadas de uma busca por tribo, na ordem em que aparecem
+TRIBE_SECTIONS = [
+    ('lead', 'Líderes da tribo', 'líder', 'líderes'),
+    ('is', 'Lendários da tribo', 'lendário', 'lendários'),
+    ('wild', 'Curingas', 'curinga', 'curingas'),
+]
+
+# Nome em portugues dos tipos de criatura (a busca aceita portugues e ingles)
 TRIBE_PT = {
     'human': 'Humano', 'elf': 'Elfo', 'goblin': 'Goblin', 'zombie': 'Zumbi', 'dragon': 'Dragão',
     'angel': 'Anjo', 'demon': 'Demônio', 'vampire': 'Vampiro', 'merfolk': 'Tritão', 'wizard': 'Mago',
     'warrior': 'Guerreiro', 'knight': 'Cavaleiro', 'soldier': 'Soldado', 'beast': 'Fera',
     'elemental': 'Elemental', 'spirit': 'Espírito', 'dinosaur': 'Dinossauro', 'pirate': 'Pirata',
-    'cat': 'Felino', 'dog': 'Cão', 'bird': 'Ave', 'snake': 'Serpente', 'rat': 'Rato',
-    'sliver': 'Fractius', 'eldrazi': 'Eldrazi', 'faerie': 'Fada', 'giant': 'Gigante',
-    'treefolk': 'Ent', 'fungus': 'Fungo', 'skeleton': 'Esqueleto', 'horror': 'Horror',
+    'cat': 'Gato', 'dog': 'Cachorro', 'bird': 'Pássaro', 'snake': 'Cobra', 'rat': 'Rato',
+    'sliver': 'Sliver', 'eldrazi': 'Eldrazi', 'faerie': 'Fada', 'giant': 'Gigante',
+    'treefolk': 'Arbóreo', 'fungus': 'Fungo', 'skeleton': 'Esqueleto', 'horror': 'Horror',
     'cleric': 'Clérigo', 'rogue': 'Ladino', 'shaman': 'Xamã', 'druid': 'Druida',
     'artificer': 'Artífice', 'ninja': 'Ninja', 'samurai': 'Samurai', 'wolf': 'Lobo',
     'werewolf': 'Lobisomem', 'squirrel': 'Esquilo', 'spider': 'Aranha', 'insect': 'Inseto',
@@ -105,7 +113,7 @@ TRIBE_PT = {
     'archer': 'Arqueiro', 'mercenary': 'Mercenário', 'rebel': 'Rebelde', 'pilot': 'Piloto',
     'robot': 'Robô', 'alien': 'Alienígena', 'doctor': 'Doutor', 'detective': 'Detetive',
     'gnome': 'Gnomo', 'thopter': 'Tóptero', 'servo': 'Servo', 'wurm': 'Vorme',
-    'kavu': 'Kavu', 'leviathan': 'Leviatã', 'serpent': 'Serpente marinha', 'octopus': 'Polvo',
+    'kavu': 'Kavu', 'leviathan': 'Leviatã', 'serpent': 'Serpente', 'octopus': 'Polvo',
     'crab': 'Caranguejo', 'fish': 'Peixe', 'shark': 'Tubarão', 'whale': 'Baleia',
     'ape': 'Macaco', 'monkey': 'Mico', 'boar': 'Javali', 'ox': 'Boi', 'goat': 'Bode',
     'fox': 'Raposa', 'badger': 'Texugo', 'scorpion': 'Escorpião', 'gorgon': 'Górgona',
@@ -116,9 +124,79 @@ TRIBE_PT = {
     'gremlin': 'Gremlin', 'kobold': 'Kobold', 'halfling': 'Halfling', 'peasant': 'Camponês',
     'citizen': 'Cidadão', 'scientist': 'Cientista', 'guest': 'Convidado', 'performer': 'Artista',
     'egg': 'Ovo', 'worm': 'Verme', 'bringer': 'Portador', 'archon': 'Arconte',
-    'djinn': 'Djinn', 'efreet': 'Efreet', 'dragon turtle': 'Tartaruga-dragão',
+    'djinn': 'Djinn', 'efreet': 'Efreet', 'wall': 'Barreira', 'illusion': 'Ilusão',
+    'myr': 'Myr', 'drake': 'Dragonete', 'wolverine': 'Carcaju', 'crocodile': 'Crocodilo',
+    'rhino': 'Rinoceronte', 'hippo': 'Hipopótamo', 'squid': 'Lula', 'jellyfish': 'Água-viva',
+    'spawn': 'Cria', 'scion': 'Rebento', 'drone': 'Zangão', 'pest': 'Peste', 'army': 'Exército',
+    'employee': 'Funcionário', 'child': 'Criança', 'coward': 'Covarde', 'survivor': 'Sobrevivente',
+    'mole': 'Toupeira', 'bee': 'Abelha', 'elk': 'Alce', 'lion': 'Leão', 'tiger': 'Tigre',
+    'weasel': 'Doninha', 'slug': 'Lesma', 'snail': 'Caracol', 'sheep': 'Ovelha', 'yeti': 'Ieti',
+    'mount': 'Montaria', 'lhurgoyf': 'Lhurgoyf', 'homunculus': 'Homúnculo', 'germ': 'Germe',
+    'cyclops': 'Ciclope', 'basilisk': 'Basilisco', 'gargoyle': 'Gárgula', 'harpy': 'Harpia',
+    'vedalken': 'Vedalken', 'kor': 'Kor', 'kithkin': 'Kithkin', 'naga': 'Naga', 'viashino': 'Viashino',
+    'azra': 'Azra', 'tiefling': 'Tiferino', 'time lord': 'Senhor do Tempo', 'dalek': 'Dalek',
+    'cyberman': 'Cyberman', 'astartes': 'Astartes', 'necron': 'Necron', 'tyranid': 'Tirânida',
+    'inkling': 'Tintídeo', 'fractal': 'Fractal', 'weird': 'Esquisito', 'horse ': 'Cavalo',
 }
-_TRIBE_FROM_PT = {}
+TRIBE_PT.pop('horse ')
+
+# Jeitos comuns de chamar a tribo que nao sao o nome oficial
+TRIBE_ALIASES = {
+    'fractius': 'sliver', 'felino': 'cat', 'gata': 'cat', 'cao': 'dog', 'cachorra': 'dog', 'ave': 'bird',
+    'serpente marinha': 'serpent', 'sereia': 'merfolk', 'tritoes': 'merfolk', 'ent': 'treefolk',
+    'arvore': 'treefolk', 'feiticeiro': 'wizard', 'bruxa': 'warlock', 'elfa': 'elf', 'dino': 'dinosaur',
+    'rex': 'dinosaur', 'saproling': 'saproling', 'fungos': 'fungus', 'cogumelo': 'fungus', 'morto-vivo': 'zombie',
+    'morto vivo': 'zombie', 'zombi': 'zombie', 'ladrao': 'rogue', 'sacerdote': 'cleric', 'padre': 'cleric',
+    'guerreira': 'warrior', 'fera': 'beast', 'besta': 'beast', 'macaco': 'ape', 'coelha': 'rabbit', 'ratazana': 'rat',
+    'lobisomen': 'werewolf', 'esqueleto': 'skeleton', 'caveira': 'skeleton', 'demonio': 'demon', 'diabo': 'devil',
+    'anjo': 'angel', 'fantasma': 'spirit', 'espectro': 'specter', 'robo': 'robot', 'alien': 'alien', 'et': 'alien',
+    'sapo': 'frog', 'ra': 'frog', 'urso': 'bear', 'cavalo': 'horse', 'peixe': 'fish', 'polvo': 'octopus',
+    'tubarao': 'shark', 'cobra': 'snake', 'naja': 'snake', 'serpente': 'snake', 'vorme': 'wurm', 'verme': 'worm',
+    'gnomo': 'gnome', 'duende': 'goblin', 'ogro': 'ogre', 'gigante': 'giant', 'ciclope': 'cyclops',
+    'hobbit': 'halfling', 'pequenino': 'halfling', 'toptero': 'thopter', 'construto': 'construct',
+    'planta': 'plant', 'muralha': 'wall', 'parede': 'wall', 'barreira': 'wall', 'deus': 'god', 'deusa': 'god',
+    'ofidio': 'snake', 'pirata': 'pirate', 'vampira': 'vampire', 'maga': 'wizard', 'humana': 'human', 'soldada': 'soldier',
+}
+
+# Tribos classicas, na ordem em que aparecem no seletor
+CLASSIC_TRIBES = [
+    'elf', 'goblin', 'zombie', 'vampire', 'dragon', 'human', 'merfolk', 'wizard', 'angel', 'demon',
+    'dinosaur', 'sliver', 'knight', 'soldier', 'warrior', 'spirit', 'elemental', 'cat', 'pirate', 'ninja',
+    'faerie', 'squirrel', 'wolf', 'eldrazi',
+    'samurai', 'werewolf', 'cleric', 'rogue', 'bird', 'rat', 'dog', 'hydra', 'ally', 'skeleton',
+    'fungus', 'saproling', 'dwarf', 'giant', 'treefolk', 'beast', 'god', 'snake', 'insect', 'spider',
+    'phyrexian', 'artificer', 'shaman', 'druid', 'horror', 'kraken', 'thopter', 'myr',
+]
+CLASSIC_FIRST = 12      # quantas aparecem antes do "mais tribos"
+
+_PT_PLURALS = {
+    'cão': 'cães', 'cidadão': 'cidadãos', 'deus': 'deuses', 'trol': 'trols', 'golem': 'golens',
+    'eldrazi': 'eldrazi', 'sliver': 'slivers', 'kavu': 'kavus', 'myr': 'myr', 'kor': 'kor',
+    'lobisomem': 'lobisomens', 'homem': 'homens', 'herói': 'heróis', 'djinn': 'djinns',
+}
+
+
+def pt_plural(name):
+    """Plural em portugues do nome de uma tribo ('Dragão' -> 'Dragões')."""
+    lowered = name.lower()
+    if lowered in _PT_PLURALS:
+        plural = _PT_PLURALS[lowered]
+    elif lowered.endswith('ão'):
+        plural = lowered[:-2] + 'ões'
+    elif lowered.endswith('ês'):
+        plural = lowered[:-2] + 'eses'
+    elif lowered.endswith(('al', 'el', 'ol', 'ul')):
+        plural = lowered[:-1] + 'is'
+    elif lowered.endswith('m'):
+        plural = lowered[:-1] + 'ns'
+    elif lowered.endswith(('r', 'z')):
+        plural = lowered + 'es'
+    elif lowered.endswith(('s', 'x')):
+        plural = lowered
+    else:
+        plural = lowered + 's'
+    return name[0] + plural[1:] if name[:1].isupper() else plural
+
 
 RARITY_LABELS = {'common': 'Comum', 'uncommon': 'Incomum', 'rare': 'Rara', 'mythic': 'Mítica'}
 
@@ -131,18 +209,34 @@ _IRREGULAR_PLURALS = {
     'sphinx': 'sphinxes', 'human': 'humans', 'merfolk': 'merfolk', 'phyrexian': 'phyrexians',
     'ally': 'allies', 'mercenary': 'mercenaries', 'faerie': 'faeries', 'pegasus': 'pegasi',
     'cyclops': 'cyclopes', 'djinn': 'djinn', 'sheep': 'sheep', 'fish': 'fish', 'elk': 'elk',
+    'eldrazi': 'eldrazi', 'kithkin': 'kithkin', 'vedalken': 'vedalken', 'kor': 'kor', 'myr': 'myr',
+    'treefolk': 'treefolk', 'moonfolk': 'moonfolk', 'samurai': 'samurai', 'viashino': 'viashino',
+    'aven': 'aven', 'nephilim': 'nephilim', 'efreet': 'efreet', 'kavu': 'kavu', 'oni': 'oni',
+    'kirin': 'kirin', 'deer': 'deer', 'squid': 'squid', 'jellyfish': 'jellyfish', 'starfish': 'starfish',
+    'hero': 'heroes', 'homunculus': 'homunculi', 'goose': 'geese', 'child': 'children',
+    'cyberman': 'cybermen', 'astartes': 'astartes', 'custodes': 'custodes', 'zubera': 'zubera',
+    'thalakos': 'thalakos', 'soltari': 'soltari', 'dauthi': 'dauthi', 'naga': 'naga', 'leech': 'leeches',
 }
+# Plurais alternativos que o texto das cartas tambem usa
+_EXTRA_PLURALS = {'elfs': 'elf', 'dwarfs': 'dwarf', 'funguses': 'fungus', 'merfolks': 'merfolk', 'eldrazis': 'eldrazi'}
 
 # Palavras do tipo que tambem sao texto de regras comum
 _NOT_TRIBES = {
-    'equipment', 'aura', 'time', 'lord', 'saga', 'vehicle', 'background', 'elder', 'and', 'the', 'of',
+    'equipment', 'aura', 'time', 'lord', 'saga', 'vehicle', 'background', 'elder', 'and', 'the', 'of', 'or',
     'food', 'clue', 'treasure', 'blood', 'shrine', 'island', 'forest', 'swamp', 'mountain', 'plains',
-    'spacecraft', 'room', 'class', 'curse', 'role', 'case',
+    'spacecraft', 'room', 'class', 'curse', 'role', 'case', 'head', 'ship', 'art', 'lady', 'proper',
+    'locus', 'champion', 'designer', 'carrier', 'processor', 'etiquette', 'gus', 'qu', 'armored', 'mystic',
+}
+# Tipos que quase so existem em fichas (nao aparecem no catalogo de cartas)
+_TOKEN_TYPES = {
+    'saproling', 'thopter', 'servo', 'germ', 'spawn', 'scion', 'pest', 'inkling', 'fractal', 'pentavite',
+    'tetravite', 'triskelavite', 'camarid', 'caribou', 'graveborn', 'deserter', 'splinter', 'sand',
+    'reflection', 'prism', 'army', 'golem', 'myr', 'construct', 'citizen', 'drone', 'egg', 'servo',
 }
 
 _ANY_TRIBE = re.compile(
     r'chosen (creature )?type|choose a creature type|shares? (a|at least one) creature type|'
-    r'\bchangeling\b|creature type of your choice|is every creature type'
+    r'\bchangeling\b|creature type of your choice|is every creature type|are every creature type'
 )
 
 _lock = threading.Lock()
@@ -186,20 +280,46 @@ def _plural(word):
 
 
 def _tribe_pattern(word):
+    """Regex que diz se o texto trata um tipo de criatura como tribo.
+
+    Vale o plural solto ("Elves you control", "other Zombies") e o singular em
+    contexto ("another Elf", "Elf spells", "Goblin card", "non-Human"). Nao vale
+    o tipo de uma ficha criada ("create a Zombie creature token"): isso fica em
+    token_tribes.
+    """
     plural = re.escape(_plural(word))
     escaped = re.escape(word)
+    not_token = r'(?! (?:creature )?tokens?\b)'
     pattern = (
-        r'\b(other|another|each|non-?|nontoken|target|a|an) %s\b(?! (creature )?tokens?)|'
-        r'\b%s (you control|spells?|cards?|creatures?(?! tokens?)|permanents?)|'
-        r'\b%s,? (or|and) [a-z]+ (creature )?(cards?|spells?|you control)'
-    ) % (escaped, escaped, escaped)
+        r'\b(?:other|another|each|every|nontoken|target|a|an|legendary|attacking|tapped|untapped|equip) ' + escaped + r'\b' + not_token +
+        r'|\b' + escaped + r' (?:you control|you own|spells?|cards?|creatures?' + not_token + r'|permanents?|sources?|offering)'
+        r'|\b' + escaped + r',? (?:or|and) (?:[a-z]+ ){1,2}(?:cards?|spells?)'
+    )
     if plural != escaped:
-        # plural: "other Elves", "Zombies you control"
-        pattern = r'\b%s\b(?! tokens?)|' % plural + pattern
+        pattern = r'\b' + plural + r'\b' + not_token + '|' + pattern
     return re.compile(pattern)
 
 
 _tribe_patterns = {}
+# "Angel, Demon, or Dragon": se um tipo da lista vale, os vizinhos tambem valem
+_TYPE_LIST = re.compile(r'[a-z]+(?:, [a-z]+)*,? (?:and/or|or|and) [a-z]+')
+# Trecho que so descreve a ficha criada: "create a 1/1 green Elf Warrior creature token"
+_TOKEN_CLAUSE = re.compile(r"(?:[a-z0-9/*,'-]+ ){0,6}(?:creature )?tokens?")
+# "becomes a Vampire in addition to its other types", "except it's a 4/4 black Zombie"
+_BECOMES = re.compile(r"([a-z0-9/*' ]{3,60}) in addition to (?:its|their) other (?:creature )?types|except (?:it's|they're) ([a-z0-9/*' ]{3,60})")
+
+# Trechos em que o tipo aparece como alvo ou inimigo, nao como tribo a favor
+_HOSTILE = re.compile(
+    r"can't be blocked (?:by|except by) [a-z ,/-]+|protection from [a-z ,]+|destroy (?:all|each|target) [a-z-]+|"
+    r"opponent casts an? [a-z]+(?: or [a-z]+)? spell|whenever an? [a-z]+ deals (?:combat )?damage to you|"
+    r"if (?:he|she|it|they) (?:wasn't|isn't|weren't|aren't) an? [a-z]+"
+)
+
+# Tribos que andam juntas: quem e de uma e recompensa a outra lidera as duas
+RELATED_TRIBES = {
+    'fungus': ('saproling',), 'eldrazi': ('spawn', 'scion', 'drone'), 'werewolf': ('wolf',), 'wolf': ('werewolf',),
+    'thopter': ('artificer',), 'artificer': ('thopter', 'servo', 'construct'), 'saproling': ('fungus',),
+}
 
 
 def tribal_types(text, own_subtypes, known_forms):
@@ -209,9 +329,11 @@ def tribal_types(text, own_subtypes, known_forms):
     citado no texto (a Kaalia nao e Anjo, mas pede Anjos, Demonios e Dragoes).
     known_forms: {palavra no singular ou plural: tipo}.
     """
-    mentioned = {known_forms[word] for word in set(re.findall(r'[a-z]+', text)) if word in known_forms}
+    words = set(re.findall(r'[a-z]+', text))
+    mentioned = {known_forms[word] for word in words if word in known_forms}
     if not mentioned:
         return []
+    text = _HOSTILE.sub(' ', text)
     found = []
     for subtype in [t for t in own_subtypes if t in mentioned] + sorted(mentioned - set(own_subtypes)):
         pattern = _tribe_patterns.get(subtype)
@@ -219,14 +341,29 @@ def tribal_types(text, own_subtypes, known_forms):
             pattern = _tribe_patterns[subtype] = _tribe_pattern(subtype)
         if pattern.search(text):
             found.append(subtype)
+        elif subtype in own_subtypes and re.search(r'\bnon-?%s\b' % re.escape(subtype), text):
+            found.append(subtype)       # "non-Vampire" num Vampiro: separa a tribo do resto
+    if found and len(mentioned) > len(found):
+        outside = _TOKEN_CLAUSE.sub(' ', text)
+        for listing in _TYPE_LIST.findall(outside):
+            types = [known_forms[w] for w in re.findall(r'[a-z]+', listing) if w in known_forms]
+            if len(types) >= 2 and any(t in found for t in types):
+                found += [t for t in types if t not in found]
     return found
 
 
 def token_tribes(text, known_forms, skip=()):
-    """Tipos de criatura das fichas que o comandante cria (Rhys cria Elfos, Gisa cria Zumbis)."""
+    """Tipos das fichas que o comandante cria ou em que transforma criaturas.
+
+    Rhys cria Elfos, Gisa cria Zumbis, Olivia transforma em Vampiro.
+    """
     found = []
-    for sentence in re.findall(r'creates? [^.]{0,160}?creature tokens?', text):
-        for word in re.findall(r'[a-z]+', sentence):
+    # so as palavras entre o "create" e "creature token": o que vem antes e condicao
+    pieces = [re.split(r'\bcreates?\b', clause)[-1] for clause in _TOKEN_CLAUSE.findall(text)]
+    for groups in _BECOMES.findall(text):
+        pieces += [' '.join(part.split()[-4:]) for part in groups if part]
+    for piece in pieces:
+        for word in re.findall(r'[a-z]+', piece):
             tribe = known_forms.get(word)
             if tribe and tribe not in skip and tribe not in found:
                 found.append(tribe)
@@ -306,18 +443,31 @@ def build_index():
         name = faces[0] if len(faces) == 2 and faces[0] == faces[1] else row['name']
         groups.setdefault(name, []).append(row)
 
-    # Tipos de criatura conhecidos: os que aparecem em pelo menos uma lenda
-    known_types = set()
+    # Tipos de criatura conhecidos: os das lendas, os que aparecem em varias
+    # cartas do catalogo e os que so existem em fichas
+    legend_types = set()
     for prints in groups.values():
         front = (prints[0]['type_line'] or '').split(' // ')[0]
         parts = _TYPE_SPLIT.split(front, 1)
         if len(parts) > 1 and 'creature' in parts[0].lower():
-            known_types.update(word.lower() for word in parts[1].split())
-    known_types -= _NOT_TRIBES
+            legend_types.update(word.lower() for word in parts[1].split())
+    seen = {}
+    for type_line in Card.objects.filter(type_line__contains='Creature').values_list('type_line', flat=True).distinct():
+        parts = _TYPE_SPLIT.split(type_line.split(' // ')[0], 1)
+        if len(parts) > 1 and 'creature' in parts[0].lower():
+            for word in set(parts[1].lower().split()):
+                seen[word] = seen.get(word, 0) + 1
+    known_types = legend_types | {word for word, count in seen.items() if count >= 3} | _TOKEN_TYPES
+    known_types = {word for word in known_types if word.isalpha() and len(word) > 1} - _NOT_TRIBES
+    legend_types &= known_types
     known_forms = {}
     for word in known_types:
         known_forms[word] = word
+    for word in known_types:
         known_forms.setdefault(_plural(word), word)
+    for form, word in _EXTRA_PLURALS.items():
+        if word in known_types:
+            known_forms.setdefault(form, word)
 
     today = datetime.date.today()
     entries = []
@@ -413,29 +563,46 @@ def build_index():
         entry['position'] = position
 
     entries.sort(key=lambda e: e['name'])
-    # Tribos: quantos comandantes recompensam cada tipo e quantos sao daquele tipo
-    members, lords = {}, {}
+    # Tribos: para cada tipo, quantos comandantes lideram e quantos so sao do tipo
+    leaders, members = {}, {}
+    wild = 0
     for entry in entries:
-        if entry['kind'] == 'background':
+        if entry['kind'] == 'background' or entry['legal'] in ('banned', 'not_legal'):
             continue
-        for subtype in entry['subtypes']:
-            if subtype in known_types:
-                members[subtype] = members.get(subtype, 0) + 1
-        for tribe in entry['tribes'] + entry['token_tribes']:
-            lords[tribe] = lords.get(tribe, 0) + 1
-    tribes = sorted(
-        ({
-            'key': key, 'name': key.title(), 'pt': TRIBE_PT.get(key, ''),
-            'lords': lords.get(key, 0), 'members': members.get(key, 0),
-        } for key in set(members) | set(lords) if lords.get(key, 0) or members.get(key, 0) >= 2),
-        key=lambda t: (-t['lords'], -t['members'], t['name']),
-    )
+        if entry['any_tribe']:
+            wild += 1
+        own = set(entry['subtypes']) & known_types
+        for tribe in set(entry['tribes']) | set(entry['token_tribes']) | own:
+            if tribe_section(entry, tribe) == 'lead':
+                leaders[tribe] = leaders.get(tribe, 0) + 1
+            else:
+                members[tribe] = members.get(tribe, 0) + 1
+    tribes = []
+    forms = {}
+    for key in set(members) | set(leaders):
+        pt = TRIBE_PT.get(key, '')
+        name = key.title()
+        lead, plain = leaders.get(key, 0), members.get(key, 0)
+        tribes.append({
+            'key': key, 'name': name, 'pt': pt, 'label': pt or name, 'plural': pt_plural(pt) if pt else _plural(key).title(),
+            'lords': lead, 'members': plain, 'total': lead + plain,
+        })
+        for form in (key, _plural(key), pt, pt_plural(pt) if pt else ''):
+            if form:
+                forms.setdefault(fold(form), key)
+    for form, key in list(_EXTRA_PLURALS.items()) + list(TRIBE_ALIASES.items()):
+        if key in leaders or key in members:
+            forms.setdefault(fold(form), key)
+    tribes.sort(key=lambda t: (-t['total'], -t['lords'], t['name']))
     return {
         'entries': entries,
         'by_id': {e['id']: e for e in entries},
         'by_name': {e['name'].lower(): e for e in entries},
         'tribes': tribes,
         'tribe_keys': {t['key'] for t in tribes},
+        'tribe_by_key': {t['key']: t for t in tribes},
+        'tribe_forms': forms,
+        'wild_count': wild,
         'has_rank': bool(ranked),
         'has_price': any(e['price'] for e in entries),
         'has_dates': any(e['released'] for e in entries),
@@ -577,7 +744,7 @@ def parse_filters(params):
         'arch_mode': 'any' if params.get('arch_mode') == 'any' else 'all',
         'mana_values': mana_values,
         'tribe': params.get('tribe', '').strip(),
-        'tribe_mode': params.get('tribe_mode', 'both') if params.get('tribe_mode') in dict(TRIBE_MODES) else 'both',
+        'tribe_mode': params.get('tribe_mode') if params.get('tribe_mode') in dict(TRIBE_MODES) else 'both',
         'keywords': [k for k in many('kw') if k in dict(KEYWORDS)],
         'kinds': [k for k in many('kind') if k in dict(KIND_OPTIONS)],
         'partner': params.get('partner', '') if params.get('partner', '') in dict(PARTNER_OPTIONS) or params.get('partner') in ('yes', 'no') else '',
@@ -622,18 +789,8 @@ def _base_match(entry, f, tokens, text_terms, tribe):
 
     if f['mana_values'] and min(max(int(entry['cmc']), 1), 7) not in f['mana_values']:
         return False
-    if tribe:
-        mode = f['tribe_mode']
-        is_member = tribe in entry['subtypes']
-        rewards = tribe in entry['tribes'] or tribe in entry['token_tribes']
-        if mode == 'is':
-            if not is_member:
-                return False
-        elif mode == 'lead':
-            if not (rewards or entry['any_tribe']):
-                return False
-        elif not (is_member or rewards or entry['any_tribe']):
-            return False
+    if tribe and tribe_section(entry, tribe) is None:
+        return False
     if f['keywords'] and not all(k in entry['keywords'] for k in f['keywords']):
         return False
 
@@ -691,41 +848,77 @@ def _base_match(entry, f, tokens, text_terms, tribe):
 
 
 def resolve_tribe(text, index):
-    """Tipo de criatura digitado (ingles ou portugues, singular ou plural) -> chave do indice."""
-    word = fold(text).strip()
+    """Tipo de criatura digitado -> chave do indice, ou '' se nao existe.
+
+    Aceita portugues e ingles, singular e plural, com ou sem acento, apelidos
+    ("gato", "ent", "sereia") e pequenos erros de digitacao.
+    """
+    word = ' '.join(fold(text).split())
     if not word:
         return ''
-    keys = index['tribe_keys']
-    if not _TRIBE_FROM_PT:
-        for key, name in TRIBE_PT.items():
-            _TRIBE_FROM_PT[fold(name)] = key
-    candidates = [word, _TRIBE_FROM_PT.get(word, '')]
-    for suffix in ('es', 's'):
-        if word.endswith(suffix):
-            stem = word[:-len(suffix)]
-            candidates += [stem, _TRIBE_FROM_PT.get(stem, '')]
-    if word.endswith('oes'):                                  # dragoes -> dragao
-        candidates.append(_TRIBE_FROM_PT.get(word[:-3] + 'ao', ''))
-    if word.endswith('ves'):                                  # elves, wolves
-        candidates.append(word[:-3] + 'f')
+    forms = index['tribe_forms']
+    if word in forms:
+        return forms[word]
+    candidates = []
+    for suffix, swap in (('oes', 'ao'), ('aes', 'ao'), ('ais', 'al'), ('eis', 'el'), ('ns', 'm'), ('ies', 'y'),
+                         ('ves', 'f'), ('es', ''), ('s', ''), ('a', 'o'), ('as', 'o')):
+        if word.endswith(suffix) and len(word) > len(suffix):
+            candidates.append(word[:-len(suffix)] + swap)
     for candidate in candidates:
-        if candidate and candidate in keys:
-            return candidate
-    close = difflib.get_close_matches(word, list(keys) + list(_TRIBE_FROM_PT), n=1, cutoff=0.8)
-    if close:
-        return close[0] if close[0] in keys else _TRIBE_FROM_PT[close[0]]
-    return word
+        if candidate in forms:
+            return forms[candidate]
+    if len(word) >= 4:
+        close = difflib.get_close_matches(word, forms, n=1, cutoff=0.78 if len(word) >= 6 else 0.85)
+        if close:
+            return forms[close[0]]
+    return ''
 
 
-def tribe_tier(entry, tribe):
-    """0 = da bonus a tribo, 1 = cria fichas do tipo, 2 = serve para qualquer tribo, 3 = so e do tipo."""
-    if tribe in entry['tribes']:
-        return 0
-    if tribe in entry['token_tribes']:
-        return 1
+def tribe_suggestions(text, index, limit=5):
+    """Tribos de nome parecido com o que foi digitado, para quando nada bate."""
+    word = ' '.join(fold(text).split())
+    if not word:
+        return []
+    forms = index['tribe_forms']
+    keys = []
+    for form in [f for f in forms if f.startswith(word[:3])] + difflib.get_close_matches(word, forms, n=8, cutoff=0.55):
+        if forms[form] not in keys:
+            keys.append(forms[form])
+    by_key = index['tribe_by_key']
+    return sorted((by_key[k] for k in keys), key=lambda t: -t['total'])[:limit]
+
+
+def tribe_section(entry, tribe):
+    """Camada do comandante numa busca por tribo.
+
+    'lead' = da bonus, busca, barateia ou cria fichas do tipo (ou e do tipo e
+    serve a qualquer tribo); 'is' = e do tipo, mas o texto nao recompensa a
+    tribo; 'wild' = serve para qualquer tribo; None = nao tem a ver.
+    """
+    if tribe in entry['tribes'] or tribe in entry['token_tribes']:
+        return 'lead'
+    if tribe in entry['subtypes']:
+        if entry['any_tribe']:
+            return 'lead'
+        related = RELATED_TRIBES.get(tribe)
+        if related and any(r in entry['tribes'] or r in entry['token_tribes'] for r in related):
+            return 'lead'
+        return 'is'
     if entry['any_tribe']:
-        return 2
-    return 3
+        return 'wild'
+    return None
+
+
+_SECTION_ORDER = {'lead': 0, 'is': 1, 'wild': 2}
+
+
+def tribe_names(key, index=None):
+    """(singular, plural) da tribo para mostrar ao jogador."""
+    info = (index or get_index())['tribe_by_key'].get(key)
+    if info:
+        return info['label'], info['plural']
+    name = TRIBE_PT.get(key) or key.title()
+    return name, pt_plural(name)
 
 
 def fuzzy_names(entries, query, limit=60):
@@ -759,7 +952,8 @@ def search(f):
     """Devolve (lista ordenada de comandantes, contagem por estilo).
 
     Se o nome digitado nao bate com nada, tenta nomes parecidos e marca
-    f['fuzzy'] = True.
+    f['fuzzy'] = True. Com tribo, guarda em f: 'tribe_key', 'tribe_counts'
+    (quantos em cada camada, ja com os outros filtros) e 'tribe_unknown'.
     """
     index = get_index()
     tokens = fold(f['q']).split()
@@ -767,8 +961,10 @@ def search(f):
     text_terms = [t.strip().lower() for t in re.split(r'[;,]', f['text']) if t.strip()]
     tribe = resolve_tribe(f['tribe'], index)
     f['tribe_key'] = tribe
+    f['tribe_unknown'] = bool(f['tribe']) and not tribe
+    f['tribe_counts'] = {'lead': 0, 'is': 0, 'wild': 0}
 
-    if tribe and tribe not in index['tribe_keys']:
+    if f['tribe_unknown']:
         base = []          # tipo de criatura que nao existe
         tokens = []
     else:
@@ -783,11 +979,26 @@ def search(f):
 
     selected = f['archetypes']
     if not selected:
-        results = base
+        passes = lambda e: True                                             # noqa: E731
     elif f['arch_mode'] == 'any':
-        results = [e for e in base if any(a in e['scores'] for a in selected)]
+        passes = lambda e: any(a in e['scores'] for a in selected)          # noqa: E731
     else:
-        results = [e for e in base if all(a in e['scores'] for a in selected)]
+        passes = lambda e: all(a in e['scores'] for a in selected)          # noqa: E731
+
+    sections = None
+    if tribe:
+        sections = {id(e): tribe_section(e, tribe) for e in base}
+        counts = f['tribe_counts']
+        for entry in base:
+            if passes(entry):
+                counts[sections[id(entry)]] += 1
+        mode = f['tribe_mode']
+        if mode == 'both':
+            base = [e for e in base if sections[id(e)] != 'wild']
+        elif mode != 'all':
+            base = [e for e in base if sections[id(e)] == mode]
+
+    results = [e for e in base if passes(e)]
 
     # Quantos comandantes sobram se o jogador marcar cada estilo
     facet_source = base if f['arch_mode'] == 'any' else results
@@ -810,32 +1021,78 @@ def search(f):
         return -points
 
     if sort == 'auto' and fuzzy_order is not None:
-        results = sorted(results, key=lambda e: fuzzy_order[id(e)])
+        order = lambda e: (fuzzy_order[id(e)],)                              # noqa: E731
     elif sort == 'auto' and tribe:
-        results = sorted(results, key=lambda e: (tribe_tier(e, tribe), relevance(e) if selected else 0, popularity(e), e['name']))
+        order = lambda e: (relevance(e) if selected else 0, popularity(e), e['name'])   # noqa: E731
     elif sort == 'auto':
         if selected:
-            results = sorted(results, key=lambda e: (relevance(e), e['name']))
+            order = lambda e: (relevance(e), e['name'])                      # noqa: E731
         elif tokens:
             first = tokens[0]
-            results = sorted(results, key=lambda e: (not fold(e['name']).startswith(first), popularity(e), e['name']))
+            order = lambda e: (not fold(e['name']).startswith(first), popularity(e), e['name'])  # noqa: E731
         elif index['has_rank']:
-            results = sorted(results, key=lambda e: (popularity(e), e['name']))
+            order = lambda e: (popularity(e), e['name'])                     # noqa: E731
+        else:
+            order = None
     elif sort == 'pop':
-        results = sorted(results, key=lambda e: (popularity(e), e['name']))
+        order = lambda e: (popularity(e), e['name'])                         # noqa: E731
     elif sort == 'new':
-        results = sorted(results, key=lambda e: (-(e['released'].toordinal() if e['released'] else 0), e['name']))
+        order = lambda e: (-(e['released'].toordinal() if e['released'] else 0), e['name'])  # noqa: E731
     elif sort == 'cmc':
-        results = sorted(results, key=lambda e: (e['cmc'], popularity(e)))
+        order = lambda e: (e['cmc'], popularity(e))                          # noqa: E731
     elif sort == 'cmc_desc':
-        results = sorted(results, key=lambda e: (-e['cmc'], popularity(e)))
+        order = lambda e: (-e['cmc'], popularity(e))                         # noqa: E731
     elif sort == 'power':
-        results = sorted(results, key=lambda e: (-(e['power_n'] if e['power_n'] is not None else -1), popularity(e)))
+        order = lambda e: (-(e['power_n'] if e['power_n'] is not None else -1), popularity(e))  # noqa: E731
     elif sort == 'price':
-        results = sorted(results, key=lambda e: (e['price'] if e['price'] is not None else far, e['name']))
+        order = lambda e: (e['price'] if e['price'] is not None else far, e['name'])     # noqa: E731
     elif sort == 'price_desc':
-        results = sorted(results, key=lambda e: (-(e['price'] or 0), e['name']))
+        order = lambda e: (-(e['price'] or 0), e['name'])                    # noqa: E731
+    else:
+        order = None
+
+    if sections is not None:
+        # As camadas nunca se misturam: a ordenacao escolhida vale dentro de cada uma
+        rank = lambda e: _SECTION_ORDER[sections[id(e)]]                     # noqa: E731
+        results = sorted(results, key=(lambda e: (rank(e),) + order(e)) if order else rank)
+    elif order:
+        results = sorted(results, key=order)
     return results, facets
+
+
+def tribe_summary(f, index=None):
+    """Resumo da tribo escolhida para o cabecalho dos resultados, ou None sem tribo."""
+    if not f.get('tribe'):
+        return None
+    index = index or get_index()
+    if f.get('tribe_unknown') or not f.get('tribe_key'):
+        return {
+            'unknown': True, 'typed': f['tribe'],
+            'suggestions': [{'label': t['label'], 'name': t['name'], 'total': t['total']}
+                            for t in tribe_suggestions(f['tribe'], index)],
+        }
+    key = f['tribe_key']
+    singular, plural = tribe_names(key, index)
+    counts = dict(f.get('tribe_counts') or {})
+    counts['total'] = sum(counts.get(k, 0) for k in ('lead', 'is', 'wild'))
+    counts['both'] = counts.get('lead', 0) + counts.get('is', 0)
+    return {
+        'unknown': False, 'key': key, 'name': singular, 'plural': plural, 'en': key.title(),
+        'mode': f['tribe_mode'], 'counts': counts,
+    }
+
+
+def section_head(section, tribe, count, index=None):
+    """Titulo e explicacao de uma camada, para o cabecalho dentro da lista."""
+    singular, plural = tribe_names(tribe, index)
+    if section == 'lead':
+        return {'id': 'lead', 'icon': 'crown', 'title': 'Líderes da tribo', 'count': count,
+                'text': 'Dão bônus, buscam, barateiam ou criam fichas de %s. Nem todos são %s: o que conta é recompensar a tribo.' % (singular, plural)}
+    if section == 'is':
+        return {'id': 'is', 'icon': 'paw-print', 'title': 'Lendários da tribo', 'count': count,
+                'text': 'São %s, mas o texto não recompensa a tribo. Lideram pelo que fazem, ou entram nas 99.' % plural}
+    return {'id': 'wild', 'icon': 'shuffle', 'title': 'Curingas', 'count': count,
+            'text': 'Não são %s: servem para qualquer tribo, porque deixam você escolher o tipo ou contam como todos.' % plural}
 
 
 def suggest(query, limit=12):
@@ -862,24 +1119,25 @@ def suggest(query, limit=12):
 
 
 def tribe_label(key):
-    """'Elf (Elfo)' para mostrar ao jogador."""
+    """'Elfo (Elf)' para mostrar ao jogador."""
     name = key.title()
-    return '%s (%s)' % (name, TRIBE_PT[key]) if key in TRIBE_PT and TRIBE_PT[key] != name else name
+    return '%s (%s)' % (TRIBE_PT[key], name) if key in TRIBE_PT and TRIBE_PT[key] != name else name
 
 
 def present(entry, selected=(), tribe=''):
     """Dados de um comandante prontos para o template."""
     tribe_note = ''
-    if tribe:
-        tier = tribe_tier(entry, tribe)
-        if tier == 0:
-            tribe_note = 'Dá bônus para %s' % (TRIBE_PT.get(tribe) or tribe.title())
-        elif tier == 1:
-            tribe_note = 'Cria fichas de %s' % (TRIBE_PT.get(tribe) or tribe.title())
-        elif tier == 2:
+    section = tribe_section(entry, tribe) if tribe else None
+    if section:
+        singular, plural = tribe_names(tribe)
+        if tribe in entry['tribes']:
+            tribe_note = 'Recompensa %s' % plural
+        elif tribe in entry['token_tribes']:
+            tribe_note = 'Cria %s' % plural
+        elif section == 'lead':
+            tribe_note = 'É %s e serve a qualquer tribo' % singular
+        elif section == 'wild':
             tribe_note = 'Serve para qualquer tribo'
-        else:
-            tribe_note = 'É %s, sem bônus para a tribo' % (TRIBE_PT.get(tribe) or tribe.title())
     ids = [a for a in selected if a in entry['scores']]
     ids += [a for a in entry['arch_ids'] if a not in ids]
     tags = [{'id': a, 'name': BY_ID[a]['name'], 'icon': BY_ID[a]['icon'], 'on': a in selected} for a in ids[:3]]
@@ -888,7 +1146,7 @@ def present(entry, selected=(), tribe=''):
         entry, tags=tags, more_tags=max(len(ids) - 3, 0),
         price_text=('US$ %.2f' % price).replace('.', ',') if price else '',
         tribe_text=', '.join(t.title() for t in entry['tribes'][:3]),
-        tribe_note=tribe_note, tribe_tier=tribe_tier(entry, tribe) if tribe else None,
+        tribe_note=tribe_note, section=section,
     )
 
 
@@ -912,9 +1170,9 @@ def active_filters(f):
     for value in sorted(f['mana_values']):
         add('Custo %s' % ('7+' if value == 7 else value), 'mv', value)
     if f['tribe']:
-        label = tribe_label(f.get('tribe_key') or f['tribe'].lower())
-        suffix = {'lead': ', só quem dá bônus', 'is': ', só quem é do tipo'}.get(f['tribe_mode'], '')
-        add('Tribo: %s%s' % (label, suffix), 'tribe')
+        key = f.get('tribe_key')
+        suffix = {'lead': ', só líderes', 'is': ', só lendários', 'wild': ', só curingas', 'all': ', com curingas'}.get(f['tribe_mode'], '')
+        add('Tribo: %s%s' % (tribe_label(key) if key else f['tribe'], suffix if key else ''), 'tribe')
     for keyword in f['keywords']:
         add(dict(KEYWORDS)[keyword], 'kw', keyword)
     for kind in f['kinds']:

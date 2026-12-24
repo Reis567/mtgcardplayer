@@ -5,34 +5,96 @@
 {% block extra_css %}
 {% include 'cards/includes/discover_css.html' %}
 <style>
-    .finder-block { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line-soft); }
-    .finder-main .btn { white-space: nowrap; }
-    .identity-name { align-self: center; min-height: 1.4em; font-family: var(--font-display); font-size: 1.15rem; color: var(--brass-hi); letter-spacing: .02em; }
-    .identity-name:empty::before { content: 'Qualquer cor'; color: var(--bone-3); font-family: var(--font-body); font-size: .86rem; }
+    /* Duas colunas: filtros fixos ao lado, resultados ja na primeira tela */
+    .cmd-page { padding-top: 26px; }
+    .cmd-head { margin-bottom: 20px; }
+    .cmd-head h1 { font-size: clamp(1.7rem, 2.6vw, 2.2rem); }
+    .cmd-layout { display: grid; grid-template-columns: 336px minmax(0, 1fr); gap: 30px; align-items: start; }
 
-    /* Estilos de jogo: abas por familia + fichas com contagem */
-    .arch-head { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin-bottom: 12px; }
-    .arch-head .label { margin-right: auto; }
-    .arch-find { position: relative; flex: 0 1 260px; }
-    .arch-find .input { min-height: 38px; padding-top: 7px; padding-bottom: 7px; font-size: .88rem; }
-    .arch-mode { display: flex; align-items: center; gap: 9px; color: var(--bone-3); font-size: .8rem; }
-    .arch-mode .seg span { height: 28px; font-size: .8rem; }
-    .arch-tabs { margin-bottom: 12px; flex-wrap: wrap; width: auto; overflow: visible; }
-    .arch-tabs .tab { padding: 7px 12px; font-size: .82rem; }
-    .arch-tabs .tab .icon { width: 14px; height: 14px; }
-    .arch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); gap: 7px; }
+    .cmd-filters { position: sticky; top: calc(var(--nav-h) + 14px); display: flex; flex-direction: column; max-height: calc(100vh - var(--nav-h) - 28px); padding: 0; overflow: hidden; }
+    .filters-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 16px; border-bottom: 1px solid var(--line); }
+    .filters-bar h2 { display: flex; align-items: center; gap: 9px; margin-right: auto; font-size: 1.02rem; }
+    .filters-bar h2 .icon { color: var(--brass); width: 16px; height: 16px; }
+    .filters-close { display: none; }
+    .filters-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ink-4) transparent; }
+    .filters-foot { display: none; }
+
+    .fsec { border-bottom: 1px solid var(--line-soft); }
+    .fsec:last-child { border-bottom: 0; }
+    .fsec > summary { display: flex; align-items: center; gap: 9px; padding: 13px 16px; cursor: pointer; list-style: none; user-select: none; }
+    .fsec > summary::-webkit-details-marker { display: none; }
+    .fsec > summary .label { margin-right: auto; color: var(--bone); transition: color .16s; }
+    .fsec > summary:hover .label { color: var(--brass-hi); }
+    .fsec > summary .caret { width: 11px; height: 11px; color: var(--bone-3); transition: transform .2s var(--ease); }
+    .fsec[open] > summary .caret { transform: rotate(180deg); }
+    .fsec-n { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 6px; border-radius: 10px; background: var(--brass); color: var(--ink-0); font-size: .7rem; font-weight: 700; }
+    .fsec-n[hidden] { display: none; }
+    .fsec-body { display: flex; flex-direction: column; gap: 14px; padding: 0 16px 17px; }
+    .fsec-body .field { min-width: 0; }
+    .fsec-body .label { font-size: .68rem; color: var(--bone-3); }
+    .fsec-body .select, .fsec-body .input { min-height: 38px; padding-top: 7px; padding-bottom: 7px; font-size: .88rem; }
+    .fsec-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .fsec-hint { margin: 0; color: var(--bone-3); font-size: .78rem; line-height: 1.45; }
+    .identity-name { font-family: var(--font-display); font-size: 1rem; line-height: 1; color: var(--brass-hi); letter-spacing: .02em; }
+    .cmd-filters .pip-row { justify-content: space-between; }
+    .cmd-filters .pip-toggle { width: 44px; height: 44px; }
+    .cmd-filters .pip-toggle .mana { width: 26px; height: 26px; }
+    .cmd-filters .seg { display: flex; }
+    .cmd-filters .seg label { flex: 1; }
+    .cmd-filters .seg span { height: 30px; font-size: .8rem; }
+    .cmd-filters .chip-check { padding: 5px 10px; font-size: .78rem; }
+    .cmd-filters .range .input { width: 64px; }
+    .check-line { display: inline-flex; align-items: center; gap: 9px; color: var(--bone-2); font-size: .84rem; cursor: pointer; }
+    .check-line input { width: 17px; height: 17px; accent-color: var(--brass); }
+
+    /* Tribo: campo com lista propria + fichas das classicas */
+    .tribe-box { position: relative; }
+    .tribe-box .input { padding-right: 40px; }
+    .tribe-clear { position: absolute; right: 5px; top: 50%; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--bone-3); cursor: pointer; transform: translateY(-50%); }
+    .tribe-clear:hover { color: var(--bone); background: var(--line-soft); }
+    .tribe-clear .icon { width: 12px; height: 12px; }
+    .tribe-clear[hidden] { display: none; }
+    .tribe-list { max-height: 292px; overflow-y: auto; padding: 5px; background: var(--ink-0); border: 1px solid var(--line); border-radius: 12px; scrollbar-width: thin; scrollbar-color: var(--ink-4) transparent; }
+    .tribe-list[hidden] { display: none; }
+    .tribe-group { padding: 8px 9px 4px; color: var(--bone-3); font-size: .66rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+    .tribe-opt { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--bone); font-family: var(--font-body); font-size: .86rem; font-weight: 600; text-align: left; cursor: pointer; }
+    .tribe-opt small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone-3); font-size: .76rem; font-weight: 500; }
+    .tribe-opt b { flex: none; color: var(--bone-2); font-size: .76rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tribe-opt:hover, .tribe-opt.is-hot { background: var(--ink-3); }
+    .tribe-opt.is-hot b { color: var(--brass-hi); }
+    .tribe-none { padding: 12px 9px; color: var(--bone-3); font-size: .82rem; line-height: 1.45; }
+    .tribe-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tribe-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 7px 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--ink-0); color: var(--bone-2); font-family: var(--font-body); font-size: .8rem; font-weight: 600; cursor: pointer; transition: background .16s, border-color .16s, color .16s, transform .16s var(--ease); }
+    .tribe-chip span { min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--line-soft); color: var(--bone-3); font-size: .68rem; font-variant-numeric: tabular-nums; text-align: center; }
+    .tribe-chip:hover { color: var(--bone); border-color: var(--bone-3); transform: translateY(-1px); }
+    .tribe-chip.is-on { color: var(--ink-0); background: var(--brass); border-color: var(--brass); }
+    .tribe-chip.is-on span { background: rgba(0, 0, 0, .18); color: var(--ink-0); }
+    .tribe-chip[hidden] { display: none; }
+    .tribe-more { padding: 5px 11px; border: 1px dashed var(--line); border-radius: 999px; background: none; color: var(--bone-3); font-family: var(--font-body); font-size: .8rem; font-weight: 600; cursor: pointer; }
+    .tribe-more:hover { color: var(--brass-hi); border-color: var(--brass-lo); }
+
+    /* Estilos de jogo */
+    .arch-find { position: relative; }
+    .arch-mode { display: flex; align-items: center; justify-content: space-between; gap: 9px; color: var(--bone-3); font-size: .78rem; }
+    .cmd-filters .arch-mode .seg { display: inline-flex; }
+    .cmd-filters .arch-mode .seg span { height: 26px; font-size: .76rem; }
+    .arch-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+    .arch-tabs .tab { padding: 5px 9px; font-size: .76rem; border: 1px solid transparent; border-radius: 999px; }
+    .arch-tabs .tab .icon { width: 12px; height: 12px; }
+    .arch-tabs .tab.is-active { border-color: var(--line); }
+    .arch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .arch {
-        position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 10px;
-        background: var(--ink-0); border: 1px solid var(--line); border-radius: 10px;
-        color: var(--bone-2); font-weight: 600; font-size: .84rem; cursor: pointer; user-select: none;
-        transition: background .16s, border-color .16s, color .16s, opacity .16s, transform .16s var(--ease);
+        position: relative; display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 8px;
+        background: var(--ink-0); border: 1px solid var(--line); border-radius: 9px;
+        color: var(--bone-2); font-weight: 600; font-size: .78rem; cursor: pointer; user-select: none;
+        transition: background .16s, border-color .16s, color .16s, opacity .16s;
     }
     .arch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-    .arch-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--line-soft); color: var(--bone-3); transition: background .16s, color .16s; }
-    .arch-icon .icon { width: 15px; height: 15px; }
+    .arch-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--line-soft); color: var(--bone-3); transition: background .16s, color .16s; }
+    .arch-icon .icon { width: 13px; height: 13px; }
     .arch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .arch-n { flex: none; font-size: .72rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
-    .arch:hover { color: var(--bone); border-color: var(--bone-3); transform: translateY(-1px); }
+    .arch-n { flex: none; font-size: .68rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+    .arch:hover { color: var(--bone); border-color: var(--bone-3); }
     .arch:hover .arch-icon { color: var(--brass); }
     .arch:has(input:checked) { color: var(--bone); background: var(--brass-wash); border-color: var(--brass); }
     .arch:has(input:checked) .arch-icon { background: var(--brass); color: var(--ink-0); }
@@ -40,43 +102,50 @@
     .arch:has(input:focus-visible) { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
     .arch.is-empty:not(:has(input:checked)) { opacity: .36; }
     .arch[hidden] { display: none; }
-    .arch-desc { margin-top: 10px; min-height: 1.5em; color: var(--bone-2); font-size: .86rem; }
+    .arch-desc { min-height: 2.9em; color: var(--bone-2); font-size: .8rem; line-height: 1.45; }
     .arch-desc strong { color: var(--brass-hi); font-weight: 600; }
-    .arch-none { padding: 14px 4px; color: var(--bone-3); font-size: .88rem; }
+    .arch-none { padding: 8px 2px; color: var(--bone-3); font-size: .84rem; }
 
-    /* Tribo */
-    .tribe-find { flex: 0 1 300px; }
-    .tribe-row { display: flex; flex-wrap: wrap; gap: 7px; }
-    .tribe-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--ink-0); color: var(--bone-2); font-family: var(--font-body); font-size: .82rem; font-weight: 600; cursor: pointer; transition: background .16s, border-color .16s, color .16s, transform .16s var(--ease); }
-    .tribe-chip span { min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--line-soft); color: var(--bone-3); font-size: .7rem; font-variant-numeric: tabular-nums; text-align: center; }
-    .tribe-chip:hover { color: var(--bone); border-color: var(--bone-3); transform: translateY(-1px); }
-    .tribe-chip.is-on { color: var(--ink-0); background: var(--brass); border-color: var(--brass); }
-    .tribe-chip.is-on span { background: rgba(0, 0, 0, .18); color: var(--ink-0); }
-    .cmd-tribe { display: inline-flex; align-items: center; gap: 6px; margin-top: 7px; font-size: .74rem; font-weight: 600; color: var(--bone-3); }
-    .cmd-tribe .icon { width: 12px; height: 12px; }
-    .cmd-tribe-0 { color: var(--brass-hi); }
-    .cmd-tribe-1 { color: var(--brass); }
-    .cmd-tribe-2 { color: var(--bone-2); }
-
-    .quick .select { min-width: 168px; }
-    .check-line { display: inline-flex; align-items: center; gap: 9px; min-height: 42px; color: var(--bone-2); font-size: .88rem; cursor: pointer; }
-    .check-line input { width: 17px; height: 17px; accent-color: var(--brass); }
-
-    /* Resultados */
-    .results-head { align-items: center; }
-    .results-tools { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
-    .active-row { display: flex; flex-wrap: wrap; gap: 7px; margin: -6px 0 20px; }
+    /* Coluna dos resultados */
+    .cmd-results { margin-top: 0; min-width: 0; }
+    .cmd-search { margin-bottom: 18px; }
+    .cmd-search .btn { white-space: nowrap; }
+    .results-head { align-items: center; margin-bottom: 14px; }
+    .results-tools { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+    .active-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 18px; }
     .active-row:empty { display: none; }
     .active-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 7px 5px 11px; border: 1px solid rgba(212, 168, 75, .32); border-radius: 999px; background: var(--brass-wash); color: var(--brass-hi); font-family: var(--font-body); font-size: .8rem; font-weight: 600; cursor: pointer; transition: background .16s, color .16s; }
     .active-chip .icon { width: 12px; height: 12px; opacity: .7; }
     .active-chip:hover { background: var(--brass); color: var(--ink-0); }
 
-    .cmd-grid { grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 30px 20px; transition: opacity .18s; }
+    /* Faixa da tribo escolhida: resumo + o que mostrar */
+    .tribe-bar { position: relative; margin-bottom: 18px; padding: 16px 18px 16px 22px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(100deg, rgba(212, 168, 75, .10), transparent 55%), var(--ink-2); overflow: hidden; }
+    .tribe-bar::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, var(--brass-hi), var(--brass-lo)); }
+    .tribe-bar[hidden] { display: none; }
+    .tribe-bar-top { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; }
+    .tribe-bar h3 { display: flex; align-items: center; gap: 10px; font-size: 1.35rem; }
+    .tribe-bar h3 .icon { width: 18px; height: 18px; color: var(--brass); }
+    .tribe-sum { color: var(--bone-2); font-size: .92rem; }
+    .tribe-sum strong { color: var(--bone); font-variant-numeric: tabular-nums; }
+    .tribe-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
+    .tribe-mode { display: inline-flex; align-items: center; gap: 8px; padding: 7px 9px 7px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink-0); color: var(--bone-2); font-family: var(--font-body); font-size: .84rem; font-weight: 600; cursor: pointer; transition: background .16s, border-color .16s, color .16s; }
+    .tribe-mode b { min-width: 24px; padding: 1px 7px; border-radius: 999px; background: var(--line-soft); color: var(--bone-3); font-size: .74rem; font-variant-numeric: tabular-nums; text-align: center; }
+    .tribe-mode:hover { color: var(--bone); border-color: var(--bone-3); }
+    .tribe-mode.is-on { color: var(--ink-0); background: var(--brass); border-color: var(--brass); }
+    .tribe-mode.is-on b { background: rgba(0, 0, 0, .18); color: var(--ink-0); }
+    .tribe-mode:disabled { opacity: .4; cursor: default; }
+    .tribe-hint { margin: 11px 0 0; color: var(--bone-2); font-size: .86rem; max-width: 86ch; }
+    .tribe-guess { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; color: var(--bone-3); font-size: .84rem; }
+
+    .cmd-grid { grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 28px 18px; transition: opacity .18s; }
     .cmd-grid.is-loading { opacity: .45; pointer-events: none; }
     .cmd-tile { display: flex; flex-direction: column; min-width: 0; }
     .cmd-guild { display: flex; align-items: center; gap: 7px; margin-top: 3px; font-size: .78rem; color: var(--bone-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cmd-guild .mana { width: 14px; height: 14px; margin: 0; }
     .cmd-tile .card-tile-meta { margin-top: 2px; min-height: 1.2em; }
+    .cmd-tribe { display: inline-flex; align-items: center; gap: 6px; margin-top: 7px; font-size: .74rem; font-weight: 600; color: var(--bone-2); }
+    .cmd-tribe .icon { width: 12px; height: 12px; }
+    .cmd-tribe-lead { color: var(--brass-hi); }
     .tile-tag.is-on { background: var(--brass-wash); color: var(--brass-hi); }
     .tile-tag-more { color: var(--bone-3); }
     .cmd-flag-bad { color: #f0a093; border-color: rgba(207, 86, 69, .5); }
@@ -85,181 +154,207 @@
     .cmd-build { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: auto; padding-top: 9px; color: var(--bone-3); font-size: .78rem; font-weight: 600; transition: color .16s; }
     .cmd-build .icon { width: 13px; height: 13px; }
     .cmd-build:hover { color: var(--brass-hi); }
+
+    /* Cabecalho de cada camada da tribo, dentro da grade */
+    .sec-head { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 14px; padding-top: 22px; border-top: 1px solid var(--line); }
+    .sec-head:first-child { padding-top: 0; border-top: 0; }
+    .sec-mark { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--line-soft); color: var(--bone-2); }
+    .sec-mark .icon { width: 18px; height: 18px; }
+    .sec-lead .sec-mark { background: var(--brass); color: var(--ink-0); }
+    .sec-head h3 { display: flex; align-items: baseline; gap: 10px; font-size: 1.22rem; }
+    .sec-n { font-family: var(--font-body); font-size: .86rem; font-weight: 600; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
+    .sec-head p { margin: 3px 0 0; color: var(--bone-2); font-size: .86rem; max-width: 80ch; }
+
+    .wild-more { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 30px; padding: 16px 18px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--bone-2); font-size: .9rem; }
+    .wild-more[hidden] { display: none; }
+    .wild-more strong { color: var(--bone); }
     .more-row { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 34px; }
 
-    /* Celular: atalho fixo para os resultados enquanto o jogador mexe nos filtros */
-    .jump-results { display: none; }
+    .filters-fab { display: none; }
 
+    @media (max-width: 1180px) {
+        .cmd-layout { grid-template-columns: 300px minmax(0, 1fr); gap: 22px; }
+    }
+
+    /* Celular e tablet em pe: os filtros viram uma gaveta de tela cheia */
+    @media (max-width: 940px) {
+        .cmd-layout { display: block; }
+        .cmd-filters { position: fixed; inset: 0; z-index: 90; max-height: none; border: 0; border-radius: 0; background: var(--ink-1); transform: translateY(102%); visibility: hidden; transition: transform .28s var(--ease), visibility 0s .28s; }
+        .cmd-filters.is-open { transform: none; visibility: visible; transition: transform .28s var(--ease); }
+        .filters-bar { padding: 14px 12px 14px 18px; }
+        .filters-close { display: inline-flex; }
+        .filters-foot { flex: none; display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--ink-2); }
+        .filters-foot .btn { flex: 1; }
+        .fsec > summary { padding: 15px 18px; }
+        .fsec-body { padding: 0 18px 18px; }
+        .filters-fab { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 50; display: inline-flex; align-items: center; gap: 9px; padding: 12px 20px; border: 0; border-radius: 999px; background: var(--brass); color: var(--ink-0); font-family: var(--font-body); font-weight: 700; font-size: .94rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .6); transform: translateX(-50%); cursor: pointer; }
+        .filters-fab .icon { width: 15px; height: 15px; }
+        .filters-fab b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: rgba(0, 0, 0, .2); font-size: .78rem; }
+        .filters-fab b[hidden] { display: none; }
+        html.filters-open { overflow: hidden; }
+        .cmd-page { padding-bottom: 110px; }
+    }
     @media (max-width: 720px) {
-        .arch-head .label { flex-basis: 100%; }
-        .arch-find { flex: 1 1 100%; }
-        .arch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .arch { padding: 7px 8px; gap: 7px; font-size: .8rem; }
-        .arch-icon { width: 22px; height: 22px; }
+        .cmd-search { flex-direction: row; gap: 8px; }
+        .cmd-search .btn { width: auto; padding: 0 14px; }
+        .cmd-search .btn span { display: none; }
         .cmd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
-        .quick .field, .quick .select { width: 100%; }
         .results-tools { width: 100%; justify-content: space-between; }
-        .jump-results { position: fixed; left: 50%; bottom: 16px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 999px; background: var(--brass); color: var(--ink-0); font-weight: 700; font-size: .92rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .6); transform: translateX(-50%); transition: opacity .2s, transform .2s var(--ease); }
-        .jump-results:hover { color: var(--ink-0); }
-        .jump-results.is-away { opacity: 0; pointer-events: none; transform: translate(-50%, 20px); }
-        .jump-results .icon { width: 15px; height: 15px; }
+        .tribe-bar { padding: 14px 14px 14px 18px; }
+        .tribe-bar h3 { font-size: 1.2rem; }
+        .tribe-mode { flex: 1 1 calc(50% - 6px); justify-content: space-between; }
+        .sec-head { gap: 11px; }
+        .sec-mark { width: 32px; height: 32px; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<main class="page">
-    <header class="page-head">
+<main class="page page-wide cmd-page">
+    <header class="page-head cmd-head">
         <div>
             <div class="eyebrow">Descobrir</div>
             <h1>Comandantes</h1>
-            <p>Ache quem vai liderar o próximo deck. Combine cores, estilos de jogo e o que mais importar para você: a lista se ajusta na hora.</p>
         </div>
     </header>
 
-    <form method="get" action="#resultados" id="filtersForm" class="panel finder reveal">
-        <div class="finder-main">
-            <div class="input-icon">
-                {% icon 'magnifying-glass' %}
-                <input class="input" type="search" name="q" placeholder="Nome ou tipo do comandante" aria-label="Nome ou tipo do comandante" value="{{ filters.q }}" autocomplete="off">
+    <div class="cmd-layout">
+        <form method="get" action="#resultados" id="filtersForm" class="panel cmd-filters" aria-label="Filtros">
+            <div class="filters-bar">
+                <h2>{% icon 'funnel' %} Filtros</h2>
+                <a href="{% url 'commander_ideas' %}" class="btn btn-quiet btn-sm" id="clearFilters">{% icon 'eraser' %} Limpar</a>
+                <button type="button" class="btn btn-quiet btn-sm btn-icon filters-close" id="closeFilters" aria-label="Fechar filtros">{% icon 'x' %}</button>
             </div>
-            <button type="submit" name="random" value="1" class="btn btn-ghost btn-lg" title="Abre um comandante sorteado entre os resultados">{% icon 'dice-five' %} Surpreenda-me</button>
-            <noscript><button type="submit" class="btn btn-primary btn-lg">Buscar</button></noscript>
-        </div>
+            <input type="hidden" name="tribe_mode" id="tribeMode" value="{{ filters.tribe_mode }}">
 
-        <div class="finder-row">
-            <div class="field">
-                <span class="label">Cores</span>
-                <div class="pip-row">
-                    {% for c in 'WUBRG' %}
-                    <label class="pip-toggle"><input type="checkbox" name="color" value="{{ c }}" {% if c in filters.colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/{{ c }}.svg" alt="{{ c }}"></label>
-                    {% endfor %}
-                </div>
-            </div>
-            <div class="field">
-                <span class="label">Como usar as cores</span>
-                <div class="seg" role="radiogroup" aria-label="Como usar as cores">
-                    <label title="Tem todas as cores marcadas, e pode ter outras"><input type="radio" name="color_mode" value="include" {% if filters.color_mode == 'include' %}checked{% endif %}><span>Inclui</span></label>
-                    <label title="Exatamente as cores marcadas"><input type="radio" name="color_mode" value="exact" {% if filters.color_mode == 'exact' %}checked{% endif %}><span>Exato</span></label>
-                    <label title="Só cores entre as marcadas: cabe em um deck dessas cores"><input type="radio" name="color_mode" value="at_most" {% if filters.color_mode == 'at_most' %}checked{% endif %}><span>Cabe em</span></label>
-                </div>
-            </div>
-            <span class="identity-name" id="identityName" aria-live="polite"></span>
-            <div class="field">
-                <span class="label">Quantas cores</span>
-                <div class="chip-row">
-                    {% for value, label in count_options %}
-                    <label class="chip chip-check"><input type="checkbox" name="nc" value="{{ value }}" {% if value in filters.counts %}checked{% endif %}>{{ label }}</label>
-                    {% endfor %}
-                </div>
-            </div>
-        </div>
-
-        <div class="finder-block">
-            <div class="arch-head">
-                <span class="label">Estilo de jogo</span>
-                <div class="input-icon arch-find">
-                    {% icon 'magnifying-glass' %}
-                    <input class="input" type="search" id="archFind" placeholder="Procurar estilo: tesouro, cemitério..." aria-label="Procurar estilo de jogo" autocomplete="off">
-                </div>
-                <div class="arch-mode">
-                    <span>Marcando vários</span>
-                    <div class="seg" role="radiogroup" aria-label="Como combinar os estilos">
-                        <label title="O comandante precisa ter todos os estilos marcados"><input type="radio" name="arch_mode" value="all" {% if filters.arch_mode == 'all' %}checked{% endif %}><span>todos</span></label>
-                        <label title="Basta ter um dos estilos marcados"><input type="radio" name="arch_mode" value="any" {% if filters.arch_mode == 'any' %}checked{% endif %}><span>qualquer</span></label>
+            <div class="filters-scroll">
+                <details class="fsec" open>
+                    <summary><span class="label">Cores</span><span class="identity-name" id="identityName" aria-live="polite"></span><span class="fsec-n" hidden></span>{% icon 'caret-down' 'caret' %}</summary>
+                    <div class="fsec-body">
+                        <div class="pip-row">
+                            {% for c in 'WUBRG' %}
+                            <label class="pip-toggle"><input type="checkbox" name="color" value="{{ c }}" {% if c in filters.colors %}checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/{{ c }}.svg" alt="{{ c }}"></label>
+                            {% endfor %}
+                        </div>
+                        <div class="seg" role="radiogroup" aria-label="Como usar as cores">
+                            <label title="Tem todas as cores marcadas, e pode ter outras"><input type="radio" name="color_mode" value="include" {% if filters.color_mode == 'include' %}checked{% endif %}><span>Inclui</span></label>
+                            <label title="Exatamente as cores marcadas"><input type="radio" name="color_mode" value="exact" {% if filters.color_mode == 'exact' %}checked{% endif %}><span>Exato</span></label>
+                            <label title="Só cores entre as marcadas: cabe em um deck dessas cores"><input type="radio" name="color_mode" value="at_most" {% if filters.color_mode == 'at_most' %}checked{% endif %}><span>Cabe em</span></label>
+                        </div>
+                        <div class="field">
+                            <span class="label">Quantas cores</span>
+                            <div class="chip-row">
+                                {% for value, label in count_options %}
+                                <label class="chip chip-check"><input type="checkbox" name="nc" value="{{ value }}" {% if value in filters.counts %}checked{% endif %}>{{ label }}</label>
+                                {% endfor %}
+                            </div>
+                        </div>
                     </div>
-                </div>
-            </div>
-            <div class="tabs arch-tabs" id="archTabs" role="tablist">
-                <button type="button" class="tab is-active" data-tab="popular">{% icon 'star' %} Populares</button>
-                {% for id, name, icon_name in groups %}
-                <button type="button" class="tab" data-tab="{{ id }}">{% icon icon_name %} {{ name }}</button>
-                {% endfor %}
-                <button type="button" class="tab" data-tab="all">{% icon 'squares-four' %} Todos</button>
-            </div>
-            <div class="arch-grid" id="archGrid">
-                {% for a in archetypes %}
-                <label class="arch {% if not a.count %}is-empty{% endif %}" data-id="{{ a.id }}" data-group="{{ a.group }}" data-name="{{ a.name }}" data-desc="{{ a.desc }}" {% if a.popular %}data-popular{% endif %} title="{{ a.desc }}">
-                    <input type="checkbox" name="arch" value="{{ a.id }}" {% if a.on %}checked{% endif %}>
-                    <span class="arch-icon">{% icon a.icon %}</span>
-                    <span class="arch-name">{{ a.name }}</span>
-                    <span class="arch-n">{{ a.count }}</span>
-                </label>
-                {% endfor %}
-            </div>
-            <div class="arch-none" id="archNone" hidden>Nenhum estilo com esse nome.</div>
-            <div class="arch-desc" id="archDesc"></div>
-        </div>
+                </details>
 
-        <div class="finder-block">
-            <div class="arch-head">
-                <span class="label">Tribo</span>
-                <div class="input-icon arch-find tribe-find">
-                    {% icon 'paw-print' %}
-                    <input class="input" type="search" name="tribe" id="tribeInput" list="tribeList" placeholder="Elfo, Dragon, Zumbi, Ninja..." aria-label="Tipo de criatura" value="{{ filters.tribe }}" autocomplete="off">
-                    <datalist id="tribeList">
-                        {% for t in tribes %}<option value="{{ t.name }}" label="{% if t.pt %}{{ t.pt }} · {% endif %}{{ t.lords }} que dão bônus ou criam fichas, {{ t.members }} do tipo"></option>{% endfor %}
-                    </datalist>
-                </div>
-                <div class="arch-mode">
-                    <span>Mostrar</span>
-                    <div class="seg" role="radiogroup" aria-label="O que mostrar da tribo">
-                        {% for value, label in tribe_modes %}
-                        <label><input type="radio" name="tribe_mode" value="{{ value }}" {% if filters.tribe_mode == value %}checked{% endif %}><span>{{ label }}</span></label>
-                        {% endfor %}
+                <details class="fsec" open id="tribeSection">
+                    <summary><span class="label">Tribo</span><span class="fsec-n" hidden></span>{% icon 'caret-down' 'caret' %}</summary>
+                    <div class="fsec-body">
+                        <div class="input-icon tribe-box">
+                            {% icon 'paw-print' %}
+                            <input class="input" type="text" name="tribe" id="tribeInput" placeholder="Elfo, Dragão, Zumbi, Ninja..." aria-label="Tipo de criatura da tribo" value="{{ filters.tribe }}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="tribeList" aria-autocomplete="list">
+                            <button type="button" class="tribe-clear" id="tribeClear" aria-label="Tirar a tribo" hidden>{% icon 'x' %}</button>
+                        </div>
+                        <div class="tribe-list" id="tribeList" role="listbox" hidden></div>
+                        <div class="tribe-row" id="tribeRow">
+                            {% for t in classic_tribes %}
+                            <button type="button" class="tribe-chip" data-key="{{ t.key }}" data-label="{{ t.label }}" title="{{ t.total }} comandante{{ t.total|pluralize }} de {{ t.plural }}: {{ t.lords }} líder{{ t.lords|pluralize:'es' }} e {{ t.members }} lendário{{ t.members|pluralize }} do tipo" {% if not t.first %}hidden data-extra{% endif %}>{{ t.plural }}<span>{{ t.total }}</span></button>
+                            {% endfor %}
+                            <button type="button" class="tribe-more" id="tribeMore">Mais tribos</button>
+                        </div>
+                        <p class="fsec-hint">O número é quantos comandantes a tribo tem. Escreva em português ou inglês: são {{ tribes_data|length }} tribos.</p>
                     </div>
-                </div>
-            </div>
-            <div class="tribe-row" id="tribeRow">
-                {% for t in top_tribes %}
-                <button type="button" class="tribe-chip" data-tribe="{{ t.name }}" title="{{ t.lords }} comandantes dão bônus ou criam fichas de {{ t.name }}, {{ t.members }} são desse tipo">{{ t.pt|default:t.name }}<span>{{ t.lords }}</span></button>
-                {% endfor %}
-            </div>
-            <div class="arch-desc">Escolha uma tribo para ver primeiro quem dá bônus para ela (mesmo sem ser do tipo), depois quem cria fichas dela, quem serve para qualquer tribo e, por fim, quem só é daquele tipo. Aceita o nome em português ou em inglês.</div>
-        </div>
+                </details>
 
-        <div class="finder-block finder-row quick">
-            <div class="field">
-                <span class="label">Custo de mana</span>
-                <div class="chip-row">
-                    {% for value, label in mana_options %}
-                    <label class="chip chip-check"><input type="checkbox" name="mv" value="{{ value }}" {% if value in filters.mana_values %}checked{% endif %}>{{ label }}</label>
-                    {% endfor %}
-                </div>
-            </div>
-            {% if has_rank %}
-            <div class="field">
-                <label class="label" for="popSelect">Popularidade</label>
-                <select class="select" name="pop" id="popSelect" title="Posição entre os comandantes pela popularidade da carta no EDHREC">
-                    <option value="">Qualquer</option>
-                    {% for value, label in popularity_options %}<option value="{{ value }}" {% if filters.popularity == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            {% endif %}
-            {% if has_price %}
-            <div class="field">
-                <label class="label" for="priceSelect">Preço da carta</label>
-                <select class="select" name="price" id="priceSelect">
-                    <option value="">Qualquer</option>
-                    {% for value, label in price_options %}<option value="{{ value }}" {% if price_value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            {% endif %}
-            {% if has_dates %}
-            <div class="field">
-                <label class="label" for="eraSelect">Lançamento</label>
-                <select class="select" name="era" id="eraSelect">
-                    <option value="">Qualquer época</option>
-                    {% for value, label in era_options %}<option value="{{ value }}" {% if filters.era == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            {% endif %}
-        </div>
+                <details class="fsec" open>
+                    <summary><span class="label">Estilo de jogo</span><span class="fsec-n" hidden></span>{% icon 'caret-down' 'caret' %}</summary>
+                    <div class="fsec-body">
+                        <div class="input-icon arch-find">
+                            {% icon 'magnifying-glass' %}
+                            <input class="input" type="search" id="archFind" placeholder="Procurar estilo: tesouro, cemitério..." aria-label="Procurar estilo de jogo" autocomplete="off">
+                        </div>
+                        <div class="arch-tabs" id="archTabs" role="tablist">
+                            <button type="button" class="tab is-active" data-tab="popular">{% icon 'star' %} Populares</button>
+                            {% for id, name, icon_name in groups %}
+                            <button type="button" class="tab" data-tab="{{ id }}">{{ name }}</button>
+                            {% endfor %}
+                            <button type="button" class="tab" data-tab="all">Todos</button>
+                        </div>
+                        <div class="arch-grid" id="archGrid">
+                            {% for a in archetypes %}
+                            <label class="arch {% if not a.count %}is-empty{% endif %}" data-id="{{ a.id }}" data-group="{{ a.group }}" data-name="{{ a.name }}" data-desc="{{ a.desc }}" {% if a.popular %}data-popular{% endif %} title="{{ a.name }}: {{ a.desc }}">
+                                <input type="checkbox" name="arch" value="{{ a.id }}" {% if a.on %}checked{% endif %}>
+                                <span class="arch-icon">{% icon a.icon %}</span>
+                                <span class="arch-name">{{ a.name }}</span>
+                                <span class="arch-n">{{ a.count }}</span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                        <div class="arch-none" id="archNone" hidden>Nenhum estilo com esse nome.</div>
+                        <div class="arch-desc" id="archDesc"></div>
+                        <div class="arch-mode">
+                            <span>Marcando vários, o comandante precisa ter</span>
+                            <div class="seg" role="radiogroup" aria-label="Como combinar os estilos">
+                                <label title="O comandante precisa ter todos os estilos marcados"><input type="radio" name="arch_mode" value="all" {% if filters.arch_mode == 'all' %}checked{% endif %}><span>todos</span></label>
+                                <label title="Basta ter um dos estilos marcados"><input type="radio" name="arch_mode" value="any" {% if filters.arch_mode == 'any' %}checked{% endif %}><span>um deles</span></label>
+                            </div>
+                        </div>
+                    </div>
+                </details>
 
-        <details class="more" id="moreFilters" {% if more_open %}open{% endif %}>
-            <summary>{% icon 'sliders' %} Mais filtros <span class="more-count" id="filterCount" hidden></span> {% icon 'caret-down' 'caret' %}</summary>
-            <div class="more-body">
-                <div class="finder-row">
+                <details class="fsec" open>
+                    <summary><span class="label">Custo, fama e preço</span><span class="fsec-n" hidden></span>{% icon 'caret-down' 'caret' %}</summary>
+                    <div class="fsec-body">
+                        <div class="field">
+                            <span class="label">Custo de mana</span>
+                            <div class="chip-row">
+                                {% for value, label in mana_options %}
+                                <label class="chip chip-check"><input type="checkbox" name="mv" value="{{ value }}" {% if value in filters.mana_values %}checked{% endif %}>{{ label }}</label>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% if has_rank or has_price %}
+                        <div class="fsec-pair">
+                            {% if has_rank %}
+                            <div class="field">
+                                <label class="label" for="popSelect">Popularidade</label>
+                                <select class="select" name="pop" id="popSelect" title="Posição entre os comandantes pela popularidade da carta no EDHREC">
+                                    <option value="">Qualquer</option>
+                                    {% for value, label in popularity_options %}<option value="{{ value }}" {% if filters.popularity == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                                </select>
+                            </div>
+                            {% endif %}
+                            {% if has_price %}
+                            <div class="field">
+                                <label class="label" for="priceSelect">Preço da carta</label>
+                                <select class="select" name="price" id="priceSelect">
+                                    <option value="">Qualquer</option>
+                                    {% for value, label in price_options %}<option value="{{ value }}" {% if price_value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                                </select>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                        {% if has_dates %}
+                        <div class="field">
+                            <label class="label" for="eraSelect">Lançamento</label>
+                            <select class="select" name="era" id="eraSelect">
+                                <option value="">Qualquer época</option>
+                                {% for value, label in era_options %}<option value="{{ value }}" {% if filters.era == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        {% endif %}
+                    </div>
+                </details>
+
+                <details class="fsec" id="moreFilters" {% if more_open %}open{% endif %}>
+                    <summary><span class="label">Mais filtros</span><span class="fsec-n" hidden></span>{% icon 'caret-down' 'caret' %}</summary>
+                    <div class="fsec-body">
                     <div class="field">
                         <label class="label" for="partnerSelect">Parceria</label>
                         <select class="select" name="partner" id="partnerSelect">
@@ -283,8 +378,6 @@
                             <input class="input" type="number" name="tmax" placeholder="máx" min="0" value="{% if filters.tough_max != None %}{{ filters.tough_max|floatformat:'0' }}{% endif %}" aria-label="Resistência máxima">
                         </div>
                     </div>
-                </div>
-                <div class="finder-row">
                     <div class="field">
                         <span class="label">Habilidades do comandante</span>
                         <div class="chip-row">
@@ -293,8 +386,6 @@
                             {% endfor %}
                         </div>
                     </div>
-                </div>
-                <div class="finder-row">
                     <div class="field">
                         <span class="label">Tipo de carta</span>
                         <div class="chip-row">
@@ -321,53 +412,73 @@
                         </select>
                     </div>
                     {% endif %}
-                </div>
-                <div class="finder-row">
-                    <div class="field grow" style="min-width: 240px">
+                    <div class="field">
                         <label class="label" for="textInput">Texto da carta contém</label>
                         <input class="input" type="text" name="text" id="textInput" placeholder="em inglês; separe com vírgula: sacrifice, draw a card" value="{{ filters.text }}" autocomplete="off">
                     </div>
                     {% if has_legal %}
                     <label class="check-line"><input type="checkbox" name="legal" value="all" {% if filters.show_all %}checked{% endif %}> Mostrar banidas e cartas fora do formato</label>
                     {% endif %}
+                    </div>
+                </details>
+            </div>
+
+            <div class="filters-foot">
+                <button type="button" class="btn btn-primary" id="applyFilters">Ver {{ total_found }} comandante{{ total_found|pluralize }}</button>
+            </div>
+        </form>
+
+        <section class="results cmd-results" id="resultados">
+            <div class="finder-main cmd-search">
+                <div class="input-icon">
+                    {% icon 'magnifying-glass' %}
+                    <input class="input" type="search" name="q" form="filtersForm" id="nameInput" placeholder="Nome do comandante" aria-label="Nome do comandante" value="{{ filters.q }}" autocomplete="off">
+                </div>
+                <button type="submit" form="filtersForm" name="random" value="1" class="btn btn-ghost btn-lg" title="Abre um comandante sorteado entre os resultados">{% icon 'dice-five' %} <span>Surpreenda-me</span></button>
+            </div>
+
+            <div class="results-head">
+                <h2><span class="num" id="totalFound">{{ total_found }}</span> <span id="totalLabel">comandante{{ total_found|pluralize }}</span></h2>
+                <div class="results-tools">
+                    <label class="results-sort">Ordenar
+                        <select class="select" name="sort" form="filtersForm" id="sortSelect" aria-label="Ordenar">
+                            {% for value, label in sort_options %}<option value="{{ value }}" {% if filters.sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                        </select>
+                    </label>
                 </div>
             </div>
-        </details>
-    </form>
 
-    <a href="#resultados" class="jump-results" id="jumpResults">{% icon 'arrow-down' %} Ver <span id="jumpTotal">{{ total_found }}</span> comandante{{ total_found|pluralize }}</a>
+            <div class="tribe-bar" id="tribeBar" hidden></div>
 
-    <section class="results" id="resultados">
-        <div class="results-head">
-            <h2><span class="num" id="totalFound">{{ total_found }}</span> <span id="totalLabel">comandante{{ total_found|pluralize }}</span></h2>
-            <div class="results-tools">
-                <label class="results-sort">Ordenar
-                    <select class="select" name="sort" form="filtersForm" id="sortSelect" aria-label="Ordenar">
-                        {% for value, label in sort_options %}<option value="{{ value }}" {% if filters.sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                    </select>
-                </label>
-                <a href="{% url 'commander_ideas' %}" class="btn btn-quiet btn-sm" id="clearFilters">{% icon 'eraser' %} Limpar tudo</a>
+            <div class="active-row" id="activeRow">{% for chip in active %}<button type="button" class="active-chip" data-name="{{ chip.name }}" data-value="{{ chip.value }}" title="Remover este filtro">{{ chip.label }}{% icon 'x' %}</button>{% endfor %}</div>
+
+            <p class="notice" id="fuzzyNote" style="margin-bottom: 20px" {% if not filters.fuzzy %}hidden{% endif %}>{% icon 'info' %}<span>Nenhum comandante com esse nome exato. Estes são os de nome mais parecido.</span></p>
+
+            <div class="card-grid cmd-grid" id="cmdGrid">{% include 'cards/includes/commander_tiles.html' %}</div>
+
+            <div class="wild-more" id="wildMore" hidden>
+                <span id="wildText"></span>
+                <button type="button" class="btn btn-ghost btn-sm" id="wildButton">{% icon 'shuffle' %} Ver curingas</button>
             </div>
-        </div>
-        <div class="active-row" id="activeRow">{% for chip in active %}<button type="button" class="active-chip" data-name="{{ chip.name }}" data-value="{{ chip.value }}" title="Remover este filtro">{{ chip.label }}{% icon 'x' %}</button>{% endfor %}</div>
 
-        <p class="notice" id="fuzzyNote" style="margin-bottom: 20px" {% if not filters.fuzzy %}hidden{% endif %}>{% icon 'info' %}<span>Nenhum comandante com esse nome exato. Estes são os de nome mais parecido.</span></p>
+            <div class="panel empty" id="emptyState" {% if commanders %}hidden{% endif %}>
+                {% icon 'crown' %}
+                <h3 id="emptyTitle">Nenhum comandante com esses filtros</h3>
+                <p id="emptyText">Tire algum filtro nas fichas acima, troque "todos" por "um deles" nos estilos, ou comece de novo.</p>
+                <a href="{% url 'commander_ideas' %}" class="btn btn-ghost btn-sm">{% icon 'eraser' %} Limpar tudo</a>
+            </div>
 
-        <div class="card-grid cmd-grid" id="cmdGrid">{% include 'cards/includes/commander_tiles.html' %}</div>
+            <div class="more-row" id="moreRow" {% if not has_more %}hidden{% endif %}>
+                <button type="button" class="btn btn-ghost" id="loadMore">{% icon 'arrow-down' %} Mostrar mais</button>
+                <span class="small dim" id="shownInfo"></span>
+            </div>
+        </section>
+    </div>
 
-        <div class="panel empty" id="emptyState" {% if commanders %}hidden{% endif %}>
-            {% icon 'crown' %}
-            <h3>Nenhum comandante com esses filtros</h3>
-            <p>Tire algum filtro nas fichas acima, troque "todos" por "qualquer" nos estilos, ou comece de novo.</p>
-            <a href="{% url 'commander_ideas' %}" class="btn btn-ghost btn-sm">{% icon 'eraser' %} Limpar tudo</a>
-        </div>
-
-        <div class="more-row" id="moreRow" {% if not has_more %}hidden{% endif %}>
-            <button type="button" class="btn btn-ghost" id="loadMore">{% icon 'arrow-down' %} Mostrar mais</button>
-            <span class="small dim" id="shownInfo"></span>
-        </div>
-    </section>
+    <button type="button" class="filters-fab" id="openFilters">{% icon 'funnel' %} Filtros <b id="fabCount" hidden></b></button>
 </main>
+{{ tribes_data|json_script:"tribesData" }}
+{{ tribe_info|json_script:"tribeInfo" }}
 {% endblock %}
 
 {% block extra_js %}
@@ -385,19 +496,15 @@
     var shownInfo = document.getElementById('shownInfo');
     var page = 1;
     var total = {{ total_found }};
+    var hasMore = {{ has_more|yesno:"true,false" }};
     var requestId = 0;
-
-    /* Atalho do celular: some quando os resultados ja estao na tela */
-    var jump = document.getElementById('jumpResults');
-    if ('IntersectionObserver' in window) {
-        new IntersectionObserver(function (entries) {
-            jump.classList.toggle('is-away', entries[0].isIntersecting);
-        }).observe(document.getElementById('resultados'));
-    }
+    var TRIBES = JSON.parse(document.getElementById('tribesData').textContent);
+    var tribeInfo = JSON.parse(document.getElementById('tribeInfo').textContent);
 
     function fold(text) {
-        return (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        return (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     }
+    function plural(count, one, many) { return count + ' ' + (count === 1 ? one : many); }
 
     /* ---- Consulta: so o que esta preenchido vai para a URL ---- */
     var DEFAULTS = { color_mode: 'include', arch_mode: 'all', sort: 'auto', tribe_mode: 'both' };
@@ -414,6 +521,12 @@
     function showInfo() {
         var shown = grid.querySelectorAll('.cmd-tile').length;
         shownInfo.textContent = shown + ' de ' + total;
+    }
+
+    function showTotals() {
+        totalFound.textContent = total;
+        totalLabel.textContent = total === 1 ? 'comandante' : 'comandantes';
+        document.getElementById('applyFilters').textContent = 'Ver ' + plural(total, 'comandante', 'comandantes');
     }
 
     function refresh(append) {
@@ -440,15 +553,16 @@
                 else grid.innerHTML = data.html;
                 page = data.page;
                 total = data.total;
-                totalFound.textContent = data.total;
-                totalLabel.textContent = data.total === 1 ? 'comandante' : 'comandantes';
-                jump.innerHTML = UI.icon('arrow-down') + ' Ver ' + data.total + (data.total === 1 ? ' comandante' : ' comandantes');
+                hasMore = data.has_more;
+                tribeInfo = data.tribe;
+                showTotals();
                 emptyState.hidden = data.total > 0;
                 document.getElementById('fuzzyNote').hidden = !data.fuzzy;
                 moreRow.hidden = !data.has_more;
                 showInfo();
                 renderActive(data.active);
                 applyFacets(data.facets);
+                renderTribe();
                 grid.classList.remove('is-loading');
             })
             .catch(function (error) {
@@ -458,30 +572,32 @@
             });
     }
 
+    /* Os campos de nome e de ordenacao ficam fora do <form> (ligados por form=""),
+       entao os eventos sao ouvidos no documento */
     var typingTimer = null;
-    form.addEventListener('input', function (event) {
+    function isTyped(field) { return field.type === 'search' || field.type === 'text' || field.type === 'number'; }
+    document.addEventListener('input', function (event) {
         var field = event.target;
-        if (field.id === 'archFind') return;
-        if (field.type === 'search' || field.type === 'text' || field.type === 'number') {
+        if (field.form !== form || field.id === 'archFind' || field.id === 'tribeInput') return;
+        if (isTyped(field)) {
             clearTimeout(typingTimer);
             typingTimer = setTimeout(function () { refresh(false); }, 300);
         }
     });
-    form.addEventListener('change', function (event) {
+    document.addEventListener('change', function (event) {
         var field = event.target;
-        if (field.id === 'archFind') return;
-        if (field.type === 'search' || field.type === 'text' || field.type === 'number') return;
+        if (field.form !== form || field.id === 'archFind' || field.id === 'tribeInput') return;
+        if (isTyped(field)) return;
         refresh(false);
     });
-    document.getElementById('sortSelect').addEventListener('change', function () { refresh(false); });
     form.addEventListener('submit', function (event) {
         if (event.submitter && event.submitter.name === 'random') {
             /* Sorteio: envia de verdade, sem os campos vazios */
-            form.querySelectorAll('input, select').forEach(function (field) {
-                if (field.value === '' || field.id === 'archFind') field.disabled = true;
+            Array.prototype.forEach.call(form.elements, function (field) {
+                if (field.value === '' || field.id === 'archFind' || DEFAULTS[field.name] === field.value) field.disabled = true;
             });
             setTimeout(function () {
-                form.querySelectorAll(':disabled').forEach(function (field) { field.disabled = false; });
+                Array.prototype.forEach.call(form.elements, function (field) { field.disabled = false; });
             }, 0);
             return;
         }
@@ -490,7 +606,6 @@
         refresh(false);
     });
     document.getElementById('loadMore').addEventListener('click', function () { refresh(true); });
-    showInfo();
 
     /* ---- Fichas dos filtros ligados ---- */
     function renderActive(chips) {
@@ -499,7 +614,7 @@
                 '" data-value="' + UI.escapeHtml(chip.value) + '" title="Remover este filtro">' +
                 UI.escapeHtml(chip.label) + UI.icon('x') + '</button>';
         }).join('');
-        updateFilterCount();
+        countSections();
     }
 
     activeRow.addEventListener('click', function (event) {
@@ -507,15 +622,15 @@
         if (!chip) return;
         var name = chip.dataset.name;
         var value = chip.dataset.value;
+        if (name === 'tribe') { setTribe(''); return; }
         document.querySelectorAll('[name="' + name + '"]').forEach(function (field) {
             if (field.type === 'checkbox') {
                 if (value === '*' || field.value === value) field.checked = false;
-            } else if (field.type !== 'radio') {
+            } else if (field.type !== 'radio' && field.type !== 'hidden') {
                 field.value = '';
             }
         });
         if (name === 'color') updateIdentity();
-        if (name === 'tribe') syncTribeChips();
         refresh(false);
     });
 
@@ -548,7 +663,7 @@
     var currentTab = 'popular';
 
     function showArchs() {
-        var term = fold(archFind.value.trim());
+        var term = fold(archFind.value);
         var visible = 0;
         archs.forEach(function (arch) {
             var checked = arch.querySelector('input').checked;
@@ -604,43 +719,251 @@
         showArchs();
     }
 
-    /* ---- Tribo: fichas das mais procuradas ---- */
+    /* ---- Tribo: campo com lista propria (portugues e ingles) ---- */
     var tribeInput = document.getElementById('tribeInput');
-    var tribeChips = document.querySelectorAll('.tribe-chip');
+    var tribeList = document.getElementById('tribeList');
+    var tribeRow = document.getElementById('tribeRow');
+    var tribeClear = document.getElementById('tribeClear');
+    var tribeMode = document.getElementById('tribeMode');
+    var tribeChips = Array.prototype.slice.call(document.querySelectorAll('.tribe-chip'));
+    var hot = -1;
+    var options = [];
 
-    function syncTribeChips() {
-        var current = fold(tribeInput.value.trim());
+    TRIBES.forEach(function (tribe) { tribe.forms = tribe.s.split(' '); });
+    var byName = TRIBES.slice().sort(function (a, b) { return a.p.localeCompare(b.p, 'pt'); });
+
+    function optionHtml(tribe) {
+        var english = tribe.e !== tribe.p ? tribe.e : '';
+        return '<button type="button" class="tribe-opt" role="option" data-label="' + UI.escapeHtml(tribe.p) + '">' +
+            UI.escapeHtml(tribe.p) + '<small>' + UI.escapeHtml(english) + '</small><b>' + tribe.n + '</b></button>';
+    }
+
+    function drawList() {
+        var term = fold(tribeInput.value);
+        var html = '';
+        if (!term || (tribeInfo && !tribeInfo.unknown && fold(tribeInfo.name) === term)) {
+            var classics = TRIBES.filter(function (tribe) { return tribe.c >= 0; }).sort(function (a, b) { return a.c - b.c; });
+            html = '<div class="tribe-group">Clássicas</div>' + classics.map(optionHtml).join('') +
+                '<div class="tribe-group">Todas as ' + TRIBES.length + ' tribos, de A a Z</div>' + byName.map(optionHtml).join('');
+        } else {
+            var starts = [], inside = [];
+            TRIBES.forEach(function (tribe) {
+                if (tribe.forms.some(function (form) { return form.indexOf(term) === 0; })) starts.push(tribe);
+                else if (tribe.forms.some(function (form) { return form.indexOf(term) !== -1; })) inside.push(tribe);
+            });
+            var found = starts.concat(inside);
+            html = found.length ? found.map(optionHtml).join('')
+                : '<div class="tribe-none">Nenhuma tribo começa assim. Aperte Enter que eu procuro a de nome mais parecido.</div>';
+        }
+        tribeList.innerHTML = html;
+        options = Array.prototype.slice.call(tribeList.querySelectorAll('.tribe-opt'));
+        hot = -1;
+    }
+
+    function openList() {
+        drawList();
+        tribeList.hidden = false;
+        tribeRow.hidden = true;
+        tribeInput.setAttribute('aria-expanded', 'true');
+    }
+    function closeList() {
+        tribeList.hidden = true;
+        tribeRow.hidden = false;
+        tribeInput.setAttribute('aria-expanded', 'false');
+    }
+    function setHot(index) {
+        if (!options.length) return;
+        if (hot >= 0) options[hot].classList.remove('is-hot');
+        hot = (index + options.length) % options.length;
+        options[hot].classList.add('is-hot');
+        options[hot].scrollIntoView({ block: 'nearest' });
+    }
+
+    function syncTribe() {
+        var current = fold(tribeInput.value);
+        var key = tribeInfo && !tribeInfo.unknown ? tribeInfo.key : '';
+        tribeClear.hidden = current === '';
         tribeChips.forEach(function (chip) {
-            var on = current !== '' && (fold(chip.dataset.tribe) === current || fold(chip.firstChild.textContent) === current);
+            var on = current !== '' && (chip.dataset.key === key || fold(chip.dataset.label) === current);
             chip.classList.toggle('is-on', on);
             chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+            if (on) chip.hidden = false;
         });
     }
+
+    function setTribe(label) {
+        tribeInput.value = label;
+        tribeMode.value = 'both';
+        closeList();
+        syncTribe();
+        refresh(false);
+    }
+
+    tribeInput.addEventListener('focus', openList);
+    tribeInput.addEventListener('input', function () { openList(); syncTribe(); });
+    tribeInput.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowDown') { event.preventDefault(); if (tribeList.hidden) openList(); setHot(hot + 1); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); setHot(hot - 1); }
+        else if (event.key === 'Escape') { closeList(); tribeInput.blur(); }
+        else if (event.key === 'Enter') {
+            event.preventDefault();
+            var typed = fold(tribeInput.value);
+            var choice = hot >= 0 ? options[hot] : (typed && options.length && tribeList.querySelector('.tribe-group') === null ? options[0] : null);
+            setTribe(choice ? choice.dataset.label : tribeInput.value.trim());
+            tribeInput.blur();
+        }
+    });
+    tribeInput.addEventListener('blur', function () {
+        /* espera o clique numa opcao antes de fechar */
+        setTimeout(function () {
+            if (document.activeElement === tribeInput) return;
+            if (!tribeList.hidden) {
+                closeList();
+                var applied = tribeInfo ? (tribeInfo.unknown ? tribeInfo.typed : tribeInfo.name) : '';
+                if (fold(tribeInput.value) !== fold(applied)) setTribe(tribeInput.value.trim());
+            }
+        }, 160);
+    });
+    tribeList.addEventListener('mousedown', function (event) { event.preventDefault(); });
+    tribeList.addEventListener('click', function (event) {
+        var option = event.target.closest('.tribe-opt');
+        if (option) { setTribe(option.dataset.label); tribeInput.blur(); }
+    });
+    tribeClear.addEventListener('click', function () { setTribe(''); });
     tribeChips.forEach(function (chip) {
         chip.addEventListener('click', function () {
-            tribeInput.value = chip.classList.contains('is-on') ? '' : chip.dataset.tribe;
-            syncTribeChips();
-            refresh(false);
+            setTribe(chip.classList.contains('is-on') ? '' : chip.dataset.label);
         });
     });
-    tribeInput.addEventListener('input', syncTribeChips);
-    syncTribeChips();
+    document.getElementById('tribeMore').addEventListener('click', function () {
+        var hidden = tribeChips.filter(function (chip) { return chip.hasAttribute('data-extra'); });
+        var open = this.dataset.open === '1';
+        hidden.forEach(function (chip) { chip.hidden = open && !chip.classList.contains('is-on'); });
+        this.dataset.open = open ? '' : '1';
+        this.textContent = open ? 'Mais tribos' : 'Menos tribos';
+    });
 
-    /* ---- Contador dos filtros extras ---- */
-    var extraFields = form.querySelectorAll('#moreFilters input, #moreFilters select');
-    var filterCount = document.getElementById('filterCount');
+    /* ---- Faixa da tribo escolhida ---- */
+    var tribeBar = document.getElementById('tribeBar');
+    var wildMore = document.getElementById('wildMore');
+    var MODES = [
+        ['both', 'Líderes e lendários', 'Primeiro quem recompensa a tribo, depois os lendários que só são do tipo.'],
+        ['lead', 'Só líderes', 'Só quem dá bônus, busca, barateia ou cria fichas do tipo. É por aqui que se escolhe o comandante de um deck tribal.'],
+        ['is', 'Só lendários', 'Lendários que são do tipo, mas não recompensam a tribo: bons nas 99 ou liderando outro plano.'],
+        ['wild', 'Curingas', 'Não são do tipo: servem para qualquer tribo, porque deixam você escolher o tipo ou contam como todos.']
+    ];
 
-    function updateFilterCount() {
-        var count = 0;
-        extraFields.forEach(function (field) {
-            if (field.type === 'checkbox') { if (field.checked) count++; }
-            else if (field.value !== '') count++;
-        });
-        filterCount.textContent = count;
-        filterCount.hidden = count === 0;
+    function renderTribe() {
+        var info = tribeInfo;
+        var emptyTitle = document.getElementById('emptyTitle');
+        var emptyText = document.getElementById('emptyText');
+        emptyTitle.textContent = 'Nenhum comandante com esses filtros';
+        emptyText.textContent = 'Tire algum filtro nas fichas acima, troque "todos" por "um deles" nos estilos, ou comece de novo.';
+        wildMore.hidden = true;
+        if (!info) { tribeBar.hidden = true; syncTribe(); return; }
+
+        if (info.unknown) {
+            var guesses = info.suggestions.map(function (tribe) {
+                return '<button type="button" class="tribe-chip" data-pick="' + UI.escapeHtml(tribe.label) + '">' +
+                    UI.escapeHtml(tribe.label) + '<span>' + tribe.total + '</span></button>';
+            }).join('');
+            tribeBar.innerHTML = '<div class="tribe-bar-top"><h3>' + UI.icon('paw-print') + ' Tribo não encontrada</h3>' +
+                '<span class="tribe-sum">Não conheço nenhum tipo de criatura chamado "' + UI.escapeHtml(info.typed) + '".</span></div>' +
+                (guesses ? '<div class="tribe-guess">Você quis dizer ' + guesses + '</div>' : '');
+            tribeBar.hidden = false;
+            emptyTitle.textContent = 'Essa tribo não existe';
+            emptyText.textContent = (guesses ? 'Escolha uma das sugestões acima' : 'Confira o nome') + ' ou abra a lista de tribos nos filtros: ela aceita português e inglês.';
+            syncTribe();
+            return;
+        }
+
+        var counts = info.counts;
+        if (document.activeElement !== tribeInput) tribeInput.value = info.name;
+        var english = info.en !== info.name ? ' <span class="tribe-sum">' + UI.escapeHtml(info.en) + '</span>' : '';
+        var modes = MODES.map(function (mode) {
+            var count = counts[mode[0]] || 0;
+            return '<button type="button" class="tribe-mode' + (info.mode === mode[0] ? ' is-on' : '') + '" data-mode="' + mode[0] + '"' +
+                (count === 0 && info.mode !== mode[0] ? ' disabled' : '') + ' aria-pressed="' + (info.mode === mode[0]) + '">' + mode[1] + '<b>' + count + '</b></button>';
+        }).join('');
+        var hint = '';
+        MODES.forEach(function (mode) { if (mode[0] === info.mode) hint = mode[2]; });
+        if (info.mode === 'all') hint = 'As três camadas, uma depois da outra: líderes, lendários e curingas.';
+        tribeBar.innerHTML =
+            '<div class="tribe-bar-top"><h3>' + UI.icon('paw-print') + ' ' + UI.escapeHtml(info.plural) + english + '</h3>' +
+            '<span class="tribe-sum"><strong>' + plural(counts.total, 'comandante', 'comandantes') + '</strong> &mdash; ' +
+            plural(counts.lead, 'líder', 'líderes') + ', ' + plural(counts.is, 'lendário', 'lendários') + ', ' +
+            plural(counts.wild, 'curinga', 'curingas') + '</span></div>' +
+            '<div class="tribe-modes" role="group" aria-label="O que mostrar da tribo">' + modes + '</div>' +
+            '<p class="tribe-hint">' + hint + '</p>';
+        tribeBar.hidden = false;
+
+        if (info.mode === 'both' && counts.wild > 0 && !hasMore) {
+            document.getElementById('wildText').innerHTML = 'Mais <strong>' + plural(counts.wild, 'curinga', 'curingas') +
+                '</strong> ' + (counts.wild === 1 ? 'serve' : 'servem') + ' para qualquer tribo, inclusive ' + UI.escapeHtml(info.plural) + '.';
+            wildMore.hidden = false;
+        }
+        if (total === 0) {
+            emptyTitle.textContent = 'Nada nesta camada com esses filtros';
+            emptyText.textContent = 'Troque a camada na faixa da tribo ou tire algum filtro.';
+        }
+        syncTribe();
     }
-    extraFields.forEach(function (field) { field.addEventListener('change', updateFilterCount); });
-    updateFilterCount();
+
+    function setMode(mode) {
+        tribeMode.value = mode;
+        refresh(false);
+    }
+    tribeBar.addEventListener('click', function (event) {
+        var mode = event.target.closest('.tribe-mode');
+        if (mode && !mode.disabled) { setMode(mode.dataset.mode); return; }
+        var pick = event.target.closest('[data-pick]');
+        if (pick) setTribe(pick.dataset.pick);
+    });
+    document.getElementById('wildButton').addEventListener('click', function () {
+        setMode('wild');
+        document.getElementById('resultados').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    /* ---- Quantos filtros ligados em cada secao e no botao do celular ---- */
+    var sections = Array.prototype.slice.call(form.querySelectorAll('.fsec'));
+    var fabCount = document.getElementById('fabCount');
+
+    function countSections() {
+        var all = 0;
+        sections.forEach(function (section) {
+            var count = 0;
+            section.querySelectorAll('input[name], select[name]').forEach(function (field) {
+                if (field.type === 'checkbox') { if (field.checked) count++; }
+                else if (field.type === 'radio') { if (field.checked && DEFAULTS[field.name] !== field.value) count++; }
+                else if (field.value !== '') count++;
+            });
+            var badge = section.querySelector('.fsec-n');
+            badge.textContent = count;
+            badge.hidden = count === 0;
+            all += count;
+        });
+        fabCount.textContent = all;
+        fabCount.hidden = all === 0;
+    }
+    document.addEventListener('change', function (event) { if (event.target.form === form) countSections(); });
+
+    /* ---- Gaveta de filtros no celular ---- */
+    function drawer(open) {
+        form.classList.toggle('is-open', open);
+        document.documentElement.classList.toggle('filters-open', open);
+    }
+    document.getElementById('openFilters').addEventListener('click', function () { drawer(true); });
+    document.getElementById('closeFilters').addEventListener('click', function () { drawer(false); });
+    document.getElementById('applyFilters').addEventListener('click', function () {
+        drawer(false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') drawer(false); });
+
+    showInfo();
+    showTotals();
+    renderTribe();
+    countSections();
 })();
 </script>
 {% endblock %}

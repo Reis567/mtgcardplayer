@@ -867,10 +867,21 @@ class CommanderIdeasView(View):
         start = (page - 1) * commanders.PAGE_SIZE
         chunk = results[start:start + commanders.PAGE_SIZE]
         has_more = start + len(chunk) < len(results)
-        tiles = {
-            'commanders': [commanders.present(entry, filters['archetypes'], filters.get('tribe_key', '')) for entry in chunk],
-            'offset': start,
-        }
+
+        # Com tribo, a lista vem em camadas: cada uma abre com um cabecalho proprio,
+        # inclusive quando a camada comeca no meio de um "mostrar mais"
+        tribe_key = filters.get('tribe_key', '')
+        with_heads = bool(tribe_key) and filters['tribe_mode'] in ('both', 'all')
+        previous = commanders.tribe_section(results[start - 1], tribe_key) if with_heads and 0 < start <= len(results) else None
+        items = []
+        for entry in chunk:
+            item = commanders.present(entry, filters['archetypes'], tribe_key)
+            if with_heads and item['section'] != previous:
+                previous = item['section']
+                item['head'] = commanders.section_head(previous, tribe_key, filters['tribe_counts'][previous], index)
+            items.append(item)
+        tiles = {'commanders': items, 'offset': start}
+        tribe_info = commanders.tribe_summary(filters, index)
 
         if request.GET.get('partial'):
             return JsonResponse({
@@ -881,9 +892,15 @@ class CommanderIdeasView(View):
                 'facets': facets,
                 'active': commanders.active_filters(filters),
                 'fuzzy': filters['fuzzy'],
+                'tribe': tribe_info,
             })
 
         selected = set(filters['archetypes'])
+        by_key = index['tribe_by_key']
+        classic = {key: position for position, key in enumerate(commanders.CLASSIC_TRIBES)}
+        forms_by_key = {}
+        for form, key in index['tribe_forms'].items():
+            forms_by_key.setdefault(key, set()).add(form)
         context = {
             'player': get_current_player(request),
             'filters': filters,
@@ -896,9 +913,14 @@ class CommanderIdeasView(View):
                 'group': a['group'], 'popular': a['id'] in POPULAR,
                 'count': facets.get(a['id'], 0), 'on': a['id'] in selected,
             } for a in ARCHETYPES],
-            'tribes': index['tribes'],
-            'top_tribes': index['tribes'][:18],
-            'tribe_modes': commanders.TRIBE_MODES,
+            'tribe_info': tribe_info,
+            'classic_tribes': [dict(by_key[key], first=position < commanders.CLASSIC_FIRST)
+                               for position, key in enumerate(k for k in commanders.CLASSIC_TRIBES if k in by_key)],
+            # Todas as tribos para o autocompletar: nome, plural, contagens e as formas de digitar
+            'tribes_data': [{
+                'k': t['key'], 'e': t['name'], 'p': t['label'], 'pl': t['plural'], 'n': t['total'], 'l': t['lords'],
+                's': ' '.join(sorted(forms_by_key.get(t['key'], ()))), 'c': classic.get(t['key'], -1),
+            } for t in index['tribes']],
             'keywords': commanders.KEYWORDS,
             'partner_options': commanders.PARTNER_OPTIONS,
             'kind_options': commanders.KIND_OPTIONS,
