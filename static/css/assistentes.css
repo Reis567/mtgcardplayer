@@ -1,0 +1,112 @@
+/* ASSISTENTES: Assistente de Jogo na mesa (habilidades ativadas, lembretes de gatilho, marcadores).
+   Usa a casca do Auto-Pay (.ap-panel e companhia, em assist.css) e acrescenta so o que e novo.
+   Mesmo desenho da mesa: grafite chapado, contorno de tinta, sombra dura; amarelo e o unico
+   destaque, vermelho so para vida perdida e o que nao da para fazer. */
+
+/* ---------- carta do painel aberto (ou do lembrete sob o mouse), marcada no campo ---------- */
+.card.as-mark::after {
+    content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+    border: 3px dashed var(--w); border-radius: inherit;
+}
+
+/* ---------- botao dos lembretes: dentro da minha area, por cima do campo, sem ocupar altura ---------- */
+.as-pill {
+    position: absolute; right: 8px; bottom: 8px; z-index: 6; display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 11px 0 9px; cursor: pointer; font: inherit; font-size: .78rem; font-weight: 700; line-height: 1;
+    color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 999px; box-shadow: 2px 2px 0 #050506;
+    transition: transform .12s var(--ease), background .14s;
+}
+.as-pill:hover { background: #3a3e4a; transform: translate(-1px, -1px); }
+.as-pill .icon { width: 14px; height: 14px; color: var(--w); }
+.as-pill b { font-size: .86rem; font-variant-numeric: tabular-nums; }
+.as-pill span { color: var(--bone-2); font-weight: 600; }
+.as-pill.is-new { color: #111216; background: var(--w); }
+.as-pill.is-new .icon, .as-pill.is-new span { color: #111216; }
+.as-pill.is-new:hover { background: #ffd669; }
+.as-pill.is-open { background: #3a3e4a; }
+.as-pill.is-quiet .icon { color: var(--bone-3); }
+.as-pill.is-quiet b { color: var(--bone-2); }
+body.tq-phone .as-pill, body.tq .as-pill { height: 34px; }
+/* celular: logo abaixo do cabecalho da area (em baixo ficam os terrenos) */
+body.tq-phone .as-pill { bottom: auto; top: var(--as-top, 60px); right: 6px; }
+
+/* ---------- paineis ---------- */
+.as-panel { width: 404px; }
+.as-panel.as-k-list, .as-panel.as-k-counters { width: 372px; }
+.as-panel.as-k-tray { width: 452px; }
+.as-panel .ap-thumb { background: #101114; }
+.as-panel .ap-foot.is-two .ap-btn { flex: 1 1 0; }
+.as-lead { margin: 0; font-size: .8rem; color: var(--bone-2); }
+.as-cond { margin: 5px 2px 0; font-size: .74rem; color: var(--w); }
+.as-text { padding: 8px 10px; }
+.as-text p { margin: 0; color: var(--bone); line-height: 1.38; overflow-wrap: anywhere; }
+.as-text .mana, .as-effect .mana, .as-cost .mana, .as-rem-text .mana { width: 15px; height: 15px; margin: 0 1px; vertical-align: -3px; }
+.as-text > span { display: block; margin-top: 4px; font-size: .74rem; }
+.as-text .ap-dim { color: var(--bone-3); }
+.as-text .ap-warn { color: var(--w); }
+
+/* lista de habilidades da carta */
+.as-ability { align-items: flex-start; flex-direction: column; gap: 3px; position: relative; padding: 8px 30px 8px 10px; }
+.as-ability + .as-ability { margin-top: 7px; }
+.as-ability .as-cost { font-size: .82rem; font-weight: 800; color: var(--w); overflow-wrap: anywhere; }
+.as-ability .as-effect {
+    font-size: .78rem; font-weight: 600; line-height: 1.34; color: var(--bone-2); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.as-ability .as-effect small { color: var(--w); }
+.as-ability > .icon { position: absolute; right: 9px; top: 50%; margin-top: -7px; color: var(--bone-3); }
+
+/* linhas com botoes (sugestoes de marcador, lembretes) */
+.as-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
+.as-acts .ap-btn { flex: 0 1 auto; min-height: 32px; padding: 3px 10px; font-size: .76rem; white-space: normal; text-align: left; }
+.as-acts .ap-btn.as-go .icon { color: var(--w); }
+.as-acts .ap-btn.as-ghost { color: var(--bone-2); background: transparent; box-shadow: none; border-color: #3a3f4a; }
+.as-acts .ap-btn.as-ghost:hover:not(:disabled) { color: var(--bone); background: #2a2d36; transform: none; box-shadow: none; }
+.as-sug { align-items: flex-start; }
+.as-sug .ap-tap-text b { white-space: normal; }
+.as-up { font-style: normal; font-weight: 800; color: var(--w); }
+.as-quick { display: flex; gap: 6px; }
+.as-quick .ap-mini { height: 30px; padding: 0 10px; }
+
+/* o que o assistente cobre */
+.as-help { padding-top: 2px; }
+.as-link {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; cursor: pointer; font: inherit; font-size: .74rem; font-weight: 700;
+    color: var(--bone-3); background: none; border: 0;
+}
+.as-link:hover { color: var(--bone); }
+.as-link .icon { width: 12px; height: 12px; }
+.as-help p { margin: 4px 0 0; font-size: .74rem; line-height: 1.4; color: var(--bone-2); }
+.as-help p b { color: var(--bone); }
+
+/* ---------- lista de lembretes ---------- */
+.as-rems { list-style: none; margin: 0; padding: 0; }
+.as-rem { display: flex; align-items: flex-start; gap: 10px; padding: 9px; background: #101114; border: 2px solid #050506; border-radius: 11px; }
+.as-rem + .as-rem { margin-top: 7px; }
+.as-rem .ap-pic { flex: none; width: 38px; height: 53px; object-fit: cover; border: 2px solid #050506; border-radius: 5px; background: #191b20; }
+.as-rem-main { flex: 1; min-width: 0; }
+.as-rem-top { display: flex; align-items: baseline; gap: 7px; }
+.as-rem-top b { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-n { flex: none; padding: 0 6px; font-size: .74rem; font-weight: 800; color: #111216; background: var(--w); border-radius: 999px; }
+.as-when { margin-top: 1px; font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-3); }
+.as-rem-text { margin: 5px 0 0; font-size: .78rem; line-height: 1.36; color: var(--bone-2); overflow-wrap: anywhere; }
+.as-rem-text b { color: var(--bone); }
+.as-rem.is-later { opacity: .72; }
+.as-rem.is-later .as-rem-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+
+/* ---------- celular ---------- */
+.as-panel.is-sheet { width: 100%; }
+.as-panel.is-sheet .as-acts .ap-btn { min-height: 42px; }
+.as-panel.is-sheet .as-link { min-height: 40px; font-size: .8rem; }
+.as-panel.is-sheet .as-ability { min-height: 52px; }
+.as-sheet-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.as-sheet-row button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 1 1 0; min-height: 44px; padding: 4px 10px; cursor: pointer;
+    font: inherit; font-size: .82rem; font-weight: 700; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 10px;
+    box-shadow: 2px 2px 0 #050506;
+}
+.as-sheet-row button .icon { color: var(--w); }
+.as-sheet-row .icon { width: 15px; height: 15px; }
+@media (prefers-reduced-motion: reduce) {
+    .as-pill { transition: none; }
+}
