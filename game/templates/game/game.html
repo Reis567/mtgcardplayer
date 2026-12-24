@@ -2719,8 +2719,9 @@
     <!-- Sorteio de quem comeca -->
     <div class="start-selection-modal" id="startSelectionModal">
         <div class="start-selection-container">
+            <button type="button" class="icon-close start-x" onclick="closeStartSelection()" title="Fechar (Esc)" aria-label="Fechar">{% icon 'x' %}</button>
             <h2 class="start-selection-title">Quem começa?</h2>
-            <p class="start-selection-sub">Cada jogador rola um d20. O maior resultado começa.</p>
+            <p class="start-selection-sub">Cada jogador rola um d20 e o maior resultado começa. O sorteio vale uma vez só.</p>
             <div class="start-selection-wheel" id="startSelectionWheel"></div>
             <button class="start-btn" id="startRollBtn" onclick="startRollForFirst()">{% icon 'dice-five' %} Rolar para decidir</button>
             <div class="start-result" id="startResult" style="display:none;"></div>
@@ -3395,10 +3396,8 @@
                     }
                     break;
                 case 'starting_player_set':
-                    // Starting player was determined
-                    if (data.player) {
-                        addChatMessage('Sistema', `${data.player} foi escolhido para começar (rolou ${data.roll}).`);
-                    }
+                    // SORTEIO: o servidor sorteou quem comeca (uma vez; os numeros vem dele)
+                    startOnResult(data);
                     break;
                 case 'arrows_update':
                     // Another player created/removed arrows
@@ -10383,29 +10382,73 @@
         })();
 
         // ===== STARTING PLAYER SELECTION =====
+        // SORTEIO: o sorteio de quem comeca vale uma vez e quem sorteia e o servidor (um d20 por
+        // jogador; ele manda os numeros para a mesa toda). Depois de feito, o botao some para
+        // todos; so quem abriu a mesa pode refazer, com confirmacao, e so no turno 1. Passado o
+        // turno 1 nao existe mais sorteio. A regra e conferida no servidor: aqui e so a tela.
         let startSelectionActive = false;
         let playerRolls = {};
+        let startSpin = null;      // rolagem em andamento: { timers: [...], redo }
+        let startCloseTimer = null;
 
-        function showStartSelection() {
-            if (!gameState || !gameState.players) return;
+        function startInfo() {
+            return (gameState && gameState.start) || {};
+        }
 
-            const modal = document.getElementById('startSelectionModal');
+        function startCanRoll() {
+            return !IS_SPECTATOR && !!startInfo().can_roll;
+        }
+
+        // Refazer: so o dono da mesa, com o sorteio ja feito e a partida ainda no turno 1
+        function startCanRedo() {
+            const info = startInfo();
+            return !IS_SPECTATOR && !!info.can_redo && info.owner_seat === mySeat;
+        }
+
+        function startName(seat) {
+            const player = findPlayerBySeat(seat);
+            return player ? player.nickname : 'alguém';
+        }
+
+        function startWhyNot() {
+            const info = startInfo();
+            if (IS_SPECTATOR) return 'Você está assistindo: só quem está sentado sorteia.';
+            if (info.done && info.can_redo) {
+                return `O sorteio já foi feito: ${startName(info.seat)} começa. Só ${startName(info.owner_seat)}, que abriu a mesa, pode refazer.`;
+            }
+            if (info.done) return `O sorteio já foi feito: ${startName(info.seat)} começa.`;
+            return 'A partida já andou: não existe mais sorteio de quem começa.';
+        }
+
+        // Depois de cada desenho da mesa: o botao (barra de cima e menu do celular) so aparece
+        // para quem ainda pode sortear ou refazer
+        function startSync() {
+            const redo = startCanRedo();
+            document.body.classList.toggle('sorteio-off', !(startCanRoll() || redo));
+            const button = document.querySelector('.game-controls button[onclick^="showStartSelection"]');
+            if (button) button.title = redo ? 'Refazer o sorteio de quem começa (só você, que abriu a mesa)' : 'Sortear quem começa';
+            // janela aberta e parada: acompanha o que a mesa diz agora
+            if (startSelectionActive && !startSpin && !startCloseTimer) {
+                if (!startCanRoll() && !redo) closeStartSelection();
+                else startPaint();
+            }
+        }
+        cfAfterRender.push(startSync);
+
+        function startWheel() {
             const wheel = document.getElementById('startSelectionWheel');
             const players = gameState.players;
             const count = players.length;
-
             // Position players in a circle
-            wheel.innerHTML = `<div class="wheel-center">${UI.icon('dice-five')}</div>`;
-
+            let html = `<div class="wheel-center">${UI.icon('dice-five')}</div>`;
             players.forEach((player, i) => {
                 const angle = (i * (360 / count)) - 90; // Start from top
                 const radian = angle * (Math.PI / 180);
                 const radius = 118;
                 const x = 160 + radius * Math.cos(radian) - 45;
                 const y = 160 + radius * Math.sin(radian) - 50;
-
-                wheel.innerHTML += `
-                    <div class="wheel-player" id="wheelPlayer-${player.seat_position}"
+                html += `
+                    <div class="wheel-player${player.is_alive === false ? ' is-out' : ''}" id="wheelPlayer-${player.seat_position}"
                          style="left:${x}px; top:${y}px;">
                         ${UI.avatar(player, 'lg')}
                         <span class="wheel-name">${escapeHtml(player.nickname)}</span>
@@ -10413,125 +10456,188 @@
                     </div>
                 `;
             });
+            wheel.innerHTML = html;
+        }
 
+        // A janela parada: antes do sorteio (rolar) ou, para o dono da mesa, o resultado e o refazer
+        function startPaint() {
+            const info = startInfo();
+            const button = document.getElementById('startRollBtn');
+            const result = document.getElementById('startResult');
+            const sub = document.querySelector('#startSelectionModal .start-selection-sub');
+            document.querySelectorAll('#startSelectionWheel .wheel-player').forEach(el => el.classList.remove('winner', 'rolling'));
+            result.classList.remove('is-tie');
+            button.disabled = false;
+            button.style.display = '';
+            if (info.done) {
+                gameState.players.forEach(player => {
+                    const value = document.getElementById(`rollValue-${player.seat_position}`);
+                    const roll = (info.rolls || {})[player.seat_position];
+                    if (value) value.textContent = roll === undefined ? '-' : roll;
+                });
+                const winner = document.getElementById(`wheelPlayer-${info.seat}`);
+                if (winner) winner.classList.add('winner');
+                sub.textContent = 'O sorteio já foi feito e vale para a partida.';
+                result.innerHTML = `${UI.icon('crown')}<span><strong>${escapeHtml(startName(info.seat))}</strong> começa (rolou ${Number(info.roll) || 0}).`
+                    + `<small>${info.count > 1 ? 'Sorteio refeito' : 'Sorteado'} por ${escapeHtml(info.by || 'alguém')}.</small></span>`;
+                result.style.display = 'flex';
+                button.innerHTML = UI.icon('arrows-clockwise') + ' Refazer o sorteio';
+                button.classList.add('is-redo');
+            } else {
+                document.querySelectorAll('#startSelectionWheel .roll-value').forEach(el => { el.textContent = '-'; });
+                sub.textContent = 'Cada jogador rola um d20 e o maior resultado começa. O sorteio vale uma vez só.';
+                result.style.display = 'none';
+                button.innerHTML = UI.icon('dice-five') + ' Rolar para decidir';
+                button.classList.remove('is-redo');
+            }
+        }
+
+        function showStartSelection() {
+            if (!gameState || !gameState.players) return;
+            if (!startCanRoll() && !startCanRedo()) {
+                showToast(startWhyNot(), false, 4200);
+                return;
+            }
+            startStop();
+            startWheel();
             playerRolls = {};
             startSelectionActive = true;
-            document.getElementById('startRollBtn').disabled = false;
-            document.getElementById('startRollBtn').innerHTML = UI.icon('dice-five') + ' Rolar para decidir';
-            document.getElementById('startResult').style.display = 'none';
-            document.getElementById('startResult').classList.remove('is-tie');
+            startPaint();
+            document.getElementById('startSelectionModal').classList.add('show');
+        }
 
-            modal.classList.add('show');
+        function startStop() {
+            if (startSpin) startSpin.timers.forEach(timer => { clearInterval(timer); clearTimeout(timer); });
+            startSpin = null;
+            clearTimeout(startCloseTimer);
+            startCloseTimer = null;
         }
 
         function closeStartSelection() {
+            startStop();
             document.getElementById('startSelectionModal').classList.remove('show');
             startSelectionActive = false;
         }
 
         function startRollForFirst() {
-            if (!gameState || !gameState.players) return;
-
-            const btn = document.getElementById('startRollBtn');
-            btn.disabled = true;
-            btn.textContent = 'Rolando...';
-
-            const players = gameState.players;
-            playerRolls = {};
-
-            // Add rolling animation to all players
-            players.forEach(p => {
-                const el = document.getElementById(`wheelPlayer-${p.seat_position}`);
-                if (el) el.classList.add('rolling');
-            });
-
-            // Animate rolling for each player with staggered timing
-            let completedRolls = 0;
-
-            players.forEach((player, index) => {
-                setTimeout(() => {
-                    animatePlayerRoll(player.seat_position, () => {
-                        completedRolls++;
-                        if (completedRolls === players.length) {
-                            determineWinner();
-                        }
-                    });
-                }, index * 500);
-            });
-        }
-
-        function animatePlayerRoll(seat, callback) {
-            const valueEl = document.getElementById(`rollValue-${seat}`);
-            const playerEl = document.getElementById(`wheelPlayer-${seat}`);
-
-            let rollCount = 0;
-            const maxRolls = 15;
-
-            const rollInterval = setInterval(() => {
-                const tempResult = Math.floor(Math.random() * 20) + 1;
-                valueEl.textContent = tempResult;
-                rollCount++;
-
-                if (rollCount >= maxRolls) {
-                    clearInterval(rollInterval);
-                    const finalResult = Math.floor(Math.random() * 20) + 1;
-                    valueEl.textContent = finalResult;
-                    playerRolls[seat] = finalResult;
-                    playerEl.classList.remove('rolling');
-                    callback();
-                }
-            }, 60);
-        }
-
-        function determineWinner() {
-            const players = gameState.players;
-
-            // Find highest roll
-            let maxRoll = 0;
-            let winners = [];
-
-            for (const [seat, roll] of Object.entries(playerRolls)) {
-                if (roll > maxRoll) {
-                    maxRoll = roll;
-                    winners = [parseInt(seat)];
-                } else if (roll === maxRoll) {
-                    winners.push(parseInt(seat));
-                }
-            }
-
-            // Handle ties
-            if (winners.length > 1) {
-                document.getElementById('startResult').innerHTML = `${UI.icon('scales')}<span>Empate! Role novamente.</span>`;
-                document.getElementById('startResult').classList.add('is-tie');
-                document.getElementById('startResult').style.display = 'flex';
-                document.getElementById('startRollBtn').disabled = false;
-                document.getElementById('startRollBtn').innerHTML = UI.icon('dice-five') + ' Rolar novamente';
+            if (!gameState || !gameState.players || startSpin) return;
+            const info = startInfo();
+            if (!info.done) {
+                startSend(false);
                 return;
             }
-
-            const winnerSeat = winners[0];
-            const winner = players.find(p => p.seat_position === winnerSeat);
-
-            // Highlight winner
-            document.getElementById(`wheelPlayer-${winnerSeat}`).classList.add('winner');
-
-            // Show result
-            document.getElementById('startResult').classList.remove('is-tie');
-            document.getElementById('startResult').innerHTML =
-                `${UI.icon('crown')}<span><strong>${escapeHtml(winner.nickname)}</strong> começa (rolou ${maxRoll}).</span>`;
-            document.getElementById('startResult').style.display = 'flex';
-
-            // Broadcast the result
-            sendAction('set_starting_player', { seat: winnerSeat, roll: maxRoll });
-
-            // Close after delay
-            setTimeout(() => {
+            if (!startCanRedo()) {
                 closeStartSelection();
-            }, 3000);
+                showToast(startWhyNot(), false, 4200);
+                return;
+            }
+            askConfirm('Refazer o sorteio de quem começa?',
+                `${startName(info.seat)} deixa de ser quem começa e a mesa sorteia de novo. O registro vai dizer que você refez o sorteio.`,
+                'Refazer o sorteio', true).then(ok => { if (ok && startSelectionActive && !startSpin) startSend(true); });
         }
 
+        // O pedido vai para o servidor; enquanto a resposta nao chega, os numeros giram
+        function startSend(redo) {
+            if (!sendAction('set_starting_player', redo ? { redo: true } : {})) return;
+            startSpinBegin();
+            const spin = startSpin;
+            spin.timers.push(setTimeout(() => {
+                if (startSpin !== spin) return;
+                startStop();
+                if (!startSelectionActive) return;
+                startPaint();
+                const result = document.getElementById('startResult');
+                result.classList.add('is-tie');
+                result.innerHTML = `${UI.icon('warning-circle')}<span>A mesa não respondeu. Confira a conexão e tente de novo.</span>`;
+                result.style.display = 'flex';
+            }, 9000));
+        }
+
+        function startSpinBegin() {
+            startStop();
+            const button = document.getElementById('startRollBtn');
+            button.disabled = true;
+            button.textContent = 'Rolando...';
+            document.getElementById('startResult').style.display = 'none';
+            const spin = { timers: [], open: new Set() };
+            startSpin = spin;
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const box = document.getElementById(`wheelPlayer-${seat}`);
+                const value = document.getElementById(`rollValue-${seat}`);
+                if (!box || !value || player.is_alive === false) return;
+                box.classList.remove('winner');
+                box.classList.add('rolling');
+                spin.open.add(seat);
+                // (numeros de enfeite: o resultado de verdade e o que o servidor mandar)
+                spin.timers.push(setInterval(() => {
+                    if (spin.open.has(seat)) value.textContent = Math.floor(Math.random() * 20) + 1;
+                }, 60));
+            });
+        }
+
+        // O servidor sorteou: cada jogador para no numero dele, um depois do outro
+        function startReveal(data) {
+            if (!startSpin) startSpinBegin();
+            const spin = startSpin;
+            const rolls = data.rolls || {};
+            const seats = gameState.players.map(player => player.seat_position).filter(seat => rolls[seat] !== undefined);
+            playerRolls = {};
+            seats.forEach((seat, index) => {
+                spin.timers.push(setTimeout(() => {
+                    if (startSpin !== spin) return;
+                    spin.open.delete(seat);
+                    playerRolls[seat] = rolls[seat];
+                    const value = document.getElementById(`rollValue-${seat}`);
+                    const box = document.getElementById(`wheelPlayer-${seat}`);
+                    if (value) value.textContent = rolls[seat];
+                    if (box) box.classList.remove('rolling');
+                }, 500 + index * 380));
+            });
+            spin.timers.push(setTimeout(() => {
+                if (startSpin !== spin) return;
+                startStop();
+                const winner = document.getElementById(`wheelPlayer-${data.seat}`);
+                if (winner) winner.classList.add('winner');
+                const result = document.getElementById('startResult');
+                result.classList.remove('is-tie');
+                result.innerHTML = `${UI.icon('crown')}<span><strong>${escapeHtml(data.player || startName(data.seat))}</strong> começa (rolou ${Number(data.roll) || 0}).`
+                    + `<small>${data.redo ? 'Sorteio refeito' : 'Sorteado'} por ${escapeHtml(data.by || 'alguém')}.</small></span>`;
+                result.style.display = 'flex';
+                document.getElementById('startRollBtn').style.display = 'none';
+                // Close after delay
+                startCloseTimer = setTimeout(() => {
+                    startCloseTimer = null;
+                    closeStartSelection();
+                }, 3400);
+            }, 500 + seats.length * 380 + 250));
+        }
+
+        // Mensagem do servidor para a mesa toda: quem esta com a janela aberta ve os dados
+        // pararem; os outros recebem um aviso curto. O registro guarda quem sorteou.
+        function startOnResult(data) {
+            if (!data || !data.player) return;
+            const by = data.by || 'Alguém';
+            const text = data.redo
+                ? `${by} refez o sorteio: ${data.player} começa (rolou ${data.roll}).`
+                : `${by} sorteou quem começa: ${data.player} (rolou ${data.roll}).`;
+            addChatMessage('Sistema', text);
+            if (startSelectionActive && gameState) startReveal(data);
+            else showToast(text, false, 4200);
+        }
+
+        // Pedido recusado (alguem sorteou antes, a partida andou...): o motivo vem no aviso da mesa
+        const startHandleBase = handleMessage;
+        handleMessage = function(data) {
+            startHandleBase(data);
+            if (data && data.type === 'action_result' && data.action === 'set_starting_player' && data.result
+                && !data.result.success && startSelectionActive) {
+                closeStartSelection();
+            }
+        };
+
         document.getElementById('startSelectionModal').addEventListener('click', function(e) {
-            if (e.target === this && !startSelectionActive) closeStartSelection();
+            if (e.target === this && !startSpin) closeStartSelection();
         });
 
         // ===== GUIDE MODAL =====

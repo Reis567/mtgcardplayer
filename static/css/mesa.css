@@ -182,6 +182,23 @@
 :root[data-tema="mesa"] .context-menu-item { color: #f5f2ea; }
 :root[data-tema="mesa"] .context-menu-divider { background: #3d424e; }
 
+/* ===== SORTEIO: quem comeca (vale uma vez; o botao some quando nao ha mais sorteio) ===== */
+body.sorteio-off .game-controls button[onclick^="showStartSelection"], body.sorteio-off .tq-tile[onclick*="showStartSelection"] { display: none !important; }
+:root[data-tema="mesa"] .start-selection-container { position: relative; width: min(560px, 100vw); }
+:root[data-tema="mesa"] .start-x { position: absolute; top: 8px; right: 8px; width: 38px; height: 38px; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 10px; box-shadow: 2px 2px 0 #050506; }
+:root[data-tema="mesa"] .start-x:hover { background: #3a3e4a; border-color: #050506; }
+body.tq .start-x { display: none; }
+:root[data-tema="mesa"] .start-selection-sub { max-width: 440px; margin-left: auto; margin-right: auto; line-height: 1.4; }
+:root[data-tema="mesa"] .start-result { text-align: left; line-height: 1.25; }
+:root[data-tema="mesa"] .start-result .icon { flex: none; width: 22px; height: 22px; }
+:root[data-tema="mesa"] .start-result small { display: block; margin-top: 2px; font-size: .8rem; font-weight: 600; color: var(--bone-2); }
+:root[data-tema="mesa"] .start-result.is-tie { color: #ff9484; font-size: 1rem; }
+:root[data-tema="mesa"] .start-btn.is-redo { color: var(--bone); background: #2a2d36; border: 2.5px solid #050506; }
+:root[data-tema="mesa"] .start-btn.is-redo:hover:not(:disabled) { background: #3a3e4a; }
+:root[data-tema="mesa"] .start-btn.is-redo .icon { color: var(--w); }
+:root[data-tema="mesa"] .start-btn:disabled { color: #a3a7b3; background: transparent; border-color: #4a4f5e; box-shadow: none; transform: none; }
+.wheel-player.is-out { opacity: .38; }
+
 /* ===== MAO: leque quando as cartas nao cabem lado a lado (o calculo esta no bloco MAO: de game.html) ===== */
 :root[data-tema="mesa"] #myHand { position: relative; }
 /* faixa que nao rola: a carta apontada pode subir por cima do titulo da doca */

@@ -710,6 +710,79 @@ def to_int(value, default, minimum, maximum):
     return max(minimum, min(maximum, number))
 
 
+# ---------------------------------------------------------------- SORTEIO
+# SORTEIO: o sorteio de quem comeca vale uma vez. Quem sorteia e o servidor (um d20 por jogador
+# vivo; empate no maior numero rola tudo de novo), e o resultado fica em Game.table_state['start']:
+#   {'seat': assento que comeca, 'roll': numero dele, 'rolls': {assento: numero},
+#    'by': quem pediu, 'by_seat': assento de quem pediu, 'count': quantos sorteios ja houve}
+# Depois de feito, um novo pedido e recusado. Refazer e so do dono da mesa (quem abriu a sala)
+# e so no turno 1; passado o turno 1 nao existe mais sorteio, feito ou nao.
+START_DIE = 20
+START_TRIES = 200
+_table_owners = {}        # id da partida -> assento do dono (nao muda depois que a partida comeca)
+TABLE_OWNERS_KEPT = 300
+
+
+def table_owner_seat(game):
+    """SORTEIO: assento do dono da mesa: quem abriu a sala (o primeiro a entrar nela).
+
+    Partida sem sala (criada direto no banco) tem como dono o menor assento.
+    """
+    from lobby.models import LobbyPlayer
+    key = str(game.id)
+    if key in _table_owners:
+        return _table_owners[key]
+    seats = {player_id: seat for player_id, seat in game.players.values_list('player_id', 'seat_position')}
+    owner = None
+    joined = LobbyPlayer.objects.filter(lobby__game_id=game.id).order_by('joined_at', 'id')
+    for player_id in joined.values_list('player_id', flat=True):
+        if player_id in seats:
+            owner = seats[player_id]
+            break
+    if owner is None and seats:
+        owner = min(seats.values())
+    if owner is not None:
+        if len(_table_owners) >= TABLE_OWNERS_KEPT:
+            _table_owners.pop(next(iter(_table_owners)))
+        _table_owners[key] = owner
+    return owner
+
+
+def start_state(game, table):
+    """SORTEIO: o que a tela precisa saber para mostrar (ou esconder) o sorteio de quem comeca."""
+    saved = _as_dict(table.get('start'))
+    done = isinstance(saved.get('seat'), int)
+    open_now = game.status == 'active' and game.turn_number <= 1
+    return {'start': {
+        'done': done,
+        'seat': saved.get('seat') if done else None,
+        'roll': saved.get('roll') if done else None,
+        'rolls': _as_dict(saved.get('rolls')) if done else {},
+        'by': saved.get('by') if done else None,
+        'count': to_int(saved.get('count'), 0, 0, 9999) if done else 0,
+        'owner_seat': table_owner_seat(game),
+        'can_roll': open_now and not done,     # qualquer jogador sentado, uma vez
+        'can_redo': open_now and done,         # so o dono da mesa (a tela compara com owner_seat)
+    }}
+
+
+def roll_for_start(seats, rng=None):
+    """SORTEIO: um d20 por assento; se o maior numero empatar, todos rolam de novo."""
+    import random
+    rng = rng or random
+    rolls = {}
+    for _ in range(START_TRIES):
+        rolls = {seat: rng.randint(1, START_DIE) for seat in seats}
+        best = max(rolls.values())
+        winners = [seat for seat, value in rolls.items() if value == best]
+        if len(winners) == 1:
+            return winners[0], rolls
+    # (na pratica nao chega aqui) empate sem fim: um dos empatados fica com o maior numero
+    winner = rng.choice(winners)
+    rolls = {seat: (START_DIE if seat == winner else min(value, START_DIE - 1)) for seat, value in rolls.items()}
+    return winner, rolls
+
+
 # ---------------------------------------------------------------- CONFORTO
 # CONFORTO: pacote "conforto de jogo" (marcadores de jogador com nome, compra automatica
 # ao receber o turno, mulligan London, respondo / sem resposta e atacantes declarados).
@@ -1614,6 +1687,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'attachments': attachments,
                 'notes': notes,
                 'daynight': table_now.get('daynight'),
+                **start_state(game, table_now),  # SORTEIO
                 # Quem pode desfazer agora (so o autor da ultima jogada da mesa) e o que seria desfeito
                 'undo': None if undo_expired(game) else undo_info(game.id),   # REPLAY: prazo do golpe final
                 # Relogio: inicio da partida, inicio do turno e tempo somado de cada jogador
@@ -3087,28 +3161,52 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 }
 
             elif action == 'set_starting_player':
-                # Set the starting player
+                # SORTEIO: vale uma vez; o servidor sorteia (o assento e o numero que a tela
+                # mandava antes nao sao mais lidos) e so o dono da mesa refaz, no turno 1
+                if game.status != 'active':
+                    return {'success': False, 'error': 'A partida já terminou: não há mais sorteio de quem começa.'}
                 if game.turn_number > 1:
                     # Sortear de novo no meio da partida trocaria de quem e a vez, sem volta
-                    return {'success': False, 'error': 'O sorteio de quem começa só vale no primeiro turno.'}
-                seat = to_int(data.get('seat'), 0, 0, 20)
-                roll = to_int(data.get('roll'), 0, 0, 1000)
-                if not game.players.filter(seat_position=seat).exists():
-                    return {'success': False, 'error': 'Jogador não encontrado.'}
+                    return {'success': False, 'error': 'A partida já andou: o sorteio de quem começa só vale no primeiro turno.'}
+                saved = _as_dict((game.table_state or {}).get('start'))
+                done = isinstance(saved.get('seat'), int)
+                redo = done and data.get('redo') is True
+                seated = {gp.seat_position: gp for gp in game.players.select_related('player')}
+                if done and not redo:
+                    first = seated.get(saved.get('seat'))
+                    name = first.player.nickname if first else 'alguém'
+                    return {'success': False, 'error': f'O sorteio já foi feito: {name} começa.'}
+                if redo:
+                    owner = seated.get(table_owner_seat(game))
+                    if owner is None or owner.id != game_player.id:
+                        name = owner.player.nickname if owner else 'o dono da mesa'
+                        return {'success': False, 'error': f'Só {name}, que abriu a mesa, pode refazer o sorteio.'}
+                alive = sorted(seat for seat, gp in seated.items() if gp.is_alive)
+                if not alive:
+                    return {'success': False, 'error': 'Não há jogador para sortear.'}
+                seat, rolls = roll_for_start(alive)
+                roll = rolls[seat]
+                player_name = seated[seat].player.nickname
+                by = game_player.player.nickname
+                count = to_int(saved.get('count'), 0, 0, 9999) + 1 if done else 1
 
                 game.active_player_seat = seat
                 save_game(game)
                 clock_turn_change(game.id, None)
+                start = {'seat': seat, 'roll': roll, 'rolls': {str(key): value for key, value in rolls.items()},
+                         'by': by, 'by_seat': game_player.seat_position, 'count': count}
+                update_table(game.id, lambda table: table.__setitem__('start', start))
 
-                starting_player = GamePlayer.objects.filter(game=game, seat_position=seat).first()
-                player_name = starting_player.player.nickname if starting_player else 'Desconhecido'
-
+                shown = ', '.join(f'{seated[key].player.nickname} {value}' for key, value in sorted(rolls.items()))
+                text = (f"{by} (dono da mesa) refez o sorteio: {player_name} começa, com {roll} ({shown})" if redo
+                        else f"{by} sorteou quem começa: {player_name}, com {roll} ({shown})")
                 GameAction.objects.create(
                     game=game,
                     action_type='starting_player',
                     player=game_player,
-                    data={'seat': seat, 'roll': roll, 'player': player_name},
-                    display_text=f"{player_name} foi escolhido para comecar (rolou {roll})",
+                    data={'seat': seat, 'roll': roll, 'player': player_name, 'rolls': start['rolls'],
+                          'by': by, 'redo': bool(redo), 'count': count},
+                    display_text=text[:250],
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -3118,7 +3216,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'broadcast_starting': True,
                     'player': player_name,
                     'seat': seat,
-                    'roll': roll
+                    'roll': roll,
+                    'start': {'rolls': start['rolls'], 'by': by, 'by_seat': game_player.seat_position, 'redo': bool(redo)},
                 }
 
             elif action == 'copy_object':
@@ -4089,7 +4188,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'type': 'starting_player_selected',
                             'player': result['player'],
                             'seat': result['seat'],
-                            'roll': result['roll']
+                            'roll': result['roll'],
+                            'start': result.get('start') or {},   # SORTEIO: os numeros de todos e quem pediu
                         }
                     )
                     await self.broadcast_game_state()
@@ -4227,7 +4327,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             'type': 'starting_player_set',
             'player': event['player'],
             'seat': event['seat'],
-            'roll': event['roll']
+            'roll': event['roll'],
+            **(event.get('start') or {}),   # SORTEIO: rolls, by, by_seat, redo
         })
 
     async def arrows_broadcast(self, event):
