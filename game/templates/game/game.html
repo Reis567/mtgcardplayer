@@ -1846,6 +1846,99 @@
         .tq-tile.is-armed { color: #1a1406; border-color: transparent; background: var(--brass-hi); }
         .tq-tile.is-armed .icon { color: #1a1406; }
         .tq-tile.has-unread::after { content: ''; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--brass-hi); }
+        /* ----- TOQUE: carta tocada, painel da carta, vida, varias cartas ----- */
+        body.tq .card-hover-preview { display: none !important; }
+        .card.tq-open { outline: 2px solid var(--brass-hi); outline-offset: 1px; }
+        #myHand .card.tq-open { transform: translateY(-5px); }
+        .tq-armed { filter: brightness(1.18); box-shadow: 0 0 0 2px var(--brass-hi), 0 10px 22px rgba(0, 0, 0, .6) !important; }
+        .tq-sheet[data-kind="card"] { max-height: min(64dvh, 480px); }
+        body.hand-open .tq-sheet.is-hand {
+            bottom: calc(var(--hand-h) + 6px); width: min(600px, calc(100vw - 8px));
+            max-height: min(64dvh, 480px, calc(100dvh - var(--hand-h) - 70px));
+            border-bottom: 1px solid var(--line); border-radius: 16px; padding-bottom: 0;
+        }
+        body.tq-phone.hand-open .tq-sheet.is-hand {
+            bottom: calc(var(--tq-zones-h) + var(--hand-h) + 8px);
+            max-height: min(64dvh, 480px, calc(100dvh - var(--tq-zones-h) - var(--hand-h) - 70px));
+        }
+        .tq-cost { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+        .tq-cost img.mana, .tq-card-text img.mana { width: 15px; height: 15px; vertical-align: -2px; margin: 0 1px; }
+        .tq-card { display: grid; grid-template-columns: 106px minmax(0, 1fr); gap: 11px; align-items: start; }
+        .tq-card-pic { position: relative; display: block; width: 106px; aspect-ratio: 5 / 7; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: var(--ink-0); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+        .tq-card-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .tq-card-pic i { position: absolute; right: 4px; bottom: 4px; display: grid; place-items: center; width: 26px; height: 26px; color: var(--bone); background: rgba(4, 7, 6, .78); border-radius: 50%; }
+        .tq-card-pic i .icon { width: 13px; height: 13px; }
+        .tq-card-pic.is-token { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 8px; text-align: center; font-size: .8rem; color: var(--bone); border: 1px solid var(--line); }
+        .tq-card-pic.is-token .icon { width: 22px; height: 22px; color: var(--brass); }
+        .tq-card-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+        .tq-card-type { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: .76rem; font-weight: 600; color: var(--bone-2); }
+        .tq-card-type b { flex: none; font-size: 1rem; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
+        .tq-card-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+        .tq-flag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; font-size: .68rem; font-weight: 600; color: var(--bone-2); background: var(--ink-4); border-radius: 999px; }
+        .tq-flag .icon { width: 11px; height: 11px; flex: none; }
+        .tq-flag.is-watch { color: var(--brass-hi); }
+        .tq-card-text { max-height: 132px; overflow-y: auto; overscroll-behavior: contain; font-size: .87rem; line-height: 1.42; color: var(--bone); }
+        .tq-card-text p { margin: 0 0 6px; }
+        .tq-card-text p:last-child { margin-bottom: 0; }
+        .tq-muted { color: var(--bone-3); }
+        .tq-acts { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 6px; margin-top: 11px; }
+        .tq-acts button, .tq-multi > button:not(.tq-x) {
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+            min-height: 52px; padding: 5px 2px; font-size: .7rem; font-weight: 600; line-height: 1.1; white-space: nowrap;
+            color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 10px;
+        }
+        .tq-acts button .icon, .tq-multi > button:not(.tq-x) .icon { width: 18px; height: 18px; color: var(--brass); }
+        .tq-acts button:active, .tq-multi > button:active { background: var(--ink-4); }
+        .tq-acts button.is-main { color: #1a1406; border-color: transparent; background: linear-gradient(180deg, var(--brass-hi), var(--brass) 55%, #b98c35); }
+        .tq-acts button.is-main .icon { color: #1a1406; }
+        .tq-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 6px; margin-top: 8px; }
+        .tq-step { display: flex; align-items: center; gap: 5px; padding: 3px 3px 3px 10px; background: var(--ink-0); border: 1px solid var(--line); border-radius: 10px; }
+        .tq-step span { flex: 1; min-width: 0; font-size: .76rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tq-step b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+        .tq-step button { display: grid; place-items: center; width: 40px; height: 40px; flex: none; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 8px; }
+        .tq-step button .icon { width: 13px; height: 13px; }
+        .tq-dot { width: 11px; height: 11px; flex: none; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .25); }
+
+        .tq-sheet[data-kind="multi"] { max-height: none; }
+        .tq-multi { display: flex; align-items: center; gap: 5px; padding: 8px 8px 4px 12px; }
+        .tq-multi > button:not(.tq-x) { flex: 1 1 0; min-width: 0; }
+        .tq-multi-n { display: flex; flex-direction: column; align-items: center; min-width: 40px; line-height: 1.05; }
+        .tq-multi-n b { font-size: 1.4rem; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
+        .tq-multi-n span { font-size: .62rem; font-weight: 600; color: var(--bone-3); }
+        .tq-multi-hint { margin: 0; padding: 0 12px 9px; font-size: .7rem; color: var(--bone-3); text-align: center; }
+
+        .tq-life { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        .tq-life-now { font-size: 3rem; line-height: 1; color: var(--bone); font-variant-numeric: tabular-nums; }
+        .tq-life-now.low { color: var(--blood); }
+        .tq-life-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; width: 100%; }
+        .tq-life-row button { height: 54px; font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 11px; }
+        .tq-life-row button.is-down { color: #f0a093; background: var(--blood-wash); border-color: rgba(207, 86, 69, .35); }
+        .tq-life-row button.is-up { color: #a9d6a3; background: var(--moss-wash); border-color: rgba(120, 180, 120, .35); }
+        .tq-wide { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; font-size: .86rem; font-weight: 600; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 11px; }
+        .tq-wide .icon { color: var(--brass); }
+        body.tq .player-life .life { position: relative; border-radius: 8px; }
+        body.tq .player-life .life::after { content: ''; position: absolute; inset: -8px -2px; }
+
+        /* ----- TOQUE: menu de acoes (o do botao direito) ----- */
+        .tq-ctx-shade { display: none; position: fixed; inset: 0; z-index: 2590; background: rgba(4, 7, 6, .5); }
+        .tq-ctx-shade.show { display: block; }
+        .tq-ctx-head { display: none; }
+        body.tq .tq-ctx-head {
+            display: flex; align-items: center; justify-content: space-between; position: sticky; top: -6px; z-index: 1;
+            margin: -6px -6px 4px; padding: 5px 5px 5px 14px; background: var(--ink-2); border-bottom: 1px solid var(--line-soft);
+            font-size: .66rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3);
+        }
+        body.tq .tq-ctx-head .tq-x { width: 40px; height: 40px; }
+        body.tq .context-menu { max-height: min(78dvh, 640px); overscroll-behavior: contain; -webkit-user-select: none; user-select: none; }
+        body.tq .context-menu-item { min-height: 44px; padding: 8px 12px; font-size: .92rem; }
+        body.tq .context-menu-item .icon { width: 17px; height: 17px; }
+        body.tq-phone .context-menu {
+            left: 4px !important; right: 4px; top: auto !important; bottom: 0; min-width: 0; max-height: 72dvh;
+            padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); border-radius: 16px 16px 0 0; border-bottom: 0;
+        }
+        body.tq-phone .context-menu.show { animation: fade .16s ease; }
+        .tq-arrow-banner { display: none; }
+        .tq-arrow-banner.show { display: flex; }
         /* fim do bloco TOQUE */
     </style>
 </head>
@@ -11463,6 +11556,7 @@
                 clockTimer: null,
             };
             const el = {};
+            const hooks = {};        // preenchido pela parte de toque em carta, mais abaixo
             const one = () => body.classList.contains('tq-one');
             const phone = () => body.classList.contains('tq-phone');
             const touchUi = () => body.classList.contains('tq');
@@ -11627,26 +11721,30 @@
 
             // ---------- folha (painel que sobe de baixo) ----------
             function openSheet(kind, html, data) {
+                if (st.sheet && hooks.closed) hooks.closed(st.sheet);
                 st.sheet = Object.assign({ kind }, data || {});
                 el.sheet.dataset.kind = kind;
                 el.sheet.innerHTML = html;
                 el.sheet.classList.add('show');
-                el.shade.classList.toggle('show', kind !== 'card');
+                el.shade.classList.toggle('show', kind === 'menu' || kind === 'life');
                 clearInterval(st.clockTimer);
             }
 
             function closeSheet(kind) {
                 if (!st.sheet || (kind && st.sheet.kind !== kind)) return;
+                const was = st.sheet;
                 st.sheet = null;
                 clearInterval(st.clockTimer);
                 el.sheet.classList.remove('show');
                 el.shade.classList.remove('show');
                 el.sheet.innerHTML = '';
+                if (hooks.closed) hooks.closed(was);
             }
 
             function refreshSheet() {
                 if (!st.sheet) return;
                 if (st.sheet.kind === 'menu') paintMenuState();
+                else if (hooks.refresh) hooks.refresh(st.sheet);
             }
 
             // ---------- menu da mesa ----------
@@ -11833,8 +11931,635 @@
             window.addEventListener('resize', () => { if (gameState) { markOverflow(); } });
             applyModes();
 
-            return { st, applyModes, setView, stepView, chip, openMenu, closeSheet, phase, sure, afterGrid };
+            return { st, applyModes, setView, stepView, chip, openMenu, closeSheet, phase, sure, afterGrid,
+                     _: { el, hooks, openSheet, one, phone, touchUi } };
         })();
+
+        // ---------------------------------------------------------------------
+        // TOQUE, parte 2: toque na carta (painel com texto e acoes), toque duplo,
+        // toque longo (o mesmo menu do botao direito), vida e arrastar com o dedo.
+        // O arrasto dispara os mesmos eventos de arrastar e soltar que o mouse
+        // dispara, entao cada destino continua tratado pelo codigo que ja existia.
+        // ---------------------------------------------------------------------
+        Object.assign(TQ, (() => {
+            const st = TQ.st;
+            const { el, hooks, openSheet, one, phone, touchUi } = TQ._;
+            const closeSheet = TQ.closeSheet;
+            const body = document.body;
+            const HOLD_MS = 200;     // parada esse tempo, a carta "solta" e arrasta para qualquer lado
+            const LONG_MS = 560;     // parado esse tempo, abre o menu
+            const DOUBLE_MS = 300;
+            const STACK_MS = 650;    // parado em cima de outra carta do campo: empilha
+            const CHIP_MS = 550;     // parado em cima de um jogador da faixa: mostra a mesa dele
+            const SLOP = 10;
+            const ROW_NAMES = { creatures: 'Criaturas', enchantments: 'Outras', lands: 'Terrenos' };
+            const MARKER_NAMES = { red: 'vermelho', blue: 'azul', green: 'verde', yellow: 'amarelo', purple: 'roxo', white: 'branco', black: 'preto' };
+            let g = null;            // gesto em curso
+            let lastTap = { id: null, at: 0 };
+            let tapTimer = null;
+            let touchDown = false;
+            let lastTouchAt = 0;
+            let eatClickUntil = 0;
+            let synth = false;       // evento disparado por este bloco (passa pelo filtro)
+
+            const esc = id => (window.CSS && CSS.escape) ? CSS.escape(id) : String(id).replace(/"/g, '');
+
+            // ---------- qual carta e de onde ----------
+            function cardCtx(cardEl) {
+                if (!cardEl || !cardEl.dataset || !cardEl.dataset.id) return null;
+                const id = cardEl.dataset.id;
+                if (cardEl.closest('#myHand')) return { id, zone: 'hand', mine: true, node: cardEl };
+                if (cardEl.closest('#commanderCards')) return { id, zone: 'command', mine: true, node: cardEl };
+                const area = cardEl.closest('#playersGrid .player-area');
+                if (area && cardEl.closest('.player-battlefield')) {
+                    return { id, zone: 'battlefield', mine: area.classList.contains('is-me'), node: cardEl, seat: Number(area.dataset.seat) };
+                }
+                return null;
+            }
+
+            function cardNode(id) {
+                const q = `.card[data-id="${esc(id)}"]`;
+                return document.querySelector(`#myHand ${q}, #commanderCards ${q}, #playersGrid .player-battlefield ${q}`);
+            }
+
+            const ctxOf = id => cardCtx(cardNode(id));
+
+            // ---------- painel da carta ----------
+            function watchersOf(id) {
+                if (!presenceLoaded) return [];
+                return gameState.players.filter(p => {
+                    if (p.seat_position === mySeat) return false;
+                    const info = presence[p.seat_position] || presence[String(p.seat_position)];
+                    return !!(info && info.online && info.hover === id);
+                }).map(p => p.nickname);
+            }
+
+            function counterName(type) {
+                if (type.startsWith('marker-')) return 'Marcador ' + (MARKER_NAMES[type.slice(7)] || type.slice(7));
+                return type;
+            }
+
+            function cardSig(card, ctx) {
+                return JSON.stringify([card.id, ctx.zone, ctx.mine, card.name, card.image_normal, card.is_tapped, card.is_transformed,
+                    card.is_face_down, card.counters, card.power, card.toughness, watchersOf(card.id),
+                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id]]);
+            }
+
+            function cardHtml(card, ctx) {
+                const isToken = card.is_token && !card.is_copy;
+                const image = card.image_normal || card.image_small || '';
+                const hasPt = card.power !== null && card.power !== undefined && card.power !== '' &&
+                              card.toughness !== null && card.toughness !== undefined && card.toughness !== '';
+                const pt = hasPt ? `${card.power}/${card.toughness}` : '';
+                const picture = (!image || isToken)
+                    ? `<div class="tq-card-pic is-token">${UI.icon('sparkle')}<b>${escapeHtml(card.name || 'Ficha')}</b></div>`
+                    : `<button type="button" class="tq-card-pic" onclick="TQ.zoom()" aria-label="Ampliar a carta"><img src="${escapeHtml(image)}" alt=""><i>${UI.icon('magnifying-glass-plus')}</i></button>`;
+                const text = String(card.oracle_text || '').split(/\n+/).filter(Boolean)
+                    .map(line => `<p>${UI.mana(escapeHtml(line))}</p>`).join('');
+
+                const flags = [];
+                if (ctx.zone === 'battlefield' && card.is_tapped) flags.push(`<span class="tq-flag">${UI.icon('arrow-clockwise')}Virada</span>`);
+                if (card.is_commander) flags.push(`<span class="tq-flag">${UI.icon('crown')}Comandante</span>`);
+                if (card.is_face_down) flags.push(`<span class="tq-flag">${UI.icon('eye-slash')}Virada para baixo</span>`);
+                if (ctx.zone === 'battlefield' && !ctx.mine) {
+                    const owner = findPlayerBySeat(ctx.seat);
+                    if (owner) flags.push(`<span class="tq-flag">${UI.icon('user')}${escapeHtml(owner.nickname)}</span>`);
+                }
+                const hostId = (gameState.attachments || {})[card.id];
+                const host = hostId ? findCardById(hostId) : null;
+                if (host) flags.push(`<span class="tq-flag">${UI.icon('link')}Anexada a ${escapeHtml(host.name || 'outra carta')}</span>`);
+                const note = (gameState.notes || {})[card.id];
+                if (note) flags.push(`<span class="tq-flag">${UI.icon('note')}${escapeHtml(note)}</span>`);
+                watchersOf(card.id).forEach(name => flags.push(`<span class="tq-flag is-watch">${UI.icon('eye')}${escapeHtml(name)} está olhando</span>`));
+
+                const acts = [];
+                const add = (icon, label, kind, cls) => acts.push(
+                    `<button type="button" class="${cls || ''}" onclick="TQ.act('${kind}')">${UI.icon(icon)}<span>${label}</span></button>`);
+                if (ctx.mine && ctx.zone === 'hand') {
+                    add('sword', 'Jogar', 'play', 'is-main');
+                    add('skull', 'Descartar', 'graveyard');
+                    add('prohibit', 'Exilar', 'exile');
+                    add('arrow-up', 'Topo', 'top');
+                    add('arrow-down', 'Fundo', 'bottom');
+                    add('dots-three', 'Mais...', 'more');
+                } else if (ctx.mine && ctx.zone === 'battlefield') {
+                    add(card.is_tapped ? 'arrow-counter-clockwise' : 'arrow-clockwise', card.is_tapped ? 'Desvirar' : 'Virar', 'tap', 'is-main');
+                    add('skull', 'Cemitério', 'graveyard');
+                    add('prohibit', 'Exílio', 'exile');
+                    add('hand', 'Mão', 'hand');
+                    add('arrow-up', 'Topo', 'top');
+                    add('arrow-down', 'Fundo', 'bottom');
+                    if (card.is_commander) add('crown', 'Comando', 'command');
+                    if (card.is_double_faced) add('swap', card.is_transformed ? 'Destransf.' : 'Transformar', 'flip');
+                    add('crosshair', 'Seta', 'arrow');
+                    add('selection-all', 'Várias', 'multi');
+                    add('dots-three', 'Mais...', 'more');
+                } else if (ctx.mine && ctx.zone === 'command') {
+                    add('sword', 'Lançar', 'play', 'is-main');
+                    add('hand', 'Mão', 'hand');
+                    add('skull', 'Cemitério', 'graveyard');
+                    add('prohibit', 'Exílio', 'exile');
+                    add('dots-three', 'Mais...', 'more');
+                } else {
+                    add('copy', 'Criar cópia', 'copy');
+                    add('dots-three', 'Mais...', 'more');
+                }
+
+                let steps = '';
+                if (ctx.mine && ctx.zone === 'battlefield') {
+                    const counters = card.counters || {};
+                    const types = ['+1/+1', '-1/-1'].concat(Object.keys(counters).filter(k => k !== '+1/+1' && k !== '-1/-1' && counters[k] > 0));
+                    steps = `<div class="tq-steps">${types.map(type => {
+                        const dot = type.startsWith('marker-') ? `<i class="tq-dot" style="background:${MARKER_DOTS[type.slice(7)] || '#8a8f8c'}"></i>` : '';
+                        return `<div class="tq-step">${dot}<span>${escapeHtml(counterName(type))}</span>
+                            <button type="button" data-ctr="${escapeHtml(type)}" data-d="-1" onclick="TQ.ctr(this)" aria-label="Tirar um">${UI.icon('minus')}</button>
+                            <b>${Number(counters[type] || 0)}</b>
+                            <button type="button" data-ctr="${escapeHtml(type)}" data-d="1" onclick="TQ.ctr(this)" aria-label="Pôr um">${UI.icon('plus')}</button>
+                        </div>`;
+                    }).join('')}</div>`;
+                }
+
+                return `
+                    <div class="tq-sheet-head">
+                        <h3>${escapeHtml(card.name || 'Carta')}</h3>
+                        <span class="tq-cost">${UI.mana(card.mana_cost || '')}</span>
+                        <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
+                    </div>
+                    <div class="tq-sheet-body">
+                        <div class="tq-card">
+                            ${picture}
+                            <div class="tq-card-info">
+                                ${card.type_line ? `<div class="tq-card-type">${escapeHtml(card.type_line)}${pt ? `<b>${escapeHtml(pt)}</b>` : ''}</div>` : (pt ? `<div class="tq-card-type"><b>${escapeHtml(pt)}</b></div>` : '')}
+                                ${flags.length ? `<div class="tq-card-flags">${flags.join('')}</div>` : ''}
+                                <div class="tq-card-text">${text || '<p class="tq-muted">Sem texto.</p>'}</div>
+                            </div>
+                        </div>
+                        <div class="tq-acts" style="--cols: ${acts.length === 6 || acts.length <= 3 ? 3 : 5}">${acts.join('')}</div>
+                        ${steps}
+                    </div>`;
+            }
+
+            function markOpen(id) {
+                document.querySelectorAll('.card.tq-open').forEach(node => node.classList.remove('tq-open'));
+                const node = id ? cardNode(id) : null;
+                if (node) node.classList.add('tq-open');
+            }
+
+            function openCard(id) {
+                const ctx = ctxOf(id);
+                const card = ctx ? findCardById(id) : null;
+                if (!ctx || !card) return;
+                openSheet('card', cardHtml(card, ctx), { id, zone: ctx.zone, sig: cardSig(card, ctx) });
+                el.sheet.classList.toggle('is-hand', ctx.zone === 'hand');
+                selectedCards.clear();
+                if (ctx.zone === 'battlefield' && ctx.mine) selectedCards.add(id);
+                updateCardSelectionVisual();
+                markOpen(id);
+                if (ctx.zone === 'battlefield') wantHover(id);
+            }
+
+            hooks.closed = was => {
+                if (was.kind === 'card') {
+                    markOpen(null);
+                    el.sheet.classList.remove('is-hand');
+                    if (selectedCards.size === 1 && selectedCards.has(was.id)) {
+                        selectedCards.clear();
+                        updateCardSelectionVisual();
+                    }
+                    if (was.zone === 'battlefield') wantHover(null);
+                } else if (was.kind === 'multi') {
+                    st.multi = false;
+                    body.classList.remove('tq-multi-on');
+                }
+            };
+
+            hooks.refresh = sheet => {
+                if (sheet.kind === 'card') {
+                    const ctx = ctxOf(sheet.id);
+                    const card = ctx ? findCardById(sheet.id) : null;
+                    if (!ctx || !card || ctx.zone !== sheet.zone) { closeSheet('card'); return; }
+                    const sig = cardSig(card, ctx);
+                    if (sig !== sheet.sig) {
+                        sheet.sig = sig;
+                        const textBox = el.sheet.querySelector('.tq-card-text');
+                        const scroll = textBox ? textBox.scrollTop : 0;
+                        const bodyBox = el.sheet.querySelector('.tq-sheet-body');
+                        const bodyScroll = bodyBox ? bodyBox.scrollTop : 0;
+                        el.sheet.innerHTML = cardHtml(card, ctx);
+                        const textNow = el.sheet.querySelector('.tq-card-text');
+                        if (textNow) textNow.scrollTop = scroll;
+                        const bodyNow = el.sheet.querySelector('.tq-sheet-body');
+                        if (bodyNow) bodyNow.scrollTop = bodyScroll;
+                    }
+                    if (!ctx.node.classList.contains('tq-open')) markOpen(sheet.id);
+                } else if (sheet.kind === 'multi') {
+                    paintMulti();
+                } else if (sheet.kind === 'life') {
+                    const player = findPlayerBySeat(sheet.seat);
+                    if (!player) { closeSheet('life'); return; }
+                    const now = el.sheet.querySelector('.tq-life-now');
+                    if (now) {
+                        now.textContent = player.life;
+                        now.classList.toggle('low', player.life <= 10);
+                    }
+                }
+            };
+
+            // Acoes do painel: as mesmas funcoes que o menu e a carta ampliada ja chamam
+            function act(kind) {
+                const sheet = st.sheet;
+                if (!sheet || sheet.kind !== 'card') return;
+                const id = sheet.id;
+                const ctx = ctxOf(id);
+                if (!ctx) { closeSheet('card'); return; }
+                if (kind === 'play') { closeSheet('card'); moveCard(id, 'battlefield'); }
+                else if (kind === 'graveyard' || kind === 'exile' || kind === 'hand' || kind === 'command') { closeSheet('card'); moveCard(id, kind); }
+                else if (kind === 'top' || kind === 'bottom') { closeSheet('card'); sendToLibrary([id], kind); }
+                else if (kind === 'tap') {
+                    preClickSelection = new Set();
+                    selectedCards.clear();
+                    toggleTap(id);
+                    selectedCards.add(id);
+                    updateCardSelectionVisual();
+                }
+                else if (kind === 'flip') flipCard(id);
+                else if (kind === 'arrow') { closeSheet('card'); startArrowFromCard(id); }
+                else if (kind === 'copy') { closeSheet('card'); sendAction('copy_object', { object_id: id }); }
+                else if (kind === 'multi') startMulti(id);
+                else if (kind === 'more') {
+                    const keep = ctx.zone === 'battlefield' && ctx.mine;
+                    closeSheet('card');
+                    if (keep) { selectedCards.add(id); updateCardSelectionVisual(); }
+                    fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2);
+                }
+            }
+
+            function ctr(button) {
+                const sheet = st.sheet;
+                if (!sheet || sheet.kind !== 'card') return;
+                const delta = Number(button.dataset.d);
+                sendAction(delta > 0 ? 'add_counter' : 'remove_counter', { object_id: sheet.id, counter_type: button.dataset.ctr });
+            }
+
+            // A carta grande (a janela que ja existia), para ler a arte e o texto impresso
+            function zoom() {
+                const sheet = st.sheet;
+                if (!sheet || sheet.kind !== 'card') return;
+                const ctx = ctxOf(sheet.id);
+                const card = ctx ? findCardById(sheet.id) : null;
+                if (!card) return;
+                showCard(card.id, card.image_normal || card.image_small || '', card.name || '', ctx.zone, ctx.mine, card);
+            }
+
+            // ---------- varias cartas (o shift+clique do mouse) ----------
+            function multiHtml() {
+                const tile = (icon, label, kind) =>
+                    `<button type="button" onclick="TQ.multi('${kind}')">${UI.icon(icon)}<span>${label}</span></button>`;
+                return `<div class="tq-multi">
+                        <div class="tq-multi-n"><b id="tqMultiCount">0</b><span id="tqMultiWord">cartas</span></div>
+                        ${tile('arrow-clockwise', 'Virar', 'tap')}
+                        ${tile('skull', 'Cemitério', 'graveyard')}
+                        ${tile('prohibit', 'Exílio', 'exile')}
+                        ${tile('hand', 'Mão', 'hand')}
+                        ${tile('dots-three', 'Mais...', 'more')}
+                        <button type="button" class="tq-x" onclick="TQ.multi('end')" aria-label="Sair da seleção">${UI.icon('x')}</button>
+                    </div>
+                    <p class="tq-multi-hint">Toque nas suas cartas do campo para marcar ou desmarcar. Arrastar uma delas leva todas.</p>`;
+            }
+
+            function paintMulti() {
+                const count = document.getElementById('tqMultiCount');
+                if (!count) return;
+                count.textContent = selectedCards.size;
+                document.getElementById('tqMultiWord').textContent = selectedCards.size === 1 ? 'carta' : 'cartas';
+            }
+
+            function startMulti(id) {
+                openSheet('multi', multiHtml(), {});
+                st.multi = true;
+                body.classList.add('tq-multi-on');
+                selectedCards.clear();
+                selectedCards.add(id);
+                updateCardSelectionVisual();
+                paintMulti();
+            }
+
+            function endMulti(clear) {
+                if (clear) {
+                    selectedCards.clear();
+                    updateCardSelectionVisual();
+                }
+                st.multi = false;
+                body.classList.remove('tq-multi-on');
+                closeSheet('multi');
+            }
+
+            function multi(kind) {
+                if (kind === 'end' || !selectedCards.size) { endMulti(true); return; }
+                if (kind === 'tap') {
+                    selectedCards.forEach(id => { toggleCardTapVisual(id); pendingTaps.add(id); });
+                    tapSelected();
+                    endMulti(false);
+                } else if (kind === 'more') {
+                    const node = cardNode([...selectedCards][0]);
+                    endMulti(false);
+                    if (node) fireMenu(node, window.innerWidth / 2, window.innerHeight / 2);
+                } else {
+                    moveSelectedCards(kind);
+                    endMulti(false);
+                }
+            }
+
+            // ---------- vida ----------
+            function openLife(seat) {
+                const player = findPlayerBySeat(seat);
+                if (!player) return;
+                const s = Number(player.seat_position);
+                const step = d => `<button type="button" class="${d < 0 ? 'is-down' : 'is-up'}" onclick="changeLife(${s}, ${d})">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`;
+                openSheet('life', `
+                    <div class="tq-sheet-head">
+                        <h3>${s === mySeat ? 'Sua vida' : 'Vida de ' + escapeHtml(player.nickname)}</h3>
+                        <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
+                    </div>
+                    <div class="tq-sheet-body tq-life">
+                        <b class="tq-life-now${player.life <= 10 ? ' low' : ''}">${Number(player.life)}</b>
+                        <div class="tq-life-row">${[-10, -5, -1, 1, 5, 10].map(step).join('')}</div>
+                        <button type="button" class="tq-wide" onclick="TQ.closeSheet(); openThreatModal(${s})">${UI.icon('sword')}<span>Dano de comandante e veneno</span></button>
+                    </div>`, { seat: s });
+            }
+
+            // ---------- menu do botao direito, por toque ----------
+            function fireMenu(target, x, y) {
+                if (!target) return;
+                const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window });
+                synth = true;
+                try { target.dispatchEvent(ev); } finally { synth = false; }
+            }
+
+            const ctxShade = document.createElement('div');
+            ctxShade.className = 'tq-ctx-shade';
+            body.appendChild(ctxShade);
+
+            const menuBase = showContextMenu;
+            showContextMenu = function (e, items, openUpward = false) {
+                const result = menuBase(e, items, openUpward);
+                try {
+                    const menu = document.getElementById('contextMenu');
+                    if (touchUi() && menu.classList.contains('show')) {
+                        ctxShade.classList.add('show');
+                        document.getElementById('contextMenuItems').insertAdjacentHTML('afterbegin',
+                            `<div class="tq-ctx-head"><span>Ações</span><button type="button" class="tq-x" onclick="hideContextMenu()" aria-label="Fechar">${UI.icon('x')}</button></div>`);
+                        if (!phone()) {
+                            // perto do dedo, mas sempre inteiro dentro da tela
+                            const rect = menu.getBoundingClientRect();
+                            menu.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - rect.height - 8)) + 'px';
+                            menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)) + 'px';
+                        }
+                    }
+                } catch (err) { console.error(err); }
+                return result;
+            };
+            const menuHideBase = hideContextMenu;
+            hideContextMenu = function () {
+                menuHideBase();
+                ctxShade.classList.remove('show');
+            };
+
+            // ---------- seta: no toque nao ha mouse para seguir, entao um aviso diz o que fazer ----------
+            const arrowBanner = document.createElement('div');
+            arrowBanner.className = 'attach-banner tq-arrow-banner';
+            arrowBanner.innerHTML = `${UI.icon('crosshair')}<span>Toque no alvo da seta: carta, foto do jogador ou mesa</span><button type="button" onclick="event.stopPropagation(); cancelArrowMode(); renderArrows();">Cancelar</button>`;
+            body.appendChild(arrowBanner);
+            const arrowsPrev = renderArrows;
+            renderArrows = function () {
+                if (touchUi() && arrowMode) arrowPreviewPos = null;
+                arrowsPrev();
+                arrowBanner.classList.toggle('show', touchUi() && arrowMode);
+            };
+            const cancelArrowBase = cancelArrowMode;
+            cancelArrowMode = function () {
+                cancelArrowBase();
+                arrowBanner.classList.remove('show');
+            };
+
+            // ---------- videncia: tocar manda para o topo, tocar de novo manda para o fundo ----------
+            function scryTap(cardEl) {
+                const id = cardEl.dataset.id;
+                const where = cardEl.closest('#scryTopCards') ? 'bottom' : 'top';
+                const zone = document.getElementById(where === 'top' ? 'scryTop' : 'scryBottom');
+                handleScryDrop({ preventDefault() {}, stopPropagation() {}, currentTarget: zone, target: zone, dataTransfer: { getData: () => id } }, where);
+            }
+
+            // ---------- toque simples, duplo e longo ----------
+            function cardTap(ctx) {
+                const now = Date.now();
+                const again = lastTap.id === ctx.id && now - lastTap.at < DOUBLE_MS;
+                lastTap = { id: ctx.id, at: now };
+                clearTimeout(tapTimer);
+                if (st.multi) {
+                    if (ctx.zone === 'battlefield' && ctx.mine) {
+                        if (selectedCards.has(ctx.id)) selectedCards.delete(ctx.id); else selectedCards.add(ctx.id);
+                        updateCardSelectionVisual();
+                        if (!selectedCards.size) endMulti(true); else paintMulti();
+                    }
+                    return;
+                }
+                if (again && ctx.mine) {
+                    lastTap.id = null;
+                    closeSheet('card');
+                    if (ctx.zone === 'battlefield') {
+                        preClickSelection = new Set();
+                        selectedCards.clear();
+                        updateCardSelectionVisual();
+                        toggleTap(ctx.id);
+                    } else {
+                        moveCard(ctx.id, 'battlefield');
+                    }
+                    return;
+                }
+                // nas minhas cartas espera um instante: pode ser o comeco de um toque duplo
+                if (ctx.mine) tapTimer = setTimeout(() => openCard(ctx.id), DOUBLE_MS - 50);
+                else openCard(ctx.id);
+            }
+
+            function tap(cur) {
+                if (cur.scryEl) { scryTap(cur.scryEl); return; }
+                if (cur.ctx) { cardTap(cur.ctx); return; }
+                if (st.sheet && st.sheet.kind === 'card') closeSheet('card');
+                if (!touchUi()) return;
+                if (cur.lifeEl) {
+                    const area = cur.lifeEl.closest('.player-area');
+                    // o clique que o navegador manda depois cairia no fundo escuro e fecharia a folha
+                    eatClickUntil = Date.now() + 450;
+                    if (area) openLife(Number(area.dataset.seat));
+                    return;
+                }
+                // o que so aparecia ao parar o mouse em cima
+                const tip = cur.target.closest('.pb[title], .title-badges [title], .commander-tax[title], .net-state[title], .mini-zone:not(.clickable)[title], .watch-chip[title]');
+                if (tip && tip.title) showToast(tip.title, false);
+            }
+
+            function longPress() {
+                const cur = g;
+                if (!cur || cur.moved || cur.drag) return;
+                cur.long = true;
+                clearTimers(cur);
+                disarm(cur);
+                clearTimeout(tapTimer);
+                eatClickUntil = Date.now() + 2500;
+                if (!cur.menuEl) return;
+                closeSheet('card');
+                if (cur.ctx && cur.ctx.zone === 'battlefield' && cur.ctx.mine && !selectedCards.has(cur.ctx.id) && selectedCards.size) {
+                    selectedCards.clear();
+                    updateCardSelectionVisual();
+                }
+                fireMenu(cur.menuEl, cur.x, cur.y);
+            }
+
+            function swipe(cur) {
+                if (!one() || !cur.area || cur.dragEl) return;
+                const dx = cur.x - cur.x0, dy = cur.y - cur.y0;
+                if (Math.abs(dx) > 56 && Math.abs(dx) > 1.8 * Math.abs(dy) && Date.now() - cur.at < 700) TQ.stepView(dx < 0 ? 1 : -1);
+            }
+
+            // ---------- arrastar: entra na etapa seguinte ----------
+            const canStartDrag = () => false;
+            const startDrag = () => {};
+            const endDrag = () => {};
+
+            // ---------- ponteiro ----------
+            function clearTimers(cur) {
+                clearTimeout(cur.holdTimer);
+                clearTimeout(cur.longTimer);
+            }
+
+            function disarm(cur) {
+                cur.armed = false;
+                if (cur.dragEl) cur.dragEl.classList.remove('tq-armed');
+            }
+
+            function cancelGesture() {
+                if (!g) return;
+                if (g.drag) { endDrag(false); return; }
+                clearTimers(g);
+                disarm(g);
+                g = null;
+            }
+
+            function onDown(e) {
+                if (e.pointerType === 'mouse') {
+                    // aparelho com mouse e tela de toque: vale o ultimo que foi usado
+                    if (st.touch) { st.touch = false; TQ.applyModes(); }
+                    return;
+                }
+                lastTouchAt = Date.now();
+                touchDown = true;
+                if (!st.touch) { st.touch = true; TQ.applyModes(); }
+                cancelGesture();
+                if (!e.isPrimary || !gameState) return;
+                const target = e.target;
+                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu')) return;
+                const cardEl = target.closest('.card[data-id]');
+                const pass = arrowMode || !!attachSource;   // nesses modos o toque escolhe o alvo, como o clique
+                const cur = {
+                    id: e.pointerId, at: Date.now(), target,
+                    x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
+                    ctx: pass ? null : cardCtx(cardEl),
+                    scryEl: cardEl && cardEl.closest('#scryModal') ? cardEl : null,
+                    dragEl: pass ? null : target.closest('[draggable="true"]'),
+                    menuEl: pass ? null : target.closest('[oncontextmenu]'),
+                    lifeEl: target.closest('.player-life .life'),
+                    area: target.closest('#playersGrid .player-area'),
+                    pass, armed: false, moved: false, long: false, drag: null,
+                };
+                g = cur;
+                if (cur.dragEl) {
+                    cur.holdTimer = setTimeout(() => {
+                        if (g !== cur || cur.moved || cur.drag) return;
+                        cur.armed = true;
+                        cur.dragEl.classList.add('tq-armed');
+                    }, HOLD_MS);
+                }
+                if (cur.menuEl) cur.longTimer = setTimeout(() => { if (g === cur) longPress(); }, LONG_MS);
+            }
+
+            function onMove(e) {
+                const cur = g;
+                if (!cur || e.pointerId !== cur.id) return;
+                lastTouchAt = Date.now();
+                cur.x = e.clientX;
+                cur.y = e.clientY;
+                if (cur.drag) { dragMove(); return; }
+                if (cur.long || cur.moved) return;
+                const dx = cur.x - cur.x0, dy = cur.y - cur.y0;
+                if (Math.hypot(dx, dy) <= SLOP) return;
+                cur.moved = true;
+                clearTimers(cur);
+                if (cur.dragEl && canStartDrag(cur, dx, dy)) startDrag();
+                else disarm(cur);
+            }
+
+            function onUp(e) {
+                if (e.pointerType !== 'mouse') { touchDown = false; lastTouchAt = Date.now(); }
+                const cur = g;
+                if (!cur || e.pointerId !== cur.id) return;
+                cur.x = e.clientX;
+                cur.y = e.clientY;
+                if (cur.drag) { endDrag(true); return; }
+                g = null;
+                clearTimers(cur);
+                disarm(cur);
+                if (cur.long) { eatClickUntil = Date.now() + 450; return; }
+                if (cur.moved) { swipe(cur); return; }
+                if (cur.pass) return;
+                try { tap(cur); } catch (err) { console.error(err); }
+            }
+
+            function onCancel(e) {
+                if (e.pointerType !== 'mouse') touchDown = false;
+                if (g && e.pointerId === g.id) cancelGesture();
+            }
+
+            // Enquanto a carta esta solta ou sendo arrastada, o dedo nao rola a tela
+            function onTouchMove(e) {
+                if (g && (g.armed || g.drag) && e.cancelable) e.preventDefault();
+            }
+
+            const fromTouch = e => e.pointerType ? e.pointerType !== 'mouse' : (touchDown || Date.now() - lastTouchAt < 900);
+
+            // O navegador tambem manda clique, clique duplo, menu e arrasto nativos depois do
+            // toque. Nas cartas quem responde e este bloco, entao esses eventos param aqui.
+            function guard(e) {
+                if (synth || !e.isTrusted || !fromTouch(e)) return;
+                const target = e.target && e.target.closest ? e.target : null;
+                const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+                if (e.type === 'contextmenu') {
+                    if (target && target.closest('input, textarea')) return;
+                    stop();
+                    return;
+                }
+                if (e.type === 'dragstart') { stop(); return; }
+                if (Date.now() < eatClickUntil) { stop(); return; }
+                if (arrowMode || attachSource || !target) return;
+                const cardEl = target.closest('.card[data-id]');
+                if (cardEl && (cardCtx(cardEl) || cardEl.closest('#scryModal'))) stop();
+            }
+
+            window.addEventListener('pointerdown', onDown, true);
+            window.addEventListener('pointermove', onMove, true);
+            window.addEventListener('pointerup', onUp, true);
+            window.addEventListener('pointercancel', onCancel, true);
+            window.addEventListener('touchstart', e => {
+                // direto no alvo: se a carta sair da pagina no meio do gesto, o evento nao sobe mais
+                if (e.target && e.target.addEventListener) e.target.addEventListener('touchmove', onTouchMove, { passive: false });
+            }, { capture: true, passive: true });
+            document.addEventListener('touchmove', onTouchMove, { passive: false });
+            ['click', 'dblclick', 'contextmenu', 'dragstart'].forEach(type => window.addEventListener(type, guard, true));
+            document.addEventListener('click', () => { if (st.multi && !selectedCards.size) endMulti(true); });
+            window.addEventListener('blur', cancelGesture);
+
+            return { act, ctr, zoom, multi, openLife, openCard };
+        })());
         // fim do bloco TOQUE
     </script>
 </body>
