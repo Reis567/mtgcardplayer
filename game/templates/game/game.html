@@ -12524,8 +12524,17 @@
                     <div class="tq-sheet-body tq-life">
                         <b class="tq-life-now${player.life <= 10 ? ' low' : ''}">${Number(player.life)}</b>
                         <div class="tq-life-row">${[-10, -5, -1, 1, 5, 10].map(step).join('')}</div>
+                        <button type="button" class="tq-wide tq-type-life" onclick="TQ.closeSheet(); TQ.typeLife(${s})">${UI.icon('pencil-simple')}<span>Digitar o valor</span></button>
                         <button type="button" class="tq-wide" onclick="TQ.closeSheet(); openThreatModal(${s})">${UI.icon('sword')}<span>Dano de comandante e veneno</span></button>
                     </div>`, { seat: s });
+            }
+
+            // A janela de digitar a vida (perder, ganhar, definir) continua a um toque da folha
+            function typeLife(seat) {
+                setTimeout(() => {
+                    const anchor = document.querySelector(`#playerArea-${seat} .player-life .life`);
+                    if (anchor) openLifeBox(seat, anchor);
+                }, 60);
             }
 
             // ---------- menu do botao direito, por toque ----------
@@ -13093,7 +13102,7 @@
             document.addEventListener('click', () => { if (st.multi && !selectedCards.size) endMulti(true); });
             window.addEventListener('blur', cancelGesture);
 
-            return { act, ctr, zoom, multi, openLife, openCard };
+            return { act, ctr, zoom, multi, openLife, openCard, typeLife };
         })());
         // fim do bloco TOQUE
     </script>
