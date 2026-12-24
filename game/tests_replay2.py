@@ -287,6 +287,26 @@ class StepsTests(Replay2Base):
         self.assertEqual(len(self.ops(data, 1, 'copiou 2x Soldado')), 2)
         self.assertEqual(len(data['turns'][0]['frame']['players'][0]['bf']), 4)
 
+    def test_copia_de_uma_copia_feita_no_mesmo_turno(self):
+        """Duas copias iguais entram juntas e uma delas e copiada de novo. O registro nao diz qual das
+        duas ficou com qual id, e mesmo assim a terceira copia entra na jogada dela, sem acerto."""
+        for which in (0, 1):
+            with self.subTest(which=which):
+                table = Table(self, players=2, hand=4, library=8)
+                seat = table.seats[0]
+                card = table.cards(seat, 'hand')[0]
+                table.act(seat, 'move_card', {'object_id': str(card.id), 'zone': 'battlefield'})
+                table.act(seat, 'copy_object', {'object_id': str(card.id), 'count': 2})
+                copies = sorted((c for c in table.cards(seat, 'battlefield') if c.is_token), key=lambda c: str(c.id))
+                self.assertEqual(len(copies), 2)
+                table.act(seat, 'roll_dice', {'sides': 20})
+                table.act(seat, 'copy_object', {'object_id': str(copies[which].id), 'count': 1})
+                table.act(seat, 'next_turn')
+                data = self.exact(table)
+                made = [play[5] for play in data['turns'][0]['plays'] if 'pia de ' in play[1]]
+                self.assertEqual([len(ops) for ops in made], [2, 1])
+                self.assertEqual(len(data['turns'][0]['frame']['players'][0]['bf']), 4)
+
     def test_triturar_descartar_e_devolver_o_cemiterio_a_biblioteca(self):
         self.act(self.a, 'mill', {'count': 3})
         self.act(self.a, 'discard_random', {'count': 2})
@@ -680,6 +700,7 @@ class RandomGamesTests(Replay2Base):
                 self.exact(table)
 
     def test_partida_em_andamento_e_partida_de_dois(self):
+        self.merge_always()   # sem depender do relogio: ver o teste de cima
         table = self.play(Table(self, players=2, hand=7, library=30, seed=3), turns=7, end=False)
         data = self.exact(table)
         self.assertTrue(data['turns'][-1]['live'])
