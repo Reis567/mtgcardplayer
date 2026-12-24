@@ -1409,6 +1409,9 @@
             .token-form-row { flex-wrap: wrap; }
             .start-selection-wheel { transform: scale(.82); margin: -20px auto 0; }
         }
+        /* ===== PENDENCIAS: ficha virada para baixo (quem controla ve o texto, apagado) ===== */
+        .card.is-face-down.sees-face .token-visual { opacity: .4; }
+
         /* ===== PENDENCIAS: quem esta assistindo ===== */
         .watch-top { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 300px; padding: 3px 10px; border: 1px solid var(--ink-4); border-radius: 999px; font-size: .74rem; color: var(--bone-3); white-space: nowrap; }
         .watch-top[hidden] { display: none; }
@@ -5953,7 +5956,7 @@
                 }
 
                 // Virada para baixo: os outros jogadores deixam de ver a carta
-                if (!isMultiSelect && !card.is_token) {
+                if (!isMultiSelect) {   // PENDENCIAS: ficha tambem vira para baixo
                     items.push(card.is_face_down
                         ? { label: 'Mostrar a face (virar para cima)', icon: 'eye', action: `sendAction('face_down', {object_id: '${card.id}'}); hideContextMenu();` }
                         : { label: 'Esconder (virar para baixo)', icon: 'eye-slash', action: `sendAction('face_down', {object_id: '${card.id}'}); hideContextMenu();` });
@@ -7518,7 +7521,7 @@
                     const el = document.querySelector(`.player-battlefield .card[data-id="${card.id}"]`);
                     if (!el) return;
                     el.classList.add('is-face-down');
-                    if (!card.card_id) return;
+                    if (!card.card_id && !card.is_token) return;   // PENDENCIAS: ficha minha nao tem card_id
                     // Quem controla ve a face, escurecida, com o selo de escondida
                     el.classList.add('sees-face');
                     const tag = document.createElement('span');

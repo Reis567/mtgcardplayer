@@ -747,3 +747,45 @@ class SpectatorTests(TransactionTestCase):
             finally:
                 consumers.HEARTBEAT_SECONDS, consumers.HEARTBEAT_TIMEOUT = old
         self.run_async(body)
+
+
+# PENDENCIAS: ficha virada para baixo
+class TokenFaceDownTests(TransactionTestCase):
+    setUp = ActionSafetyTests.setUp
+    act = ActionSafetyTests.act
+    log_texts = ActionSafetyTests.log_texts
+
+    def state_for(self, seat):
+        consumer = consumers.GameConsumer()
+        consumer.game_id = str(self.game.id)
+        state = consumers.GameConsumer.__dict__['get_game_state'].func(consumer)
+        return consumers.state_for_seat(state, seat)
+
+    def test_ficha_vira_para_baixo_e_so_quem_controla_continua_vendo(self):
+        created = self.act(self.a, 'create_token', {
+            'token_name': 'Espiao Secreto', 'token_type': 'Creature Token', 'token_power': '2', 'token_toughness': '2',
+            'token_colors': 'U', 'token_abilities': 'Texto que ninguem deve ler'})
+        token_id = created['token_ids'][0]
+        self.assertTrue(self.act(self.b, 'face_down', {'object_id': token_id}) is consumers.NOT_YOURS)
+        result = self.act(self.a, 'face_down', {'object_id': token_id})
+        self.assertEqual((result['success'], result['is_face_down']), (True, True))
+        self.act(self.a, 'tap_card', {'object_id': token_id})
+        self.act(self.a, 'add_counter', {'object_id': token_id, 'counter_type': '+1/+1'})
+
+        mine = next(c for c in self.state_for(0)['zones_data'][0]['battlefield'] if c['id'] == token_id)
+        self.assertEqual((mine['name'], mine['is_token'], mine['is_face_down']), ('Espiao Secreto', True, True))
+        for seat in (1, None):   # o outro jogador e quem assiste
+            text = json.dumps(self.state_for(seat)['zones_data'])   # o registro diz que a ficha foi criada, e so
+            self.assertNotIn('Espiao Secreto', text)
+            self.assertNotIn('ninguem deve ler', json.dumps(self.state_for(seat)))
+            theirs = next(c for c in self.state_for(seat)['zones_data'][0]['battlefield'] if c['id'] == token_id)
+            self.assertEqual((theirs['name'], theirs['is_token'], theirs['token_colors'], theirs['power']),
+                             (consumers.FACE_DOWN_NAME, False, '', None))
+            self.assertEqual(theirs['image_small'], consumers.CARD_BACK)
+        # O outro jogador nao copia o que nao ve
+        self.assertFalse(self.act(self.b, 'copy_object', {'object_id': token_id})['success'])
+        # Virar para cima mostra de novo e o registro diz qual era
+        result = self.act(self.a, 'face_down', {'object_id': token_id})
+        self.assertFalse(result['is_face_down'])
+        self.assertIn('Espiao Secreto', json.dumps(self.state_for(1)['zones_data']))
+        self.assertTrue(any('mostrou a face de Espiao Secreto' in text for text in self.log_texts()))

@@ -86,7 +86,7 @@ TABLE_TITLES = {'monarch': 'o monarca', 'initiative': 'a iniciativa'}
 
 def public_name(obj):
     """Nome que pode ir para o registro: carta virada para baixo no campo nao e identificada."""
-    if obj.is_face_down and obj.zone == 'battlefield' and not obj.is_token:
+    if obj.is_face_down and obj.zone == 'battlefield':   # PENDENCIAS: ficha tambem vira para baixo
         return 'uma carta virada para baixo'
     return obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
 
@@ -100,6 +100,8 @@ def mask_face_down(card):
         'is_commander': False, 'commander_cast_count': 0,
         'is_double_faced': False, 'is_transformed': False, 'layout': 'normal',
         'back_face': None, 'front_face': None,
+        # PENDENCIAS: ficha virada para baixo aparece como qualquer carta escondida (so o verso)
+        'is_token': False, 'is_copy': False, 'token_colors': '',
     }
 
 
@@ -1224,7 +1226,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                                 'image_normal': card.image_normal,
                             } if is_dfc else None
                         }
-                    obj_data['is_face_down'] = bool(obj.is_face_down and obj.zone == 'battlefield' and not obj.is_token)
+                    obj_data['is_face_down'] = bool(obj.is_face_down and obj.zone == 'battlefield')   # PENDENCIAS: ficha tambem
                     if obj.is_token and obj.card_id:
                         # Ficha de copia: tem a carta inteira (imagem e texto), mas e ficha
                         obj_data['is_token'] = True
@@ -1911,13 +1913,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
                     return NOT_YOURS
-                if obj.is_token:
-                    return {'success': False, 'error': 'Ficha não vira para baixo.'}
+                # PENDENCIAS: ficha tambem vira para baixo (antes era recusada aqui)
                 obj.is_face_down = not obj.is_face_down
                 if obj.is_face_down:
                     obj.is_transformed = False
                 obj.save()
-                real_name = obj.card.name if obj.card else 'Unknown'
+                real_name = obj.card.name if obj.card else (obj.token_name or 'Unknown')
                 GameAction.objects.create(
                     game=game,
                     action_type='manual',
