@@ -115,6 +115,12 @@
         /* Celular: o selo fica no canto de cima da barra, sobre a quina do primeiro botao */
         body.tq-one .pg-kind { margin: 0 -6px 0 0; }
         body.tq-one .pg-kind .icon { top: -3px; left: -3px; }
+        /* Tocar no selo explica o que ele e: a area de toque e maior que o desenho */
+        .pg-kind { cursor: pointer; }
+        .pg-kind::after { content: ''; position: absolute; top: -9px; left: -13px; width: 32px; height: 32px; }
+        body.tq-one .pg-kind::after { top: -7px; left: -7px; }
+        /* O aviso da partida de teste tem mais de uma linha no celular: caixa, nao pilula */
+        .g-toast.pg-toast { width: max-content; max-width: min(92vw, 430px); border-radius: 14px; text-align: left; line-height: 1.35; }
         @media (min-width: 1700px) {
             body:not(.tq-one) .pg-kind {
                 display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: center;
@@ -124,6 +130,7 @@
             }
             body:not(.tq-one) .pg-kind .icon { position: static; width: 13px; height: 13px; padding: 0; color: inherit; background: none; border-radius: 0; box-shadow: none; flex: none; }
             body:not(.tq-one) .pg-kind b { display: inline; }
+            body:not(.tq-one) .pg-kind::after { display: none; }
         }
 
         .turn-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -2254,7 +2261,7 @@
             <a class="hd-back" href="/lobby/" title="Voltar ao lobby">{% icon 'arrow-left' %}</a>
             <img class="hd-logo" src="{% asset 'img/brand/icone.webp' %}" width="30" height="30" alt="New XMagé">
             {# PAGINAS: partida de teste #}
-            {% if game.kind == 'test' %}<span class="pg-kind" id="pgKind" title="Partida de teste: não entra no histórico nem nas estatísticas">{% icon 'flask' %}<b>Teste</b></span>{% endif %}
+            {% if game.kind == 'test' %}<span class="pg-kind" id="pgKind" role="button" tabindex="0" aria-label="Partida de teste: não entra no histórico nem nas estatísticas" title="Partida de teste: não entra no histórico nem nas estatísticas">{% icon 'flask' %}<b>Teste</b></span>{% endif %}
             <div class="turn-info" id="turnInfo">
                 <span class="turn" id="turnNumber">Turno 1</span>
                 <span class="active" id="activePlayer">-</span>
@@ -13354,6 +13361,27 @@
         })();
         // fim do bloco ESPECTADOR
     </script>
+    {# PAGINAS: selo da partida de teste. No toque nao ha dica de mouse: quem chega na mesa e avisado uma vez, por escrito, e tocar no selo repete o aviso. #}
+    {% if game.kind == 'test' %}
+    <script>
+        (function () {
+            var seal = document.getElementById('pgKind');
+            if (!seal || typeof showToast !== 'function') return;
+            function tell() {
+                showToast('Partida de teste: não entra no histórico nem nas estatísticas.', false, 4500);
+                var toast = document.querySelector('.g-toast');
+                if (toast) toast.classList.add('pg-toast');
+            }
+            seal.addEventListener('click', tell);
+            seal.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tell(); }
+            });
+            var told = false;
+            try { told = sessionStorage.getItem('pgKindTold') === '{{ game.id }}'; sessionStorage.setItem('pgKindTold', '{{ game.id }}'); } catch (error) { /* sem armazenamento: avisa de novo */ }
+            if (!told) setTimeout(tell, 1600);
+        })();
+    </script>
+    {% endif %}
     {# AUTOPAY: tela do Assistente de Jogo; usa as funcoes do script acima, por isso vem depois dele #}
     <script src="{% asset 'js/assist.js' %}"></script>
 </body>
