@@ -18,6 +18,12 @@
     .match-meta > span { display: inline-flex; align-items: center; gap: 7px; }
     .match-meta .icon { color: var(--bone-3); }
     .match-outcome { display: flex; align-items: center; gap: 18px; padding: 24px 30px; }
+    /* PAGINAS: faixa da partida que nao conta para historico */
+    .match-kind { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin: 20px 30px 0; padding: 12px 16px; border: 2px dashed var(--brass); border-radius: var(--radius); background: var(--ink-1); }
+    .match-kind > .icon { width: 22px; height: 22px; color: var(--brass); flex: none; }
+    .match-kind .grow { flex: 1 1 260px; min-width: 0; }
+    .match-kind strong { display: block; color: var(--bone); }
+    .match-kind span { display: block; margin-top: 2px; color: var(--bone-2); font-size: .9rem; line-height: 1.45; }
     .match-outcome-text { min-width: 0; }
     .match-outcome-text strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: clamp(1.35rem, 2.6vw, 1.8rem); line-height: 1.2; color: var(--bone); overflow-wrap: anywhere; }
     .match-outcome-text span { display: block; margin-top: 4px; color: var(--bone-2); }
@@ -191,6 +197,8 @@
         .match-head .page-actions > .btn, .match-head .page-actions > form { flex: 1 1 auto; }
         .match-head .page-actions form .btn { width: 100%; }
         .match-outcome { padding: 18px; gap: 14px; }
+        .match-kind { margin: 16px 18px 0; }
+        .match-kind form, .match-kind form .btn { width: 100%; }
         .match-outcome .avatar-lg { --size: 58px; }
         .outcome-mark { width: 58px; height: 58px; }
         .match-stats .stat { padding: 13px 18px 15px; }
@@ -234,6 +242,7 @@
                     {% if winner_seat %}<span class="chip chip-brass">{% icon 'trophy' %} Terminou com vencedor</span>
                     {% elif no_result %}<span class="chip">{% icon 'stop' %} Encerrada sem vencedor</span>
                     {% else %}<span class="chip chip-moss">{% icon 'play' %} Em andamento</span>{% endif %}
+                    {% kind_chip game.kind %}
                     <span>{% icon 'calendar' %} {{ game.created_at|date:"d/m/Y \à\s H:i" }}</span>
                     <span>{% icon 'users' %} {{ seats|length }} jogador{{ seats|length|pluralize:"es" }}</span>
                 </div>
@@ -247,8 +256,39 @@
                 {% elif my_seat and winner_seat %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-ghost">{% icon 'eye' %} Ver a mesa como ficou</a>
                 {% endif %}
+                {# PAGINAS: quem jogou pode tirar a partida encerrada do historico #}
+                {% if can_remove %}
+                {% include 'game/_history_form.html' with game_id=game.id next=request.path label='Tirar do histórico' btn_class='btn-ghost' %}
+                {% endif %}
             </div>
         </div>
+
+        {# PAGINAS: partida que nao conta para historico: por que, ate quando existe e como voltar atras #}
+        {% if game.kind != 'normal' %}
+        <div class="match-kind" id="kindNotice">
+            {% if game.kind == 'solo' %}{% icon 'robot' %}{% else %}{% icon 'flask' %}{% endif %}
+            <div class="grow">
+                {% if removal %}
+                <strong>Fora do histórico</strong>
+                <span>{{ removal.name }} tirou esta partida do histórico{% if removal_at %} em {{ removal_at|date:"d/m/Y \à\s H:i" }}{% endif %}. Ela não conta para ninguém: nem vitória, nem derrota, nem placar.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}.{% endif %}</span>
+                {% elif game.kind == 'solo' %}
+                <strong>Partida contra a máquina</strong>
+                <span>Não entra no histórico nem nas estatísticas.</span>
+                {% else %}
+                <strong>Partida de teste</strong>
+                <span>Não entra no histórico nem nas estatísticas de ninguém.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}, {{ keep_hours }} horas depois de encerrada.{% elif not finished %} Depois de encerrada, fica {{ keep_hours }} horas e é apagada.{% endif %}</span>
+                {% endif %}
+            </div>
+            {% if can_restore %}
+            <form method="post" action="{% url 'game_history' game.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="restore">
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button type="submit" class="btn btn-primary btn-sm">{% icon 'arrow-counter-clockwise' %} Devolver ao histórico</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <div class="match-outcome">
             {% if winner_seat %}

@@ -516,6 +516,75 @@ class GameCloseView(View):
         return redirect(_safe_next(request, '/lobby/'))
 
 
+# PAGINAS: aviso com "Desfazer" que aparece logo depois de tirar uma partida do historico.
+# Fica na sessao ate a proxima pagina que sabe mostra-lo (perfil, resumo da partida, inicio).
+HISTORY_NOTICE_KEY = 'history_removed'
+
+
+def pop_history_notice(request, profile):
+    """A partida que este jogador acabou de tirar do historico, se ainda da para desfazer.
+
+    Devolve a partida (com .title e .purge_at) ou None; o aviso aparece uma vez so.
+    """
+    from lobby.models import Lobby
+    from .history import TEST_KIND, purge_time, removal_of
+
+    game_id = request.session.pop(HISTORY_NOTICE_KEY, None)
+    if not game_id or not profile:
+        return None
+    game = Game.objects.filter(id=game_id, kind=TEST_KIND).first()
+    mark = removal_of(game) if game else None
+    if not mark or mark.get('by') != str(profile.id):
+        return None
+    game.title = Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander'
+    game.purge_at = purge_time(game)
+    return game
+
+
+class GameHistoryView(View):
+    """PAGINAS: tirar uma partida encerrada do historico (ou devolver). So quem jogou nela.
+
+    Tirar = a partida vira 'test': sai do historico e das estatisticas de todos e e apagada
+    de vez um dia depois (game/history.py). Ate la, quem jogou nela pode devolver.
+    """
+
+    def post(self, request, game_id):
+        from .history import remove_from_history, restore_to_history
+
+        wants_json = ('application/json' in request.headers.get('Accept', '')
+                      or request.headers.get('x-requested-with') == 'XMLHttpRequest')
+        player = get_current_player(request)
+        if not player:
+            if wants_json:
+                return JsonResponse({'ok': False, 'error': 'Escolha um perfil para continuar.'}, status=401)
+            return redirect('login')
+
+        game = get_object_or_404(Game, id=game_id)
+        action = request.POST.get('action')
+        if action == 'restore':
+            ok, error = restore_to_history(game, player)
+            done = 'Partida de volta ao histórico e às estatísticas.'
+        elif action == 'remove':
+            ok, error = remove_from_history(game, player)
+            done = 'Partida fora do histórico e das estatísticas de todos.'
+        else:
+            ok, error, done = False, 'Pedido desconhecido.', ''
+
+        is_member = GamePlayer.objects.filter(game=game, player=player).exists()
+        if wants_json:
+            return JsonResponse({'ok': ok, 'error': error or '', 'kind': game.kind},
+                                status=200 if ok else (409 if is_member else 403))
+        if ok:
+            if action == 'remove':
+                request.session[HISTORY_NOTICE_KEY] = str(game.id)
+            else:
+                request.session.pop(HISTORY_NOTICE_KEY, None)
+            messages.success(request, done)
+        else:
+            messages.error(request, error)
+        return redirect(_safe_next(request, f'/game/{game.id}/resumo/'))
+
+
 EXIT_CAUSES = {'concede': 'Concedeu', 'life': 'Vida zerada', 'commander': 'Dano de comandante'}
 
 # (chave em stats.build_summary, rotulo, explicacao)
@@ -645,8 +714,20 @@ class GameSummaryView(View):
         winner = game.winner if finished and game.winner_id else None
         hero_seat = next((seat for seat in seats if winner and seat.id == winner.id), ranked[0] if ranked else None)
         closing = summary['closing']
+
+        # PAGINAS: o tipo da partida, quem a tirou do historico e o que este jogador pode fazer
+        from .history import KEEP_HOURS, can_remove, purge_time, removal_of, removed_at
+        removal = removal_of(game)
+        if request.session.get(HISTORY_NOTICE_KEY) == str(game.id):
+            request.session.pop(HISTORY_NOTICE_KEY, None)    # o aviso desta pagina e o bloco fixo dela
         return render(request, 'game/game_summary.html', {
             'game': game,
+            'can_remove': can_remove(game, my_seat),
+            'removal': removal,
+            'removal_at': removed_at(game) if removal else None,
+            'can_restore': bool(removal and my_seat and game.kind == 'test'),
+            'purge_at': purge_time(game, summary['last_play']) if finished and game.kind == 'test' else None,
+            'keep_hours': KEEP_HOURS,
             'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
             'seats': seats,
             'ranked': ranked,

@@ -77,6 +77,21 @@
     .match-replay { display: grid; place-items: center; flex: none; width: 54px; color: var(--bone-3); border-left: 2px solid var(--line-soft); transition: background .12s, color .12s; }
     .match-replay:hover, .match-replay:focus-visible { color: var(--brass); background: var(--ink-3); }
 
+    /* PAGINAS: tirar do historico (acao na linha, aviso com desfazer e lista das tiradas) */
+    .match-tools { display: flex; flex: none; border-left: 2px solid var(--line-soft); }
+    .match-tools > * + * { border-left: 2px solid var(--line-soft); }
+    .match-tools .match-replay { border-left: 0; }
+    .match-tools .history-remove { display: flex; }
+    .match-tools .history-remove .btn { width: 54px; height: 100%; min-height: 0; border-radius: 0; color: var(--bone-3); }
+    .match-tools .history-remove .btn:hover, .match-tools .history-remove .btn:focus-visible { color: var(--blood); background: var(--ink-3); }
+    .live-item .chip-kind { margin-left: 8px; vertical-align: 1px; }
+    .history-notice { align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+    .history-notice .grow { flex: 1 1 240px; min-width: 0; font-weight: 500; }
+    .history-notice b { font-weight: 700; }
+    .removed-row { flex-wrap: wrap; gap: 10px 14px; }
+    .removed-row > a { flex: 1 1 240px; min-width: 0; color: inherit; }
+    .removed-note { margin: 0 0 12px; color: var(--bone-3); font-size: .88rem; }
+
     /* Lateral */
     .color-meter { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
     .color-meter + .color-meter { margin-top: 12px; }
@@ -131,6 +146,11 @@
         .match-mark { grid-row: 1 / 3; }
         .match-row .tiny { white-space: normal; }
         .match-result { grid-column: 2; justify-self: start; }
+        .match-tools { flex-direction: column; }
+        .match-tools > * { flex: 1 1 0; }
+        .match-tools > * + * { border-left: 0; border-top: 2px solid var(--line-soft); }
+        .match-tools .match-replay, .match-tools .history-remove .btn { width: 48px; min-height: 40px; }
+        .history-notice form, .history-notice form .btn, .removed-row form, .removed-row form .btn { width: 100%; }
         .form-dots i { width: 18px; height: 18px; }
     }
 </style>
@@ -204,7 +224,7 @@
                         {% if forloop.counter == 6 %}<details class="more-rows"><summary>{% icon 'caret-down' %} Ver as outras {{ history.live|length|add:-5 }} em andamento</summary>{% endif %}
                         <div class="list-item live-item">
                             <a class="grow" href="{% url 'game_summary' seat.game_id %}" title="Ver o resumo da partida">
-                                <span class="truncate" style="display: block; font-weight: 600">{{ seat.game.lobby.name|default:"Partida de Commander" }}</span>
+                                <span class="truncate" style="display: block; font-weight: 600">{{ seat.game.lobby.name|default:"Partida de Commander" }}{% kind_chip seat.game.kind %}</span>
                                 <span class="tiny dim truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; {{ seat.game.created_at|date:"d/m/Y H:i" }} &middot; turno {{ seat.game.turn_number }} &middot; {{ seat.table_size }} jogadores</span>
                             </a>
                             <span class="avatar-stack">{% for other in seat.others %}{% avatar other 'xs' %}{% endfor %}</span>
@@ -384,6 +404,19 @@
                     </div>
                     {% endif %}
                 </div>
+                {# PAGINAS: a partida que acabou de sair do historico, com como voltar atras #}
+                {% if history_notice %}
+                <div class="notice history-notice" id="historyNotice">
+                    {% icon 'eraser' %}
+                    <div class="grow"><b>{{ history_notice.title }}</b>, de {{ history_notice.created_at|date:"d/m/Y" }}, saiu do histórico e das estatísticas de todos.{% if history_notice.purge_at %} Será apagada de vez em {{ history_notice.purge_at|date:"d/m \à\s H:i" }}.{% endif %}</div>
+                    <form method="post" action="{% url 'game_history' history_notice.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="restore">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}#historico">
+                        <button type="submit" class="btn btn-primary btn-sm">{% icon 'arrow-counter-clockwise' %} Desfazer</button>
+                    </form>
+                </div>
+                {% endif %}
                 {% if page.object_list %}
                 <div class="panel panel-flush">
                     <div class="list">
@@ -402,7 +435,10 @@
                                 {% else %}<span class="chip" title="Encerrada sem vencedor">{% icon 'minus-circle' %} Sem resultado</span>{% endif %}
                             </span>
                         </a>
+                        <span class="match-tools">
                         <a class="match-replay" href="{% url 'game_replay' seat.game_id %}" title="Replay da partida, turno a turno" aria-label="Replay da partida">{% icon 'film-strip' %}</a>
+                        {% if seat.can_remove %}{% include 'game/_history_form.html' with game_id=seat.game_id next=request.get_full_path|add:"#historico" %}{% endif %}
+                        </span>
                         </div>
                         {% endfor %}
                     </div>
@@ -422,6 +458,33 @@
                 <div class="panel empty">{% icon 'sword' %}<h3>{% if result %}Nenhuma partida com esse resultado{% else %}Nenhuma partida terminada{% endif %}</h3><p>{% if result %}<a href="?#historico">Ver todas as partidas</a>{% elif is_me %}Abra uma mesa, chame a turma e o histórico começa a aparecer aqui.{% else %}{{ profile.nickname }} ainda não terminou nenhuma partida.{% endif %}</p></div>
                 {% endif %}
             </section>
+
+            {# PAGINAS: partidas tiradas do historico que ainda nao foram apagadas (so no proprio perfil) #}
+            {% if removed %}
+            <section id="fora-do-historico">
+                <div class="section-title"><h2>{% icon 'eraser' %} Fora do histórico</h2><span class="chip">{{ removed|length }}</span></div>
+                <p class="removed-note">Partidas que você jogou e que foram tiradas do histórico. Não contam para ninguém e são apagadas de vez {{ keep_hours }} horas depois de tiradas. Até lá, dá para devolver.</p>
+                <div class="panel panel-flush">
+                    <div class="list">
+                        {% for game in removed %}
+                        <div class="list-item removed-row">
+                            <a href="{% url 'game_summary' game.id %}" title="Ver o resumo da partida">
+                                <span class="truncate" style="display: block; font-weight: 600">{{ game.title }}</span>
+                                <span class="tiny dim" style="display: block">jogada em {{ game.created_at|date:"d/m/Y" }} &middot; tirada por {{ game.removal.name }}{% if game.removed_at %} em {{ game.removed_at|date:"d/m \à\s H:i" }}{% endif %}{% if game.purge_at %} &middot; some em {{ game.purge_at|date:"d/m \à\s H:i" }}{% endif %}</span>
+                            </a>
+                            <span class="avatar-stack">{% for seat in game.players.all %}{% avatar seat.player 'xs' %}{% endfor %}</span>
+                            <form method="post" action="{% url 'game_history' game.id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="restore">
+                                <input type="hidden" name="next" value="{{ request.path }}#historico">
+                                <button type="submit" class="btn btn-ghost btn-sm">{% icon 'arrow-counter-clockwise' %} Devolver ao histórico</button>
+                            </form>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </section>
+            {% endif %}
 
             <section id="decks">
                 <div class="section-title">

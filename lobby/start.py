@@ -43,7 +43,8 @@ def start_game(lobby_id):
             return {'success': False, 'error': 'Nem todos os jogadores estão prontos'}
 
         # Criar jogo
-        game_instance = GameModel.objects.create(status='setup')
+        # O tipo da mesa (normal, teste...) vai para a partida: e ele que decide se ela conta
+        game_instance = GameModel.objects.create(status='setup', kind=lobby.kind)
 
         # Criar jogadores do jogo
         game_players = []

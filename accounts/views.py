@@ -323,6 +323,18 @@ class ProfileDetailView(View):
         past = [seat for seat in history['seats'] if seat.result != 'live' and (not result or seat.result == result)]
         page = Paginator(past, HISTORY_PAGE).get_page(request.GET.get('pagina'))
 
+        # PAGINAS: "Tirar do historico" so para quem jogou aquela partida; no proprio perfil,
+        # as partidas ja tiradas (ainda nao apagadas) e o aviso com "Desfazer" da que acabou de sair
+        from game.history import KEEP_HOURS, removed_games
+        from game.views import pop_history_notice
+        for seat in page.object_list:
+            seat.can_remove = bool(current) and (
+                current.pk == profile.pk or any(other.pk == current.pk for other in seat.others))
+        is_me = bool(current and current.pk == profile.pk)
+        history_notice = pop_history_notice(request, current) if is_me else None
+        # So consulta as tiradas quando ha partida de teste encerrada deste jogador (raro)
+        removed = removed_games(profile) if is_me and history['off_record'] else []
+
         decks = Deck.visible().filter(owner=profile).select_related('commander', 'partner_commander')
         totals = history['totals']
         return render(request, 'accounts/profile_detail.html', {
@@ -336,7 +348,10 @@ class ProfileDetailView(View):
             'result': result,
             'filters': [(key, label, totals[key] if key else totals['games'] - totals['live'])
                         for key, label in HISTORY_FILTERS],
-            'is_me': bool(current and current.pk == profile.pk),
+            'is_me': is_me,
+            'history_notice': history_notice,
+            'removed': removed,
+            'keep_hours': KEEP_HOURS,
             'active_page': 'profile',
         })
 

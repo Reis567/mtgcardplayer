@@ -33,6 +33,10 @@
     .open-table .input { min-height: 52px; }
     .open-table .seg { height: 52px; align-items: center; }
     .open-table .seg span { height: 42px; min-width: 42px; }
+    /* PAGINAS: interruptor "Partida de teste" e etiqueta do tipo nas listas */
+    .open-table-kind { grid-column: 1 / -1; margin-top: -2px; }
+    .live-text strong { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .table-body h3 { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .play-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; padding: 14px 28px; border-top: 2px solid var(--line); background: var(--blood-wash); color: var(--blood); font-size: .92rem; }
     .play-note .icon { color: var(--blood); flex: none; }
     .play-note span { flex: 1; min-width: 200px; }
@@ -118,7 +122,7 @@
         .deck-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .open-table { grid-template-columns: minmax(0, 1fr) auto; }
-        .open-table .btn { grid-column: 1 / -1; }
+        .open-table .btn { grid-column: 1 / -1; order: 2; }   /* PAGINAS: o botao fecha o formulario, depois da chave de teste */
     }
     @media (max-width: 640px) {
         .play-head { padding: 20px 18px 16px; }
@@ -149,7 +153,7 @@
         .live-main { flex: 1 1 100%; gap: 12px; }
         .live-row .avatar-stack { display: none; }
         .live-actions { flex: 1 1 100%; }
-        .live-actions > .btn:not(.btn-icon), .live-actions > form { flex: 1 1 0; min-width: 0; }
+        .live-actions > .btn:not(.btn-icon), .live-actions > form { flex: 1 1 auto; min-width: 0; }   /* PAGINAS: pelo conteudo, "Encerrar partida" nao cabia na metade */
         .live-actions form .btn { width: 100%; }
         .live-more { padding: 10px 16px; }
         .live-long { display: none; }
@@ -171,7 +175,7 @@
             <a href="/game/{{ seat.game_id }}/" class="live-main">
                 <span class="dot dot-on"></span>
                 <span class="live-text">
-                    <strong class="truncate">{{ seat.game.lobby.name|default:"Partida de Commander" }}</strong>
+                    <strong><span class="truncate">{{ seat.game.lobby.name|default:"Partida de Commander" }}</span>{% kind_chip seat.game.kind %}</strong>
                     <span class="small muted truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }} &middot; começou em {{ seat.game.created_at|date:"d/m \à\s H:i" }}</span>
                 </span>
                 <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
@@ -220,6 +224,12 @@
                 </div>
             </div>
             <button type="submit" class="btn btn-primary btn-lg" {% if not has_decks %}disabled{% endif %}>{% icon 'armchair' %} Abrir mesa</button>
+            {# PAGINAS: partida de teste #}
+            <label class="switch open-table-kind" for="tableTest">
+                <input type="checkbox" id="tableTest" name="kind" value="test">
+                <span class="switch-track"></span>
+                <span class="switch-text">Partida de teste<small>Não entra no histórico nem nas estatísticas, e é apagada um dia depois de encerrada.</small></span>
+            </label>
         </form>
 
         {% if not has_decks %}
@@ -247,7 +257,7 @@
                             {% if lobby.art %}<img src="{{ lobby.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
                         </div>
                         <div class="table-body">
-                            <h3 class="truncate">{{ lobby.name }}</h3>
+                            <h3><span class="truncate">{{ lobby.name }}</span>{% kind_chip lobby.kind %}</h3>
                             <div class="table-seats">
                                 {% for lp in lobby.seats %}{% avatar lp.player 'sm' %}{% endfor %}
                                 {% for i in lobby.empty_seats %}<span class="avatar avatar-sm avatar-empty"></span>{% endfor %}
@@ -289,7 +299,7 @@
                             {% if game.art %}<img src="{{ game.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
                         </div>
                         <div class="table-body">
-                            <h3><span class="dot dot-on"></span><span class="truncate">{{ game.title }}</span></h3>
+                            <h3><span class="dot dot-on"></span><span class="truncate">{{ game.title }}</span>{% kind_chip game.kind %}</h3>
                             <div class="table-seats">
                                 {% for seat in game.seats %}{% avatar seat.player 'sm' %}{% endfor %}
                                 <span class="table-who truncate">{% for seat in game.seats %}{{ seat.player.nickname }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>

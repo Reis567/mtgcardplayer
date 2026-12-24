@@ -2,6 +2,7 @@ from django.db import models
 from accounts.models import PlayerProfile
 from cards.models import Card
 from decks.models import Deck
+from .history import GameQuerySet, GamePlayerQuerySet
 import uuid
 
 
@@ -61,6 +62,9 @@ class Game(models.Model):
     # do servidor: {'arrows': [...], 'stacks': {assento: [...]}}
     table_state = models.JSONField(default=dict, blank=True)
 
+    # Game.objects.counted(): so as partidas que entram em historico e estatistica (game/history.py)
+    objects = GameQuerySet.as_manager()
+
     class Meta:
         ordering = ['-created_at']
 
@@ -98,6 +102,9 @@ class GamePlayer(models.Model):
     # Ids das ultimas acoes aplicadas deste jogador: uma acao reenviada depois
     # de uma queda de conexao nao vale duas vezes
     recent_action_ids = models.JSONField(default=list, blank=True)
+
+    # GamePlayer.objects.counted(): so os assentos de partidas que contam (game/history.py)
+    objects = GamePlayerQuerySet.as_manager()
 
     class Meta:
         unique_together = ['game', 'seat_position']

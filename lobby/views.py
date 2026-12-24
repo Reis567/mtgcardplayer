@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
+from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views import View
@@ -59,6 +60,20 @@ def watchable_games(player, now=None):
     return recent[:HOME_WATCH_GAMES]
 
 
+def broadcast_lobby(lobby):
+    """PAGINAS: avisa quem esta na sala que ela mudou por fora do WebSocket (formulario da pagina)."""
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        from realtime import consumers
+        state = build_lobby_state(lobby)
+        for seated in state['players']:
+            seated['online'] = consumers._lobby_online.get(consumers._lobby_key(lobby.id, seated['id']), 0) > 0
+        async_to_sync(get_channel_layer().group_send)(f'lobby_{lobby.id}', {'type': 'lobby_update', 'data': state})
+    except Exception as error:  # o aviso nao pode derrubar a mudanca
+        print(f'[lobby] Aviso da sala falhou: {error}')
+
+
 def decks_for(player):
     """Todos os decks validos (a mesa compartilha), com os do jogador primeiro."""
     return Deck.visible().filter(is_valid=True).select_related('commander', 'owner').annotate(
@@ -70,11 +85,18 @@ class LobbyListView(View):
     """Home: abrir ou entrar em uma mesa, decks do jogador, atalhos e placar."""
 
     def get(self, request):
+        from game.history import counted_q, purge_finished_tests
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
         if not player:
             return redirect('login')
+
+        # PAGINAS: partida de teste nao fica guardada: as encerradas ha mais de 24 h somem aqui
+        try:
+            purge_finished_tests()
+        except Exception as error:  # a faxina nao pode derrubar a home
+            print(f'[faxina] {error}')
 
         # Mesa nao some porque alguem saiu da pagina ou a conexao caiu: o link de convite
         # tem de continuar valendo. So as esquecidas sao apagadas (vazias ha mais de 2 h,
@@ -120,14 +142,16 @@ class LobbyListView(View):
 
         # Placar: so quem ja terminou alguma partida (perfis ocultos e de teste ficam de fora).
         # Partida encerrada a mao, sem vencedor, nao entra: nao e derrota de ninguem.
-        decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False)
+        # So partidas que contam (game/history.py): teste e contra a maquina nao entram no placar
+        decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False) & counted_q(
+            'gameplayer__game__')
         ranking = list(PlayerProfile.objects.filter(active=True).annotate(
             played=Count('gameplayer', filter=decided),
             won=Count('gameplayer', filter=decided & Q(gameplayer__has_won=True)),
         ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
         me = next((row for row in ranking if row.id == player.id), None)
 
-        recent_games = list(Game.objects.filter(status='finished', winner__player__active=True).select_related(
+        recent_games = list(Game.objects.counted().filter(status='finished', winner__player__active=True).select_related(
             'winner__player', 'winner__deck__commander').prefetch_related('players__player').order_by(
             F('finished_at').desc(nulls_last=True), '-created_at')[:4])
         for game in recent_games:
@@ -174,8 +198,10 @@ class LobbyCreateView(View):
         except (TypeError, ValueError):
             max_players = 4
         max_players = min(max(max_players, 2), 6)
+        # PAGINAS: partida de teste (nao entra em historico nem estatistica)
+        kind = 'test' if request.POST.get('kind') == 'test' else 'normal'
 
-        lobby = Lobby.objects.create(name=name, max_players=max_players)
+        lobby = Lobby.objects.create(name=name, max_players=max_players, kind=kind)
         LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=0)
         return redirect('lobby_detail', lobby_id=lobby.id)
 
@@ -256,6 +282,22 @@ class LobbyDetailView(View):
         elif action == 'leave':
             lobby_player.delete()  # a mesa fica: o link de convite continua valendo
             return redirect('lobby_list')
+
+        elif action == 'set_kind':
+            # PAGINAS: qualquer um sentado liga ou desliga "partida de teste" ate a partida comecar
+            kind = 'test' if request.POST.get('kind') == 'test' else 'normal'
+            changed = Lobby.objects.filter(
+                id=lobby.id, status='waiting', game__isnull=True, kind__in=('normal', 'test')).update(kind=kind)
+            if changed:
+                lobby.kind = kind
+                broadcast_lobby(lobby)
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                lobby.refresh_from_db(fields=['kind'])
+                return JsonResponse({'ok': bool(changed), 'kind': lobby.kind,
+                                     'error': '' if changed else 'A partida desta mesa já começou.'},
+                                    status=200 if changed else 409)
+            if not changed:
+                messages.error(request, 'A partida desta mesa já começou.')
 
         elif action == 'start_game':
             from lobby.start import start_game
