@@ -45,6 +45,23 @@
     .deck-hero-numbers a.stat:hover .stat-label { color: var(--brass-hi); }
     .deck-hero-numbers .stat-value small { font-size: .5em; font-weight: 600; color: var(--bone-2); letter-spacing: 0; }
     .deck-hero .page-actions { margin-top: 26px; }
+    /* PAGINAS: levar o deck para a mesa (para onde vai, ou por que ainda nao pode ir) */
+    .take-list { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 0; }
+    .take-room { display: flex; align-items: center; gap: 12px 14px; flex-wrap: wrap; padding: 12px 14px; background: var(--ink-1); border: var(--bw) solid var(--line); border-radius: var(--radius); }
+    .take-room-text { flex: 1 1 200px; min-width: 0; }
+    .take-room-text b { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .take-room-text small { display: block; margin-top: 2px; color: var(--bone-3); font-size: .82rem; }
+    .take-modal .modal-body > p { margin: 0; color: var(--bone-2); line-height: 1.5; }
+    .take-modal .rule-list { margin: 12px 0 0; padding-left: 20px; color: var(--bone); line-height: 1.5; }
+    .take-modal .modal-head h3 { display: flex; align-items: center; gap: 10px; }
+    .take-modal .modal-head .icon { color: var(--brass); }
+    .take-modal.is-blocked .modal-head .icon { color: var(--blood); }
+    .take-modal .modal-foot { flex-wrap: wrap; }
+    @media (max-width: 520px) {
+        .take-room form, .take-room .btn { width: 100%; }
+        .take-modal .modal-foot { flex-direction: column-reverse; }
+        .take-modal .modal-foot form, .take-modal .modal-foot .btn { width: 100%; }
+    }
 
     .deck-body { margin-top: 26px; }
     .deck-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -226,6 +243,7 @@
         .form-dots i { width: 18px; height: 18px; }
         .matches-block .section-title .tiny { display: none; }
         .deck-hero .page-actions .btn { flex: 1 1 auto; }
+        .deck-hero .page-actions #playForm { display: flex; flex: 1 1 auto; }
         .decklist { padding: 14px 4px; }
         .deck-toolbar .input-icon { flex: 1 1 100%; }
     }
@@ -290,7 +308,18 @@
                 </div>
 
                 <div class="page-actions">
-                    {% if not deck.is_archived and check.is_valid %}<a href="{% url 'lobby_list' %}" class="btn btn-primary" id="playButton">{% icon 'sword' %} Levar para a mesa</a>{% endif %}
+                    {# PAGINAS: abre uma sala nova ja com este deck (ou pergunta, se o jogador ja esta numa sala aberta) #}
+                    {% if not deck.is_archived %}
+                    {% if check.is_valid %}
+                    <form method="post" action="{% url 'lobby_create' %}" id="playForm">
+                        {% csrf_token %}
+                        <input type="hidden" name="deck_id" value="{{ deck.id }}">
+                        <button type="submit" class="btn btn-primary" id="playButton" title="Abre uma sala nova com este deck já escolhido para você">{% icon 'sword' %} Levar para a mesa</button>
+                    </form>
+                    {% else %}
+                    <button type="button" class="btn btn-ghost" id="playBlocked" title="Este deck ainda não pode ir para a mesa: veja o que falta">{% icon 'sword' %} Levar para a mesa</button>
+                    {% endif %}
+                    {% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
@@ -700,6 +729,56 @@
 </main>
 
 <div class="card-preview" id="cardPreview" aria-hidden="true"><img src="" alt=""></div>
+
+{# PAGINAS: levar o deck para a mesa: por que ele nao pode ir, ou para qual sala levar #}
+{% if not deck.is_archived %}{% if not check.is_valid or open_seats %}
+<div class="modal take-modal {% if not check.is_valid %}is-blocked{% endif %} {% if take_open %}is-open{% endif %}" id="takeModal" role="dialog" aria-modal="true" aria-labelledby="takeTitle">
+    <div class="modal-box">
+        {% if not check.is_valid %}
+        <div class="modal-head"><h3 id="takeTitle">{% icon 'warning' %} Este deck ainda não pode ir para a mesa</h3></div>
+        <div class="modal-body">
+            <p>{% if check.only_count %}A mesa só aceita deck completo, com 100 cartas contando o comandante.{% else %}A mesa só aceita deck dentro das regras do Commander.{% endif %} O que falta acertar:</p>
+            <ul class="rule-list">{% for message in deck.validation_errors %}<li>{{ message.message|default:message }}</li>{% empty %}<li>O deck não passou na conferência das regras.</li>{% endfor %}</ul>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-take-close>{% if is_owner %}Agora não{% else %}Entendi{% endif %}</button>
+            {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-primary">{% icon 'pencil-simple' %} Editar o deck</a>{% endif %}
+        </div>
+        {% else %}
+        <div class="modal-head"><h3 id="takeTitle">{% icon 'armchair' %} Você já está em uma sala aberta</h3></div>
+        <div class="modal-body">
+            <p>Quer levar <b>{{ deck.name }}</b> para {% if open_seats|length > 1 %}uma delas{% else %}ela{% endif %} ou abrir outra sala?</p>
+            <div class="take-list">
+                {% for seat in open_seats %}
+                <div class="take-room">
+                    <div class="take-room-text">
+                        <b><span class="truncate">{{ seat.lobby.name }}</span>{% kind_chip seat.lobby.kind %}</b>
+                        <small>{{ seat.lobby.total }} de {{ seat.lobby.max_players }} jogadores &middot; {% if seat.deck_id == deck.id %}este deck já está escolhido lá{% elif seat.deck %}você está com {{ seat.deck.name }}{% else %}você ainda não escolheu deck{% endif %}</small>
+                    </div>
+                    <form method="post" action="{% url 'lobby_detail' seat.lobby.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="select_deck">
+                        <input type="hidden" name="deck_id" value="{{ deck.id }}">
+                        <input type="hidden" name="sit" value="1">
+                        <button type="submit" class="btn btn-primary btn-sm">{% icon 'arrow-right' %} {% if seat.deck_id == deck.id %}Ir para esta sala{% else %}Levar para esta sala{% endif %}</button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-quiet" data-take-close>Cancelar</button>
+            <form method="post" action="{% url 'lobby_create' %}">
+                {% csrf_token %}
+                <input type="hidden" name="deck_id" value="{{ deck.id }}">
+                <input type="hidden" name="where" value="new">
+                <button type="submit" class="btn btn-ghost">{% icon 'plus' %} Abrir outra sala</button>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}{% endif %}
 {{ deck.name|slugify|json_script:'deckFileName' }}
 {% endblock %}
 
@@ -874,6 +953,34 @@
         link.remove();
         setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
     });
+
+    /* ---- PAGINAS: levar o deck para a mesa ----
+       Deck pronto: o botao envia o pedido e a sala nasce com ele. Deck com pendencia: o botao
+       abre a janela que explica. A mesma janela pergunta "para qual sala" quando o servidor
+       devolve o pedido porque o jogador ja esta numa sala aberta (?levar=1). */
+    var takeModal = document.getElementById('takeModal');
+    var playButton = document.getElementById('playBlocked') || document.getElementById('playButton');
+    if (takeModal && playButton) {
+        var closeTake = function () { takeModal.classList.remove('is-open'); playButton.focus(); };
+        var openTake = function () {
+            takeModal.classList.add('is-open');
+            var first = takeModal.querySelector('.modal-body .btn, .modal-foot .btn');
+            if (first) first.focus();
+        };
+        if (playButton.id === 'playBlocked') playButton.addEventListener('click', openTake);
+        takeModal.addEventListener('click', function (event) {
+            if (event.target === takeModal || event.target.closest('[data-take-close]')) closeTake();
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && takeModal.classList.contains('is-open')) closeTake();
+        });
+        // Voltou do pedido com a janela aberta: o endereco fica limpo para um recarregar nao reabrir
+        if (takeModal.classList.contains('is-open') && window.history.replaceState) {
+            var clean = new URL(window.location.href);
+            clean.searchParams.delete('levar');
+            window.history.replaceState({}, '', clean);
+        }
+    }
 
     /* ---- Excluir ---- */
     var deleteForm = document.getElementById('deleteForm');

@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 
@@ -58,6 +59,16 @@ def watchable_games(player, now=None):
         recent.append(game)
     recent.sort(key=lambda game: game.last_play, reverse=True)
     return recent[:HOME_WATCH_GAMES]
+
+
+def open_seats_of(player):
+    """PAGINAS: salas ainda abertas (sem partida) em que o jogador esta sentado, da mais nova para a mais antiga."""
+    seats = list(LobbyPlayer.objects.filter(
+        player=player, lobby__status__in=('waiting', 'ready'), lobby__game__isnull=True,
+    ).select_related('lobby', 'deck').annotate(total=Count('lobby__players')).order_by('-joined_at')[:3])
+    for seat in seats:
+        seat.lobby.total = seat.total
+    return seats
 
 
 def broadcast_lobby(lobby):
@@ -201,8 +212,23 @@ class LobbyCreateView(View):
         # PAGINAS: partida de teste (nao entra em historico nem estatistica)
         kind = 'test' if request.POST.get('kind') == 'test' else 'normal'
 
+        # PAGINAS: "Levar para a mesa" na pagina do deck: a sala ja nasce com o deck escolhido.
+        # Vale a mesma regra de escolher deck dentro da sala: qualquer deck visivel e valido,
+        # seja de quem for.
+        deck = None
+        if request.POST.get('deck_id'):
+            deck = Deck.visible().filter(id=parse_uuid(request.POST.get('deck_id'))).first()
+            if deck is None:
+                messages.error(request, 'Esse deck não está mais disponível.')
+                return redirect('deck_list')
+            ask = reverse('deck_detail', args=[deck.id]) + '?levar=1'
+            if not deck.is_valid:
+                return redirect(ask)        # a pagina do deck explica o que falta
+            if request.POST.get('where') != 'new' and open_seats_of(player):
+                return redirect(ask)        # ja esta numa sala aberta: a pagina pergunta para onde levar
+
         lobby = Lobby.objects.create(name=name, max_players=max_players, kind=kind)
-        LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=0)
+        LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=0, deck=deck)
         return redirect('lobby_detail', lobby_id=lobby.id)
 
 
@@ -262,6 +288,14 @@ class LobbyDetailView(View):
             messages.error(request, 'Essa mesa não existe mais. Abra outra ou entre em uma das abertas.')
             return redirect('lobby_list')
         lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()
+        if (lobby_player is None and request.POST.get('sit') == '1' and lobby.status == 'waiting'
+                and not lobby.game_id and lobby.player_count() < lobby.max_players):
+            # PAGINAS: "levar o deck para esta sala" depois de perder o lugar: senta de novo antes
+            taken = set(lobby.players.values_list('seat_position', flat=True))
+            seat = 0
+            while seat in taken:
+                seat += 1
+            lobby_player = LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=seat)
         if lobby_player is None:
             # Perdeu o lugar (ficou fora tempo demais): a pagina da mesa senta de novo
             return redirect('lobby_detail', lobby_id=lobby.id)
