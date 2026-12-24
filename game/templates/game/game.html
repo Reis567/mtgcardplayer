@@ -5445,7 +5445,7 @@
                 if (draggedCard === cardId) return;
 
                 const rect = cardEl.getBoundingClientRect();
-                const midX = rect.left + rect.width / 2;
+                const midX = maoDropMid(cardEl, rect);   // MAO: no leque, soltar numa fatia poe a carta antes dela
                 const isLeft = e.clientX < midX;
 
                 // Clear previous indicators
@@ -10192,6 +10192,195 @@
         document.getElementById('diceModal').addEventListener('click', function(e) {
             if (e.target === this) closeDiceModal();
         });
+
+        // ===== MAO: leque quando as cartas nao cabem lado a lado =====
+        // MAO: a mao e sempre uma faixa so. Quando as cartas nao cabem lado a lado elas se
+        // sobrepoem o quanto for preciso para caber (cada uma mostra a fatia esquerda, onde esta
+        // o nome); a carta apontada vem para a frente inteira e nada rola de lado. So quando a
+        // fatia ficaria fina demais para apontar (mao enorme, ou muitas cartas no celular) a
+        // faixa rola, ja comprimida, com a conta das cartas que ficaram para cada lado.
+        const MAO_SLICE_MOUSE = 22;     // menor fatia de carta que da para apontar com o mouse
+        const MAO_SLICE_TOUCH = 34;     // ... e com o dedo
+        const MAO_ROLL_MOUSE = 32;      // quando a faixa precisa rolar, a fatia fica mais folgada
+        const MAO_ROLL_TOUCH = 44;
+        const MAO_DRAG_ROOM = 46;       // folga que o "abrir espaco" do arrasto pede fora do leque
+
+        function maoCards(hand) {
+            return [...hand.children].filter(el => el.classList.contains('card'));
+        }
+
+        function maoLayout() {
+            const hand = document.getElementById('myHand');
+            if (!hand) return;
+            const cards = maoCards(hand);
+            const style = getComputedStyle(hand);
+            const width = hand.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const cardW = cards.length ? cards[0].offsetWidth : 0;
+            const gap = parseFloat(style.columnGap) || 0;
+            let fan = false, scroll = false, step = 0;
+            if (cards.length > 1 && cardW > 0 && width > cardW) {
+                const natural = cards.length * cardW + (cards.length - 1) * gap;
+                if (natural + MAO_DRAG_ROOM > width) {
+                    fan = true;
+                    step = Math.min(cardW + gap, Math.floor((width - cardW) / (cards.length - 1) * 10) / 10);
+                    const touch = document.body.classList.contains('tq');
+                    if (step < (touch ? MAO_SLICE_TOUCH : MAO_SLICE_MOUSE)) {
+                        step = Math.min(cardW + gap, touch ? MAO_ROLL_TOUCH : MAO_ROLL_MOUSE);
+                        scroll = true;
+                    }
+                }
+            }
+            hand.classList.toggle('is-fan', fan);
+            hand.classList.toggle('is-scroll', scroll);
+            if (fan) hand.style.setProperty('--mao-shift', (step - cardW - gap).toFixed(1) + 'px');
+            else hand.style.removeProperty('--mao-shift');
+            // (as contas abaixo usam o passo, nao a posicao desenhada: a margem das cartas anda com
+            // uma transicao curta, e no meio dela o desenho ainda esta no lugar antigo)
+            hand.dataset.step = fan ? step : '';
+            hand.dataset.pad = parseFloat(style.paddingLeft) || 0;
+            if (!scroll && hand.scrollLeft) hand.scrollLeft = 0;
+            // (TOQUE: faixa que rola continua rolando com o dedo; a que nao rola arrasta de primeira)
+            hand.classList.toggle('tq-ovx', scroll);
+            maoMore();
+        }
+
+        // A carta que esta sob o ponteiro, pelo LUGAR dela na faixa (e nao pelo desenho): a carta que
+        // subiu cobre as vizinhas, e sem isto o mouse ficaria preso nela e pularia as do lado.
+        function maoPick(x, y) {
+            const hand = document.getElementById('myHand');
+            const box = hand.getBoundingClientRect();
+            const left0 = box.left + hand.clientLeft - hand.scrollLeft;
+            const top0 = box.top + hand.clientTop - hand.scrollTop;
+            if (x < box.left || x > box.right) return null;
+            const cards = maoCards(hand);
+            for (let i = cards.length - 1; i >= 0; i--) {
+                const el = cards[i];
+                const left = left0 + el.offsetLeft, top = top0 + el.offsetTop;
+                if (x >= left && x < left + el.offsetWidth && y >= top - 10 && y < top + el.offsetHeight) return el;
+            }
+            return null;
+        }
+
+        function maoRaise(el) {
+            document.querySelectorAll('#myHand .card.mao-up').forEach(node => { if (node !== el) node.classList.remove('mao-up'); });
+            if (el && !el.classList.contains('mao-up')) el.classList.add('mao-up');
+        }
+
+        // Quantas cartas ficaram escondidas de cada lado quando a faixa rola
+        function maoMore() {
+            const hand = document.getElementById('myHand');
+            const dock = document.getElementById('myHandContainer');
+            if (!hand || !dock) return;
+            let left = 0, right = 0;
+            if (hand.classList.contains('is-scroll')) {
+                const cards = maoCards(hand);
+                const step = Number(hand.dataset.step) || 0;
+                const pad = Number(hand.dataset.pad) || 0;
+                const from = hand.scrollLeft, to = from + hand.clientWidth;
+                cards.forEach((el, index) => {
+                    const start = pad + index * step;
+                    const end = start + (index === cards.length - 1 ? el.offsetWidth : step);
+                    // (conta como escondida a carta cuja fatia esta mais para fora do que para dentro)
+                    const middle = (start + end) / 2;
+                    if (middle < from) left++;
+                    else if (middle > to) right++;
+                });
+            }
+            [['is-left', left, -1], ['is-right', right, 1]].forEach(([side, count, direction]) => {
+                let chip = dock.querySelector('.mao-more.' + side);
+                if (!chip) {
+                    if (!count) return;
+                    chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.className = 'mao-more ' + side;
+                    chip.addEventListener('click', event => {
+                        event.stopPropagation();
+                        hand.scrollBy({ left: direction * Math.max(120, hand.clientWidth * .7), behavior: 'smooth' });
+                    });
+                    dock.appendChild(chip);
+                }
+                chip.classList.toggle('show', count > 0);
+                if (count) {
+                    const label = `Mais ${count} ${count === 1 ? 'carta' : 'cartas'} para a ${direction < 0 ? 'esquerda' : 'direita'}`;
+                    const html = direction < 0 ? `${UI.icon('caret-left')}<b>${count}</b>` : `<b>${count}</b>${UI.icon('caret-right')}`;
+                    if (chip.dataset.sig !== html) {
+                        chip.dataset.sig = html;
+                        chip.innerHTML = html;
+                        chip.title = label;
+                        chip.setAttribute('aria-label', label);
+                    }
+                }
+            });
+        }
+
+        // Arrasto para mudar de lugar: no leque so a fatia esquerda de cada carta aparece (a
+        // ultima aparece inteira), entao soltar numa fatia poe a carta ANTES dela
+        function maoDropMid(cardEl, rect) {
+            const hand = document.getElementById('myHand');
+            const last = !cardEl.nextElementSibling || !cardEl.nextElementSibling.classList.contains('card');
+            if (!hand || !hand.classList.contains('is-fan') || last) return rect.left + rect.width / 2;
+            return Infinity;
+        }
+
+        (function() {
+            const hand = document.getElementById('myHand');
+            const dock = document.getElementById('myHandContainer');
+            if (!hand || !dock) return;
+            const renderMyHandMaoBase = renderMyHand;
+            renderMyHand = function(forceRender = false) {
+                renderMyHandMaoBase(forceRender);
+                maoLayout();
+            };
+            cfAfterRender.push(maoLayout);
+            window.addEventListener('resize', maoLayout);
+            // o modo de toque e o celular em pe mudam o tamanho das cartas sem redesenhar a mesa
+            let bodyClass = document.body.className;
+            new MutationObserver(() => {
+                const now = document.body.className;
+                const changed = ['tq', 'tq-phone', 'tq-one', 'hand-open'].some(name =>
+                    now.split(' ').includes(name) !== bodyClass.split(' ').includes(name));
+                bodyClass = now;
+                if (changed) requestAnimationFrame(maoLayout);
+            }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            let frame = 0;
+            hand.addEventListener('scroll', () => {
+                if (frame) return;
+                frame = requestAnimationFrame(() => { frame = 0; maoMore(); });
+            }, { passive: true });
+            // roda do mouse rola a faixa (so quando ela rola)
+            hand.addEventListener('wheel', event => {
+                if (!hand.classList.contains('is-scroll') || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+                hand.scrollLeft += event.deltaY;
+                event.preventDefault();
+            }, { passive: false });
+            // a carta apontada com o mouse sobe (no toque quem marca a carta aberta e o TOQUE: .tq-open)
+            dock.addEventListener('mousemove', event => {
+                if (document.body.classList.contains('tq') || draggedCard) return;
+                maoRaise(maoPick(event.clientX, event.clientY));
+            });
+            dock.addEventListener('mouseleave', () => maoRaise(null));
+            hand.addEventListener('dragstart', () => setTimeout(() => maoRaise(null), 0));
+            // A carta grande (a que acompanha o mouse) fica acima da faixa da mao quando cabe: sem
+            // isto ela cobria o nome das cartas vizinhas, justamente as que se esta percorrendo
+            function clearOfHand(event) {
+                const preview = document.getElementById('cardHoverPreview');
+                const target = event && event.target;
+                if (!preview || !preview.classList.contains('show') || !target || !target.closest || !target.closest('#myHand')) return;
+                const height = Math.round((preview.offsetWidth || 280) * 680 / 488) + 6;
+                const top = Math.round(dock.getBoundingClientRect().top - height - 4);
+                if (top >= 8 && top < parseFloat(preview.style.top)) preview.style.top = top + 'px';
+            }
+            const showPreviewMaoBase = showCardHoverPreview;
+            showCardHoverPreview = function(event, imageUrl) {
+                showPreviewMaoBase(event, imageUrl);
+                clearOfHand(event);
+            };
+            const movePreviewMaoBase = updateCardHoverPosition;
+            updateCardHoverPosition = function(event) {
+                movePreviewMaoBase(event);
+                clearOfHand(event);
+            };
+        })();
 
         // ===== STARTING PLAYER SELECTION =====
         let startSelectionActive = false;
