@@ -559,6 +559,57 @@
         .card.token.color-R, .modal-token-display.color-R, .token-preview-card.color-R { --tk: var(--blood); }
         .card.token.color-G, .modal-token-display.color-G, .token-preview-card.color-G { --tk: var(--moss); }
 
+        /* Dano de comandante e veneno no cabecalho do jogador */
+        .threat-chips { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums;
+            color: var(--bone-2); background: var(--ink-3); border: 1px solid var(--ink-4); border-radius: 999px; cursor: pointer; }
+        .threat-chips:hover { color: var(--bone); border-color: var(--brass); }
+        .threat-chips .tc { display: inline-flex; align-items: center; gap: 4px; }
+        .threat-chips .icon { width: 12px; height: 12px; }
+        .threat-chips .tc-poison { color: #8fd18a; }
+        .threat-chips.is-warn { color: #f0c18a; border-color: rgba(240, 160, 90, .5); }
+        .threat-chips.is-lethal { color: #fff; background: rgba(207, 86, 69, .35); border-color: var(--blood); }
+        .title-badges { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+        .title-badges:empty { display: none; }
+        .title-badges .tb { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; font-size: .62rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+            color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
+        .title-badges .tb .icon { width: 10px; height: 10px; }
+        .title-badges .tb-initiative { color: var(--bone); background: #4a3f78; }
+
+        /* Janela de dano de comandante, veneno e titulos */
+        .threat-modal { position: fixed; inset: 0; z-index: 2600; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 7, 6, .8); }
+        .threat-box { width: min(460px, 96vw); max-height: 88vh; overflow: auto; padding: 16px 18px 18px; border: 1px solid var(--ink-4); border-radius: 12px; background: var(--ink-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+        .threat-box h3 { margin: 0 0 2px; font-family: var(--font-display); font-size: 1.3rem; color: var(--bone); }
+        .threat-box .th-sub { margin: 0 0 12px; font-size: .8rem; color: var(--bone-3); }
+        .threat-box h4 { margin: 14px 0 6px; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--bone-3); }
+        .th-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--ink-3); }
+        .th-row:last-child { border-bottom: 0; }
+        .th-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--player, var(--brass)); }
+        .th-name { flex: 1; min-width: 0; }
+        .th-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--bone); font-size: .9rem; }
+        .th-name small { color: var(--bone-3); font-size: .74rem; }
+        .th-step { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+        .th-step button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--ink-4); background: var(--ink-3); color: var(--bone-2); cursor: pointer; }
+        .th-step button:hover { color: var(--bone); border-color: var(--brass); }
+        .th-step button .icon { width: 13px; height: 13px; }
+        .th-step .th-value { min-width: 2.4ch; text-align: center; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--bone); }
+        .th-step .th-value.is-warn { color: #f0c18a; }
+        .th-step .th-value.is-lethal { color: #f0a093; }
+        .th-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .82rem; color: var(--bone-2); cursor: pointer; }
+        .th-titles { display: flex; flex-wrap: wrap; gap: 8px; }
+        .th-titles button, .threat-box .th-close { min-height: 38px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ink-4); background: var(--ink-3); color: var(--bone-2); font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .th-titles button .icon { width: 13px; height: 13px; }
+        .th-titles button.is-on { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); border-color: var(--brass-hi); }
+        .th-titles button:hover, .threat-box .th-close:hover { border-color: var(--brass); color: var(--bone); }
+        .th-titles button.is-on:hover { color: #1a1406; }
+        .threat-box .th-foot { display: flex; justify-content: flex-end; margin-top: 16px; }
+        .th-empty { padding: 8px 0; color: var(--bone-3); font-size: .85rem; }
+
+        /* Carta virada para baixo (quem controla continua vendo a face, escurecida) */
+        .card.is-face-down.sees-face img { filter: brightness(.42) saturate(.35); }
+        .card .face-tag { position: absolute; left: 50%; top: 50%; z-index: 5; transform: translate(-50%, -50%); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+            color: var(--brass-hi); background: rgba(8, 12, 11, .82); border: 1px solid var(--brass); pointer-events: none; }
+        .card .face-tag .icon { width: 14px; height: 14px; }
+
         /* Presenca: quem esta olhando a carta ou a pilha */
         .watchers { position: absolute; top: 3px; left: 3px; z-index: 6; display: flex; gap: 2px; }
         .zone-stack .watchers { top: -5px; left: -5px; }
@@ -2778,7 +2829,7 @@
                              onclick="event.stopPropagation(); startArrowToPlayer(${player.seat_position})"
                              title="Clique para apontar uma seta">${UI.avatar(player, 'sm')}</div>
                         <div class="player-info">
-                            <div class="name"><span class="name-text">${escapeHtml(player.nickname)}</span><span class="presence-badges" id="presenceBadges-${player.seat_position}"></span>${isMe ? '<span class="you-tag">Você</span>' : ''}<span class="turn-tag">Na vez</span></div>
+                            <div class="name"><span class="name-text">${escapeHtml(player.nickname)}</span><span class="title-badges" id="titleBadges-${player.seat_position}"></span><span class="presence-badges" id="presenceBadges-${player.seat_position}"></span>${isMe ? '<span class="you-tag">Você</span>' : ''}<span class="turn-tag">Na vez</span></div>
                             ${zones.command && zones.command.length > 0 ? `
                                 <div class="commander-link" onclick="event.stopPropagation(); showCommanderCards(${player.seat_position})" title="Ver comandante(s)">${UI.icon('crown')}<span>${escapeHtml(zones.command.map(c => c.name).join(' + '))}</span></div>
                             ` : ''}
@@ -2792,6 +2843,8 @@
                             <div class="commander-tax" title="Taxa de comandante (vezes lançado)">
                                 ${UI.icon('crown')}<span class="tax-count">${commanderTax}</span>
                             </div>
+                            <div class="threat-chips" id="threatChips-${player.seat_position}" title="Dano de comandante e veneno (clique para ajustar)"
+                                 onclick="event.stopPropagation(); openThreatModal(${player.seat_position})"></div>
                             <div class="generic-counters" title="Marcadores livres">
                                 <div class="generic-counter red" onclick="event.stopPropagation(); openCounterModal(${player.seat_position}, 'red')">${counters.red || ''}</div>
                                 <div class="generic-counter blue" onclick="event.stopPropagation(); openCounterModal(${player.seat_position}, 'blue')">${counters.blue || ''}</div>
@@ -4944,6 +4997,7 @@
                 { divider: true },
                 { label: 'Triturar 1 (mill)', action: "sendAction('mill', {count: 1}); hideContextMenu();" },
                 { label: 'Triturar várias (mill)...', action: "promptMill(); hideContextMenu();" },
+                { label: 'Manifestar o topo (virada para baixo)', icon: 'eye-slash', action: "sendAction('move_card', {object_id: 'library_top', zone: 'battlefield', row: 'creatures', face_down: true}); hideContextMenu();" },
                 { divider: true },
                 { label: 'Ver toda biblioteca', action: "sendAction('view_library'); hideContextMenu();" },
                 { label: 'Embaralhar', action: "sendAction('shuffle_library'); animateShuffle(); hideContextMenu();" },
@@ -5183,6 +5237,7 @@
             showContextMenu(e, [
                 { label: 'Jogar no Campo', action: `moveCard('${card.id}', 'battlefield'); hideContextMenu();` },
                 { label: 'Jogar (Auto-Pay)', action: `openAutopayModal(window._autopayCardRef); hideContextMenu();` },
+                { label: 'Jogar virada para baixo', icon: 'eye-slash', action: `playFaceDown('${card.id}');` },
                 { divider: true },
                 { label: 'Descartar', action: `moveCard('${card.id}', 'graveyard'); hideContextMenu();` },
                 { label: 'Exilar', action: `moveCard('${card.id}', 'exile'); hideContextMenu();` },
@@ -5229,6 +5284,13 @@
                     items.push({ label: `${tapLabel}${countLabel}`, action: `tapSelected(); hideContextMenu();` });
                 } else {
                     items.push({ label: tapLabel, action: `toggleTap('${card.id}'); hideContextMenu();` });
+                }
+
+                // Virada para baixo: os outros jogadores deixam de ver a carta
+                if (!isMultiSelect && !card.is_token) {
+                    items.push(card.is_face_down
+                        ? { label: 'Mostrar a face (virar para cima)', icon: 'eye', action: `sendAction('face_down', {object_id: '${card.id}'}); hideContextMenu();` }
+                        : { label: 'Esconder (virar para baixo)', icon: 'eye-slash', action: `sendAction('face_down', {object_id: '${card.id}'}); hideContextMenu();` });
                 }
 
                 // Flip/Transform option for double-faced cards
@@ -6749,11 +6811,180 @@
             lastWatchKeys = nowKeys;
         }
 
+        // ===== CARTA VIRADA PARA BAIXO =====
+        function playFaceDown(cardId) {
+            hideContextMenu();
+            removeCardFromHandVisual(cardId);
+            sendAction('move_card', { object_id: cardId, zone: 'battlefield', row: 'creatures', face_down: true });
+        }
+
+        // Cartas viradas para baixo no campo; quando a lista muda a mesa e redesenhada inteira
+        function faceDownSignature() {
+            const parts = [];
+            gameState.players.forEach(player => {
+                const zones = gameState.zones_data[player.seat_position];
+                ((zones && zones.battlefield) || []).forEach(card => {
+                    if (card.is_face_down) parts.push(card.id + (card.card_id ? ':v' : ':x'));
+                });
+            });
+            return parts.sort().join(',');
+        }
+
+        function applyFaceDown() {
+            document.querySelectorAll('.face-tag').forEach(el => el.remove());
+            document.querySelectorAll('.card.is-face-down').forEach(el => el.classList.remove('is-face-down', 'sees-face'));
+            gameState.players.forEach(player => {
+                const zones = gameState.zones_data[player.seat_position];
+                ((zones && zones.battlefield) || []).forEach(card => {
+                    if (!card.is_face_down) return;
+                    const el = document.querySelector(`.player-battlefield .card[data-id="${card.id}"]`);
+                    if (!el) return;
+                    el.classList.add('is-face-down');
+                    if (!card.card_id) return;
+                    // Quem controla ve a face, escurecida, com o selo de escondida
+                    el.classList.add('sees-face');
+                    const tag = document.createElement('span');
+                    tag.className = 'face-tag';
+                    tag.title = 'Virada para baixo: só você vê esta carta';
+                    tag.innerHTML = UI.icon('eye-slash');
+                    el.appendChild(tag);
+                });
+            });
+        }
+
+        // ===== DANO DE COMANDANTE, VENENO, MONARCA E INICIATIVA =====
+        let threatSeat = null;
+        let threatAffectsLife = true;
+
+        function commanderDamageOn(seat) {
+            const all = gameState.commander_damage || {};
+            return all[seat] || all[String(seat)] || {};
+        }
+
+        function applyThreats() {
+            const titles = gameState.titles || {};
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const chips = document.getElementById(`threatChips-${seat}`);
+                if (chips) {
+                    const taken = commanderDamageOn(seat);
+                    const worst = Math.max(0, ...Object.values(taken).map(Number));
+                    const poison = Number(player.poison_counters) || 0;
+                    const html = `<span class="tc" title="Maior dano de um mesmo comandante (21 é derrota)">${UI.icon('sword')}${worst}</span>`
+                        + (poison > 0 ? `<span class="tc tc-poison" title="Marcadores de veneno (10 é derrota)">${UI.icon('drop')}${poison}</span>` : '');
+                    if (chips.dataset.sig !== html) {
+                        chips.dataset.sig = html;
+                        chips.innerHTML = html;
+                    }
+                    chips.classList.toggle('is-lethal', worst >= 21 || poison >= 10);
+                    chips.classList.toggle('is-warn', !(worst >= 21 || poison >= 10) && (worst >= 15 || poison >= 7));
+                }
+                const badges = document.getElementById(`titleBadges-${seat}`);
+                if (badges) {
+                    const html = (titles.monarch === seat ? `<span class="tb tb-monarch" title="${escapeHtml(player.nickname)} é o monarca">${UI.icon('crown-simple')}Monarca</span>` : '')
+                        + (titles.initiative === seat ? `<span class="tb tb-initiative" title="${escapeHtml(player.nickname)} tem a iniciativa">${UI.icon('castle-turret')}Iniciativa</span>` : '');
+                    if (badges.dataset.sig !== html) {
+                        badges.dataset.sig = html;
+                        badges.innerHTML = html;
+                    }
+                }
+            });
+            if (threatSeat !== null) renderThreatModal();
+        }
+
+        function openThreatModal(seat) {
+            threatSeat = seat;
+            renderThreatModal();
+        }
+
+        function closeThreatModal() {
+            threatSeat = null;
+            document.querySelectorAll('.threat-modal').forEach(el => el.remove());
+        }
+
+        function renderThreatModal() {
+            const player = gameState.players.find(p => p.seat_position === threatSeat);
+            if (!player) { closeThreatModal(); return; }
+            let modal = document.querySelector('.threat-modal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.className = 'threat-modal';
+                modal.addEventListener('click', e => { if (e.target === modal) closeThreatModal(); });
+                document.body.appendChild(modal);
+            }
+            const seat = player.seat_position;
+            const taken = commanderDamageOn(seat);
+            const titles = gameState.titles || {};
+            const step = (value, cls, down, up) => `
+                <span class="th-step">
+                    <button type="button" title="Tirar 1" onclick="${down}">${UI.icon('minus')}</button>
+                    <span class="th-value ${cls}">${value}</span>
+                    <button type="button" title="Somar 1" onclick="${up}">${UI.icon('plus')}</button>
+                </span>`;
+            const level = (value, lethal, warn) => value >= lethal ? 'is-lethal' : (value >= warn ? 'is-warn' : '');
+            const rows = (gameState.commanders || []).filter(c => c.owner_seat !== seat).map(c => {
+                const owner = gameState.players.find(p => p.seat_position === c.owner_seat);
+                const value = Number(taken[c.id]) || 0;
+                return `<div class="th-row" data-commander="${c.id}">
+                    <span class="th-dot" style="--player: ${owner ? playerColor(owner) : 'var(--brass)'}"></span>
+                    <span class="th-name"><b>${escapeHtml(c.name)}</b><small>de ${escapeHtml(owner ? owner.nickname : '?')}</small></span>
+                    ${step(value, level(value, 21, 15), `changeCommanderDamage('${c.id}', -1)`, `changeCommanderDamage('${c.id}', 1)`)}
+                </div>`;
+            }).join('');
+            const poison = Number(player.poison_counters) || 0;
+            const titleButton = (key, icon, label) => `<button type="button" class="${titles[key] === seat ? 'is-on' : ''}" data-title="${key}"
+                onclick="toggleTitle('${key}')">${UI.icon(icon)}${titles[key] === seat ? 'É ' + label : 'Tornar ' + label}</button>`;
+            modal.innerHTML = `
+                <div class="threat-box">
+                    <h3>${escapeHtml(player.nickname)}</h3>
+                    <p class="th-sub">Vida ${Number(player.life)}. Dano de comandante: 21 do mesmo comandante é derrota.</p>
+                    <h4>Dano de comandante recebido</h4>
+                    ${rows || '<div class="th-empty">Nenhum comandante de outro jogador nesta partida.</div>'}
+                    ${rows ? `<label class="th-check"><input type="checkbox" id="threatAffectsLife" ${threatAffectsLife ? 'checked' : ''}
+                        onchange="threatAffectsLife = this.checked"> Descontar também da vida</label>` : ''}
+                    <h4>Veneno</h4>
+                    <div class="th-row" data-poison>
+                        <span class="th-dot" style="--player: #8fd18a"></span>
+                        <span class="th-name"><b>Marcadores de veneno</b><small>10 é derrota</small></span>
+                        ${step(poison, level(poison, 10, 7), 'changePoison(-1)', 'changePoison(1)')}
+                    </div>
+                    <h4>Títulos da mesa</h4>
+                    <div class="th-titles">
+                        ${titleButton('monarch', 'crown-simple', 'monarca')}
+                        ${titleButton('initiative', 'castle-turret', 'dono da iniciativa')}
+                    </div>
+                    <div class="th-foot"><button type="button" class="th-close" onclick="closeThreatModal()">Fechar</button></div>
+                </div>`;
+        }
+
+        function changeCommanderDamage(commanderId, delta) {
+            if (threatSeat === null) return;
+            sendAction('commander_damage', { target_seat: threatSeat, commander_id: commanderId, delta, affect_life: threatAffectsLife });
+        }
+
+        function changePoison(delta) {
+            if (threatSeat === null) return;
+            sendAction('poison', { target_seat: threatSeat, delta });
+        }
+
+        function toggleTitle(title) {
+            if (threatSeat === null) return;
+            const holder = (gameState.titles || {})[title];
+            sendAction('set_title', { title, seat: holder === threatSeat ? null : threatSeat });
+        }
+
         // A mesa e redesenhada a cada jogada: os avisos voltam para as cartas logo depois
         const renderPlayersGridBase = renderPlayersGrid;
+        let lastFaceDownSignature = '';
         renderPlayersGrid = function(forceRender = false) {
+            // Carta virou para baixo ou para cima: redesenha tudo, para os menus e a imagem acompanharem
+            const faceSignature = faceDownSignature();
+            if (faceSignature !== lastFaceDownSignature) {
+                lastFaceDownSignature = faceSignature;
+                forceRender = true;
+            }
             const result = renderPlayersGridBase(forceRender);
-            try { applyPresence(); } catch (err) { console.error(err); }
+            try { applyFaceDown(); applyThreats(); applyPresence(); } catch (err) { console.error(err); }
             return result;
         };
 

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import re
 import threading
@@ -59,6 +60,40 @@ def clean_stacks(raw, allowed_ids):
         used.update(cards)
         stacks.append({'id': to_int(item.get('id'), len(stacks) + 1, 1, 100000), 'cards': cards, 'topCardId': cards[-1]})
     return stacks
+
+
+# Carta virada para baixo (morph, manifest, disguise...): so quem a controla ou e dono
+# recebe os dados dela; para os outros vai o verso e nenhum texto.
+FACE_DOWN_NAME = 'Carta virada para baixo'
+_CARD_BACK_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 63 88">'
+    '<rect width="63" height="88" rx="4" fill="#0d1312"/>'
+    '<rect x="3" y="3" width="57" height="82" rx="3" fill="#1a2522" stroke="#c9a24b" stroke-width="1.2"/>'
+    '<ellipse cx="31.5" cy="44" rx="17" ry="25" fill="none" stroke="#c9a24b" stroke-width="1"/>'
+    '<path d="M31.5 24l6 20-6 20-6-20z" fill="#c9a24b"/></svg>'
+)
+CARD_BACK = 'data:image/svg+xml;base64,' + base64.b64encode(_CARD_BACK_SVG.encode('utf-8')).decode('ascii')
+
+TABLE_TITLES = {'monarch': 'o monarca', 'initiative': 'a iniciativa'}
+
+
+def public_name(obj):
+    """Nome que pode ir para o registro: carta virada para baixo no campo nao e identificada."""
+    if obj.is_face_down and obj.zone == 'battlefield' and not obj.is_token:
+        return 'uma carta virada para baixo'
+    return obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
+
+
+def mask_face_down(card):
+    return {
+        **card,
+        'card_id': None, 'name': FACE_DOWN_NAME, 'full_name': FACE_DOWN_NAME,
+        'type_line': '', 'mana_cost': '', 'oracle_text': '', 'power': None, 'toughness': None,
+        'image_small': CARD_BACK, 'image_normal': CARD_BACK,
+        'is_commander': False, 'commander_cast_count': 0,
+        'is_double_faced': False, 'is_transformed': False, 'layout': 'normal',
+        'back_face': None, 'front_face': None,
+    }
 
 
 # Presenca na mesa: quem esta com a pagina aberta, o que cada um silenciou e a carta
@@ -128,6 +163,16 @@ def presence_snapshot(game_id):
         }
 
 
+def save_game(game):
+    """Grava a partida sem tocar em table_state.
+
+    Pilhas, dano de comandante e titulos da mesa tem gravacao propria (com trava). Uma
+    acao que carregou a partida um instante antes nao pode regravar a versao antiga deles.
+    """
+    fields = [f.name for f in game._meta.concrete_fields if not f.primary_key and f.name != 'table_state']
+    game.save(update_fields=fields)
+
+
 NOT_YOURS = {'success': False, 'error': 'Essa carta é de outro jogador: só o dono ou quem a controla mexe nela.'}
 
 
@@ -184,6 +229,13 @@ def state_for_seat(state, seat):
     """
     zones_data = {}
     for zone_seat, zones in state['zones_data'].items():
+        if any(card.get('is_face_down') for card in zones['battlefield']):
+            zones = {**zones, 'battlefield': [
+                mask_face_down(card) if card.get('is_face_down') and (
+                    seat is None or str(seat) not in (str(card.get('controller_seat')), str(card.get('owner_seat')))
+                ) else card
+                for card in zones['battlefield']
+            ]}
         if seat is not None and str(zone_seat) == str(seat):
             zones_data[zone_seat] = zones
             continue
@@ -605,9 +657,18 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 }
 
             field_ids = {}
+            commanders = []
             # Organizar objetos por zona
             for obj in GameObject.objects.filter(game=game).select_related('card', 'owner', 'controller'):
                 seat = obj.controller.seat_position
+                if obj.is_commander and obj.card:
+                    # Quem sao os comandantes e publico, esteja a carta onde estiver
+                    commanders.append({
+                        'id': str(obj.id),
+                        'name': obj.card.name,
+                        'image_small': obj.card.image_small or '',
+                        'owner_seat': obj.owner.seat_position,
+                    })
                 if obj.zone == 'library':
                     zones_data[seat]['library_count'] += 1
                 elif obj.zone in zones_data[seat]:
@@ -705,6 +766,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                                 'image_normal': card.image_normal,
                             } if is_dfc else None
                         }
+                    obj_data['is_face_down'] = bool(obj.is_face_down and obj.zone == 'battlefield' and not obj.is_token)
                     zones_data[seat][obj.zone].append(obj_data)
                     if obj.zone == 'battlefield':
                         field_ids.setdefault(seat, set()).add(str(obj.id))
@@ -746,6 +808,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'zones_data': zones_data,
                 'recent_actions': recent_actions,
                 'cmd_damage': cmd_damage,
+                'commanders': commanders,
+                # Dano de comandante por alvo e por comandante, e quem tem cada titulo da mesa
+                'commander_damage': (game.table_state or {}).get('cmd_damage') or {},
+                'titles': (game.table_state or {}).get('titles') or {},
                 # So as pilhas cujas cartas continuam no campo daquele jogador
                 'stacks': {
                     str(seat): clean_stacks(((game.table_state or {}).get('stacks') or {}).get(str(seat)), field_ids.get(seat, set()))
@@ -804,6 +870,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 new_zone = data.get('zone')
                 target_seat = data.get('target_seat')  # For moving to another player
                 row = data.get('row')  # For battlefield organization
+                face_down = bool(data.get('face_down'))
 
                 if new_zone not in VALID_ZONES:
                     return {'success': False, 'error': 'Zona invalida'}
@@ -868,6 +935,18 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if new_zone != 'battlefield' and obj.controller_id != obj.owner_id:
                     obj.controller = obj.owner
 
+                # Virada para baixo so existe no campo: entra escondida se pedido, sai revelada
+                was_face_down = obj.is_face_down and old_zone == 'battlefield'
+                if was_face_down and new_zone == 'battlefield':
+                    card_name = 'uma carta virada para baixo'
+                enters_face_down = face_down and new_zone == 'battlefield' and old_zone != 'battlefield' and not obj.is_token
+                if new_zone != 'battlefield':
+                    obj.is_face_down = False
+                elif enters_face_down:
+                    obj.is_face_down = True
+                    if row not in SHOWN_ROWS:
+                        row = 'creatures'
+
                 # Handle moving to another player's battlefield
                 if target_seat is not None:
                     new_controller = GamePlayer.objects.filter(game=game, seat_position=target_seat).first()
@@ -895,6 +974,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     # Biblioteca para a mao e compra: o nome da carta nao vai para o registro
                     card_name = 'uma carta'
                     display_text = f"{game_player.player.nickname} comprou uma carta"
+                elif enters_face_down:
+                    card_name = 'uma carta virada para baixo'
+                    origin = {'hand': 'da mão', 'library': 'do topo da biblioteca', 'graveyard': 'do cemitério',
+                              'exile': 'do exílio', 'command': 'da zona de comando'}.get(old_zone, '')
+                    display_text = f"{game_player.player.nickname} colocou no campo uma carta virada para baixo {origin}".rstrip()
+                elif was_face_down and new_zone != 'battlefield':
+                    display_text = f"{game_player.player.nickname} moveu {card_name} (estava virada para baixo) de {old_zone} para {new_zone}"
                 else:
                     display_text = f"{game_player.player.nickname} moveu {card_name} de {old_zone} para {new_zone}"
 
@@ -926,7 +1012,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj.is_tapped = not obj.is_tapped
                 obj.save()
 
-                card_name = obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
+                card_name = public_name(obj)
                 action_text = 'virou' if obj.is_tapped else 'desvirou'
                 GameAction.objects.create(
                     game=game,
@@ -947,6 +1033,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
                     return NOT_YOURS
+
+                if obj.is_face_down:
+                    return {'success': False, 'error': 'Essa carta está virada para baixo: mostre a face antes de transformar.'}
 
                 # Verificar se a carta tem duas faces
                 if obj.card and obj.card.is_double_faced():
@@ -1050,7 +1139,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj.counters = counters
                 obj.save()
 
-                card_name = obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
+                card_name = public_name(obj)
                 GameAction.objects.create(
                     game=game,
                     action_type='counter_change',
@@ -1076,7 +1165,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj.counters = counters
                 obj.save()
 
-                card_name = obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
+                card_name = public_name(obj)
                 GameAction.objects.create(
                     game=game,
                     action_type='counter_change',
@@ -1098,7 +1187,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return self._advance_turn(game, game_player)
 
                 game.current_phase = phases[current_idx + 1]
-                game.save()
+                save_game(game)
 
                 GameAction.objects.create(
                     game=game,
@@ -1194,6 +1283,142 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     phase=game.current_phase
                 )
                 return {'success': True, 'milled': len(names)}
+
+            elif action == 'face_down':
+                # Vira a carta do campo para baixo (os outros param de ver) ou mostra a face
+                obj = GameObject.objects.filter(id=data.get('object_id'), game=game, zone='battlefield').select_related('card').first()
+                if not obj:
+                    return {'success': False, 'error': 'Object not found'}
+                if not can_touch(obj, game_player):
+                    return NOT_YOURS
+                if obj.is_token:
+                    return {'success': False, 'error': 'Ficha não vira para baixo.'}
+                obj.is_face_down = not obj.is_face_down
+                if obj.is_face_down:
+                    obj.is_transformed = False
+                obj.save()
+                real_name = obj.card.name if obj.card else 'Unknown'
+                GameAction.objects.create(
+                    game=game,
+                    action_type='manual',
+                    player=game_player,
+                    data={'face_down': obj.is_face_down},
+                    display_text=(
+                        f"{game_player.player.nickname} virou uma carta para baixo" if obj.is_face_down
+                        else f"{game_player.player.nickname} mostrou a face de {real_name}"
+                    ),
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {'success': True, 'is_face_down': obj.is_face_down}
+
+            elif action == 'commander_damage':
+                # Dano de comandante recebido por um jogador, por comandante (21 do mesmo e derrota)
+                target = GamePlayer.objects.filter(game=game, seat_position=to_int(data.get('target_seat'), -1, -1, 20)).first()
+                commander = GameObject.objects.filter(
+                    id=data.get('commander_id'), game=game, is_commander=True
+                ).select_related('card', 'owner__player').first() if _ID_RE.fullmatch(str(data.get('commander_id') or '')) else None
+                if not target or not commander:
+                    return {'success': False, 'error': 'Jogador ou comandante não encontrado'}
+                delta = to_int(data.get('delta'), 0, -100, 100)
+                affect_life = data.get('affect_life', True) is not False
+                with _table_lock(self.game_id):
+                    fresh = Game.objects.get(id=self.game_id)
+                    table = dict(fresh.table_state or {})
+                    all_damage = dict(table.get('cmd_damage') or {})
+                    taken = dict(all_damage.get(str(target.seat_position)) or {})
+                    old = to_int(taken.get(str(commander.id)), 0, 0, 999)
+                    new = max(0, min(999, old + delta))
+                    taken[str(commander.id)] = new
+                    all_damage[str(target.seat_position)] = taken
+                    table['cmd_damage'] = all_damage
+                    fresh.table_state = table
+                    fresh.save(update_fields=['table_state'])
+                # A partida carregada no inicio da acao nao pode regravar a mesa antiga
+                game.table_state = table
+                applied = new - old
+                if applied == 0:
+                    return {'success': True, 'damage': new}
+                life_note = ''
+                if affect_life:
+                    old_life = target.life
+                    target.life -= applied
+                    target.save()
+                    if target.life <= 0 and target.is_alive:
+                        target.is_alive = False
+                        target.has_lost = True
+                        target.save()
+                        self._check_winner(game)
+                    elif old_life <= 0 < target.life and not target.is_alive:
+                        self._revive_player(game, target)
+                    life_note = f", vida {old_life} -> {target.life}"
+                commander_name = commander.card.name if commander.card else 'comandante'
+                GameAction.objects.create(
+                    game=game,
+                    action_type='life_change',
+                    player=game_player,
+                    data={'target': target.player.nickname, 'commander': commander_name, 'old': old, 'new': new},
+                    display_text=f"{target.player.nickname}: dano de comandante de {commander_name} {old} -> {new}{life_note}",
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {'success': True, 'damage': new}
+
+            elif action == 'poison':
+                target = GamePlayer.objects.filter(game=game, seat_position=to_int(data.get('target_seat'), -1, -1, 20)).first()
+                if not target:
+                    return {'success': False, 'error': 'Player not found'}
+                delta = to_int(data.get('delta'), 0, -100, 100)
+                old = target.poison_counters
+                target.poison_counters = max(0, min(999, old + delta))
+                target.save()
+                if target.poison_counters != old:
+                    GameAction.objects.create(
+                        game=game,
+                        action_type='counter_change',
+                        player=game_player,
+                        data={'target': target.player.nickname, 'poison': target.poison_counters},
+                        display_text=f"{target.player.nickname}: veneno {old} -> {target.poison_counters}",
+                        turn_number=game.turn_number,
+                        phase=game.current_phase
+                    )
+                return {'success': True, 'poison': target.poison_counters}
+
+            elif action == 'set_title':
+                # Monarca e iniciativa: um jogador por vez tem cada um (ou ninguem)
+                title = data.get('title')
+                if title not in TABLE_TITLES:
+                    return {'success': False, 'error': 'Titulo invalido'}
+                holder = None
+                if data.get('seat') is not None:
+                    holder = GamePlayer.objects.filter(game=game, seat_position=to_int(data.get('seat'), -1, -1, 20)).select_related('player').first()
+                    if not holder:
+                        return {'success': False, 'error': 'Player not found'}
+                with _table_lock(self.game_id):
+                    fresh = Game.objects.get(id=self.game_id)
+                    table = dict(fresh.table_state or {})
+                    titles = dict(table.get('titles') or {})
+                    before = titles.get(title)
+                    titles[title] = holder.seat_position if holder else None
+                    table['titles'] = titles
+                    fresh.table_state = table
+                    fresh.save(update_fields=['table_state'])
+                if before != titles[title]:
+                    if holder:
+                        text = (f"{holder.player.nickname} virou o monarca" if title == 'monarch'
+                                else f"{holder.player.nickname} ficou com a iniciativa")
+                    else:
+                        text = 'Ninguém é o monarca agora' if title == 'monarch' else 'Ninguém tem a iniciativa agora'
+                    GameAction.objects.create(
+                        game=game,
+                        action_type='manual',
+                        player=game_player,
+                        data={'title': title, 'seat': titles[title]},
+                        display_text=text,
+                        turn_number=game.turn_number,
+                        phase=game.current_phase
+                    )
+                return {'success': True}
 
             elif action == 'discard_random':
                 # Descarte ao acaso: o sorteio e do servidor
@@ -1693,7 +1918,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 old_phase = game.current_phase
                 game.current_phase = target_phase
-                game.save()
+                save_game(game)
 
                 GameAction.objects.create(
                     game=game,
@@ -1770,7 +1995,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 roll = to_int(data.get('roll'), 0, 0, 1000)
 
                 game.active_player_seat = seat
-                game.save()
+                save_game(game)
 
                 starting_player = GamePlayer.objects.filter(game=game, seat_position=seat).first()
                 player_name = starting_player.player.nickname if starting_player else 'Desconhecido'
@@ -1801,6 +2026,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 ).select_related('card').first()
                 if not source:
                     return {'success': False, 'error': 'Só dá para copiar o que está no campo de batalha.'}
+                if source.is_face_down and not can_touch(source, game_player):
+                    return {'success': False, 'error': 'Essa carta está virada para baixo: não dá para copiar sem ela ser revelada.'}
                 count = to_int(data.get('count'), 1, 1, 20)
 
                 if source.is_token:
@@ -1901,7 +2128,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             winner.save()
             game.winner = winner
             game.status = 'finished'
-            game.save()
+            save_game(game)
 
     def _revive_player(self, game, target):
         """Desfaz uma eliminacao; se ela tinha encerrado a partida, reabre."""
@@ -1914,7 +2141,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             game.winner = None
             game.finished_at = None
             game.status = 'active'
-            game.save()
+            save_game(game)
 
     def _advance_turn(self, game, game_player):
         """Passa o turno ao proximo jogador vivo e desvira as permanentes dele."""
@@ -1933,7 +2160,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         game.active_player_seat = active.seat_position
         game.turn_number += 1
         game.current_phase = 'untap'
-        game.save()
+        save_game(game)
 
         # Reset lands played
         game.players.update(lands_played_this_turn=0)
@@ -2080,7 +2307,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'shuffle_into', 'reorder_scry', 'set_battlefield_row',
                         'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
                         'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
-                        'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library']:
+                        'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
+                        'face_down', 'commander_damage', 'poison', 'set_title']:
             result = await self.execute_game_action(action, content.get('data', {}))
 
             # Send action result to the sender
