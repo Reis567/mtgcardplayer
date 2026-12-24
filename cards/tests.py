@@ -706,3 +706,65 @@ class JunkInTheUrlTests(TableTestCase):
         self.assertEqual(cleaned.getlist('mv'), ['3'])
         self.assertNotIn('cmc_min', cleaned)
         self.assertEqual(cleaned['pmin'], '4')
+
+
+class CardPageLegalityTests(TableTestCase):
+    """Pagina da carta: a legalidade vem do banco (Commander), sem formato inventado."""
+
+    def setUp(self):
+        self.login(make_profile('Ana'))
+        printings.forget()
+
+    def page(self, card):
+        response = self.client.get(reverse('card_detail', args=[card.id]))
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def test_banida_aparece_como_banida_e_em_destaque(self):
+        card = make_print('Lotus Negra', commander_legal='banned', set_code='2ed')
+        response = self.page(card)
+        self.assertEqual(response.context['commander_status'], 'banned')
+        self.assertContains(response, 'Banida no Commander', count=2)  # o aviso no alto e a etiqueta
+        self.assertContains(response, 'class="cd-banned"')
+        self.assertNotContains(response, 'Válida no Commander')
+
+    def test_valida_e_fora_do_formato(self):
+        response = self.page(make_print('Anel Solar', commander_legal='legal'))
+        self.assertEqual(response.context['commander_status'], 'legal')
+        self.assertContains(response, 'Válida no Commander')
+        self.assertNotContains(response, 'Banida no Commander')
+        self.assertNotContains(response, 'class="cd-banned"')
+
+        response = self.page(make_print('Carta de Brincadeira', commander_legal='not_legal'))
+        self.assertEqual(response.context['commander_status'], 'not_legal')
+        self.assertContains(response, 'Não vale no Commander')
+        self.assertNotContains(response, 'Válida no Commander')
+
+    def test_sem_dado_no_banco_nao_inventa(self):
+        response = self.page(make_print('Carta Antiga', commander_legal=''))
+        self.assertEqual(response.context['commander_status'], '')
+        self.assertContains(response, 'Sem informação de legalidade')
+        self.assertNotContains(response, 'Válida no Commander')
+        self.assertNotContains(response, 'Banida no Commander')
+
+    def test_os_formatos_estimados_sairam(self):
+        # Colecao antiga: antes ganhava "Modern" apagado e "Vintage"/"Legacy" acesos
+        response = self.page(make_print('Carta de 93', commander_legal='legal', set_code='lea'))
+        for invented in ('Vintage', 'Legacy', 'Modern', 'Standard', 'estimativa'):
+            self.assertNotContains(response, invented)
+        self.assertNotIn('formats_legal', response.context)
+
+    def test_vale_a_carta_e_nao_so_a_impressao_aberta(self):
+        oracle = uuid.uuid4()
+        old = make_print('Cripta', oracle=oracle, set_code='old', commander_legal='')
+        make_print('Cripta', oracle=oracle, set_code='new', commander_legal='banned', released=date(2024, 1, 1))
+        # Outra carta com o mesmo nome nao entra na conta
+        make_print('Cripta', oracle=uuid.uuid4(), set_code='jok', commander_legal='legal')
+        self.assertEqual(self.page(old).context['commander_status'], 'banned')
+
+    def test_game_changer(self):
+        # (o texto "Game Changer" tambem esta no script das relacionadas: conferir a etiqueta)
+        response = self.page(make_print('Torre', commander_legal='legal', game_changer=True))
+        self.assertContains(response, 'class="chip chip-brass" title="Está na lista de Game Changers')
+        response = self.page(make_print('Outra', commander_legal='legal'))
+        self.assertNotContains(response, 'class="chip chip-brass" title="Está na lista de Game Changers')

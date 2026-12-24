@@ -329,6 +329,17 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
         return context
 
 
+def commander_status(prints):
+    """Situacao da carta no Commander pelo que o Scryfall diz das impressoes dela:
+    'banned', 'legal', 'not_legal' ou '' quando o banco nao tem a informacao. A mesma
+    regra da busca de comandantes: banida em alguma impressao e banida."""
+    values = {row.commander_legal for row in prints if row.commander_legal}
+    for status in ('banned', 'legal'):
+        if status in values:
+            return status
+    return 'not_legal' if values else ''
+
+
 class CardDetailView(View):
     """Pagina de detalhes de um card individual"""
 
@@ -350,6 +361,9 @@ class CardDetailView(View):
             from django.http import Http404
             raise Http404("Card nao especificado")
 
+        # Todas as impressoes da carta, da mais recente para a mais antiga
+        prints = list(printings.prints_of(card))
+
         # Outras versoes do mesmo card (reprints)
         other_versions = Card.objects.filter(name=card.name).exclude(id=card.id).order_by('-set_code')[:10]
 
@@ -359,20 +373,14 @@ class CardDetailView(View):
         from decks.models import DeckCard
         decks_using = DeckCard.objects.filter(card=card, deck__is_archived=False).select_related('deck', 'deck__owner', 'deck__commander')[:10]
 
-        # Verificar legalidade (simplificado - baseado em se o card existe)
-        formats_legal = {
-            'Commander': True,  # Assumindo que todos sao legais em commander
-            'Vintage': True,
-            'Legacy': True,
-            'Modern': card.set_code.lower() not in ['lea', 'leb', 'arn', 'atq', 'leg', 'drk', 'fem', 'hml'],
-            'Standard': False,  # Seria necessario verificar rotacao
-        }
-
+        # Legalidade: so a do Commander, que e a unica que o import guarda (vem do
+        # Scryfall). Os outros formatos eram um chute e sairam da pagina.
         context = {
             'card': card,
             'other_versions': other_versions,
             'decks_using': decks_using,
-            'formats_legal': formats_legal,
+            'commander_status': commander_status(prints),
+            'game_changer': any(row.game_changer for row in prints),
             'player': player,
             'tab_id': tab_id,
         }

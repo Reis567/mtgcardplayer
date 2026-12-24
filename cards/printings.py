@@ -259,6 +259,16 @@ class LazyCardList:
         return fetch(self.queryset[item:item + 1])[0]
 
 
+def prints_of(card):
+    """Todas as impressoes da mesma carta (a propria tambem), da mais recente para a
+    mais antiga. Carta sem oracle_id junta pelo nome, como na marca."""
+    if card.oracle_id:
+        same = Card.objects.filter(oracle_id=card.oracle_id)
+    else:
+        same = Card.objects.filter(name=card.name, oracle_id__isnull=True)
+    return same.order_by(F('released_at').desc(nulls_last=True), 'set_code', 'id')
+
+
 def primary_of(card):
     """A impressao principal da mesma carta (a propria, se a marca ainda nao existe)."""
     if card.is_primary:

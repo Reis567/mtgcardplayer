@@ -62,6 +62,10 @@
     .cd-fact .mana { width: 1.3rem; height: 1.3rem; margin: 0 1px; }
     .gem { width: 9px; height: 9px; border-radius: 2px; transform: rotate(45deg); background: currentColor; flex: none; }
 
+    .cd-banned { display: flex; align-items: center; gap: 10px; margin: 16px 0 14px; padding: 11px 16px; color: #f0a093; background: var(--blood-wash); border: 1px solid rgba(207, 86, 69, .45); border-radius: var(--radius); font-size: .95rem; }
+    .cd-banned .icon { flex: none; width: 1.25em; height: 1.25em; }
+    .cd-banned strong { color: #f6b8ad; }
+
     .cd-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
     .cd-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 30px; margin-top: 26px; padding-top: 22px; border-top: 2px solid var(--line-soft); align-items: start; }
     .cd-meta .label { display: block; margin-bottom: 10px; }
@@ -192,6 +196,9 @@
                 {% if card.mana_cost %}<span class="cd-cost" data-mana="{{ card.mana_cost }}">{{ card.mana_cost|mana }}</span>{% endif %}
             </div>
             <div class="cd-type">{{ card.type_line }}</div>
+            {% if commander_status == 'banned' %}
+            <div class="cd-banned" role="note">{% icon 'prohibit' %}<span><strong>Banida no Commander.</strong> Esta carta está na lista de banidas do formato.</span></div>
+            {% endif %}
 
             {% if card.oracle_text or card.power or card.loyalty %}
             <div class="panel cd-text">
@@ -237,11 +244,13 @@
 
             <div class="cd-meta">
                 <div>
-                    <span class="label">Legalidade <span class="dim" style="letter-spacing: 0; text-transform: none; font-weight: 400">&middot; estimativa, confira na Scryfall</span></span>
+                    <span class="label">Legalidade</span>
                     <div class="cd-chips">
-                        {% for format, legal in formats_legal.items %}
-                        {% if legal %}<span class="chip chip-moss">{% icon 'check-circle' %} {{ format }}</span>{% else %}<span class="chip dim">{% icon 'prohibit' %} {{ format }}</span>{% endif %}
-                        {% endfor %}
+                        {% if commander_status == 'banned' %}<span class="chip chip-blood">{% icon 'prohibit' %} Banida no Commander</span>
+                        {% elif commander_status == 'legal' %}<span class="chip chip-moss">{% icon 'check-circle' %} Válida no Commander</span>
+                        {% elif commander_status == 'not_legal' %}<span class="chip dim">{% icon 'prohibit' %} Não vale no Commander</span>
+                        {% else %}<span class="small dim">Sem informação de legalidade para esta carta.</span>{% endif %}
+                        {% if game_changer %}<span class="chip chip-brass" title="Está na lista de Game Changers do Commander">{% icon 'star' %} Game Changer</span>{% endif %}
                     </div>
                 </div>
                 <div>
