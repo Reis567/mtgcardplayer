@@ -3,7 +3,7 @@ import re
 import uuid
 
 from django.conf import settings
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
@@ -210,38 +210,47 @@ class ProfileEditView(ProfileFormView):
     editing = True
 
 
+HISTORY_PAGE = 15
+HISTORY_FILTERS = [('', 'Todas'), ('won', 'Vitórias'), ('lost', 'Derrotas'), ('none', 'Sem resultado')]
+
+
 class ProfileDetailView(View):
-    """Pagina do jogador: decks e historico."""
+    """Pagina do jogador: numeros, decks, adversarios e historico de partidas."""
 
     def get(self, request, slug):
         if not has_table_access(request):
             return redirect('login')
+        from django.core.paginator import Paginator
         from decks.models import Deck
-        from game.models import GamePlayer
+        from game.stats import player_history
 
         profile = get_object_or_404(PlayerProfile, slug=slug)
-        seats = GamePlayer.objects.filter(player=profile)
-        stats = seats.aggregate(
-            played=Count('id', filter=Q(game__status='finished')),
-            won=Count('id', filter=Q(game__status='finished', has_won=True)),
-            total=Count('id'),
-        )
-        stats['win_rate'] = round(100 * stats['won'] / stats['played']) if stats['played'] else None
+        current = get_current_player(request)
+        history = player_history(profile)
+
+        # Encerrar e voltar so aparecem para quem esta na partida
+        for seat in history['live']:
+            seat.can_close = bool(current) and (
+                current.pk == profile.pk or any(other.pk == current.pk for other in seat.others))
+
+        result = request.GET.get('resultado', '')
+        if result not in ('won', 'lost', 'none'):
+            result = ''
+        past = [seat for seat in history['seats'] if seat.result != 'live' and (not result or seat.result == result)]
+        page = Paginator(past, HISTORY_PAGE).get_page(request.GET.get('pagina'))
 
         decks = Deck.visible().filter(owner=profile).select_related('commander', 'partner_commander')
-        recent = seats.select_related('game', 'deck__commander').order_by('-game__created_at')[:8]
-        current = get_current_player(request)
-        # Em andamento, sem limite de data: partida esquecida aberta precisa ter como encerrar
-        live = list(seats.exclude(game__status='finished').select_related(
-            'game__lobby', 'deck__commander').prefetch_related('game__players').order_by('-game__created_at'))
-        for seat in live:
-            seat.can_close = bool(current) and any(gp.player_id == current.pk for gp in seat.game.players.all())
+        totals = history['totals']
         return render(request, 'accounts/profile_detail.html', {
             'profile': profile,
-            'stats': stats,
+            'history': history,
+            'totals': totals,
+            'finished_total': totals['games'] - totals['live'],
             'decks': decks,
-            'recent': recent,
-            'live': live,
+            'page': page,
+            'result': result,
+            'filters': [(key, label, totals[key] if key else totals['games'] - totals['live'])
+                        for key, label in HISTORY_FILTERS],
             'is_me': bool(current and current.pk == profile.pk),
             'active_page': 'profile',
         })

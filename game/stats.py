@@ -306,3 +306,125 @@ def build_summary(game, seats):
         'turn_average': (turn_total / turn_count) if turn_count else None,
         'turns_measured': turn_count,
     }
+
+
+# --------------------------------------------------------------------------------------
+# Historico de um jogador
+# --------------------------------------------------------------------------------------
+
+COLOR_NAMES = {'W': 'Branco', 'U': 'Azul', 'B': 'Preto', 'R': 'Vermelho', 'G': 'Verde', 'C': 'Incolor'}
+
+
+def _rate(won, decided):
+    return round(100 * won / decided) if decided else None
+
+
+def _tally():
+    return {'games': 0, 'won': 0, 'lost': 0, 'none': 0, 'live': 0}
+
+
+def _count(tally, result):
+    tally['games'] += 1
+    tally[result] += 1
+
+
+def _finish(tally):
+    tally['decided'] = tally['won'] + tally['lost']
+    tally['rate'] = _rate(tally['won'], tally['decided'])
+    return tally
+
+
+# Campos que estas paginas nao leem e custam caro para montar em centenas de linhas
+_HEAVY = ('counters', 'recent_action_ids')
+
+
+def player_history(profile):
+    """Tudo o que o perfil mostra sobre as partidas de um jogador, em tres consultas.
+
+    Vitoria e derrota so existem em partida que terminou com vencedor. Partida encerrada
+    a mao fica como "sem resultado" e partida aberta como "em andamento"; nenhuma das
+    duas entra no aproveitamento.
+    """
+    from .models import GamePlayer
+
+    seats = list(GamePlayer.objects.filter(player=profile).select_related(
+        'game__winner__player', 'game__lobby', 'deck__commander', 'deck__partner_commander',
+    ).defer(*_HEAVY, 'game__table_state', 'game__winner__counters', 'game__winner__recent_action_ids',
+            'deck__raw_decklist', 'deck__validation_errors').order_by('-game__created_at'))
+    table = {}
+    for other in GamePlayer.objects.filter(game__players__player=profile).select_related('player').defer(*_HEAVY):
+        table.setdefault(other.game_id, []).append(other)
+    ends = last_plays([seat.game for seat in seats])
+
+    totals = _tally()
+    decks, colors, rivals, sizes = {}, {}, {}, {}
+    seconds_total, timed = 0, []
+    for seat in seats:
+        game = seat.game
+        result = seat_result(game, seat)
+        everyone = table.get(game.id, [seat])
+        seat.result = result
+        seat.others = [other.player for other in everyone if other.player_id != profile.id]
+        seat.table_size = len(everyone)
+        seat.seconds = play_seconds(game, ends.get(game.id))
+        seat.duration = format_duration(seat.seconds) if seat.seconds >= 60 else None
+        seat.when = game.created_at
+        _count(totals, result)
+
+        seconds_total += seat.seconds
+        if game.status == 'finished' and seat.seconds >= 60:
+            timed.append(seat.seconds)
+
+        entry = decks.setdefault(seat.deck_id, dict(_tally(), deck=seat.deck, last=game.created_at))
+        _count(entry, result)
+        for letter in ([c for c in 'WUBRG' if c in (seat.deck.color_identity or '').upper()] or ['C']):
+            _count(colors.setdefault(letter, dict(_tally(), letter=letter, name=COLOR_NAMES[letter])), result)
+        _count(sizes.setdefault(seat.table_size, dict(_tally(), size=seat.table_size)), result)
+        for other in everyone:
+            if other.player_id == profile.id:
+                continue
+            rival = rivals.setdefault(other.player_id, dict(_tally(), player=other.player, their_wins=0))
+            _count(rival, result)
+            if game.status == 'finished' and (other.has_won or game.winner_id == other.id):
+                rival['their_wins'] += 1
+
+    _finish(totals)
+
+    # Sequencias so olham partidas com vencedor, da mais nova para a mais antiga
+    decided = [seat.result for seat in seats if seat.result in (RESULT_WON, RESULT_LOST)]
+    streak_kind, streak = (decided[0], 0) if decided else (None, 0)
+    for result in decided:
+        if result != streak_kind:
+            break
+        streak += 1
+    best, run = 0, 0
+    for result in decided:
+        run = run + 1 if result == RESULT_WON else 0
+        best = max(best, run)
+
+    deck_rows = sorted((_finish(entry) for entry in decks.values()),
+                       key=lambda entry: (-entry['games'], -entry['won'], entry['deck'].name.lower()))
+    color_rows = sorted((_finish(entry) for entry in colors.values()),
+                        key=lambda entry: (-entry['games'], 'WUBRGC'.index(entry['letter'])))
+    for entry in color_rows:
+        entry['share'] = round(100 * entry['games'] / totals['games']) if totals['games'] else 0
+    rival_rows = sorted((_finish(entry) for entry in rivals.values() if entry['player'].active),
+                        key=lambda entry: (-entry['games'], entry['player'].nickname.lower()))
+    size_rows = [_finish(sizes[size]) for size in sorted(sizes)]
+
+    return {
+        'seats': seats,
+        'live': [seat for seat in seats if seat.result == RESULT_LIVE],
+        'totals': totals,
+        'streak': streak,
+        'streak_kind': streak_kind,
+        'best_streak': best,
+        'form': [seat.result for seat in seats if seat.result != RESULT_LIVE][:10],
+        'time_total': format_duration(seconds_total) if seconds_total >= 60 else None,
+        'time_average': format_duration(sum(timed) / len(timed)) if timed else None,
+        'first_game': seats[-1].game.created_at if seats else None,
+        'decks': deck_rows,
+        'colors': color_rows,
+        'rivals': rival_rows,
+        'sizes': size_rows,
+    }
