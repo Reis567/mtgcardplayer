@@ -195,6 +195,7 @@ class AbilityActionTests(AssistentesBase):
         self.assertEqual(preview['steps'][0]['text'], 'lealdade 5 \u2192 6')
         self.assertTrue(self.activate(self.a, walker, preview)['success'])
         self.assertEqual(self.counters(walker), {'loyalty': 6})
+        self.assertTrue(any('de lealdade em Ob Nixilis' in text for text in self.log()), self.log())   # ASSIST-2
         self.assertEqual((self.hand(), self.life()), (cards + 1, 39))
         self.assertTrue(self.act(self.a, 'undo')['success'])
         self.assertEqual(self.counters(walker), {})
@@ -664,6 +665,7 @@ class CounterActionTests(AssistentesBase):
         self.assertEqual((named['energy'], named['storm']), (3, 5))             # storm nao prolifera
         line = next(text for text in self.log() if 'proliferou' in text)
         self.assertIn('Walking Ballista (+1/+1)', line)
+        self.assertIn('Jace Beleren (lealdade)', line)        # o registro fala portugues (ASSIST-2)
         self.assertEqual(consumers._undo[str(self.game.id)][-1]['label'], 'proliferar')
         self.assertTrue(self.act(self.a, 'undo')['success'])
         self.assertEqual(self.counters(theirs), {'loyalty': 4})
