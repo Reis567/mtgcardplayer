@@ -1232,6 +1232,33 @@
         .cf-life button.is-default:not(:disabled) { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); border-color: var(--brass-hi); }
         .cf-life button.is-default:hover:not(:disabled) { color: #1a1406; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); border-color: var(--brass-hi); filter: brightness(1.08); }
         .cf-life .cf-hint { min-height: 0; margin-top: 8px; }
+
+        /* CONFORTO: marcadores de jogador com nome (energia, experiencia, radiacao, storm, ingressos, outro) */
+        .cf-named { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; flex-shrink: 0; margin: -1px 2px 5px; }
+        .cf-named:empty { display: none; }
+        .cf-named .cf-add { display: none; border-style: dashed; }
+        @media (max-width: 640px) { .cf-named .cf-add { display: inline-flex; } }
+        @media (min-width: 641px) { .cf-named:not(:has(.cf-chip:not(.cf-add))) { display: none; } }
+        .cf-chip { --c: var(--bone-2); display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 22px; padding: 0 8px 0 6px;
+            font-size: .72rem; font-weight: 600; color: var(--bone); background: color-mix(in srgb, var(--c) 16%, var(--ink-0));
+            border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: 999px; transition: background .14s, transform .12s var(--ease); }
+        .cf-chip .icon { flex: none; width: 12px; height: 12px; color: var(--c); }
+        .cf-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone-2); }
+        .cf-chip b { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .cf-chip.is-readonly { cursor: default; }
+        button.cf-chip:hover { background: color-mix(in srgb, var(--c) 30%, var(--ink-0)); }
+        button.cf-chip:active { transform: scale(.95); }
+        .cf-chip.cf-energy { --c: #e9c558; }
+        .cf-chip.cf-experience { --c: var(--sky); }
+        .cf-chip.cf-rad { --c: #9fd356; }
+        .cf-chip.cf-storm { --c: var(--amethyst); }
+        .cf-chip.cf-tickets { --c: #e08a5b; }
+        .cf-chip.cf-other { --c: var(--bone-2); }
+        @container area (max-width: 560px) { .cf-chip:not(.cf-other) span { display: none; } }
+        .generic-counters .cf-named-add { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; color: var(--bone-2);
+            background: transparent; border: 1px dashed var(--bone-3); transition: color .14s, border-color .14s, transform .12s var(--ease); }
+        .generic-counters .cf-named-add .icon { width: 11px; height: 11px; }
+        .generic-counters .cf-named-add:hover { color: var(--brass-hi); border-color: var(--brass); transform: scale(1.15); }
         /* ===== CONFORTO: fim do bloco ===== */
 
         /* Avisos rapidos */
@@ -8845,6 +8872,121 @@
         }, true);
 
         window.addEventListener('resize', closeLifeBox);
+
+        // CONFORTO: marcadores de jogador com nome. Ficam gravados na partida (todos veem na hora) e
+        // aparecem numa linha logo abaixo do cabecalho de quem tem algum. Nos seus: clique soma 1,
+        // botao direito tira 1. O "+" ao lado dos marcadores coloridos abre a lista.
+        const CF_NAMED = [
+            ['energy', 'Energia', 'lightning'], ['experience', 'Experiência', 'star'], ['rad', 'Radiação', 'atom'],
+            ['storm', 'Storm', 'tornado'], ['tickets', 'Ingressos', 'bookmark'], ['other', 'Outro', 'tag'],
+        ];
+
+        function cfNamedOf(seat) {
+            return ((gameState && gameState.named_counters) || {})[seat] || {};
+        }
+
+        function cfNamedLabel(kind, data) {
+            if (kind === 'other') return data.other_name || 'Marcador';
+            return CF_NAMED.find(entry => entry[0] === kind)[1];
+        }
+
+        function applyNamedCounters() {
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const area = document.getElementById(`playerArea-${seat}`);
+                const header = area && area.querySelector('.player-header');
+                if (!header) return;
+                const mine = seat === mySeat;
+                const data = cfNamedOf(seat);
+                const html = CF_NAMED.filter(([kind]) => data[kind] > 0).map(([kind, , icon]) => {
+                    const label = cfNamedLabel(kind, data);
+                    const title = mine ? `${label}: ${data[kind]}. Clique soma 1, botão direito tira 1.` : `${label} de ${player.nickname}: ${data[kind]}`;
+                    const inner = `${UI.icon(icon)}<span>${escapeHtml(label)}</span><b>${Number(data[kind])}</b>`;
+                    return mine
+                        ? `<button type="button" class="cf-chip cf-${kind}" data-kind="${kind}" title="${escapeHtml(title)}">${inner}</button>`
+                        : `<span class="cf-chip cf-${kind} is-readonly" title="${escapeHtml(title)}">${inner}</span>`;
+                }).join('') + (mine
+                    // Em tela estreita os marcadores coloridos somem do cabecalho: o "+" vem para esta linha
+                    ? `<button type="button" class="cf-chip cf-add" onclick="showNamedMenu(event)" title="Marcadores com nome: energia, experiência, radiação, storm, ingressos ou outro">${UI.icon('plus')}<span>Marcador</span></button>`
+                    : '');
+                let row = area.querySelector('.cf-named');
+                if (!row) {
+                    row = document.createElement('div');
+                    row.className = 'cf-named';
+                    header.after(row);
+                }
+                if (row.dataset.sig !== html) {
+                    row.dataset.sig = html;
+                    row.innerHTML = html;
+                }
+                const colored = mine ? header.querySelector('.generic-counters') : null;
+                if (colored && !colored.querySelector('.cf-named-add')) {
+                    colored.insertAdjacentHTML('beforeend', `<button type="button" class="cf-named-add" onclick="showNamedMenu(event)" title="Marcadores com nome: energia, experiência, radiação, storm, ingressos ou outro">${UI.icon('plus')}</button>`);
+                }
+            });
+        }
+        cfAfterRender.push(applyNamedCounters);
+
+        function cfNamedChange(kind, delta, chip) {
+            if (!sendAction('named_counter', { kind, delta })) return;
+            // O numero anda na hora; o proximo estado do servidor confirma
+            const number = chip && chip.querySelector('b');
+            if (number) {
+                number.textContent = Math.max(0, Number(number.textContent) + delta);
+                chip.closest('.cf-named').dataset.sig = '';
+            }
+        }
+
+        function cfNamedRename() {
+            hideContextMenu();
+            const data = cfNamedOf(mySeat);
+            cfDialog({
+                title: 'Marcador com nome livre', text: 'O nome aparece para a mesa toda, ao lado do seu nome.', okLabel: 'Gravar',
+                input: { value: data.other_name || '', maxLength: 16, placeholder: 'Ex.: Veneno do Leo' },
+                validate: text => text ? '' : 'Dê um nome ao marcador.',
+            }).then(name => {
+                if (name === null) return;
+                sendAction('named_counter', { kind: 'other', delta: data.other > 0 ? 0 : 1, name: name.slice(0, 16) });
+            });
+        }
+
+        function showNamedMenu(e) {
+            e.stopPropagation();
+            const data = cfNamedOf(mySeat);
+            const items = CF_NAMED.map(([kind, label, icon]) => kind === 'other' && !data.other_name
+                ? { label: 'Outro, com nome livre...', icon, action: 'cfNamedRename();' }
+                : { label: `${escapeHtml(cfNamedLabel(kind, data))} +1`, icon, action: `cfNamedChange('${kind}', 1); hideContextMenu();` });
+            const have = CF_NAMED.filter(([kind]) => data[kind] > 0);
+            if (have.length) items.push({ divider: true });
+            have.forEach(([kind]) => {
+                const label = escapeHtml(cfNamedLabel(kind, data));
+                items.push({ label: `Tirar 1 de ${label} (${Number(data[kind])})`, icon: 'minus-circle', action: `cfNamedChange('${kind}', -1); hideContextMenu();` });
+                items.push({ label: `Zerar ${label}`, icon: 'eraser', action: `cfNamedChange('${kind}', -1000); hideContextMenu();` });
+            });
+            if (data.other_name) {
+                items.push({ divider: true });
+                items.push({ label: 'Trocar o nome do marcador livre...', icon: 'pencil-simple', action: 'cfNamedRename();' });
+            }
+            showContextMenu(e, items);
+        }
+
+        function cfNamedChip(e) {
+            return e.target.closest ? e.target.closest('.cf-named button.cf-chip[data-kind]') : null;
+        }
+        document.addEventListener('click', function(e) {
+            const chip = cfNamedChip(e);
+            if (!chip) return;
+            e.preventDefault();
+            e.stopPropagation();
+            cfNamedChange(chip.dataset.kind, 1, chip);
+        }, true);
+        document.addEventListener('contextmenu', function(e) {
+            const chip = cfNamedChip(e);
+            if (!chip) return;
+            e.preventDefault();
+            e.stopPropagation();
+            cfNamedChange(chip.dataset.kind, -1, chip);
+        }, true);
         // ===== CONFORTO: fim do bloco =====
 
         // ===== UNTAP ALL =====
