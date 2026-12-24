@@ -70,6 +70,12 @@
     .limits li { display: flex; gap: 10px; font-size: .88rem; line-height: 1.4; color: var(--bone-2); }
     .limits .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--bone-3); }
     .limits-note { margin: 12px 0 0; font-size: .84rem; color: var(--bone-3); }
+    .limits-box > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; cursor: pointer; }
+    .limits-box > summary::-webkit-details-marker { display: none; }
+    .limits-box > summary h2 { margin: 0; }
+    .limits-box[open] > summary { margin-bottom: 12px; }
+    .limits-box .limits-caret { flex: none; color: var(--bone-3); transition: transform .15s; }
+    .limits-box[open] .limits-caret { transform: rotate(180deg); }
 
     /* Comecar */
     .solo-start { display: flex; align-items: center; gap: 18px; margin-top: 22px; padding: 16px 20px; }
@@ -115,8 +121,11 @@
         .speed { grid-template-columns: minmax(0, 1fr); }
         .speed span { display: flex; align-items: baseline; gap: 10px; }
         .speed small { margin: 0; }
-        .solo-start { flex-wrap: wrap; gap: 12px; padding: 14px 16px; }
+        /* celular: o botao de comecar fica preso embaixo, a pagina inteira nao precisa ser atravessada */
+        .solo-start { position: sticky; bottom: 8px; z-index: 30; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
         .solo-start > .icon { display: none; }
+        .solo-start-text strong { font-size: .95rem; }
+        .solo-start-text span { display: none; }
         .solo-start .btn { width: 100%; }
         .modal.pick { padding: 0; align-items: stretch; }
         .pick-box { width: 100%; max-height: none; height: 100%; border-radius: 0; border-width: 0; box-shadow: none; }
@@ -140,6 +149,9 @@
     {% if error %}
     <p class="notice notice-error" id="soloError" style="margin-bottom: 18px">{% icon 'warning-circle' %}<span>{{ error }}</span></p>
     {% endif %}
+    {% if notice %}
+    <p class="notice" id="soloNotice" style="margin-bottom: 18px">{% icon 'warning' %}<span>{{ notice }}</span></p>
+    {% endif %}
 
     {% if decks %}
     <form method="post" id="soloForm" autocomplete="off">
@@ -158,13 +170,13 @@
                 </div>
                 <p class="limits-note">Dá para mudar o ritmo, pausar os bots ou forçar um bot a passar a qualquer momento, dentro da partida.</p>
             </section>
-            <section class="panel">
-                <h2>{% icon 'info' %} O que o bot ainda não faz</h2>
+            <details class="panel limits-box" id="soloLimits" open>
+                <summary><h2>{% icon 'info' %} O que o bot ainda não faz</h2>{% icon 'caret-down' 'limits-caret' %}</summary>
                 <ul class="limits">
                     {% for line in limits %}<li>{% icon 'minus-circle' %}<span>{{ line }}</span></li>{% endfor %}
                 </ul>
                 <p class="limits-note">Ele não olha a sua mão nem o seu grimório. O combate com o bot tem conta de dano; o resto da mesa é você quem move, como sempre.</p>
-            </section>
+            </details>
         </div>
 
         <div class="panel solo-start">
@@ -303,6 +315,8 @@
     }
 
     // ---- janela de escolha de deck
+    const limitsBox = document.getElementById('soloLimits');
+    if (limitsBox && window.matchMedia('(max-width: 640px)').matches) limitsBox.removeAttribute('open');
     const modal = document.getElementById('pickModal');
     const list = document.getElementById('pickList');
     const search = document.getElementById('pickSearch');
