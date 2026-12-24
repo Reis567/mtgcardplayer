@@ -59,6 +59,9 @@
     .table-cta { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 8px; padding: 16px 20px; white-space: nowrap; }
     .table-free { font-size: .84rem; font-weight: 600; color: var(--moss); }
     .table-card.is-full { opacity: .62; }
+    /* REPLAY: partidas dos outros em andamento, para assistir */
+    .watch-card .table-free { display: inline-flex; align-items: center; gap: 7px; color: var(--bone-2); }
+    .watch-card .table-body h3 { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .table-card.is-full .table-free { color: var(--bone-3); }
     .table-empty { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border: var(--bw) dashed var(--line); border-radius: var(--radius-lg); color: var(--bone-2); }
     .table-empty > .icon { width: 30px; height: 30px; flex: none; color: var(--ink-4); }
@@ -271,6 +274,36 @@
                 </div>
                 {% endif %}
             </section>
+
+            {# REPLAY: partidas dos outros que estao rolando; abrir uma delas e entrar como espectador #}
+            {% if watch_games %}
+            <section id="assistir">
+                <div class="block-title">
+                    <h2>{% icon 'eye' %} Partidas em andamento</h2>
+                    <span class="tiny dim">quem assiste não vê a mão de ninguém</span>
+                </div>
+                <div class="stack">
+                    {% for game in watch_games %}
+                    <a href="{% url 'game_play' game.id %}" class="table-card watch-card reveal" style="--i: {{ forloop.counter0 }}" title="Assistir a esta partida">
+                        <div class="table-art">
+                            {% if game.art %}<img src="{{ game.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
+                        </div>
+                        <div class="table-body">
+                            <h3><span class="dot dot-on"></span><span class="truncate">{{ game.title }}</span></h3>
+                            <div class="table-seats">
+                                {% for seat in game.seats %}{% avatar seat.player 'sm' %}{% endfor %}
+                                <span class="table-who truncate">{% for seat in game.seats %}{{ seat.player.nickname }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                            </div>
+                        </div>
+                        <div class="table-cta">
+                            <span class="table-free">Turno {{ game.turn_number }} &middot; começou há {{ game.since }}</span>
+                            <span class="btn btn-ghost btn-sm">{% icon 'eye' %} Assistir</span>
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endif %}
 
             <section id="decks">
                 <div class="block-title">

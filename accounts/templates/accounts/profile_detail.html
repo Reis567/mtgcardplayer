@@ -213,6 +213,11 @@
                                 <a href="{% url 'game_play' seat.game_id %}" class="btn btn-success btn-sm">{% icon 'play' %} Voltar</a>
                                 {% include 'game/_close_form.html' with game_id=seat.game_id next=request.path %}
                             </span>
+                            {% elif player %}
+                            {# REPLAY: quem nao esta nesta partida pode assistir (entra como espectador) #}
+                            <span class="live-item-actions">
+                                <a href="{% url 'game_play' seat.game_id %}" class="btn btn-ghost btn-sm" title="Assistir sem ver a mão de ninguém">{% icon 'eye' %} Assistir</a>
+                            </span>
                             {% endif %}
                         </div>
                         {% if forloop.last and forloop.counter > 5 %}</details>{% endif %}
