@@ -197,3 +197,36 @@ validação de zona, fileira, quantidade de tokens e cor do avatar.)
 2. Enviar só o que mudou em vez do estado completo.
 3. Testes para o consumer do jogo e para o validador.
 4. Redis como fila de mensagens se o público crescer.
+
+## 9. Situação do roteiro em 24/12/2026
+
+**Etapa 2 — conforto de jogo: feita.** Vida digitável (perder, ganhar, definir) e botões de 5,
+dano de comandante e veneno numa janela própria, desvirar automático no início do turno e compra
+automática opcional (cada jogador liga ou desliga a sua), aviso de "sua vez" com som, mão aberta por padrão, duplo clique joga a carta,
+mulligan London no servidor, janelas da própria mesa no lugar de `alert` e `confirm`, desfazer a
+última ação e marcadores de jogador com nome (energia, experiência, storm e os que a mesa criar).
+
+**Etapa 3 — completude: feita, menos o replay.**
+
+- Decks: editor completo, importação nos formatos do Moxfield e do Archidekt (com dupla de
+  comandantes e arte escolhida), banlist e legalidade conferidas, exportação que reimporta igual.
+- Mesa: busca de fichas oficiais no Scryfall, anexar carta a carta, carta e ficha viradas para
+  baixo, cópia de carta, "Respondo" e "Sem resposta", declaração simples de atacantes,
+  espectadores (entram pelo endereço da partida, sem ver a mão de ninguém).
+- Toque: mesa adaptada a celular e tablet (um jogador por vez no celular, painel da carta por
+  toque, toque longo abre o menu, arrastar com o dedo).
+- Conta por jogador: perfis com foto e PIN opcional (ver `docs/VISUAL-E-PERFIS.md`).
+- Falta: replay a partir do log.
+
+**Etapa 4 — estrutura: só os testes.** O consumer da partida e o validador de decks têm testes
+(284 no total). Continuam por fazer: separar `game.html` em arquivos estáticos, enviar só o que
+mudou em vez do estado completo e Redis como fila de mensagens.
+
+**Fora do roteiro, feito no caminho:** identidade visual escura com amarelo como único destaque,
+catálogo com impressão principal marcada (busca rápida), análises nas páginas de jogador,
+partida e deck, encerrar partida à mão, reações com voz, setas e marcadores sincronizados,
+reorganização da mesa quando alguém perde.
+
+**Conferência:** além dos testes do Django, a mesa é conferida no navegador por roteiros
+automáticos (dois a quatro jogadores, com queda e volta de conexão, e em tela de celular).
+Aparelho de verdade e Safari do iPhone ainda não foram testados.
