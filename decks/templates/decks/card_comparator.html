@@ -12,26 +12,26 @@
     .slot.is-missing .slot-miss { display: inline; }
     .slots-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
 
-    .verdict { position: relative; display: flex; align-items: center; gap: 22px; padding: 26px 28px; overflow: hidden; border-color: rgba(212, 168, 75, .45); }
+    .verdict { position: relative; display: flex; align-items: center; gap: 22px; padding: 26px 28px; overflow: hidden; border-color: var(--line); }
     .verdict ~ .verdict { display: none; }
     .verdict-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; opacity: .26; -webkit-mask-image: linear-gradient(270deg, #000, transparent 70%); mask-image: linear-gradient(270deg, #000, transparent 70%); pointer-events: none; }
     .verdict > :not(.verdict-bg) { position: relative; }
-    .verdict-medal { display: grid; place-items: center; width: 64px; height: 64px; flex: none; color: #1a1406; background: linear-gradient(160deg, var(--brass-hi), var(--brass) 60%, var(--brass-lo)); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+    .verdict-medal { display: grid; place-items: center; width: 64px; height: 64px; flex: none; color: #17132b; background: var(--w); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
     .verdict-medal .icon { width: 30px; height: 30px; }
     .verdict h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); }
 
     .duel { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
-    .duel-col { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); min-width: 0; }
-    .duel-col.is-best { border-color: rgba(212, 168, 75, .6); box-shadow: var(--shadow-1), 0 0 0 1px rgba(212, 168, 75, .25), 0 18px 50px rgba(212, 168, 75, .08); }
+    .duel-col { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); min-width: 0; }
+    .duel-col.is-best { border-color: var(--line); box-shadow: var(--shadow-1), 0 0 0 1px var(--brass-wash), 0 18px 50px var(--brass-wash); }
     .duel-art { width: min(100%, 260px); margin: 0 auto; }
     .duel-name { font-family: var(--font-display); font-size: 1.22rem; line-height: 1.15; }
     .duel-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
     .duel-cost .mana { width: 19px; height: 19px; }
     .duel-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .duel-stats > div { padding: 10px 6px; text-align: center; background: var(--ink-0); border: 1px solid var(--line-soft); border-radius: 10px; }
+    .duel-stats > div { padding: 10px 6px; text-align: center; background: var(--ink-0); border: 2px solid var(--line-soft); border-radius: 10px; }
     .duel-stats b { display: block; font-size: 1.3rem; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
     .duel-stats small { font-size: .64rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--bone-3); }
-    .duel-col .oracle { font-size: .88rem; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+    .duel-col .oracle { font-size: .88rem; padding-top: 12px; border-top: 2px solid var(--line-soft); }
     .suggest-item .mana { width: 16px; height: 16px; border-radius: 50%; }
     .card-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .82rem; }
     .card-blank .icon { width: 30px; height: 30px; color: var(--ink-4); }
@@ -45,8 +45,8 @@
     .versus td.is-best .icon { width: .85em; height: .85em; margin-left: 4px; }
 
     .insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
-    .insight { display: flex; gap: 14px; padding: 16px; background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius); }
-    .insight-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 11px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .28); }
+    .insight { display: flex; gap: 14px; padding: 16px; background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius); }
+    .insight-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 11px; color: var(--brass-hi); background: var(--brass-wash); border: var(--bw) solid var(--line); }
     .insight-icon .icon { width: 21px; height: 21px; }
     .insight h3 { font-size: 1.02rem; margin-bottom: 4px; }
     .insight p { margin: 0; color: var(--bone-2); font-size: .9rem; }

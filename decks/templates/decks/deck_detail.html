@@ -7,7 +7,7 @@
 {% block extra_css %}
 <style>
     .deck-page {
-        --mana-w: #e6dfc0; --mana-u: #5d9fdb; --mana-b: #8d7f93; --mana-r: #dc6650; --mana-g: #5fa873; --mana-c: #9aa5a1;
+        --mana-w: #ffc83d; --mana-u: #4a97ff; --mana-b: #8a68f5; --mana-r: #f6553f; --mana-g: #1fbd8c; --mana-c: #b9b3c9;
         --player: {{ deck.owner.avatar_color|default:'#c9a24b' }};
     }
 
@@ -22,7 +22,7 @@
     .deck-hero-art::after {
         content: ''; position: absolute; inset: 0;
         background:
-            linear-gradient(90deg, var(--ink-2) 0%, rgba(19, 27, 25, .93) 34%, rgba(19, 27, 25, .55) 68%, rgba(19, 27, 25, .2) 100%),
+            linear-gradient(90deg, var(--ink-2) 0%, rgba(255, 249, 234, .93) 34%, rgba(255, 249, 234, .55) 68%, rgba(255, 249, 234, .2) 100%),
             linear-gradient(180deg, transparent 45%, var(--ink-2) 100%);
     }
     .deck-hero-inner { position: relative; display: flex; align-items: center; gap: 38px; padding: 34px 38px; }
@@ -60,7 +60,7 @@
     .type-block { margin-bottom: 20px; }
     .type-head {
         display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 12px 8px; margin-bottom: 2px;
-        background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--bone);
+        background: none; border: 0; border-bottom: 2px solid var(--line); color: var(--bone);
         font-family: var(--font-display); font-size: 1.06rem; text-align: left; cursor: pointer; break-after: avoid;
     }
     .type-head > .icon { color: var(--brass); }
@@ -80,14 +80,14 @@
     .color-meter .mana { width: 22px; height: 22px; margin: 0; }
     .color-meter .progress > span { background: var(--c); }
     .color-meter b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; font-size: .88rem; }
-    .type-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: .92rem; }
+    .type-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 2px solid var(--line-soft); font-size: .92rem; }
     .type-line:last-child { border-bottom: 0; padding-bottom: 0; }
     .type-line:first-child { padding-top: 0; }
     .type-line .icon { color: var(--brass); }
     .type-line b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 
     /* Partidas do deck */
-    .is-won { --c: var(--brass); } .is-lost { --c: var(--blood); } .is-none { --c: #56625d; } .is-live { --c: var(--moss); }
+    .is-won { --c: var(--brass); } .is-lost { --c: var(--blood); } .is-none { --c: #b9b3c9; } .is-live { --c: var(--moss); }
     .record-bar { display: flex; gap: 2px; height: 10px; border-radius: 6px; overflow: hidden; }
     .record-bar span { min-width: 4px; border-radius: 2px; background: var(--c); }
     .record-keys { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; color: var(--bone-2); font-size: .86rem; }
@@ -98,7 +98,7 @@
     .form-dots { display: inline-flex; flex-wrap: wrap; gap: 4px; }
     .form-dots i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: #10100c; background: var(--c); }
     .form-dots i.is-none { color: var(--bone); }
-    .match-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 22px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+    .match-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 22px; margin-top: 20px; padding-top: 18px; border-top: 2px solid var(--line-soft); }
     .match-facts .stat-value { font-size: 1.25rem; white-space: nowrap; }
     .match-facts .stat-label { letter-spacing: .1em; }
     .matches-block { margin-top: 26px; }
@@ -113,7 +113,7 @@
     .versus { text-align: right; line-height: 1.2; white-space: nowrap; }
     .versus b { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
     .versus i { font-style: normal; color: var(--bone-3); margin: 0 3px; }
-    .panel-note { padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 1px solid var(--line-soft); }
+    .panel-note { padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 2px solid var(--line-soft); }
     .pilot-rate { color: var(--bone-2); font-size: .86rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .pilot-rate b { color: var(--bone); font-weight: 600; }
     .tab-count { font-size: .74rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
@@ -128,7 +128,7 @@
     .unseen p { margin: 10px 0 0; color: var(--bone-2); font-size: .86rem; line-height: 1.6; }
 
     /* Lateral: preco e destaques */
-    .curve-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); color: var(--bone-2); font-size: .88rem; }
+    .curve-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 2px solid var(--line-soft); color: var(--bone-2); font-size: .88rem; }
     .curve-note b { color: var(--bone); font-weight: 600; font-variant-numeric: tabular-nums; }
     .price-total { font-size: 1.7rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
     .price-list { margin-top: 14px; }
@@ -146,13 +146,13 @@
 
     .card-preview { position: fixed; z-index: 300; width: 250px; pointer-events: none; opacity: 0; transform: scale(.97); transition: opacity .12s, transform .12s; }
     .card-preview.is-visible { opacity: 1; transform: none; }
-    .card-preview img { width: 100%; display: block; border-radius: 4.6% / 3.3%; box-shadow: 0 24px 60px rgba(0, 0, 0, .7); }
+    .card-preview img { width: 100%; display: block; border-radius: 4.6% / 3.3%; box-shadow: var(--shadow-2); }
 
     @media (max-width: 1020px) {
         .side-stack { position: static; }
     }
     @media (max-width: 760px) {
-        .deck-hero-art::after { background: linear-gradient(180deg, rgba(19, 27, 25, .55) 0%, rgba(19, 27, 25, .92) 46%, var(--ink-2) 100%); }
+        .deck-hero-art::after { background: linear-gradient(180deg, rgba(255, 249, 234, .55) 0%, rgba(255, 249, 234, .92) 46%, var(--ink-2) 100%); }
         .deck-hero-inner { flex-direction: column; align-items: flex-start; gap: 22px; padding: 22px 18px; }
         .deck-hero-cards .card-art { width: 150px; }
         .deck-hero-cards .card-art + .card-art { width: 130px; margin-left: -60px; margin-top: 22px; }

@@ -9,7 +9,7 @@
     .finder-main .input-icon > .input { padding-left: 50px; }
     .finder-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px 26px; }
     .finder-row + .finder-row, .finder-main + .finder-row { margin-top: 20px; }
-    .finder-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+    .finder-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding-top: 18px; border-top: 2px solid var(--line-soft); }
 
     .pip-row { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -47,7 +47,7 @@
 
     /* Carta com selos por cima da arte */
     .tile-art { position: relative; }
-    .tile-badge { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink-0) 86%, transparent); border: 1px solid var(--line); color: var(--bone); font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums; backdrop-filter: blur(4px); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+    .tile-badge { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink-0) 86%, transparent); border: var(--bw) solid var(--line); color: var(--bone); font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-1); }
     .tile-badge-tr { top: 9%; right: -7px; }
     .tile-badge-bl { bottom: 7px; left: 7px; }
     .tile-badge .mana { width: 15px; height: 15px; margin: 0; }

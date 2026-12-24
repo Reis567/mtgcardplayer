@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 80" width="640" height="80">
+  <!-- Faixa de blocos geometricos nas cinco cores: a assinatura visual do New XMage -->
+  <rect width="640" height="80" fill="#17132b"/>
+  <!-- 1 listras -->
+  <rect x="0" width="80" height="80" fill="#fff9ea"/>
+  <path d="M8 0h12v80H8zM32 0h12v80H32zM56 0h12v80H56z" fill="#4a97ff"/>
+  <!-- 2 serra -->
+  <rect x="80" width="80" height="80" fill="#f6553f"/>
+  <path d="M80 80V30l27 22V30l27 22V30l26 22v28z" fill="#17132b"/>
+  <!-- 3 anel -->
+  <rect x="160" width="80" height="80" fill="#ffc83d"/>
+  <circle cx="200" cy="40" r="26" fill="#fff9ea" stroke="#17132b" stroke-width="3"/>
+  <circle cx="200" cy="40" r="12" fill="#17132b"/>
+  <!-- 4 grade -->
+  <rect x="240" width="80" height="80" fill="#4a97ff"/>
+  <path d="M240 20h80M240 40h80M240 60h80M260 0v80M280 0v80M300 0v80" stroke="#17132b" stroke-width="5" fill="none"/>
+  <!-- 5 quarto de circulo -->
+  <rect x="320" width="80" height="80" fill="#fff9ea"/>
+  <path d="M320 80V8a72 72 0 0 1 72 72z" fill="#1fbd8c" stroke="#17132b" stroke-width="3"/>
+  <!-- 6 pontos -->
+  <rect x="400" width="80" height="80" fill="#2a2452"/>
+  <g stroke="#17132b" stroke-width="2">
+    <circle cx="418" cy="18" r="8" fill="#fff9ea"/><circle cx="440" cy="18" r="8" fill="#f6553f"/><circle cx="462" cy="18" r="8" fill="#ffc83d"/>
+    <circle cx="418" cy="40" r="8" fill="#f6553f"/><circle cx="440" cy="40" r="8" fill="#4a97ff"/><circle cx="462" cy="40" r="8" fill="#fff9ea"/>
+    <circle cx="418" cy="62" r="8" fill="#1fbd8c"/><circle cx="440" cy="62" r="8" fill="#fff9ea"/><circle cx="462" cy="62" r="8" fill="#8a68f5"/>
+  </g>
+  <!-- 7 escada -->
+  <rect x="480" width="80" height="80" fill="#8a68f5"/>
+  <path d="M480 80V56h20V38h20V20h20V0h20v80z" fill="#fff9ea" stroke="#17132b" stroke-width="3" stroke-linejoin="miter"/>
+  <!-- 8 meia-lua -->
+  <rect x="560" width="80" height="80" fill="#f6553f"/>
+  <path d="M566 80a34 34 0 0 1 68 0z" fill="#ffc83d" stroke="#17132b" stroke-width="3"/>
+  <circle cx="600" cy="24" r="10" fill="#fff9ea" stroke="#17132b" stroke-width="3"/>
+  <!-- divisorias -->
+  <path d="M80 0v80M160 0v80M240 0v80M320 0v80M400 0v80M480 0v80M560 0v80" stroke="#17132b" stroke-width="3"/>
+</svg>

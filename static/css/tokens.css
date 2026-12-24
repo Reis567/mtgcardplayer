@@ -4,45 +4,101 @@
    inclusive na mesa de jogo (que tem a propria folha de estilos).
    ========================================================================== */
 
+/* Direcao "gibi": papel creme, tinta escura no contorno, blocos chapados nas cinco cores
+   do Magic (sol, azul, roxo, vermelho, verde). Nada de degrade nem de brilho: o volume
+   vem do contorno grosso e da sombra dura, como em desenho animado antigo. */
 :root {
-    --ink-0: #080c0b;
-    --ink-1: #0d1312;
-    --ink-2: #131b19;
-    --ink-3: #1a2522;
-    --ink-4: #23312e;
-    --line: #2a3936;
-    --line-soft: rgba(236, 229, 212, .07);
+    /* As cinco cores, mais a tinta do contorno */
+    --tinta: #17132b;
+    --w: #ffc83d;  --w-ink: #8a5a00;  --w-wash: #ffe9a8;
+    --u: #4a97ff;  --u-ink: #1f5fc4;  --u-wash: #cfe3ff;
+    --b: #8a68f5;  --b-ink: #5a3bd1;  --b-wash: #e2d9ff;
+    --r: #f6553f;  --r-ink: #c2301d;  --r-wash: #ffd3cb;
+    --g: #1fbd8c;  --g-ink: #0b7a58;  --g-wash: #c4f1e0;
+    --anil: #2a2452;      /* bloco escuro: barra de cima, telas de entrada */
+    --papel: #f7edd6;
 
-    --bone: #ece5d4;
-    --bone-2: #b8b5a7;
-    --bone-3: #7d857e;
+    /* Superficies, da mais funda (campos) a mais alta */
+    --ink-0: #fffdf6;
+    --ink-1: #f7edd6;
+    --ink-2: #fff9ea;
+    --ink-3: #f3e5c3;
+    --ink-4: #ead7a8;
+    --line: #17132b;
+    --line-soft: rgba(23, 19, 43, .13);
 
-    --brass: #d4a84b;
-    --brass-hi: #efcd80;
-    --brass-lo: #8c6c28;
-    --brass-wash: rgba(212, 168, 75, .12);
+    --bone: #17132b;
+    --bone-2: #48425f;
+    --bone-3: #756f8c;
 
-    --blood: #cf5645;
-    --blood-wash: rgba(207, 86, 69, .14);
-    --moss: #66b57f;
-    --moss-wash: rgba(102, 181, 127, .14);
-    --sky: #6fa8dc;
-    --sky-wash: rgba(111, 168, 220, .14);
+    /* Destaque (nome antigo mantido: era o latao) */
+    --brass: #dc3d27;
+    --brass-hi: #b92a17;
+    --brass-lo: #ff9484;
+    --brass-wash: #ffd9d2;
 
-    --player: var(--brass);
+    --blood: #c2301d;
+    --blood-wash: #ffd3cb;
+    --moss: #0b8a63;
+    --moss-wash: #c4f1e0;
+    --sky: #1f6fe0;
+    --sky-wash: #cfe3ff;
+
+    --player: var(--r);
 
     --font-display: 'Figtree Titulo', 'Figtree', 'Segoe UI', system-ui, sans-serif;
     --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
 
     --radius-sm: 8px;
     --radius: 12px;
-    --radius-lg: 18px;
+    --radius-lg: 16px;
 
-    --shadow-1: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .28);
-    --shadow-2: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 24px 60px rgba(0, 0, 0, .5);
+    --bw: 2.5px;
+    --contorno: var(--bw) solid var(--tinta);
+    --shadow-0: 2px 2px 0 var(--tinta);
+    --shadow-1: 4px 4px 0 var(--tinta);
+    --shadow-2: 7px 7px 0 var(--tinta);
 
-    --nav-h: 64px;
+    --nav-h: 68px;
     --ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Bloco escuro: tudo o que estiver dentro passa a escrever claro. Vale para a barra de cima,
+   as telas de entrada e, por enquanto, a mesa de jogo inteira. */
+:root[data-tema="mesa"], .em-tinta, .nav, .stage {
+    --ink-0: #120f24;
+    --ink-1: #1b1736;
+    --ink-2: #241f47;
+    --ink-3: #2f2959;
+    --ink-4: #3d3570;
+    --line: #554b94;
+    --line-soft: rgba(255, 246, 221, .10);
+
+    --bone: #fff6dd;
+    --bone-2: #cbc4ea;
+    --bone-3: #9189bd;
+
+    --brass: #ffc83d;
+    --brass-hi: #ffdc7c;
+    --brass-lo: #b98a12;
+    --brass-wash: rgba(255, 200, 61, .16);
+
+    --blood: #ff6f5c;
+    --blood-wash: rgba(255, 111, 92, .18);
+    --moss: #34d6a4;
+    --moss-wash: rgba(52, 214, 164, .16);
+    --sky: #6fb0ff;
+    --sky-wash: rgba(111, 176, 255, .16);
+
+    --tinta: #0b0918;
+    --shadow-1: 4px 4px 0 var(--tinta);
+    --shadow-2: 7px 7px 0 var(--tinta);
+}
+:root[data-tema="mesa"] {
+    --player: var(--brass);
+    --felt: #1b1736;
+    --shadow-1: 0 8px 24px rgba(0, 0, 0, .34);
+    --shadow-2: 0 24px 60px rgba(0, 0, 0, .55);
 }
 
 /* ---------- Icones ---------- */
@@ -53,7 +109,7 @@
 .icon-spin { animation: spin 1s linear infinite; }
 
 /* Simbolos de mana (SVG oficial da Scryfall) */
-.mana { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin: 0 .06em; border-radius: 50%; box-shadow: 0 1px 0 rgba(0, 0, 0, .55); }
+.mana { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin: 0 .06em; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--tinta); }
 .mana-row { display: inline-flex; align-items: center; gap: 2px; }
 .mana-lg { width: 1.6em; height: 1.6em; }
 
@@ -62,18 +118,18 @@
     --size: 44px;
     position: relative; display: inline-grid; place-items: center; flex: none;
     width: var(--size); height: var(--size); border-radius: 50%;
-    background: color-mix(in srgb, var(--player) 30%, var(--ink-3));
-    box-shadow: 0 0 0 2px var(--ink-1), 0 0 0 calc(2px + max(2px, var(--size) / 26)) var(--player);
+    background: color-mix(in srgb, var(--player) 70%, #17132b);
+    box-shadow: 0 0 0 max(3px, var(--size) / 15) var(--player), 0 0 0 calc(max(3px, var(--size) / 15) + 2.5px) var(--tinta);
     overflow: hidden; isolation: isolate;
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.avatar-initials { font-family: var(--font-display); font-size: calc(var(--size) * .42); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); line-height: 1; }
+.avatar-initials { font-family: var(--font-display); font-size: calc(var(--size) * .42); font-weight: 700; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); line-height: 1; }
 .avatar-xs { --size: 24px; }
 .avatar-sm { --size: 32px; }
 .avatar-md { --size: 44px; }
 .avatar-lg { --size: 72px; }
 .avatar-xl { --size: 132px; }
-.avatar-empty { background: transparent; box-shadow: none; border: 1.5px dashed var(--line); color: var(--bone-3); }
+.avatar-empty { background: transparent; box-shadow: none; border: 2.5px dashed var(--line); color: var(--bone-3); }
 
 .avatar-stack { display: inline-flex; padding-left: 8px; }
 .avatar-stack .avatar { margin-left: -8px; }

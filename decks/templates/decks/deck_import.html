@@ -15,7 +15,7 @@
     .step + .step::before { content: ''; width: clamp(18px, 6vw, 72px); height: 1px; margin: 0 16px; background: var(--line); transition: background .3s; }
     .step-n {
         display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%;
-        border: 1px solid var(--line); background: var(--ink-0); color: var(--bone-3);
+        border: var(--bw) solid var(--line); background: var(--ink-0); color: var(--bone-3);
         font-variant-numeric: tabular-nums; transition: background .25s, color .25s, border-color .25s;
     }
     .step-n .icon { display: none; width: 15px; height: 15px; }
@@ -36,7 +36,7 @@
     #decklistText { min-height: 350px; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .88rem; }
     .drop-zone {
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 350px; padding: 30px;
-        border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--ink-0); color: var(--bone-2);
+        border: var(--bw) dashed var(--line); border-radius: var(--radius); background: var(--ink-0); color: var(--bone-2);
         text-align: center; cursor: pointer; transition: border-color .2s, background .2s, color .2s;
     }
     .drop-zone > .icon { width: 46px; height: 46px; color: var(--ink-4); transition: color .2s; }
@@ -47,7 +47,7 @@
     .tip > .icon { width: 20px; height: 20px; margin-top: 2px; color: var(--brass); }
     .tip b { display: block; font-weight: 600; }
     .tip span { color: var(--bone-2); font-size: .88rem; }
-    .tip code { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; color: var(--bone); background: var(--ink-0); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+    .tip code { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; color: var(--bone); background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 5px; padding: 1px 6px; }
 
     .wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
 
@@ -57,14 +57,14 @@
     .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 20px 16px; }
     .pick { position: relative; display: block; padding: 0; background: none; border: 0; text-align: left; color: var(--bone); cursor: pointer; }
     .pick .card-art { position: relative; transition: transform .25s var(--ease), box-shadow .25s, opacity .2s, filter .2s; }
-    .pick:hover .card-art { transform: translateY(-5px); box-shadow: 0 22px 44px rgba(0, 0, 0, .6); }
+    .pick:hover .card-art { transform: translateY(-5px); box-shadow: var(--shadow-2); }
     .pick.is-dim .card-art { opacity: .45; filter: saturate(.6); }
     .pick.is-dim:hover .card-art { opacity: .85; filter: none; }
-    .pick.is-commander .card-art { box-shadow: 0 0 0 3px var(--brass), 0 18px 40px rgba(212, 168, 75, .3); transform: translateY(-5px); }
-    .pick.is-partner .card-art { box-shadow: 0 0 0 3px var(--sky), 0 18px 40px rgba(111, 168, 220, .28); transform: translateY(-5px); }
-    .pick-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .84rem; border: 1px dashed var(--line); border-radius: inherit; }
+    .pick.is-commander .card-art { box-shadow: 0 0 0 3px var(--brass), 0 18px 40px var(--brass-wash); transform: translateY(-5px); }
+    .pick.is-partner .card-art { box-shadow: 0 0 0 3px var(--sky), 0 18px 40px var(--sky-wash); transform: translateY(-5px); }
+    .pick-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 14px; text-align: center; color: var(--bone-3); font-size: .84rem; border: var(--bw) dashed var(--line); border-radius: inherit; }
     .pick-blank .icon { width: 30px; height: 30px; color: var(--ink-4); }
-    .pick-badge { position: absolute; top: -9px; left: 50%; z-index: 2; transform: translateX(-50%); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+    .pick-badge { position: absolute; top: -9px; left: 50%; z-index: 2; transform: translateX(-50%); box-shadow: var(--shadow-1); }
     .pick.is-commander .pick-badge { background: var(--brass); border-color: var(--brass); color: var(--ink-0); }
     .pick.is-partner .pick-badge { background: var(--sky); border-color: var(--sky); color: var(--ink-0); }
     .pick-name { margin-top: 9px; font-size: .86rem; font-weight: 600; line-height: 1.25; }
@@ -73,12 +73,12 @@
 
     .chosen-bar {
         position: sticky; bottom: 14px; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
-        margin-top: 26px; padding: 12px 14px; background: rgba(19, 27, 25, .94); backdrop-filter: blur(10px);
-        border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+        margin-top: 26px; padding: 12px 14px; background: rgba(255, 249, 234, .94);
+        border: var(--bw) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
     }
     .chosen-list { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; min-width: 0; }
     .chosen { display: flex; align-items: center; gap: 11px; min-width: 0; }
-    .chosen img { width: 40px; border-radius: 4px; flex: none; box-shadow: 0 4px 10px rgba(0, 0, 0, .5); }
+    .chosen img { width: 40px; border-radius: 4px; flex: none; box-shadow: var(--shadow-1); }
     .chosen small { display: block; font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brass); }
     .chosen.is-partner small { color: var(--sky); }
     .chosen span { display: block; font-family: var(--font-display); font-size: 1.05rem; line-height: 1.15; }
@@ -92,14 +92,14 @@
     .confirm-cards .is-partner .card-art { width: 78%; margin: 0 auto; }
     .confirm-cards .is-partner figcaption small { color: var(--sky); }
     .confirm-stats { display: flex; gap: 34px; flex-wrap: wrap; }
-    .confirm-list { columns: 2 220px; column-gap: 22px; max-height: 420px; overflow: auto; padding: 10px 6px; background: var(--ink-0); border: 1px solid var(--line); border-radius: var(--radius); }
+    .confirm-list { columns: 2 220px; column-gap: 22px; max-height: 420px; overflow: auto; padding: 10px 6px; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: var(--radius); }
     .confirm-list .card-row { break-inside: avoid; padding: 5px 10px; font-size: .9rem; }
     .confirm-list .card-row.is-missing { color: var(--blood); }
     .confirm-list .card-row.is-missing .card-row-qty { color: inherit; }
 
-    .import-loading { position: fixed; inset: 0; z-index: 250; display: none; align-items: center; justify-content: center; background: rgba(4, 7, 6, .72); backdrop-filter: blur(5px); }
+    .import-loading { position: fixed; inset: 0; z-index: 250; display: none; align-items: center; justify-content: center; background: rgba(23, 19, 43, .66); }
     .import-loading.is-shown { display: flex; }
-    .import-loading .loading { padding: 18px 26px; background: var(--ink-2); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-2); color: var(--bone); }
+    .import-loading .loading { padding: 18px 26px; background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: 999px; box-shadow: var(--shadow-2); color: var(--bone); }
 
     @media (max-width: 860px) {
         .confirm { grid-template-columns: minmax(0, 1fr); }

@@ -5,13 +5,13 @@
 
 {% block extra_css %}
 <style>
-    .group-page { --mana-w: #e6dfc0; --mana-u: #5d9fdb; --mana-b: #8d7f93; --mana-r: #dc6650; --mana-g: #5fa873; --mana-c: #9aa5a1; }
+    .group-page { --mana-w: #ffc83d; --mana-u: #4a97ff; --mana-b: #8a68f5; --mana-r: #f6553f; --mana-g: #1fbd8c; --mana-c: #b9b3c9; }
     .group-hero { padding: 0; overflow: hidden; }
     .group-head { padding: 30px 34px 24px; }
     .group-head h1 { font-size: clamp(2rem, 4vw, 2.8rem); }
     .group-head p { margin: 8px 0 0; color: var(--bone-2); max-width: 62ch; }
-    .group-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border-top: 1px solid var(--line-soft); background: var(--line-soft); }
-    .group-stats .stat { padding: 16px 34px 18px; background: rgba(8, 12, 11, .5); min-width: 0; }
+    .group-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border-top: 2px solid var(--line-soft); background: var(--line-soft); }
+    .group-stats .stat { padding: 16px 34px 18px; background: var(--ink-3); min-width: 0; }
     .group-stats .stat-value { font-size: 1.5rem; white-space: nowrap; }
 
     .group-body { margin-top: 28px; }
@@ -40,7 +40,7 @@
 
     /* Recordes */
     .record-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 4px 12px; color: inherit; }
-    .record-icon { grid-row: span 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .26); }
+    .record-icon { grid-row: span 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: var(--bw) solid var(--line); }
     .record-row strong { display: block; font-weight: 600; }
     .record-who { display: flex; align-items: center; gap: 6px; color: var(--bone-2); font-size: .82rem; min-width: 0; }
     .record-who .avatar { --size: 16px; }

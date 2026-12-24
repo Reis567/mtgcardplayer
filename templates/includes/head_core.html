@@ -1,6 +1,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#0d1312">
+<meta name="theme-color" content="#2a2452">
 <meta name="application-name" content="New XMagé">
 <meta name="apple-mobile-web-app-title" content="New XMagé">
 <link rel="icon" type="image/png" sizes="32x32" href="{% asset 'img/brand/favicon-32.png' %}">
@@ -20,6 +20,7 @@
 @font-face { font-family: 'Figtree Titulo'; src: url("{% asset 'fonts/figtree-700.woff2' %}") format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Figtree Titulo'; src: url("{% asset 'fonts/figtree-800.woff2' %}") format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
 </style>
-<link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
+{% if request.resolver_match.url_name == 'game_play' %}<script>document.documentElement.setAttribute('data-tema', 'mesa');</script>
+{% endif %}<link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
 <script>window.ICON_SPRITE = "{% asset 'img/icons.svg' %}";</script>
 <script src="{% asset 'js/app.js' %}"></script>

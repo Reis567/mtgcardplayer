@@ -3,10 +3,10 @@
 
 {% block extra_css %}
 <style>
-    .profile-page { --mana-w: #e6dfc0; --mana-u: #5d9fdb; --mana-b: #8d7f93; --mana-r: #dc6650; --mana-g: #5fa873; --mana-c: #9aa5a1; }
+    .profile-page { --mana-w: #ffc83d; --mana-u: #4a97ff; --mana-b: #8a68f5; --mana-r: #f6553f; --mana-g: #1fbd8c; --mana-c: #b9b3c9; }
 
     .hero { --player: {{ profile.avatar_color }}; position: relative; padding: 0; overflow: hidden; }
-    .hero::before { content: ''; position: absolute; inset: 0; background: radial-gradient(520px 300px at 8% 0%, color-mix(in srgb, var(--player) 26%, transparent), transparent 70%); pointer-events: none; }
+    .hero::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 0 0, color-mix(in srgb, var(--player) 72%, #fff6dd) 0 257px, var(--tinta) 257px 260px, transparent 260.5px); pointer-events: none; }
     .hero > * { position: relative; }
     .hero-main { display: flex; align-items: center; gap: 30px; padding: 34px; }
     .hero h1 { font-size: clamp(2rem, 4vw, 3rem); overflow-wrap: anywhere; }
@@ -15,14 +15,14 @@
     .hero-stats .stat-value small { font-size: .5em; font-weight: 600; color: var(--bone-2); letter-spacing: 0; }
 
     /* Faixa de retrospecto: vitorias, derrotas, sem resultado, em andamento */
-    .record { padding: 18px 34px 22px; border-top: 1px solid var(--line-soft); background: rgba(8, 12, 11, .38); }
+    .record { padding: 18px 34px 22px; border-top: var(--bw) solid var(--line); background: var(--ink-3); }
     .record-bar { display: flex; gap: 2px; height: 10px; border-radius: 6px; overflow: hidden; }
     .record-bar span { min-width: 4px; border-radius: 2px; background: var(--c); }
     .record-keys { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; color: var(--bone-2); font-size: .86rem; }
     .record-keys span { display: inline-flex; align-items: center; gap: 8px; }
     .record-keys i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
     .record-keys b { color: var(--bone); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .is-won { --c: var(--brass); } .is-lost { --c: var(--blood); } .is-none { --c: #56625d; } .is-live { --c: var(--moss); }
+    .is-won { --c: var(--brass); } .is-lost { --c: var(--blood); } .is-none { --c: #b9b3c9; } .is-live { --c: var(--moss); }
     .form { display: flex; align-items: center; gap: 10px; margin-left: auto; }
     .form-dots { display: inline-flex; flex-wrap: wrap; gap: 4px; }
     .form-dots i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: #10100c; background: var(--c); }
@@ -30,7 +30,7 @@
 
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 18px; }
     .tile { display: flex; align-items: center; gap: 14px; padding: 16px 18px; min-width: 0; }
-    .tile-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: 1px solid rgba(212, 168, 75, .26); }
+    .tile-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; color: var(--brass-hi); background: var(--brass-wash); border: var(--bw) solid var(--line); }
     .tile .stat { min-width: 0; }
     .tile .stat-value { font-size: 1.3rem; white-space: nowrap; }
 
@@ -81,13 +81,13 @@
     .versus { text-align: right; line-height: 1.2; white-space: nowrap; }
     .versus b { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
     .versus i { font-style: normal; color: var(--bone-3); margin: 0 3px; }
-    .size-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); font-size: .92rem; }
+    .size-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 2px solid var(--line-soft); font-size: .92rem; }
     .size-row:last-child { border-bottom: 0; padding-bottom: 0; }
     .size-row:first-child { padding-top: 0; }
     .size-row .icon { color: var(--brass); }
     .size-row span:last-child { margin-left: auto; color: var(--bone-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .size-row span:last-child b { color: var(--bone); font-weight: 600; }
-    .panel-note { padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 1px solid var(--line-soft); }
+    .panel-note { padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 2px solid var(--line-soft); }
 
     /* Analises */
 {% include 'includes/insight_styles.html' %}
@@ -100,6 +100,7 @@
     }
     @media (max-width: 860px) {
         .hero-main { flex-direction: column; text-align: center; padding: 26px 18px; gap: 20px; }
+        .hero::before { background: radial-gradient(circle at 50% 0, color-mix(in srgb, var(--player) 72%, #fff6dd) 0 177px, var(--tinta) 177px 180px, transparent 180.5px); }
         .hero-stats { margin: 0; justify-content: center; gap: 22px 26px; }
         .hero .page-actions { justify-content: center; }
         .hero .eyebrow { justify-content: center; }
@@ -342,11 +343,11 @@
                         <div class="ins-figure"><b>{{ insights.trend_last }}%</b><span>depois de {{ insights.games }} partidas</span></div>
                         <div class="trend" role="img" aria-label="Aproveitamento acumulado, da primeira à última partida com vencedor: termina em {{ insights.trend_last }}%.">
                             <svg viewBox="-30 -8 340 100" aria-hidden="true">
-                                <line x1="0" x2="300" y1="0" y2="0" stroke="#22302d"/><line x1="0" x2="300" y1="40" y2="40" stroke="#22302d"/><line x1="0" x2="300" y1="80" y2="80" stroke="#3b4d49"/>
+                                <line x1="0" x2="300" y1="0" y2="0" stroke="rgba(23,19,43,.14)"/><line x1="0" x2="300" y1="40" y2="40" stroke="rgba(23,19,43,.14)"/><line x1="0" x2="300" y1="80" y2="80" stroke="#17132b"/>
                                 <text x="-5" y="3" text-anchor="end">100%</text><text x="-5" y="43" text-anchor="end">50%</text><text x="-5" y="83" text-anchor="end">0%</text>
-                                <line x1="0" x2="300" y1="{{ insights.trend_expected }}" y2="{{ insights.trend_expected }}" stroke="#7d857e" stroke-dasharray="3 4"/>
-                                <path d="{{ insights.trend_path }}" fill="none" stroke="#d4a84b" stroke-width="2" stroke-linejoin="round"/>
-                                <circle cx="300" cy="{{ insights.trend_end }}" r="4" fill="#d4a84b" stroke="#131b19" stroke-width="2"/>
+                                <line x1="0" x2="300" y1="{{ insights.trend_expected }}" y2="{{ insights.trend_expected }}" stroke="#756f8c" stroke-dasharray="3 4"/>
+                                <path d="{{ insights.trend_path }}" fill="none" stroke="#f6553f" stroke-width="3" stroke-linejoin="round"/>
+                                <circle cx="300" cy="{{ insights.trend_end }}" r="4" fill="#f6553f" stroke="#17132b" stroke-width="2"/>
                             </svg>
                         </div>
                         <div class="ins-note">De 0% (embaixo) a 100% (em cima), da partida mais antiga à mais nova. A linha tracejada é o esperado pelo tamanho das mesas ({{ insights.expected }}%).</div>

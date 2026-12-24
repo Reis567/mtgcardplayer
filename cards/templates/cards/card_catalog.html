@@ -17,10 +17,10 @@
     .cat-layout { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 30px; align-items: start; }
     .cat-filters { position: sticky; top: calc(var(--nav-h) + 18px); max-height: calc(100vh - var(--nav-h) - 36px); display: flex; flex-direction: column; }
     .cat-filters-scroll { overflow-y: auto; flex: 1; min-height: 0; }
-    .cat-filter { padding: 16px 18px; border-bottom: 1px solid var(--line-soft); }
+    .cat-filter { padding: 16px 18px; border-bottom: 2px solid var(--line-soft); }
     .cat-filter:last-child { border-bottom: 0; }
     .cat-filter > .label { display: block; margin-bottom: 10px; }
-    .cat-filters-foot { display: flex; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--line); background: var(--ink-2); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+    .cat-filters-foot { display: flex; gap: 8px; padding: 14px 18px; border-top: 2px solid var(--line); background: var(--ink-2); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
     .cat-filters-close { display: none; }
 
     .pip-row { display: flex; gap: 6px; }
@@ -28,7 +28,7 @@
     .pip-row .pip-toggle .mana { width: 23px; height: 23px; opacity: .6; filter: saturate(.65); }
 
     /* Seletor de 3 opcoes */
-    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; margin-top: 12px; background: var(--ink-0); border: 1px solid var(--line); border-radius: 10px; }
+    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; margin-top: 12px; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 10px; }
     .seg label { position: relative; padding: 6px 2px; text-align: center; font-size: .76rem; font-weight: 600; color: var(--bone-3); border-radius: 7px; cursor: pointer; transition: background .16s, color .16s; }
     .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
     .seg label:hover { color: var(--bone); }
@@ -73,7 +73,7 @@
 
     /* Carta no catalogo: grade (padrao) */
     .cat-card .card-art { position: relative; }
-    .cat-noimg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; font-family: var(--font-display); font-size: .95rem; color: var(--bone-2); border: 1px solid var(--line); border-radius: inherit; }
+    .cat-noimg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; font-family: var(--font-display); font-size: .95rem; color: var(--bone-2); border: var(--bw) solid var(--line); border-radius: inherit; }
     .cat-noimg .icon { width: 30px; height: 30px; color: var(--ink-4); }
     .cat-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; margin-top: 10px; align-items: center; }
     .cat-info .card-tile-name { margin: 0; }
@@ -83,8 +83,8 @@
     .cat-extra { display: none; }
 
     /* Carta no catalogo: lista */
-    .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
-    .is-list .cat-card { display: flex; align-items: center; gap: 14px; padding: 7px 16px; border-bottom: 1px solid var(--line-soft); transition: background .14s; }
+    .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; border: var(--bw) solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
+    .is-list .cat-card { display: flex; align-items: center; gap: 14px; padding: 7px 16px; border-bottom: 2px solid var(--line-soft); transition: background .14s; }
     .is-list .cat-card:last-child { border-bottom: 0; }
     .is-list .cat-card:hover { background: var(--line-soft); }
     .is-list .card-art { width: 34px; flex: none; box-shadow: none; }
@@ -109,7 +109,7 @@
         .cat-filters.open { transform: none; box-shadow: var(--shadow-2); }
         .cat-filters-foot { border-radius: 0; }
         .cat-filters-close { display: inline-flex; }
-        .cat-overlay { display: block; position: fixed; inset: var(--nav-h) 0 0 0; z-index: 110; background: rgba(4, 7, 6, .7); opacity: 0; pointer-events: none; transition: opacity .25s; }
+        .cat-overlay { display: block; position: fixed; inset: var(--nav-h) 0 0 0; z-index: 110; background: rgba(23, 19, 43, .66); opacity: 0; pointer-events: none; transition: opacity .25s; }
         .cat-overlay.open { opacity: 1; pointer-events: auto; }
         .cat-preview { display: none; }
     }
