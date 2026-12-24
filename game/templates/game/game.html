@@ -2177,6 +2177,8 @@
         body.is-spectator .tq-card-pic { width: 132px; }
         /* fim do bloco ESPECTADOR */
     </style>
+    {# AUTOPAY: Assistente de Jogo (painel do Auto-Pay e reserva de mana) #}
+    <link rel="stylesheet" href="{% asset 'css/assist.css' %}">
 </head>
 <body>
     <div id="loadingOverlay" class="loading-overlay">
@@ -12058,6 +12060,7 @@
                 ['question', 'Guia', 'openGuideModal()'],
                 ['book-open', 'Keywords', 'openKeywordsModal()'],
                 ['gear', 'Configurações', 'openSettingsModal()'],
+                ['magic-wand', 'Assistente de Jogo', 'AP.openSettings()'],   // AUTOPAY
                 ['arrows-out', 'Tela cheia', 'toggleFullscreen()', 'full'],
                 ['eraser', 'Limpar setas', 'TQ.sure(this, \'clearAllArrows()\')', 'arrows'],
                 ['arrow-left', 'Voltar às mesas', 'location.href = \'/lobby/\'', 'leave'],
@@ -13319,5 +13322,7 @@
         })();
         // fim do bloco ESPECTADOR
     </script>
+    {# AUTOPAY: tela do Assistente de Jogo; usa as funcoes do script acima, por isso vem depois dele #}
+    <script src="{% asset 'js/assist.js' %}"></script>
 </body>
 </html>

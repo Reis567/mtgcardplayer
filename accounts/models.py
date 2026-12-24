@@ -32,6 +32,11 @@ class PlayerProfile(models.Model):
     games_played = models.PositiveIntegerField(default=0)
     games_won = models.PositiveIntegerField(default=0)
 
+    # AUTOPAY: modulos do Assistente de Jogo que este jogador ligou ({'autopay': True}).
+    # Fica no perfil para valer em qualquer aparelho e em qualquer partida; os modulos
+    # que existem estao em engine/assist/__init__.py.
+    assist = models.JSONField(default=dict, blank=True)
+
     class Meta:
         ordering = ['-is_preset', 'nickname']
 
