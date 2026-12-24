@@ -19,6 +19,13 @@ deixou. Junto vai uma marca (GameUndoMark) dizendo ate onde o registro da partid
 ao ler, se o registro andou sem a pilha ver (a versao anterior do servico esteve no ar,
 alguem jogou por outro caminho), a pilha e descartada, como sempre foi num reinicio.
 Na duvida, descarta: perder o desfazer e melhor do que voltar jogadas que ele nao viu.
+
+Limite conhecido: a marca acompanha o REGISTRO de jogadas. Se uma versao anterior a este
+modulo voltar ao ar com partida em andamento e nela so forem feitas jogadas que nao escrevem
+no registro (mudar uma carta de fileira), a pilha guardada nao percebe. Ao voltar de versao
+com partidas abertas, esvazie a pilha antes de subir esta de novo:
+    DELETE FROM game_gameundoentry;
+(sem linhas nao ha o que desfazer; a mesa segue normal e a pilha recomeca na proxima jogada).
 """
 import json
 import logging
