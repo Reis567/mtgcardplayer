@@ -1750,6 +1750,8 @@
         body.tq-one .players-grid { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
         body.tq-one .players-grid .player-area { display: none !important; grid-row: 1 !important; grid-column: 1 !important; touch-action: pan-y; }
         body.tq-one .players-grid .player-area.tq-shown { display: flex !important; }
+        /* fileira que nao transborda nao precisa rolar de lado: ali o deslize troca de jogador */
+        body.tq-one .player-battlefield .cards-container:not(.tq-ovx) { touch-action: pan-y; }
         body.tq-one .player-info .you-tag, body.tq-one .player-info .turn-tag { display: none; }
         .emote-popup .tq-from { font-family: var(--font-body); font-size: .72rem; font-weight: 600; letter-spacing: .04em; color: var(--bone-2); }
 
@@ -1798,7 +1800,7 @@
         body.tq-phone .my-hand-header { display: none; }
         body.tq-phone .hand-cards { height: 100%; padding: 7px 2px 0; gap: 5px; scrollbar-width: none; }
         body.tq-phone .hand-empty, body.tq-phone .hand-cards:empty::after { margin-top: 0; align-self: center; }
-        body.tq-phone .emote-bar { left: 6px; right: 6px; transform: none; max-width: none; max-height: 56dvh; overflow-y: auto; bottom: calc(var(--tq-zones-h) + 10px); }
+        body.tq-phone .emote-bar { left: 6px; right: 6px; transform: none; max-width: none; overflow-y: auto; bottom: calc(var(--tq-zones-h) + 10px); }
         body.tq-phone.hand-open .emote-bar { bottom: calc(var(--tq-zones-h) + var(--hand-h) + 10px); }
         body.tq-phone .g-toast { top: 62px; }
         /* avisos de "escolha o alvo": no lugar da barra de cima, sem tapar a faixa de jogadores */
@@ -1894,6 +1896,8 @@
         .tq-acts button:active, .tq-multi > button:active { background: var(--ink-4); }
         .tq-acts button.is-main { color: #1a1406; border-color: transparent; background: linear-gradient(180deg, var(--brass-hi), var(--brass) 55%, #b98c35); }
         .tq-acts button.is-main .icon { color: #1a1406; }
+        .tq-acts button.is-on { border-color: var(--brass-hi); background: var(--brass-wash); }
+        .tq-acts-title { margin: 11px 2px -5px; font-size: .64rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
         .tq-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 6px; margin-top: 8px; }
         .tq-step { display: flex; align-items: center; gap: 5px; padding: 3px 3px 3px 10px; background: var(--ink-0); border: 1px solid var(--line); border-radius: 10px; }
         .tq-step span { flex: 1; min-width: 0; font-size: .76rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1963,6 +1967,167 @@
         body.tq-phone .context-menu.show { animation: fade .16s ease; }
         .tq-arrow-banner { display: none; }
         .tq-arrow-banner.show { display: flex; }
+
+        /* ----- TOQUE: janelas (alvos de 40 px, cabem na tela, fechar sempre a vista) ----- */
+        .tq-win-head, .tq-start-close, .tq-zone-pick, .help-tab.tq-tab { display: none; }
+        body.tq .modal-header button, body.tq .card-modal button, body.tq .zone-viewer-actions button, body.tq .scry-content .btn,
+        body.tq .token-actions button, body.tq .autopay-actions button, body.tq .autopay-header button, body.tq .dice-close,
+        body.tq .settings-action, body.tq .th-titles button, body.tq .threat-box .th-close, body.tq .th-seg button,
+        body.tq .th-players button, body.tq .viewer-tools .vt-clear, body.tq .viewer-tools select, body.tq .viewer-tools .vt-search input,
+        body.tq .category-filter, body.tq .help-tab, body.tq .token-preset { min-height: 42px; }
+        body.tq .emote-btn, body.tq .emote-phrase-btn, body.tq .reaction-btn, body.tq .emote-bar input { height: 42px; }
+        body.tq .emote-btn:hover, body.tq .emote-phrase-btn:hover, body.tq .reaction-btn:hover, body.tq .dice-btn:hover,
+        body.tq .token-color:hover, body.tq .library-viewer-cards .card:hover { transform: none; }
+        body.tq .library-viewer-cards .card:hover { z-index: auto; box-shadow: none; }
+        body.tq .token-preset { display: inline-flex; align-items: center; padding: 0 14px; font-size: .82rem; }
+        body.tq .token-color { width: 40px; height: 40px; }
+        body.tq .category-filter { padding: 0 14px; font-size: .8rem; white-space: nowrap; }
+        body.tq .icon-close, body.tq .help-header .close-btn, body.tq .sidebar-close {
+            width: 42px; height: 42px; color: var(--bone-2); background: var(--ink-3); border-color: var(--line); border-radius: 50%;
+        }
+        body.tq .viewer-tools .vt-check, body.tq .settings-check, body.tq .th-check, body.tq .token-form-group label.token-check { min-height: 40px; }
+        body.tq .settings-check input, body.tq .token-form-group label.token-check input, body.tq .viewer-tools .vt-check input { width: 20px; height: 20px; }
+        body.tq .chat-input-container input { min-height: 44px; }
+        body.tq .chat-input-container button { min-width: 44px; min-height: 44px; }
+        body.tq .dice-btn { width: 60px; height: 60px; }
+        body.tq .modal-content, body.tq .scry-content, body.tq .token-content, body.tq .settings-content, body.tq .help-body,
+        body.tq .threat-box, body.tq .autopay-content, body.tq .chat-messages, body.tq #actionLog, body.tq .emote-bar { overscroll-behavior: contain; }
+
+        /* o que a janela dizia com "clique" e "Shift": o jeito do dedo */
+        body.tq #zoneViewerModal .modal-hint, body.tq #libraryViewerModal .modal-hint { font-size: 0; }
+        body.tq #zoneViewerModal .modal-hint::after, body.tq #libraryViewerModal .modal-hint::after { font-size: .78rem; line-height: 1.35; }
+        body.tq #zoneViewerModal .modal-hint::after { content: 'Toque na carta para ver e mover. Segure para abrir o menu; segure e arraste para tirar daqui.'; }
+        body.tq #libraryViewerModal .modal-hint::after { content: 'Toque em uma carta para mover. A biblioteca é embaralhada ao fechar.'; }
+        body.tq #scryTitle::after {
+            content: 'Toque na carta: vai para o topo. Toque de novo: vai para o fundo. Ou arraste.'; display: block; margin-top: 6px;
+            font-family: var(--font-body); font-size: .78rem; font-weight: 500; letter-spacing: 0; line-height: 1.35; color: var(--bone-3);
+        }
+        body.tq .zone-viewer-actions .tq-zone-pick {
+            display: inline-flex; align-items: center; gap: 8px; order: -1; min-height: 42px; padding: 0 13px;
+            font-size: .84rem; font-weight: 600; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px;
+        }
+        .tq-zone-pick input { width: 20px; height: 20px; accent-color: var(--brass); }
+        .tq-zone-pick:has(input:checked) { border-color: var(--brass-hi); background: var(--brass-wash); }
+        body.tq .zone-viewer-actions .selection-count { order: -2; flex: 1 1 100%; text-align: center; }
+
+        /* reacoes: cabecalho com fechar */
+        body.tq .tq-win-head {
+            display: flex; align-items: center; justify-content: space-between; flex: 1 1 100%; position: sticky; top: -8px; z-index: 2;
+            margin: -8px -10px 2px; padding: 5px 5px 5px 16px; background: var(--ink-2); border-bottom: 1px solid var(--line-soft); border-radius: 14px 14px 0 0;
+            font-size: .66rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3);
+        }
+        body.tq .tq-win-head .tq-x { width: 40px; height: 40px; }
+        /* criar ficha: os botoes de baixo ficam sempre a vista */
+        body.tq .token-content { --tk-pad: 22px; padding-bottom: 0; }
+        body.tq .token-actions {
+            position: sticky; bottom: 0; z-index: 3; margin: 12px calc(-1 * var(--tk-pad)) 0; padding: 9px var(--tk-pad) 12px;
+            background: var(--ink-2); border-top: 1px solid var(--line-soft); border-radius: 0 0 16px 16px;
+        }
+        body.tq .emote-bar { max-height: 62dvh; overflow-y: auto; }
+        body.tq-phone .emote-bar { max-height: calc(100dvh - var(--tq-zones-h) - 84px); }
+        body.tq-phone.hand-open .emote-bar { max-height: calc(100dvh - var(--tq-zones-h) - var(--hand-h) - 84px); }
+        body.tq .tq-start-close {
+            display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 14px; padding: 0 26px;
+            font-size: .92rem; font-weight: 600; color: var(--bone-2); background: transparent; border: 1px solid var(--line); border-radius: 12px;
+        }
+        body.tq .help-tab.tq-tab { display: inline-block; }
+        .tq-hint {
+            position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6000; pointer-events: none;
+            display: flex; align-items: center; gap: 11px; width: min(430px, calc(100vw - 16px)); padding: 11px 15px;
+            font-size: .86rem; line-height: 1.35; color: var(--bone); background: var(--ink-3); border: 1px solid rgba(212, 168, 75, .45);
+            border-radius: 14px; box-shadow: var(--shadow-pop); animation: fade .25s ease; transition: opacity .3s;
+        }
+        .tq-hint .icon { width: 22px; height: 22px; flex: none; color: var(--brass-hi); }
+        .tq-hint.is-leaving { opacity: 0; }
+
+        /* celular: a janela ocupa a largura, o cabecalho fica preso em cima e o corpo rola */
+        body.tq-phone .modal-content {
+            width: calc(100vw - 12px); max-width: calc(100vw - 12px) !important; min-width: 0 !important;
+            max-height: calc(100dvh - 16px); padding: 0 12px 12px;
+        }
+        body.tq-phone .modal-header {
+            position: sticky; top: 0; z-index: 12; flex-wrap: wrap; gap: 7px 8px; margin: 0 -12px 8px; padding: 10px 12px 9px;
+            background: var(--ink-2); border-bottom: 1px solid var(--line-soft); border-radius: 16px 16px 0 0;
+        }
+        body.tq-phone .modal-header h3 { flex: 1 1 55%; min-width: 0; font-size: 1.12rem; }
+        body.tq-phone #libraryViewerModal .modal-header h3 { flex-basis: 0; }
+        body.tq-phone .modal-header h3 small { display: block; margin: 1px 0 0; }
+        body.tq-phone #zoneViewerModal .modal-header-actions { display: contents; }
+        body.tq-phone #zoneViewerModal .modal-header-actions button { order: 3; flex: 1 1 auto; white-space: normal; padding: 4px 10px; line-height: 1.15; }
+        body.tq-phone #zoneViewerModal .modal-header-actions button[onclick^="closeZoneViewer"] { order: 2; flex: none; }
+        body.tq-phone #libraryViewerModal .modal-header button { flex: none; }
+        body.tq-phone #counterModal .modal-content { width: auto; min-width: 260px !important; padding-bottom: 16px; }
+        body.tq-phone .modal-hint { margin-bottom: 8px; }
+        body.tq-phone .viewer-tools { gap: 6px; padding: 7px; margin-bottom: 8px; }
+        body.tq-phone .viewer-tools .vt-search { flex: 1 1 100%; }
+        body.tq-phone .viewer-tools select { flex: 1 1 40%; min-width: 0; }
+        body.tq-phone .viewer-tools .vt-count { margin-left: auto; }
+        body.tq-phone .modal-cards { gap: 7px; }
+        body.tq-phone .modal-cards .card { width: 104px; height: 145px; }
+        body.tq-phone .library-viewer-cards { max-height: none; overflow: visible; padding: 2px 0; gap: 7px; }
+        body.tq-phone .library-viewer-cards .card { width: 104px; height: 145px; }
+        body.tq-phone .zone-viewer-actions {
+            position: sticky; bottom: -12px; z-index: 11; gap: 6px; margin: 10px -12px -12px; padding: 8px 10px 10px;
+            background: var(--ink-2); border-top: 1px solid var(--line-soft); border-radius: 0 0 16px 16px;
+        }
+        body.tq-phone .zone-viewer-actions button { flex: 1 1 0; min-width: 0; padding: 0 8px; white-space: normal; line-height: 1.15; }
+        body.tq-phone .zone-viewer-actions .tq-zone-pick { flex: 1 1 100%; justify-content: center; }
+
+        body.tq-phone .token-content { --tk-pad: 14px; width: calc(100vw - 12px); max-height: calc(100dvh - 16px); padding: 14px 14px 0; }
+        body.tq-phone .token-presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 12px; padding: 0 14px; }
+        body.tq-phone .token-presets::-webkit-scrollbar, body.tq-phone .keywords-categories::-webkit-scrollbar, body.tq-phone .help-tabs::-webkit-scrollbar { display: none; }
+        body.tq-phone .token-preset { flex: none; }
+        body.tq-phone .token-preview { padding: 8px; }
+        body.tq-phone .token-actions button { flex: 1 1 0; min-height: 46px; }
+        body.tq-phone .scry-content { width: calc(100vw - 12px); max-width: none; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 14px 10px; }
+        body.tq-phone .scry-content h3 { font-size: 1.15rem; }
+        body.tq-phone .scry-cards .card { width: 104px; height: 145px; }
+        body.tq-phone .scry-zones { gap: 8px; margin: 10px 0; }
+        body.tq-phone .scry-zone { flex: 1 1 0; min-width: 0; }
+        body.tq-phone .scry-zone .card { width: 52px; height: 73px; }
+        body.tq-phone .scry-content .btn { min-width: 120px; min-height: 46px; }
+        body.tq-phone .settings-content { width: calc(100vw - 12px); max-height: calc(100dvh - 16px); padding: 16px; }
+        body.tq-phone .settings-content h2 { position: sticky; top: -16px; z-index: 2; margin: -16px -16px 14px; padding: 12px 12px 10px 16px; font-size: 1.3rem; background: var(--ink-2); border-bottom: 1px solid var(--line-soft); border-radius: 16px 16px 0 0; }
+        body.tq-phone .settings-section:has(.settings-shortcuts) { display: none; }
+        body.tq-phone .threat-modal { padding: 6px; }
+        body.tq-phone .threat-box { width: 100%; max-height: calc(100dvh - 12px); padding: 0 12px 14px; }
+        body.tq-phone .threat-box .th-head { position: sticky; top: 0; z-index: 3; margin: 0 -12px 10px; padding: 10px 12px 9px; background: var(--ink-2); border-bottom: 1px solid var(--ink-3); border-radius: 12px 12px 0 0; }
+        body.tq-phone .help-modal { padding: 6px; }
+        body.tq-phone .help-content { max-height: calc(100dvh - 12px); }
+        body.tq-phone .help-header { padding: 10px 10px 10px 16px; }
+        body.tq-phone .help-header h2 { font-size: 1.2rem; }
+        body.tq-phone .help-tabs { overflow-x: auto; scrollbar-width: none; padding: 4px 8px 0; }
+        body.tq-phone .help-tab { flex: none; padding: 9px 13px; }
+        body.tq-phone .help-body { padding: 14px 12px; }
+        body.tq-phone .keywords-search { padding: 10px 12px; }
+        body.tq-phone .keywords-categories { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 8px -12px 0; padding: 0 12px; }
+        body.tq-phone .category-filter { flex: none; }
+        body.tq-phone .keywords-grid, body.tq-phone .shortcut-grid { grid-template-columns: minmax(0, 1fr); }
+        body.tq-phone .dice-container { width: calc(100vw - 12px); padding: 18px 12px; }
+        body.tq-phone .autopay-content { width: calc(100vw - 12px); max-width: none; max-height: calc(100dvh - 16px); padding: 14px; }
+        body.tq-phone .card-modal { gap: 10px; padding: 8px; overflow-y: auto; }
+        body.tq-phone .card-modal > img { max-width: 94vw; max-height: 56dvh; }
+        body.tq-phone .card-modal .actions { gap: 6px; max-width: 100%; }
+        body.tq-phone .card-modal .actions button { flex: 1 1 28%; padding: 0 8px; }
+        body.tq-phone .mulligan-modal { padding: 12px 8px; gap: 12px; }
+        body.tq-phone .mulligan-modal h3 { font-size: 1.5rem; }
+        body.tq-phone .mulligan-modal p { padding: 0 8px; text-align: center; }
+        body.tq-phone .mulligan-modal .mulligan-cards { max-width: 100%; max-height: 58dvh; gap: 7px; padding: 4px; }
+        body.tq-phone .start-selection-container { padding: 14px 8px; }
+        body.tq-phone .sidebar { height: 100dvh; padding: 8px; }
+
+        /* celular deitado: pouca altura, entao o painel da carta encolhe para caber com as acoes */
+        @media (max-height: 500px) {
+            body.tq .tq-sheet.show { max-height: calc(100dvh - 6px); }
+            body.tq.hand-open .tq-sheet.is-hand { max-height: calc(100dvh - var(--hand-h) - 12px); }
+            body.tq .tq-sheet-head { padding: 4px 6px 4px 14px; }
+            body.tq .tq-sheet-body { padding: 8px 10px 10px; }
+            body.tq .tq-card { grid-template-columns: 78px minmax(0, 1fr); }
+            body.tq .tq-card-pic { width: 78px; }
+            body.tq .tq-card-text { max-height: 76px; }
+            body.tq .tq-acts { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); margin-top: 8px; }
+            body.tq .tq-acts button { min-height: 46px; }
+        }
         /* fim do bloco TOQUE */
     </style>
 </head>
@@ -11980,6 +12145,7 @@
             const MARKER_NAMES = { red: 'vermelho', blue: 'azul', green: 'verde', yellow: 'amarelo', purple: 'roxo', white: 'branco', black: 'preto' };
             let g = null;            // gesto em curso
             let lastTap = { id: null, at: 0 };
+            let rowPick = null;      // carta cujo painel esta mostrando a escolha de fileira
             let tapTimer = null;
             let touchDown = false;
             let lastTouchAt = 0;
@@ -12077,6 +12243,7 @@
                     if (card.is_double_faced) add('swap', card.is_transformed ? 'Destransf.' : 'Transformar', 'flip');
                     add('crosshair', 'Seta', 'arrow');
                     add('selection-all', 'Várias', 'multi');
+                    add('rows', 'Fileira', 'row');
                     add('dots-three', 'Mais...', 'more');
                 } else if (ctx.mine && ctx.zone === 'command') {
                     add('sword', 'Lançar', 'play', 'is-main');
@@ -12087,6 +12254,16 @@
                 } else {
                     add('copy', 'Criar cópia', 'copy');
                     add('dots-three', 'Mais...', 'more');
+                }
+
+                // trocar de fileira sem arrastar: os botoes viram a escolha da fileira
+                const picking = rowPick === card.id && ctx.mine && ctx.zone === 'battlefield';
+                if (picking) {
+                    const now = rowOf(card);
+                    acts.length = 0;
+                    ['creatures', 'enchantments', 'lands'].forEach(row => acts.push(
+                        `<button type="button" class="${row === now ? 'is-on' : ''}" onclick="TQ.act('row-${row}')">${UI.icon('rows')}<span>${ROW_NAMES[row]}</span></button>`));
+                    add('arrow-left', 'Voltar', 'row-back');
                 }
 
                 let steps = '';
@@ -12118,7 +12295,8 @@
                                 <div class="tq-card-text">${text || '<p class="tq-muted">Sem texto.</p>'}</div>
                             </div>
                         </div>
-                        <div class="tq-acts" style="--cols: ${acts.length === 6 || acts.length <= 3 ? 3 : 5}">${acts.join('')}</div>
+                        ${picking ? '<p class="tq-acts-title">Mover para a fileira</p>' : ''}
+                        <div class="tq-acts" style="--cols: ${picking ? 4 : (acts.length === 6 || acts.length <= 3 ? 3 : 5)}">${acts.join('')}</div>
                         ${steps}
                     </div>`;
             }
@@ -12133,6 +12311,7 @@
                 const ctx = ctxOf(id);
                 const card = ctx ? findCardById(id) : null;
                 if (!ctx || !card) return;
+                rowPick = null;
                 openSheet('card', cardHtml(card, ctx), { id, zone: ctx.zone, sig: cardSig(card, ctx) });
                 el.sheet.classList.toggle('is-hand', ctx.zone === 'hand');
                 selectedCards.clear();
@@ -12144,6 +12323,7 @@
 
             hooks.closed = was => {
                 if (was.kind === 'card') {
+                    rowPick = null;
                     markOpen(null);
                     el.sheet.classList.remove('is-hand');
                     if (selectedCards.size === 1 && selectedCards.has(was.id)) {
@@ -12214,6 +12394,22 @@
                 }
                 else if (kind === 'copy') { closeSheet('card'); sendAction('copy_object', { object_id: id }); }
                 else if (kind === 'multi') startMulti(id);
+                else if (kind === 'row' || kind === 'row-back') {
+                    rowPick = kind === 'row' ? id : null;
+                    sheet.sig = '';
+                    hooks.refresh(sheet);
+                }
+                else if (kind.startsWith('row-')) {
+                    // o mesmo que soltar a carta na fileira
+                    const row = kind.slice(4);
+                    rowPick = null;
+                    if (ctx.zone === 'battlefield' && ctx.mine && rowOf(findCardById(id)) !== row) {
+                        if (moveCardToRowVisual(id, mySeat, row)) pendingRowChanges.set(id, row);
+                        sendAction('move_card', { object_id: id, zone: 'battlefield', target_seat: mySeat, row });
+                    }
+                    sheet.sig = '';
+                    hooks.refresh(sheet);
+                }
                 else if (kind === 'more') {
                     const keep = ctx.zone === 'battlefield' && ctx.mine;
                     closeSheet('card');
@@ -12378,6 +12574,77 @@
                 handleScryDrop({ preventDefault() {}, stopPropagation() {}, currentTarget: zone, target: zone, dataTransfer: { getData: () => id } }, where);
             }
 
+            // ---------- janelas: fechar a vista, guia do toque, varias cartas sem Shift ----------
+            document.getElementById('emoteBar').insertAdjacentHTML('afterbegin',
+                `<div class="tq-win-head"><span>Reações</span><button type="button" class="tq-x" onclick="hideEmoteBar()" aria-label="Fechar">${UI.icon('x')}</button></div>`);
+            const emoteToggleBase = toggleEmoteBar;
+            toggleEmoteBar = function () {
+                // no toque, abrir as reacoes nao pode chamar o teclado para cima da mesa
+                const input = document.getElementById('customEmoteInput');
+                const hold = touchUi() && !emoteBarVisible;
+                if (hold) input.disabled = true;
+                emoteToggleBase();
+                if (hold) setTimeout(() => { input.disabled = false; }, 160);
+            };
+
+            document.querySelector('#startSelectionModal .start-selection-container').insertAdjacentHTML('beforeend',
+                `<div><button type="button" class="tq-start-close" onclick="closeStartSelection()">Fechar</button></div>`);
+
+            const guideTabs = document.querySelector('#guideModal .help-tabs');
+            guideTabs.insertAdjacentHTML('afterbegin', `<button class="help-tab tq-tab" onclick="showGuideTab('touch')">Toque</button>`);
+            document.querySelector('#guideModal .help-body').insertAdjacentHTML('afterbegin', `
+                <div id="guideTab-touch" class="guide-tab-content" style="display:none;">
+                    <div class="help-section">
+                        <h3>Jogar com o dedo</h3>
+                        <ul class="help-list">
+                            <li><strong>Tocar na carta</strong> abre o painel dela: texto, virar, cemitério, exílio, mão, topo e fundo da biblioteca e marcadores. Em "Mais..." está o menu completo.</li>
+                            <li><strong>Tocar duas vezes</strong> vira ou desvira a carta no campo. Na mão, joga a carta.</li>
+                            <li><strong>Segurar o dedo</strong> na carta, numa zona ou no cabeçalho de um jogador abre o menu completo.</li>
+                            <li><strong>Arrastar:</strong> segure a carta um instante e leve com o dedo até a fileira, o cemitério, o exílio, a biblioteca, a mão ou o comando. O rótulo dourado diz onde ela vai cair.</li>
+                            <li><strong>Empilhar:</strong> pare a carta em cima de outra carta sua do campo até o rótulo mudar.</li>
+                            <li><strong>Sem arrastar:</strong> tudo isso também sai do painel da carta. "Fileira" troca a carta de fileira; "Várias" e depois "Mais..." empilha as marcadas.</li>
+                            <li><strong>Várias cartas:</strong> no painel da carta, toque em "Várias" e marque as outras. Arrastar uma leva todas.</li>
+                            <li><strong>Vida:</strong> use os botões de menos e mais. Tocar no número abre passos de 1, 5 e 10 e o dano de comandante.</li>
+                            <li><strong>Outros jogadores:</strong> no celular, toque em um jogador na faixa de cima ou deslize a mesa para os lados. Arrastando uma carta, pare em cima de um jogador para ver a mesa dele.</li>
+                            <li><strong>Menu da mesa:</strong> o botão de três pontos reúne comprar, desfazer, fichas, dados, reações, conversa e configurações.</li>
+                        </ul>
+                    </div>
+                </div>`);
+            const guideOpenBase = openGuideModal;
+            openGuideModal = function () {
+                guideOpenBase();
+                if (touchUi() && !st.guideSeen) {
+                    st.guideSeen = true;
+                    guideTabs.querySelector('.tq-tab').click();
+                }
+            };
+
+            document.getElementById('zoneViewerActions').insertAdjacentHTML('beforeend',
+                `<label class="tq-zone-pick"><input type="checkbox" id="tqZonePick"><span>Selecionar várias</span></label>`);
+            const zonePick = document.getElementById('tqZonePick');
+            const zoneCloseBase = closeZoneViewer;
+            closeZoneViewer = function () {
+                zonePick.checked = false;
+                return zoneCloseBase.apply(this, arguments);
+            };
+
+            // Primeira vez no toque: uma dica curta, que nao pede nada e some sozinha
+            function firstHint() {
+                if (!touchUi() || !gameState) return;
+                try {
+                    if (localStorage.getItem('tq-hint') === '1') return;
+                    localStorage.setItem('tq-hint', '1');
+                } catch (err) { return; }
+                const hint = document.createElement('div');
+                hint.className = 'tq-hint';
+                hint.innerHTML = `${UI.icon('hand-tap')}<span>Toque na carta para ver e agir. Segure e arraste para mover.</span>`;
+                body.appendChild(hint);
+                setTimeout(() => {
+                    hint.classList.add('is-leaving');
+                    setTimeout(() => hint.remove(), 320);
+                }, 5000);
+            }
+
             // ---------- toque simples, duplo e longo ----------
             function cardTap(ctx) {
                 const now = Date.now();
@@ -12411,6 +12678,14 @@
             }
 
             function tap(cur) {
+                const pickEl = zonePick.checked && touchUi() ? cur.target.closest('#zoneViewerCards .card[data-id]') : null;
+                if (pickEl) {
+                    // o mesmo que Shift + clique: marca ou desmarca a carta na janela da zona
+                    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true, view: window });
+                    synth = true;
+                    try { pickEl.dispatchEvent(ev); } finally { synth = false; }
+                    return;
+                }
                 if (cur.scryEl) { scryTap(cur.scryEl); return; }
                 if (cur.ctx) { cardTap(cur.ctx); return; }
                 if (st.sheet && st.sheet.kind === 'card') closeSheet('card');
@@ -12453,7 +12728,7 @@
             function swipe(cur) {
                 if (!one() || !cur.area || cur.dragEl) return;
                 const dx = cur.x - cur.x0, dy = cur.y - cur.y0;
-                if (Math.abs(dx) > 56 && Math.abs(dx) > 1.8 * Math.abs(dy) && Date.now() - cur.at < 700) TQ.stepView(dx < 0 ? 1 : -1);
+                if (Math.abs(dx) > 56 && Math.abs(dx) > 1.8 * Math.abs(dy) && Date.now() - cur.at < 900) TQ.stepView(dx < 0 ? 1 : -1);
             }
 
             // ---------- arrastar ----------
@@ -12688,6 +12963,7 @@
                 lastTouchAt = Date.now();
                 touchDown = true;
                 if (!st.touch) { st.touch = true; TQ.applyModes(); }
+                if (!st.hinted) { st.hinted = true; setTimeout(firstHint, 700); }
                 cancelGesture();
                 if (!e.isPrimary || !gameState) return;
                 const target = e.target;
@@ -12705,6 +12981,8 @@
                     area: target.closest('#playersGrid .player-area'),
                     pass, armed: false, moved: false, long: false, drag: null,
                 };
+                // onde nada rola de lado, o deslize horizontal e meu (troca de jogador)
+                cur.swipeOk = !pass && !cur.dragEl && !!cur.area && one() && !target.closest('.cards-container.tq-ovx');
                 g = cur;
                 if (cur.dragEl) {
                     cur.holdTimer = setTimeout(() => {
@@ -12757,7 +13035,12 @@
 
             // Enquanto a carta esta solta ou sendo arrastada, o dedo nao rola a tela
             function onTouchMove(e) {
-                if (g && (g.armed || g.drag) && e.cancelable) e.preventDefault();
+                if (!g || !e.cancelable) return;
+                if (g.armed || g.drag) { e.preventDefault(); return; }
+                // Deslize de lado para trocar de jogador: sem isto o navegador guarda o embalo
+                // do gesto e engole o toque dado logo em seguida.
+                const t = g.swipeOk && e.touches ? e.touches[0] : null;
+                if (t && Math.abs(t.clientX - g.x0) > Math.abs(t.clientY - g.y0)) e.preventDefault();
             }
 
             const fromTouch = e => e.pointerType ? e.pointerType !== 'mouse' : (touchDown || Date.now() - lastTouchAt < 900);
@@ -12777,6 +13060,7 @@
                 if (Date.now() < eatClickUntil) { stop(); return; }
                 if (arrowMode || attachSource || !target) return;
                 const cardEl = target.closest('.card[data-id]');
+                if (cardEl && zonePick.checked && cardEl.closest('#zoneViewerCards')) { stop(); return; }
                 if (cardEl && (cardCtx(cardEl) || cardEl.closest('#scryModal'))) stop();
             }
 
