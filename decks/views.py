@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.urls import reverse
 from django.db.models import Min
 import json
+import uuid
 from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
 from cards.models import Card
@@ -654,6 +655,37 @@ class DeckAnalyzerView(View):
         return render(request, 'decks/deck_analyzer.html', context)
 
 
+LANDS_DEFAULT, LANDS_MIN, LANDS_MAX = 37, 30, 45
+BASIC_OF = {'W': 'Plains', 'U': 'Island', 'B': 'Swamp', 'R': 'Mountain', 'G': 'Forest'}
+
+
+def lands_wanted(value):
+    """Número de terrenos pedido, sempre dentro do que o formulário aceita.
+
+    Vazio, texto ou número quebrado viram o padrão; fora da faixa vai para o limite.
+    """
+    try:
+        lands = int(str(value).strip())
+    except (TypeError, ValueError):
+        return LANDS_DEFAULT
+    return max(LANDS_MIN, min(LANDS_MAX, lands))
+
+
+def is_land_card(card):
+    """Terreno pela face da frente (carta dupla com terreno no verso conta como mágica)."""
+    return 'land' in (card.type_line or '').split(' // ')[0].lower()
+
+
+def cost_pips(mana_cost):
+    """Quantos símbolos de cada cor há num custo. Híbrido conta para as duas cores."""
+    import re
+    pips = dict.fromkeys('WUBRG', 0)
+    for symbol in re.findall(r'\{([^}]+)\}', mana_cost or ''):
+        for color in set(symbol.upper()) & set('WUBRG'):
+            pips[color] += 1
+    return pips
+
+
 class ManaBaseGeneratorView(View):
     """Gerador de Mana Base"""
 
@@ -661,170 +693,132 @@ class ManaBaseGeneratorView(View):
         tab_id = get_tab_id(request)
         player = get_current_player(request)
         saved_decks = Deck.visible().filter(commander__isnull=False).select_related('owner').order_by('name')
-        return {'player': player, 'tab_id': tab_id, 'saved_decks': saved_decks}
+        return {'player': player, 'tab_id': tab_id, 'saved_decks': saved_decks,
+                'lands_min': LANDS_MIN, 'lands_max': LANDS_MAX}
 
-    def calculate_color_needs(self, deck_cards, commander):
-        color_pips = {'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0}
-
-        if commander.mana_cost:
-            for c in commander.mana_cost:
-                if c.upper() in color_pips:
-                    color_pips[c.upper()] += 2
-
-        for dc in deck_cards:
-            mana_cost = dc.card.mana_cost or ''
-            for c in mana_cost:
-                if c.upper() in color_pips:
-                    color_pips[c.upper()] += dc.quantity
-
+    def color_needs(self, rows, commanders=()):
+        """Peso de cada cor: os símbolos de todas as cartas; comandante conta em dobro."""
+        color_pips = dict.fromkeys('WUBRG', 0)
+        weighted = [(card, 2) for card in commanders if card] + list(rows)
+        for card, quantity in weighted:
+            for color, count in cost_pips(card.mana_cost).items():
+                color_pips[color] += count * quantity
         return color_pips
 
-    def suggest_lands(self, colors, color_pips, total_lands=37):
-        from django.db.models import Q, Min
+    def suggest_lands(self, colors, color_pips, total_lands=LANDS_DEFAULT):
+        from django.db.models import F, Min
 
         suggestions = {'basics': {}, 'duals': [], 'utility': []}
 
-        total_pips = sum(color_pips.values()) or 1
+        # Cor da identidade sem símbolo nenhum ainda ganha pelo menos um básico;
+        # sem símbolo em cor nenhuma, divide por igual
+        weights = {color: color_pips.get(color, 0) for color in colors}
+        if not any(weights.values()):
+            weights = dict.fromkeys(colors, 1)
+        total_pips = sum(weights.values())
         basic_count = max(total_lands - 12, 15)
-
-        basic_names = {'W': 'Plains', 'U': 'Island', 'B': 'Swamp', 'R': 'Mountain', 'G': 'Forest'}
         for color in colors:
-            if color in color_pips:
-                proportion = color_pips[color] / total_pips
-                count = max(1, round(basic_count * proportion))
-                suggestions['basics'][basic_names.get(color, 'Unknown')] = count
+            suggestions['basics'][BASIC_OF[color]] = max(1, round(basic_count * weights[color] / total_pips))
 
-        # Buscar duals
+        # Terrenos de duas ou mais cores, todos dentro da identidade do deck, os mais jogados primeiro
         if len(colors) >= 2:
-            dual_q = Q(type_line__icontains='Land')
-            for color in colors[:2]:
-                dual_q &= Q(color_identity__icontains=color)
+            lands = (Card.objects.filter(type_line__icontains='Land', color_identity__contains=',')
+                     .exclude(type_line__icontains='Basic')
+                     .exclude(commander_legal__in=['banned', 'not_legal']))
+            for color in 'WUBRG':
+                if color not in colors:
+                    lands = lands.exclude(color_identity__contains=color)
+            best = (lands.values('name', 'oracle_id').annotate(rank=Min('edhrec_rank'), first_id=Min('id'))
+                    .order_by(F('rank').asc(nulls_last=True), 'name')[:40])
+            ids, seen = [], set()
+            for row in best:
+                # A impressão reversível ("Nome // Nome") é a mesma carta
+                key = row['oracle_id'] or row['name'].split(' // ')[0].lower()
+                if key not in seen and len(ids) < 10:
+                    seen.add(key)
+                    ids.append(row['first_id'])
+            found = Card.objects.in_bulk(ids)
+            suggestions['duals'] = [found[card_id] for card_id in ids if card_id in found]
 
-            duals = Card.objects.filter(dual_q).exclude(
-                type_line__icontains='Basic'
-            )
-
-            unique_ids = duals.values('name').annotate(
-                first_id=Min('id')
-            ).values_list('first_id', flat=True)[:10]
-
-            for card in Card.objects.filter(id__in=unique_ids):
-                suggestions['duals'].append(card)
-
-        # Utility
-        for name in ['Command Tower', 'Reliquary Tower', 'Rogue\'s Passage']:
-            card = Card.objects.filter(name__iexact=name).first()
+        # Utilitários. A Command Tower não serve para deck de uma cor só ou incolor.
+        names = ['Reliquary Tower', "Rogue's Passage"]
+        if len(colors) >= 2:
+            names.insert(0, 'Command Tower')
+        for card in find_cards([(name, '') for name in names]):
             if card:
                 suggestions['utility'].append(card)
 
         return suggestions
 
-    def calculate_pips_from_cards(self, cards_data):
-        """Calcula pips de cor a partir de uma lista de cartas"""
-        import re
-        color_pips = {'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0}
-
-        for card_info in cards_data:
-            mana_cost = card_info.get('mana_cost', '') or ''
-            qty = card_info.get('quantity', 1)
-
-            # Contar pips de cada cor
-            for color in color_pips.keys():
-                # Conta ocorrencias do simbolo de mana (ex: {W}, {U})
-                count = len(re.findall(r'\{' + color + r'\}', mana_cost, re.IGNORECASE))
-                color_pips[color] += count * qty
-
-        return color_pips
-
     def parse_decklist(self, decklist_text):
-        """Parse decklist text and return card info"""
-        import re
-        from django.db.models import Q
-
-        lines = decklist_text.strip().split('\n')
+        """Lê a lista colada, em qualquer formato aceito na importação, e separa terrenos de mágicas."""
+        reading = read_list(decklist_text)
         cards_data = []
-        total_cards = 0
-        land_count = 0
-        non_land_count = 0
-
-        for line in lines:
-            line = line.strip()
-            if not line or line.startswith('//') or line.startswith('#'):
-                continue
-
-            # Parse "1 Card Name" or "1x Card Name"
-            match = re.match(r'^(\d+)x?\s+(.+)$', line, re.IGNORECASE)
-            if match:
-                qty = int(match.group(1))
-                card_name = match.group(2).strip()
-
-                # Buscar a carta no banco
-                card = Card.objects.filter(
-                    Q(name__iexact=card_name) | Q(name__istartswith=card_name + ' //')
-                ).first()
-
-                if card:
-                    is_land = 'land' in (card.type_line or '').lower()
-                    cards_data.append({
-                        'card': card,
-                        'name': card.name,
-                        'quantity': qty,
-                        'mana_cost': card.mana_cost,
-                        'is_land': is_land,
-                        'color_identity': card.color_identity
-                    })
-                    total_cards += qty
-                    if is_land:
-                        land_count += qty
-                    else:
-                        non_land_count += qty
-
+        land_count = non_land_count = 0
+        for card, quantity in reading.rows:
+            is_land = is_land_card(card)
+            cards_data.append({
+                'card': card, 'name': card.name, 'quantity': quantity, 'mana_cost': card.mana_cost,
+                'is_land': is_land, 'color_identity': card.color_identity,
+            })
+            if is_land:
+                land_count += quantity
+            else:
+                non_land_count += quantity
         return {
             'cards': cards_data,
-            'total_cards': total_cards,
+            'total_cards': land_count + non_land_count,
             'current_lands': land_count,
-            'non_land_cards': non_land_count
+            'non_land_cards': non_land_count,
+            'missing': [line.name for line in reading.missing],
         }
 
     def get(self, request):
-        from django.db.models import Q
-
         context = self.get_player_context(request)
         if not context['player']:
             return redirect('login')
 
-        deck_id = request.GET.get('deck')
+        deck_id = (request.GET.get('deck') or '').strip()
         commander_name = request.GET.get('commander', '').strip()
-        total_lands = int(request.GET.get('lands', 37))
+        total_lands = lands_wanted(request.GET.get('lands', LANDS_DEFAULT))
 
         deck = None
+        deck_missing = False
+        deck_stats = None
         commander = None
         suggestions = None
         color_pips = {}
         colors = []
 
         if deck_id:
-            deck = Deck.objects.filter(id=deck_id).first()
-            if deck:
+            try:
+                deck = Deck.objects.filter(id=uuid.UUID(deck_id)).select_related('commander', 'partner_commander').first()
+            except ValueError:
+                deck = None
+            if deck and deck.commander:
                 commander = deck.commander
                 colors = [c for c in 'WUBRG' if c in (deck.color_identity or '').upper()]
-                deck_cards = deck.cards.select_related('card').all()
-                color_pips = self.calculate_color_needs(deck_cards, commander)
+                rows = [(dc.card, dc.quantity) for dc in deck.cards.select_related('card')]
+                color_pips = self.color_needs(rows, [deck.commander, deck.partner_commander])
+                lands = sum(quantity for card, quantity in rows if is_land_card(card))
+                deck_stats = {'current_lands': lands, 'non_land_cards': sum(quantity for _card, quantity in rows) - lands}
                 suggestions = self.suggest_lands(colors, color_pips, total_lands)
+            else:
+                deck, deck_missing = None, True
 
         elif commander_name:
-            commander = Card.objects.filter(
-                Q(name__iexact=commander_name) | Q(name__istartswith=commander_name + ' //')
-            ).first()
+            commander = find_cards([(commander_name, '')])[0]
 
             if commander:
-                colors = [c.strip() for c in (commander.color_identity or '').split(',') if c.strip()]
+                colors = [c for c in 'WUBRG' if c in (commander.color_identity or '').upper()]
                 for c in colors:
                     color_pips[c] = 1
                 suggestions = self.suggest_lands(colors, color_pips, total_lands)
 
         context.update({
             'deck': deck,
+            'deck_missing': deck_missing,
+            'deck_stats': deck_stats,
             'commander': commander,
             'commander_name': commander_name,
             'colors': colors,
@@ -843,8 +837,8 @@ class ManaBaseGeneratorView(View):
         if not context['player']:
             return redirect('login')
 
-        decklist_text = request.POST.get('decklist', '').strip()
-        total_lands = int(request.POST.get('lands_count', 37))
+        decklist_text = request.POST.get('decklist', '').strip()[:MAX_LIST_CHARS]
+        total_lands = lands_wanted(request.POST.get('lands_count', LANDS_DEFAULT))
 
         if not decklist_text:
             context.update({
@@ -864,7 +858,7 @@ class ManaBaseGeneratorView(View):
             return render(request, 'decks/mana_base_generator.html', context)
 
         # Calculate color pips from cards
-        color_pips = self.calculate_pips_from_cards(parsed['cards'])
+        color_pips = self.color_needs([(item['card'], item['quantity']) for item in parsed['cards']])
 
         # Determine colors with pips
         colors = [c for c, count in color_pips.items() if count > 0]

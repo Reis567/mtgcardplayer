@@ -794,3 +794,84 @@ class ArtTests(CatalogTestCase):
             'name': 'Elfos', 'commander': other_print.id, 'cards': [{'id': self.ring.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}]}))
         self.deck.refresh_from_db()
         self.assertEqual((self.deck.commander_id, self.deck.is_valid), (other_print.id, True))
+
+
+class ManaBaseTests(CatalogTestCase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('mana_base_generator')
+        self.boss = print_card('Chefe Bicolor', 'Legendary Creature \u2014 Elf', color_identity='G,W', mana_cost='{G}{W}',
+                               commander_legal='legal')
+        self.plains = print_card('Plains', 'Basic Land \u2014 Plains', color_identity='W', commander_legal='legal')
+        self.bear = print_card('Urso', 'Creature \u2014 Bear', color_identity='G', mana_cost='{1}{G}{G}', commander_legal='legal')
+        self.knight = print_card('Cavaleiro Hibrido', 'Creature \u2014 Knight', color_identity='G,W', mana_cost='{G/W}{W}',
+                                 commander_legal='legal')
+        self.tower = print_card('Command Tower', 'Land', commander_legal='legal')
+        self.passage = print_card("Rogue's Passage", 'Land', commander_legal='legal')
+        self.canopy = print_card('Bosque Claro', 'Land', color_identity='G,W', edhrec_rank=50, commander_legal='legal')
+        self.temple = print_card('Templo Verde e Branco', 'Land', color_identity='G,W', edhrec_rank=10, commander_legal='legal')
+        self.triome = print_card('Trioma de Fora', 'Land', color_identity='G,U,W', edhrec_rank=1, commander_legal='legal')
+        self.banned_land = print_card('Terreno Banido', 'Land', color_identity='G,W', edhrec_rank=2, commander_legal='banned')
+        self.deck, _check = store_deck(self.ana, 'Bicolor', self.boss, None, [
+            (self.bear, 1), (self.knight, 1), (self.canopy, 1), (self.forest, 60), (self.plains, 36)])
+        self.login(self.ana)
+
+    def test_numero_de_terrenos_invalido_nao_derruba_a_pagina(self):
+        for value, expected in [('abc', 37), ('', 37), ('37.5', 37), ('-5', 30), ('9999', 45), ('40', 40), (' 33 ', 33)]:
+            with self.subTest(value=value):
+                response = self.client.get(self.url, {'deck': str(self.deck.id), 'lands': value})
+                self.assertEqual((response.status_code, response.context['total_lands']), (200, expected))
+                response = self.client.get(self.url, {'commander': 'Chefe Bicolor', 'lands': value})
+                self.assertEqual((response.status_code, response.context['total_lands']), (200, expected))
+                response = self.client.post(self.url, {'decklist': '1 Urso\n10 Forest', 'lands_count': value})
+                self.assertEqual((response.status_code, response.context['total_lands']), (200, expected))
+                response = self.client.post(self.url, {'decklist': '', 'lands_count': value})
+                self.assertEqual((response.status_code, response.context['total_lands']), (200, expected))
+
+    def test_deck_que_nao_existe_ou_endereco_quebrado_avisa_em_vez_de_quebrar(self):
+        for value in ['xyz', str(uuid.uuid4())]:
+            with self.subTest(value=value):
+                response = self.client.get(self.url, {'deck': value})
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.context['deck_missing'])
+                self.assertContains(response, 'id="deckMissing"')
+
+    def test_deck_salvo_pesa_as_cores_e_fica_na_identidade(self):
+        response = self.client.get(self.url, {'deck': str(self.deck.id), 'lands': '36'})
+        context = response.context
+        self.assertEqual(context['deck'], self.deck)
+        self.assertEqual(context['colors'], ['W', 'G'])
+        # Comandante em dobro ({G}{W} x2), urso {G}{G}, cavaleiro {G/W}{W}: W 2+2, G 2+2+1
+        self.assertEqual((context['color_pips']['W'], context['color_pips']['G']), (4, 5))
+        self.assertEqual(context['deck_stats'], {'current_lands': 97, 'non_land_cards': 2})
+        basics = context['suggestions']['basics']
+        self.assertEqual(set(basics), {'Plains', 'Forest'})
+        self.assertEqual(sum(basics.values()), 24)
+        self.assertGreater(basics['Forest'], basics['Plains'])
+        # Só terrenos dentro da identidade e que valem no Commander, os mais jogados primeiro
+        self.assertEqual([card.name for card in context['suggestions']['duals']], ['Templo Verde e Branco', 'Bosque Claro'])
+        self.assertEqual([card.name for card in context['suggestions']['utility']], ['Command Tower', "Rogue's Passage"])
+        self.assertContains(response, 'id="deckLands"')
+
+    def test_deck_de_uma_cor_nao_recebe_command_tower(self):
+        response = self.client.get(self.url, {'deck': str(store_deck(self.ana, 'Mono', self.chief, None, [(self.forest, 99)])[0].id)})
+        suggestions = response.context['suggestions']
+        self.assertEqual(suggestions['basics'], {'Forest': 25})
+        self.assertEqual(suggestions['duals'], [])
+        self.assertEqual([card.name for card in suggestions['utility']], ["Rogue's Passage"])
+
+    def test_lista_colada_aceita_os_formatos_da_importacao(self):
+        text = 'Commander\n1 Chefe Bicolor (TST) 12\n\nDeck\n1x Urso\n2 Forest [TST]\n1 Carta Que Nao Existe\n\nSideboard\n5 Plains\n'
+        response = self.client.post(self.url, {'decklist': text, 'lands_count': '38'})
+        analysis = response.context['decklist_analysis']
+        self.assertEqual((analysis['total_cards'], analysis['current_lands'], analysis['non_land_cards']), (4, 2, 2))
+        self.assertEqual(analysis['missing'], ['Carta Que Nao Existe'])
+        self.assertEqual(response.context['colors'], ['W', 'G'])
+        self.assertContains(response, 'id="listMissing"')
+
+    def test_comandante_pelo_nome(self):
+        response = self.client.get(self.url, {'commander': 'chefe bicolor'})
+        self.assertEqual(response.context['commander'], self.boss)
+        self.assertEqual(response.context['suggestions']['basics'], {'Plains': 12, 'Forest': 12})
+        response = self.client.get(self.url, {'commander': 'ninguem'})
+        self.assertIsNone(response.context['commander'])

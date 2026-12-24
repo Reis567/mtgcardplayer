@@ -82,13 +82,13 @@
     </header>
 
     <div class="tabs" role="tablist" style="margin-bottom: 14px">
-        <button type="button" class="tab {% if not deck and not decklist_text %}is-active{% endif %}" data-tab="commander">{% icon 'crown' %} Por comandante</button>
-        <button type="button" class="tab {% if deck %}is-active{% endif %}" data-tab="deck">{% icon 'stack' %} Decks salvos</button>
+        <button type="button" class="tab {% if not deck and not deck_missing and not decklist_text %}is-active{% endif %}" data-tab="commander">{% icon 'crown' %} Por comandante</button>
+        <button type="button" class="tab {% if deck or deck_missing %}is-active{% endif %}" data-tab="deck">{% icon 'stack' %} Decks salvos</button>
         <button type="button" class="tab {% if decklist_text and not deck %}is-active{% endif %}" data-tab="decklist">{% icon 'clipboard-text' %} Colar lista</button>
     </div>
 
     <section class="panel reveal">
-        <div id="tab-commander" {% if deck or decklist_text %}hidden{% endif %}>
+        <div id="tab-commander" {% if deck or deck_missing or decklist_text %}hidden{% endif %}>
             <form method="get" id="commanderForm" class="mb-form">
                 <div class="field">
                     <label class="label" for="commanderInput">Comandante</label>
@@ -103,14 +103,14 @@
                 </div>
                 <div class="field">
                     <label class="label" for="landsCommander">Terrenos</label>
-                    <input class="input" id="landsCommander" type="number" name="lands" value="{{ total_lands|default:37 }}" min="30" max="45" inputmode="numeric">
+                    <input class="input" id="landsCommander" type="number" name="lands" value="{{ total_lands|default:37 }}" min="{{ lands_min }}" max="{{ lands_max }}" inputmode="numeric">
                 </div>
                 <button type="submit" class="btn btn-primary">{% icon 'mountains' %} Calcular</button>
             </form>
             <p class="hint" style="margin: 12px 0 0">Sem a lista, os básicos são divididos igualmente entre as cores do comandante.</p>
         </div>
 
-        <div id="tab-deck" {% if not deck %}hidden{% endif %}>
+        <div id="tab-deck" {% if not deck and not deck_missing %}hidden{% endif %}>
             {% if saved_decks %}
             <form method="get" id="deckForm" class="mb-form">
                 <div class="field">
@@ -124,7 +124,7 @@
                 </div>
                 <div class="field">
                     <label class="label" for="landsDeck">Terrenos</label>
-                    <input class="input" id="landsDeck" type="number" name="lands" value="{{ total_lands|default:37 }}" min="30" max="45" inputmode="numeric">
+                    <input class="input" id="landsDeck" type="number" name="lands" value="{{ total_lands|default:37 }}" min="{{ lands_min }}" max="{{ lands_max }}" inputmode="numeric">
                 </div>
                 <button type="submit" class="btn btn-primary">{% icon 'mountains' %} Calcular</button>
             </form>
@@ -145,10 +145,10 @@
                     <textarea class="textarea" name="decklist" id="decklistInput" spellcheck="false" placeholder="1 Sol Ring&#10;1 Arcane Signet&#10;1 Swords to Plowshares&#10;1 Counterspell&#10;...">{{ decklist_text }}</textarea>
                 </div>
                 <div class="mb-paste-side">
-                    <div class="notice">{% icon 'info' %}<span>Uma carta por linha, no formato <code>1 Sol Ring</code> ou <code>1x Sol Ring</code>. Cada símbolo colorido dos custos conta para a divisão.</span></div>
+                    <div class="notice">{% icon 'info' %}<span>Uma carta por linha, como <code>1 Sol Ring</code>, ou a lista copiada do Moxfield, Archidekt, Arena ou Liga Magic. Cada símbolo colorido dos custos conta para a divisão.</span></div>
                     <div class="field">
                         <label class="label" for="landsList">Terrenos</label>
-                        <input class="input" id="landsList" type="number" name="lands_count" value="{{ total_lands|default:37 }}" min="30" max="45" inputmode="numeric">
+                        <input class="input" id="landsList" type="number" name="lands_count" value="{{ total_lands|default:37 }}" min="{{ lands_min }}" max="{{ lands_max }}" inputmode="numeric">
                     </div>
                     <button type="submit" class="btn btn-primary btn-block">{% icon 'mountains' %} Analisar lista</button>
                 </div>
@@ -183,12 +183,19 @@
             {% if decklist_analysis %}
             <div class="stat"><span class="stat-value">{{ decklist_analysis.non_land_cards }}</span><span class="stat-label">Mágicas</span></div>
             <div class="stat"><span class="stat-value">{{ decklist_analysis.current_lands }}</span><span class="stat-label">Terrenos na lista</span></div>
+            {% elif deck_stats %}
+            <div class="stat"><span class="stat-value">{{ deck_stats.non_land_cards }}</span><span class="stat-label">Mágicas</span></div>
+            <div class="stat"><span class="stat-value" id="deckLands">{{ deck_stats.current_lands }}</span><span class="stat-label">Terrenos no deck</span></div>
             {% endif %}
             <div class="stat"><span class="stat-value">{{ total_lands }}</span><span class="stat-label">Terrenos alvo</span></div>
             <div class="stat"><span class="stat-value" id="basicsTotal">&ndash;</span><span class="stat-label">Básicos</span></div>
             <div class="stat"><span class="stat-value" id="othersTotal">&ndash;</span><span class="stat-label">Outros</span></div>
         </div>
     </section>
+
+    {% if decklist_analysis.missing %}
+    <div class="notice" id="listMissing" style="margin-top: 16px">{% icon 'warning' %}<span>Não encontrei {{ decklist_analysis.missing|length }} linha{{ decklist_analysis.missing|length|pluralize }} e deixei de fora da conta: {{ decklist_analysis.missing|slice:":8"|join:", " }}{% if decklist_analysis.missing|length > 8 %} e mais {{ decklist_analysis.missing|length|add:"-8" }}{% endif %}.</span></div>
+    {% endif %}
 
     {% if suggestions %}
     <div class="grid grid-2" style="margin-top: 22px">
@@ -284,6 +291,12 @@
     {% endif %}
     {% endif %}
 
+    {% elif deck_missing %}
+    <section class="panel empty" id="deckMissing" style="margin-top: 22px">
+        {% icon 'magnifying-glass' %}
+        <h3>Deck não encontrado</h3>
+        <p>Esse deck não existe mais ou ficou sem comandante. Escolha outro na lista acima.</p>
+    </section>
     {% elif commander_name or decklist_text %}
     <section class="panel empty" style="margin-top: 22px">
         {% icon 'magnifying-glass' %}
