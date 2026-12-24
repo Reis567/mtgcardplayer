@@ -15,8 +15,9 @@ from cards.models import Card
 from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
 from .service import (
-    TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards, legal_status, name_index,
-    deck_text, printings, read_list, revalidate, rows_from_payload, search_cards, store_deck,
+    BOARD_LABELS, SIDE_BOARDS, TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards,
+    legal_status, move_card, name_index, deck_text, printings, read_list, revalidate, rows_from_payload, search_cards,
+    side_from_payload, side_marks, store_deck,
 )
 
 # Uma lista de deck não passa disso nem com comentários e edição em cada linha
@@ -61,13 +62,19 @@ class ParseDecklistView(View):
 
         reading = read_list(text, fixes)
         if not reading.entries and not reading.missing:
+            if reading.side:
+                return JsonResponse({'error': 'A lista só tem cartas de sideboard ou maybeboard: faltam as cartas do deck.'})
             return JsonResponse({'error': 'Não achei nenhuma carta na lista.'})
 
         found = [entry['card'] for entry in reading.entries]
-        status = legal_status(found)
-        cards = [dict(card_payload(entry['card'], status.get(entry['card'].id, '')),
-                      qty=entry['qty'], found=True, section=entry['section'], lines=entry['lines'])
-                 for entry in reading.entries]
+        status = legal_status(found + [entry['card'] for entry in reading.side])
+
+        def listed(entries):
+            return [dict(card_payload(entry['card'], status.get(entry['card'].id, '')),
+                         qty=entry['qty'], found=True, section=entry['section'], lines=entry['lines'])
+                    for entry in entries]
+
+        cards = listed(reading.entries)
 
         # O que não casou exatamente: nada entra sozinho, o jogador escolhe entre as sugestões
         index = name_index()
@@ -96,6 +103,8 @@ class ParseDecklistView(View):
         return JsonResponse({
             'name': reading.name,
             'cards': cards,
+            # BOARDS: sideboard e maybeboard, guardados com o deck e fora das 100 ('section' diz a lista)
+            'side': listed(reading.side),
             'missing': missing,
             'outside': [{'section': section, 'label': label, 'count': sum(line.quantity for line in lines),
                          'cards': [{'qty': line.quantity, 'name': line.name} for line in lines]}
@@ -225,7 +234,8 @@ class DeckImportView(View):
                 return again(error='Diga quem é o comandante do deck.')
 
         # Nada de carta "parecida": o que não existe no catálogo volta para o jogador corrigir
-        missing = [line.name for line in reading.missing]
+        # (linha de sideboard ou maybeboard que não existe só fica de fora, sem travar o deck)
+        missing = [line.name for line in reading.missing if line.section not in SIDE_BOARDS]
         if commander is None:
             missing.insert(0, commander_name)
         if partner_name and partner is None:
@@ -236,7 +246,7 @@ class DeckImportView(View):
 
         try:
             deck, _check = store_deck(player, deck_name or reading.name, commander, partner, reading.rows,
-                                      source=decklist_text)
+                                      source=decklist_text, side=reading.side_rows)
         except DeckError as problem:
             return again(error=str(problem))
 
@@ -252,7 +262,8 @@ class DeckImportView(View):
         try:
             commander, partner, rows = rows_from_payload(data)
             deck, check = store_deck(player, str(data.get('name') or ''), commander, partner, rows,
-                                     source=str(data.get('source') or '')[:MAX_LIST_CHARS])
+                                     source=str(data.get('source') or '')[:MAX_LIST_CHARS],
+                                     side=side_from_payload(data))
         except DeckError as problem:
             return JsonResponse({'error': str(problem)}, status=400)
         return JsonResponse({'url': reverse('deck_detail', args=[deck.id]), 'valid': check.is_valid})
@@ -278,12 +289,37 @@ class DeckDetailView(View):
 
         # Permitir visualizar qualquer deck
         deck = get_object_or_404(Deck, id=deck_id)
-        deck_cards = list(deck.cards.select_related('card').order_by('card__name'))
+        # BOARDS: as três listas vêm numa consulta só; daqui em diante `deck_cards` é só a principal
+        every_card = list(deck.all_cards.select_related('card').order_by('card__name'))
+        deck_cards = [dc for dc in every_card if dc.board == DeckCard.MAIN]
 
         # Regras e lista de banidas de hoje: marca as cartas com problema
         check = revalidate(deck, deck_cards)
         for dc in deck_cards:
             dc.marks = check.marks.get(dc.card.name, ())
+
+        # BOARDS: sideboard e maybeboard, fora das 100. Não entram em nenhuma conta
+        # desta página (regras, curva, cores, preço, análises): só são listados.
+        side_cards = [dc for dc in every_card if dc.board != DeckCard.MAIN]
+        soft = side_marks(deck.commander, deck.partner_commander, [dc.card for dc in side_cards])
+        for dc in side_cards:
+            dc.marks = soft.get(dc.card_id, ())
+        # O dono manda a carta para outra lista direto daqui: os destinos de cada lista
+        owner_here = deck.owner_id == player.id and not deck.is_archived
+        targets = {
+            DeckCard.MAIN: {'key': DeckCard.MAIN, 'label': 'Deck', 'to': 'o deck', 'icon': 'stack'},
+            DeckCard.SIDEBOARD: {'key': DeckCard.SIDEBOARD, 'label': 'Sideboard', 'to': 'o sideboard', 'icon': 'tray'},
+            DeckCard.MAYBEBOARD: {'key': DeckCard.MAYBEBOARD, 'label': 'Talvez', 'to': 'o talvez', 'icon': 'bookmark-simple'},
+        }
+
+        def moves_from(board):
+            return [target for key, target in targets.items() if key != board] if owner_here else []
+
+        side_boards = []
+        for board in SIDE_BOARDS:
+            rows = [dc for dc in side_cards if dc.board == board]
+            side_boards.append({'key': board, 'label': BOARD_LABELS[board], 'cards': rows,
+                                'count': sum(dc.quantity for dc in rows), 'moves': moves_from(board)})
 
         # Agrupar cartas por tipo
         cards_by_type = {
@@ -376,7 +412,11 @@ class DeckDetailView(View):
         return render(request, 'decks/deck_detail.html', {
             'deck': deck,
             'deck_cards': deck_cards,
-            'export_text': deck_text(deck, deck_cards, exact=True),
+            'export_text': deck_text(deck, deck_cards, exact=True, side_cards=side_cards),
+            'side_boards': side_boards,
+            'main_moves': moves_from(DeckCard.MAIN),
+            'move_url': reverse('deck_move', args=[deck.id]),
+            'side_total': sum(board['count'] for board in side_boards),
             'check': check,
             'commander_marks': [
                 (card.name, check.marks[card.name]) for card in (deck.commander, deck.partner_commander)
@@ -469,7 +509,7 @@ class DeckExportView(View):
             return request.GET.get(name, default) not in ('0', '', 'false', 'off')
 
         text = deck_text(deck, commander=on('commander', '1'), sections=on('sections', '1'),
-                         sets=on('sets', '1'), exact=on('art', '1'))
+                         sets=on('sets', '1'), exact=on('art', '1'), side=on('side', '1'))
         return HttpResponse(text, content_type='text/plain; charset=utf-8')
 
 
@@ -488,8 +528,10 @@ class DeckEditView(View):
             messages.error(request, 'Só o dono pode editar este deck.')
             return redirect('deck_detail', deck_id=deck.id)
 
-        rows = list(deck.cards.select_related('card').order_by('card__name'))
-        status = legal_status([deck.commander, deck.partner_commander] + [dc.card for dc in rows])
+        every_row = list(deck.all_cards.select_related('card').order_by('card__name'))
+        rows = [dc for dc in every_row if dc.board == DeckCard.MAIN]
+        side_rows = [dc for dc in every_row if dc.board != DeckCard.MAIN]
+        status = legal_status([deck.commander, deck.partner_commander] + [dc.card for dc in rows + side_rows])
 
         def payload(card):
             return card_payload(card, status.get(card.id, ''))
@@ -499,6 +541,10 @@ class DeckEditView(View):
             'commander': payload(deck.commander),
             'partner': payload(deck.partner_commander) if deck.partner_commander else None,
             'cards': [dict(payload(dc.card), qty=dc.quantity) for dc in rows],
+            # BOARDS: as listas laterais e em qual delas a tela abre (?lista=sideboard)
+            'side': {board: [dict(payload(dc.card), qty=dc.quantity) for dc in side_rows if dc.board == board]
+                     for board in SIDE_BOARDS},
+            'board': request.GET.get('lista') if request.GET.get('lista') in SIDE_BOARDS else 'main',
             'groups': TYPE_GROUPS,
             'urls': {
                 'save': reverse('deck_edit', args=[deck.id]), 'check': reverse('deck_check'),
@@ -518,11 +564,39 @@ class DeckEditView(View):
         data = json_body(request)
         try:
             commander, partner, rows = rows_from_payload(data)
-            deck, check = store_deck(player, str(data.get('name') or '').strip() or deck.name, commander, partner, rows, deck=deck)
+            deck, check = store_deck(player, str(data.get('name') or '').strip() or deck.name, commander, partner, rows,
+                                     deck=deck, side=side_from_payload(data))
         except DeckError as problem:
             return JsonResponse({'error': str(problem)}, status=400)
         messages.success(request, 'Deck salvo.' if check.is_valid else 'Deck salvo. Ainda há pendências para ele ir para a mesa.')
         return JsonResponse({'url': reverse('deck_detail', args=[deck.id]), 'valid': check.is_valid})
+
+
+class DeckMoveView(View):
+    """BOARDS: manda uma carta do deck para outra lista (principal, sideboard ou talvez), direto da página do deck"""
+
+    def post(self, request, deck_id):
+        player, denied = need_player(request)
+        if denied:
+            return denied
+        deck = Deck.objects.select_related('commander', 'partner_commander').filter(
+            id=deck_id, owner=player, is_archived=False).first()
+        if deck is None:
+            return JsonResponse({'error': 'Esse deck não existe ou não é seu.'}, status=404)
+        data = json_body(request) or {}
+        try:
+            was_valid = deck.is_valid
+            card, check = move_card(deck, int(data.get('row')), str(data.get('to')))
+        except (TypeError, ValueError):
+            return JsonResponse({'error': 'Pedido inválido.'}, status=400)
+        except DeckError as problem:
+            return JsonResponse({'error': str(problem)}, status=400)
+        board = str(data.get('to'))
+        text = '%s foi para %s.' % (card.name.split(' // ')[0], 'o deck' if board == DeckCard.MAIN else 'o ' + BOARD_LABELS[board].lower())
+        if check is not None and was_valid != check.is_valid:
+            text += ' O deck está pronto para jogar.' if check.is_valid else ' O deck ficou com pendências.'
+        messages.success(request, text)
+        return JsonResponse({'ok': True, 'valid': deck.is_valid, 'message': text})
 
 
 class DeckAnalyzerView(View):

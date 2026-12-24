@@ -71,7 +71,7 @@ class LobbyListView(View):
 
         own = Deck.visible().filter(owner=player)
         my_decks = list(own.select_related('commander', 'partner_commander').annotate(
-            total_cards=Sum('cards__quantity')).order_by('-updated_at')[:HOME_DECKS])
+            total_cards=Sum('all_cards__quantity', filter=Q(all_cards__board='main'))).order_by('-updated_at')[:HOME_DECKS])
         for deck in my_decks:
             deck.size = (deck.total_cards or 0) + 1 + (1 if deck.partner_commander_id else 0)
         my_deck_total = own.count() if len(my_decks) == HOME_DECKS else len(my_decks)

@@ -123,6 +123,11 @@
     .confirm-list { columns: 2 220px; column-gap: 22px; max-height: 420px; overflow: auto; padding: 10px 6px; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: var(--radius); }
     .confirm-list .card-row { break-inside: avoid; padding: 5px 10px; font-size: .9rem; }
     .confirm-list .card-row.is-flagged .card-row-name { color: var(--blood); }
+    /* BOARDS: sideboard e talvez na revisão (aviso leve: ali nada quebra regra) */
+    .row-flag.is-soft { color: var(--bone-2); background: var(--ink-3); }
+    .side-review { display: flex; flex-direction: column; gap: 18px; }
+    .side-review .confirm-list { max-height: 240px; }
+    .side-review .label small { margin-left: 6px; color: var(--bone-3); font-weight: 500; letter-spacing: 0; text-transform: none; }
     .rule-list { margin: 6px 0 0; padding: 0; list-style: none; }
     .rule-list li + li { margin-top: 3px; }
     .left-out { color: var(--bone-2); font-size: .88rem; }
@@ -238,7 +243,7 @@ Sideboard
                 <div class="section-title"><h3>{% icon 'lightbulb' %} O que dá para colar</h3></div>
                 <div class="tip">{% icon 'export' %}<div><b>Direto de outro site</b><span>Exportação em texto do Moxfield, Archidekt, Arena, MTGO e Liga Magic: <code>1 Sol Ring (CMM) 410 *F*</code>, <code>1x Sol Ring [Ramp]</code>, <code>1 Sol Ring [CMM]</code>.</span></div></div>
                 <div class="tip">{% icon 'crown' %}<div><b>Comandante</b><span>Se a lista tiver a seção <code>Commander</code>, ele já vem marcado. Senão, você aponta no próximo passo.</span></div></div>
-                <div class="tip">{% icon 'tray' %}<div><b>Sideboard e maybeboard</b><span>O que estiver em <code>Sideboard</code>, <code>Maybeboard</code> ou <code>Companion</code> fica fora das 100 cartas.</span></div></div>
+                <div class="tip">{% icon 'tray' %}<div><b>Sideboard e maybeboard</b><span>O que estiver em <code>Sideboard</code> ou <code>Maybeboard</code> (ou marcado assim, como em <code>1x Sol Ring [Maybeboard]</code>) é guardado junto do deck, fora das 100 cartas.</span></div></div>
                 <div class="tip">{% icon 'magnifying-glass' %}<div><b>Nome que não bate</b><span>Nenhuma carta é trocada por uma parecida. O que eu não achar aparece para você corrigir antes de salvar.</span></div></div>
                 <div class="tip">{% icon 'stack' %}<div><b>100 cartas no total</b><span>99 no deck mais o comandante (ou 98 mais dois).</span></div></div>
             </aside>
@@ -317,6 +322,8 @@ Sideboard
                     <div class="confirm-list" id="decklistPreview"></div>
                 </div>
 
+                <div class="side-review" id="sideReview" hidden></div>
+
                 <div class="wizard-nav" style="margin-top: 0">
                     <button type="button" class="btn btn-ghost" id="btnBackTo2">{% icon 'arrow-left' %} Voltar</button>
                     <button type="button" class="btn btn-primary btn-lg" id="btnConfirm">{% icon 'check' %} <span id="btnConfirmText">Salvar deck</span></button>
@@ -348,6 +355,9 @@ Sideboard
     var partnerMode = false;
     var pairMap = {};               // {nome: [nomes que podem comandar junto]}
     var checkRequest = 0;
+    // BOARDS: listas laterais, guardadas com o deck e fora das 100
+    var SIDE_BOARDS = ['sideboard', 'maybeboard'];
+    var SIDE_LABELS = { sideboard: 'Sideboard', maybeboard: 'Talvez' };
 
     var textArea = document.getElementById('decklistText');
     var grid = document.getElementById('cardsGrid');
@@ -495,14 +505,14 @@ Sideboard
 
     function fixRowHtml(item) {
         var state = fixState[item.line] || {};
-        var where = 'linha ' + item.line + (item.section === 'commander' ? ' · seção Commander' : '');
+        var where = 'linha ' + item.line + (item.section === 'commander' ? ' · seção Commander' : '') + (SIDE_LABELS[item.section] ? ' · ' + SIDE_LABELS[item.section] : '');
         var what = '<div class="fix-what"><span class="fix-text">' + (item.counted ? Number(item.qty) + ' ' : '') + esc(item.text) + '</span><small>' + where + '</small></div>';
         var how;
         if (state.card) {
             how = '<div class="fix-done"><span class="fix-result">' + UI.icon('check-circle') + '<span>Entra como <b>' + esc(state.card.name) + '</b></span>' + flagHtml(state.card) + '</span>' +
                 '<button type="button" class="btn btn-quiet btn-sm" data-undo>' + UI.icon('arrow-counter-clockwise') + ' Desfazer</button></div>';
         } else if (state.skip) {
-            how = '<div class="fix-done"><span class="fix-result">' + UI.icon('x-circle') + '<span>Fica de fora do deck</span></span>' +
+            how = '<div class="fix-done"><span class="fix-result">' + UI.icon('x-circle') + '<span>Fica de fora</span></span>' +
                 '<button type="button" class="btn btn-quiet btn-sm" data-undo>' + UI.icon('arrow-counter-clockwise') + ' Desfazer</button></div>';
         } else {
             var options = item.suggestions || [];
@@ -813,12 +823,40 @@ Sideboard
         });
     }
 
+    function sideCards(board) {
+        return ((reading && reading.side) || []).filter(function (card) { return card.section === board; });
+    }
+
     function deckPayload() {
         return {
             commander: selectedCommander.id,
             partner: selectedPartner ? selectedPartner.id : null,
-            cards: deckWithoutCommanders().map(function (card) { return { id: card.id, qty: card.qty }; })
+            cards: deckWithoutCommanders().map(function (card) { return { id: card.id, qty: card.qty }; }),
+            side: ((reading && reading.side) || []).map(function (card) { return { id: card.id, qty: card.qty, board: card.section }; })
         };
+    }
+
+    /* Sideboard e talvez na revisão. Banida ou fora da cor do comandante só ganha um aviso leve. */
+    function renderSideReview() {
+        var colors = (selectedCommander.color_identity || '') + (selectedPartner ? selectedPartner.color_identity || '' : '');
+        var html = SIDE_BOARDS.map(function (board) {
+            var list = sideCards(board);
+            if (!list.length) return '';
+            var count = list.reduce(function (sum, card) { return sum + card.qty; }, 0);
+            return '<div class="field" data-side="' + board + '"><span class="label">' + SIDE_LABELS[board] + ' (' + count + ')' +
+                '<small>guardado com o deck, fora das 100</small></span><div class="confirm-list">' + list.map(function (card) {
+                    var marks = [];
+                    if (card.legal === 'banned') marks.push('Banida');
+                    if (card.legal === 'not_legal') marks.push('Não vale no Commander');
+                    if ((card.color_identity || '').split('').some(function (color) { return colors.indexOf(color) === -1; })) marks.push('Fora da cor');
+                    return '<div class="card-row"><span class="card-row-qty">' + Number(card.qty) + '</span>' +
+                        '<span class="card-row-name">' + esc(card.name) + '</span>' +
+                        marks.map(function (mark) { return '<span class="row-flag is-soft">' + UI.icon('warning') + ' ' + esc(mark) + '</span>'; }).join('') +
+                        '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
+                }).join('') + '</div></div>';
+            }).join('');
+        $('sideReview').innerHTML = html;
+        $('sideReview').hidden = !html;
     }
 
     function figureHtml(card, label, extraClass) {
@@ -888,6 +926,7 @@ Sideboard
             (selectedPartner ? figureHtml(selectedPartner, 'Parceiro', 'is-partner') : '');
 
         renderDeckRows({});
+        renderSideReview();
 
         var commanders = selectedPartner ? 2 : 1;
         var totalCards = deckWithoutCommanders().reduce(function (sum, c) { return sum + c.qty; }, 0);
@@ -897,9 +936,13 @@ Sideboard
         $('deckStats').innerHTML =
             statHtml(grandTotal, 'Total com comandante', grandTotal === 100 ? 'moss' : 'blood') +
             statHtml(totalCards, 'No deck', '') +
-            statHtml(commanders, commanders === 1 ? 'Comandante' : 'Comandantes', '');
+            statHtml(commanders, commanders === 1 ? 'Comandante' : 'Comandantes', '') +
+            SIDE_BOARDS.map(function (board) {
+                var count = sideCards(board).reduce(function (sum, card) { return sum + card.qty; }, 0);
+                return count ? statHtml(count, SIDE_LABELS[board] + ', fora das 100', '') : '';
+            }).join('');
 
-        // O que ficou de fora: sideboard, maybeboard e linhas que não são carta
+        // O que ficou de fora: seções que não são guardadas (Companion) e linhas que não são carta
         var parts = (reading.outside || []).map(function (group) {
             return '<b>' + esc(group.label) + ' (' + Number(group.count) + ')</b>: ' +
                 group.cards.map(function (card) { return Number(card.qty) + ' ' + esc(card.name); }).join(', ');
@@ -909,8 +952,8 @@ Sideboard
         }
         var outsideCount = (reading.outside || []).reduce(function (sum, group) { return sum + group.count; }, 0);
         $('leftOut').hidden = !parts.length;
-        $('leftOutSummary').textContent = 'Ficaram de fora das 100: ' + [
-            outsideCount ? outsideCount + (outsideCount === 1 ? ' carta de sideboard ou maybeboard' : ' cartas de sideboard ou maybeboard') : '',
+        $('leftOutSummary').textContent = 'Ficaram de fora: ' + [
+            outsideCount ? outsideCount + (outsideCount === 1 ? ' carta de outra seção' : ' cartas de outras seções') : '',
             (reading.ignored || []).length ? reading.ignored.length + (reading.ignored.length === 1 ? ' linha ignorada' : ' linhas ignoradas') : ''
         ].filter(Boolean).join(' e ');
         $('leftOutText').innerHTML = parts.join('<br>');

@@ -6,6 +6,7 @@ class DeckCardInline(admin.TabularInline):
     model = DeckCard
     extra = 0
     raw_id_fields = ['card']
+    fields = ['card', 'quantity', 'board']
 
 
 @admin.register(Deck)

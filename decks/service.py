@@ -10,8 +10,8 @@ from django.db.models import Count, Max, Min
 
 from cards.models import Card
 from engine.validators import (
-    DECK_SECTIONS, SECTION_LABELS, copy_limit, is_background, is_valid_commander, read_decklist,
-    validate_commander_deck,
+    DECK_SECTIONS, SECTION_LABELS, calculate_color_identity, copy_limit, is_background, is_valid_commander,
+    read_decklist, validate_commander_deck,
 )
 
 from .models import Deck, DeckCard
@@ -27,6 +27,12 @@ MARKS = {
 }
 # Erros que não são falta de carta: o deck está fora das regras, não só incompleto
 COUNT_ERRORS = {'INVALID_CARD_COUNT'}
+
+# BOARDS: listas laterais, guardadas com o deck e fora das 100 cartas
+SIDE_BOARDS = DeckCard.SIDE_BOARDS
+BOARD_LABELS = {DeckCard.MAIN: 'Deck', DeckCard.SIDEBOARD: 'Sideboard', DeckCard.MAYBEBOARD: 'Talvez'}
+# Título de cada lista lateral no texto exportado (os nomes que os outros sites usam)
+BOARD_HEADINGS = ((DeckCard.SIDEBOARD, 'Sideboard'), (DeckCard.MAYBEBOARD, 'Maybeboard'))
 
 
 def legal_status(cards):
@@ -142,6 +148,31 @@ def check_cards(commander, partner, rows):
         commander.name, by_name.get, partner.name if partner else None,
     )
     return Check(result, status)
+
+
+def side_marks(commander, partner, cards):
+    """{id da carta: [avisos]} para cartas das listas laterais.
+
+    Carta lateral não conta nas regras: banida ou fora da cor, ela só ganha um
+    aviso leve, para o jogador saber antes de puxar para o deck.
+    """
+    cards = [card for card in cards if card]
+    if not cards:
+        return {}
+    identity = set(calculate_color_identity(card_info(commander), card_info(partner) if partner else None))
+    status = legal_status(cards)
+    marks = {}
+    for card in cards:
+        labels = []
+        if status.get(card.id) == 'banned':
+            labels.append(MARKS['BANNED_CARD'])
+        elif status.get(card.id) == 'not_legal':
+            labels.append(MARKS['NOT_LEGAL_CARD'])
+        if {color for color in (card.color_identity or '').upper() if color in 'WUBRG'} - identity:
+            labels.append(MARKS['COLOR_IDENTITY_VIOLATION'])
+        if labels:
+            marks[card.id] = labels
+    return marks
 
 
 def revalidate(deck, deck_cards=None, save=True):
@@ -402,14 +433,62 @@ def rows_from_payload(data):
     return cards[commander_id], cards.get(partner_id), [(cards[card_id], quantity) for card_id, quantity in quantities.items()]
 
 
-def store_deck(owner, name, commander, partner, rows, deck=None, source=''):
+def merge_side(side):
+    """Listas laterais na forma em que são gravadas. side: [(Card, quantidade, lista)].
+
+    Linhas da mesma carta na mesma lista somam; o que vier com lista desconhecida
+    ou sem quantidade fica de fora. Aqui não há regra de formato: a carta pode ser
+    o comandante, estar também na principal ou fora da cor.
+    """
+    merged = {}
+    for card, quantity, board in side or ():
+        if board not in SIDE_BOARDS or quantity <= 0:
+            continue
+        key = (board, card.oracle_id or fold(card.name))
+        if key in merged:
+            merged[key][1] += quantity
+        else:
+            merged[key] = [card, quantity, board]
+    return [(card, min(quantity, 99), board) for card, quantity, board in merged.values()]
+
+
+def side_from_payload(data):
+    """[(Card, quantidade, lista)] das listas laterais que a tela manda, ou None se ela não mandou."""
+    if not isinstance(data, dict) or data.get('side') is None:
+        return None
+    items = data['side']
+    if not isinstance(items, list) or len(items) > 600:
+        raise DeckError('Lista lateral inválida.')
+    wanted = []
+    for item in items:
+        try:
+            card_id, quantity, board = int(item.get('id')), int(item.get('qty', 1)), item.get('board')
+        except (TypeError, ValueError, AttributeError):
+            raise DeckError('Lista lateral inválida.')
+        if board not in SIDE_BOARDS:
+            raise DeckError('Lista lateral inválida.')
+        if quantity > 0:
+            wanted.append((card_id, quantity, board))
+    cards = Card.objects.in_bulk({card_id for card_id, _quantity, _board in wanted})
+    if any(card_id not in cards for card_id, _quantity, _board in wanted):
+        raise DeckError('Alguma carta da lista não existe mais no catálogo. Recarregue a página.')
+    return merge_side([(cards[card_id], quantity, board) for card_id, quantity, board in wanted])
+
+
+def store_deck(owner, name, commander, partner, rows, deck=None, source='', side=None):
     """Grava o deck inteiro de uma vez, ou nada. Retorna (deck, Check).
 
     rows: [(Card, quantidade)]; duas linhas da mesma carta somam. Com `deck`,
     troca o conteúdo de um deck que já existe (o dono é conferido por quem chama).
     Problemas de regra não impedem gravar: o deck fica marcado como pendente.
+
+    side: [(Card, quantidade, lista)] do sideboard e do maybeboard. None deixa as
+    listas laterais do deck como estão; uma lista (mesmo vazia) troca as duas.
+    As laterais não entram na conferência das regras.
     """
     commander, partner, rows = arrange(commander, partner, rows)
+    if side is not None:
+        side = merge_side(side)
     check = check_cards(commander, partner, rows)
     name = (name or '').strip()[:100] or commander.name.split(' // ')[0][:100]
 
@@ -427,11 +506,66 @@ def store_deck(owner, name, commander, partner, rows, deck=None, source=''):
         deck.validation_errors = check.messages
         deck.save()
         DeckCard.objects.bulk_create([DeckCard(deck=deck, card=card, quantity=quantity) for card, quantity in rows])
+        if side is not None:
+            deck.side_cards.delete()
+            DeckCard.all_boards.bulk_create([
+                DeckCard(deck=deck, card=card, quantity=quantity, board=board) for card, quantity, board in side])
         if not check.is_valid:
             # Quem estava com ele escolhido numa sala de espera volta a escolher
             from lobby.models import LobbyPlayer
             LobbyPlayer.objects.filter(deck=deck, lobby__status='waiting').update(deck=None, is_ready=False)
     return deck, check
+
+
+def move_card(deck, row_id, board):
+    """Manda uma carta do deck (todas as cópias) para outra lista. Retorna (carta, Check ou None).
+
+    É o botão de mover da página do deck. Quando a lista principal muda, o deck é
+    conferido de novo na hora e o resultado fica gravado; entre as duas laterais
+    nada é conferido. A carta que já está na lista de destino soma as cópias, a
+    não ser que ali só caiba uma.
+    """
+    if board not in BOARD_LABELS:
+        raise DeckError('Lista desconhecida.')
+    with transaction.atomic():
+        row = deck.all_cards.select_related('card').filter(id=row_id).first()
+        if row is None:
+            raise DeckError('Essa carta não está mais nesta lista. Recarregue a página.')
+        card, source = row.card, row.board
+        if source == board:
+            return card, None
+        short = card.name.split(' // ')[0]
+
+        def key(other):
+            return other.oracle_id or fold(other.name)
+
+        if board == DeckCard.MAIN and key(card) in {key(leader) for leader in (deck.commander, deck.partner_commander) if leader}:
+            raise DeckError('%s já é comandante deste deck.' % short)
+        there = next((other for other in deck.board_cards(board).select_related('card') if key(other.card) == key(card)), None)
+        if there is not None:
+            if copy_limit(card_info(card)) == 1:
+                raise DeckError('%s já está %s.' % (short, 'no deck' if board == DeckCard.MAIN else 'no ' + BOARD_LABELS[board].lower()))
+            if there.quantity + row.quantity > 99:
+                raise DeckError('Não cabem mais de 99 cópias de %s numa lista.' % short)
+            there.quantity += row.quantity
+            there.save(update_fields=['quantity'])
+            row.delete()
+        else:
+            row.board = board
+            row.save(update_fields=['board'])
+
+        check = None
+        if DeckCard.MAIN in (source, board):
+            main = list(deck.cards.select_related('card').order_by('card__name'))
+            check = check_cards(deck.commander, deck.partner_commander, [(dc.card, dc.quantity) for dc in main])
+            deck.raw_decklist = '\n'.join('%d %s' % (dc.quantity, dc.card.name) for dc in main)
+            deck.is_valid, deck.validation_errors = check.is_valid, check.messages
+            if not check.is_valid:
+                # Quem estava com ele escolhido numa sala de espera volta a escolher
+                from lobby.models import LobbyPlayer
+                LobbyPlayer.objects.filter(deck=deck, lobby__status='waiting').update(deck=None, is_ready=False)
+        deck.save()     # a lista mudou: o deck sobe na ordem dos editados
+    return card, check
 
 
 # ------------------------------------------------------------ ler uma lista
@@ -441,8 +575,9 @@ class Reading:
     def __init__(self):
         self.name = ''
         self.entries = []       # [{'card', 'qty', 'section', 'lines'}] do deck, uma por carta
-        self.missing = []       # linhas (DeckLine) do deck que não existem no catálogo
-        self.outside = []       # [(seção, rótulo, [DeckLine])] que ficam fora das 100
+        self.side = []          # o mesmo para sideboard e maybeboard ('section' diz qual), fora das 100
+        self.missing = []       # linhas (DeckLine) do deck ou das laterais que não existem no catálogo
+        self.outside = []       # [(seção, rótulo, [DeckLine])] que não são guardadas (Companion)
         self.ignored = []       # títulos de categoria e linhas que não são carta
 
     @property
@@ -452,6 +587,11 @@ class Reading:
     @property
     def rows(self):
         return [(entry['card'], entry['qty']) for entry in self.entries]
+
+    @property
+    def side_rows(self):
+        """[(Card, quantidade, lista)] das listas laterais."""
+        return [(entry['card'], entry['qty'], entry['section']) for entry in self.side]
 
 
 def read_list(text, fixes=None):
@@ -470,7 +610,7 @@ def read_list(text, fixes=None):
     lines, wanted = [], []
     outside = {}
     for line in parsed.lines:
-        if line.section not in DECK_SECTIONS:
+        if line.section not in DECK_SECTIONS and line.section not in SIDE_BOARDS:
             outside.setdefault(line.section, []).append(line)
             continue
         fix = fixes.get(str(line.line))
@@ -492,11 +632,13 @@ def read_list(text, fixes=None):
         if card is None:
             reading.missing.append(line)
             continue
-        key = card.oracle_id or fold(card.name)
+        # A mesma carta pode estar no deck e numa lista lateral: cada lista soma as suas linhas
+        board = line.section if line.section in SIDE_BOARDS else 'main'
+        key = (board, card.oracle_id or fold(card.name))
         entry = by_key.get(key)
         if entry is None:
-            entry = by_key[key] = {'card': card, 'qty': 0, 'section': 'main', 'lines': 0}
-            reading.entries.append(entry)
+            entry = by_key[key] = {'card': card, 'qty': 0, 'section': board, 'lines': 0}
+            (reading.side if board in SIDE_BOARDS else reading.entries).append(entry)
         entry['qty'] += line.quantity
         entry['lines'] += 1
         if line.section == 'commander':
@@ -552,25 +694,34 @@ def printings(card):
 _SET_CODE = re.compile(r'^[A-Za-z0-9]{2,6}$')
 
 
-def deck_text(deck, deck_cards=None, commander=True, sections=True, sets=True, exact=False):
+def deck_text(deck, deck_cards=None, commander=True, sections=True, sets=True, exact=False, side=True,
+              side_cards=None):
     """O deck em texto, do jeito que a importação daqui lê de volta igual.
 
     commander: os comandantes entram na lista. sections: eles vêm sob o título
     "Commander" e o resto sob "Deck" (formato do Arena). sets: cada linha traz a
     edição, "(CMM)". exact: quando só a edição não basta para voltar na mesma
     arte, a linha traz também "^arte:código^", que só a importação daqui entende.
+    side: as listas laterais vão no fim, cada uma sob o seu título ("Sideboard",
+    "Maybeboard"), que é o que diz à importação que elas ficam fora das 100.
     """
     if deck_cards is None:
         deck_cards = list(deck.cards.select_related('card').order_by('card__name'))
+    if not side:
+        side_cards = []
+    elif side_cards is None:
+        side_cards = list(deck.side_cards.select_related('card').order_by('card__name'))
     leaders = [(1, card) for card in (deck.commander, deck.partner_commander) if card] if commander else []
     main = [(deck_card.quantity, deck_card.card) for deck_card in deck_cards]
+    boards = [(heading, [(deck_card.quantity, deck_card.card) for deck_card in side_cards if deck_card.board == board])
+              for board, heading in BOARD_HEADINGS]
 
     def edition(card):
         return card.set_code if sets and _SET_CODE.match(card.set_code or '') else ''
 
     codes = {}
     if exact:
-        entries = leaders + main
+        entries = leaders + main + [entry for _heading, rows in boards for entry in rows]
         back = find_cards([(card.name, edition(card)) for _quantity, card in entries])
         codes = {card.id: card.scryfall_id.hex[:8]
                  for (_quantity, card), found in zip(entries, back) if found is None or found.id != card.id}
@@ -589,4 +740,7 @@ def deck_text(deck, deck_cards=None, commander=True, sections=True, sets=True, e
         blocks = ['Commander'] + leader_lines + ['', 'Deck'] + main_lines
     else:
         blocks = leader_lines + main_lines
+    for heading, rows in boards:
+        if rows:
+            blocks += ['', heading] + [line(quantity, card) for quantity, card in rows]
     return '\n'.join(blocks) + '\n'

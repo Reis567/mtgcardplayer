@@ -19,4 +19,5 @@ urlpatterns = [
     path('compare/', views.CardComparatorView.as_view(), name='card_comparator'),
     path('<uuid:deck_id>/', views.DeckDetailView.as_view(), name='deck_detail'),
     path('<uuid:deck_id>/editar/', views.DeckEditView.as_view(), name='deck_edit'),
+    path('<uuid:deck_id>/mover/', views.DeckMoveView.as_view(), name='deck_move'),
 ]

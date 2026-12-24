@@ -11,8 +11,9 @@
     .crumb a:hover { color: var(--bone); }
 
     .edit-page { padding-bottom: 110px; }
-    .edit-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; grid-template-areas: 'head side' 'add side' 'list side'; gap: 20px 26px; align-items: start; }
+    .edit-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; grid-template-areas: 'head side' 'boards side' 'add side' 'list side'; gap: 20px 26px; align-items: start; }
     .edit-head { grid-area: head; }
+    .edit-boards { grid-area: boards; }
     .edit-add { grid-area: add; }
     .edit-list { grid-area: list; }
     .edit-side { grid-area: side; position: sticky; top: calc(var(--nav-h) + 18px); display: flex; flex-direction: column; gap: 18px; }
@@ -73,6 +74,38 @@
     .qty b { min-width: 24px; text-align: center; font-size: .88rem; font-variant-numeric: tabular-nums; }
     .elist-empty { padding: 40px 20px; text-align: center; color: var(--bone-3); }
 
+    /* BOARDS: as três listas (deck, sideboard e talvez) e os botões que mandam a carta de uma para outra */
+    .edit-boards { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+    .edit-boards .hint { flex: 1 1 260px; margin: 0; }
+    .tab-count { font-size: .76rem; font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums; }
+    .elist-note { display: flex; align-items: center; gap: 9px; padding: 12px 18px; border-bottom: 2px solid var(--line); color: var(--bone-2); font-size: .86rem; }
+    .elist-note .icon { flex: none; color: var(--brass); }
+    .row-flag.is-soft { color: var(--bone-2); background: var(--ink-3); }
+    .erow-flags { display: contents; }
+    .erow-moves { display: none; flex: none; gap: 4px; }
+    .erow-move {
+        display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none;
+        border: var(--bw) solid var(--line); border-radius: 8px; background: var(--ink-0); color: var(--bone-2); cursor: pointer;
+    }
+    .erow-move:hover, .erow-move:focus-visible { border-color: var(--brass); color: var(--brass-hi); }
+    .erow-move .icon { width: 14px; height: 14px; }
+    .edit-boards .hint .icon { width: 13px; height: 13px; color: var(--bone-2); }
+    .only-touch { display: none; }
+    /* Com mouse, os botões de mover aparecem na linha em que ele está, no lugar do custo e da edição
+       (ocupam menos que os dois: o nome da carta não encolhe) */
+    @media (hover: hover) and (min-width: 721px) {
+        .erow:hover .erow-moves, .erow:focus-within .erow-moves { display: inline-flex; }
+        .erow:hover .mana-row, .erow:hover .erow-set, .erow:focus-within .mana-row, .erow:focus-within .erow-set { display: none; }
+    }
+    /* No toque não há "passar o mouse": ficam sempre à vista */
+    @media (hover: none), (max-width: 720px) {
+        .erow-moves { display: inline-flex; }
+        .erow .mana-row, .erow-set { display: none; }
+        .erow-move { width: 32px; height: 32px; }
+        .only-hover { display: none; }
+        .only-touch { display: inline; }
+    }
+
     /* Validação */
     .tally { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
     .tally b { font-size: 2.3rem; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -126,7 +159,7 @@
     .pick-results .suggest-item img:not(.mana) { width: 44px; }
 
     @media (max-width: 1020px) {
-        .edit-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'add' 'side' 'list'; }
+        .edit-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'boards' 'add' 'side' 'list'; }
         .edit-side { position: static; }
         .peek { display: none; }
     }
@@ -135,7 +168,12 @@
         .cmd-slot { min-height: 0; }
         .edit-name .input { font-size: 1.2rem; }
         .elist { padding: 10px 4px; }
+        .erow { gap: 5px; padding-left: 4px; flex-wrap: wrap; }
+        /* O aviso da carta (banida, fora da cor) desce para a linha de baixo: o nome não some */
+        .erow-flags { display: flex; flex-wrap: wrap; gap: 6px; order: 9; flex: 0 0 100%; padding: 0 0 5px calc(1.7em + 5px); }
         .erow .mana-row, .erow-set { display: none; }
+        .edit-boards .tabs { width: 100%; }
+        .edit-boards .tab { flex: 1 1 auto; justify-content: center; padding-left: 8px; padding-right: 8px; }
         .art-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
         .save-bar-inner { padding: 10px 14px; gap: 10px; }
         .save-dirty, #barState, .wide-only { display: none; }
@@ -163,14 +201,24 @@
             <div class="cmd-slots" id="cmdSlots"></div>
         </section>
 
+        <!-- BOARDS: em qual das três listas se está mexendo -->
+        <div class="edit-boards" id="boards">
+            <div class="tabs" role="tablist" aria-label="Listas do deck">
+                <button type="button" class="tab is-active" role="tab" data-board="main" aria-selected="true">{% icon 'stack' %} Deck <span class="tab-count" data-count="main">0</span></button>
+                <button type="button" class="tab" role="tab" data-board="sideboard" aria-selected="false">{% icon 'tray' %} Sideboard <span class="tab-count" data-count="sideboard">0</span></button>
+                <button type="button" class="tab" role="tab" data-board="maybeboard" aria-selected="false">{% icon 'bookmark-simple' %} Talvez <span class="tab-count" data-count="maybeboard">0</span></button>
+            </div>
+            <p class="hint">Sideboard e Talvez ficam guardados fora das 100: não contam nas regras nem vão para a mesa. <span class="only-hover">Passe o mouse numa carta e use os botões {% icon 'stack' %} {% icon 'tray' %} {% icon 'bookmark-simple' %} para mandá-la para outra lista.</span><span class="only-touch">Os botões {% icon 'stack' %} {% icon 'tray' %} {% icon 'bookmark-simple' %} de cada carta mandam para outra lista.</span></p>
+        </div>
+
         <section class="panel edit-add">
-            <label class="label" for="addSearch">Acrescentar carta</label>
+            <label class="label" for="addSearch" id="addLabel">Acrescentar carta</label>
             <div class="input-icon suggest">
                 {% icon 'magnifying-glass' %}
                 <input class="input" type="search" id="addSearch" placeholder="Digite o nome da carta em inglês" autocomplete="off" aria-controls="addResults">
                 <div class="suggest-list" id="addResults" role="listbox" hidden></div>
             </div>
-            <p class="hint add-hint">Clique no resultado para pôr a carta no deck. As regras do Commander são conferidas a cada mudança.</p>
+            <p class="hint add-hint" id="addHint">Clique no resultado para pôr a carta no deck. As regras do Commander são conferidas a cada mudança.</p>
         </section>
 
         <aside class="edit-side">
@@ -191,6 +239,7 @@
         </aside>
 
         <section class="panel panel-flush edit-list">
+            <div class="elist-note" id="boardNote" hidden></div>
             <div class="elist" id="deckList"></div>
         </section>
     </div>
@@ -278,7 +327,9 @@
     var st = {
         commander: CFG.commander,
         partner: CFG.partner,
-        cards: {},              // nome da carta -> carta (com qty); uma linha por carta
+        cards: {},              // nome da carta -> carta (com qty); uma linha por carta. É a lista principal
+        boards: {},             // BOARDS: as três listas, cada uma como `cards` (boards.main é o próprio `cards`)
+        board: 'main',          // a lista que está na tela e que recebe o que a busca acrescenta
         check: null,            // última resposta da validação
         checking: false,
         dirty: false,
@@ -286,6 +337,23 @@
     };
     CFG.cards.forEach(function (card) { st.cards[card.name] = card; });
     var found = {};             // cartas vindas da busca, pelo id
+
+    /* BOARDS: sideboard e talvez ficam fora das 100; só `main` vai para a validação e para a mesa */
+    var BOARDS = ['main', 'sideboard', 'maybeboard'];
+    var BOARD = {
+        main: { label: 'Deck', icon: 'stack', at: 'no deck', to: 'para o deck', add: 'Acrescentar carta ao deck' },
+        sideboard: { label: 'Sideboard', icon: 'tray', at: 'no sideboard', to: 'para o sideboard', add: 'Guardar carta no sideboard' },
+        maybeboard: { label: 'Talvez', icon: 'bookmark-simple', at: 'no talvez', to: 'para o talvez', add: 'Guardar carta no talvez' },
+    };
+    st.boards = { main: st.cards, sideboard: {}, maybeboard: {} };
+    ['sideboard', 'maybeboard'].forEach(function (board) {
+        ((CFG.side || {})[board] || []).forEach(function (card) { st.boards[board][card.name] = card; });
+    });
+    if (BOARD[CFG.board]) st.board = CFG.board;
+    function listOf(board) { return Object.keys(st.boards[board]).map(function (name) { return st.boards[board][name]; }); }
+    function amountOf(board) { return listOf(board).reduce(function (sum, card) { return sum + card.qty; }, 0); }
+    function isSide() { return st.board !== 'main'; }
+    function isLeader(name) { return name === st.commander.name || (!!st.partner && name === st.partner.name); }
 
     function cards() { return Object.keys(st.cards).map(function (name) { return st.cards[name]; }); }
     function total() {
@@ -299,11 +367,16 @@
     function cardUrl(id) { return CFG.urls.card.replace('/0/', '/' + id + '/'); }
     function shortName(card) { return card.name.split(' // ')[0]; }
     function payload() {
+        var side = [];
+        ['sideboard', 'maybeboard'].forEach(function (board) {
+            listOf(board).forEach(function (card) { side.push({ id: card.id, qty: card.qty, board: board }); });
+        });
         return {
             name: $('deckName').value.trim(),
             commander: st.commander.id,
             partner: st.partner ? st.partner.id : null,
             cards: cards().map(function (card) { return { id: card.id, qty: card.qty }; }),
+            side: side,
         };
     }
     function send(url, body) {
@@ -330,8 +403,18 @@
         if (legal && marks.indexOf(legal) === -1) marks.unshift(legal);
         return marks;
     }
-    function flagsHtml(marks) {
-        return marks.map(function (mark) { return '<span class="row-flag">' + UI.icon('prohibit') + ' ' + E(mark) + '</span>'; }).join('');
+    function flagsHtml(marks, soft) {
+        return marks.map(function (mark) {
+            return '<span class="row-flag' + (soft ? ' is-soft' : '') + '">' + UI.icon(soft ? 'warning' : 'prohibit') + ' ' + E(mark) + '</span>';
+        }).join('');
+    }
+    /* Carta lateral não quebra regra nenhuma: banida ou fora da cor, só leva um aviso leve */
+    function softMarks(card) {
+        var marks = [];
+        var legal = legalFlag(card);
+        if (legal) marks.push(legal);
+        if (outOfColors(card)) marks.push('Fora da cor');
+        return marks;
     }
     function blank(name) { return '<span class="card-blank">' + UI.icon('cards') + '<span>' + E(name || '') + '</span></span>'; }
     function artHtml(card) {
@@ -366,23 +449,55 @@
 
     /* ------------------------------------------------------------ lista */
     function rowHtml(card) {
-        var marks = marksOf(card);
+        var side = isSide();
+        var marks = side ? softMarks(card) : marksOf(card);
+        var moves = BOARDS.filter(function (board) { return board !== st.board; }).map(function (board) {
+            var label = 'Mandar ' + E(card.name) + ' ' + BOARD[board].to;
+            return '<button type="button" class="erow-move" data-act="move" data-to="' + board + '" title="' + label + '" aria-label="' + label + '">' +
+                UI.icon(BOARD[board].icon) + '</button>';
+        }).join('');
         var quantity = card.max === 1 && card.qty === 1
             ? '<span class="erow-qty">1</span>'
             : '<span class="qty"><button type="button" data-act="dec" title="Menos uma">' + UI.icon('minus') + '</button><b>' + card.qty +
               '</b><button type="button" data-act="inc" title="Mais uma">' + UI.icon('plus') + '</button></span>';
-        return '<div class="erow' + (marks.length ? ' is-flagged' : '') + '" data-name="' + E(card.name) + '">' + quantity +
+        return '<div class="erow' + (marks.length && !side ? ' is-flagged' : '') + '" data-name="' + E(card.name) + '">' + quantity +
             '<a class="erow-name" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" data-peek="' + E(card.image_normal || '') + '">' + E(card.name) + '</a>' +
-            flagsHtml(marks) +
+            (marks.length ? '<span class="erow-flags">' + flagsHtml(marks, side) + '</span>' : '') +
             '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' +
             '<span class="erow-set" title="' + E(card.set_name || '') + '">' + E(card.set_code || '') + '</span>' +
+            '<span class="erow-moves">' + moves + '</span>' +
             '<button type="button" class="erow-btn" data-act="art" title="Trocar a arte de ' + E(card.name) + '">' + UI.icon('image') + '</button>' +
-            '<button type="button" class="erow-btn is-danger" data-act="remove" title="Tirar ' + E(card.name) + ' do deck">' + UI.icon('x') + '</button></div>';
+            '<button type="button" class="erow-btn is-danger" data-act="remove" title="Tirar ' + E(card.name) + (side ? ' da lista' : ' do deck') + '">' + UI.icon('x') + '</button></div>';
+    }
+    /* BOARDS: as abas com a contagem de cada lista e o que a busca faz na lista aberta */
+    function renderBoards() {
+        BOARDS.forEach(function (board) {
+            var tab = document.querySelector('#boards [data-board="' + board + '"]');
+            var on = board === st.board;
+            tab.classList.toggle('is-active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+            tab.querySelector('[data-count]').textContent = amountOf(board);
+        });
+        var side = isSide();
+        $('addLabel').textContent = BOARD[st.board].add;
+        $('addHint').textContent = side
+            ? 'Clique no resultado para guardar a carta ' + BOARD[st.board].at + '. Ela fica fora das 100 e pode ir para o deck depois.'
+            : 'Clique no resultado para pôr a carta no deck. As regras do Commander são conferidas a cada mudança.';
+        var note = $('boardNote');
+        note.hidden = !side;
+        if (side) {
+            var count = amountOf(st.board);
+            note.innerHTML = UI.icon(BOARD[st.board].icon) + '<span><b>' + BOARD[st.board].label + '</b> · ' +
+                (count === 1 ? '1 carta fora das 100. Não conta nas regras nem vai para a mesa.'
+                             : count + ' cartas fora das 100. Não contam nas regras nem vão para a mesa.') + '</span>';
+        }
     }
     function renderList() {
-        var all = cards();
+        var all = listOf(st.board);
         if (!all.length) {
-            $('deckList').innerHTML = '<div class="elist-empty">' + UI.icon('stack') + '<div style="margin-top: 10px">O deck está sem cartas.<br>Procure pelo nome acima para acrescentar.</div></div>';
+            $('deckList').innerHTML = '<div class="elist-empty">' + UI.icon(BOARD[st.board].icon) + '<div style="margin-top: 10px">' + (isSide()
+                ? 'Nada ' + BOARD[st.board].at + ' ainda.<br>Procure pelo nome acima para guardar uma carta aqui, ou mande para cá uma carta de outra lista.'
+                : 'O deck está sem cartas.<br>Procure pelo nome acima para acrescentar.') + '</div></div>';
             return;
         }
         $('deckList').innerHTML = CFG.groups.map(function (group) {
@@ -452,12 +567,14 @@
     }
     function scheduleCheck(now) {
         st.checking = true;
+        checkRequest++;         // a resposta de uma conferência anterior, ainda a caminho, já não vale
         clearTimeout(checkTimer);
         checkTimer = setTimeout(runCheck, now ? 0 : 320);
     }
 
     function render() {
         renderCommanders();
+        renderBoards();
         renderList();
         renderCheck();
     }
@@ -469,38 +586,78 @@
 
     /* --------------------------------------------------------- ações */
     function addCard(card) {
-        if (card.name === st.commander.name || (st.partner && card.name === st.partner.name)) {
+        var side = isSide();
+        var list = st.boards[st.board];
+        if (!side && isLeader(card.name)) {
             UI.toast(shortName(card) + ' já é comandante deste deck.', 'error');
             return;
         }
-        var current = st.cards[card.name];
+        var current = list[card.name];
         if (current) {
-            if (current.max === 1) { UI.toast(shortName(card) + ' já está no deck (vale só 1 cópia).', 'error'); return; }
+            if (current.max === 1) { UI.toast(shortName(card) + ' já está ' + BOARD[st.board].at + (side ? '.' : ' (vale só 1 cópia).'), 'error'); return; }
             current.qty = Math.min(current.qty + 1, 99);
             UI.toast('Mais uma cópia de ' + shortName(card) + ': ' + current.qty + '.', 'ok', 1800);
         } else {
             var copy = {};
             Object.keys(card).forEach(function (key) { copy[key] = card[key]; });
             copy.qty = 1;
-            st.cards[card.name] = copy;
-            UI.toast(shortName(card) + ' entrou no deck.', 'ok', 1800);
+            list[card.name] = copy;
+            UI.toast(shortName(card) + (side ? ' ficou guardada ' + BOARD[st.board].at + '.' : ' entrou no deck.'), 'ok', 1800);
         }
         changed();
     }
     function bump(name, delta) {
-        var card = st.cards[name];
+        var list = st.boards[st.board];
+        var card = list[name];
         if (!card) return;
         card.qty = Math.min(card.qty + delta, 99);
-        if (card.qty <= 0) delete st.cards[name];
+        if (card.qty <= 0) delete list[name];
         changed();
     }
     function removeCard(name) {
-        var card = st.cards[name];
+        var list = st.boards[st.board];
+        var card = list[name];
         if (!card) return;
-        delete st.cards[name];
-        UI.toast(shortName(card) + ' saiu do deck.', 'info', 1800);
+        delete list[name];
+        UI.toast(shortName(card) + ' saiu ' + (isSide() ? 'do ' + BOARD[st.board].label.toLowerCase() : 'do deck') + '.', 'info', 1800);
         changed();
     }
+    /* BOARDS: a carta inteira (todas as cópias) vai da lista aberta para outra. Indo para o
+       deck, a validação roda de novo na hora, como em qualquer mudança. */
+    function moveCard(name, to) {
+        var from = st.boards[st.board];
+        var card = from[name];
+        if (!card || !BOARD[to] || to === st.board) return;
+        if (to === 'main' && isLeader(name)) {
+            UI.toast(shortName(card) + ' já é comandante deste deck.', 'error');
+            return;
+        }
+        var there = st.boards[to][name];
+        if (there && there.max === 1) {
+            UI.toast(shortName(card) + ' já está ' + BOARD[to].at + '.', 'error');
+            return;
+        }
+        if (there && there.qty + card.qty > 99) {
+            UI.toast('Não cabem mais de 99 cópias de ' + shortName(card) + ' numa lista.', 'error');
+            return;
+        }
+        if (there) there.qty += card.qty;
+        else st.boards[to][name] = card;
+        delete from[name];
+        UI.toast(shortName(card) + ' foi ' + BOARD[to].to + '.', 'ok', 1800);
+        changed();
+    }
+    function showBoard(board) {
+        if (!BOARD[board] || board === st.board) return;
+        st.board = board;
+        addList.hidden = true;
+        renderBoards();
+        renderList();
+    }
+    $('boards').addEventListener('click', function (event) {
+        var tab = event.target.closest('[data-board]');
+        if (tab) showBoard(tab.dataset.board);
+    });
 
     $('deckList').addEventListener('click', function (event) {
         var act = event.target.closest('[data-act]');
@@ -510,12 +667,14 @@
         if (act.dataset.act === 'inc') bump(name, 1);
         else if (act.dataset.act === 'dec') bump(name, -1);
         else if (act.dataset.act === 'remove') removeCard(name);
-        else if (act.dataset.act === 'art') openArt({ row: name });
+        else if (act.dataset.act === 'move') moveCard(name, act.dataset.to);
+        else if (act.dataset.act === 'art') openArt({ row: name, board: st.board });
     });
 
     $('checkBody').addEventListener('click', function (event) {
         var go = event.target.closest('[data-goto]');
         if (!go) return;
+        showBoard('main');      // os problemas são sempre da lista principal
         var row = Array.prototype.filter.call(document.querySelectorAll('#deckList .erow'), function (el) { return el.dataset.name === go.dataset.goto; })[0];
         var target = row || $('cmdSlots');
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -536,7 +695,8 @@
     var addShown = [];
 
     function resultHtml(card, picking) {
-        var inDeck = !picking && !!st.cards[card.name];
+        var side = !picking && isSide();
+        var inDeck = !picking && !!st.boards[st.board][card.name];
         var flags = [];
         var legal = legalFlag(card);
         if (legal) flags.push(legal);
@@ -545,9 +705,9 @@
             (card.image_small ? '<img src="' + E(card.image_small) + '" alt="">' : '') +
             '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + E(card.name) + '</span>' +
             '<small class="truncate">' + E(card.type_line) + '</small></span>' +
-            flagsHtml(flags) +
+            flagsHtml(flags, side) +
             '<span class="mana-row">' + (picking ? UI.pips(card.color_identity) : UI.mana(card.mana_cost)) + '</span>' +
-            (picking ? '' : '<span class="add-state" title="' + (inDeck ? 'Já está no deck' : 'Acrescentar') + '">' + UI.icon(inDeck ? 'check' : 'plus') + '</span>') +
+            (picking ? '' : '<span class="add-state" title="' + (inDeck ? 'Já está ' + BOARD[st.board].at : BOARD[st.board].add) + '">' + UI.icon(inDeck ? 'check' : 'plus') + '</span>') +
             '</div>';
     }
     function renderAdd() {
@@ -674,13 +834,13 @@
     });
 
     /* ------------------------------------------------- escolher a arte */
-    var artTarget = null;       // {row: nome} para carta da lista, {role: 'commander' | 'partner'} para comandante
+    var artTarget = null;       // {row: nome, board: lista} para carta da lista, {role: 'commander' | 'partner'} para comandante
     var artPrints = [];
     var artRequest = 0;
 
     function artCard() {
         if (!artTarget) return null;
-        return artTarget.row ? st.cards[artTarget.row] : st[artTarget.role];
+        return artTarget.row ? st.boards[artTarget.board || 'main'][artTarget.row] : st[artTarget.role];
     }
     function renderArt() {
         var card = artCard();
@@ -739,8 +899,9 @@
         ['id', 'name', 'set_code', 'set_name', 'image_small', 'image_normal'].forEach(function (key) { card[key] = print[key]; });
         // Impressão reversível vem como "Nome // Nome": a linha acompanha o nome novo
         if (artTarget.row && oldName !== card.name) {
-            delete st.cards[oldName];
-            st.cards[card.name] = card;
+            var artList = st.boards[artTarget.board || 'main'];
+            delete artList[oldName];
+            artList[card.name] = card;
         }
         UI.toast('Arte trocada: ' + (print.set_name || print.set_code.toUpperCase()) + '.', 'ok', 2200);
         changed();

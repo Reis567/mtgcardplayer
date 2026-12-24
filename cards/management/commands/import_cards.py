@@ -348,7 +348,7 @@ class Command(BaseCommand):
 
         in_use = set()
         for queryset, field in (
-            (DeckCard.objects, 'card_id'),
+            (DeckCard.all_boards, 'card_id'),      # tambem as cartas de sideboard e maybeboard
             (Deck.objects, 'commander_id'),
             (Deck.objects, 'partner_commander_id'),
             (GameObject.objects, 'card_id'),

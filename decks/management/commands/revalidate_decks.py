@@ -1,6 +1,8 @@
 from django.core.management.base import BaseCommand
 
-from decks.models import Deck
+from django.db.models import Prefetch
+
+from decks.models import Deck, DeckCard
 from decks.service import revalidate
 
 
@@ -13,11 +15,13 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         dry = options['dry_run']
-        decks = Deck.visible().select_related('commander', 'partner_commander', 'owner').prefetch_related('cards__card')
+        # So a lista principal entra na conferencia (sideboard e maybeboard nao contam)
+        main = Prefetch('all_cards', queryset=DeckCard.objects.select_related('card'), to_attr='main_cards')
+        decks = Deck.visible().select_related('commander', 'partner_commander', 'owner').prefetch_related(main)
         changed = 0
         for deck in decks:
             was = deck.is_valid
-            check = revalidate(deck, list(deck.cards.all()), save=not dry)
+            check = revalidate(deck, deck.main_cards, save=not dry)
             if not check.changed:
                 continue
             changed += 1

@@ -78,6 +78,39 @@
     }
     .row-flag .icon { width: 11px; height: 11px; }
     .card-row.is-flagged .card-row-name { color: var(--blood); }
+    /* BOARDS: sideboard e talvez, fora das 100 (o aviso na carta é leve: ali nada quebra regra) */
+    .row-flag.is-soft { color: var(--bone-2); background: var(--ink-3); }
+    .board-note { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 13px 18px; border-bottom: 2px solid var(--line); color: var(--bone-2); font-size: .88rem; }
+    .board-note > .icon { flex: none; color: var(--brass); }
+    .board-note span { flex: 1 1 240px; min-width: 0; }
+    .row-flags { display: contents; }
+    /* O dono liga "Mover cartas" e manda cada carta para outra lista com um clique, sem abrir o editor.
+       Desligado (o normal), a página fica como a de qualquer jogador: nada se move por um toque sem querer. */
+    .deck-tools { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
+    .deck-tools .input-icon { flex: 0 1 280px; }
+    .deck-tools .is-off { visibility: hidden; }
+    #moveToggle { flex: none; }
+    #moveToggle[aria-pressed="true"] { --btn-bg: var(--w); --btn-fg: #111216; --btn-line: var(--tinta); }
+    .move-hint { display: none; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 14px; padding: 11px 16px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); color: var(--bone-2); font-size: .86rem; }
+    .move-hint b { color: var(--bone); font-weight: 600; }
+    .move-hint span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .move-hint .icon { width: 14px; height: 14px; color: var(--brass); }
+    .is-moving .move-hint { display: flex; }
+    .card-line { display: flex; align-items: center; border-radius: 8px; break-inside: avoid; }
+    .card-line:hover, .card-line:focus-within { background: var(--ink-3); }
+    .card-line .card-row { flex: 1; min-width: 0; }
+    .card-line .card-row:hover { background: none; }
+    .card-line[hidden] { display: none; }
+    .row-moves { display: none; flex: none; gap: 4px; padding-right: 8px; }
+    .is-moving .row-moves { display: inline-flex; }
+    .is-moving .card-line .mana-row { display: none; }
+    .row-move {
+        display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none;
+        border: var(--bw) solid var(--line); border-radius: 8px; background: var(--ink-0); color: var(--bone-2); cursor: pointer;
+    }
+    .row-move:hover, .row-move:focus-visible { border-color: var(--brass); color: var(--brass-hi); }
+    .row-move:disabled { opacity: .5; cursor: default; }
+    .row-move .icon { width: 14px; height: 14px; }
     .rule-list { margin: 6px 0 0; padding: 0; list-style: none; }
     .rule-list li + li { margin-top: 3px; }
 
@@ -179,6 +212,15 @@
         .versus-thumb { width: 52px; height: 40px; }
         .tabs { flex-wrap: wrap; }
         .deck-toolbar .input-icon.is-off { display: none; }
+        .deck-tools { flex: 1 1 100%; }
+        .deck-tools .input-icon { flex: 1 1 auto; }
+        .deck-tools .is-off { display: none; }
+        .row-moves { padding-right: 4px; }
+        .row-move { width: 32px; height: 32px; }
+        .is-moving .card-line .card-row { padding-right: 6px; }
+        /* No celular o aviso da carta (banida, fora da cor) desce para a linha de baixo: o nome não some */
+        .card-row { flex-wrap: wrap; }
+        .row-flags { display: flex; flex-wrap: wrap; gap: 6px; order: 9; flex: 0 0 100%; padding-left: calc(1.6em + 10px); }
         .form-dots i { width: 18px; height: 18px; }
         .matches-block .section-title .tiny { display: none; }
         .deck-hero .page-actions .btn { flex: 1 1 auto; }
@@ -280,14 +322,26 @@
                 <div class="tabs" role="tablist">
                     <button type="button" class="tab is-active" role="tab" data-tab="by-type">{% icon 'squares-four' %} Por tipo</button>
                     <button type="button" class="tab" role="tab" data-tab="cards">{% icon 'list-bullets' %} A&ndash;Z</button>
+                    {% for board in side_boards %}{% if board.count or is_owner %}
+                    <button type="button" class="tab" role="tab" data-tab="{{ board.key }}" id="tabButton-{{ board.key }}">{% if board.key == 'sideboard' %}{% icon 'tray' %}{% else %}{% icon 'bookmark-simple' %}{% endif %} {{ board.label }}{% if board.count %} <span class="tab-count">{{ board.count }}</span>{% endif %}</button>
+                    {% endif %}{% endfor %}
                     <button type="button" class="tab" role="tab" data-tab="matches" id="partidas">{% icon 'sword' %} Partidas{% if history.totals.games %} <span class="tab-count">{{ history.totals.games }}</span>{% endif %}</button>
                     <button type="button" class="tab" role="tab" data-tab="export">{% icon 'export' %} Exportar</button>
                 </div>
-                <div class="input-icon" id="cardFilterWrap">
-                    {% icon 'magnifying-glass' %}
-                    <input class="input" type="search" id="cardFilter" placeholder="Filtrar cartas do deck" aria-label="Filtrar cartas do deck" autocomplete="off">
+                <div class="deck-tools">
+                    <div class="input-icon" id="cardFilterWrap">
+                        {% icon 'magnifying-glass' %}
+                        <input class="input" type="search" id="cardFilter" placeholder="Filtrar cartas" aria-label="Filtrar cartas do deck" autocomplete="off">
+                    </div>
+                    {% if is_owner %}<button type="button" class="btn btn-ghost" id="moveToggle" aria-pressed="false" title="Mandar cartas do deck para o sideboard ou o talvez, e de volta">{% icon 'arrows-left-right' %} <span>Mover cartas</span></button>{% endif %}
                 </div>
             </div>
+            {% if is_owner %}
+            <div class="move-hint" id="moveHint">
+                <b>Um clique manda a carta para outra lista, na hora:</b>
+                <span>{% icon 'stack' %} Deck</span><span>{% icon 'tray' %} Sideboard</span><span>{% icon 'bookmark-simple' %} Talvez</span>
+            </div>
+            {% endif %}
 
             <!-- Por tipo -->
             <div id="tab-by-type" class="tab-panel is-active">
@@ -310,12 +364,7 @@
                             </button>
                             <div class="type-rows">
                                 {% for dc in type_cards %}
-                                <a href="/cards/card/{{ dc.card.id }}/" class="card-row{% if dc.marks %} is-flagged{% endif %}" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
-                                    <span class="card-row-qty">{{ dc.quantity }}</span>
-                                    <span class="card-row-name">{{ dc.card.name }}</span>
-                                    {% for mark in dc.marks %}<span class="row-flag">{% icon 'prohibit' %} {{ mark }}</span>{% endfor %}
-                                    {% if dc.card.mana_cost %}<span class="mana-row">{{ dc.card.mana_cost|mana }}</span>{% endif %}
-                                </a>
+                                {% include 'decks/_deck_row.html' with moves=main_moves %}
                                 {% endfor %}
                             </div>
                         </div>
@@ -333,17 +382,39 @@
                 <div class="panel panel-flush">
                     <div class="decklist decklist-flat">
                         {% for dc in deck_cards %}
-                        <a href="/cards/card/{{ dc.card.id }}/" class="card-row{% if dc.marks %} is-flagged{% endif %}" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
-                            <span class="card-row-qty">{{ dc.quantity }}</span>
-                            <span class="card-row-name">{{ dc.card.name }}</span>
-                            {% for mark in dc.marks %}<span class="row-flag">{% icon 'prohibit' %} {{ mark }}</span>{% endfor %}
-                            {% if dc.card.mana_cost %}<span class="mana-row">{{ dc.card.mana_cost|mana }}</span>{% endif %}
-                        </a>
+                        {% include 'decks/_deck_row.html' with moves=main_moves %}
                         {% endfor %}
                     </div>
                     <div class="decklist-none" hidden>Nenhuma carta com esse nome neste deck.</div>
                 </div>
             </div>
+
+            <!-- BOARDS: sideboard e talvez -->
+            {% for board in side_boards %}{% if board.count or is_owner %}
+            <div id="tab-{{ board.key }}" class="tab-panel">
+                {% if board.cards %}
+                <div class="panel panel-flush">
+                    <div class="board-note" data-board="{{ board.key }}">
+                        {% if board.key == 'sideboard' %}{% icon 'tray' %}{% else %}{% icon 'bookmark-simple' %}{% endif %}
+                        <span><b>{{ board.label }}</b> &middot; {{ board.count }} carta{{ board.count|pluralize }} fora das 100. Não conta{{ board.count|pluralize:"m" }} nas regras do Commander nem {{ board.count|pluralize:"vai,vão" }} para a mesa.</span>
+                        {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}?lista={{ board.key }}" class="btn btn-ghost btn-sm">{% icon 'pencil-simple' %} Editar esta lista</a>{% endif %}
+                    </div>
+                    <div class="decklist decklist-flat">
+                        {% for dc in board.cards %}
+                        {% include 'decks/_deck_row.html' with moves=board.moves soft=True %}
+                        {% endfor %}
+                    </div>
+                    <div class="decklist-none" hidden>Nenhuma carta com esse nome nesta lista.</div>
+                </div>
+                {% else %}
+                <div class="panel empty">
+                    {% if board.key == 'sideboard' %}{% icon 'tray' %}<h3>Sideboard vazio</h3>{% else %}{% icon 'bookmark-simple' %}<h3>Nada no talvez</h3>{% endif %}
+                    <p>{% if board.key == 'sideboard' %}Aqui ficam as cartas de reserva{% else %}Aqui ficam as cartas que você ainda está avaliando{% endif %}, guardadas junto do deck e fora das 100.</p>
+                    <a href="{% url 'deck_edit' deck.id %}?lista={{ board.key }}" class="btn btn-ghost btn-sm">{% icon 'plus' %} Guardar cartas aqui</a>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}{% endfor %}
 
             <!-- Partidas -->
             <div id="tab-matches" class="tab-panel">
@@ -537,13 +608,14 @@
                         <label class="check"><input type="checkbox" id="exportSections" data-option="sections" checked> Títulos Commander e Deck</label>
                         <label class="check"><input type="checkbox" id="exportSets" data-option="sets" checked> Edição de cada carta</label>
                         <label class="check"><input type="checkbox" id="exportArt" data-option="art" checked> Arte exata, para reimportar aqui</label>
+                        {% if side_total %}<label class="check"><input type="checkbox" id="exportSide" data-option="side" checked> Sideboard e Talvez ({{ side_total }})</label>{% endif %}
                     </div>
                     <textarea class="textarea" id="deckListText" readonly spellcheck="false">{{ export_text }}</textarea>
                     <div class="row row-wrap">
                         <button type="button" class="btn btn-primary" id="copyButton">{% icon 'copy' %} <span>Copiar lista</span></button>
                         <button type="button" class="btn btn-ghost" id="downloadButton">{% icon 'download-simple' %} Baixar .txt</button>
                     </div>
-                    <p class="hint" style="margin: 0">Colada em <a href="{% url 'deck_import' %}">Importar deck</a>, esta lista volta igual: mesmas cartas, quantidades, comandantes, edições e artes. Quando a edição tem mais de uma arte da carta, a linha leva um código no fim (<code>^arte:...^</code>) que só vale aqui. Para colar em outro site, desmarque "Arte exata"; se ele estranhar os títulos ou a edição, desmarque também.</p>
+                    <p class="hint" style="margin: 0">Colada em <a href="{% url 'deck_import' %}">Importar deck</a>, esta lista volta igual: mesmas cartas, quantidades, comandantes, edições e artes{% if side_total %}, com o sideboard e o talvez nas suas seções (<code>Sideboard</code> e <code>Maybeboard</code>){% endif %}. Quando a edição tem mais de uma arte da carta, a linha leva um código no fim (<code>^arte:...^</code>) que só vale aqui. Para colar em outro site, desmarque "Arte exata"; se ele estranhar os títulos ou a edição, desmarque também.</p>
                 </div>
             </div>
         </section>
@@ -652,6 +724,8 @@
             tab.setAttribute('aria-selected', on ? 'true' : 'false');
         });
         filterWrap.classList.toggle('is-off', name === 'export' || name === 'matches');
+        var mover = document.getElementById('moveToggle');
+        if (mover) mover.classList.toggle('is-off', name === 'export' || name === 'matches');
     }
 
     document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
@@ -688,6 +762,7 @@
             list.querySelectorAll('.card-row').forEach(function (row) {
                 var match = !term || row.dataset.name.indexOf(term) !== -1;
                 row.hidden = !match;
+                if (row.parentElement.classList.contains('card-line')) row.parentElement.hidden = !match;
                 if (match) shown++;
             });
             list.querySelectorAll('.type-block').forEach(function (block) {
@@ -698,6 +773,53 @@
             list.hidden = shown === 0;
         });
     });
+
+    /* ---- BOARDS: mandar a carta para outra lista com um clique ---- */
+    var moveUrl = {% if is_owner %}'{{ move_url|escapejs }}'{% else %}''{% endif %};
+    var moving = false;
+    var TAB_KEY = 'deckTab:' + location.pathname;
+    var moveToggle = document.getElementById('moveToggle');
+    var deckBody = document.querySelector('.deck-body');
+    function setMoving(on) {
+        deckBody.classList.toggle('is-moving', on);
+        moveToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+        moveToggle.querySelector('span').textContent = on ? 'Concluir' : 'Mover cartas';
+    }
+    if (moveToggle) {
+        moveToggle.addEventListener('click', function () { setMoving(!deckBody.classList.contains('is-moving')); });
+    }
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-move]');
+        if (!button || !moveUrl || moving) return;
+        moving = true;
+        document.querySelectorAll('[data-move]').forEach(function (other) { other.disabled = true; });
+        fetch(moveUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({ row: Number(button.dataset.move), to: button.dataset.to })
+        }).then(function (response) {
+            return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+        }).then(function (result) {
+            if (!result.ok || result.data.error) throw new Error(result.data.error || 'Não consegui mover a carta.');
+            // A página inteira muda (contagem, regras, curva): recarrega na mesma aba e no mesmo ponto
+            var active = document.querySelector('.tab.is-active[data-tab]');
+            try { sessionStorage.setItem(TAB_KEY, JSON.stringify({ tab: active ? active.dataset.tab : '', y: window.scrollY, moving: true })); } catch (e) {}
+            location.reload();
+        }).catch(function (error) {
+            moving = false;
+            document.querySelectorAll('[data-move]').forEach(function (other) { other.disabled = false; });
+            UI.toast(error.message || 'Não consegui mover a carta.', 'error', 6000);
+        });
+    });
+    try {
+        var kept = JSON.parse(sessionStorage.getItem(TAB_KEY) || 'null');
+        sessionStorage.removeItem(TAB_KEY);
+        if (kept) {
+            if (kept.tab && document.getElementById('tab-' + kept.tab)) showTab(kept.tab);
+            if (kept.moving && moveToggle) setMoving(true);
+            window.scrollTo(0, kept.y || 0);
+        }
+    } catch (e) {}
 
     /* ---- Exportar ---- */
     var output = document.getElementById('deckListText');

@@ -6,6 +6,7 @@ from unittest import mock
 
 from django.core.management import call_command
 from django.db import connection
+from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -499,24 +500,28 @@ class ParseApiTests(CatalogTestCase):
 
         # O que não casou não vira carta: volta com sugestões para o jogador escolher
         missing = {item['text']: item for item in data['missing']}
-        self.assertEqual(sorted(missing), ['Isto nao e carta', 'Sol Rng'])
+        self.assertEqual(sorted(missing), ['Carta Que Nao Existe', 'Isto nao e carta', 'Sol Rng'])
         self.assertEqual([card['name'] for card in missing['Sol Rng']['suggestions']][0], 'Sol Ring')
         self.assertEqual((missing['Sol Rng']['line'], missing['Sol Rng']['qty']), (7, 1))
         self.assertFalse(missing['Isto nao e carta']['counted'])
 
-        # Sideboard e maybeboard ficam fora, achados ou não
-        outside = {group['section']: group for group in data['outside']}
-        self.assertEqual((outside['sideboard']['label'], outside['sideboard']['count']), ('Sideboard', 2))
-        self.assertEqual(outside['maybeboard']['cards'], [{'qty': 2, 'name': 'Fire // Ice'}])
+        # Sideboard e maybeboard vêm à parte, fora das 100; o que não existe pede correção como no deck
+        side = {card['name']: (card['section'], card['qty']) for card in data['side']}
+        self.assertEqual(side, {'Solar Ring of Fire': ('sideboard', 1), 'Fire // Ice': ('maybeboard', 2)})
+        self.assertEqual(missing['Carta Que Nao Existe']['section'], 'sideboard')
+        self.assertEqual(data['outside'], [])
 
     def test_correcoes_do_jogador(self):
         self.login(self.ana)
         response = self.client.post(reverse('deck_parse'), content_type='application/json', data=json.dumps({
-            'decklist': self.MOXFIELD, 'fixes': {'7': 'Solar Ring of Fire', '11': ''}}))
+            'decklist': self.MOXFIELD, 'fixes': {'7': 'Solar Ring of Fire', '11': '', '15': 'Sol Ring'}}))
         data = response.json()
         self.assertEqual(data['missing'], [])
         self.assertIn('Solar Ring of Fire', [card['name'] for card in data['cards']])
         self.assertEqual(data['ignored'], ['Isto nao e carta'])
+        # A linha corrigida do sideboard entra no sideboard, não no deck
+        self.assertEqual(sorted(card['name'] for card in data['side'] if card['section'] == 'sideboard'),
+                         ['Sol Ring', 'Solar Ring of Fire'])
 
     def test_titulo_de_categoria_nao_vira_carta(self):
         make_card('Ramp', 'Sorcery')        # existe uma carta com o nome da categoria
@@ -1041,3 +1046,381 @@ class PlayButtonTests(CatalogTestCase):
         short, _check = store_deck(self.ana, 'Curto', self.chief, None, [(self.forest, 50)])
         self.assertContains(self.client.get(reverse('deck_detail', args=[ready.id])), 'id="playButton"')
         self.assertNotContains(self.client.get(reverse('deck_detail', args=[short.id])), 'id="playButton"')
+
+
+class BoardsTests(CatalogTestCase):
+    """Sideboard e maybeboard: guardados com o deck, fora das 100 e de tudo o que confere ou joga o deck."""
+
+    LIST = (
+        'Commander\n1 Chefe Verde\n\nDeck\n1 Sol Ring (CMM)\n98 Forest\n\n'
+        'SIDEBOARD:\n1 Fire // Ice\n1 Anel Proibido\n2 Forest\n\nMaybeboard\n1 Solar Ring of Fire\n1 Sol Ring\n')
+    ARCHIDEKT = (
+        '1x Chefe Verde (tst) 1 [Commander{top}]\n1x Sol Ring (cmm) 410 [Ramp]\n98x Forest (old) 300 [Land]\n'
+        '1x Fire // Ice (tst) 7 [Maybeboard{noDeck}{noPrice},Removal]\n1x Anel Proibido (tst) 8 [Sideboard{noDeck}]\n'
+        "1x Lim-Dul's Vault (tst) 9 [Maybeboard{noDeck}{noPrice}]\n")
+
+    def setUp(self):
+        super().setUp()
+        self.deck, check = store_deck(self.ana, 'Elfos', self.chief, None, [(self.ring, 1), (self.forest, 98)], side=[
+            (self.fire, 1, 'sideboard'), (self.banned, 1, 'sideboard'), (self.forest, 2, 'sideboard'),
+            (self.solar, 1, 'maybeboard'), (self.ring, 1, 'maybeboard')])
+        self.assertTrue(check.is_valid, check.messages)
+
+    def boards(self, deck):
+        found = {}
+        for dc in deck.all_cards.select_related('card'):
+            found.setdefault(dc.board, {})[dc.card.name] = dc.quantity
+        return found
+
+    SIDE = {'sideboard': {'Fire // Ice': 1, 'Anel Proibido': 1, 'Forest': 2},
+            'maybeboard': {'Solar Ring of Fire': 1, 'Sol Ring': 1}}
+
+    # ------------------------------------------------------------ modelo
+    def test_o_uso_padrao_so_enxerga_a_principal(self):
+        self.assertEqual(self.contents(self.deck), {'Sol Ring': 1, 'Forest': 98})
+        self.assertEqual(self.deck.card_count(), 100)
+        self.assertEqual(DeckCard.objects.filter(deck=self.deck).count(), 2)
+        self.assertEqual(DeckCard.all_boards.filter(deck=self.deck).count(), 7)
+        self.assertEqual(self.deck.side_cards.count(), 5)
+        self.assertEqual(sorted(self.deck.board_cards('maybeboard').values_list('card__name', flat=True)),
+                         ['Sol Ring', 'Solar Ring of Fire'])
+        self.assertEqual(self.boards(self.deck), dict(self.SIDE, main={'Sol Ring': 1, 'Forest': 98}))
+
+    def test_a_mesma_carta_na_principal_e_numa_lateral_mas_uma_vez_por_lista(self):
+        from django.db import IntegrityError, transaction
+        self.assertEqual(DeckCard.all_boards.filter(deck=self.deck, card=self.ring).count(), 2)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            DeckCard.all_boards.create(deck=self.deck, card=self.ring, board='maybeboard')
+
+    def test_carta_criada_sem_dizer_a_lista_vai_para_a_principal(self):
+        row = DeckCard.objects.create(deck=self.deck, card=self.vault)
+        self.assertEqual(row.board, 'main')
+        self.assertIn(row, self.deck.cards.all())
+
+    # --------------------------------------------------------- validação
+    def test_laterais_nao_contam_nas_regras(self):
+        # Banida, fora da cor e repetida no sideboard: o deck continua pronto, com 100
+        check = revalidate(self.deck)
+        self.assertEqual((check.is_valid, check.count, check.messages), (True, 100, []))
+        self.assertTrue(Deck.objects.get(id=self.deck.id).is_valid)
+        call_command('revalidate_decks', stdout=StringIO())
+        self.assertTrue(Deck.objects.get(id=self.deck.id).is_valid)
+
+    def test_aviso_leve_nas_laterais(self):
+        marks = service.side_marks(self.chief, None, [self.fire, self.banned, self.solar])
+        self.assertEqual(marks, {self.fire.id: ['Fora da cor'], self.banned.id: ['Banida']})
+        self.login(self.ana)
+        page = self.client.get(reverse('deck_detail', args=[self.deck.id]))
+        boards = {board['key']: board for board in page.context['side_boards']}
+        self.assertEqual((boards['sideboard']['count'], boards['maybeboard']['count']), (4, 2))
+        self.assertEqual({dc.card.name: list(dc.marks) for dc in boards['sideboard']['cards']},
+                         {'Anel Proibido': ['Banida'], 'Fire // Ice': ['Fora da cor'], 'Forest': []})
+        self.assertContains(page, 'id="playButton"')
+        self.assertNotContains(page, 'id="deckProblems"')
+        self.assertEqual((page.context['card_count'], len(page.context['deck_cards'])), (100, 2))
+
+    def test_trazer_carta_proibida_para_a_principal_deixa_o_deck_pendente(self):
+        self.login(self.ana)
+        body = {'name': 'Elfos', 'commander': self.chief.id, 'side': [],
+                'cards': [{'id': self.banned.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}]}
+        check = self.client.post(reverse('deck_check'), data=json.dumps(body), content_type='application/json').json()
+        self.assertEqual((check['valid'], check['marks']), (False, {'Anel Proibido': ['Banida']}))
+        saved = self.client.post(reverse('deck_edit', args=[self.deck.id]), data=json.dumps(body), content_type='application/json')
+        self.assertFalse(saved.json()['valid'])
+        self.assertEqual(self.boards(self.deck), {'main': {'Anel Proibido': 1, 'Forest': 98}})
+
+    # ----------------------------------------------------------- partida
+    def test_partida_comeca_so_com_a_lista_principal(self):
+        from game.models import GameObject
+        from lobby.models import Lobby, LobbyPlayer
+        other, _check = store_deck(self.bia, 'Outro', make_card('Chefe da Bia', color_identity='G'), None, [(self.forest, 99)],
+                                   side=[(self.fire, 4, 'sideboard')])
+        lobby = Lobby.objects.create(name='Mesa', status='waiting')
+        LobbyPlayer.objects.create(lobby=lobby, player=self.ana, deck=self.deck, is_ready=True, seat_position=0)
+        LobbyPlayer.objects.create(lobby=lobby, player=self.bia, deck=other, is_ready=True, seat_position=1)
+        started = start_game(lobby.id)
+        self.assertTrue(started['success'], started)
+        objects = GameObject.objects.filter(game_id=started['game_id'])
+        for profile in (self.ana, self.bia):
+            mine = objects.filter(owner__player=profile)
+            self.assertEqual((mine.count(), mine.filter(zone='command').count()), (100, 1))
+        names = set(objects.values_list('card__name', flat=True))
+        self.assertEqual(names, {'Chefe Verde', 'Chefe da Bia', 'Sol Ring', 'Forest'})
+        self.assertEqual(objects.filter(owner__player=self.ana, card__name='Sol Ring').count(), 1)
+
+    def test_montagem_antiga_da_partida_tambem(self):
+        from game.models import GameObject
+        from game.views import setup_game
+        game = Game.objects.create(status='setup')
+        GamePlayer.objects.create(game=game, player=self.ana, deck=self.deck, seat_position=0)
+        setup_game(game)
+        self.assertEqual(GameObject.objects.filter(game=game).count(), 100)
+        self.assertFalse(GameObject.objects.filter(game=game, card__in=[self.fire, self.banned, self.solar]).exists())
+
+    # -------------------------------------------------------- importação
+    def test_lista_com_secoes_sideboard_e_maybeboard(self):
+        self.login(self.ana)
+        data = self.parse(self.LIST).json()
+        self.assertEqual({card['name']: card['qty'] for card in data['cards']}, {'Chefe Verde': 1, 'Sol Ring': 1, 'Forest': 98})
+        side = {}
+        for card in data['side']:
+            side.setdefault(card['section'], {})[card['name']] = card['qty']
+        self.assertEqual(side, self.SIDE)
+        self.assertEqual((data['missing'], data['outside']), ([], []))
+        legal = {card['name']: card['legal'] for card in data['side']}
+        self.assertEqual(legal['Anel Proibido'], 'banned')
+
+    def test_outros_jeitos_de_escrever_as_secoes(self):
+        reading = service.read_list('1 Chefe Verde\n\nSideboard (2)\n1 Fire // Ice\nSB: 1 Sol Ring\n\nConsidering\n1 Solar Ring of Fire\n'
+                                    '\n// Talvez\n1 Anel Proibido\n\nCompanion\n1 Sol Ring\n')
+        self.assertEqual([entry['card'].name for entry in reading.entries], ['Chefe Verde'])
+        self.assertEqual(sorted((card.name, qty, board) for card, qty, board in reading.side_rows), [
+            ('Anel Proibido', 1, 'maybeboard'), ('Fire // Ice', 1, 'sideboard'), ('Sol Ring', 1, 'sideboard'),
+            ('Solar Ring of Fire', 1, 'maybeboard')])
+        # Companion não é guardado: continua aparecendo como "ficou de fora"
+        self.assertEqual([(section, len(lines)) for section, _label, lines in reading.outside], [('companion', 1)])
+
+    def test_lista_do_archidekt_com_a_lista_na_categoria(self):
+        self.login(self.ana)
+        data = self.parse(self.ARCHIDEKT).json()
+        self.assertEqual((data['missing'], data['commanders']), ([], ['Chefe Verde']))
+        self.assertEqual({card['name']: card['qty'] for card in data['cards']}, {'Chefe Verde': 1, 'Sol Ring': 1, 'Forest': 98})
+        self.assertEqual({card['name']: card['section'] for card in data['side']},
+                         {'Fire // Ice': 'maybeboard', 'Anel Proibido': 'sideboard', "Lim-D\u00fbl's Vault": 'maybeboard'})
+
+    def test_importar_grava_as_laterais_e_o_deck_fica_pronto(self):
+        self.login(self.ana)
+        data = self.parse(self.LIST).json()
+        ids = {card['name']: card['id'] for card in data['cards']}
+        body = {'name': 'Pela tela', 'commander': ids['Chefe Verde'], 'source': self.LIST,
+                'cards': [{'id': card['id'], 'qty': card['qty']} for card in data['cards'] if card['section'] != 'commander'],
+                'side': [{'id': card['id'], 'qty': card['qty'], 'board': card['section']} for card in data['side']]}
+        saved = self.client.post(reverse('deck_import'), data=json.dumps(body), content_type='application/json').json()
+        self.assertTrue(saved['valid'], saved)
+        deck = Deck.objects.get(name='Pela tela')
+        self.assertEqual(self.boards(deck), dict(self.SIDE, main={'Sol Ring': 1, 'Forest': 98}))
+        self.assertEqual((deck.card_count(), deck.is_valid, deck.color_identity), (100, True, 'G'))
+
+    def test_importar_pelo_formulario_tambem_grava_as_laterais(self):
+        self.login(self.ana)
+        response = self.import_post(self.LIST + '1 Carta Que Nao Existe\n', commander='', name='Pelo formulario')
+        deck = Deck.objects.get(name='Pelo formulario')
+        self.assertRedirects(response, reverse('deck_detail', args=[deck.id]))
+        # A linha do maybeboard que não existe fica de fora sem travar o deck
+        self.assertEqual(self.boards(deck), dict(self.SIDE, main={'Sol Ring': 1, 'Forest': 98}))
+        self.assertTrue(deck.is_valid)
+
+    def test_lateral_estragada_nao_grava_nada(self):
+        self.login(self.ana)
+        for side in ([{'id': self.fire.id, 'qty': 1, 'board': 'main'}], [{'id': 999999, 'qty': 1, 'board': 'sideboard'}], 'nada'):
+            body = {'name': 'Ruim', 'commander': self.chief.id, 'cards': [{'id': self.forest.id, 'qty': 99}], 'side': side}
+            response = self.client.post(reverse('deck_import'), data=json.dumps(body), content_type='application/json')
+            self.assertEqual(response.status_code, 400, side)
+        self.assertFalse(Deck.objects.filter(name='Ruim').exists())
+
+    # -------------------------------------------------------- exportação
+    def export(self, deck=None, **options):
+        return self.client.get(reverse('deck_export', args=[(deck or self.deck).id]), options).content.decode('utf-8')
+
+    def test_exporta_as_laterais_nas_suas_secoes(self):
+        self.login(self.ana)
+        text = self.export(art='0')
+        self.assertEqual(text.split('\n'), [
+            'Commander', '1 Chefe Verde (TST)', '', 'Deck', '98 Forest (OLD)', '1 Sol Ring (CMM)', '',
+            'Sideboard', '1 Anel Proibido (TST)', '1 Fire // Ice (TST)', '2 Forest (OLD)', '',
+            'Maybeboard', '1 Sol Ring (CMM)', '1 Solar Ring of Fire (TST)', ''])
+        self.assertNotIn('board', self.export(side='0'))
+        self.assertEqual(self.export(side='0', art='0').split('\n')[-3:], ['98 Forest (OLD)', '1 Sol Ring (CMM)', ''])
+        page = self.client.get(reverse('deck_detail', args=[self.deck.id]))
+        self.assertIn('Maybeboard\n1 Sol Ring (CMM)', page.context['export_text'])
+
+    def test_ida_e_volta_sem_perder_as_laterais(self):
+        self.login(self.ana)
+        # Outra arte do Sol Ring no talvez: a ida e volta tem de trazer a mesma impressão
+        old = print_card('Sol Ring', 'Artifact', set_code='lea', commander_legal='legal')
+        other = print_card('Sol Ring', 'Artifact', set_code='lea', commander_legal='legal', is_variant=True)
+        DeckCard.all_boards.filter(deck=self.deck, board='maybeboard', card=self.ring).update(card=other)
+        for options in ({}, {'art': '1', 'sets': '0'}, {'sections': '0'}):
+            text = self.export(**options)
+            reading = service.read_list(text)
+            self.assertEqual(reading.missing, [], options)
+            commander = reading.commanders[0] if reading.commanders else self.chief
+            back, check = store_deck(self.bia, 'Volta', commander, None, reading.rows, side=reading.side_rows)
+            self.assertTrue(check.is_valid, (options, check.messages))
+            self.assertEqual(self.boards(back), self.boards(self.deck), options)
+            ids = lambda deck: sorted(deck.all_cards.values_list('board', 'card_id', 'quantity'))
+            self.assertEqual(ids(back), ids(self.deck), options)
+            # Exportar de novo dá o mesmo texto
+            self.assertEqual(self.export(back, **options), text)
+            back.delete()
+        self.assertNotEqual(old.id, other.id)
+
+    # ------------------------------------------------------------ editor
+    def test_editor_abre_e_grava_as_tres_listas(self):
+        self.login(self.ana)
+        url = reverse('deck_edit', args=[self.deck.id])
+        config = self.client.get(url + '?lista=maybeboard').context['config']
+        self.assertEqual(config['board'], 'maybeboard')
+        self.assertEqual({card['name']: card['qty'] for card in config['cards']}, {'Sol Ring': 1, 'Forest': 98})
+        self.assertEqual({board: {card['name']: card['qty'] for card in cards} for board, cards in config['side'].items()}, self.SIDE)
+        self.assertEqual(self.client.get(url + '?lista=qualquer').context['config']['board'], 'main')
+
+        # Sol Ring vai do talvez... fica; Fire // Ice vai do sideboard para o talvez; o Vault entra no sideboard
+        body = {'name': 'Elfos', 'commander': self.chief.id, 'cards': [{'id': self.ring.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}],
+                'side': [{'id': self.fire.id, 'qty': 1, 'board': 'maybeboard'}, {'id': self.vault.id, 'qty': 1, 'board': 'sideboard'},
+                         {'id': self.forest.id, 'qty': 2, 'board': 'sideboard'}, {'id': self.forest.id, 'qty': 1, 'board': 'sideboard'}]}
+        saved = self.client.post(url, data=json.dumps(body), content_type='application/json').json()
+        self.assertTrue(saved['valid'])
+        self.assertEqual(self.boards(self.deck), {
+            'main': {'Sol Ring': 1, 'Forest': 98}, 'maybeboard': {'Fire // Ice': 1},
+            'sideboard': {"Lim-D\u00fbl's Vault": 1, 'Forest': 3}})
+
+    def test_quem_grava_sem_falar_das_laterais_nao_mexe_nelas(self):
+        self.login(self.ana)
+        body = {'name': 'Elfos', 'commander': self.chief.id, 'cards': [{'id': self.forest.id, 'qty': 99}]}
+        self.client.post(reverse('deck_edit', args=[self.deck.id]), data=json.dumps(body), content_type='application/json')
+        self.assertEqual(self.boards(self.deck), dict(self.SIDE, main={'Forest': 99}))
+        # O construtor troca só a lista principal
+        entry = {'id': self.chief.id, 'identity': 'G', 'name': self.chief.name}
+        with mock.patch('decks.builder.find_commander', return_value=entry):
+            response = self.client.post(reverse('deck_builder_save'), content_type='application/json', data=json.dumps({
+                'commander': self.chief.id, 'name': 'Elfos', 'deck': str(self.deck.id),
+                'cards': [{'id': self.vault.id, 'qty': 1}, {'id': self.forest.id, 'qty': 98}]}))
+        self.assertEqual((response.status_code, response.json()['count']), (200, 100))
+        self.assertEqual(self.boards(self.deck), dict(self.SIDE, main={"Lim-D\u00fbl's Vault": 1, 'Forest': 98}))
+
+    # ------------------------------------------- mover pela página do deck
+    def move(self, card, to, board, deck=None):
+        deck = deck or self.deck
+        row = DeckCard.all_boards.get(deck=deck, card=card, board=board)
+        return self.client.post(reverse('deck_move', args=[deck.id]), data=json.dumps({'row': row.id, 'to': to}),
+                                content_type='application/json')
+
+    def test_mover_carta_pela_pagina_do_deck(self):
+        self.login(self.ana)
+        page = self.client.get(reverse('deck_detail', args=[self.deck.id]))
+        self.assertContains(page, 'data-move=', count=2 * 2 * 2 + 5 * 2)     # 2 da principal em 2 abas + 5 laterais, 2 destinos cada
+        # Entre as laterais nada é conferido
+        self.assertEqual(self.move(self.fire, 'maybeboard', 'sideboard').json()['valid'], True)
+        self.assertEqual(self.boards(self.deck)['maybeboard'], {'Fire // Ice': 1, 'Solar Ring of Fire': 1, 'Sol Ring': 1})
+        # Banida vai para o deck: fica pendente na hora (banida e 101 cartas) e sai da sala de espera
+        from lobby.models import Lobby, LobbyPlayer
+        lobby = Lobby.objects.create(name='Mesa', status='waiting')
+        seat = LobbyPlayer.objects.create(lobby=lobby, player=self.ana, deck=self.deck, is_ready=True, seat_position=0)
+        response = self.move(self.banned, 'main', 'sideboard')
+        self.assertEqual((response.status_code, response.json()['valid']), (200, False))
+        self.assertIn('pendências', response.json()['message'])
+        deck = Deck.objects.get(id=self.deck.id)
+        self.assertEqual((deck.is_valid, len(deck.validation_errors), deck.card_count()), (False, 2, 101))
+        self.assertIn('1 Anel Proibido', deck.raw_decklist)
+        seat.refresh_from_db()
+        self.assertEqual((seat.deck, seat.is_ready), (None, False))
+        # Volta para o sideboard: pronto de novo
+        response = self.move(self.banned, 'sideboard', 'main')
+        self.assertEqual((response.json()['valid'], Deck.objects.get(id=self.deck.id).is_valid), (True, True))
+        self.assertIn('pronto para jogar', response.json()['message'])
+        # Terreno básico soma com o que já está no deck
+        self.assertEqual(self.move(self.forest, 'main', 'sideboard').status_code, 400)       # 98 + 2 passa de 99: nada some
+        self.assertEqual(self.boards(self.deck)['sideboard']['Forest'], 2)
+        DeckCard.objects.filter(deck=self.deck, card=self.forest).update(quantity=90)
+        self.move(self.forest, 'main', 'sideboard')
+        self.assertEqual(self.boards(self.deck)['main'], {'Sol Ring': 1, 'Forest': 92})
+        self.assertNotIn('Forest', self.boards(self.deck)['sideboard'])
+
+    def test_mover_o_que_nao_pode(self):
+        self.login(self.ana)
+        before = self.boards(self.deck)
+        # Já está no deck e só vale uma cópia
+        response = self.move(self.ring, 'main', 'maybeboard')
+        self.assertEqual((response.status_code, response.json()['error']), (400, 'Sol Ring já está no deck.'))
+        # O comandante não entra nas 99
+        DeckCard.all_boards.create(deck=self.deck, card=self.chief, board='maybeboard')
+        response = self.move(self.chief, 'main', 'maybeboard')
+        self.assertEqual((response.status_code, response.json()['error']), (400, 'Chefe Verde já é comandante deste deck.'))
+        DeckCard.all_boards.filter(deck=self.deck, card=self.chief).delete()
+        # Lista desconhecida, linha de outro deck, pedido estragado
+        self.assertEqual(self.move(self.fire, 'cemiterio', 'sideboard').status_code, 400)
+        other, _check = store_deck(self.bia, 'Outro', self.chief, None, [(self.forest, 99)], side=[(self.solar, 1, 'sideboard')])
+        foreign = DeckCard.all_boards.get(deck=other, card=self.solar)
+        url = reverse('deck_move', args=[self.deck.id])
+        for body in ({'row': foreign.id, 'to': 'main'}, {'row': 'x', 'to': 'main'}, {'to': 'main'}):
+            self.assertEqual(self.client.post(url, data=json.dumps(body), content_type='application/json').status_code, 400, body)
+        self.assertEqual(self.boards(self.deck), before)
+        self.assertTrue(Deck.objects.get(id=self.deck.id).is_valid)
+
+    def test_so_o_dono_move_e_deck_excluido_nao_muda(self):
+        self.login(self.bia)
+        self.assertEqual(self.move(self.fire, 'maybeboard', 'sideboard').status_code, 404)
+        self.assertNotContains(self.client.get(reverse('deck_detail', args=[self.deck.id])), 'data-move=')
+        make_game([(self.ana, self.deck), (self.bia, full_deck(self.bia, name='Rival'))])
+        self.deck.remove()
+        self.login(self.ana)
+        self.assertEqual(self.move(self.fire, 'maybeboard', 'sideboard').status_code, 404)
+        self.assertNotContains(self.client.get(reverse('deck_detail', args=[self.deck.id])), 'data-move=')
+        self.assertEqual(self.boards(Deck.objects.get(id=self.deck.id))['sideboard'], self.SIDE['sideboard'])
+
+    # ----------------------------------------------- páginas e arquivamento
+    def test_paginas_que_contam_cartas_ignoram_as_laterais(self):
+        self.login(self.ana)
+        analysis = self.client.get(reverse('deck_analyzer', args=[self.deck.id])).context['analysis']
+        self.assertEqual((analysis['total_cards'], analysis['type_distribution']), (100, {'Artifact': 1, 'Land': 98}))
+        mana = self.client.get(reverse('mana_base_generator'), {'deck': str(self.deck.id)}).context
+        self.assertEqual(mana['deck_stats'], {'current_lands': 98, 'non_land_cards': 1})
+        self.assertEqual(mana['color_pips'], dict.fromkeys('WUBRG', 0))        # o Fire // Ice do sideboard não pesa
+        home = self.client.get(reverse('lobby_list'))
+        self.assertEqual([deck.size for deck in home.context['my_decks']], [100])
+        decks = self.client.get(reverse('deck_list'))
+        self.assertContains(decks, '100 cartas')
+        # "Decks que usam esta carta": só quem tem a carta na lista principal
+        self.assertEqual(len(self.client.get('/cards/card/%d/' % self.ring.id).context['decks_using']), 1)
+        self.assertEqual(len(self.client.get('/cards/card/%d/' % self.fire.id).context['decks_using']), 0)
+
+    def test_deck_excluido_guarda_as_laterais_e_o_apagado_leva_tudo(self):
+        game, _seats = make_game([(self.ana, self.deck), (self.bia, full_deck(self.bia, name='Rival'))])
+        self.assertEqual(self.deck.remove(), 'archived')
+        self.assertEqual(self.boards(Deck.objects.get(id=self.deck.id)), dict(self.SIDE, main={'Sol Ring': 1, 'Forest': 98}))
+        self.login(self.bia)
+        page = self.client.get(reverse('deck_detail', args=[self.deck.id]))
+        self.assertEqual([board['count'] for board in page.context['side_boards']], [4, 2])
+        self.assertNotContains(page, '?lista=sideboard')        # ninguém edita deck excluído
+
+        unused, _check = store_deck(self.ana, 'Sem partida', self.chief, None, [(self.forest, 99)], side=[(self.fire, 1, 'maybeboard')])
+        self.assertEqual(unused.remove(), 'deleted')
+        self.assertFalse(DeckCard.all_boards.filter(deck_id=unused.id).exists())
+
+    def test_carta_so_de_lateral_nao_e_apagada_do_catalogo(self):
+        from cards.management.commands import import_cards
+        self.assertIn('DeckCard.all_boards', open(import_cards.__file__, encoding='utf-8').read())
+        # A carta lateral segura a carta do catálogo como qualquer outra do deck
+        from django.db.models import ProtectedError
+        with self.assertRaises(ProtectedError):
+            self.solar.delete()
+
+
+class BoardMigrationTests(TransactionTestCase):
+    """A migração que cria as listas põe tudo o que já existia na principal."""
+
+    def test_cartas_antigas_ficam_na_principal(self):
+        from django.db.migrations.executor import MigrationExecutor
+        latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([('decks', '0002_deck_archive')])
+        # Os outros apps ficam como estão hoje; só o decks volta para antes das listas
+        before = [('decks', '0002_deck_archive')] + [node for node in latest if node[0] != 'decks']
+        old = executor.loader.project_state(before).apps
+        owner = old.get_model('accounts', 'PlayerProfile').objects.create(nickname='Ana')
+        OldCard = old.get_model('cards', 'Card')
+        chief, ring = [OldCard.objects.create(scryfall_id=uuid.uuid4(), name=name, type_line='Artifact', set_code='tst',
+                                              set_name='Teste', rarity='rare') for name in ('Chefe', 'Sol Ring')]
+        deck = old.get_model('decks', 'Deck').objects.create(owner=owner, name='Antigo', commander=chief)
+        old.get_model('decks', 'DeckCard').objects.create(deck=deck, card=ring, quantity=3)
+
+        MigrationExecutor(connection).migrate(latest)
+        row = DeckCard.all_boards.get(deck_id=deck.id)
+        self.assertEqual((row.board, row.quantity, row.card_id), ('main', 3, ring.id))
+        self.assertEqual(Deck.objects.get(id=deck.id).card_count(), 4)
+        # A lateral da mesma carta convive com a principal
+        DeckCard.all_boards.create(deck_id=deck.id, card_id=ring.id, board='sideboard')
+        self.assertEqual(DeckCard.objects.filter(deck_id=deck.id).count(), 1)

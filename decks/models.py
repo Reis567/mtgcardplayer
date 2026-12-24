@@ -68,8 +68,25 @@ class Deck(models.Model):
     def __str__(self):
         return f"{self.name} ({self.owner.nickname})"
 
+    # BOARDS: as cartas ficam em tres listas. `cards` e so a principal (o deck que
+    # vai para a mesa e que as regras conferem); sideboard e maybeboard ficam
+    # guardados ao lado e so aparecem para quem pede por `side_cards` ou `all_cards`.
+    @property
+    def cards(self):
+        """Cartas da lista principal (as 99, sem o comandante). Nunca traz as laterais."""
+        return self.all_cards.filter(board=DeckCard.MAIN)
+
+    @property
+    def side_cards(self):
+        """Cartas guardadas fora das 100: sideboard e maybeboard."""
+        return self.all_cards.exclude(board=DeckCard.MAIN)
+
+    def board_cards(self, board):
+        """Cartas de uma das listas ('main', 'sideboard' ou 'maybeboard')."""
+        return self.all_cards.filter(board=board)
+
     def card_count(self):
-        """Total de cartas no deck (incluindo comandante)"""
+        """Total de cartas no deck (incluindo comandante). As listas laterais nao contam."""
         count = 1  # Comandante
         if self.partner_commander:
             count += 1
@@ -77,14 +94,38 @@ class Deck(models.Model):
         return count
 
 
+class MainBoardManager(models.Manager):
+    """So as cartas da lista principal."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(board='main')
+
+
 class DeckCard(models.Model):
-    """Carta no deck (nao-comandante)"""
-    deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name='cards')
+    """Carta no deck (nao-comandante), na lista principal ou numa das laterais.
+
+    `DeckCard.objects` e `deck.cards` so enxergam a lista principal, para que
+    contagem, regras, analises e a biblioteca da partida nunca peguem carta
+    lateral por descuido. Quem quer as laterais pede por `DeckCard.all_boards`,
+    `deck.all_cards`, `deck.side_cards` ou `deck.board_cards(...)`.
+    """
+    MAIN, SIDEBOARD, MAYBEBOARD = 'main', 'sideboard', 'maybeboard'
+    BOARDS = [(MAIN, 'Principal'), (SIDEBOARD, 'Sideboard'), (MAYBEBOARD, 'Talvez')]
+    SIDE_BOARDS = (SIDEBOARD, MAYBEBOARD)
+
+    deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name='all_cards')
     card = models.ForeignKey(Card, on_delete=models.PROTECT)
     quantity = models.PositiveSmallIntegerField(default=1)
+    board = models.CharField(max_length=12, choices=BOARDS, default=MAIN)
+
+    objects = MainBoardManager()
+    all_boards = models.Manager()
 
     class Meta:
-        unique_together = ['deck', 'card']
+        # A mesma carta pode estar na principal e numa lateral ao mesmo tempo
+        unique_together = ['deck', 'card', 'board']
+        # Admin, dumpdata e `deck.all_cards` enxergam as tres listas
+        default_manager_name = 'all_boards'
 
     def __str__(self):
         return f"{self.quantity}x {self.card.name}"
