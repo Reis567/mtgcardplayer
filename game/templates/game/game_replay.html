@@ -1,0 +1,747 @@
+{% extends 'base.html' %}
+{% block title %}Replay - {{ title }} - New XMagé{% endblock %}
+
+{% comment %}
+REPLAY: a partida turno a turno. Pagina propria, so de leitura: a mesa de cada turno vem dos
+retratos gravados no fim do turno (game/replay.py) e as jogadas vem do registro. Nao e a tela
+da mesa e nao fala com o WebSocket.
+{% endcomment %}
+
+{% block extra_css %}
+<style>
+    .rp { --cw: 58px; --ch: calc(var(--cw) * 1.397); padding-top: 26px; }
+    .crumb { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 14px; color: var(--bone-3); font-size: .86rem; max-width: 100%; }
+    .crumb a { display: inline-flex; align-items: center; gap: 6px; color: var(--bone-2); min-width: 0; }
+    .crumb a:hover { color: var(--bone); }
+
+    .rp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; margin-bottom: 18px; }
+    .rp-head h1 { font-size: clamp(1.6rem, 3vw, 2.2rem); overflow-wrap: anywhere; }
+    .rp-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; color: var(--bone-2); font-size: .88rem; }
+    .rp-meta > span { display: inline-flex; align-items: center; gap: 6px; }
+    .rp-meta .icon { color: var(--bone-3); }
+
+    /* Controle: fica preso no alto enquanto a mesa rola */
+    .rp-deck { position: sticky; top: calc(var(--nav-h) + 14px); z-index: 30; padding: 12px 16px 14px; }
+    .rp-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+    .rp-buttons { display: inline-flex; align-items: center; gap: 6px; }
+    .rp-buttons .btn-primary { width: 52px; }
+    .rp-now { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px; }
+    .rp-now-text { min-width: 0; }
+    .rp-now-text b { display: block; font-family: var(--font-display); font-size: 1.18rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .rp-now-text span { display: block; color: var(--bone-2); font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-speed { display: inline-flex; align-items: center; gap: 8px; color: var(--bone-3); font-size: .78rem; font-weight: 700; }
+    .rp-speed .seg span { min-width: 34px; height: 30px; font-size: .82rem; }
+    .rp-strip { position: relative; display: flex; gap: 2px; margin-top: 12px; height: 30px; touch-action: none; cursor: pointer; user-select: none; }
+    .rp-tick { --player: var(--bone-3); position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-top: 5px solid var(--player); border-radius: 3px; background: var(--ink-4); cursor: pointer; }
+    .rp-tick.is-past { background: #4a4f5c; }
+    .rp-tick.is-now { background: var(--brass); outline: 2px solid var(--tinta); z-index: 1; }
+    .rp-tick.no-board { background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(0, 0, 0, .28) 4px 8px); }
+    .rp-tick i { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; display: grid; place-items: center; pointer-events: none; }
+    .rp-tick i .icon { width: 13px; height: 13px; }
+    .rp-tick.has-out i { color: var(--blood); }
+    .rp-tick.has-win i { color: var(--brass); }
+    .rp-tick.is-now i { color: #111216; }
+    .rp-fill { height: 4px; margin-top: 6px; border-radius: 3px; background: var(--ink-0); overflow: hidden; }
+    .rp-fill > span { display: block; width: 0; height: 100%; background: var(--brass); }
+    .rp-fill.is-running > span { width: 100%; transition: width var(--rp-wait, 3s) linear; }
+    .rp-keys { margin-top: 8px; color: var(--bone-3); font-size: .76rem; }
+
+    .rp-tabs { display: none; margin: 16px 0 0; }
+    .rp-note { margin-top: 16px; font-weight: 500; }
+    .rp-note b { font-weight: 700; }
+    .rp-main { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 18px; align-items: start; margin-top: 18px; }
+    .rp-main.no-board { grid-template-columns: minmax(0, 760px); justify-content: center; }
+
+    /* Mesa: um bloco por jogador */
+    .rp-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+    .rp-board.is-solo, .rp-board.is-empty { grid-template-columns: minmax(0, 1fr); }
+    .rp-seat { --player: var(--brass); padding: 0; overflow: hidden; border-top: 4px solid var(--player); }
+    .rp-seat.is-out { opacity: .72; }
+    .rp-seat.is-active { box-shadow: 4px 4px 0 var(--brass); }
+    .rp-seat-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 13px 16px 11px; }
+    .rp-who b { display: block; font-family: var(--font-display); font-size: 1.14rem; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-who small { display: block; color: var(--bone-3); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-life { text-align: right; line-height: 1; }
+    .rp-life b { font-size: 1.9rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .rp-life.is-zero b { color: var(--blood); }
+    .rp-life span { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; font-size: .66rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--bone-3); }
+    .rp-delta { padding: 1px 6px; border-radius: 6px; font-size: .74rem; font-weight: 800; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+    .rp-delta.is-down { color: var(--blood); background: var(--blood-wash); }
+    .rp-delta.is-up { color: var(--moss); background: var(--moss-wash); }
+    .rp-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; }
+    .rp-chips:empty { display: none; }
+    .rp-tallies { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
+    .rp-tally { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .78rem; font-weight: 700; color: var(--bone-2); background: var(--ink-3); border: 2px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .rp-tally .icon { width: 13px; height: 13px; color: var(--bone-3); }
+    .rp-tally.is-danger { color: #ff9484; background: #331a1a; }
+    .rp-tally.is-danger .icon { color: var(--blood); }
+    button.rp-tally { cursor: pointer; font-family: inherit; }
+    button.rp-tally:hover { color: var(--bone); background: var(--ink-4); }
+    button.rp-tally[aria-expanded="true"] { color: #111216; background: var(--brass); border-color: var(--tinta); }
+    button.rp-tally[aria-expanded="true"] .icon { color: #111216; }
+    .rp-zone, .rp-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 16px; border-top: 2px solid var(--line-soft); }
+    .rp-zone { background: var(--ink-1); }
+    .rp-label { padding-top: 3px; font-size: .64rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--bone-3); overflow-wrap: anywhere; }
+    .rp-label small { display: block; margin-top: 2px; font-size: .9em; letter-spacing: .02em; text-transform: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .rp-cards { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+    .rp-bare { padding: 14px 16px 16px; border-top: 2px solid var(--line-soft); color: var(--bone-3); font-size: .86rem; }
+
+    /* Miniatura de carta */
+    .rp-group { display: inline-flex; align-items: flex-end; }
+    .rp-group > .rp-card + .rp-card { margin-left: calc(var(--cw) * -.42); }
+    .rp-group > .rp-card:first-child { z-index: 2; }
+    .rp-card { position: relative; display: grid; place-items: center; flex: none; width: var(--cw); height: var(--ch); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: zoom-in; border-radius: 5px; -webkit-tap-highlight-color: transparent; }
+    .rp-card.is-tapped { width: var(--ch); }
+    .rp-face { position: relative; display: block; width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .06); overflow: hidden; background: var(--ink-4); box-shadow: 0 0 0 1.5px var(--tinta), 2px 2px 0 var(--tinta); }
+    .rp-card.is-tapped .rp-face { transform: rotate(90deg); }
+    .rp-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .rp-card.is-new .rp-face { box-shadow: 0 0 0 2.5px var(--brass), 2px 2px 0 var(--tinta); }
+    .rp-card:hover .rp-face, .rp-card:focus-visible .rp-face { box-shadow: 0 0 0 2.5px var(--bone), 2px 2px 0 var(--tinta); }
+    .rp-card:focus-visible { outline: none; }
+    .rp-text { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; width: 100%; height: 100%; padding: 4px 4px 3px; text-align: left; background: var(--ink-4); border: 2px solid var(--line); border-radius: inherit; }
+    .rp-text b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: calc(var(--cw) * .17); line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+    .rp-text small { font-size: calc(var(--cw) * .19); font-weight: 800; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+    .rp-back { display: grid; place-items: center; width: 100%; height: 100%; background: var(--ink-0); border: 2px solid #4a4f5c; border-radius: inherit; color: var(--bone-3); }
+    .rp-back .icon { width: 40%; height: auto; aspect-ratio: 1; }
+    .rp-badge { position: absolute; z-index: 3; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: .68rem; font-weight: 800; line-height: 1; color: #111216; background: var(--bone); border: 1.5px solid var(--tinta); font-variant-numeric: tabular-nums; pointer-events: none; }
+    .rp-badge .icon { width: 11px; height: 11px; }
+    .rp-badge-n { right: -3px; bottom: -3px; background: var(--brass); }
+    .rp-badge-c { left: -3px; top: -3px; }
+    .rp-badge-t { right: -3px; top: -3px; }
+
+    /* Jogadas do turno */
+    .rp-plays { position: sticky; top: calc(var(--nav-h) + 180px); max-height: calc(100vh - var(--nav-h) - 204px); display: flex; flex-direction: column; }
+    .rp-main.no-board .rp-plays { position: static; max-height: none; }
+    .rp-plays .panel-head { flex: none; }
+    .rp-plays .panel-head h2 { font-size: 1.05rem; }
+    .rp-plays-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
+    .rp-play { display: grid; grid-template-columns: 38px 24px minmax(0, 1fr); align-items: center; gap: 9px; padding: 7px 16px; border-bottom: 2px solid var(--line-soft); font-size: .88rem; }
+    .rp-play:last-child { border-bottom: 0; }
+    .rp-play time { color: var(--bone-3); font-size: .74rem; font-variant-numeric: tabular-nums; }
+    .rp-play p { margin: 0; overflow-wrap: anywhere; }
+    .rp-play .avatar { --size: 22px; }
+    .rp-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--bone-3); background: var(--line-soft); }
+    .rp-mark .icon { width: 13px; height: 13px; }
+    .rp-play.is-turn { color: var(--bone-2); font-size: .82rem; }
+    .rp-play.is-out { background: var(--blood-wash); font-weight: 700; }
+    .rp-play.is-out .rp-mark { color: #111216; background: var(--blood); }
+    .rp-play.is-win { background: var(--brass-wash); font-weight: 700; }
+    .rp-play.is-win .rp-mark { color: #111216; background: var(--brass); }
+    .rp-play.is-end { font-weight: 700; }
+    .rp-play.is-back .rp-mark { color: #111216; background: var(--moss); }
+    .rp-plays-none { padding: 28px 18px; text-align: center; color: var(--bone-3); font-size: .9rem; }
+
+    /* Carta grande: ao lado da miniatura no computador, no meio da tela no toque */
+    .rp-zoom { position: fixed; z-index: 120; width: 300px; padding: 10px; pointer-events: none; background: var(--ink-3); border: var(--bw) solid var(--line); border-radius: 16px; box-shadow: var(--shadow-2); }
+    .rp-zoom[hidden] { display: none; }
+    .rp-zoom-art { display: block; width: 100%; aspect-ratio: 63 / 88; border-radius: 12px; overflow: hidden; background: var(--ink-0); }
+    .rp-zoom-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .rp-zoom-art.is-text { aspect-ratio: auto; min-height: 150px; }
+    .rp-zoom-art .rp-text { padding: 18px; min-height: 150px; }
+    .rp-zoom-art .rp-text b { font-size: 1.3rem; -webkit-line-clamp: 4; }
+    .rp-zoom-art .rp-text em { font-style: normal; color: var(--bone-2); font-size: .92rem; }
+    .rp-zoom-art .rp-text small { font-size: 1.4rem; }
+    .rp-zoom-info { padding: 9px 4px 2px; }
+    .rp-zoom-info b { display: block; font-weight: 700; overflow-wrap: anywhere; }
+    .rp-zoom-info ul { list-style: none; margin: 5px 0 0; padding: 0; color: var(--bone-2); font-size: .84rem; }
+    .rp-zoom-info li { display: flex; align-items: baseline; gap: 7px; }
+    .rp-zoom-info li + li { margin-top: 2px; }
+    .rp-zoom-info li .icon { width: 13px; height: 13px; color: var(--bone-3); flex: none; align-self: center; }
+    .rp-shade { position: fixed; inset: 0; z-index: 110; background: rgba(0, 0, 0, .74); }
+    .rp-shade[hidden] { display: none; }
+    .rp-zoom.is-sheet { left: 50% !important; top: 50% !important; width: min(330px, 100vw - 44px); transform: translate(-50%, -50%); pointer-events: auto; }
+    .rp-zoom-close { display: none; margin: 8px auto 0; }
+    .rp-zoom.is-sheet .rp-zoom-close { display: flex; }
+
+    @media (max-width: 1180px) {
+        .rp-main { grid-template-columns: minmax(0, 1fr) 320px; }
+        .rp-board { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 860px) {
+        .rp { --cw: 46px; padding-top: 18px; padding-bottom: 190px; }
+        .rp-head { margin-bottom: 4px; }
+        .rp-head .page-actions { width: 100%; }
+        .rp-head .page-actions .btn { flex: 1 1 auto; }
+        .rp-tabs { display: flex; }
+        .rp-main { grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+        .rp-main[data-tab="plays"] .rp-board, .rp-main[data-tab="board"] .rp-plays { display: none; }
+        .rp-main.no-board .rp-plays { display: flex; }
+        .rp-plays { position: static; max-height: none; }
+        /* No celular o controle fica embaixo, ao alcance do polegar */
+        .rp-deck { position: fixed; left: 0; right: 0; bottom: 0; top: auto; border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -4px 0 var(--tinta); padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); }
+        .rp-bar { gap: 8px 10px; }
+        .rp-now { order: -1; flex: 1 1 100%; }
+        .rp-buttons { flex: 1 1 auto; justify-content: space-between; }
+        .rp-buttons .btn { flex: 1 1 0; width: auto; }
+        .rp-speed > span { display: none; }
+        .rp-strip { margin-top: 10px; height: 26px; }
+        .rp-keys { display: none; }
+        .rp-zone, .rp-row { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 9px 12px 11px; }
+        .rp-label { display: flex; align-items: baseline; gap: 8px; padding-top: 0; }
+        .rp-label small { margin-top: 0; }
+        .rp-seat-top { padding: 12px 12px 10px; }
+        .rp-tallies { padding: 0 12px 11px; }
+        .rp-play { padding: 8px 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .rp-fill.is-running > span { transition: none; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page page-wide rp" id="replay">
+    <nav class="crumb" aria-label="Você está em">
+        <a href="{% url 'lobby_list' %}">{% icon 'arrow-left' %} Mesas</a>
+        <span>/</span>
+        <a href="{% url 'game_summary' game.id %}"><span class="truncate">{{ title }}</span></a>
+        <span>/</span>
+        <span>Replay</span>
+    </nav>
+
+    <header class="rp-head">
+        <div class="grow">
+            <div class="eyebrow">Replay da partida</div>
+            <h1>{{ title }}</h1>
+            <div class="rp-meta">
+                {% if winner %}<span class="chip chip-brass">{% icon 'trophy' %} {{ winner.player.nickname }} venceu</span>
+                {% elif no_result %}<span class="chip">{% icon 'stop' %} Encerrada sem vencedor</span>
+                {% else %}<span class="chip chip-moss">{% icon 'play' %} Em andamento</span>{% endif %}
+                <span>{% icon 'calendar' %} {{ game.created_at|date:"d/m/Y \à\s H:i" }}</span>
+                <span>{% icon 'users' %} {{ seats|length }} jogador{{ seats|length|pluralize:"es" }}</span>
+            </div>
+        </div>
+        <div class="page-actions">
+            {% if not finished %}
+            {% if my_seat %}<a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'play' %} Voltar para a mesa</a>
+            {% else %}<a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'eye' %} Assistir ao vivo</a>{% endif %}
+            {% endif %}
+            <a href="{% url 'game_summary' game.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Resumo da partida</a>
+        </div>
+    </header>
+
+    <section class="panel rp-deck" aria-label="Controle do replay">
+        <div class="rp-bar">
+            <div class="rp-buttons">
+                <button type="button" class="btn btn-ghost btn-icon" id="rpFirst" title="Primeiro turno (Home)" aria-label="Primeiro turno">{% icon 'caret-double-left' %}</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="rpPrev" title="Turno anterior (seta para a esquerda)" aria-label="Turno anterior">{% icon 'caret-left' %}</button>
+                <button type="button" class="btn btn-primary btn-icon" id="rpPlay" title="Tocar (espaço)" aria-label="Tocar">{% icon 'play' %}</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="rpNext" title="Próximo turno (seta para a direita)" aria-label="Próximo turno">{% icon 'caret-right' %}</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="rpLast" title="Último turno (End)" aria-label="Último turno">{% icon 'caret-double-right' %}</button>
+            </div>
+            <div class="rp-now" id="rpNow" aria-live="polite"></div>
+            <div class="rp-speed">
+                <span>Velocidade</span>
+                <div class="seg" role="radiogroup" aria-label="Velocidade do replay">
+                    <label title="6 segundos por turno"><input type="radio" name="rpSpeed" value="6000"><span>1x</span></label>
+                    <label title="3 segundos por turno"><input type="radio" name="rpSpeed" value="3000" checked><span>2x</span></label>
+                    <label title="1,2 segundo por turno"><input type="radio" name="rpSpeed" value="1200"><span>5x</span></label>
+                </div>
+            </div>
+        </div>
+        <div class="rp-strip" id="rpStrip" role="group" aria-label="Turnos da partida"></div>
+        <div class="rp-fill" id="rpFill" aria-hidden="true"><span></span></div>
+        <div class="rp-keys">Cada bloco é um turno, com a cor de quem jogava. Setas do teclado andam um turno; espaço toca e pausa.</div>
+    </section>
+
+    {% if not has_frames %}
+    <div class="notice rp-note" role="note">
+        {% icon 'info' %}
+        <span>{% if finished %}<b>A mesa não foi gravada nesta partida.</b> Ela é de antes de o replay existir, então aqui dá para rever só as jogadas de cada turno.{% else %}<b>A mesa de cada turno aparece aqui quando o turno termina.</b> Por enquanto dá para ver as jogadas.{% endif %}</span>
+    </div>
+    {% endif %}
+
+    <div class="tabs rp-tabs" role="tablist" {% if not has_frames %}hidden{% endif %}>
+        <button type="button" class="tab is-active" role="tab" data-tab="board" aria-selected="true">{% icon 'cards' %} Mesa</button>
+        <button type="button" class="tab" role="tab" data-tab="plays" aria-selected="false">{% icon 'list-bullets' %} Jogadas <span id="rpTabCount"></span></button>
+    </div>
+
+    <div class="rp-main {% if not has_frames %}no-board{% endif %}" id="rpMain" data-tab="board">
+        {% if has_frames %}<section class="rp-board" id="rpBoard" aria-label="Mesa no fim do turno"></section>{% endif %}
+        <aside class="panel panel-flush rp-plays" aria-label="Jogadas do turno">
+            <div class="panel-head"><h2>{% icon 'list-bullets' %} <span id="rpPlaysTitle">Jogadas do turno</span></h2><span class="tiny dim" id="rpPlaysCount"></span></div>
+            <ol class="rp-plays-list" id="rpPlays"></ol>
+        </aside>
+    </div>
+</main>
+
+<div class="rp-shade" id="rpShade" hidden></div>
+<div class="rp-zoom" id="rpZoom" hidden role="dialog" aria-label="Carta ampliada">
+    <span class="rp-zoom-art" id="rpZoomArt"></span>
+    <div class="rp-zoom-info" id="rpZoomInfo"></div>
+    <button type="button" class="btn btn-ghost btn-sm rp-zoom-close" id="rpZoomClose">{% icon 'x' %} Fechar</button>
+</div>
+{{ page_data|json_script:'replayData' }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var DATA = JSON.parse(document.getElementById('replayData').textContent);
+    var TURNS = DATA.turns, CARDS = DATA.cards;
+    var LIVE_URL = '{% url "game_play" game.id %}';
+    var IS_SEATED = {% if my_seat %}true{% else %}false{% endif %};
+    var esc = UI.escapeHtml, icon = UI.icon;
+    var PLAYERS = {};
+    DATA.players.forEach(function (p) { PLAYERS[p.seat] = p; });
+    var ROWS = [['c', 'Criaturas'], ['e', 'Outras'], ['l', 'Terrenos']];
+    var MARKS = { red: 'vermelho', blue: 'azul', green: 'verde', yellow: 'amarelo', purple: 'roxo' };
+    var NAMED = { energy: 'energia', experience: 'experiência', rad: 'radiação', storm: 'storm', tickets: 'ingressos', other: 'outro' };
+
+    var $ = function (id) { return document.getElementById(id); };
+    var board = $('rpBoard'), playsList = $('rpPlays'), strip = $('rpStrip'), zoom = $('rpZoom'), shade = $('rpShade');
+    var current = 0, timer = null, playing = false;
+    var openZones = {};      // "assento:zona" -> aberto (continua aberto ao mudar de turno)
+    var shown = {};          // id da miniatura -> dados da carta, para a carta grande
+    var touch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
+
+    function color(seat) {
+        var p = PLAYERS[seat];
+        return p && /^#[0-9a-fA-F]{6}$/.test(p.avatar_color || '') ? p.avatar_color : '#c9a24b';
+    }
+    function nick(seat) { return PLAYERS[seat] ? PLAYERS[seat].nickname : 'Jogador'; }
+    function safeUrl(url) { return /^(https:\/\/|\/)[^\s"'<>]*$/.test(url || '') ? url : ''; }
+    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+    function clock(ms) {
+        var d = new Date(ms);
+        return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+
+    /* ---------------- Carta: o que mostrar de cada entrada do retrato ---------------- */
+    function cardInfo(card) {
+        if (card.fd) return { name: 'Carta virada para baixo', small: '', large: '', kind: 'back', row: card.r || 'c' };
+        if (card.c != null) {
+            var c = CARDS[card.c];
+            if (!c) return { name: 'Carta', small: '', large: '', kind: 'text', row: card.r || 'e' };
+            var back = card.x && c.length > 4;
+            return { name: back ? c[4] : c[0], small: safeUrl(back ? c[5] : c[1]), large: safeUrl(back ? c[6] : c[2]),
+                     kind: 'card', row: card.r || c[3], copy: !!card.k };
+        }
+        var t = card.tk || ['Ficha', '', '', '', ''];
+        var art = safeUrl(card.a || '');
+        var type = String(t[1] || '').toLowerCase();
+        return { name: t[0], small: art, large: art, kind: art ? 'card' : 'text', token: true, type: t[1],
+                 pt: (t[2] !== '' || t[3] !== '') ? t[2] + '/' + t[3] : '',
+                 row: card.r || (type.indexOf('creature') !== -1 ? 'c' : type.indexOf('land') !== -1 ? 'l' : 'e') };
+    }
+    function counterTotal(card) {
+        var total = 0;
+        Object.keys(card.n || {}).forEach(function (k) { total += card.n[k]; });
+        return total;
+    }
+    function faceHtml(info, big) {
+        if (info.kind === 'back') return '<span class="rp-back">' + icon('eye-slash') + '</span>';
+        var src = big ? info.large : info.small;
+        if (info.kind === 'card' && src) {
+            return '<img src="' + esc(src) + '" alt="' + esc(info.name) + '" loading="lazy" decoding="async">';
+        }
+        return '<span class="rp-text"><b>' + esc(info.name) + '</b>' + (big && info.type ? '<em>' + esc(info.type) + '</em>' : '') +
+            '<small>' + esc(info.pt || '') + '</small></span>';
+    }
+    function thumb(card, extra) {
+        var info = cardInfo(card), key = 'k' + (thumb.n = (thumb.n || 0) + 1);
+        shown[key] = { card: card, info: info, extra: extra || {} };
+        var total = counterTotal(card);
+        var label = info.name + (card.t ? ', virada' : '') + (total ? ', ' + plural(total, 'marcador', 'marcadores') : '');
+        return '<button type="button" class="rp-card' + (card.t ? ' is-tapped' : '') + (extra && extra.isNew ? ' is-new' : '') +
+            '" data-key="' + key + '" aria-label="' + esc(label) + '">' +
+            '<span class="rp-face">' + faceHtml(info, false) + '</span>' +
+            (card.m ? '<span class="rp-badge rp-badge-c" title="Comandante">' + icon('crown') + '</span>' : '') +
+            ((info.token && info.kind === 'card') || info.copy ? '<span class="rp-badge rp-badge-t" title="' + (info.copy ? 'Cópia' : 'Ficha') + '">' + icon(info.copy ? 'copy' : 'hexagon') + '</span>' : '') +
+            (total ? '<span class="rp-badge rp-badge-n">' + total + '</span>' : '') +
+            '</button>';
+    }
+
+    /* ---------------- Mesa de um turno ---------------- */
+    function frameBefore(index) {
+        for (var i = index - 1; i >= 0; i--) if (TURNS[i].frame) return TURNS[i].frame;
+        return null;
+    }
+    function fieldIds(frame) {
+        var ids = {};
+        (frame ? frame.players : []).forEach(function (p) { p.bf.forEach(function (card) { ids[card.i] = true; }); });
+        return ids;
+    }
+    function lifeOf(frame, seat) {
+        var found = null;
+        (frame ? frame.players : []).forEach(function (p) { if (p.s === seat) found = p.life; });
+        return found;
+    }
+
+    function seatHtml(p, turn, frame, before, seen) {
+        var who = PLAYERS[p.s] || { nickname: 'Jogador', seat: p.s };
+        var isEnd = turn.kind === 'end';
+        var chips = '';
+        if (isEnd && DATA.winner === p.s) chips += '<span class="chip chip-brass">' + icon('trophy') + ' Venceu</span>';
+        if (!p.alive) chips += '<span class="chip chip-blood">' + icon('skull') + ' Eliminado</span>';
+        if (turn.active === p.s && !isEnd) chips += '<span class="chip chip-sky">' + icon('hourglass') + ' Jogou este turno</span>';
+        var titles = frame.titles || {};
+        if (titles.monarch === p.s) chips += '<span class="chip chip-brass">' + icon('crown') + ' Monarca</span>';
+        if (titles.initiative === p.s) chips += '<span class="chip chip-sky">' + icon('flag-banner') + ' Iniciativa</span>';
+
+        var was = lifeOf(before, p.s), delta = was == null ? 0 : p.life - was;
+        var deltaHtml = delta ? '<span class="rp-delta ' + (delta < 0 ? 'is-down' : 'is-up') + '" title="Em relação ao turno anterior gravado">' +
+            (delta > 0 ? '+' : '&minus;') + Math.abs(delta) + '</span>' : '';
+
+        var tallies = '<span class="rp-tally" title="Cartas na mão (o que são não fica gravado)">' + icon('hand') + ' ' + plural(p.hand, 'na mão', 'na mão') + '</span>' +
+            '<span class="rp-tally" title="Cartas na biblioteca">' + icon('stack') + ' ' + p.lib + ' no deck</span>';
+        [['gy', 'Cemitério', 'skull'], ['ex', 'Exílio', 'prohibit']].forEach(function (zone) {
+            var count = p[zone[0]].length, key = p.s + ':' + zone[0];
+            if (!count) return;
+            tallies += '<button type="button" class="rp-tally" data-zone="' + key + '" aria-expanded="' + (openZones[key] ? 'true' : 'false') + '">' +
+                icon(zone[2]) + ' ' + zone[1] + ' ' + count + '</button>';
+        });
+        if (p.poison) tallies += '<span class="rp-tally' + (p.poison >= 10 ? ' is-danger' : '') + '">' + icon('drop') + ' ' + p.poison + ' de veneno</span>';
+        (frame.cmd || []).forEach(function (hit) {
+            if (hit[0] !== p.s) return;
+            var source = CARDS[hit[2]] ? CARDS[hit[2]][0] : 'comandante';
+            tallies += '<span class="rp-tally' + (hit[3] >= 21 ? ' is-danger' : '') + '" title="Dano de comandante recebido de ' + esc(source) +
+                (hit[1] != null ? ' (' + esc(nick(hit[1])) + ')' : '') + '; 21 eliminam">' + icon('sword') + ' ' + hit[3] + ' de ' + esc(hit[1] != null ? nick(hit[1]) : source) + '</span>';
+        });
+        Object.keys(p.marks || {}).forEach(function (k) {
+            tallies += '<span class="rp-tally" title="Marcador ' + esc(MARKS[k] || k) + '">' + icon('circle') + ' ' + p.marks[k] + ' ' + esc(MARKS[k] || k) + '</span>';
+        });
+        Object.keys(p.named || {}).forEach(function (k) {
+            var name = k === 'other' && p.other_name ? p.other_name : (NAMED[k] || k);
+            tallies += '<span class="rp-tally">' + icon('circles-three') + ' ' + p.named[k] + ' de ' + esc(name) + '</span>';
+        });
+
+        var html = '<article class="panel rp-seat' + (p.alive ? '' : ' is-out') + (turn.active === p.s && !isEnd ? ' is-active' : '') +
+            '" style="--player: ' + color(p.s) + '" data-seat="' + p.s + '">' +
+            '<div class="rp-seat-top">' + UI.avatar(who, 'md') +
+            '<div class="rp-who"><b>' + esc(who.nickname) + '</b><small>' + esc(who.commander || who.deck || '') + '</small></div>' +
+            '<div class="rp-life' + (p.life <= 0 ? ' is-zero' : '') + '"><b>' + p.life + '</b><span>' + deltaHtml + 'vida</span></div>' +
+            '<div class="rp-chips">' + chips + '</div></div>' +
+            '<div class="rp-tallies">' + tallies + '</div>';
+
+        // Cemiterio e exilio abertos: a mais recente primeiro
+        [['gy', 'Cemitério'], ['ex', 'Exílio']].forEach(function (zone) {
+            if (!openZones[p.s + ':' + zone[0]] || !p[zone[0]].length) return;
+            html += '<div class="rp-zone"><span class="rp-label">' + zone[1] + '<small>mais recente primeiro</small></span><div class="rp-cards">' +
+                p[zone[0]].slice().reverse().map(function (card) { return thumb(card, { zone: zone[1], seat: p.s }); }).join('') + '</div></div>';
+        });
+        if (p.cmd.length) {
+            html += '<div class="rp-row"><span class="rp-label">Comando</span><div class="rp-cards">' +
+                p.cmd.map(function (card) { return thumb(Object.assign({ m: 1 }, card), { zone: 'Zona de comando', seat: p.s }); }).join('') + '</div></div>';
+        }
+
+        // Campo: cada carta com o que esta anexado a ela logo atras
+        var attach = frame.attach || {}, byId = {}, children = {};
+        p.bf.forEach(function (card) { byId[card.i] = card; });
+        p.bf.forEach(function (card) {
+            var host = attach[card.i];
+            if (host && byId[host] && host !== card.i && !attach[host]) (children[host] = children[host] || []).push(card);
+        });
+        var rows = { c: [], e: [], l: [] };
+        p.bf.forEach(function (card) {
+            var host = attach[card.i];
+            if (host && byId[host] && host !== card.i && !attach[host]) return;   // vai junto com a carta em que esta
+            var info = cardInfo(card), group = [card].concat(children[card.i] || []);
+            var cell = group.map(function (item, position) {
+                return thumb(item, { isNew: seen && !seen[item.i], seat: p.s, owner: item.o,
+                                     note: (frame.notes || {})[item.i], on: position ? cardInfo(card).name : '',
+                                     holds: position ? 0 : group.length - 1 });
+            }).join('');
+            (rows[info.row] || rows.e).push(group.length > 1 ? '<span class="rp-group">' + cell + '</span>' : cell);
+        });
+        var any = false;
+        ROWS.forEach(function (row) {
+            if (!rows[row[0]].length) return;
+            any = true;
+            html += '<div class="rp-row"><span class="rp-label">' + row[1] + '<small>' + rows[row[0]].length + '</small></span><div class="rp-cards">' + rows[row[0]].join('') + '</div></div>';
+        });
+        if (!any) html += '<div class="rp-bare">Nada no campo.</div>';
+        return html + '</article>';
+    }
+
+    function renderBoard(index) {
+        if (!board) return;
+        var turn = TURNS[index], frame = turn.frame;
+        shown = {};
+        board.classList.toggle('is-empty', !frame);
+        if (!frame) {
+            var live = turn.live;
+            board.innerHTML = '<div class="panel empty">' + icon(live ? 'hourglass' : 'eye-slash') +
+                '<h3>' + (live ? 'Turno em andamento' : 'A mesa deste turno não foi gravada') + '</h3>' +
+                '<p>' + (live ? 'A mesa deste turno aparece aqui quando ele terminar. As jogadas feitas até agora estão na lista.'
+                              : 'As jogadas do turno continuam na lista.') + '</p>' +
+                (live ? '<a class="btn btn-primary" href="' + LIVE_URL + '">' + icon(IS_SEATED ? 'play' : 'eye') + (IS_SEATED ? ' Voltar para a mesa' : ' Assistir ao vivo') + '</a>' : '') +
+                '</div>';
+            return;
+        }
+        var before = frameBefore(index);
+        // No primeiro retrato da partida nao ha com o que comparar: nada e marcado como novo
+        var seen = before ? fieldIds(before) : null;
+        board.classList.toggle('is-solo', frame.players.length < 2);
+        board.innerHTML = frame.players.map(function (p) { return seatHtml(p, turn, frame, before, seen); }).join('');
+    }
+
+    /* ---------------- Jogadas do turno ---------------- */
+    var MARK_ICONS = { out: 'skull', win: 'trophy', end: 'stop', back: 'heart', turn: 'hourglass', start: 'flag-banner' };
+    function renderPlays(index) {
+        var turn = TURNS[index];
+        var plays = turn.plays;
+        $('rpPlaysTitle').textContent = 'Jogadas do turno ' + turn.n;
+        $('rpPlaysCount').textContent = plural(plays.length, 'jogada', 'jogadas');
+        $('rpTabCount').textContent = '(' + plays.length + ')';
+        if (!plays.length) {
+            playsList.innerHTML = '<li class="rp-plays-none">Nenhuma jogada registrada neste turno.</li>';
+            return;
+        }
+        playsList.innerHTML = plays.map(function (play) {
+            var kind = play[3], who = PLAYERS[play[0]];
+            var mark = MARK_ICONS[kind]
+                ? '<span class="rp-mark">' + icon(MARK_ICONS[kind]) + '</span>'
+                : (who ? UI.avatar(who, 'xs') : '<span class="rp-mark">' + icon('cards') + '</span>');
+            return '<li class="rp-play' + (kind ? ' is-' + kind : '') + '"><time>' + clock(play[2]) + '</time>' + mark +
+                '<p>' + esc(play[1]) + '</p></li>';
+        }).join('');
+        playsList.scrollTop = 0;
+    }
+
+    /* ---------------- Controle ---------------- */
+    function buildStrip() {
+        strip.innerHTML = TURNS.map(function (turn, index) {
+            var out = turn.plays.some(function (p) { return p[3] === 'out'; });
+            var win = turn.plays.some(function (p) { return p[3] === 'win'; });
+            var label = 'Turno ' + turn.n + (turn.active != null ? ', de ' + nick(turn.active) : '') +
+                (win ? ' (fim da partida)' : out ? ' (alguém foi eliminado)' : '');
+            return '<button type="button" class="rp-tick' + (out ? ' has-out' : '') + (win ? ' has-win' : '') +
+                (DATA.frames && !turn.frame ? ' no-board' : '') + '" style="--player: ' + (turn.active != null ? color(turn.active) : 'var(--bone-3)') +
+                '" data-index="' + index + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' +
+                (win ? '<i>' + icon('trophy') + '</i>' : out ? '<i>' + icon('skull') + '</i>' : '') + '</button>';
+        }).join('');
+    }
+
+    function renderNow(index) {
+        var turn = TURNS[index], who = PLAYERS[turn.active];
+        var state = turn.kind === 'end' ? 'fim da partida'
+            : turn.live ? 'em andamento'
+            : turn.frame ? 'mesa no fim do turno'
+            : '';
+        $('rpNow').innerHTML = (who ? UI.avatar(who, 'sm') : '') +
+            '<div class="rp-now-text"><b>Turno ' + turn.n + ' de ' + TURNS.length + '</b>' +
+            '<span>' + (who ? 'vez de ' + esc(who.nickname) : 'sem registro de quem jogava') + (state ? ' &middot; ' + state : '') + '</span></div>';
+    }
+
+    function go(index, keepPlaying) {
+        index = Math.max(0, Math.min(TURNS.length - 1, index));
+        if (!keepPlaying) stop();
+        current = index;
+        hideZoom();
+        renderNow(index);
+        renderBoard(index);
+        renderPlays(index);
+        Array.prototype.forEach.call(strip.children, function (tick, i) {
+            tick.classList.toggle('is-now', i === index);
+            tick.classList.toggle('is-past', i < index);
+            if (i === index) tick.setAttribute('aria-current', 'true'); else tick.removeAttribute('aria-current');
+        });
+        $('rpFirst').disabled = $('rpPrev').disabled = index === 0;
+        $('rpLast').disabled = $('rpNext').disabled = index === TURNS.length - 1;
+        try {
+            var url = new URL(window.location.href);
+            url.searchParams.set('t', TURNS[index].n);
+            history.replaceState(null, '', url);
+        } catch (e) { /* endereco fica como esta */ }
+    }
+
+    function wait() { return parseInt((document.querySelector('input[name="rpSpeed"]:checked') || {}).value, 10) || 3000; }
+    function setPlayButton() {
+        var button = $('rpPlay');
+        button.innerHTML = icon(playing ? 'pause' : 'play');
+        button.title = playing ? 'Pausar (espaço)' : 'Tocar (espaço)';
+        button.setAttribute('aria-label', playing ? 'Pausar' : 'Tocar');
+    }
+    function runFill() {
+        var fill = $('rpFill');
+        fill.classList.remove('is-running');
+        void fill.offsetWidth;   // recomeca a barra
+        if (!playing) return;
+        fill.style.setProperty('--rp-wait', wait() + 'ms');
+        fill.classList.add('is-running');
+    }
+    function schedule() {
+        clearTimeout(timer);
+        runFill();
+        timer = setTimeout(function () {
+            if (current >= TURNS.length - 1) { stop(); return; }
+            go(current + 1, true);
+            if (current >= TURNS.length - 1) stop(); else schedule();
+        }, wait());
+    }
+    function play() {
+        if (TURNS.length < 2) return;
+        if (current >= TURNS.length - 1) go(0, true);   // no fim, tocar recomeca do primeiro turno
+        playing = true;
+        setPlayButton();
+        schedule();
+    }
+    function stop() {
+        playing = false;
+        clearTimeout(timer);
+        setPlayButton();
+        runFill();
+    }
+
+    $('rpFirst').addEventListener('click', function () { go(0); });
+    $('rpPrev').addEventListener('click', function () { go(current - 1); });
+    $('rpNext').addEventListener('click', function () { go(current + 1); });
+    $('rpLast').addEventListener('click', function () { go(TURNS.length - 1); });
+    $('rpPlay').addEventListener('click', function () { if (playing) stop(); else play(); });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="rpSpeed"]'), function (input) {
+        input.addEventListener('change', function () { if (playing) schedule(); });
+    });
+
+    // A faixa de turnos: clique vai ao turno; arrastar (mouse ou dedo) percorre
+    var dragging = false;
+    function indexAt(clientX) {
+        var box = strip.getBoundingClientRect();
+        return Math.floor((clientX - box.left) / Math.max(box.width, 1) * TURNS.length);
+    }
+    strip.addEventListener('pointerdown', function (event) {
+        if (event.button) return;
+        dragging = true;
+        try { strip.setPointerCapture(event.pointerId); } catch (e) { /* sem captura, o clique ainda vale */ }
+        go(indexAt(event.clientX));
+        event.preventDefault();
+    });
+    strip.addEventListener('pointermove', function (event) {
+        if (!dragging) return;
+        var index = Math.max(0, Math.min(TURNS.length - 1, indexAt(event.clientX)));
+        if (index !== current) go(index);
+    });
+    ['pointerup', 'pointercancel'].forEach(function (name) {
+        strip.addEventListener(name, function () { dragging = false; });
+    });
+    // Teclado na faixa: o botao do turno com foco responde a Enter e espaco
+    strip.addEventListener('keydown', function (event) {
+        var tick = event.target.closest('.rp-tick');
+        if (tick && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            event.stopPropagation();
+            go(parseInt(tick.dataset.index, 10));
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        var tag = (event.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+        if (event.key === 'Escape') { hideZoom(); return; }
+        if (event.key === 'ArrowLeft') { go(current - 1); event.preventDefault(); }
+        else if (event.key === 'ArrowRight') { go(current + 1); event.preventDefault(); }
+        else if (event.key === 'Home') { go(0); event.preventDefault(); }
+        else if (event.key === 'End') { go(TURNS.length - 1); event.preventDefault(); }
+        else if (event.key === ' ' && tag !== 'button' && tag !== 'a') { if (playing) stop(); else play(); event.preventDefault(); }
+    });
+
+    /* ---------------- Abas (celular) ---------------- */
+    Array.prototype.forEach.call(document.querySelectorAll('.rp-tabs .tab'), function (tab) {
+        tab.addEventListener('click', function () {
+            $('rpMain').dataset.tab = tab.dataset.tab;
+            Array.prototype.forEach.call(document.querySelectorAll('.rp-tabs .tab'), function (other) {
+                other.classList.toggle('is-active', other === tab);
+                other.setAttribute('aria-selected', other === tab ? 'true' : 'false');
+            });
+        });
+    });
+
+    /* ---------------- Cemiterio e exilio ---------------- */
+    if (board) board.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-zone]');
+        if (!button) return;
+        openZones[button.dataset.zone] = !openZones[button.dataset.zone];
+        var top = window.scrollY;
+        hideZoom();
+        renderBoard(current);
+        window.scrollTo(0, top);
+        var again = board.querySelector('[data-zone="' + button.dataset.zone + '"]');
+        if (again) again.focus({ preventScroll: true });
+    });
+
+    /* ---------------- Carta grande ---------------- */
+    var zoomKey = null;
+    function zoomHtml(entry) {
+        var card = entry.card, info = entry.info, extra = entry.extra, lines = [];
+        if (card.m) lines.push(['crown', 'Comandante' + (card.cc ? ', já saiu da zona de comando ' + plural(card.cc, 'vez', 'vezes') : '')]);
+        if (info.token && !info.copy) lines.push(['hexagon', 'Ficha' + (info.type ? ': ' + info.type : '')]);
+        if (info.copy) lines.push(['copy', 'Ficha que é cópia desta carta']);
+        if (card.fd) lines.push(['eye-slash', 'Só quem a controla sabe qual é']);
+        if (card.t) lines.push(['arrow-clockwise', 'Virada']);
+        Object.keys(card.n || {}).forEach(function (k) { lines.push(['circle', card.n[k] + ' de ' + k]); });
+        if (extra.on) lines.push(['link', 'Anexada a ' + extra.on]);
+        if (extra.holds) lines.push(['link', plural(extra.holds, 'carta anexada', 'cartas anexadas')]);
+        if (extra.owner != null) lines.push(['user', 'De ' + nick(extra.owner) + ', controlada por ' + nick(extra.seat)]);
+        if (extra.note) lines.push(['note', extra.note]);
+        if (extra.isNew) lines.push(['sparkle', 'Entrou no campo neste turno']);
+        if (extra.zone) lines.push(['stack', extra.zone + ' de ' + nick(extra.seat)]);
+        $('rpZoomArt').innerHTML = faceHtml(info, true);
+        $('rpZoomArt').classList.toggle('is-text', info.kind === 'text' || (info.kind === 'card' && !info.large));
+        $('rpZoomInfo').innerHTML = '<b>' + esc(info.name) + '</b>' + (lines.length ? '<ul>' + lines.map(function (line) {
+            return '<li>' + icon(line[0]) + '<span>' + esc(line[1]) + '</span></li>';
+        }).join('') + '</ul>' : '');
+    }
+    function placeZoom(target) {
+        var box = target.getBoundingClientRect(), width = zoom.offsetWidth, height = zoom.offsetHeight, gap = 12;
+        var left = box.right + gap;
+        if (left + width > window.innerWidth - 8) left = box.left - gap - width;
+        if (left < 8) left = Math.max(8, Math.min(window.innerWidth - width - 8, box.left));
+        var top = Math.max(8, Math.min(window.innerHeight - height - 8, box.top + box.height / 2 - height / 2));
+        zoom.style.left = left + 'px';
+        zoom.style.top = top + 'px';
+    }
+    function showZoom(target, sheet) {
+        var entry = shown[target.dataset.key];
+        if (!entry) return;
+        zoomKey = target.dataset.key;
+        zoomHtml(entry);
+        zoom.classList.toggle('is-sheet', !!sheet);
+        zoom.hidden = false;
+        shade.hidden = !sheet;
+        if (!sheet) placeZoom(target);
+    }
+    function hideZoom() {
+        zoomKey = null;
+        zoom.hidden = true;
+        shade.hidden = true;
+    }
+    if (board) {
+        board.addEventListener('mouseover', function (event) {
+            if (touch) return;
+            var card = event.target.closest('.rp-card');
+            if (card && card.dataset.key !== zoomKey) showZoom(card, false);
+        });
+        board.addEventListener('mouseout', function (event) {
+            if (touch) return;
+            var card = event.target.closest('.rp-card');
+            if (card && !card.contains(event.relatedTarget)) hideZoom();
+        });
+        board.addEventListener('focusin', function (event) {
+            var card = event.target.closest('.rp-card');
+            if (card && !touch && card.matches(':focus-visible')) showZoom(card, false);
+        });
+        board.addEventListener('focusout', function () { if (!touch && !zoom.classList.contains('is-sheet')) hideZoom(); });
+        board.addEventListener('click', function (event) {
+            var card = event.target.closest('.rp-card');
+            if (!card) return;
+            stop();
+            showZoom(card, true);   // clique ou toque: carta grande no meio, ate fechar
+        });
+    }
+    shade.addEventListener('click', hideZoom);
+    $('rpZoomClose').addEventListener('click', hideZoom);
+    zoom.addEventListener('click', function (event) { if (zoom.classList.contains('is-sheet') && !event.target.closest('button')) hideZoom(); });
+    window.addEventListener('scroll', function () { if (!zoom.hidden && !zoom.classList.contains('is-sheet')) hideZoom(); }, { passive: true });
+
+    /* ---------------- Começo ---------------- */
+    buildStrip();
+    var asked = parseInt(new URLSearchParams(window.location.search).get('t'), 10);
+    var start = 0;
+    TURNS.forEach(function (turn, index) { if (turn.n === asked) start = index; });
+    go(start);
+    window.REPLAY = { go: go, play: play, stop: stop, current: function () { return current; }, playing: function () { return playing; } };
+})();
+</script>
+{% endblock %}

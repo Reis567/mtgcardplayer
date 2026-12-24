@@ -249,3 +249,24 @@ class GameUndoEntry(models.Model):
 
     def __str__(self):
         return f"Desfazer {self.action} (assento {self.seat})"
+
+
+# REPLAY: retrato publico da mesa no fim de cada turno e no fim da partida (o que quem
+# assiste ve: campo, vida, marcadores, cemiterio, exilio e as contagens de mao e de
+# biblioteca; nunca as cartas da mao nem a ordem da biblioteca). Um por turno: turno
+# desfeito e passado de novo regrava o mesmo. Quem monta e le e game/replay.py.
+class GameReplayFrame(models.Model):
+    KIND_CHOICES = [('turn', 'Fim do turno'), ('end', 'Fim da partida')]
+
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name='replay_frames')
+    turn = models.PositiveIntegerField()
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES, default='turn')
+    data = models.BinaryField()
+    saved_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['turn']
+        unique_together = ['game', 'turn']
+
+    def __str__(self):
+        return f"Retrato do turno {self.turn} ({self.kind})"

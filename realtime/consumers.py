@@ -562,6 +562,16 @@ def undo_clear(game_id):
     undo_store.clear(_undo, str(game_id))
 
 
+def replay_frame(game, kind='turn'):
+    """REPLAY: guarda o retrato publico da mesa (fim de turno ou fim de partida) para o replay.
+
+    So o que quem assiste ve; a montagem e a gravacao ficam em game/replay.py e uma falha
+    la nao atrapalha a jogada.
+    """
+    from game.replay import record_frame
+    record_frame(game, kind)
+
+
 def _snapshot_tables():
     from game.models import Game, GamePlayer, GameObject
     return (
@@ -2170,6 +2180,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     game.status = 'finished'
                     game.finished_at = timezone.now()
                     save_game(game)
+                    replay_frame(game, 'end')   # REPLAY: a mesa como ficou
                     # Mesmo registro que o botao "Encerrar partida" das paginas (game.views.close_game)
                     Lobby.objects.filter(game_id=game.id).exclude(status='finished').update(status='finished')
                     GameAction.objects.create(
@@ -3156,6 +3167,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             game.status = 'finished'
             game.finished_at = timezone.now()
             save_game(game)
+            replay_frame(game, 'end')   # REPLAY: a mesa como ficou
 
     def _revive_player(self, game, target):
         """Desfaz uma eliminacao; se ela tinha encerrado a partida, reabre."""
@@ -3184,6 +3196,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         active = alive_players[(current_idx + 1) % len(alive_players)]
 
+        replay_frame(game, 'turn')   # REPLAY: a mesa no fim do turno, antes de qualquer mudanca
         old_seat = game.active_player_seat
         game.active_player_seat = active.seat_position
         game.turn_number += 1

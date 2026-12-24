@@ -70,6 +70,12 @@
     .match-title { display: block; font-weight: 600; }
     .match-row .avatar-stack { flex: none; }
     .match-result { justify-self: end; }
+    /* REPLAY: cada partida do historico ganha, na ponta, o atalho para o replay */
+    .match-line { display: flex; align-items: stretch; border-bottom: 2px solid var(--line-soft); }
+    .match-line:last-child { border-bottom: 0; }
+    .match-line > .match-row { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+    .match-replay { display: grid; place-items: center; flex: none; width: 54px; color: var(--bone-3); border-left: 2px solid var(--line-soft); transition: background .12s, color .12s; }
+    .match-replay:hover, .match-replay:focus-visible { color: var(--brass); background: var(--ink-3); }
 
     /* Lateral */
     .color-meter { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
@@ -377,6 +383,7 @@
                 <div class="panel panel-flush">
                     <div class="list">
                         {% for seat in page.object_list %}
+                        <div class="match-line">
                         <a class="list-item match-row is-{{ seat.result }}" href="{% url 'game_summary' seat.game_id %}">
                             <span class="match-mark"></span>
                             <span style="min-width: 0">
@@ -390,6 +397,8 @@
                                 {% else %}<span class="chip" title="Encerrada sem vencedor">{% icon 'minus-circle' %} Sem resultado</span>{% endif %}
                             </span>
                         </a>
+                        <a class="match-replay" href="{% url 'game_replay' seat.game_id %}" title="Replay da partida, turno a turno" aria-label="Replay da partida">{% icon 'film-strip' %}</a>
+                        </div>
                         {% endfor %}
                     </div>
                 </div>
