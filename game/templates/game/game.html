@@ -13221,9 +13221,16 @@
                 return pick ? Number(pick.seat_position) : mySeat;
             };
             const gridBeforeSpectator = renderPlayersGrid;
+            const THREAT_TITLE = 'Dano de comandante e veneno';
             renderPlayersGrid = function (forceRender = false) {
                 if (gameState && !findPlayerBySeat(st.view)) st.view = seatToWatch();
-                return gridBeforeSpectator(forceRender);
+                const result = gridBeforeSpectator(forceRender);
+                // Dicas (title) do cabecalho que mandavam clicar onde quem assiste nao clica:
+                // apontar seta no avatar, digitar a vida, ajustar dano de comandante e veneno
+                document.querySelectorAll('#playersGrid .player-avatar[title]').forEach(node => node.removeAttribute('title'));
+                document.querySelectorAll('#playersGrid .player-life .life').forEach(node => { if (node.title !== 'Vida') node.title = 'Vida'; });
+                document.querySelectorAll('#playersGrid .threat-chips').forEach(node => { if (node.title !== THREAT_TITLE) node.title = THREAT_TITLE; });
+                return result;
             };
 
             // Aviso curto que some sozinho (o desenho e o da dica de primeira vez do bloco TOQUE)
