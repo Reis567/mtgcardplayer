@@ -1,5 +1,8 @@
 """PAGINAS: "Levar para a mesa": a pagina do deck abre a sala com o deck ja escolhido."""
+from datetime import timedelta
+
 from django.urls import reverse
+from django.utils import timezone
 
 from game.tests import make_deck
 from lobby.models import Lobby, LobbyPlayer
@@ -72,6 +75,21 @@ class TakeDeckToTableTests(Base):
         self.client.post(reverse('lobby_create'), {'deck_id': 'lixo'})
         self.assertEqual(Lobby.objects.count(), 0)
         self.assertNotContains(self.deck_page(self.deck_a), 'id="playButton"')
+
+    def test_clique_duplo_cai_na_sala_que_acabou_de_nascer(self):
+        """O mesmo pedido duas vezes seguidas: uma sala so, e os dois caem nela (nada de pergunta)."""
+        self.login(self.ana)
+        first = self.client.post(reverse('lobby_create'), {'deck_id': str(self.deck_a.id)})
+        second = self.client.post(reverse('lobby_create'), {'deck_id': str(self.deck_a.id)})
+        lobby = Lobby.objects.get()
+        self.assertRedirects(first, reverse('lobby_detail', args=[lobby.id]), fetch_redirect_response=False)
+        self.assertRedirects(second, reverse('lobby_detail', args=[lobby.id]), fetch_redirect_response=False)
+        # Passado um tempo, ou com mais gente na sala, ou com outro deck, volta a perguntar
+        Lobby.objects.filter(id=lobby.id).update(created_at=timezone.now() - timedelta(minutes=2))
+        later = self.client.post(reverse('lobby_create'), {'deck_id': str(self.deck_a.id)})
+        self.assertRedirects(later, reverse('deck_detail', args=[self.deck_a.id]) + '?levar=1',
+                             fetch_redirect_response=False)
+        self.assertEqual(Lobby.objects.count(), 1)
 
     def test_ja_esta_numa_sala_aberta_pergunta_antes(self):
         other = make_deck(self.ana, 'Outro deck')

@@ -224,7 +224,13 @@ class LobbyCreateView(View):
             ask = reverse('deck_detail', args=[deck.id]) + '?levar=1'
             if not deck.is_valid:
                 return redirect(ask)        # a pagina do deck explica o que falta
-            if request.POST.get('where') != 'new' and open_seats_of(player):
+            seats = open_seats_of(player) if request.POST.get('where') != 'new' else []
+            if seats:
+                newest = seats[0]
+                age = (timezone.now() - newest.lobby.created_at).total_seconds()
+                if newest.deck_id == deck.id and newest.lobby.total == 1 and age < 15:
+                    # O mesmo pedido chegou duas vezes (clique duplo): e a sala que acabou de nascer
+                    return redirect('lobby_detail', lobby_id=newest.lobby_id)
                 return redirect(ask)        # ja esta numa sala aberta: a pagina pergunta para onde levar
 
         lobby = Lobby.objects.create(name=name, max_players=max_players, kind=kind)
