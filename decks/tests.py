@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from game.models import Game, GameAction, GamePlayer
 from game.stats import deck_history
-from game.tests import TableTestCase, make_card, make_deck, make_game, make_profile
+from game.tests import TableTestCase, log, make_card, make_deck, make_game, make_profile
 
 from .models import DeckCard
 
@@ -160,3 +160,63 @@ class DeckPageTests(TableTestCase):
         self.assertFalse(response.context['is_owner'])
         self.assertContains(response, 'Excluído pelo dono')
         self.assertNotContains(response, 'Levar para a mesa')
+
+    def play(self, game, seats, turns, cards, cast=True):
+        """Partida com vencedor em que o assento 0 comeca, conjura o comandante no seu turno `turns` e baixa `cards`."""
+        seat = seats[0]
+        log(game, seat, 'starting_player', 'sorteio', {'seat': 0, 'roll': 20, 'player': seat.player.nickname})
+        for turn in range(2, turns * len(seats) + 1):
+            log(game, seats[(turn - 1) % len(seats)], 'turn_change', f'Turno {turn} - {seats[(turn - 1) % len(seats)].player.nickname}', turn=turn)
+        last = turns * len(seats)
+        if cast:
+            log(game, seat, 'zone_change', 'conjurou', {'card': 'Comandante Verde', 'from': 'command', 'to': 'battlefield'}, turn=last)
+        for name in cards:
+            log(game, seat, 'zone_change', 'baixou', {'card': name, 'from': 'hand', 'to': 'battlefield'}, turn=last)
+        log(game, seat, 'draw', 'comprou', {'card': 'Carta Comprada'}, turn=last)
+        Game.objects.filter(id=game.id).update(turn_number=last)
+        finish(game, seat)
+
+    def list_cards(self):
+        for name, type_line in (('Elfo', 'Creature'), ('Anel', 'Artifact'), ('Carta Comprada', 'Instant'),
+                                ('Carta Parada', 'Sorcery'), ('Bosque Duplo', 'Land'), ('Forest', 'Basic Land')):
+            DeckCard.objects.create(deck=self.green, card=make_card(name, type_line=type_line), quantity=1)
+
+    def test_analises_do_deck(self):
+        self.list_cards()
+        two = [(self.ana, self.green), (self.bia, self.blue)]
+        game, seats = make_game(two); self.play(game, seats, 2, ['Elfo', 'Anel', 'Bosque Duplo', 'Carta de Outro Deck'])
+        game, seats = make_game(two); self.play(game, seats, 4, ['Elfo'], cast=False)
+        self.login(self.ana)
+        response = self.client.get(self.url + '?partidas=1')
+        self.assertEqual(response.status_code, 200)
+        insights = response.context['insights']
+        self.assertEqual((insights['games'], insights['solid'], insights['placed']), (2, False, 2))
+        commander = insights['commander']
+        # Conjurado numa das duas partidas, no 2º turno do proprio jogador
+        self.assertEqual((commander['cast_total'], commander['turn_list'], commander['never'], commander['turn_solid']),
+                         (1, [2], 1, False))
+        # Terreno e carta que nao e da lista ficam fora; o comandante tambem
+        self.assertEqual([(card['name'], card['times'], card['games']) for card in insights['cards']],
+                         [('Elfo', 2, 2), ('Anel', 1, 1)])
+        # Lista: 5 sem o terreno basico, mais o comandante; "Carta Parada" nunca apareceu
+        self.assertEqual((insights['appeared'], insights['listed']), (5, 6))
+        self.assertEqual(insights['unseen'], [])      # com 2 partidas a lista ainda nao e mostrada
+        self.assertContains(response, 'no 2º turno do jogador')
+        self.assertNotContains(response, 'Nunca apareceram')
+        self.assertNotContains(response, '<span>colocação média</span>')
+        self.assertContains(response, 'este deck ficou em 1º nas duas')
+
+        game, seats = make_game(two); self.play(game, seats, 3, ['Anel'])
+        response = self.client.get(self.url + '?partidas=1')
+        insights = response.context['insights']
+        self.assertEqual((insights['games'], insights['solid'], insights['unseen']), (3, True, ['Carta Parada']))
+        self.assertEqual(insights['commander']['turn_list'], [2, 3])
+        self.assertContains(response, 'Nunca apareceram em 3 partidas (1)')
+
+    def test_deck_sem_partida_com_vencedor_nao_mostra_analises(self):
+        game, _seats = make_game([(self.ana, self.green), (self.bia, self.blue)])
+        finish(game)
+        self.login(self.ana)
+        response = self.client.get(self.url + '?partidas=1')
+        self.assertEqual(response.context['insights'], {'games': 0})
+        self.assertNotContains(response, 'id="analises"')

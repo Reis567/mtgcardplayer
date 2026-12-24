@@ -352,14 +352,26 @@ class DeckDetailView(View):
         max_mana_curve = max(mana_curve.values()) if mana_curve.values() else 1
         total_colored = sum(color_distribution.values()) or 1
 
+        from game.insights import deck_insights, is_land
         from game.stats import deck_history
         history = deck_history(deck)
+        by_name = {dc.card.name: dc.card for dc in deck_cards}
+        for card in (deck.commander, deck.partner_commander):
+            if card:
+                by_name.setdefault(card.name, card)
+        insights = deck_insights(deck, history, list(by_name),
+                                 lands=[name for name, card in by_name.items() if is_land(card.type_line)])
+        for card in insights.get('cards', ()):
+            card['card'] = by_name.get(card['name'])
+        for row in history['versus']:
+            row['against'] = insights.get('versus', {}).get(row['commander'].id)
         match_page = Paginator(history['seats'], MATCH_PAGE).get_page(request.GET.get('partidas'))
 
         return render(request, 'decks/deck_detail.html', {
             'deck': deck,
             'deck_cards': deck_cards,
             'history': history,
+            'insights': insights,
             'match_page': match_page,
             'open_matches': 'partidas' in request.GET,
             'avg_cmc': ('%.2f' % (total_cmc / spell_count)).replace('.', ',') if spell_count else None,
