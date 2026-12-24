@@ -4,6 +4,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django.http import JsonResponse
 from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Min
 import json
 from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
@@ -255,6 +257,15 @@ class DeckImportView(View):
         return redirect(redirect_url)
 
 
+MATCH_PAGE = 12
+
+
+def _money(value):
+    """'US$ 1.234,56' (acima de cem dolares, sem centavos)."""
+    text = f'{value:,.0f}' if value >= 100 else f'{value:,.2f}'
+    return 'US$ ' + text.replace(',', ' ').replace('.', ',').replace(' ', '.')
+
+
 class DeckDetailView(View):
     """Detalhes do deck"""
 
@@ -286,10 +297,18 @@ class DeckDetailView(View):
         # Distribuicao de cores
         color_distribution = {'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0, 'C': 0}
 
+        total_cmc, spell_count = 0, 0
+        game_changers = [card.name for card in (deck.commander, deck.partner_commander) if card and card.game_changer]
+
         for dc in deck_cards:
             card = dc.card
             qty = dc.quantity
             type_line = card.type_line.lower() if card.type_line else ''
+            if card.game_changer:
+                game_changers.append(card.name)
+            if 'land' not in type_line:
+                total_cmc += (card.cmc or 0) * qty
+                spell_count += qty
 
             # Agrupar por tipo
             if 'creature' in type_line:
@@ -333,9 +352,19 @@ class DeckDetailView(View):
         max_mana_curve = max(mana_curve.values()) if mana_curve.values() else 1
         total_colored = sum(color_distribution.values()) or 1
 
+        from game.stats import deck_history
+        history = deck_history(deck)
+        match_page = Paginator(history['seats'], MATCH_PAGE).get_page(request.GET.get('partidas'))
+
         return render(request, 'decks/deck_detail.html', {
             'deck': deck,
             'deck_cards': deck_cards,
+            'history': history,
+            'match_page': match_page,
+            'open_matches': 'partidas' in request.GET,
+            'avg_cmc': ('%.2f' % (total_cmc / spell_count)).replace('.', ',') if spell_count else None,
+            'price': self._price(deck, deck_cards),
+            'game_changers': game_changers,
             'player': player,
             'is_owner': deck.owner_id == player.id and not deck.is_archived,
             'came_from': self._came_from(request, deck),
@@ -347,6 +376,33 @@ class DeckDetailView(View):
             'color_distribution': color_distribution,
             'total_colored': total_colored,
         })
+
+    @staticmethod
+    def _price(deck, deck_cards):
+        """Preco estimado em dolar: a impressao mais barata de cada carta, sem terrenos basicos.
+
+        Retorna None quando nenhuma carta do deck tem preco conhecido.
+        """
+        entries = [(deck.commander, 1)] + ([(deck.partner_commander, 1)] if deck.partner_commander else [])
+        entries += [(dc.card, dc.quantity) for dc in deck_cards]
+        entries = [(card, qty) for card, qty in entries if card and 'basic land' not in (card.type_line or '').lower()]
+        cheapest = dict(Card.objects.filter(
+            oracle_id__in={card.oracle_id for card, _qty in entries if card.oracle_id},
+            digital=False, price_usd__gt=0,
+        ).values('oracle_id').annotate(low=Min('price_usd')).values_list('oracle_id', 'low'))
+
+        total, unknown, priced = 0, 0, []
+        for card, qty in entries:
+            value = cheapest.get(card.oracle_id) or card.price_usd
+            if not value:
+                unknown += qty
+                continue
+            total += value * qty
+            priced.append({'card': card, 'value': value, 'text': _money(value)})
+        if not priced:
+            return None
+        priced.sort(key=lambda item: (-item['value'], item['card'].name))
+        return {'total': _money(total), 'unknown': unknown, 'top': priced[:5]}
 
     @staticmethod
     def _came_from(request, deck):

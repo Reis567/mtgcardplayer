@@ -428,3 +428,71 @@ def player_history(profile):
         'rivals': rival_rows,
         'sizes': size_rows,
     }
+
+
+# --------------------------------------------------------------------------------------
+# Historico de um deck
+# --------------------------------------------------------------------------------------
+
+def deck_history(deck):
+    """Partidas em que o deck foi usado, por quem, e contra quais comandantes.
+
+    A mesa compartilha os decks: quem pilota nem sempre e o dono, e o mesmo deck pode
+    estar em dois assentos da mesma partida (cada assento conta como uma partida dele).
+    """
+    from .models import GamePlayer
+
+    seats = list(GamePlayer.objects.filter(deck=deck).select_related(
+        'game__winner__player', 'game__lobby', 'player',
+    ).defer(*_HEAVY, 'game__table_state', 'game__winner__counters', 'game__winner__recent_action_ids',
+            ).order_by('-game__created_at'))
+    table = {}
+    for other in GamePlayer.objects.filter(game__players__deck=deck).select_related(
+            'player', 'deck__commander',
+    ).defer(*_HEAVY, 'deck__raw_decklist', 'deck__validation_errors',
+            'deck__commander__oracle_text', 'deck__commander__back_face_oracle_text').distinct():
+        table.setdefault(other.game_id, []).append(other)
+    ends = last_plays([seat.game for seat in seats])
+
+    totals = _tally()
+    pilots, versus = {}, {}
+    timed, turns = [], []
+    for seat in seats:
+        game = seat.game
+        result = seat_result(game, seat)
+        everyone = table.get(game.id, [seat])
+        seat.result = result
+        seat.rivals = [other for other in everyone if other.id != seat.id]
+        seat.table_size = len(everyone)
+        seat.seconds = play_seconds(game, ends.get(game.id))
+        seat.duration = format_duration(seat.seconds) if seat.seconds >= 60 else None
+        seat.when = game.created_at
+        _count(totals, result)
+        _count(pilots.setdefault(seat.player_id, dict(_tally(), player=seat.player)), result)
+        if game.status == 'finished':
+            turns.append(game.turn_number)
+            if seat.seconds >= 60:
+                timed.append(seat.seconds)
+
+        for other in seat.rivals:
+            commander = other.deck.commander
+            if commander is None:
+                continue
+            entry = versus.setdefault(commander.id, dict(_tally(), commander=commander, their_wins=0))
+            _count(entry, result)
+            if game.status == 'finished' and (other.has_won or game.winner_id == other.id):
+                entry['their_wins'] += 1
+
+    _finish(totals)
+    return {
+        'seats': seats,
+        'totals': totals,
+        'pilots': sorted((_finish(entry) for entry in pilots.values()),
+                         key=lambda entry: (-entry['games'], entry['player'].nickname.lower())),
+        'versus': sorted((_finish(entry) for entry in versus.values()),
+                         key=lambda entry: (-entry['games'], entry['commander'].name.lower())),
+        'form': [seat.result for seat in seats if seat.result != RESULT_LIVE][:10],
+        'time_average': format_duration(sum(timed) / len(timed)) if timed else None,
+        'turn_average': round(sum(turns) / len(turns)) if turns else None,
+        'last_played': seats[0].game.created_at if seats else None,
+    }

@@ -40,12 +40,16 @@
     .deck-hero-meta .mana { width: 22px; height: 22px; }
     .deck-owner { display: inline-flex; align-items: center; gap: 9px; color: var(--bone-2); }
     .deck-owner:hover { color: var(--bone); }
-    .deck-hero-numbers { display: flex; gap: 34px; margin-top: 24px; }
+    .deck-hero-numbers { display: flex; flex-wrap: wrap; gap: 18px 34px; margin-top: 24px; }
+    .deck-hero-numbers a.stat { color: inherit; }
+    .deck-hero-numbers a.stat:hover .stat-label { color: var(--brass-hi); }
+    .deck-hero-numbers .stat-value small { font-size: .5em; font-weight: 600; color: var(--bone-2); letter-spacing: 0; }
     .deck-hero .page-actions { margin-top: 26px; }
 
     .deck-body { margin-top: 26px; }
     .deck-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
     .deck-toolbar .input-icon { flex: 0 1 280px; }
+    .deck-toolbar .input-icon.is-off { visibility: hidden; }
 
     .tab-panel { display: none; }
     .tab-panel.is-active { display: block; animation: fade .2s ease; }
@@ -82,6 +86,54 @@
     .type-line .icon { color: var(--brass); }
     .type-line b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+    /* Partidas do deck */
+    .is-won { --c: var(--brass); } .is-lost { --c: var(--blood); } .is-none { --c: #56625d; } .is-live { --c: var(--moss); }
+    .record-bar { display: flex; gap: 2px; height: 10px; border-radius: 6px; overflow: hidden; }
+    .record-bar span { min-width: 4px; border-radius: 2px; background: var(--c); }
+    .record-keys { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; color: var(--bone-2); font-size: .86rem; }
+    .record-keys span { display: inline-flex; align-items: center; gap: 8px; }
+    .record-keys i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+    .record-keys b { color: var(--bone); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .form { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+    .form-dots { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+    .form-dots i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: #10100c; background: var(--c); }
+    .form-dots i.is-none { color: var(--bone); }
+    .match-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 22px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+    .match-facts .stat-value { font-size: 1.25rem; white-space: nowrap; }
+    .match-facts .stat-label { letter-spacing: .1em; }
+    .matches-block { margin-top: 26px; }
+    .match-row { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding-left: 0; }
+    .match-mark { align-self: stretch; margin: -13px 0; background: var(--c); }
+    .match-title { display: block; font-weight: 600; }
+    .match-row .avatar-stack { flex: none; }
+    .match-result { justify-self: end; }
+    .versus-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+    .versus-thumb { width: 64px; height: 46px; border-radius: 8px; overflow: hidden; background: var(--ink-3); }
+    .versus-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
+    .versus { text-align: right; line-height: 1.2; white-space: nowrap; }
+    .versus b { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .versus i { font-style: normal; color: var(--bone-3); margin: 0 3px; }
+    .panel-note { padding: 10px 20px 14px; color: var(--bone-3); font-size: .78rem; border-top: 1px solid var(--line-soft); }
+    .pilot-rate { color: var(--bone-2); font-size: .86rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pilot-rate b { color: var(--bone); font-weight: 600; }
+    .tab-count { font-size: .74rem; font-weight: 600; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+    .tab.is-active .tab-count { color: inherit; opacity: .75; }
+
+    /* Lateral: preco e destaques */
+    .curve-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); color: var(--bone-2); font-size: .88rem; }
+    .curve-note b { color: var(--bone); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .price-total { font-size: 1.7rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .price-list { margin-top: 14px; }
+    .price-list .type-line a { color: inherit; min-width: 0; }
+    .price-list .type-line a:hover { color: var(--brass-hi); }
+    .price-list .type-line b { white-space: nowrap; }
+    .fact-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .more-link { display: flex; align-items: center; gap: 12px; color: var(--bone-2); }
+    .more-link:hover { color: var(--bone); }
+    .more-link > .icon:first-child { color: var(--brass); flex: none; }
+    .more-link > .icon:last-child { margin-left: auto; flex: none; }
+    .more-link b { display: block; color: var(--bone); font-weight: 600; }
+
     .export-box .textarea { min-height: 380px; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .86rem; }
 
     .card-preview { position: fixed; z-index: 300; width: 250px; pointer-events: none; opacity: 0; transform: scale(.97); transition: opacity .12s, transform .12s; }
@@ -96,7 +148,20 @@
         .deck-hero-inner { flex-direction: column; align-items: flex-start; gap: 22px; padding: 22px 18px; }
         .deck-hero-cards .card-art { width: 150px; }
         .deck-hero-cards .card-art + .card-art { width: 130px; margin-left: -60px; margin-top: 22px; }
-        .deck-hero-numbers { gap: 24px; }
+        .deck-hero-numbers { gap: 18px 24px; }
+        .match-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .form { margin-left: 0; flex-basis: 100%; }
+        .match-row { grid-template-columns: 4px minmax(0, 1fr); gap: 8px 12px; padding-right: 14px; }
+        .match-row .avatar-stack { display: none; }
+        .match-mark { grid-row: 1 / 3; }
+        .match-row .tiny { white-space: normal; }
+        .match-result { grid-column: 2; justify-self: start; }
+        .versus-row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; }
+        .versus-thumb { width: 52px; height: 40px; }
+        .tabs { flex-wrap: wrap; }
+        .deck-toolbar .input-icon.is-off { display: none; }
+        .form-dots i { width: 18px; height: 18px; }
+        .matches-block .section-title .tiny { display: none; }
         .deck-hero .page-actions .btn { flex: 1 1 auto; }
         .decklist { padding: 14px 4px; }
         .deck-toolbar .input-icon { flex: 1 1 100%; }
@@ -150,6 +215,10 @@
                     <div class="stat"><span class="stat-value">{{ card_count }}</span><span class="stat-label">Cartas</span></div>
                     <div class="stat"><span class="stat-value" data-type-total="Creatures">{{ cards_by_type.Creatures|length }}</span><span class="stat-label">Criaturas</span></div>
                     <div class="stat"><span class="stat-value" data-type-total="Lands">{{ cards_by_type.Lands|length }}</span><span class="stat-label">Terrenos</span></div>
+                    {% if history.totals.games %}
+                    <a class="stat" href="#partidas" data-open-tab="matches" title="Ver as partidas deste deck"><span class="stat-value">{{ history.totals.games }}</span><span class="stat-label">Partida{{ history.totals.games|pluralize }}</span></a>
+                    <a class="stat" href="#partidas" data-open-tab="matches" title="Vitórias e aproveitamento nas partidas que terminaram com vencedor"><span class="stat-value">{{ history.totals.won }}{% if history.totals.rate is not None %} <small>{{ history.totals.rate }}%</small>{% endif %}</span><span class="stat-label">Vitória{{ history.totals.won|pluralize }}</span></a>
+                    {% endif %}
                 </div>
 
                 <div class="page-actions">
@@ -183,6 +252,7 @@
                 <div class="tabs" role="tablist">
                     <button type="button" class="tab is-active" role="tab" data-tab="by-type">{% icon 'squares-four' %} Por tipo</button>
                     <button type="button" class="tab" role="tab" data-tab="cards">{% icon 'list-bullets' %} A&ndash;Z</button>
+                    <button type="button" class="tab" role="tab" data-tab="matches" id="partidas">{% icon 'sword' %} Partidas{% if history.totals.games %} <span class="tab-count">{{ history.totals.games }}</span>{% endif %}</button>
                     <button type="button" class="tab" role="tab" data-tab="export">{% icon 'export' %} Exportar</button>
                 </div>
                 <div class="input-icon" id="cardFilterWrap">
@@ -245,6 +315,115 @@
                 </div>
             </div>
 
+            <!-- Partidas -->
+            <div id="tab-matches" class="tab-panel">
+                {% with totals=history.totals %}
+                {% if totals.games %}
+                <div class="panel">
+                    <div class="record-bar" role="img" aria-label="{{ totals.won }} vitórias, {{ totals.lost }} derrotas, {{ totals.none }} sem resultado, {{ totals.live }} em andamento">
+                        {% if totals.won %}<span class="is-won" style="flex: {{ totals.won }}" title="{{ totals.won }} vitória{{ totals.won|pluralize }}"></span>{% endif %}
+                        {% if totals.lost %}<span class="is-lost" style="flex: {{ totals.lost }}" title="{{ totals.lost }} derrota{{ totals.lost|pluralize }}"></span>{% endif %}
+                        {% if totals.none %}<span class="is-none" style="flex: {{ totals.none }}" title="{{ totals.none }} sem resultado"></span>{% endif %}
+                        {% if totals.live %}<span class="is-live" style="flex: {{ totals.live }}" title="{{ totals.live }} em andamento"></span>{% endif %}
+                    </div>
+                    <div class="record-keys">
+                        <span class="is-won"><i></i> <b>{{ totals.won }}</b> vitória{{ totals.won|pluralize }}</span>
+                        <span class="is-lost"><i></i> <b>{{ totals.lost }}</b> derrota{{ totals.lost|pluralize }}</span>
+                        <span class="is-none" title="Partidas encerradas sem vencedor: não contam como derrota"><i></i> <b>{{ totals.none }}</b> sem resultado</span>
+                        <span class="is-live"><i></i> <b>{{ totals.live }}</b> em andamento</span>
+                        {% if history.form %}
+                        <span class="form" title="Da mais recente para a mais antiga. V vitória, D derrota, traço sem resultado">
+                            Últimas
+                            <span class="form-dots">{% for result in history.form %}<i class="is-{{ result }}">{% if result == 'won' %}V{% elif result == 'lost' %}D{% else %}&ndash;{% endif %}</i>{% endfor %}</span>
+                        </span>
+                        {% endif %}
+                    </div>
+                    <div class="match-facts">
+                        <div class="stat" title="Vitórias sobre partidas que terminaram com vencedor"><span class="stat-value">{% if totals.rate is not None %}{{ totals.rate }}%{% else %}&ndash;{% endif %}</span><span class="stat-label">Aproveitamento</span></div>
+                        <div class="stat" title="Do início de cada partida terminada até a última jogada registrada"><span class="stat-value">{{ history.time_average|default:"–" }}</span><span class="stat-label">Duração média</span></div>
+                        <div class="stat" title="Em que turno as partidas terminadas pararam, em média"><span class="stat-value">{{ history.turn_average|default:"–" }}</span><span class="stat-label">Turnos por partida</span></div>
+                        <div class="stat"><span class="stat-value">{{ history.last_played|date:"d/m/Y" }}</span><span class="stat-label">Última partida</span></div>
+                    </div>
+                </div>
+
+                <div class="matches-block">
+                    <div class="section-title"><h3>{% icon 'clock-counter-clockwise' %} Histórico</h3>{% if match_page.paginator.num_pages > 1 %}<span class="tiny dim">página {{ match_page.number }} de {{ match_page.paginator.num_pages }}</span>{% endif %}</div>
+                    <div class="panel panel-flush">
+                        <div class="list">
+                            {% for seat in match_page.object_list %}
+                            <a class="list-item match-row is-{{ seat.result }}" href="{% url 'game_summary' seat.game_id %}">
+                                <span class="match-mark"></span>
+                                <span style="min-width: 0">
+                                    <span class="match-title truncate">{% if seat.rivals %}Contra {% for other in seat.rivals %}{{ other.deck.commander.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}Mesa de um jogador só{% endif %}</span>
+                                    <span class="tiny dim truncate" style="display: block">{{ seat.when|date:"d/m/Y" }} &middot; {{ seat.game.lobby.name|default:"Partida" }} &middot; com {{ seat.player.nickname }} &middot; {{ seat.game.turn_number }} turno{{ seat.game.turn_number|pluralize }}{% if seat.duration %} &middot; {{ seat.duration }}{% endif %}</span>
+                                </span>
+                                <span class="avatar-stack">{% for other in seat.rivals %}{% avatar other.player 'xs' %}{% endfor %}</span>
+                                <span class="match-result">
+                                    {% if seat.result == 'won' %}<span class="chip chip-brass">{% icon 'trophy' %} Venceu</span>
+                                    {% elif seat.result == 'lost' %}<span class="chip chip-blood" title="Venceu: {{ seat.game.winner.player.nickname }}">{% icon 'skull' %} Perdeu</span>
+                                    {% elif seat.result == 'live' %}<span class="chip chip-moss">{% icon 'play' %} Em andamento</span>
+                                    {% else %}<span class="chip" title="Encerrada sem vencedor">{% icon 'minus-circle' %} Sem resultado</span>{% endif %}
+                                </span>
+                            </a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% if match_page.has_other_pages %}
+                    <nav class="pager" aria-label="Páginas do histórico">
+                        {% if match_page.has_previous %}<a href="?partidas={{ match_page.previous_page_number }}#partidas" aria-label="Página anterior">{% icon 'caret-left' %}</a>{% endif %}
+                        {% for number in match_page.paginator.page_range %}
+                        {% if number == match_page.number %}<span class="is-current">{{ number }}</span>
+                        {% elif number == 1 or number == match_page.paginator.num_pages or number|add:2 >= match_page.number and number|add:-2 <= match_page.number %}<a href="?partidas={{ number }}#partidas">{{ number }}</a>
+                        {% elif number|add:3 == match_page.number or number|add:-3 == match_page.number %}<span class="is-gap">&hellip;</span>{% endif %}
+                        {% endfor %}
+                        {% if match_page.has_next %}<a href="?partidas={{ match_page.next_page_number }}#partidas" aria-label="Próxima página">{% icon 'caret-right' %}</a>{% endif %}
+                    </nav>
+                    {% endif %}
+                </div>
+
+                {% if history.versus %}
+                <div class="matches-block">
+                    <div class="section-title"><h3>{% icon 'crown' %} Comandantes que enfrentou</h3><span class="tiny dim">vitórias de cada lado</span></div>
+                    <div class="panel panel-flush">
+                        <div class="list">
+                            {% for row in history.versus|slice:":12" %}
+                            <a class="list-item versus-row" href="/cards/card/{{ row.commander.id }}/" title="{{ row.games }} partida{{ row.games|pluralize }} na mesma mesa: este deck venceu {{ row.won }}, {{ row.commander.name }} venceu {{ row.their_wins }}">
+                                <span class="versus-thumb">{% if row.commander.image_normal %}<img src="{{ row.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}</span>
+                                <span style="min-width: 0">
+                                    <span class="truncate" style="display: block; font-weight: 600">{{ row.commander.name }}</span>
+                                    <span class="tiny dim">{{ row.games }} partida{{ row.games|pluralize }}{% if row.none or row.live %} &middot; {{ row.none|add:row.live }} sem vencedor{% endif %}</span>
+                                </span>
+                                <span class="versus"><b>{{ row.won }}</b><i>&times;</i><b>{{ row.their_wins }}</b></span>
+                            </a>
+                            {% endfor %}
+                        </div>
+                        <div class="panel-note">À esquerda, vitórias deste deck nas partidas em que o comandante estava na mesa; à direita, as do comandante.{% if history.versus|length > 12 %} Aparecem os 12 mais frequentes de {{ history.versus|length }}.{% endif %}</div>
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if history.pilots|length > 1 or history.pilots.0.player.id != deck.owner_id %}
+                <div class="matches-block">
+                    <div class="section-title"><h3>{% icon 'users' %} Quem jogou com ele</h3></div>
+                    <div class="panel panel-flush">
+                        <div class="list">
+                            {% for row in history.pilots %}
+                            <a class="list-item" href="{% url 'profile_detail' row.player.slug %}">
+                                {% avatar row.player 'sm' %}
+                                <span class="grow truncate">{{ row.player.nickname }}</span>
+                                <span class="pilot-rate"><b>{{ row.games }}</b> partida{{ row.games|pluralize }} &middot; <b>{{ row.won }}</b> V &middot; <b>{{ row.lost }}</b> D{% if row.rate is not None %} &middot; {{ row.rate }}%{% endif %}</span>
+                            </a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+                {% else %}
+                <div class="panel empty">{% icon 'sword' %}<h3>Ainda sem partidas</h3><p>{% if deck.is_archived %}Este deck não chegou a ir para a mesa.{% else %}Leve este deck para a mesa e o histórico, as vitórias e os comandantes que ele enfrentou aparecem aqui.{% endif %}</p></div>
+                {% endif %}
+                {% endwith %}
+            </div>
+
             <!-- Exportar -->
             <div id="tab-export" class="tab-panel">
                 <div class="panel export-box stack">
@@ -278,6 +457,7 @@
                     </div>
                     {% endfor %}
                 </div>
+                {% if avg_cmc %}<div class="curve-note" id="avgCmc"><span>Custo médio das mágicas</span><b>{{ avg_cmc }}</b></div>{% endif %}
             </div>
 
             <div class="panel">
@@ -311,6 +491,33 @@
                 {% endfor %}
             </div>
             {% endif %}
+
+            {% if price %}
+            <div class="panel" id="preco">
+                <div class="section-title"><h3>{% icon 'currency-dollar' %} Preço estimado</h3></div>
+                <div class="price-total">{{ price.total }}</div>
+                <div class="tiny dim" style="margin-top: 6px">Pela impressão mais barata de cada carta, sem terrenos básicos{% if price.unknown %}. {{ price.unknown }} carta{{ price.unknown|pluralize }} sem preço conhecido fica{{ price.unknown|pluralize:"m" }} de fora{% endif %}.</div>
+                <div class="price-list">
+                    {% for item in price.top %}
+                    <div class="type-line"><a class="truncate" href="/cards/card/{{ item.card.id }}/">{{ item.card.name }}</a><b>{{ item.text }}</b></div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if game_changers %}
+            <div class="panel" id="gameChangers">
+                <div class="section-title"><h3>{% icon 'star' %} Game Changers</h3><span class="chip chip-brass">{{ game_changers|length }}</span></div>
+                <div class="fact-list">{% for name in game_changers %}<span class="chip">{{ name }}</span>{% endfor %}</div>
+                <div class="tiny dim" style="margin-top: 12px">Cartas da lista oficial que pesam na faixa de poder do deck.</div>
+            </div>
+            {% endif %}
+
+            <a class="panel more-link" href="{% url 'deck_analyzer' deck.id %}">
+                {% icon 'chart-bar' %}
+                <span><b>Análise completa</b><span class="tiny dim">Ramp, remoção, compra, limpezas de mesa e combos</span></span>
+                {% icon 'caret-right' %}
+            </a>
         </aside>
     </div>
 </main>
@@ -341,18 +548,25 @@
             tab.classList.toggle('is-active', on);
             tab.setAttribute('aria-selected', on ? 'true' : 'false');
         });
-        filterWrap.style.visibility = name === 'export' ? 'hidden' : '';
+        filterWrap.classList.toggle('is-off', name === 'export' || name === 'matches');
     }
 
     document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
         tab.addEventListener('click', function () { showTab(tab.dataset.tab); });
     });
     document.querySelectorAll('[data-open-tab]').forEach(function (button) {
-        button.addEventListener('click', function () {
+        button.addEventListener('click', function (event) {
+            event.preventDefault();
             showTab(button.dataset.openTab);
             document.querySelector('.deck-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
     });
+
+    /* Chegou pelo link das partidas (perfil, paginacao): abre direto nessa aba */
+    if ({{ open_matches|yesno:"true,false" }} || location.hash === '#partidas') {
+        showTab('matches');
+        if (location.hash === '#partidas') document.querySelector('.deck-toolbar').scrollIntoView({ block: 'start' });
+    }
 
     /* ---- Recolher um tipo ---- */
     document.querySelectorAll('.type-head').forEach(function (head) {
