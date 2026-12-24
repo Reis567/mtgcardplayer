@@ -36,6 +36,18 @@
     .play-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; padding: 14px 28px; border-top: 2px solid var(--line); background: var(--blood-wash); color: var(--blood); font-size: .92rem; }
     .play-note .icon { color: var(--blood); flex: none; }
     .play-note span { flex: 1; min-width: 200px; }
+    /* BOT-TELA: entrada da partida contra a maquina, logo abaixo de "Abrir mesa" */
+    .solo-entry { display: flex; align-items: center; gap: 14px; padding: 13px 28px; border-top: 2px solid var(--line); background: var(--ink-2); color: var(--bone); font-weight: inherit; transition: background .16s; }
+    .solo-entry:hover { background: var(--ink-3); color: var(--bone); }
+    .solo-entry-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 11px; color: var(--w); background: var(--ink-3); border: var(--bw) solid var(--line); }
+    .solo-entry-icon .icon { width: 22px; height: 22px; }
+    .solo-entry-text { flex: 1; min-width: 0; }
+    .solo-entry-text strong { display: block; font-size: 1rem; }
+    .solo-entry-text span { display: block; color: var(--bone-2); font-size: .86rem; }
+    @media (max-width: 640px) {
+        .solo-entry { flex-wrap: wrap; padding: 14px 18px; }
+        .solo-entry .btn { width: 100%; }
+    }
 
     .home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 30px; align-items: start; margin-top: 30px; }
     .home-main { display: flex; flex-direction: column; gap: 34px; min-width: 0; }
@@ -221,6 +233,14 @@
             </div>
             <button type="submit" class="btn btn-primary btn-lg" {% if not has_decks %}disabled{% endif %}>{% icon 'armchair' %} Abrir mesa</button>
         </form>
+        {# BOT-TELA: entrada da partida contra a maquina #}
+        {% if has_decks %}
+        <a class="solo-entry" href="{% url 'solo_new' %}" id="soloEntry">
+            <span class="solo-entry-icon">{% icon 'robot' %}</span>
+            <span class="solo-entry-text"><strong>Jogar contra a máquina</strong><span>Teste um deck sozinho, contra um a três bots, em quatro níveis: Noob, Médio, Bom e Hard.</span></span>
+            <span class="btn btn-ghost btn-sm">{% icon 'play' %} Escolher oponentes</span>
+        </a>
+        {% endif %}
 
         {% if not has_decks %}
         <p class="play-note">

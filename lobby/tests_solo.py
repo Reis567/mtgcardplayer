@@ -1,0 +1,101 @@
+"""BOT-TELA: testes da entrada da partida contra a maquina (formulario, criacao e os dois atalhos)."""
+from django.urls import reverse
+
+from decks.models import Deck
+from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, MAX_BOTS
+from engine.bot.tests import make_deck
+from game.models import Game, GameObject
+from game.tests import TableTestCase, make_profile
+
+
+class SoloEntryTests(TableTestCase):
+    def setUp(self):
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+        self.deck = make_deck(self.ana, 'Deck da Ana')
+        self.other = make_deck(self.bia, 'Deck da Bia')
+        self.url = reverse('solo_new')
+
+    def post(self, **data):
+        self.login(self.ana)
+        return self.client.post(self.url, data)
+
+    def test_sem_perfil_vai_escolher_o_perfil_e_volta(self):
+        response = self.client.get(self.url + '?deck=%s' % self.deck.id)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('next=', response['Location'])
+        self.assertIn('solo', response['Location'])
+
+    def test_formulario_traz_os_quatro_niveis_com_a_linha_de_como_cada_um_joga(self):
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        setup = response.context['setup']
+        self.assertEqual([level['key'] for level in setup['levels']], list(LEVELS))
+        for level in setup['levels']:
+            self.assertEqual(level['name'], LEVEL_NAMES[level['key']])
+            self.assertEqual(level['note'], LEVEL_NOTES[level['key']])
+            self.assertIn('img/bot/%s.svg' % level['key'], level['avatar'])
+        self.assertEqual(setup['max_bots'], MAX_BOTS)
+        self.assertEqual(setup['bots'], [{'level': 'medio', 'deck': ''}])
+        # os decks validos da mesa entram na busca, os meus e os dos outros
+        self.assertEqual({deck['name'] for deck in response.context['decks']}, {'Deck da Ana', 'Deck da Bia'})
+
+    def test_sem_escolha_vem_o_meu_deck_e_o_endereco_pode_trazer_outro(self):
+        self.login(self.ana)
+        self.assertEqual(self.client.get(self.url).context['setup']['deck'], str(self.deck.id))
+        chosen = self.client.get(self.url + '?deck=%s' % self.other.id).context['setup']['deck']
+        self.assertEqual(chosen, str(self.other.id))
+        # deck que nao existe ou invalido: volta para o meu
+        Deck.objects.filter(id=self.other.id).update(is_valid=False)
+        chosen = self.client.get(self.url + '?deck=%s' % self.other.id).context['setup']['deck']
+        self.assertEqual(chosen, str(self.deck.id))
+
+    def test_criar_abre_a_mesa_direto_com_os_bots_nos_niveis_pedidos(self):
+        response = self.post(deck=str(self.deck.id), speed='fast', bot_level=['noob', 'hard'], bot_deck=['', str(self.other.id)])
+        game = Game.objects.get()
+        self.assertRedirects(response, reverse('game_play', args=[game.id]), fetch_redirect_response=False)
+        self.assertEqual(game.kind, 'solo')
+        self.assertEqual(game.status, 'active')
+        players = list(game.players.select_related('player', 'deck').order_by('seat_position'))
+        self.assertEqual(players[0].player_id, self.ana.id)
+        self.assertEqual(players[0].deck_id, self.deck.id)
+        self.assertEqual([seat.player.bot_level for seat in players[1:]], ['noob', 'hard'])
+        self.assertEqual(players[2].deck_id, self.other.id)
+        self.assertEqual(game.table_state['bot']['speed'], 'fast')
+        # a mao inicial ja foi comprada: a mesa abre pronta para o mulligan
+        for seat in players:
+            self.assertEqual(GameObject.objects.filter(game=game, owner=seat, zone='hand').count(), 7)
+
+    def test_mais_de_tres_oponentes_ficam_em_tres(self):
+        self.post(deck=str(self.deck.id), bot_level=['noob', 'medio', 'bom', 'hard'], bot_deck=['', '', '', ''])
+        game = Game.objects.get()
+        self.assertEqual(game.players.count(), 1 + MAX_BOTS)
+
+    def test_pedido_ruim_volta_ao_formulario_com_o_motivo_e_nao_cria_partida(self):
+        cases = [
+            (dict(bot_level=['medio']), 'Escolha o deck'),
+            (dict(deck=str(self.deck.id)), 'pelo menos um oponente'),
+            (dict(deck=str(self.deck.id), bot_level=['impossivel']), 'desconhecido'),
+        ]
+        for data, message in cases:
+            response = self.post(**data)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, message)
+        self.assertFalse(Game.objects.exists())
+
+    def test_deck_de_bot_que_saiu_do_ar_e_recusado_e_a_escolha_do_resto_fica(self):
+        Deck.objects.filter(id=self.other.id).update(is_valid=False)
+        response = self.post(deck=str(self.deck.id), speed='slow', bot_level=['bom'], bot_deck=[str(self.other.id)])
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'não está mais disponível')
+        self.assertFalse(Game.objects.exists())
+        setup = response.context['setup']
+        self.assertEqual((setup['deck'], setup['speed'], setup['bots']), (str(self.deck.id), 'slow', [{'level': 'bom', 'deck': ''}]))
+
+    def test_inicio_leva_ao_formulario_e_o_deck_que_nao_fecha_nao_oferece_a_partida(self):
+        self.login(self.ana)
+        self.assertContains(self.client.get(reverse('lobby_list')), 'href="%s"' % self.url)
+        # o deck de teste nao tem 100 cartas: a pagina dele nao oferece mesa nem partida contra a maquina
+        page = self.client.get(reverse('deck_detail', args=[self.deck.id]))
+        self.assertNotContains(page, 'id="soloButton"')
