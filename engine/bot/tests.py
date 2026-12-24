@@ -259,6 +259,44 @@ class LevelDecisionTests(SimpleTestCase):
         hard = brains.brain_for('hard', random.Random(1)).choose_blocks(attackers, blockers, 12, {})
         self.assertGreaterEqual(brains.block_score(attackers, hard, 12)[0], brains.block_score(attackers, bom, 12)[0])
 
+    def race_view(self, my_life, their_life):
+        from .view import Perm, Seat, Table
+
+        def creature(uid, seat, power, toughness, *keywords):
+            info = C.read(uid, 'Creature - Teste', '', '{2}', 2, power, toughness)
+            return Perm(id=uid, name=uid, info=info, seat=seat, owner_seat=seat, power=power, toughness=toughness,
+                        keywords=frozenset(keywords))
+        seats_now = {0: Seat(0, None, 'eu', my_life, True, True, 'hard'), 1: Seat(1, None, 'outro', their_life, True, False)}
+        # Eu: um 4/4. Ele: um 3/3, que nao bloqueia o 4/4 (morreria) mas me ataca se o 4/4 estiver virado
+        return Table(game=None, turn=9, phase='main1', active_seat=0, seats=seats_now, me=0,
+                     field=[creature('meu44', 0, 4, 4), creature('dele33', 1, 3, 3)])
+
+    def test_hard_so_abre_a_guarda_se_ganha_a_corrida(self):
+        hard = brains.brain_for('hard', random.Random(1))
+        bom = brains.brain_for('bom', random.Random(1))
+        # Ele com 6 de vida e eu com 30: dois ataques matam, muito antes dos dez golpes de 3 dele
+        seat, chosen = hard.choose_attacks(self.race_view(30, 6))
+        self.assertEqual((seat, [perm.id for perm in chosen]), (1, ['meu44']))
+        # Eu com 10 e ele com 40: ele chega antes (4 golpes contra 10). O 4/4 fica em casa, onde para o 3/3
+        self.assertIsNone(hard.choose_attacks(self.race_view(10, 40)))
+        # O Bom nao tem o relogio: ataca do mesmo jeito (o contra-ataque ainda nao mata)
+        seat, chosen = bom.choose_attacks(self.race_view(10, 40))
+        self.assertEqual([perm.id for perm in chosen], ['meu44'])
+
+    def test_medio_faz_a_conta_simples_e_bom_poe_as_palavras_chave(self):
+        # Um 1/1 com toque mortifero ataca; em casa ha um 2/2. Pela conta simples o 2/2 mata e sobrevive;
+        # de verdade o toque mortifero leva o 2/2 junto, e a troca nao compensa
+        attackers = [unit('a', 1, 1, 'deathtouch', value=2.0)]
+        blockers = [unit('x', 2, 2, seat=1, value=3.0)]
+        medio = brains.brain_for('medio', random.Random(1)).choose_blocks(attackers, blockers, 40, {})
+        bom = brains.brain_for('bom', random.Random(1)).choose_blocks(attackers, blockers, 40, {})
+        self.assertEqual([b.id for b in medio.get('a', [])], ['x'])
+        self.assertEqual(bom, {})
+        # O bloqueador devolvido e a criatura de verdade, com as palavras-chave dela
+        deathtouch = [unit('y', 1, 1, 'deathtouch', seat=1, value=2.0)]
+        chosen = brains.brain_for('medio', random.Random(1)).choose_blocks([unit('b', 1, 1, value=2.0)], deathtouch, 1, {})
+        self.assertEqual(chosen['b'][0].keywords, frozenset(['deathtouch']))
+
     def test_noob_bloqueia_ao_acaso(self):
         attackers = [unit('a', 5, 5, value=9.0)]
         blockers = [unit('x', 1, 1, seat=1, value=1.0)]
@@ -1293,3 +1331,11 @@ class SimCommandTests(TransactionTestCase):
         first = sum(1 for levels, _ in ordem if levels[0] == 'hard' and levels[1] == 'noob')
         second = sum(1 for levels, _ in ordem if levels[0] == 'noob' and levels[1] == 'hard')
         self.assertEqual(first, second)
+        # de duas em duas: mesmos decks nos mesmos assentos, niveis trocados (o mesmo sorteio para os dois)
+        for index in range(0, len(ordem), 2):
+            (levels_a, decks_a), (levels_b, decks_b) = ordem[index], ordem[index + 1]
+            self.assertEqual(levels_a, list(reversed(levels_b)))
+            self.assertEqual([deck.id for deck in decks_a], [deck.id for deck in decks_b])
+        so_um = plan_ordem(decks, 1, {('bom', 'hard')})
+        self.assertEqual(len(so_um), 8)
+        self.assertEqual({tuple(sorted(levels)) for levels, _ in so_um}, {('bom', 'hard')})

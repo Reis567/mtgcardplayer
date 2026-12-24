@@ -4,7 +4,9 @@
            bloqueia sem fazer conta, nao guarda nada.
     Medio  usa a mana na curva (a carta mais cara que da para pagar), joga o comandante, usa a
            remocao no maior alvo assim que tem, ataca quando nenhum bloqueador faz uma troca
-           ruim, bloqueia so matanca de graca e para nao morrer.
+           ruim, bloqueia so matanca de graca e para nao morrer. A conta de combate dele e a
+           simples: poder contra resistencia, e quem voa. Nao poe na conta toque mortifero,
+           iniciativa, golpe duplo, atropelar nem indestrutivel.
     Bom    da valor a cada jogada pela mesa (rampa e compra cedo, remocao guardada para o que
            importa, limpeza so quando esta atras), conta de combate completa com palavras-chave
            prevendo os bloqueios do defensor, segura bloqueadores se o contra-ataque mata, mira
@@ -12,13 +14,14 @@
     Hard   tudo do Bom, mais busca: melhor conjunto de jogadas para a mana do turno (rampa que
            se paga entra antes), todos os subconjuntos de atacantes contra cada oponente com a
            melhor resposta simulada, todos os bloqueios possiveis, checagem de letal dos dois
-           lados e ameaca medida por jogador. Nao tem sorteio: nunca joga pior de proposito.
+           lados, relogio da corrida (so abre a guarda se mata antes de morrer ou se o dano a
+           mais compensa) e ameaca medida por jogador. Nao tem sorteio: nunca joga pior de proposito.
 
 Nenhum nivel olha a mao nem a biblioteca de ninguem (view.py so entrega a propria mao).
 """
 import itertools
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .combat import can_block, resolve
 
@@ -605,10 +608,10 @@ class Brain:
             return None
         best = None
         for other in others:
-            blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
+            blockers = [plain(unit) for unit in self.units(perm for perm in view.creatures(other.seat) if perm.can_block)]
             chosen = []
             for perm in attackers:
-                unit = perm.unit(creature_value(perm))
+                unit = plain(perm.unit(creature_value(perm)))
                 bad = False
                 for blocker in blockers:
                     if not can_block(blocker, unit) or unit.has('menace'):
@@ -625,7 +628,7 @@ class Brain:
         return best
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
-        """Medio: mata de graca quando da e bloqueia o resto so para nao morrer."""
+        """Medio: mata de graca quando da (pela conta simples dele) e bloqueia o resto so para nao morrer."""
         assign = {}
         free = [unit for unit in blockers if unit.can_block and not unit.tapped]
         for attacker in sorted(attackers, key=lambda unit: -unit.power):
@@ -634,7 +637,7 @@ class Brain:
             for blocker in sorted(free, key=lambda unit: unit.value):
                 if not can_block(blocker, attacker):
                     continue
-                outcome = resolve([attacker], {attacker.id: [blocker]})
+                outcome = resolve([plain(attacker)], {attacker.id: [plain(blocker)]})
                 if attacker.id in outcome.dead and blocker.id not in outcome.dead:
                     assign[attacker.id] = [blocker]
                     free = [unit for unit in free if unit.id != blocker.id]
@@ -646,6 +649,17 @@ class Brain:
         hand = sorted(view.hand, key=lambda card: (card.info.playable, not card.info.is_land or len(view.lands(view.me)) < 6,
                                                     -card.info.cmc))
         return hand[:count]
+
+
+SIMPLE_KEYWORDS = frozenset(['flying', 'reach', 'menace', 'unblockable', 'cant_block', 'defender'])
+
+
+def plain(unit):
+    """A criatura como o Medio a enxerga: poder, resistencia e quem pode bloquear quem. Ele nao poe na
+    conta toque mortifero, iniciativa, golpe duplo, atropelar nem indestrutivel (isso e do Bom para cima)."""
+    if unit.keywords <= SIMPLE_KEYWORDS:
+        return unit
+    return replace(unit, keywords=unit.keywords & SIMPLE_KEYWORDS)
 
 
 def creature_value_of_card(card):
@@ -1073,20 +1087,61 @@ class Hard(Bom):
         ranked.sort(key=lambda item: -item[0])
         if not ranked or ranked[0][0] <= 0.05:
             return None
-        # Checagem de letal do outro lado: so entre os melhores (cada uma simula o ataque de cada oponente)
+        # Checagem de letal do outro lado e relogio da corrida: so entre os melhores (cada uma simula
+        # o ataque de cada oponente). Entram tambem os melhores ataques pequenos, que abrem menos a guarda.
         doomed = self.crack_back_lethal(view, set())
+        quiet = 0 if doomed else self.crack_back_damage(view, set(), set())     # o que eu levo sem atacar
+        shortlist = ranked[:8] + [item for item in ranked[8:] if len(item[2]) <= 2][:4]
         best = None
-        for score, seat, combo, outcome in ranked[:8]:
+        for score, seat, combo, outcome in shortlist:
             wins_now = score >= 900 and len(others) == 1
             if not wins_now and not doomed:
                 tapped = {perm.id for perm in combo if not perm.has('vigilance') or perm.id in outcome.dead}
                 if self.crack_back_lethal(view, tapped):
                     score -= 300.0
+                elif score < 900:
+                    score -= self.race_cost(view, seat, outcome, tapped, quiet)
             if best is None or score > best[0] + 1e-9:
                 best = (score, seat, combo)
         if best is None or best[0] <= 0.05:
             return None
         return best[1], list(best[2])
+
+    def crack_back_damage(self, view, tapped_ids, dead_ids):
+        """Dano que passa no pior contra-ataque, com estes atacantes meus virados e estes mortos fora da mesa."""
+        home = [perm.unit(creature_value(perm)) for perm in view.creatures(view.me)
+                if perm.id not in tapped_ids and perm.id not in dead_ids and not perm.tapped and not perm.locked]
+        mine = view.my
+        worst = 0
+        for other in view.opponents():
+            enemy = [perm for perm in view.creatures(other.seat) if perm.id not in dead_ids and not perm.locked
+                     and perm.power > 0 and not perm.has('defender')]
+            if not enemy:
+                continue
+            units = [unit_ready(perm) for perm in enemy]
+            blocks = greedy_blocks(units, home, mine.life, mine.commander_damage)
+            worst = max(worst, resolve(units, blocks).player_damage)
+        return worst
+
+    def race_cost(self, view, seat, outcome, tapped_ids, quiet):
+        """Relogio de vida: quanto custa abrir a guarda com este ataque.
+
+        Em mesa de dois, nada, se no ritmo deste ataque eu mato antes de morrer (eu bato primeiro).
+        Senao, cada ponto de dano a mais que o contra-ataque passa a causar pesa pela vida que me resta."""
+        taken = self.crack_back_damage(view, tapped_ids, outcome.dead)
+        extra = taken - quiet
+        if extra <= 0:
+            return 0.0
+        mine = view.my
+        others = view.opponents()
+        if len(others) == 1:
+            dealt = outcome.player_damage
+            my_clock = -(-view.seats[seat].life // dealt) if dealt > 0 else 999
+            their_clock = -(-mine.life // taken) if taken > 0 else 999
+            if my_clock <= their_clock:
+                return 0.0
+            return extra * life_weight(mine.life)
+        return extra * life_weight(mine.life) * 0.6
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
         return search_blocks(attackers, blockers, life, cmd_taken)
