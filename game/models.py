@@ -251,6 +251,22 @@ class GameUndoEntry(models.Model):
         return f"Desfazer {self.action} (assento {self.seat})"
 
 
+# REPLAY: ate onde a pilha de desfazer acompanhou a partida.
+# last_action diz ate onde o registro (GameAction) da partida tinha ido na ultima vez em que
+# a mesa gravou a pilha: se o registro andou sem a pilha ver (versao anterior do servico no
+# ar, jogada por outro caminho), a pilha gravada nao vale mais e e descartada ao ser lida.
+# undo_cids sao os ids dos ultimos pedidos de desfazer aplicados (separados por espaco): o
+# reenvio de um deles depois de um reinicio nao desfaz outra jogada.
+class GameUndoMark(models.Model):
+    game = models.OneToOneField(Game, on_delete=models.CASCADE, primary_key=True, related_name='undo_mark')
+    last_action = models.BigIntegerField(default=0)
+    undo_cids = models.CharField(max_length=600, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Marca do desfazer ({self.game_id})"
+
+
 # REPLAY: retrato publico da mesa no fim de cada turno e no fim da partida (o que quem
 # assiste ve: campo, vida, marcadores, cemiterio, exilio e as contagens de mao e de
 # biblioteca; nunca as cartas da mao nem a ordem da biblioteca). Um por turno: turno

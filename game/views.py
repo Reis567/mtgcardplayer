@@ -163,6 +163,13 @@ class GameView(View):
         data = json.loads(request.body)
         action = data.get('action')
 
+        # REPLAY: este caminho antigo muda a partida sem passar pela mesa nem pela pilha de
+        # desfazer. O que ele fizer nao pode ser atropelado por um desfazer de antes dele.
+        if action in ('move_card', 'tap_card', 'change_life', 'add_counter', 'remove_counter',
+                      'next_phase', 'next_turn', 'draw_card', 'shuffle_library', 'concede'):
+            from realtime.consumers import undo_clear
+            undo_clear(game.id)
+
         if action == 'move_card':
             return self.handle_move_card(game, game_player, data)
         elif action == 'tap_card':

@@ -551,9 +551,20 @@ def undo_load(game_id):
     undo_store.load(_undo, str(game_id), _snapshot_tables(), UNDO_DEPTH)
 
 
-def undo_persist(game_id):
+def undo_persist(game_id, undo_cid=None):
     from . import undo_store
-    undo_store.persist(_undo, str(game_id))
+    undo_store.persist(_undo, str(game_id), undo_cid)
+
+
+def undo_already_done(game_id, cid):
+    """REPLAY: reenvio de um pedido de desfazer que ja valeu (a lista de ids sobrevive ao reinicio)."""
+    from . import undo_store
+    return undo_store.already_undone(str(game_id), cid)
+
+
+def undo_committed(game_id):
+    from . import undo_store
+    undo_store.committed(str(game_id))
 
 
 def undo_clear(game_id):
@@ -1610,6 +1621,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Reenvio depois de uma queda: a jogada ja valeu, so a resposta se perdeu
                 return {**done, 'duplicate': True}
         undo_load(game_key)   # REPLAY: pilha de desfazer que o processo anterior deixou
+        if action == 'undo' and cid and undo_already_done(game_key, cid):
+            # REPLAY: a resposta se perdeu, o servico reiniciou e a tela reenviou o mesmo pedido:
+            # aquele desfazer ja valeu, e repetir voltaria outra jogada
+            return {'success': True, 'duplicate': True}
         with transaction.atomic():
             if action == 'undo':
                 result = self._undo_last()
@@ -1633,7 +1648,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         del stack[:-UNDO_DEPTH]
                 elif done and action in UNDO_BARRIERS:
                     _undo.pop(game_key, None)
-            undo_persist(game_key)   # REPLAY: o banco fica igual a pilha, na transacao da jogada
+            # REPLAY: o banco fica igual a pilha, na transacao da jogada
+            undo_persist(game_key, cid if action == 'undo' and isinstance(result, dict) and result.get('success') else None)
+        undo_committed(game_key)   # REPLAY: a transacao fechou, a gravacao da pilha valeu
         _rev[0] += 1
         if isinstance(result, dict):
             result['rev'] = _rev[0]
@@ -1657,6 +1674,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         entry = stack[-1]
         if entry['seat'] != self.seat:
             return {'success': False, 'error': 'A última jogada da mesa não foi sua.'}
+        # REPLAY: partida encerrada a mao (sem vencedor) nao aceita desfazer, como nao aceita jogada
+        if Game.objects.filter(id=self.game_id, status='finished', winner__isnull=True).exists():
+            return {'success': False, 'error': 'Esta partida foi encerrada.'}
         with _table_lock(self.game_id):
             current = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
             restore_snapshot(game_key, entry['snap'])
