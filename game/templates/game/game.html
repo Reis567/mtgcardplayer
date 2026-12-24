@@ -1801,7 +1801,10 @@
         body.tq-phone .emote-bar { left: 6px; right: 6px; transform: none; max-width: none; max-height: 56dvh; overflow-y: auto; bottom: calc(var(--tq-zones-h) + 10px); }
         body.tq-phone.hand-open .emote-bar { bottom: calc(var(--tq-zones-h) + var(--hand-h) + 10px); }
         body.tq-phone .g-toast { top: 62px; }
-        body.tq-phone .attach-banner { top: 62px; max-width: calc(100vw - 12px); }
+        /* avisos de "escolha o alvo": no lugar da barra de cima, sem tapar a faixa de jogadores */
+        body.tq-one .attach-banner { top: 4px; left: 4px; right: 4px; transform: none; min-height: 52px; padding: 6px 8px 6px 14px; border-radius: 12px; }
+        body.tq-one .attach-banner > span { flex: 1; min-width: 0; }
+        body.tq .attach-banner button { height: 40px; padding: 0 16px; font-size: .86rem; }
         /* ----- TOQUE: folha que sobe de baixo (menu da mesa, carta, vida) ----- */
         .tq-shade.show { display: block; position: fixed; inset: 0; z-index: 1690; background: rgba(4, 7, 6, .62); animation: fade .18s ease; }
         .tq-sheet.show {
@@ -1918,6 +1921,27 @@
         .tq-wide .icon { color: var(--brass); }
         body.tq .player-life .life { position: relative; border-radius: 8px; }
         body.tq .player-life .life::after { content: ''; position: absolute; inset: -8px -2px; }
+
+        /* ----- TOQUE: arrastar com o dedo ----- */
+        .tq-ghost {
+            position: fixed; left: 0; top: 0; z-index: 4000; pointer-events: none; overflow: hidden; opacity: .9;
+            border-radius: 6px; background: var(--ink-3); box-shadow: 0 0 0 2px var(--brass-hi), 0 14px 30px rgba(0, 0, 0, .7); will-change: transform;
+        }
+        .tq-ghost img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .tq-ghost.is-back { background: repeating-linear-gradient(45deg, var(--ink-4) 0 6px, var(--ink-3) 6px 12px); }
+        .tq-ghost.is-token { display: grid; place-items: center; padding: 6px; font-size: .7rem; font-weight: 700; text-align: center; color: var(--bone); }
+        .tq-ghost-n { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; font-size: .8rem; color: #1a1406; background: var(--brass-hi); border-radius: 999px; }
+        .tq-drop-tag {
+            position: fixed; left: 0; top: 0; z-index: 4001; pointer-events: none; padding: 4px 11px; white-space: nowrap;
+            font-size: .76rem; font-weight: 700; color: #1a1406; background: var(--brass-hi); border-radius: 999px; box-shadow: 0 4px 12px rgba(0, 0, 0, .55);
+        }
+        .tq-drop-tag:empty { display: none; }
+        body.tq-dragging { -webkit-user-select: none; user-select: none; }
+        body.tq-dragging .battlefield-row, body.tq-dragging .my-zones-row .zone-stack, body.tq-dragging .my-zones-row .command-zone-stack {
+            outline: 1px dashed rgba(212, 168, 75, .4); outline-offset: -2px;
+        }
+        body.tq-dragging .battlefield-row.drag-over, body.tq-dragging .my-zones-row .drag-over { outline: 2px solid var(--brass-hi); background: var(--brass-wash); }
+        body.tq-multi-on .player-area.is-me .player-battlefield .card:not(.selected) { opacity: .72; }
 
         /* ----- TOQUE: menu de acoes (o do botao direito) ----- */
         .tq-ctx-shade { display: none; position: fixed; inset: 0; z-index: 2590; background: rgba(4, 7, 6, .5); }
@@ -12183,7 +12207,11 @@
                     updateCardSelectionVisual();
                 }
                 else if (kind === 'flip') flipCard(id);
-                else if (kind === 'arrow') { closeSheet('card'); startArrowFromCard(id); }
+                else if (kind === 'arrow') {
+                    // depois que este toque acabar: senao o proprio toque ja valeria como alvo da seta
+                    closeSheet('card');
+                    setTimeout(() => startArrowFromCard(id), 0);
+                }
                 else if (kind === 'copy') { closeSheet('card'); sendAction('copy_object', { object_id: id }); }
                 else if (kind === 'multi') startMulti(id);
                 else if (kind === 'more') {
@@ -12328,7 +12356,7 @@
             // ---------- seta: no toque nao ha mouse para seguir, entao um aviso diz o que fazer ----------
             const arrowBanner = document.createElement('div');
             arrowBanner.className = 'attach-banner tq-arrow-banner';
-            arrowBanner.innerHTML = `${UI.icon('crosshair')}<span>Toque no alvo da seta: carta, foto do jogador ou mesa</span><button type="button" onclick="event.stopPropagation(); cancelArrowMode(); renderArrows();">Cancelar</button>`;
+            arrowBanner.innerHTML = `${UI.icon('crosshair')}<span>Toque no alvo da seta</span><button type="button" onclick="event.stopPropagation(); cancelArrowMode(); renderArrows();">Cancelar</button>`;
             body.appendChild(arrowBanner);
             const arrowsPrev = renderArrows;
             renderArrows = function () {
@@ -12394,6 +12422,12 @@
                     if (area) openLife(Number(area.dataset.seat));
                     return;
                 }
+                if (cur.target.closest('#myLibrary')) {
+                    // o clique na biblioteca abre o menu e o mesmo clique o fecha: aqui abre de vez
+                    eatClickUntil = Date.now() + 450;
+                    showLibraryMenu();
+                    return;
+                }
                 // o que so aparecia ao parar o mouse em cima
                 const tip = cur.target.closest('.pb[title], .title-badges [title], .commander-tax[title], .net-state[title], .mini-zone:not(.clickable)[title], .watch-chip[title]');
                 if (tip && tip.title) showToast(tip.title, false);
@@ -12422,10 +12456,209 @@
                 if (Math.abs(dx) > 56 && Math.abs(dx) > 1.8 * Math.abs(dy) && Date.now() - cur.at < 700) TQ.stepView(dx < 0 ? 1 : -1);
             }
 
-            // ---------- arrastar: entra na etapa seguinte ----------
-            const canStartDrag = () => false;
-            const startDrag = () => {};
-            const endDrag = () => {};
+            // ---------- arrastar ----------
+            function fakeTransfer() {
+                const data = {};
+                return {
+                    effectAllowed: 'move', dropEffect: 'move', types: [], files: [],
+                    setData(type, value) { data[type] = String(value); },
+                    getData(type) { return data[type] || ''; },
+                    clearData() {}, setDragImage() {},
+                };
+            }
+
+            function fire(type, target, x, y, transfer, related) {
+                if (!target) return null;
+                const ev = new Event(type, { bubbles: true, cancelable: true });
+                Object.defineProperties(ev, {
+                    clientX: { value: x }, clientY: { value: y }, pageX: { value: x }, pageY: { value: y },
+                    dataTransfer: { value: transfer }, relatedTarget: { value: related || null },
+                    shiftKey: { value: false }, ctrlKey: { value: false }, button: { value: 0 },
+                });
+                synth = true;
+                try { target.dispatchEvent(ev); } finally { synth = false; }
+                return ev;
+            }
+
+            function makeGhost(src) {
+                const ghost = document.createElement('div');
+                const img = src.querySelector('img');
+                const width = Math.max(54, Math.min(src.offsetWidth || 70, 104));
+                const height = Math.max(76, Math.min(src.offsetHeight || 98, 146));
+                ghost.className = 'tq-ghost';
+                if (img && img.getAttribute('src')) {
+                    const copy = document.createElement('img');
+                    copy.src = img.src;
+                    copy.alt = '';
+                    ghost.appendChild(copy);
+                } else if (src.classList.contains('token')) {
+                    const name = src.querySelector('.token-name');
+                    ghost.classList.add('is-token');
+                    ghost.textContent = name ? name.textContent : 'Ficha';
+                } else {
+                    ghost.classList.add('is-back');
+                }
+                ghost.style.width = width + 'px';
+                ghost.style.height = height + 'px';
+                body.appendChild(ghost);
+                return { ghost, width, height };
+            }
+
+            function canStartDrag(cur, dx, dy) {
+                if (cur.armed) return true;
+                const action = getComputedStyle(cur.dragEl).touchAction;
+                if (action === 'none') return true;
+                if (action === 'pan-x') return Math.abs(dy) > Math.abs(dx);
+                if (action === 'pan-y') return Math.abs(dx) > Math.abs(dy);
+                return false;
+            }
+
+            function startDrag() {
+                const cur = g;
+                const src = cur.dragEl;
+                clearTimers(cur);
+                clearTimeout(tapTimer);
+                closeSheet('card');
+                hideContextMenu();
+                const made = makeGhost(src);
+                const transfer = fakeTransfer();
+                const ev = fire('dragstart', src, cur.x0, cur.y0, transfer);
+                if (!ev || ev.defaultPrevented || (!draggedCard && !transfer.getData('text/plain'))) {
+                    made.ghost.remove();
+                    disarm(cur);
+                    g = null;
+                    return;
+                }
+                const tag = document.createElement('div');
+                tag.className = 'tq-drop-tag';
+                body.appendChild(tag);
+                if (draggedCards.size > 1) {
+                    const count = document.createElement('b');
+                    count.className = 'tq-ghost-n';
+                    count.textContent = draggedCards.size;
+                    made.ghost.appendChild(count);
+                }
+                cur.drag = { src, transfer, ghost: made.ghost, w: made.width, h: made.height, tag, under: null,
+                             dwellEl: null, dwellAt: 0, dwellTimer: null, chipEl: null, chipTimer: null };
+                body.classList.add('tq-dragging');
+                dragMove();
+            }
+
+            // Onde o dedo esta, para efeito de soltar. Em cima de outra carta do meu campo o
+            // destino e a fileira; so vira "empilhar" depois de um instante parado ali.
+            function dropTarget(cur) {
+                const d = cur.drag;
+                let under = document.elementFromPoint(cur.x, cur.y);
+                if (!under || !under.closest) return null;
+                const mineCard = under.closest('.player-area.is-me .player-battlefield .card[data-id]');
+                if (mineCard) {
+                    const row = mineCard.closest('.cards-container') || mineCard.closest('.battlefield-row');
+                    const fromField = draggedCardData && draggedCardData.zone === 'battlefield';
+                    if (!fromField) return row;
+                    if (mineCard.dataset.id === draggedCard || draggedCards.has(mineCard.dataset.id)) {
+                        // em cima dela mesma: soltar aqui nao muda nada
+                        d.dwellEl = null;
+                        clearTimeout(d.dwellTimer);
+                        return null;
+                    }
+                    const now = Date.now();
+                    if (d.dwellEl !== mineCard) {
+                        d.dwellEl = mineCard;
+                        d.dwellAt = now;
+                        clearTimeout(d.dwellTimer);
+                        d.dwellTimer = setTimeout(() => { if (g === cur && cur.drag === d) dragMove(); }, STACK_MS + 20);
+                    }
+                    return now - d.dwellAt >= STACK_MS ? mineCard : row;
+                }
+                d.dwellEl = null;
+                clearTimeout(d.dwellTimer);
+                return under;
+            }
+
+            function dropLabel(node) {
+                if (!node || !node.closest) return '';
+                const chipEl = node.closest('.tq-chip');
+                if (chipEl) return Number(chipEl.dataset.seat) === st.view ? '' : 'Segure para ver esta mesa';
+                if (node.closest('#scryTop')) return 'Topo';
+                if (node.closest('#scryBottom')) return 'Fundo';
+                if (node.closest('#myLibrary')) return 'Biblioteca';
+                if (node.closest('#myGraveyard')) return 'Cemitério';
+                if (node.closest('#myExile')) return 'Exílio';
+                if (node.closest('#myCommandZone')) return 'Comando';
+                if (node.closest('#myHandContainer, #handToggleBtn')) return draggedCardData && draggedCardData.zone === 'hand' ? 'Mudar de lugar' : 'Mão';
+                if (node.closest('.card.stack-drop-target')) return 'Empilhar';
+                const area = node.closest('#playersGrid .player-area');
+                if (!area) return '';
+                const seat = Number(area.dataset.seat);
+                const owner = seat !== mySeat ? findPlayerBySeat(seat) : null;
+                const row = node.closest('.battlefield-row');
+                if (row) return (ROW_NAMES[row.dataset.row] || 'Campo') + (owner ? ' de ' + owner.nickname : '');
+                if (node.closest('.player-battlefield')) return '';
+                return 'Campo' + (owner ? ' de ' + owner.nickname : '');
+            }
+
+            function dragMove() {
+                const cur = g;
+                if (!cur || !cur.drag) return;
+                const d = cur.drag;
+                d.ghost.style.transform = `translate(${Math.round(cur.x - d.w / 2)}px, ${Math.round(cur.y - d.h / 2)}px)`;
+                const under = dropTarget(cur);
+                if (under !== d.under) {
+                    if (d.under) fire('dragleave', d.under, cur.x, cur.y, d.transfer, under);
+                    document.querySelectorAll('.stack-drop-target').forEach(node => node.classList.remove('stack-drop-target'));
+                    d.under = under;
+                }
+                if (under) fire('dragover', under, cur.x, cur.y, d.transfer);
+                const label = dropLabel(under);
+                if (d.tag.textContent !== label) d.tag.textContent = label;
+                if (label) {
+                    const half = d.tag.offsetWidth / 2;
+                    const left = Math.max(4, Math.min(cur.x - half, window.innerWidth - half * 2 - 4));
+                    const top = Math.max(4, cur.y - d.h / 2 - 30);
+                    d.tag.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+                }
+                // parado em cima de outro jogador na faixa: mostra a mesa dele para soltar la
+                const chipEl = under && under.closest ? under.closest('.tq-chip') : null;
+                if (chipEl !== d.chipEl) {
+                    d.chipEl = chipEl;
+                    clearTimeout(d.chipTimer);
+                    if (chipEl && Number(chipEl.dataset.seat) !== st.view) {
+                        d.chipTimer = setTimeout(() => {
+                            if (g !== cur || cur.drag !== d) return;
+                            TQ.setView(Number(chipEl.dataset.seat));
+                            d.chipEl = null;
+                            dragMove();
+                        }, CHIP_MS);
+                    }
+                }
+            }
+
+            function endDrag(drop) {
+                const cur = g;
+                if (!cur || !cur.drag) return;
+                const d = cur.drag;
+                if (drop) dragMove();
+                g = null;
+                clearTimeout(d.dwellTimer);
+                clearTimeout(d.chipTimer);
+                try {
+                    if (d.under) fire(drop ? 'drop' : 'dragleave', d.under, cur.x, cur.y, d.transfer);
+                    fire('dragend', d.src, cur.x, cur.y, d.transfer);
+                } catch (err) { console.error(err); }
+                d.ghost.remove();
+                d.tag.remove();
+                body.classList.remove('tq-dragging');
+                ['drag-over', 'drag-over-player', 'drop-ready', 'stack-drop-target', 'dragging', 'tq-armed'].forEach(name => {
+                    document.querySelectorAll('.' + name).forEach(node => node.classList.remove(name));
+                });
+                draggedCard = null;
+                draggedCardData = null;
+                draggedCards.clear();
+                handDragTarget = null;
+                clearHandDragIndicators();
+                eatClickUntil = Date.now() + 450;
+                if (st.multi && !selectedCards.size) endMulti(true);
+            }
 
             // ---------- ponteiro ----------
             function clearTimers(cur) {
@@ -12492,6 +12725,8 @@
                 if (cur.drag) { dragMove(); return; }
                 if (cur.long || cur.moved) return;
                 const dx = cur.x - cur.x0, dy = cur.y - cur.y0;
+                // carta ja solta e o dedo comecou a andar: e arrasto, nao toque longo
+                if (cur.armed && Math.hypot(dx, dy) > 4) clearTimeout(cur.longTimer);
                 if (Math.hypot(dx, dy) <= SLOP) return;
                 cur.moved = true;
                 clearTimers(cur);
