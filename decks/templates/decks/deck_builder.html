@@ -1251,7 +1251,12 @@
     }
 
     /* ------------------------------------------------- resumo do deck */
-    var FLOORS = CFG.floors || {};
+    /* Minimo por funcao: o da lista pronta deste comandante (acompanha os decks dele), ou o padrao */
+    function floorOf(role) {
+        var own = st.usage && st.usage.floors;
+        var value = own && own[role] != null ? own[role] : (CFG.floors || {})[role];
+        return value || 0;
+    }
     var COLOR_NAMES = { W: 'branco', U: 'azul', B: 'preto', R: 'vermelho', G: 'verde' };
     var CAT_BY_ID = {};
     CATS.forEach(function (cat) { CAT_BY_ID[cat.id] = cat; });
@@ -1318,11 +1323,12 @@
         if (s.lands < low) notes.push('Só ' + s.lands + ' terrenos. ' + (ref && ref.lands ? 'Os decks de ' + ref.name + ' levam ' + ref.lands + ' em média.' : 'O comum fica entre 35 e 38.'));
         if (s.lands > 41) notes.push(s.lands + ' terrenos é demais. O comum fica entre 35 e 38.');
         var ramp = s.roles.ramp || 0, draw = s.roles.draw || 0, removal = s.roles.removal || 0, wipe = s.roles.wipe || 0;
-        // So reclama de excesso bem acima do que os decks de ramp de verdade levam (a lista pronta segue esses decks)
-        if (ramp > 24) notes.push(ramp + ' cartas de ramp. Sobra pouco espaço para o plano do deck.');
-        if (ramp < (FLOORS.ramp || 9) - 2) notes.push('Pouco ramp: ' + ramp + '. O mínimo saudável é ' + (FLOORS.ramp || 9) + '.');
-        if (draw < (FLOORS.draw || 8) - 2) notes.push('Pouca compra de cartas: ' + draw + '. O mínimo saudável é ' + (FLOORS.draw || 8) + '.');
-        if (removal + wipe < (FLOORS.removal || 6)) notes.push('Poucas respostas: ' + plural(removal, 'remoção', 'remoções') + ' e ' + plural(wipe, 'limpeza', 'limpezas') + '.');
+        // So reclama de excesso bem acima do que os decks dele levam de verdade (a lista pronta segue esses decks)
+        var usual = (st.usage && st.usage.usual) || {};
+        if (ramp > Math.max(24, (usual.ramp || 0) + 6)) notes.push(ramp + ' cartas de ramp. Sobra pouco espaço para o plano do deck.');
+        if (ramp < floorOf('ramp') - 2) notes.push('Pouco ramp: ' + ramp + '. O mínimo saudável aqui é ' + floorOf('ramp') + '.');
+        if (draw < floorOf('draw') - 2) notes.push('Pouca compra de cartas: ' + draw + '. O mínimo saudável aqui é ' + floorOf('draw') + '.');
+        if (removal + wipe < floorOf('removal')) notes.push('Poucas respostas: ' + plural(removal, 'remoção', 'remoções') + ' e ' + plural(wipe, 'limpeza', 'limpezas') + '.');
         if (s.creatures < 8 && (!ref || ref.creatures >= 16)) notes.push('Só ' + plural(s.creatures, 'criatura', 'criaturas') + '. ' + (ref ? 'Os decks de ' + ref.name + ' levam ' + ref.creatures + ' em média.' : 'A maioria dos decks leva de 20 a 30.'));
         if (ref && ref.avg && s.avg > ref.avg + .5) notes.push('Lista mais pesada que o normal: custo médio ' + dec(s.avg) + ', contra ' + dec(ref.avg) + ' nos decks de ' + ref.name + '.');
         else if (!ref && s.avg > 3.9) notes.push('Custo médio alto: ' + dec(s.avg) + '. Acima de 3,5 o deck demora para andar.');
@@ -1378,10 +1384,10 @@
         var roles = ROLES.map(function (role) {
             var cat = CAT_BY_ID[role] || { name: role, icon: 'tag' };
             var n = s.roles[role] || 0;
-            var floor = FLOORS[role] || 0;
+            var floor = floorOf(role);
             var ok = n >= floor;
-            return '<div class="sum-role ' + (ok ? 'is-ok' : 'is-low') + '" title="' + E(cat.desc || '') + '"><span>' + UI.icon(cat.icon) + E(cat.name) + '</span>' +
-                meter(n, Math.max(cat.target || floor, floor)) + '<b>' + n + '</b><em>' + (ok ? 'mín. ' + floor : 'faltam ' + (floor - n)) + '</em></div>';
+            return '<div class="sum-role ' + (!floor ? '' : ok ? 'is-ok' : 'is-low') + '" title="' + E(cat.desc || '') + '"><span>' + UI.icon(cat.icon) + E(cat.name) + '</span>' +
+                meter(n, Math.max(cat.target || floor, floor)) + '<b>' + n + '</b><em>' + (!floor ? '' : ok ? 'mín. ' + floor : 'faltam ' + (floor - n)) + '</em></div>';
         }).join('') +
             '<div class="sum-role" title="Cartas que fazem o que o comandante pede"><span>' + UI.icon(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.icon : 'sparkle') + E(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.name : 'Sinergia') + '</span><span></span><b>' + s.plan + '</b><em></em></div>' +
             '<p class="sum-foot">Uma carta que faz duas coisas conta nas duas.</p>';

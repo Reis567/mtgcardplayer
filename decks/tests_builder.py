@@ -114,6 +114,11 @@ class BuilderPageTests(BuilderCase):
         self.assertLess(reference['avg'], 5)
         self.assertEqual(config['size'], 99)
         self.assertEqual(config['floors'], deckplan.ROLE_FLOORS)
+        # as cotas deste comandante: nunca acima do piso padrao, nunca abaixo do piso minimo
+        self.assertEqual(set(usage['floors']), set(deckplan.ROLE_FLOORS))
+        for role, floor in usage['floors'].items():
+            self.assertLessEqual(floor, deckplan.ROLE_FLOORS[role], role)
+            self.assertGreaterEqual(floor, deckplan.ROLE_FLOORS_SOFT[role], role)
         self.assertEqual([basic['color'] for basic in config['basics']], list('WUBG'))
         self.assertIsNone(config['pairing'])
 
@@ -163,6 +168,7 @@ class BuilderPageTests(BuilderCase):
         self.assertIn('Sem dados de uso', usage['text'])
         self.assertIsNone(usage['credit'])
         self.assertIsNone(usage['reference'])
+        self.assertEqual(usage['floors'], deckplan.ROLE_FLOORS)
 
     def test_fonte_lenta_a_tela_abre_na_hora_e_avisa_que_esta_buscando(self):
         self.source_never_answers()
@@ -276,8 +282,8 @@ class BuilderAutoTests(BuilderCase):
         data = self.api('deck_builder_auto', ATRAXA)
         lands = self.check(data, 99, 'WUBG')
         amount = sum(card['qty'] for card in lands)
-        self.assertGreaterEqual(amount, deckplan.LANDS_RANGE[0])
-        self.assertLessEqual(amount, deckplan.LANDS_RANGE[1])
+        self.assertGreaterEqual(amount, deckplan.LANDS_RANGE_TRUSTED[0])
+        self.assertLessEqual(amount, deckplan.LANDS_RANGE_TRUSTED[1])
         # toda cor do deck tem terreno que a fornece
         for color in 'WUBG':
             self.assertGreaterEqual(sum(card['qty'] for card in lands if color in card['src']), 5, color)
@@ -285,9 +291,9 @@ class BuilderAutoTests(BuilderCase):
         self.assertEqual(data['usage']['reference']['decks'], 47765)
         spells = [card for card in data['cards'] if card['g'] != 'land']
         self.assertGreater(len([card for card in spells if card.get('use') is not None]), 40)
-        for role, floor in deckplan.ROLE_FLOORS.items():
-            if role in ('ramp', 'draw', 'removal'):
-                self.assertGreaterEqual(len([card for card in spells if role in card['roles']]), floor, role)
+        # a lista pronta cumpre as cotas que o resumo mostra
+        for role, floor in data['usage']['floors'].items():
+            self.assertGreaterEqual(len([card for card in spells if role in card['roles']]), floor, role)
 
     def test_dupla_sai_com_98(self):
         data = self.api('deck_builder_auto', PIR, TOOTHY)

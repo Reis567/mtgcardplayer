@@ -33,6 +33,11 @@ ROLE_FLOORS = {'ramp': 9, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 2}
 ROLE_FLOORS_SOFT = {'ramp': 6, 'draw': 6, 'removal': 5, 'wipe': 1, 'protection': 0}
 FLOOR_TRUST_DECKS = 100
 ROLE_CEILINGS = {'wipe': 6}
+# As pedras de mana sao as cartas mais usadas de quase todo comandante, e escolher so
+# pelo uso enche a lista delas: com dado solido, a rampa para em 2 acima do que um deck
+# medio do comandante tem (nunca abaixo de 12)
+RAMP_OVER_USUAL = 2
+RAMP_CEILING_MIN = 12
 # A unica limpeza que o piso poe num deck cujas listas nao usam nenhuma tem de ser
 # das que todo mundo joga naquelas cores (Cyclonic Rift, Blasphemous Act, Toxic
 # Deluge, Farewell): posicao de uso ate aqui. Sem uma dessas, fica sem.
@@ -209,9 +214,22 @@ class Plan:
                     'no Commander nas cores do deck.' % self.short)
         return {
             'source': self.source, 'pending': self.pending, 'text': text, 'decks': self.shown_decks,
+            'usual': self.usual_roles(),
             'theme': self.theme, 'themes': self.themes[:12], 'neighbors': self.neighbors[:6],
             'credit': usage.credit() if self.source in ('usage', 'neighbors') else None,
         }
+
+    def usual_roles(self):
+        """Quantas cartas de cada funcao um deck medio deste comandante tem ({} sem dado solido).
+
+        Serve para a tela comparar o deck com o que se joga de verdade com o comandante,
+        em vez de um limite fixo: {'ramp': 15, 'draw': 9, 'removal': 6, 'wipe': 1, 'protection': 4}.
+        """
+        spells = [{'record': record, 'use': use, 'tag': tag} for record, use, _, _, tag in self.pool()
+                  if not record[S.R_FLAGS] & S.F_LAND]
+        low, high = lands_range(self)
+        lands = max(low, min((self.data or {}).get('types', {}).get('land') or LANDS_DEFAULT, high))
+        return {role: int(round(amount)) for role, amount in expected_roles(self, spells, self.size - lands).items()}
 
     # ------------------------------------------------------------- cartas
     def pool(self):
@@ -431,23 +449,30 @@ def role_floors(plan, spells, spell_total):
     e esticada ate o tamanho do deck (no maximo 1,5x).
     """
     floors = dict(ROLE_FLOORS)
-    if not trusted(plan):
+    expected = expected_roles(plan, spells, spell_total)
+    if not expected:
         return floors
-    listed = sum(item['use'] for item in spells)
-    if listed <= 0:
-        return floors
-    stretch = max(1.0, min(spell_total / listed, 1.5))
-    expected = {role: 0.0 for role in floors}
-    for item in spells:
-        for role in plan.roles_of(item['record'], item['tag']):
-            if role in expected:
-                expected[role] += item['use']
     for role, default in ROLE_FLOORS.items():
-        amount = expected[role] * stretch
+        amount = expected[role]
         # Limpeza e protecao: a segunda so entra por piso se um deck medio tem duas inteiras
         amount = int(amount) if role in ('wipe', 'protection') else int(round(amount))
         floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount))
     return floors
+
+
+def expected_roles(plan, spells, spell_total):
+    """Quantas cartas de cada funcao um deck medio do comandante tem: {funcao: numero}, ou {} sem dado solido."""
+    if not trusted(plan):
+        return {}
+    listed = sum(item['use'] for item in spells)
+    if listed <= 0:
+        return {}
+    stretch = max(1.0, min(spell_total / listed, 1.5))
+    expected = {role: 0.0 for role in S.ROLE_ORDER}
+    for item in spells:
+        for role in plan.roles_of(item['record'], item['tag']):
+            expected[role] += item['use']
+    return {role: amount * stretch for role, amount in expected.items()}
 
 
 def trusted(plan):
@@ -475,6 +500,7 @@ def autobuild(plan):
     picked, order = {}, []
     curve, kinds = {}, {}
     role_count = {role: 0 for role in S.ROLE_ORDER}
+    ceilings = dict(ROLE_CEILINGS)
 
     def take(item, force=False):
         record = item['record']
@@ -488,7 +514,7 @@ def autobuild(plan):
                 return False
             if kind in type_caps and kinds.get(kind, 0) >= type_caps[kind]:
                 return False
-            if any(role in ROLE_CEILINGS and role_count[role] >= ROLE_CEILINGS[role] for role in roles):
+            if any(role in ceilings and role_count[role] >= ceilings[role] for role in roles):
                 return False
         picked[record[S.R_ID]] = item
         order.append(item)
@@ -502,6 +528,9 @@ def autobuild(plan):
     spells = [_item(plan, record, use, gain, decks, tag) for record, use, gain, decks, tag in pool
               if not record[S.R_FLAGS] & S.F_LAND]
     floors = role_floors(plan, spells, spell_total)
+    usual = expected_roles(plan, spells, spell_total)
+    if usual:
+        ceilings['ramp'] = max(RAMP_CEILING_MIN, int(round(usual['ramp'])) + RAMP_OVER_USUAL)
 
     def owed():
         return sum(max(floors[role] - role_count[role], 0) for role in floors)
@@ -524,7 +553,8 @@ def autobuild(plan):
         if free <= 0:
             break
         roles = plan.roles_of(item['record'], item['tag'])
-        serves = any(role in floors and role_count[role] < floors[role] for role in roles)
+        serves = item['use'] >= FLOOR_MIN_USE and any(
+            role in floors and role_count[role] < floors[role] for role in roles)
         if free <= owed() and not serves and item['use'] < SURE_USE:
             waiting.append(item)
             continue
