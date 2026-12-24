@@ -2141,7 +2141,8 @@
            ESPECTADOR: a mesa de quem so assiste.
            O sinal e o mesmo do bloco PENDENCIAS: body.is-spectator (IS_SPECTATOR).
            ===================================================================== */
-        /* celular: sem mao nem zonas na tela dele, a mesa vai ate o pe da tela */
+        /* sem mao nem zonas na tela dele, a mesa usa o espaco que elas ocupariam */
+        body.is-spectator .game-container, body.is-spectator.hand-open .game-container { padding-right: 6px; padding-bottom: 6px; }
         body.is-spectator.tq-one .game-container, body.is-spectator.tq-one.hand-open .game-container { padding-right: 4px; padding-bottom: 4px; }
         /* o numero da vida nao abre a janela de mudar vida (nem com o mouse, nem com o dedo) */
         body.is-spectator .player-life .life { pointer-events: none !important; cursor: default; }
@@ -13251,6 +13252,10 @@
                 if (touchUi()) { if (e && e.preventDefault) e.preventDefault(); return; }
                 return menuBeforeSpectator(e, items, openUpward);
             };
+
+            // Janela de cemiterio e exilio: a dica falava em mover a carta
+            const zoneHint = document.querySelector('#zoneViewerModal .modal-hint');
+            if (zoneHint) zoneHint.textContent = 'Clique na carta para ampliar. Arraste para arrumar a ordem (só você vê).';
         })();
         // fim do bloco ESPECTADOR
     </script>
