@@ -75,7 +75,11 @@
     .cd-section { margin-top: 54px; }
     .cd-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 138px; gap: 16px; overflow-x: auto; padding: 6px 2px 14px; scroll-snap-type: x proximity; }
     .cd-strip .card-tile { scroll-snap-align: start; }
-    .cd-strip .card-tile-name { font-weight: 500; font-size: .78rem; color: var(--bone-2); }
+    .cd-prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 22px 16px; padding: 6px 2px 14px; }
+    .cd-strip .card-tile-name, .cd-prints .card-tile-name { font-weight: 500; font-size: .78rem; color: var(--bone-2); }
+    .cd-prints-note { margin: 4px 0 0; }
+    #impressoes { scroll-margin-top: 84px; }
+    @media (max-width: 640px) { .cd-prints { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; } }
 
     .cd-deck { display: flex; align-items: center; gap: 14px; padding: 10px 16px 10px 10px; color: var(--bone); background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius); transition: border-color .2s, transform .2s var(--ease); min-width: 0; }
     .cd-deck:hover { color: var(--bone); border-color: var(--brass-lo); transform: translateY(-2px); }
@@ -268,19 +272,24 @@
     {% include 'cards/includes/related_section.html' %}
 
     {% if other_versions %}
-    <section class="cd-section">
+    <section class="cd-section" id="impressoes">
         <div class="section-title">
-            <h2>{% icon 'stack' %} Outras impressões <span class="chip num">{{ other_versions|length }}</span></h2>
+            <h2>{% icon 'stack' %} Outras impressões <span class="chip num">{{ other_versions_total }}</span></h2>
+            {% if other_versions_hidden %}<a href="?prints=all#impressoes" class="btn btn-quiet btn-sm">Mostrar todas {% icon 'arrow-right' %}</a>
+            {% elif show_all_prints %}<a href="{{ request.path }}#impressoes" class="btn btn-quiet btn-sm">Só as mais recentes</a>{% endif %}
         </div>
-        <div class="cd-strip">
+        <div class="{% if show_all_prints %}cd-prints{% else %}cd-strip{% endif %}">
             {% for version in other_versions %}
-            <a href="{% url 'card_detail' card_id=version.id %}" class="card-tile" title="{{ version.set_name }}">
-                <span class="card-art">{% if version.image_normal or version.image_small %}<img src="{{ version.image_normal|default:version.image_small }}" alt="" loading="lazy">{% endif %}</span>
+            <a href="{{ version.page_url }}" class="card-tile" title="{{ version.label }}: abrir esta impressão">
+                <span class="card-art">{% if version.image %}<img src="{{ version.image }}" alt="{{ version.name }}, {{ version.label }}" loading="lazy">{% endif %}</span>
                 <span class="card-tile-name truncate" style="display: block">{{ version.set_name }}</span>
-                <span class="card-tile-meta">{{ version.set_code|upper }}</span>
+                <span class="card-tile-meta">{{ version.meta }}</span>
             </a>
             {% endfor %}
         </div>
+        {% if other_versions_hidden %}
+        <p class="small dim cd-prints-note">As {{ other_versions|length }} mais recentes de {{ other_versions_total }}. Toque em uma para ver a arte em tamanho grande, ou <a href="?prints=all#impressoes">veja todas</a>.</p>
+        {% endif %}
     </section>
     {% endif %}
 

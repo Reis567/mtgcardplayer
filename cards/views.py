@@ -6,6 +6,7 @@ from django.db.models import Case, Count, F, FloatField, IntegerField, Q, When
 from django.db.models.functions import Cast, Lower
 from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404
+from django.urls import reverse
 from . import printings
 from .models import Card
 
@@ -343,11 +344,12 @@ def commander_status(prints):
 class CardDetailView(View):
     """Pagina de detalhes de um card individual"""
 
-    def get(self, request, card_id=None, card_name=None):
-        from accounts.views import get_current_player, get_tab_id
+    PRINTS_SHOWN = 24
+    PRINT_FIELDS = ('id', 'name', 'set_code', 'set_name', 'released_at', 'image_small', 'image_normal',
+                    'digital', 'commander_legal', 'game_changer')
 
-        player = get_current_player(request)
-        tab_id = get_tab_id(request)
+    def get(self, request, card_id=None, card_name=None):
+        # O perfil da barra de navegacao vem do context processor de accounts
 
         if card_id:
             card = get_object_or_404(Card, id=card_id)
@@ -361,28 +363,55 @@ class CardDetailView(View):
             from django.http import Http404
             raise Http404("Card nao especificado")
 
-        # Todas as impressoes da carta, da mais recente para a mais antiga
-        prints = list(printings.prints_of(card))
+        # Todas as impressoes da carta (so os campos que a pagina usa: um terreno basico
+        # tem quase mil), da mais recente para a mais antiga
+        prints = list(printings.prints_of(card).only(*self.PRINT_FIELDS))
 
-        # Outras versoes do mesmo card (reprints)
-        other_versions = Card.objects.filter(name=card.name).exclude(id=card.id).order_by('-set_code')[:10]
+        # As outras impressoes: as mais recentes na pagina e todas com ?prints=all.
+        # Cada uma abre a propria pagina, com a arte dela em tamanho grande.
+        others = [row for row in prints if row.id != card.id]
+        show_all_prints = request.GET.get('prints') == 'all'
+        other_versions = others if show_all_prints else others[:self.PRINTS_SHOWN]
+        # Link, imagem e legenda prontos: com ?prints=all sao centenas de blocos, e
+        # montar isso no template custava mais que a consulta
+        before, after = reverse('card_detail', args=[987654321]).split('987654321')
+        for row in other_versions:
+            year = row.released_at.year if row.released_at else None
+            row.page_url = f'{before}{row.id}{after}'
+            row.image = row.image_normal or row.image_small
+            row.label = f'{row.set_name} ({year})' if year else row.set_name
+            row.meta = ' · '.join(filter(None, [row.set_code.upper(), str(year or ''), 'digital' if row.digital else '']))
 
         # As cartas relacionadas chegam depois, por CardRelatedView (a pagina abre sem esperar por elas)
 
-        # Decks que usam este card
+        # Decks que usam esta carta, em qualquer impressao (a pagina aberta pelo nome
+        # mostra a principal, e o deck pode ter outra), um deck por vez
         from decks.models import DeckCard
-        decks_using = DeckCard.objects.filter(card=card, deck__is_archived=False).select_related('deck', 'deck__owner', 'deck__commander')[:10]
+        if card.oracle_id:
+            same_card = Q(card__oracle_id=card.oracle_id)
+        else:
+            same_card = Q(card__name=card.name, card__oracle_id__isnull=True)
+        decks_using, seen = [], set()
+        rows = DeckCard.objects.filter(same_card, deck__is_archived=False).select_related(
+            'deck', 'deck__owner', 'deck__commander').order_by('-deck__updated_at', 'deck_id', 'id')
+        for row in rows[:400]:
+            if row.deck_id not in seen:
+                seen.add(row.deck_id)
+                decks_using.append(row)
+                if len(decks_using) == 10:
+                    break
 
         # Legalidade: so a do Commander, que e a unica que o import guarda (vem do
         # Scryfall). Os outros formatos eram um chute e sairam da pagina.
         context = {
             'card': card,
             'other_versions': other_versions,
+            'other_versions_total': len(others),
+            'other_versions_hidden': len(others) - len(other_versions),
+            'show_all_prints': show_all_prints and len(others) > self.PRINTS_SHOWN,
             'decks_using': decks_using,
             'commander_status': commander_status(prints),
             'game_changer': any(row.game_changer for row in prints),
-            'player': player,
-            'tab_id': tab_id,
         }
 
         return render(request, 'cards/card_detail.html', context)

@@ -768,3 +768,118 @@ class CardPageLegalityTests(TableTestCase):
         self.assertContains(response, 'class="chip chip-brass" title="Está na lista de Game Changers')
         response = self.page(make_print('Outra', commander_legal='legal'))
         self.assertNotContains(response, 'class="chip chip-brass" title="Está na lista de Game Changers')
+
+
+class CardPagePrintsTests(TableTestCase):
+    """Pagina da carta: as outras impressoes, com a marca da principal."""
+
+    def setUp(self):
+        self.profile = make_profile('Ana')
+        self.login(self.profile)
+        printings.forget()
+
+    def seed(self, count):
+        """`count` impressoes da mesma carta, da mais antiga (ano 1994) para a mais nova."""
+        self.oracle = uuid.uuid4()
+        self.prints = [
+            make_print('Anel Solar', oracle=self.oracle, set_code=f's{index:02d}', released=date(1994 + index, 1, 1),
+                       commander_legal='legal')
+            for index in range(count)
+        ]
+        # Outra carta com o mesmo nome (acontece nas cartas de brincadeira): nao e impressao desta
+        self.other = make_print('Anel Solar', oracle=uuid.uuid4(), set_code='jok')
+        printings.recompute_primary()
+
+    def test_lista_as_outras_impressoes_da_mais_recente_para_a_mais_antiga(self):
+        self.seed(5)
+        opened = self.prints[1]
+        response = self.client.get(reverse('card_detail', args=[opened.id]))
+        listed = [version.id for version in response.context['other_versions']]
+        self.assertEqual(listed, [self.prints[i].id for i in (4, 3, 2, 0)])
+        self.assertNotIn(self.other.id, listed)
+        self.assertEqual(response.context['other_versions_total'], 4)
+        self.assertEqual(response.context['other_versions_hidden'], 0)
+        # Cada uma abre a propria pagina, onde a arte aparece grande
+        for version in self.prints:
+            link = 'href="%s"' % reverse('card_detail', args=[version.id])
+            if version.id == opened.id:
+                self.assertNotContains(response, link)
+            else:
+                self.assertContains(response, link)
+                self.assertContains(self.client.get(reverse('card_detail', args=[version.id])), version.image_normal)
+        self.assertNotContains(response, 'prints=all')
+
+    def test_pelo_nome_abre_a_principal_e_as_outras_continuam_la(self):
+        self.seed(4)
+        response = self.client.get(reverse('card_detail_by_name', args=['Anel Solar']))
+        self.assertEqual(response.context['card'].id, self.prints[3].id)
+        self.assertTrue(response.context['card'].is_primary)
+        self.assertEqual([v.id for v in response.context['other_versions']], [self.prints[i].id for i in (2, 1, 0)])
+
+    def test_a_carta_reversivel_com_outro_nome_e_a_mesma_carta(self):
+        self.seed(2)
+        twin = make_print('Anel Solar // Anel Solar', oracle=self.oracle, set_code='rev', layout='reversible_card')
+        response = self.client.get(reverse('card_detail', args=[self.prints[0].id]))
+        self.assertIn(twin.id, [version.id for version in response.context['other_versions']])
+
+    def test_carta_sem_oracle_id_junta_pelo_nome(self):
+        first = make_print('Sem Oracle', oracle='', set_code='aaa')
+        second = make_print('Sem Oracle', oracle='', set_code='bbb')
+        response = self.client.get(reverse('card_detail', args=[first.id]))
+        self.assertEqual([version.id for version in response.context['other_versions']], [second.id])
+
+    def test_muitas_impressoes_mostra_as_recentes_e_todas_a_pedido(self):
+        self.seed(40)
+        url = reverse('card_detail', args=[self.prints[0].id])
+        response = self.client.get(url)
+        shown = response.context['other_versions']
+        self.assertEqual(len(shown), 24)
+        self.assertEqual(shown[0].id, self.prints[39].id)
+        self.assertEqual(response.context['other_versions_total'], 39)
+        self.assertEqual(response.context['other_versions_hidden'], 15)
+        self.assertContains(response, 'href="?prints=all#impressoes"')
+        self.assertContains(response, 'class="cd-strip"')
+
+        response = self.client.get(url, {'prints': 'all'})
+        self.assertEqual(len(response.context['other_versions']), 39)
+        self.assertEqual(response.context['other_versions_hidden'], 0)
+        self.assertContains(response, 'class="cd-prints"')
+        for version in self.prints[1:]:
+            self.assertContains(response, 'href="%s"' % reverse('card_detail', args=[version.id]))
+        # Lixo no parametro e ignorado
+        self.assertEqual(len(self.client.get(url, {'prints': 'abc'}).context['other_versions']), 24)
+
+    def test_consultas_nao_crescem_com_o_numero_de_impressoes(self):
+        self.seed(3)
+        url = reverse('card_detail', args=[self.prints[0].id])
+        self.client.get(url)
+        with CaptureQueriesContext(connection) as few:
+            self.client.get(url, {'prints': 'all'})
+        for index in range(60):
+            make_print('Anel Solar', oracle=self.oracle, set_code=f'x{index:02d}', released=date(2000, 1, 1 + index % 28))
+        with CaptureQueriesContext(connection) as many:
+            response = self.client.get(url, {'prints': 'all'})
+        self.assertEqual(len(response.context['other_versions']), 62)
+        self.assertEqual(len(many), len(few))
+        # sessao, perfil (2), a carta, as impressoes dela e os decks
+        self.assertLessEqual(len(many), 6)
+
+    def test_quem_usa_conta_qualquer_impressao_e_cada_deck_uma_vez(self):
+        from decks.models import Deck, DeckCard
+
+        self.seed(3)
+        commander = make_print('Comandante', type_line='Legendary Creature')
+        deck = Deck.objects.create(owner=self.profile, name='Deck da Ana', commander=commander)
+        # O deck tem duas impressoes da carta, nenhuma delas a principal
+        DeckCard.objects.create(deck=deck, card=self.prints[0])
+        DeckCard.objects.create(deck=deck, card=self.prints[1])
+        # A carta de mesmo nome e outra carta
+        other_deck = Deck.objects.create(owner=self.profile, name='Deck de brincadeira', commander=commander)
+        DeckCard.objects.create(deck=other_deck, card=self.other)
+        archived = Deck.objects.create(owner=self.profile, name='Arquivado', commander=commander, is_archived=True)
+        DeckCard.objects.create(deck=archived, card=self.prints[2])
+
+        response = self.client.get(reverse('card_detail_by_name', args=['Anel Solar']))
+        self.assertEqual(response.context['card'].id, self.prints[2].id)
+        self.assertEqual([row.deck.name for row in response.context['decks_using']], ['Deck da Ana'])
+        self.assertContains(response, 'Deck da Ana', count=1)
