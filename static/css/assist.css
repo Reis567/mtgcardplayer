@@ -38,6 +38,11 @@ button.ap-toggle.ap-flag:hover { background: #ffd669; border-color: #050506; }
 .ap-dock.is-named { margin-left: auto; }
 .ap-dock.is-named .ap-chip { height: 22px; font-size: .72rem; }
 .cf-named:has(.cf-chip:not(.cf-add) ~ .cf-chip:not(.cf-add) ~ .cf-chip:not(.cf-add)) .ap-toggle span { display: none; }
+/* reserva com muitas cores vira o total (como na mesa estreita); e, se mesmo assim a linha fosse
+   quebrar (fichas com nome dividindo a largura), o assist.js marca .is-tight e tudo encolhe */
+.ap-dock.is-named .ap-pool.is-many .ap-pool-syms, .ap-dock.is-tight .ap-pool:not(.is-empty) .ap-pool-syms { display: none; }
+.ap-dock.is-named .ap-pool.is-many .ap-pool-n, .ap-dock.is-tight .ap-pool:not(.is-empty) .ap-pool-n { display: inline; }
+.ap-dock.is-tight .ap-toggle span { display: none; }
 body.tq .ap-chip { position: relative; min-width: 30px; }
 body.tq button.ap-chip::after { content: ''; position: absolute; inset: -8px -2px; }
 

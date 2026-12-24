@@ -812,6 +812,12 @@ const AP = (function () {
                 dock.dataset.sig = html;
                 dock.innerHTML = html;
             }
+            // A linha dos marcadores nao ganha uma segunda linha por causa da etiqueta: se nao
+            // couber ao lado das fichas, ela encolhe (so o icone, e a reserva vira o total)
+            dock.classList.remove('is-tight');
+            if (named && named.firstElementChild !== dock && dock.offsetTop > named.firstElementChild.offsetTop + 4) {
+                dock.classList.add('is-tight');
+            }
         });
     }
 
