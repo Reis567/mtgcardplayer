@@ -1409,6 +1409,24 @@
             .token-form-row { flex-wrap: wrap; }
             .start-selection-wheel { transform: scale(.82); margin: -20px auto 0; }
         }
+        /* ===== PENDENCIAS: quem esta assistindo ===== */
+        .watch-top { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 300px; padding: 3px 10px; border: 1px solid var(--ink-4); border-radius: 999px; font-size: .74rem; color: var(--bone-3); white-space: nowrap; }
+        .watch-top[hidden] { display: none; }
+        .watch-top .icon { width: 14px; height: 14px; flex: none; color: var(--bone-2); }
+        .watch-top b { color: var(--bone); font-variant-numeric: tabular-nums; }
+        .watch-top .wt-names { overflow: hidden; text-overflow: ellipsis; color: var(--bone-2); }
+        .spectator-tag { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border: 1px solid var(--brass); border-radius: 999px; font-size: .8rem; font-weight: 600; color: var(--brass-hi); white-space: nowrap; }
+        .spectator-tag .icon { width: 16px; height: 16px; }
+        body.is-spectator .my-zones-row, body.is-spectator .hand-toggle-btn, body.is-spectator .my-hand-container,
+        body.is-spectator .chat-input-container, body.is-spectator .phase-next-btn, body.is-spectator .player-life button,
+        body.is-spectator .absent-pass, body.is-spectator .game-controls .hd-sep,
+        body.is-spectator .settings-section ~ .settings-section { display: none !important; }
+        body.is-spectator .phase-btn, body.is-spectator .generic-counter, body.is-spectator .threat-chips,
+        body.is-spectator .daynight-chip, body.is-spectator .player-avatar, body.is-spectator .commander-tax,
+        body.is-spectator .arrows-svg line { pointer-events: none !important; }
+        body.is-spectator .phase-btn { cursor: default; }
+        @media (max-width: 1100px) { .watch-top .wt-names, .watch-top .wt-label { display: none; } }
+        @media (max-width: 640px) { .spectator-tag span { display: none; } .spectator-tag { padding: 5px 8px; } }
     </style>
 </head>
 <body>
@@ -2119,7 +2137,8 @@
         // ===== CONSTANTS =====
         const gameId = '{{ game.id }}';
         const myPlayerId = '{{ player.id }}';
-        const mySeat = {{ game_player.seat_position }};
+        const mySeat = {% if is_spectator %}-1{% else %}{{ game_player.seat_position }}{% endif %};
+        const IS_SPECTATOR = {% if is_spectator %}true{% else %}false{% endif %};   // PENDENCIAS: assistindo, sem assento (mySeat = -1)
         const myNickname = '{{ player.nickname|escapejs }}';
         const csrfToken = '{{ csrf_token }}';
 
@@ -9341,6 +9360,87 @@
                 }
             }
         };
+
+        // ===== PENDENCIAS: quem esta assistindo =====
+        // Quem tem o acesso da mesa mas nao esta sentado abre a partida so para assistir:
+        // o servidor manda o que qualquer um pode ver e recusa tudo o que ele enviar. Aqui a
+        // tela dele perde os controles de jogo, e todos veem no topo quem esta assistindo.
+        let tableWatchers = [];
+        const watchersChip = document.createElement('span');
+        watchersChip.className = 'watch-top';
+        watchersChip.id = 'watchersChip';
+        watchersChip.hidden = true;
+        document.querySelector('.game-header .connection-status').insertAdjacentElement('afterend', watchersChip);
+
+        function renderWatchers() {
+            const names = tableWatchers.filter(name => typeof name === 'string' && name);
+            watchersChip.hidden = !names.length;
+            if (!names.length) return;
+            const html = `${UI.icon('eye')}<b>${names.length}</b><span class="wt-label">assistindo</span><span class="wt-names">${escapeHtml(names.join(', '))}</span>`;
+            if (watchersChip.dataset.sig !== html) {
+                watchersChip.dataset.sig = html;
+                watchersChip.innerHTML = html;
+                watchersChip.title = 'Assistindo a partida: ' + names.join(', ') + '. Quem assiste não vê mão, biblioteca nem carta virada para baixo.';
+            }
+        }
+
+        const handleMessageBeforeWatchers = handleMessage;
+        handleMessage = function(data) {
+            handleMessageBeforeWatchers(data);
+            if (data && data.type === 'presence') {
+                tableWatchers = Array.isArray(data.watchers) ? data.watchers : [];
+                renderWatchers();
+            }
+        };
+
+        let spectatorWarnedAt = 0;
+        function spectatorNotice() {
+            const now = Date.now();
+            if (now - spectatorWarnedAt < 4000) return;
+            spectatorWarnedAt = now;
+            showToast('Você está assistindo: só quem está sentado na partida joga.', false);
+        }
+
+        if (IS_SPECTATOR) {
+            document.body.classList.add('is-spectator');
+            // Dos botoes do topo ficam so os que nao mexem na partida
+            const KEEP = /^(toggleSidebar|openGuideModal|openKeywordsModal|openSettingsModal|toggleFullscreen)\(/;
+            document.querySelectorAll('.game-controls button').forEach(button => {
+                if (!KEEP.test(button.getAttribute('onclick') || '')) button.style.display = 'none';
+            });
+            const tag = document.createElement('span');
+            tag.className = 'spectator-tag';
+            tag.id = 'spectatorTag';
+            tag.title = 'Você não está sentado nesta partida: vê os campos, as vidas, os cemitérios, o registro e as setas. Mão, biblioteca e cartas viradas para baixo ficam escondidas.';
+            tag.innerHTML = UI.icon('eye') + '<span>Você está assistindo</span>';
+            document.querySelector('.game-controls').insertAdjacentElement('afterbegin', tag);
+
+            // Nada sai desta tela alem do batimento e do pedido de estado
+            sendAction = function() { spectatorNotice(); return false; };
+            sendChat = function() { spectatorNotice(); };
+            sendPresence = function() {};
+
+            // Menus das cartas: so "Ver carta"
+            const showContextMenuBase = showContextMenu;
+            showContextMenu = function(e, items, openUpward = false) {
+                const seeing = (items || []).filter(item => item && item.label === 'Ver carta');
+                if (!seeing.length) { if (e && e.preventDefault) e.preventDefault(); return; }
+                showContextMenuBase(e, seeing, openUpward);
+            };
+            // Clique numa carta do campo abre a carta (ele nao seleciona nem arrasta)
+            document.addEventListener('click', function(e) {
+                const cardEl = e.target.closest && e.target.closest('.player-battlefield .card[data-id]');
+                if (!cardEl) return;
+                const card = findCardById(cardEl.dataset.id);
+                if (card) showCard(card.id, card.image_normal || '', card.name, 'battlefield', false, card);
+            }, true);
+            // Atalhos de jogo nao valem para quem assiste (ficam fechar, registro, guia e keywords)
+            window.addEventListener('keydown', function(e) {
+                if (e.target && e.target.matches && e.target.matches('input, textarea, select')) return;
+                if (e.ctrlKey || e.metaKey || e.altKey) { if (e.key.toLowerCase() === 'z') e.stopImmediatePropagation(); return; }
+                if (!['escape', 'c', 'h', 'k'].includes(e.key.toLowerCase())) e.stopImmediatePropagation();
+            }, true);
+        }
 
         // Initialize local stack references
         updateLocalStackRefs();

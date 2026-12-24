@@ -164,7 +164,7 @@ def presence_snapshot(game_id):
     # Latencia de cada assento: a menor entre as conexoes dele (dois aparelhos no mesmo perfil)
     rtts = {}
     for conn in _game_conns.get(key, ()):
-        if conn.rtt is not None and (conn.seat not in rtts or conn.rtt < rtts[conn.seat]):
+        if conn.seat is not None and conn.rtt is not None and (conn.seat not in rtts or conn.rtt < rtts[conn.seat]):
             rtts[conn.seat] = conn.rtt
     with _presence_guard:
         return {
@@ -306,6 +306,22 @@ def shown_arrows(table, on_field):
     """Setas que ainda fazem sentido: as que saem de uma carta que continua no campo."""
     return [a for a in (table.get('arrows') or [])
             if isinstance(a, dict) and a.get('sourceCardId') in on_field][-ARROWS_KEPT:]
+
+
+# PENDENCIAS: espectadores. Quem tem o acesso da mesa e um perfil, mas nao esta sentado
+# nesta partida, entra so para assistir: recebe o estado que qualquer um pode ver (sem mao,
+# sem biblioteca, sem carta virada para baixo) e nao envia jogada nenhuma.
+WATCHERS_SHOWN = 20
+SPECTATOR_ERROR = 'Você está assistindo: só quem está sentado na partida joga.'
+
+
+def watchers_snapshot(game_id):
+    """Apelidos de quem esta assistindo agora (um por perfil, mesmo com duas abas)."""
+    names = {}
+    for conn in _game_conns.get(str(game_id), ()):
+        if conn.watcher and conn._present:
+            names.setdefault(conn.watcher['id'], conn.watcher['name'])
+    return sorted(names.values(), key=str.lower)[:WATCHERS_SHOWN]
 
 
 def presence_signature(seats):
@@ -915,6 +931,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
     last_seen = 0.0
     _joined = False
     _present = False
+    watcher = None        # PENDENCIAS: {'id', 'name'} quando a conexao e de quem so assiste
 
     async def connect(self):
         self.game_id = self.scope['url_route']['kwargs']['game_id']
@@ -930,13 +947,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         session = self.scope.get('session')
         allowed = session is not None and await database_sync_to_async(lambda: bool(session.get('table_access')))()
         player_info = await self.get_player_info() if allowed else None
-        if not player_info:
+        # PENDENCIAS: com o acesso da mesa e um perfil, quem nao esta sentado assiste
+        if allowed and not player_info:
+            self.watcher = await self.get_watcher()
+        if not player_info and not self.watcher:
             code = await self.refusal_code()
             await self.accept()
             await self.send_json({'type': 'fatal', 'code': code, 'message': FATAL_MESSAGES[code]})
             await self.close(code=FATAL_CLOSE_CODES[code])
             return
-        self.seat = player_info['seat']
+        self.seat = player_info['seat'] if player_info else None   # PENDENCIAS: None = assistindo
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
@@ -952,9 +972,25 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         await self.send_game_state()
 
         # Avisa a mesa de que este jogador esta com a pagina aberta
-        presence_join(self.game_id, self.seat)
+        if not self.watcher:   # PENDENCIAS: quem assiste nao ocupa assento na presenca
+            presence_join(self.game_id, self.seat)
         self._present = True
         await self.broadcast_presence()
+
+    # PENDENCIAS: perfil de quem vai assistir (ativo, com a partida existindo)
+    @database_sync_to_async
+    def get_watcher(self):
+        from game.models import Game
+        from accounts.models import PlayerProfile
+        if not self.player_id:
+            return None
+        try:
+            profile = PlayerProfile.objects.filter(id=self.player_id, active=True).first()
+            if profile is None or not Game.objects.filter(id=self.game_id).exists():
+                return None
+        except Exception:
+            return None
+        return {'id': str(profile.id), 'name': profile.nickname}
 
     @database_sync_to_async
     def refusal_code(self):
@@ -979,6 +1015,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         if not self._present:
             return False
         self._present = False
+        if self.watcher:   # PENDENCIAS: nao ha assento a liberar, mas a mesa e avisada
+            return True
         presence_leave(self.game_id, self.seat)
         return True
 
@@ -1005,6 +1043,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         key = str(self.game_id)
         seats = presence_snapshot(self.game_id)
         signature = presence_signature(seats)
+        watchers = watchers_snapshot(self.game_id)   # PENDENCIAS
+        signature = (signature, tuple(watchers))
         if only_if_changed and _presence_sent.get(key) == signature:
             return
         _presence_sent[key] = signature
@@ -1017,6 +1057,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # nao aparece em `seats` esta fora desde entao
                 'up': int(time.monotonic() - _game_seen_at.get(key, time.monotonic())),
                 'pass_after': ABSENT_PASS_SECONDS,
+                'watchers': watchers,   # PENDENCIAS: quem esta assistindo
             }
         )
 
@@ -1024,6 +1065,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({
             'type': 'presence', 'seats': event['seats'],
             'up': event.get('up', 0), 'pass_after': event.get('pass_after', ABSENT_PASS_SECONDS),
+            'watchers': event.get('watchers', []),   # PENDENCIAS
         })
 
     @database_sync_to_async
@@ -2966,6 +3008,21 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     self.rtt = int(elapsed)
             return
 
+        # PENDENCIAS: quem assiste so responde ao batimento e pode pedir de novo o estado que
+        # ja recebe (o de quem nao esta sentado). Todo o resto e recusado aqui, antes de
+        # chegar a qualquer tratamento: jogada, conversa, reacao, seta, pilha e presenca.
+        if self.watcher or self.seat is None:
+            if action == 'get_state':
+                await self.send_game_state()
+            elif action in GAME_ACTIONS:
+                reply = {'type': 'action_result', 'action': action,
+                         'result': {'success': False, 'code': 'spectator', 'error': SPECTATOR_ERROR}}
+                cid = content.get('cid')
+                if isinstance(cid, str) and _CID_RE.fullmatch(cid):
+                    reply['cid'] = cid
+                await self.send_json(reply)
+            return
+
         if action == 'chat':
             message = content.get('message')
             if not isinstance(message, str) or not message.strip():
@@ -3286,6 +3343,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({'type': 'game_closed', 'by': event.get('by', '')})
 
     async def hand_revealed(self, event):
+        if self.watcher or self.seat is None:   # PENDENCIAS: mao mostrada a mesa nao vai para quem assiste
+            return
         await self.send_json({
             'type': 'hand_revealed',
             'player': event['player'],

@@ -92,7 +92,14 @@ class GameView(View):
         game_player = GamePlayer.objects.filter(game=game, player=player).first()
 
         if not game_player:
-            return redirect('lobby_list')
+            # PENDENCIAS: quem nao esta sentado assiste. A pagina vai sem carta nenhuma: o que
+            # ele ve chega pelo WebSocket, ja sem mao, biblioteca e carta virada para baixo.
+            if game.status == 'finished' and not game.winner_id:
+                return redirect('game_summary', game_id=game.id)
+            return render(request, 'game/game.html', {
+                'game': game, 'game_player': None, 'player': player, 'tab_id': tab_id,
+                'is_spectator': True,
+            })
 
         # Encerrada a mao, sem vencedor: nao ha mesa para onde voltar, so o resumo
         if game.status == 'finished' and not game.winner_id:

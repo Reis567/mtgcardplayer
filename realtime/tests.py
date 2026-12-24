@@ -109,10 +109,14 @@ class GameSocketTests(TransactionTestCase):
 
     def test_sem_sessao_ou_fora_da_partida_recebe_o_motivo_e_nao_o_estado(self):
         _, other_seats = make_game()
+        # PENDENCIAS: perfil ativo que nao esta sentado agora assiste (ver SpectatorTests);
+        # sem acesso, sem perfil ou com perfil desativado continua barrado
+        PlayerProfile.objects.filter(id=other_seats[0].player_id).update(active=False)
         cases = (
             (None, 'auth'),
             (self.cookie(None), 'auth'),
             (self.cookie(self.seats[0], access=False), 'auth'),
+            (self.cookie(other_seats[1], access=False), 'auth'),
             (self.cookie(other_seats[0]), 'not_player'),
         )
 
@@ -516,4 +520,230 @@ class ArrowMemoryTests(TransactionTestCase):
             await self.read_until(a, 'pong', lambda m: m['t'] == 2)
             _, state = await self.first_state(b_gp)
             self.assertEqual(state['arrows'], [])
+        self.run_async(body)
+
+
+# PENDENCIAS: quem assiste a partida
+class SpectatorTests(TransactionTestCase):
+    """Quem tem o acesso da mesa e nao esta sentado assiste: nao recebe nada privado e nao joga."""
+
+    cookie = GameSocketTests.cookie
+    socket = GameSocketTests.socket
+    read_until = GameSocketTests.read_until
+    enter = GameSocketTests.enter
+    run_async = GameSocketTests.run_async
+
+    def setUp(self):
+        GameSocketTests.setUp(self)
+        self.watcher = PlayerProfile.objects.create(nickname='Plateia-%s' % uuid.uuid4().hex[:6])
+        self.watcher_cookie = self.cookie_for(self.watcher)
+
+    def cookie_for(self, profile):
+        session = SessionStore()
+        session['table_access'] = True
+        session['player_id'] = str(profile.id)
+        session.create()
+        return session.session_key
+
+    async def watch(self, cookie=None):
+        comm = self.socket(cookie or self.watcher_cookie)
+        connected, _ = await comm.connect()
+        self.assertTrue(connected)
+        first = json.loads(await comm.receive_from(timeout=3))
+        while first['type'] == 'ping':   # a pergunta do batimento pode chegar antes
+            first = json.loads(await comm.receive_from(timeout=3))
+        self.assertEqual(first['type'], 'game_state')
+        return comm, first
+
+    async def drain(self, comm, mark):
+        """Tudo o que chegou ate a resposta do batimento `mark` (o texto cru de cada mensagem)."""
+        await comm.send_json_to({'action': 'ping', 't': mark})
+        seen = []
+        for _ in range(400):
+            raw = await comm.receive_from(timeout=3)
+            seen.append(raw)
+            message = json.loads(raw)
+            if message.get('type') == 'pong' and message.get('t') == mark:
+                return seen
+        raise AssertionError('o batimento %s nao voltou' % mark)
+
+    def names(self, **filters):
+        return set(GameObject.objects.filter(game=self.game, **filters).values_list('card__name', flat=True))
+
+    def assert_state_is_public(self, state):
+        for zones in state['zones_data'].values():
+            self.assertTrue(all(card['hidden'] and not card['name'] and not card['image_small'] and card['card_id'] is None
+                                for card in zones['hand']))
+            self.assertNotIn('library', zones)
+            for card in zones['battlefield']:
+                if card['is_face_down']:
+                    self.assertEqual((card['name'], card['card_id'], card['oracle_text']), (consumers.FACE_DOWN_NAME, None, ''))
+
+    def test_quem_assiste_nao_recebe_mao_biblioteca_nem_carta_virada_para_baixo(self):
+        a_gp, b_gp = self.seats
+        hand_a = list(GameObject.objects.filter(game=self.game, owner=a_gp, zone='hand').select_related('card'))
+        face_down, played = hand_a[0], hand_a[1]
+        hand_b = GameObject.objects.filter(game=self.game, owner=b_gp, zone='hand').first()
+
+        async def body():
+            a = await self.enter(a_gp)
+            b = await self.enter(b_gp)
+            w, first = await self.watch()
+            self.assert_state_is_public(first['state'])
+            received = [json.dumps(first)]
+
+            steps = [
+                (a, 'move_card', {'object_id': str(face_down.id), 'zone': 'battlefield', 'face_down': True}),
+                (a, 'move_card', {'object_id': str(played.id), 'zone': 'battlefield'}),
+                (a, 'scry', {'count': 3}), (a, 'look_top', {'count': 4}), (a, 'view_library', {}),
+                (a, 'draw_card', {}), (a, 'reveal_hand', {}), (a, 'shuffle_library', {}),
+                (b, 'scry', {'count': 2}), (b, 'view_library', {}), (b, 'draw_card', {}),
+                (b, 'put_top', {'object_id': str(hand_b.id)}),
+                (b, 'reveal_hand', {}), (a, 'tap_card', {'object_id': str(face_down.id)}),
+                (a, 'add_counter', {'object_id': str(face_down.id), 'counter_type': '+1/+1'}),
+                (a, 'copy_object', {'object_id': str(played.id)}), (a, 'next_turn', {}),
+            ]
+            own = {a: [], b: []}
+            for index, (comm, action, data) in enumerate(steps):
+                await comm.send_json_to({'action': action, 'data': data, 'cid': 'passo-%03d' % index})
+                for _ in range(60):
+                    raw = await comm.receive_from(timeout=3)
+                    own[comm].append(raw)
+                    message = json.loads(raw)
+                    if message.get('type') == 'action_result' and message.get('cid') == 'passo-%03d' % index:
+                        self.assertTrue(message['result']['success'], (action, message))
+                        break
+            await asyncio.sleep(0.4)   # o estado sai em lote, um instante depois da ultima jogada
+            received += await self.drain(w, 77)
+            # Entrou depois de tudo: o estado inicial tambem vem sem nada privado
+            late, late_first = await self.watch()
+            self.assert_state_is_public(late_first['state'])
+            received.append(json.dumps(late_first))
+            # E pedir o estado de novo devolve o mesmo estado de quem assiste
+            await w.send_json_to({'action': 'get_state'})
+            again = await self.read_until(w, 'game_state')
+            self.assert_state_is_public(again['state'])
+            received.append(json.dumps(again))
+            return received, own[a] + await self.drain(a, 78)
+
+        result = {}
+
+        async def wrapped():
+            result['watcher'], result['player'] = await body()
+        self.run_async(wrapped)
+
+        hidden = self.names(zone__in=('hand', 'library')) | {face_down.card.name}
+        self.assertGreater(len(hidden), 10)
+        text = '\n'.join(result['watcher'])
+        for name in hidden:
+            self.assertNotIn(name, text)
+        kinds = {json.loads(raw).get('type') for raw in result['watcher']}
+        self.assertFalse(kinds & {'private_action', 'hand_revealed', 'action_result'}, kinds)
+        self.assertIn('game_state', kinds)
+        # O que e publico chega: a carta jogada de frente e o registro
+        self.assertIn(played.card.name, text)
+        self.assertIn('fez videncia', text)
+        # A verificacao enxerga: o dono recebe a propria mao e a carta que virou para baixo
+        own_text = '\n'.join(result['player'])
+        self.assertIn(face_down.card.name, own_text)
+        self.assertIn('private_action', own_text)
+
+    def test_tudo_o_que_quem_assiste_envia_e_recusado(self):
+        a_gp, b_gp = self.seats
+        card = GameObject.objects.filter(game=self.game, owner=a_gp, zone='hand').first()
+        card.zone = 'battlefield'
+        card.save()
+
+        def picture():
+            self.game.refresh_from_db()
+            return (
+                list(GameObject.objects.filter(game=self.game).order_by('id').values_list(
+                    'id', 'zone', 'zone_position', 'is_tapped', 'is_face_down', 'controller_id', 'counters')),
+                list(GamePlayer.objects.filter(game=self.game).order_by('id').values_list(
+                    'life', 'poison_counters', 'is_alive', 'counters')),
+                (self.game.status, self.game.turn_number, self.game.active_player_seat, self.game.current_phase,
+                 json.dumps(self.game.table_state, sort_keys=True)),
+                GameAction.objects.filter(game=self.game).count(),
+            )
+        before = picture()
+        target = {'object_id': str(card.id), 'zone': 'graveyard', 'target_seat': 0, 'delta': -5, 'count': 3, 'seat': 1,
+                  'counter_type': 'x', 'token_name': 'Intruso', 'phase': 'end', 'sides': 6, 'title': 'monarch',
+                  'color': 'red', 'text': 'oi', 'value': 'day', 'commander_id': str(card.id), 'absent': True}
+
+        async def body():
+            a = await self.enter(a_gp)
+            w, _ = await self.watch()
+            await self.read_until(a, 'presence', lambda m: m['watchers'])
+            await self.drain(a, 1)
+            for index, action in enumerate(sorted(consumers.GAME_ACTIONS)):
+                await w.send_json_to({'action': action, 'data': target, 'cid': 'intruso-%03d' % index})
+                reply = await self.read_until(w, 'action_result')
+                self.assertEqual((reply['action'], reply['cid']), (action, 'intruso-%03d' % index))
+                self.assertFalse(reply['result']['success'], action)
+                self.assertEqual(reply['result']['code'], 'spectator', action)
+                self.assertEqual(set(reply['result']), {'success', 'code', 'error'}, action)
+            for message in (
+                {'action': 'chat', 'message': 'oi da plateia'},
+                {'action': 'send_emote', 'data': {'emote': 'Eita', 'kind': 'eita'}},
+                {'action': 'create_arrows', 'data': {'arrows': [{'sourceCardId': str(card.id), 'targetType': 'player', 'targetId': 1}]}},
+                {'action': 'remove_arrow', 'data': {'arrow': {'sourceCardId': str(card.id), 'targetType': 'player', 'targetId': 1}}},
+                {'action': 'remove_arrows', 'data': {'sourceCardId': str(card.id)}},
+                {'action': 'clear_arrows'},
+                {'action': 'sync_stacks', 'data': {'stacks': [{'id': 1, 'cards': [str(card.id), str(card.id)]}]}},
+                {'action': 'presence', 'data': {'hover': str(card.id), 'emotes_off': True, 'viewing': {'zone': 'graveyard', 'seat': 0}}},
+                {'action': 'acao_inventada', 'data': {}},
+            ):
+                await w.send_json_to(message)
+            # O batimento continua valendo para quem assiste
+            await w.send_json_to({'action': 'ping', 't': 9})
+            self.assertEqual((await self.read_until(w, 'pong'))['t'], 9)
+            # Nada disso chegou ao jogador
+            seen = [json.loads(raw) for raw in await self.drain(a, 2)]
+            self.assertEqual([m['type'] for m in seen], ['pong'], seen)
+        self.run_async(body)
+        self.assertEqual(picture(), before)
+        self.assertNotIn(str(self.game.id), consumers._undo)
+        self.assertEqual(consumers._presence[self.key].keys(), {0})
+
+    def test_quem_assiste_aparece_para_os_jogadores_e_some_ao_sair(self):
+        a_gp, _ = self.seats
+        other = PlayerProfile.objects.create(nickname='Amiga-%s' % uuid.uuid4().hex[:6])
+        other_cookie = self.cookie_for(other)
+
+        async def body():
+            a = await self.enter(a_gp)
+            w, _ = await self.watch()
+            seen = await self.read_until(a, 'presence', lambda m: m['watchers'])
+            self.assertEqual(seen['watchers'], [self.watcher.nickname])
+            self.assertEqual(set(seen['seats']), {'0'})          # quem assiste nao ocupa assento
+            # Segunda aba do mesmo perfil nao conta duas vezes; outro perfil conta
+            w2, _ = await self.watch()
+            w3, _ = await self.watch(other_cookie)
+            seen = await self.read_until(a, 'presence', lambda m: len(m['watchers']) == 2)
+            self.assertEqual(sorted(seen['watchers']), sorted([self.watcher.nickname, other.nickname]))
+            # Quem assiste tambem recebe a lista
+            mine = await self.read_until(w, 'presence', lambda m: len(m['watchers']) == 2)
+            self.assertTrue(mine['seats']['0']['online'])
+            await w.disconnect()
+            await w2.disconnect()
+            await w3.disconnect()
+            gone = await self.read_until(a, 'presence', lambda m: not m['watchers'])
+            self.assertTrue(gone['seats']['0']['online'])
+        self.run_async(body)
+
+    def test_quem_assiste_e_derrubado_pelo_batimento_como_qualquer_conexao(self):
+        a_gp, _ = self.seats
+        old = (consumers.HEARTBEAT_SECONDS, consumers.HEARTBEAT_TIMEOUT)
+        consumers.HEARTBEAT_SECONDS, consumers.HEARTBEAT_TIMEOUT = 0.05, 0.25
+
+        async def body():
+            try:
+                a = await self.enter(a_gp)
+                w, _ = await self.watch()
+                await w.send_json_to({'action': 'ping', 't': 1})   # respondeu uma vez... e sumiu
+                await self.read_until(a, 'presence', lambda m: m['watchers'], limit=200)
+                gone = await self.read_until(a, 'presence', lambda m: not m['watchers'], limit=400)
+                self.assertTrue(gone['seats']['0']['online'])
+            finally:
+                consumers.HEARTBEAT_SECONDS, consumers.HEARTBEAT_TIMEOUT = old
         self.run_async(body)

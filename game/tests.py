@@ -479,3 +479,60 @@ class InsightsTests(TableTestCase):
         self.assertNotContains(response, 'Ritmo e tempo de cada um')
         self.assertNotContains(response, 'Maiores variações de vida')
         self.assertNotContains(response, 'Cartas mais mexidas')
+
+
+# PENDENCIAS: pagina da partida para quem assiste
+class SpectatorPageTests(TableTestCase):
+    """Quem tem o acesso da mesa e um perfil, mas nao esta sentado, abre a partida so para assistir."""
+
+    def setUp(self):
+        from .models import GameObject
+        self.ana, self.beto, self.visita = make_profile('Ana'), make_profile('Beto'), make_profile('Visita')
+        self.game, self.players = make_game([(self.ana, make_deck(self.ana, 'A')), (self.beto, make_deck(self.beto, 'B'))])
+        self.secret = make_card('Segredo da Mao da Ana', 'Instant')
+        GameObject.objects.create(game=self.game, card=self.secret, owner=self.players[0], controller=self.players[0], zone='hand')
+        self.url = reverse('game_play', args=[self.game.id])
+
+    def test_quem_nao_esta_sentado_abre_a_mesa_como_espectador(self):
+        self.login(self.visita)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'const mySeat = -1;')
+        self.assertContains(response, 'const IS_SPECTATOR = true;')
+        # A pagina nao leva carta de ninguem: o estado vem pelo WebSocket, ja filtrado
+        self.assertNotContains(response, self.secret.name)
+        self.assertNotIn('zones_data', response.context)
+
+    def test_quem_esta_sentado_continua_jogando(self):
+        self.login(self.beto)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'const mySeat = 1;')
+        self.assertContains(response, 'const IS_SPECTATOR = false;')
+        self.login(self.ana)
+        self.assertContains(self.client.get(self.url), 'const mySeat = 0;')
+
+    def test_sem_acesso_ou_sem_perfil_continua_barrado(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith('/login/'))
+        session = self.client.session
+        session[ACCESS_SESSION_KEY] = True
+        session.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith('/perfis/'))
+
+    def test_quem_assiste_nao_joga_nem_encerra_pela_pagina(self):
+        self.login(self.visita)
+        response = self.client.post(self.url, data='{"action": "change_life", "delta": -5}', content_type='application/json')
+        self.assertEqual(response.status_code, 403)
+        self.client.post(reverse('game_close', args=[self.game.id]))
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.status, 'active')
+
+    def test_partida_encerrada_sem_vencedor_leva_ao_resumo(self):
+        self.game.status = 'finished'
+        self.game.finished_at = timezone.now()
+        self.game.save()
+        self.login(self.visita)
+        self.assertRedirects(self.client.get(self.url), reverse('game_summary', args=[self.game.id]), fetch_redirect_response=False)
