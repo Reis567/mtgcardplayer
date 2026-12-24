@@ -349,6 +349,21 @@ def save_token_art(game_id, object_ids, art):
     update_table(game_id, change)
 
 
+# PENDENCIAS: o que cada um silenciou vale por conexao (aba ou aparelho), nao por assento. Com
+# duas abas ou dois aparelhos no mesmo perfil, a ultima que falasse mandava: uma aba antiga que
+# reconectava apagava o aviso "silenciou as reacoes" de quem tinha silenciado na outra, e ele so
+# voltava quando a pessoa recarregava a pagina. O assento aparece silenciado quando todas as
+# conexoes dele que ja disseram a preferencia estao silenciadas (se uma ainda mostra, ele ve).
+def seat_quiet(game_id, seat):
+    """(reacoes desligadas, voz desligada) do assento; None se nenhuma conexao dele disse ainda."""
+    told = [conn.quiet for conn in _game_conns.get(str(game_id), ())
+            if conn.seat == seat and conn.quiet is not None]
+    if not told:
+        return None
+    emotes_off = all(quiet[0] for quiet in told)
+    return emotes_off, all(quiet[1] if emotes_off else (quiet[0] or quiet[1]) for quiet in told)
+
+
 # PENDENCIAS: imagem de carta que nao carregou na tela de alguem. A pagina manda o endereco que
 # falhou e recebe as imagens de outras impressoes da mesma carta, mais o texto dela (para
 # desenhar a carta em texto se nenhuma imagem servir). So dados do banco de cartas, que
@@ -1020,6 +1035,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
     _joined = False
     _present = False
     watcher = None        # PENDENCIAS: {'id', 'name'} quando a conexao e de quem so assiste
+    quiet = None          # PENDENCIAS: (reacoes desligadas, voz desligada) ditas por esta conexao
 
     async def connect(self):
         self.game_id = self.scope['url_route']['kwargs']['game_id']
@@ -1106,7 +1122,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         if self.watcher:   # PENDENCIAS: nao ha assento a liberar, mas a mesa e avisada
             return True
         presence_leave(self.game_id, self.seat)
+        quiet = seat_quiet(self.game_id, self.seat)   # PENDENCIAS: saiu uma aba; vale o que as outras disseram
+        if quiet is not None:
+            presence_update(self.game_id, self.seat, {'emotes_off': quiet[0], 'voice_off': quiet[1]})
         return True
+
+    # PENDENCIAS: guarda o que ESTA conexao silenciou e devolve o recado com o valor do assento
+    def quiet_of_seat(self, payload):
+        if not isinstance(payload, dict) or not ('emotes_off' in payload or 'voice_off' in payload):
+            return payload
+        mine = self.quiet or (False, False)
+        self.quiet = (bool(payload['emotes_off']) if 'emotes_off' in payload else mine[0],
+                      bool(payload['voice_off']) if 'voice_off' in payload else mine[1])
+        seat = seat_quiet(self.game_id, self.seat) or self.quiet
+        return {**payload, 'emotes_off': seat[0], 'voice_off': seat[1]}
 
     async def disconnect(self, close_code):
         if not self._joined:
@@ -3247,7 +3276,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             self._presence_count = getattr(self, '_presence_count', 0) + 1
             if self._presence_count > 20:
                 return
-            payload = content.get('data')
+            payload = self.quiet_of_seat(content.get('data'))   # PENDENCIAS: silenciado vale por conexao
             if isinstance(payload, dict) and presence_update(self.game_id, self.seat, payload):
                 await self.broadcast_presence()
             return

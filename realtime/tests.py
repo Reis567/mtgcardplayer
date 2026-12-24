@@ -970,3 +970,108 @@ class CardArtTests(TransactionTestCase):
                 if message['type'] == 'pong' and message.get('t') == 78:
                     break
         self.run_async(body)
+
+
+class QuietBadgeTests(TransactionTestCase):
+    """O aviso "silenciou as reacoes" chega na hora, para quem ja esta e para quem entra depois."""
+
+    setUp = GameSocketTests.setUp
+    cookie = GameSocketTests.cookie
+    socket = GameSocketTests.socket
+    read_until = GameSocketTests.read_until
+    enter = GameSocketTests.enter
+    run_async = GameSocketTests.run_async
+    cookie_for = SpectatorTests.cookie_for
+    watch = SpectatorTests.watch
+
+    async def say(self, comm, **prefs):
+        await comm.send_json_to({'action': 'presence', 'data': prefs})
+
+    async def seen(self, comm, emotes_off, voice_off=None, seat='0'):
+        """A proxima presenca em que o assento aparece com esse estado."""
+        def right(message):
+            info = message['seats'].get(seat) or {}
+            return info.get('emotes_off') is emotes_off and (voice_off is None or info.get('voice_off') is voice_off)
+        return await self.read_until(comm, 'presence', right)
+
+    def test_silenciar_e_voltar_aparecem_na_hora_e_para_quem_entra_depois(self):
+        a_gp, b_gp = self.seats
+        watcher = PlayerProfile.objects.create(nickname='Plateia-%s' % uuid.uuid4().hex[:6])
+        watcher_cookie = self.cookie_for(watcher)
+
+        async def body():
+            a = await self.enter(a_gp)
+            b = await self.enter(b_gp)
+            await self.say(a, emotes_off=False, voice_off=False)   # o que a pagina manda ao conectar
+            await self.say(a, emotes_off=True, voice_off=False)    # marcou "silenciar reacoes"
+            await self.seen(b, True)
+            await self.seen(a, True)
+            # Quem entra depois (outra aba do outro jogador e alguem assistindo) ja recebe o aviso
+            late = await self.enter(b_gp)
+            await self.seen(late, True)
+            w, _ = await self.watch(watcher_cookie)
+            await self.seen(w, True)
+            # Desmarcou: some na hora para todos
+            await self.say(a, emotes_off=False, voice_off=False)
+            for comm in (b, late, w):
+                await self.seen(comm, False, False)
+            # So a voz desligada tambem chega
+            await self.say(a, voice_off=True)
+            await self.seen(b, False, True)
+        self.run_async(body)
+
+    def test_duas_abas_do_mesmo_jogador_nao_apagam_o_aviso_uma_da_outra(self):
+        a_gp, b_gp = self.seats
+
+        async def body():
+            b = await self.enter(b_gp)
+            a1 = await self.enter(a_gp)
+            await self.say(a1, emotes_off=True, voice_off=False)
+            await self.seen(b, True)
+            # Outra aba do mesmo jogador entra e ainda nao disse nada: o aviso continua
+            a2 = await self.enter(a_gp)
+            joined = await self.read_until(b, 'presence', lambda m: m['seats']['0']['n'] == 2)
+            self.assertTrue(joined['seats']['0']['emotes_off'])
+            # Essa aba mostra as reacoes: o jogador ve, entao o aviso sai...
+            await self.say(a2, emotes_off=False, voice_off=True)
+            await self.seen(b, False, True)
+            # ...a primeira repete o que ja tinha dito (reconexao): nada muda
+            await self.say(a1, emotes_off=True, voice_off=False)
+            await self.say(b, hover=None)
+            self.assertEqual(consumers.seat_quiet(self.game.id, 0), (False, True))
+            # A segunda tambem silencia: agora ninguem ve
+            await self.say(a2, emotes_off=True)
+            await self.seen(b, True)
+            # A segunda volta a mostrar e depois fecha: sobra so a aba silenciada, o aviso volta
+            await self.say(a2, emotes_off=False)
+            await self.seen(b, False)
+            await a2.disconnect()
+            gone = await self.read_until(b, 'presence', lambda m: m['seats']['0']['n'] == 1)
+            self.assertTrue(gone['seats']['0']['emotes_off'])
+            # O outro assento nunca foi tocado
+            self.assertFalse(gone['seats']['1']['emotes_off'])
+        self.run_async(body)
+
+    def test_valores_estranhos_nao_quebram_e_quem_assiste_nao_silencia_ninguem(self):
+        a_gp, b_gp = self.seats
+        watcher = PlayerProfile.objects.create(nickname='Plateia-%s' % uuid.uuid4().hex[:6])
+        watcher_cookie = self.cookie_for(watcher)
+
+        async def body():
+            a = await self.enter(a_gp)
+            b = await self.enter(b_gp)
+            w, _ = await self.watch(watcher_cookie)
+            for odd in ({'emotes_off': 'sim'}, {'emotes_off': None}, {'emotes_off': [1], 'voice_off': {'a': 1}},
+                        {'voice_off': 0}, {'emotes_off': 0}):
+                await self.say(a, **odd)
+            await self.say(w, emotes_off=True, voice_off=True)
+            await a.send_json_to({'action': 'ping', 't': 5})
+            await self.read_until(a, 'pong')
+            await w.send_json_to({'action': 'ping', 't': 6})
+            await self.read_until(w, 'pong')
+            self.assertEqual(consumers.seat_quiet(self.game.id, 0), (False, False))
+            self.assertIsNone(consumers.seat_quiet(self.game.id, 1))
+            snapshot = consumers.presence_snapshot(self.game.id)
+            self.assertEqual({seat: (info['emotes_off'], info['voice_off']) for seat, info in snapshot.items()},
+                             {'0': (False, False), '1': (False, False)})
+        self.run_async(body)

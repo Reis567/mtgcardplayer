@@ -9769,6 +9769,42 @@
             }, true);
         }
 
+        // ===== PENDENCIAS: "silenciou as reacoes" sempre em dia =====
+        // A preferencia fica no navegador (localStorage) e cada aba avisa a mesa. Uma aba aberta
+        // antes da mudanca guardava o valor antigo e, ao reconectar, avisava errado: agora toda
+        // aba acompanha a mudanca feita em outra e confere o valor guardado antes de avisar.
+        function syncReactionPrefs() {
+            let muted = emoteMuted, voice = reactionVoiceOn;
+            try {
+                muted = localStorage.getItem('mtg-mute-emotes') === 'true';
+                voice = localStorage.getItem('mtg-reaction-voice') !== 'off';
+            } catch (e) { return false; }
+            if (muted === emoteMuted && voice === reactionVoiceOn) return false;
+            emoteMuted = muted;
+            reactionVoiceOn = voice;
+            const muteBox = document.getElementById('muteEmotesCheckbox');
+            if (muteBox) muteBox.checked = emoteMuted;
+            const voiceBox = document.getElementById('reactionVoiceCheckbox');
+            if (voiceBox) voiceBox.checked = reactionVoiceOn;
+            if (!reactionVoiceOn && 'speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+            return true;
+        }
+
+        const announceMyPrefsBeforeSync = announceMyPrefs;
+        announceMyPrefs = function() {
+            syncReactionPrefs();
+            return announceMyPrefsBeforeSync();
+        };
+
+        window.addEventListener('storage', function(e) {
+            if (e.key !== null && e.key !== 'mtg-mute-emotes' && e.key !== 'mtg-reaction-voice') return;
+            if (syncReactionPrefs()) announceMyPrefsBeforeSync();
+        });
+        // A aba que volta a ficar visivel (celular acordando) confere de novo
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden && syncReactionPrefs()) announceMyPrefsBeforeSync();
+        });
+
         // ===== PENDENCIAS: ordem a mao nas janelas de cemiterio, exilio e biblioteca =====
         // Arrastar uma carta para outro lugar DENTRO da janela muda a ordem so na tela de quem
         // arrastou: a ordem real da pilha nao muda, nada vai ao servidor nem ao registro. A ordem
