@@ -320,6 +320,8 @@
                     <button type="button" class="btn btn-ghost" id="playBlocked" title="Este deck ainda não pode ir para a mesa: veja o que falta">{% icon 'sword' %} Levar para a mesa</button>
                     {% endif %}
                     {% endif %}
+                    {# BOT-TELA: testar este deck sozinho, contra os bots #}
+                    {% if not deck.is_archived and check.is_valid %}<a href="{% url 'solo_new' %}?deck={{ deck.id }}" class="btn btn-ghost" id="soloButton">{% icon 'robot' %} Jogar contra a máquina</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
