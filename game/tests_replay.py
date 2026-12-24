@@ -250,6 +250,16 @@ class ReplayPageTests(ReplayBase):
         self.assertEqual(self.client.get(reverse('game_summary', args=[self.game.id])).status_code, 200)
         self.assertContains(self.client.get(reverse('game_summary', args=[self.game.id])), url)
 
+    def test_tela_de_fim_da_mesa_traz_o_desfazer_e_o_caminho_do_replay(self):
+        """Achado REPLAY-9: a tela de fim cobre a mesa; o desfazer e o replay ficam nela."""
+        self.login(PlayerProfile.objects.create(nickname='Plateia'))
+        response = self.client.get(reverse('game_play', args=[self.game.id]))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        overlay = html[html.index('id="winnerOverlay"'):html.index('<!-- Ajuste de marcador do jogador -->')]
+        self.assertRegex(overlay, r'id="winnerUndoBtn"[^>]*onclick="undoLast\(\)"[^>]*hidden')
+        self.assertIn(reverse('game_replay', args=[self.game.id]), overlay)
+
     def test_partida_em_andamento_vai_ate_o_ultimo_turno_terminado(self):
         card = self.play()
         self.login(self.a.player)

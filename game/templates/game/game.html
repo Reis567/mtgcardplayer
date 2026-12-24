@@ -1179,6 +1179,12 @@
         .winner-eyebrow { font-size: .72rem; font-weight: 600; letter-spacing: .3em; text-transform: uppercase; color: var(--brass); animation: rise .5s var(--ease) .14s both; }
         .winner-overlay h1 { font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.1; margin-bottom: 26px; animation: rise .5s var(--ease) .2s both; }
         .winner-overlay a { min-height: 46px; padding: 0 26px; font-size: .98rem; animation: rise .5s var(--ease) .28s both; }
+        /* REPLAY: na tela de fim, desfazer o golpe final (so quem o deu) e abrir o replay */
+        .winner-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; padding: 0 14px; animation: rise .5s var(--ease) .34s both; }
+        .winner-more button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 18px; font-size: .9rem; font-weight: 600; white-space: nowrap; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; transition: background .16s, border-color .16s; }
+        .winner-more button:hover { background: var(--ink-4); border-color: #3b4d49; }
+        .winner-more button[hidden] { display: none; }
+        .winner-more button .icon { color: var(--brass); }
 
         .loading-overlay { position: fixed; inset: 0; z-index: 1500; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; background: var(--ink-1); color: var(--bone-3); font-size: .84rem; }
         .loading-overlay.hidden { display: none; }
@@ -2606,6 +2612,11 @@
         <div class="winner-eyebrow">Fim de jogo</div>
         <h1 id="winnerText">Vencedor!</h1>
         <a id="lobbyLink" href="/lobby/">{% icon 'arrow-left' %} Voltar ao lobby</a>
+        {# REPLAY: desfazer o golpe final dado por engano (so quem o deu, enquanto o desfazer existir) e ver o replay #}
+        <div class="winner-more">
+            <button type="button" id="winnerUndoBtn" onclick="undoLast()" hidden>{% icon 'arrow-counter-clockwise' %} Desfazer a última jogada</button>
+            <button type="button" id="winnerReplayBtn" onclick="location.href = '{% url 'game_replay' game.id %}'">{% icon 'film-strip' %} Ver o replay</button>
+        </div>
     </div>
 
     <!-- Ajuste de marcador do jogador -->
@@ -3732,6 +3743,21 @@
                     if (winnerAvatar && !winnerAvatar.firstChild) winnerAvatar.innerHTML = UI.avatar(winner, 'xl');
                     document.getElementById('winnerOverlay').classList.add('show');
                 }
+            }
+            {
+                // REPLAY: a tela de fim acompanha a partida. Quem deu o golpe final ve o
+                // desfazer nela (a tela cobre o botao da mesa); se a partida volta a ativa
+                // (golpe desfeito, vida corrigida), a tela sai sozinha em todas as pontas.
+                const endOverlay = document.getElementById('winnerOverlay');
+                const ended = gameState.status === 'finished' && !!gameState.winner_id;
+                if (!ended && endOverlay.classList.contains('show')) {
+                    endOverlay.classList.remove('show');
+                    document.getElementById('winnerAvatar').innerHTML = '';
+                    showToast('O fim de jogo foi desfeito: a partida continua.', false, 5000);
+                }
+                const endUndo = document.getElementById('winnerUndoBtn');
+                endUndo.hidden = !(ended && canUndo());
+                if (!endUndo.hidden) endUndo.title = `Desfazer: ${gameState.undo.label}`;
             }
 
             // Marcadores por jogador: o valor vem do servidor (todos veem o mesmo),
