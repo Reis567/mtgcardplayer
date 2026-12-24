@@ -1621,14 +1621,6 @@
         body.is-spectator .daynight-chip, body.is-spectator .player-avatar, body.is-spectator .commander-tax,
         body.is-spectator .arrows-svg line { pointer-events: none !important; }
         body.is-spectator .phase-btn { cursor: default; }
-        /* REPLAY: quem assiste, no toque: a barra e o menu do celular nao oferecem jogada e dizem que ele so assiste */
-        body.is-spectator .tq-bar .tq-next, body.is-spectator .tq-bar .tq-pass { display: none !important; }
-        body.is-spectator .tq-sheet h4.tq-one-only, body.is-spectator .tq-sheet .tq-phases.tq-one-only { display: none !important; }
-        body.is-spectator .tq-acts:empty { display: none; }
-        .tq-bar .spectator-tag { flex: none; height: 44px; padding: 0 12px; border-radius: 10px; font-size: .84rem; }
-        .tq-bar .spectator-tag span { display: inline; }
-        /* a dica de quem assiste fica embaixo (ele nao tem mao ali) e atras das folhas, sem cobrir a faixa de jogadores */
-        .tq-hint.is-watch { top: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 1680; }
         @media (max-width: 1100px) { .watch-top .wt-names, .watch-top .wt-label { display: none; } }
         @media (max-width: 640px) { .spectator-tag span { display: none; } .spectator-tag { padding: 5px 8px; } }
 
@@ -11872,11 +11864,6 @@
                     <button type="button" class="tq-pass" onclick="nextTurn()" title="Passar o turno">${UI.icon('skip-forward')}<span>Passar</span></button>
                     <button type="button" class="tq-more" onclick="TQ.openMenu()" title="Menu da mesa" aria-label="Menu da mesa">${UI.icon('dots-three')}</button>`;
                 header.appendChild(el.bar);
-                if (IS_SPECTATOR) {
-                    // REPLAY: no lugar de "Passar", a etiqueta de quem so assiste
-                    el.bar.querySelector('.tq-pass').insertAdjacentHTML('afterend',
-                        `<span class="spectator-tag" title="Você não está sentado nesta partida: só assiste.">${UI.icon('eye')}<span>Assistindo</span></span>`);
-                }
 
                 const more = document.createElement('button');
                 more.type = 'button';
@@ -11946,11 +11933,6 @@
 
             function applyView() {
                 if (!findPlayerBySeat(st.view)) st.view = mySeat;
-                if (IS_SPECTATOR && !findPlayerBySeat(st.view)) {
-                    // REPLAY: quem assiste nao tem assento: comeca vendo a mesa de quem esta na vez
-                    const first = findPlayerBySeat(gameState.active_player_seat) || (gameState.players || [])[0];
-                    if (first) st.view = Number(first.seat_position);
-                }
                 document.querySelectorAll('#playersGrid .player-area').forEach(area => {
                     area.classList.toggle('tq-shown', Number(area.dataset.seat) === st.view);
                 });
@@ -12051,9 +12033,7 @@
             function openMenu() {
                 if (!gameState) return;
                 const canFull = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
-                let items = MENU_ITEMS.filter(item => (item[3] !== 'full' || canFull) && (item[3] !== 'arrows' || arrows.length > 0));
-                // REPLAY: para quem assiste ficam so os itens que nao mexem na partida
-                if (IS_SPECTATOR) items = items.filter(item => /^(toggleSidebar|openGuideModal|openKeywordsModal|openSettingsModal|toggleFullscreen|location\.href)/.test(item[2]));
+                const items = MENU_ITEMS.filter(item => (item[3] !== 'full' || canFull) && (item[3] !== 'arrows' || arrows.length > 0));
                 const phases = PHASES.map(phase =>
                     `<button type="button" data-phase="${phase}" onclick="TQ.phase('${phase}')">${escapeHtml(PHASE_LABELS[phase] || phase)}</button>`).join('');
                 openSheet('menu', `
@@ -12350,7 +12330,6 @@
                     add('copy', 'Criar cópia', 'copy');
                     add('dots-three', 'Mais...', 'more');
                 }
-                if (IS_SPECTATOR) acts.length = 0;   // REPLAY: quem assiste so ve a carta
 
                 // trocar de fileira sem arrastar: os botoes viram a escolha da fileira
                 const picking = rowPick === card.id && ctx.mine && ctx.zone === 'battlefield';
@@ -12736,19 +12715,13 @@
             // Primeira vez no toque: uma dica curta, que nao pede nada e some sozinha
             function firstHint() {
                 if (!touchUi() || !gameState) return;
-                // REPLAY: quem assiste recebe a dica dele (nao age nem arrasta), guardada a parte
-                const hintKey = IS_SPECTATOR ? 'tq-hint-watch' : 'tq-hint';
                 try {
-                    if (localStorage.getItem(hintKey) === '1') return;
-                    localStorage.setItem(hintKey, '1');
+                    if (localStorage.getItem('tq-hint') === '1') return;
+                    localStorage.setItem('tq-hint', '1');
                 } catch (err) { return; }
                 const hint = document.createElement('div');
                 hint.className = 'tq-hint';
                 hint.innerHTML = `${UI.icon('hand-tap')}<span>Toque na carta para ver e agir. Segure e arraste para mover.</span>`;
-                if (IS_SPECTATOR) {
-                    hint.classList.add('is-watch');
-                    hint.innerHTML = `${UI.icon('eye')}<span>Você está assistindo. Toque num jogador para ver a mesa dele e numa carta para vê-la de perto.</span>`;
-                }
                 body.appendChild(hint);
                 setTimeout(() => {
                     hint.classList.add('is-leaving');
@@ -12801,7 +12774,6 @@
                 if (cur.ctx) { cardTap(cur.ctx); return; }
                 if (st.sheet && st.sheet.kind === 'card') closeSheet('card');
                 if (!touchUi()) return;
-                if (IS_SPECTATOR && cur.lifeEl) return;   // REPLAY: quem assiste nao abre a folha de vida
                 if (cur.lifeEl) {
                     const area = cur.lifeEl.closest('.player-area');
                     // o clique que o navegador manda depois cairia no fundo escuro e fecharia a folha
