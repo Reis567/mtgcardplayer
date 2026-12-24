@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load card_filters %}
 {% block title %}Cartas - New XMagé{% endblock %}
 {% block navbar %}{% include 'includes/navbar.html' with active_page='cards' %}{% endblock %}
 
@@ -80,24 +81,47 @@
     .cat-mana { display: inline-flex; align-items: center; }
     .cat-mana .mana { width: 15px; height: 15px; margin: 0 1px; }
     .cat-type { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; }
-    .cat-extra { display: none; }
+    /* Na grade o nome e o custo continuam sendo as duas colunas de .cat-info; o resto e so da lista */
+    .cl-head { display: contents; }
+    .cl-text, .cl-side, .cl-faces { display: none; }
+    .cl-slash { margin: 0 3px; font-size: .7rem; font-weight: 700; color: var(--bone-3); }
 
     /* Carta no catalogo: lista */
-    .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; border: var(--bw) solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
-    .is-list .cat-card { display: flex; align-items: center; gap: 14px; padding: 7px 16px; border-bottom: 2px solid var(--line-soft); transition: background .14s; }
+    /* PAGINAS: lista feita para ler. Cada linha: miniatura da carta, nome forte com o custo
+       logo ao lado, linha de tipo, o texto de regras em ate duas linhas e, na ponta, forca e
+       resistencia (ou lealdade), identidade de cor, raridade e colecao. A lista tem largura
+       maxima de leitura: nada de vao entre o nome e o resto. */
+    .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; max-width: 760px; border: var(--bw) solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
+    .is-list .cat-card { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 16px; padding: 10px 18px 10px 14px; border-bottom: 2px solid var(--line-soft); transition: background .12s; }
+    .is-list .cat-card:nth-child(even) { background: rgba(255, 255, 255, .022); }
     .is-list .cat-card:last-child { border-bottom: 0; }
-    .is-list .cat-card:hover { background: var(--line-soft); }
-    .is-list .card-art { width: 34px; flex: none; box-shadow: none; }
-    .is-list .cat-card:hover .card-art { transform: none; box-shadow: none; }
+    .is-list .cat-card:hover, .is-list .cat-card:focus-visible { background: var(--ink-3); outline: 0; box-shadow: inset 4px 0 0 var(--brass); }
+    .is-list .card-art { width: 62px; box-shadow: 0 0 0 2px var(--tinta); }
+    .is-list .cat-card:hover .card-art { transform: none; box-shadow: 0 0 0 2px var(--tinta); }
     .is-list .cat-noimg { font-size: 0; padding: 0; gap: 0; border: 0; }
-    .is-list .cat-noimg .icon { width: 16px; height: 16px; }
-    .is-list .cat-info { flex: 1; min-width: 0; margin: 0; grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) 120px minmax(0, 3fr); gap: 14px; }
-    .is-list .cat-info .card-tile-name { grid-column: 1; grid-row: 1; }
-    .is-list .cat-type { grid-column: 2; grid-row: 1; }
-    .is-list .cat-mana { grid-column: 3; grid-row: 1; justify-content: flex-end; }
-    .is-list .cat-extra { display: block; grid-column: 4; grid-row: 1; text-align: right; }
+    .is-list .cat-noimg .icon { width: 22px; height: 22px; }
+    .is-list .cat-info { min-width: 0; margin: 0; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head side" "type side" "text side"; gap: 3px 22px; align-items: start; }
+    .is-list .cl-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; min-width: 0; }
+    .is-list .cl-name { flex: 0 1 auto; min-width: 0; font-size: 1.04rem; font-weight: 800; line-height: 1.25; letter-spacing: -.005em; color: var(--bone); white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+    .is-list .cl-back { display: inline; font-weight: 600; color: var(--bone-2); }
+    .is-list .cl-cost { flex: none; }
+    .is-list .cl-cost .mana { width: 17px; height: 17px; margin: 0 1px; }
+    .is-list .cl-faces { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 1px 7px; font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bone-2); border: 1.5px solid var(--line); border-radius: 999px; }
+    .is-list .cl-faces .icon { width: 11px; height: 11px; }
+    .is-list .cl-type { grid-area: type; grid-column: auto; min-width: 0; font-size: .86rem; font-weight: 600; color: var(--bone-2); }
+    .is-list .cl-type .gem { display: none; }
+    .is-list .cl-text { grid-area: text; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: .86rem; font-weight: 400; line-height: 1.42; color: var(--bone-2); overflow-wrap: anywhere; }
+    .is-list .cl-text .mana { width: 13px; height: 13px; margin: 0 1px; vertical-align: -.15em; box-shadow: 0 0 0 1px var(--tinta); }
+    .cl-dot { display: inline-block; width: 4px; height: 4px; margin: 0 8px; border-radius: 50%; background: var(--ink-4); vertical-align: .22em; }
+    .is-list .cl-side { grid-area: side; align-self: center; display: flex; flex-direction: column; align-items: flex-end; gap: 7px; min-width: 76px; }
+    .cl-pt { font-size: 1.02rem; font-weight: 800; line-height: 1; color: var(--bone); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cl-pt small { margin-right: 5px; font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--bone-3); }
+    .cl-ci { display: inline-flex; align-items: center; }
+    .cl-ci .mana { width: 14px; height: 14px; margin: 0 0 0 2px; }
+    .cl-set { display: inline-flex; align-items: center; gap: 6px; font-size: .7rem; font-weight: 600; letter-spacing: .06em; color: var(--bone-3); white-space: nowrap; }
+    .cl-set .gem { width: 7px; height: 7px; }
 
-    .cat-preview { position: fixed; z-index: 90; width: 244px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+    .cat-preview { position: fixed; z-index: 90; width: 300px; pointer-events: none; opacity: 0; transition: opacity .12s; }
     .cat-preview.is-on { opacity: 1; }
 
     .cat-overlay { display: none; }
@@ -123,11 +147,22 @@
         .cat-tools { flex-wrap: wrap; }
         .cat-tools .tabs { order: 1; margin-left: auto; }
         .cat-tools .select { order: 2; flex: 1 1 40%; min-width: 0; }
-        .is-list .cat-info { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; }
-        .is-list .cat-type { grid-column: 1; grid-row: 2; }
-        .is-list .cat-mana { grid-column: 2; grid-row: 1; }
-        .is-list .cat-extra { grid-column: 2; grid-row: 2; }
-        .is-list .cat-card { padding: 8px 12px; gap: 11px; }
+        /* PAGINAS: no celular a linha vira um cartao compacto de duas linhas:
+           nome + custo em cima; tipo + forca/resistencia e raridade embaixo */
+        .is-list .cat-card { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 8px 12px 8px 10px; }
+        .is-list .card-art { width: 44px; }
+        .is-list .cat-info { grid-template-areas: "head head" "type side"; gap: 4px 10px; align-items: center; }
+        .is-list .cl-head { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
+        .is-list .cl-name { display: block; white-space: nowrap; text-overflow: ellipsis; font-size: .98rem; }
+        .is-list .cl-cost .mana { width: 15px; height: 15px; }
+        .is-list .cl-faces { display: none; }
+        .is-list .cl-type { font-size: .8rem; }
+        .is-list .cl-text { display: none; }
+        .is-list .cl-side { flex-direction: row; align-items: center; gap: 9px; min-width: 0; }
+        .is-list .cl-ci { display: none; }
+        .is-list .cl-set b { display: none; }
+        .cl-pt { font-size: .9rem; }
+        .cl-pt small { display: none; }
     }
 </style>
 {% endblock %}
@@ -317,21 +352,32 @@
             {% if cards %}
             <div class="card-grid {% if view_mode == 'list' %}is-list{% endif %}" id="cardsGrid">
                 {% for card in cards %}
+                {# PAGINAS: a mesma marcacao serve a grade e a lista; as partes .cl-* so aparecem na lista #}
+                {% with faces=card.name|name_faces %}
                 <a href="{% url 'card_detail' card_id=card.id %}" class="card-tile cat-card" title="{{ card.name }}" {% if card.image_normal %}data-preview="{{ card.image_normal }}"{% endif %}>
                     <span class="card-art">
                         {% if card.image_normal %}
-                        <img src="{{ card.image_normal }}" alt="" loading="lazy">
+                        <img src="{{ card.image_normal }}" {% if card.image_small %}srcset="{{ card.image_small }} 146w, {{ card.image_normal }} 488w" sizes="{% if view_mode == 'list' %}62px{% else %}(max-width: 720px) 46vw, 230px{% endif %}"{% endif %} alt="" loading="lazy">
                         {% else %}
                         <span class="cat-noimg">{% icon 'cards' %}{{ card.name }}</span>
                         {% endif %}
                     </span>
                     <span class="cat-info">
-                        <span class="card-tile-name truncate">{{ card.name }}</span>
-                        <span class="cat-mana">{{ card.mana_cost|mana }}</span>
-                        <span class="card-tile-meta cat-type"><span class="gem rarity-{{ card.rarity }}" title="{{ card.rarity|title }}"></span><span class="truncate">{{ card.type_line }}</span></span>
-                        <span class="card-tile-meta cat-extra truncate">{{ card.set_code|upper }}{% if card.power and card.toughness %} &middot; {{ card.power }}/{{ card.toughness }}{% elif card.loyalty %} &middot; lealdade {{ card.loyalty }}{% endif %}</span>
+                        <span class="cl-head">
+                            <span class="card-tile-name truncate cl-name">{{ faces.0 }}{% if faces.1 %}<span class="cl-back"> // {{ faces.1 }}</span>{% endif %}</span>
+                            <span class="cat-mana cl-cost">{{ card.mana_cost|cost_faces }}</span>
+                            {% if card.back_face_image_normal %}<span class="cl-faces" title="Carta de duas faces">{% icon 'swap' %} 2 faces</span>{% endif %}
+                        </span>
+                        <span class="card-tile-meta cat-type cl-type"><span class="gem rarity-{{ card.rarity }}" title="{{ card.get_rarity_display }}"></span><span class="truncate">{{ card.type_line }}</span></span>
+                        <span class="cl-text">{{ card|rules_line }}</span>
+                        <span class="cl-side">
+                            {% if card.power and card.toughness %}<b class="cl-pt" title="Poder e resistência">{{ card.power }}/{{ card.toughness }}</b>{% elif card.loyalty %}<b class="cl-pt" title="Lealdade"><small>Lealdade</small>{{ card.loyalty }}</b>{% endif %}
+                            <span class="cl-ci" title="Identidade de cor">{{ card.color_identity|pips }}</span>
+                            <span class="cl-set" title="{{ card.get_rarity_display }} &middot; {{ card.set_name }}"><span class="gem rarity-{{ card.rarity }}"></span><b>{{ card.set_code|upper }}</b></span>
+                        </span>
                     </span>
                 </a>
+                {% endwith %}
                 {% endfor %}
             </div>
 
@@ -472,6 +518,10 @@
             var view = button.dataset.view;
             document.querySelectorAll('.view-btn').forEach(function (b) { b.classList.toggle('is-active', b === button); });
             if (grid) grid.classList.toggle('is-list', view === 'list');
+            // PAGINAS: a lista pede a miniatura pequena; a grade, a imagem normal
+            if (grid) grid.querySelectorAll('.card-art img[srcset]').forEach(function (img) {
+                img.sizes = view === 'list' ? '62px' : '(max-width: 720px) 46vw, 230px';
+            });
             viewInput.value = view === 'list' ? 'list' : '';
             viewInput.disabled = view !== 'list';
 
@@ -496,8 +546,11 @@
             var row = grid.classList.contains('is-list') && event.target.closest('.cat-card[data-preview]');
             if (!row) { preview.classList.remove('is-on'); return; }
             if (previewImg.getAttribute('src') !== row.dataset.preview) previewImg.src = row.dataset.preview;
-            var width = 244, height = 340;
-            var x = event.clientX + 26;
+            var width = 300, height = 418;
+            // PAGINAS: a carta grande fica ao lado da lista (na margem livre), nao em cima do texto
+            var box = grid.getBoundingClientRect();
+            var x = box.right + 18;
+            if (x + width > window.innerWidth - 10) x = event.clientX + 26;
             if (x + width > window.innerWidth - 10) x = event.clientX - width - 26;
             var y = Math.min(Math.max(10, event.clientY - height / 2), window.innerHeight - height - 10);
             preview.style.left = x + 'px';
