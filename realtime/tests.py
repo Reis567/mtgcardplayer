@@ -1075,3 +1075,375 @@ class QuietBadgeTests(TransactionTestCase):
             self.assertEqual({seat: (info['emotes_off'], info['voice_off']) for seat, info in snapshot.items()},
                              {'0': (False, False), '1': (False, False)})
         self.run_async(body)
+
+
+# ---------------------------------------------------------------- CONFORTO
+# CONFORTO: testes do pacote "conforto de jogo" (vida digitada, marcadores com nome,
+# compra automatica, mulligan London, respondo / sem resposta, atacantes e turno alheio).
+class ConfortoTests(TransactionTestCase):
+    def setUp(self):
+        for store in (consumers._presence, consumers._game_conns, consumers._recent_cids, consumers._undo,
+                      consumers._responses):
+            store.clear()
+        self.game, self.seats = make_game(players=3, hand=7, library=20)
+        self.a, self.b, self.c = self.seats
+
+    def act(self, gp, action, data=None, cid=None, consumer=None):
+        consumer = consumer or self.consumer(gp)
+        run = consumers.GameConsumer.__dict__['execute_game_action'].func
+        return run(consumer, action, {} if data is None else data, cid)
+
+    def consumer(self, gp):
+        consumer = consumers.GameConsumer()
+        consumer.game_id = str(gp.game_id)
+        consumer.player_id = str(gp.player_id)
+        consumer.seat = gp.seat_position
+        return consumer
+
+    def state(self, gp=None):
+        gp = gp or self.a
+        return consumers.GameConsumer.__dict__['get_game_state'].func(self.consumer(gp))
+
+    def table(self, game=None):
+        return Game.objects.get(id=(game or self.game).id).table_state
+
+    def zone(self, gp, zone):
+        return list(GameObject.objects.filter(game=gp.game, owner=gp, zone=zone).order_by('zone_position'))
+
+    def log_texts(self, game=None):
+        return list(GameAction.objects.filter(game=game or self.game).values_list('display_text', flat=True))
+
+    def to_field(self, gp, count=1):
+        cards = self.zone(gp, 'hand')[:count]
+        for card in cards:
+            self.assertTrue(self.act(gp, 'move_card', {'object_id': str(card.id), 'zone': 'battlefield'})['success'])
+        return cards
+
+    # ----- vida
+    def test_vida_digitada_vale_como_uma_mudanca_so(self):
+        before = GameAction.objects.filter(game=self.game, action_type='life_change').count()
+        result = self.act(self.a, 'change_life', {'target_seat': 1, 'value': 33})
+        self.assertEqual((result['success'], result['new_life']), (True, 33))
+        self.assertEqual(GameAction.objects.filter(game=self.game, action_type='life_change').count(), before + 1)
+        self.assertIn(f"{self.b.player.nickname}: 40 -> 33", self.log_texts())
+        # Diferenca (o -7 digitado) continua valendo, e valor estranho nao mexe em nada
+        self.assertEqual(self.act(self.a, 'change_life', {'target_seat': 1, 'delta': -7})['new_life'], 26)
+        self.assertEqual(self.act(self.a, 'change_life', {'target_seat': 1, 'value': {'x': 1}})['new_life'], 26)
+        self.assertEqual(self.act(self.a, 'change_life', {'target_seat': 1, 'value': 10 ** 12})['new_life'], 9999)
+
+    # ----- marcadores com nome
+    def test_marcador_com_nome_e_do_proprio_jogador_e_todos_veem(self):
+        for _ in range(3):
+            self.assertTrue(self.act(self.a, 'named_counter', {'kind': 'rad', 'delta': 1})['success'])
+        self.assertEqual(self.act(self.a, 'named_counter', {'kind': 'rad', 'delta': -1})['value'], 2)
+        self.assertEqual(self.act(self.a, 'named_counter', {'kind': 'energy', 'delta': -5})['value'], 0)   # nao fica negativo
+        # Nao existe "marcar no outro": o pedido vale sempre para quem pediu, venha o que vier
+        self.act(self.b, 'named_counter', {'kind': 'storm', 'delta': 4, 'target_seat': 0, 'seat': 0})
+        for viewer in (self.a, self.b, self.c):
+            named = self.state(viewer)['named_counters']
+            self.assertEqual((named['0']['rad'], named['0']['energy'], named['0']['storm']), (2, 0, 0))
+            self.assertEqual(named['1']['storm'], 4)
+            self.assertEqual(named['2'], {'energy': 0, 'experience': 0, 'rad': 0, 'storm': 0, 'tickets': 0, 'other': 0, 'other_name': ''})
+        self.assertIn(f"{self.a.player.nickname}: radiação 2 -> 3", self.log_texts())
+        self.assertFalse(self.act(self.a, 'named_counter', {'kind': 'veneno', 'delta': 1})['success'])
+
+    def test_marcador_livre_tem_nome_sem_html(self):
+        result = self.act(self.a, 'named_counter', {'kind': 'other', 'delta': 2, 'name': '<b>Sorte</b> de principiante e mais'})
+        self.assertEqual(result['value'], 2)
+        mine = self.state()['named_counters']['0']
+        self.assertEqual(mine['other'], 2)
+        self.assertNotRegex(mine['other_name'], r'[<>]')
+        self.assertLessEqual(len(mine['other_name']), consumers.NAMED_OTHER_MAX)
+        self.assertNotRegex(json.dumps(self.table()), r'[<>]')
+        self.assertNotRegex(''.join(self.log_texts()), r'<|/b>')   # a seta "0 -> 2" do registro tem ">"
+        # Somar sem mandar nome nao apaga o nome
+        self.act(self.a, 'named_counter', {'kind': 'other', 'delta': 1})
+        self.assertEqual(self.state()['named_counters']['0']['other_name'], mine['other_name'])
+
+    def test_marcador_com_nome_volta_com_o_desfazer(self):
+        self.act(self.a, 'named_counter', {'kind': 'tickets', 'delta': 1})
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.state()['named_counters']['0']['tickets'], 0)
+
+    # ----- desvirar e comprar automaticos
+    def test_compra_automatica_e_desligada_por_padrao(self):
+        self.assertFalse(self.state()['prefs']['1']['auto_draw'])
+        hand = len(self.zone(self.b, 'hand'))
+        self.assertTrue(self.act(self.a, 'next_turn')['success'])
+        self.assertEqual(len(self.zone(self.b, 'hand')), hand)
+
+    def test_compra_automatica_desvira_e_compra_uma_so_vez(self):
+        card = self.to_field(self.b)[0]
+        self.act(self.b, 'tap_card', {'object_id': str(card.id)})
+        self.assertTrue(self.act(self.b, 'set_pref', {'pref': 'auto_draw', 'value': True})['success'])
+        self.assertTrue(self.state(self.c)['prefs']['1']['auto_draw'])
+        hand, top = len(self.zone(self.b, 'hand')), self.zone(self.b, 'library')[0]
+        first = self.act(self.a, 'next_turn', cid='turno-0001')
+        # A mesma jogada reenviada (queda de conexao, segunda aba) nao passa nem compra de novo
+        again = self.act(self.a, 'next_turn', cid='turno-0001')
+        self.assertTrue(first['success'])
+        self.assertTrue(again['duplicate'])
+        self.game.refresh_from_db()
+        self.assertEqual((self.game.turn_number, self.game.active_player_seat), (2, 1))
+        self.assertEqual(len(self.zone(self.b, 'hand')), hand + 1)
+        top.refresh_from_db()
+        card.refresh_from_db()
+        self.assertEqual((top.zone, card.is_tapped), ('hand', False))
+        texts = self.log_texts()
+        self.assertIn(f"{self.b.player.nickname} comprou a carta do turno (automático)", texts)
+        self.assertFalse(any(top.card.name in text for text in texts))
+        # Quem nao ligou nao compra
+        hand_c = len(self.zone(self.c, 'hand'))
+        self.act(self.b, 'next_turn')
+        self.assertEqual(len(self.zone(self.c, 'hand')), hand_c)
+
+    def test_preferencia_e_de_cada_um_e_sobrevive_ao_desfazer(self):
+        self.act(self.a, 'change_life', {'target_seat': 0, 'delta': -1})
+        self.act(self.b, 'set_pref', {'pref': 'auto_draw', 'value': True, 'seat': 0})
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        prefs = self.state()['prefs']
+        self.assertEqual((prefs['0']['auto_draw'], prefs['1']['auto_draw']), (False, True))
+        self.assertFalse(self.act(self.a, 'set_pref', {'pref': 'ver_a_mao_dos_outros', 'value': True})['success'])
+        # So o valor "verdadeiro" de verdade liga
+        self.act(self.b, 'set_pref', {'pref': 'auto_draw', 'value': 'sim'})
+        self.assertFalse(self.state()['prefs']['1']['auto_draw'])
+
+    def test_passar_e_desfazer_devolve_a_carta_comprada(self):
+        self.act(self.b, 'set_pref', {'pref': 'auto_draw', 'value': True})
+        hand = len(self.zone(self.b, 'hand'))
+        self.act(self.a, 'next_turn')
+        self.assertEqual(len(self.zone(self.b, 'hand')), hand + 1)
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(len(self.zone(self.b, 'hand')), hand)
+
+    def test_biblioteca_vazia_nao_elimina_na_compra_automatica(self):
+        self.act(self.b, 'set_pref', {'pref': 'auto_draw', 'value': True})
+        GameObject.objects.filter(game=self.game, owner=self.b, zone='library').update(zone='exile')
+        self.assertTrue(self.act(self.a, 'next_turn')['success'])
+        self.b.refresh_from_db()
+        self.assertTrue(self.b.is_alive)
+
+    # ----- mulligan London
+    def test_mulligan_e_uma_jogada_so_e_o_primeiro_e_gratis_com_tres_jogadores(self):
+        names = {obj.card.name for obj in self.zone(self.a, 'hand')}
+        actions = GameAction.objects.filter(game=self.game).count()
+        result = self.act(self.a, 'mulligan')
+        self.assertEqual((result['success'], result['count'], result['owed'], result['drawn']), (True, 1, 0, 7))
+        self.assertEqual((len(self.zone(self.a, 'hand')), len(self.zone(self.a, 'library'))), (7, 20))
+        self.assertEqual(GameAction.objects.filter(game=self.game).count(), actions + 1)
+        self.assertEqual(self.state()['mulligans']['0'], {'count': 1, 'owed': 0})
+        self.assertEqual(self.state()['mulligan_free'], 1)
+        # Gratis: nao ha o que devolver
+        self.assertFalse(self.act(self.a, 'mulligan_keep', {'object_ids': []})['success'])
+        # O segundo custa uma carta, o terceiro duas (a contagem esta no banco: sobrevive a F5)
+        self.assertEqual(self.act(self.a, 'mulligan')['owed'], 1)
+        self.assertEqual(self.act(self.a, 'mulligan')['owed'], 2)
+        self.assertEqual(self.table()['mull']['0'], {'count': 3, 'kept': False})
+        self.assertEqual(self.state(self.b)['mulligans']['0'], {'count': 3, 'owed': 2})
+        names |= {obj.card.name for obj in self.zone(self.a, 'hand')}
+        for text in self.log_texts():
+            for name in names:
+                self.assertNotIn(name, text)
+        # As posicoes da biblioteca continuam sem repetir
+        positions = [obj.zone_position for obj in self.zone(self.a, 'library')]
+        self.assertEqual(len(positions), len(set(positions)))
+
+    def test_mulligan_devolve_ao_fundo_na_ordem_e_so_a_quantidade_certa(self):
+        self.act(self.a, 'mulligan')
+        self.act(self.a, 'mulligan')
+        self.act(self.a, 'mulligan')
+        hand = self.zone(self.a, 'hand')
+        library_before = [obj.id for obj in self.zone(self.a, 'library')]
+        chosen = [str(hand[4].id), str(hand[1].id)]
+        foreign = str(self.zone(self.b, 'hand')[0].id)
+        for wrong in ([], chosen[:1], chosen + [str(hand[0].id)], [chosen[0], chosen[0]], [chosen[0], foreign],
+                      [chosen[0], str(library_before[0])], 'abc', [{'id': 1}, None]):
+            self.assertFalse(self.act(self.a, 'mulligan_keep', {'object_ids': wrong})['success'], wrong)
+        self.assertEqual(len(self.zone(self.a, 'hand')), 7)
+        self.assertTrue(self.act(self.a, 'mulligan_keep', {'object_ids': chosen})['success'])
+        self.assertEqual(len(self.zone(self.a, 'hand')), 5)
+        library = [str(obj.id) for obj in self.zone(self.a, 'library')]
+        self.assertEqual(library[:-2], [str(pk) for pk in library_before])   # o topo nao mudou
+        self.assertEqual(library[-2:], chosen)                               # fundo, na ordem escolhida
+        self.assertEqual(self.state()['mulligans']['0'], {'count': 3, 'owed': 0})
+        self.assertFalse(self.act(self.a, 'mulligan_keep', {'object_ids': chosen})['success'])
+        texts = self.log_texts()
+        self.assertTrue(any('devolveu 2 cartas ao fundo' in text for text in texts), texts)
+        for text in texts:
+            for obj in hand:
+                self.assertNotIn(obj.card.name, text)
+        # A mao do vizinho nao foi tocada
+        self.assertEqual(len(self.zone(self.b, 'hand')), 7)
+
+    def test_mulligan_em_dois_jogadores_custa_desde_o_primeiro(self):
+        game, (a, _b) = make_game(players=2, hand=7, library=10)
+        self.assertEqual(self.act(a, 'mulligan')['owed'], 1)
+        state = self.state(a)
+        self.assertEqual((state['mulligan_free'], state['mulligans']['0']), (0, {'count': 1, 'owed': 1}))
+        bottom = str(self.zone(a, 'hand')[0].id)
+        self.assertTrue(self.act(a, 'mulligan_keep', {'object_ids': [bottom]})['success'])
+        self.assertEqual(str(self.zone(a, 'library')[-1].id), bottom)
+
+    def test_mulligan_nao_volta_com_o_desfazer_de_outra_jogada(self):
+        self.act(self.b, 'change_life', {'target_seat': 1, 'delta': -1})
+        self.act(self.a, 'mulligan')
+        self.assertFalse(self.act(self.b, 'undo')['success'])
+        self.assertEqual(self.state()['mulligans']['0']['count'], 1)
+
+    # ----- respondo / sem resposta
+    def test_respostas_valem_so_para_a_fase_atual(self):
+        first = self.act(self.b, 'respond', {'kind': 'respond'})
+        self.assertEqual(first['conforto_notice'], {'kind': 'respond', 'seat': 1, 'nickname': self.b.player.nickname})
+        self.assertNotIn('conforto_notice', self.act(self.c, 'respond', {'kind': 'pass'}))
+        self.assertEqual(self.state()['responses'], {'1': 'respond', '2': 'pass'})
+        self.assertIn(f"{self.b.player.nickname}: respondo!", self.log_texts())
+        # Trocar de ideia e tirar a marca
+        self.act(self.b, 'respond', {'kind': 'pass'})
+        self.act(self.c, 'respond', {'kind': ''})
+        self.assertEqual(self.state()['responses'], {'1': 'pass'})
+        # Mudou a fase: some
+        self.assertTrue(self.act(self.a, 'next_phase')['success'])
+        self.assertEqual(self.state()['responses'], {})
+        self.act(self.c, 'respond', {'kind': 'pass'})
+        self.assertEqual(self.state()['responses'], {'2': 'pass'})
+        # Mudou o turno: some
+        self.act(self.a, 'next_turn')
+        self.assertEqual(self.state()['responses'], {})
+        # Nao e jogada: nada disso trava a mesa nem vai para o banco
+        self.assertNotIn('responses', self.table())
+
+    def test_respondo_nao_vira_metralhadora_e_recusa_o_que_nao_conhece(self):
+        consumer = self.consumer(self.b)
+        self.assertIn('conforto_notice', self.act(self.b, 'respond', {'kind': 'respond'}, consumer=consumer))
+        self.act(self.b, 'respond', {'kind': ''}, consumer=consumer)
+        self.assertNotIn('conforto_notice', self.act(self.b, 'respond', {'kind': 'respond'}, consumer=consumer))
+        self.assertFalse(self.act(self.b, 'respond', {'kind': 'grito'})['success'])
+        self.assertFalse(self.act(self.b, 'respond', {'kind': {'x': 1}})['success'])
+        self.act(self.c, 'concede')
+        self.assertFalse(self.act(self.c, 'respond', {'kind': 'respond'})['success'])
+
+    # ----- atacantes
+    def test_atacantes_ficam_marcados_e_a_marca_sai_com_o_combate(self):
+        cards = self.to_field(self.a, 2)
+        ids = [str(card.id) for card in cards]
+        result = self.act(self.a, 'declare_attack', {'object_ids': ids, 'target_seat': 2})
+        self.assertEqual((result['success'], result['attacking']), (True, 2))
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.current_phase, 'combat_attackers')
+        for viewer in (self.a, self.b, self.c):
+            self.assertEqual(self.state(viewer)['attacks'], {ids[0]: 2, ids[1]: 2})
+        self.assertTrue(any(text.startswith(f"{self.a.player.nickname} atacou {self.c.player.nickname} com ")
+                            for text in self.log_texts()))
+        # Trocar o alvo de uma, tirar a outra do ataque
+        self.act(self.a, 'declare_attack', {'object_ids': ids[:1], 'target_seat': 1})
+        self.act(self.a, 'declare_attack', {'object_ids': ids[1:], 'target_seat': None})
+        self.assertEqual(self.state()['attacks'], {ids[0]: 1})
+        # Atravessa o combate e some quando ele acaba
+        for phase in ('combat_blockers', 'combat_damage', 'combat_end'):
+            self.act(self.a, 'go_to_phase', {'phase': phase})
+            self.assertEqual(self.state()['attacks'], {ids[0]: 1}, phase)
+        self.act(self.a, 'go_to_phase', {'phase': 'main2'})
+        self.assertEqual(self.state()['attacks'], {})
+
+    def test_marca_de_ataque_sai_ao_passar_o_turno_e_quando_a_carta_sai_do_campo(self):
+        cards = self.to_field(self.a, 2)
+        ids = [str(card.id) for card in cards]
+        self.act(self.a, 'declare_attack', {'object_ids': ids, 'target_seat': 1})
+        self.act(self.a, 'move_card', {'object_id': ids[0], 'zone': 'graveyard'})
+        self.assertEqual(self.state()['attacks'], {ids[1]: 1})
+        self.act(self.a, 'next_turn')
+        self.assertEqual(self.state()['attacks'], {})
+        # No turno seguinte o combate comeca limpo, mesmo voltando a fase de atacantes
+        self.act(self.b, 'go_to_phase', {'phase': 'combat_attackers'})
+        self.assertEqual(self.state()['attacks'], {})
+
+    def test_so_se_ataca_com_o_que_e_seu_e_um_oponente_vivo(self):
+        mine = str(self.to_field(self.a)[0].id)
+        theirs = str(self.to_field(self.b)[0].id)
+        in_hand = str(self.zone(self.a, 'hand')[0].id)
+        self.act(self.c, 'concede')
+        for data in ({'object_ids': [theirs], 'target_seat': 2}, {'object_ids': [mine, theirs], 'target_seat': 1},
+                     {'object_ids': [in_hand], 'target_seat': 1}, {'object_ids': [mine], 'target_seat': 0},
+                     {'object_ids': [mine], 'target_seat': 9}, {'object_ids': [mine], 'target_seat': 2},
+                     {'object_ids': [], 'target_seat': 1}, {'object_ids': 'x', 'target_seat': 1}):
+            self.assertFalse(self.act(self.a, 'declare_attack', data)['success'], data)
+        self.assertEqual(self.state()['attacks'], {})
+        # Fora da propria vez a fase nao muda
+        self.assertTrue(self.act(self.b, 'declare_attack', {'object_ids': [theirs], 'target_seat': 0})['success'])
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.current_phase, 'main1')
+        self.assertEqual(self.state()['attacks'], {theirs: 0})
+
+    # ----- passar o turno de outro jogador
+    def test_passar_o_turno_de_outro_fica_no_registro(self):
+        self.assertTrue(self.act(self.b, 'next_turn')['success'])
+        self.game.refresh_from_db()
+        self.assertEqual((self.game.active_player_seat, self.game.turn_number), (1, 2))
+        texts = self.log_texts()
+        self.assertIn(f"{self.b.player.nickname} passou o turno de {self.a.player.nickname}", texts)
+        # Passar o proprio turno nao ganha essa linha
+        self.assertTrue(self.act(self.b, 'next_turn')['success'])
+        self.assertEqual(sum('passou o turno de' in text for text in self.log_texts()), 1)
+
+    # ----- entradas ruins
+    def test_entradas_malformadas_do_pacote_viram_erro_comum(self):
+        cases = [
+            ('named_counter', {'kind': {'x': 1}, 'delta': 'abc'}), ('named_counter', {'kind': 'rad', 'delta': 10 ** 30}),
+            ('named_counter', {'kind': 'other', 'delta': [], 'name': {'a': ['b']}}), ('named_counter', {}),
+            ('set_pref', {'pref': [], 'value': {}}), ('set_pref', {}),
+            ('mulligan', {'x': {'y': 1}}), ('mulligan_keep', {'object_ids': {'a': 1}}), ('mulligan_keep', {}),
+            ('respond', {'kind': []}), ('respond', {}),
+            ('declare_attack', {'object_ids': [1, None, {'a': 1}, 'nao-e-uuid'], 'target_seat': {'x': 1}}),
+            ('declare_attack', {'object_ids': None, 'target_seat': 'abc'}), ('declare_attack', {}),
+            ('change_life', {'target_seat': 0, 'value': [1, 2]}),
+        ]
+        for action, data in cases:
+            with self.assertLogs('realtime.game', level='INFO'):
+                consumers.log.info('caso %s', action)
+                result = self.act(self.a, action, data)
+            self.assertIsInstance(result, dict, (action, data))
+            self.assertIn('success', result, (action, data))
+            text = json.dumps(result, default=str)
+            for leak in INTERNAL_TEXT:
+                self.assertNotIn(leak, text, (action, data))
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.life, 40)
+
+    def test_quem_nao_esta_na_partida_nao_usa_o_pacote(self):
+        _, other_seats = make_game()
+        outsider = other_seats[0]
+        consumer = self.consumer(outsider)
+        consumer.game_id = str(self.game.id)
+        for action, data in (('named_counter', {'kind': 'rad', 'delta': 1}), ('set_pref', {'pref': 'auto_draw', 'value': True}),
+                             ('mulligan', {}), ('respond', {'kind': 'respond'})):
+            self.assertFalse(self.act(outsider, action, data, consumer=consumer)['success'], action)
+        self.assertEqual(self.table().get('named'), None)
+        self.assertEqual(len(self.zone(self.a, 'hand')), 7)
+
+
+class ConfortoSocketTests(TransactionTestCase):
+    """CONFORTO: o aviso de "respondo" chega a mesa inteira pelo WebSocket."""
+    setUp = GameSocketTests.setUp
+    cookie = GameSocketTests.cookie
+    socket = GameSocketTests.socket
+    read_until = GameSocketTests.read_until
+    enter = GameSocketTests.enter
+    run_async = GameSocketTests.run_async
+
+    def test_respondo_avisa_todos_e_o_estado_leva_quem_respondeu(self):
+        a_gp, b_gp = self.seats
+        consumers._responses.clear()
+
+        async def body():
+            a = await self.enter(a_gp)
+            b = await self.enter(b_gp)
+            await b.send_json_to({'action': 'respond', 'data': {'kind': 'respond'}, 'cid': 'resp00-1'})
+            for comm in (a, b):
+                notice = await self.read_until(comm, 'conforto_notice')
+                self.assertEqual((notice['kind'], notice['seat'], notice['nickname']), ('respond', 1, b_gp.player.nickname))
+            state = await self.read_until(a, 'game_state', lambda m: m['state']['responses'])
+            self.assertEqual(state['state']['responses'], {'1': 'respond'})
+            # O estado de todo mundo traz o que o pacote acrescenta
+            for key in ('named_counters', 'prefs', 'mulligans', 'attacks'):
+                self.assertIn(key, state['state'])
+        self.run_async(body)

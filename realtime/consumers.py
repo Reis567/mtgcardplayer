@@ -247,6 +247,7 @@ GAME_ACTIONS = frozenset([
     'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library',
     'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
     'attach', 'card_note', 'set_daynight', 'undo',
+    'named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack',  # CONFORTO
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -527,11 +528,13 @@ UNDOABLE = {
     'player_counter': 'marcador de jogador', 'face_down': 'virar para baixo',
     'commander_damage': 'dano de comandante', 'poison': 'veneno', 'set_title': 'título da mesa',
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
+    'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
 UNDO_BARRIERS = {
     'shuffle_library', 'shuffle_into', 'reorder_scry', 'zone_to_library', 'discard_random',
     'set_starting_player', 'concede', 'close_game',
+    'mulligan', 'mulligan_keep',  # CONFORTO: mao embaralhada e cartas escondidas no fundo
 }
 UNDO_DEPTH = 8
 UNDO_MERGE_SECONDS = 1.5   # jogadas iguais em sequencia (virar dez cartas) voltam de uma vez
@@ -651,6 +654,98 @@ def to_int(value, default, minimum, maximum):
     except (TypeError, ValueError):
         return default
     return max(minimum, min(maximum, number))
+
+
+# ---------------------------------------------------------------- CONFORTO
+# CONFORTO: pacote "conforto de jogo" (marcadores de jogador com nome, compra automatica
+# ao receber o turno, mulligan London, respondo / sem resposta e atacantes declarados).
+# O que e gravado mora em Game.table_state, sem migracao:
+#   named   {assento: {tipo: quantidade, 'other_name': nome do marcador livre}}
+#   prefs   {assento: {'auto_draw': bool}}
+#   mull    {assento: {'count': mulligans feitos, 'kept': ja ficou com a mao}}
+#   attacks {'turn': turno, 'phase': fase em que foi declarado, 'by': {carta: assento atacado}}
+# As respostas (respondo / sem resposta) sao so comunicacao: ficam na memoria deste processo.
+CONFORTO_ACTIONS = frozenset(['named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack'])
+NAMED_COUNTERS = {
+    'energy': 'energia', 'experience': 'experiência', 'rad': 'radiação',
+    'storm': 'storm', 'tickets': 'ingressos', 'other': 'outro',
+}
+NAMED_OTHER_MAX = 16
+PLAYER_PREFS = ('auto_draw',)
+RESPONSE_KINDS = ('respond', 'pass')
+COMBAT_PHASES = ('combat_begin', 'combat_attackers', 'combat_blockers', 'combat_damage', 'combat_end')
+MULLIGAN_HAND = 7
+RESPOND_ALERT_SECONDS = 1.5   # um aviso de "respondo" por conexao nesse intervalo
+RESPONSE_GAMES_KEPT = 200
+# partida -> {'at': (turno, fase, assento da vez), 'seats': {assento: 'respond' | 'pass'}}
+# Valem so para aquele turno e aquela fase: mudou um dos dois, deixam de ser enviadas.
+_responses = {}
+
+
+def _as_dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def plural(count, one, many):
+    return f"{count} {one if count == 1 else many}"
+
+
+def mulligan_free(players):
+    """Mulligans que nao custam carta: em Commander com 3 ou mais jogadores, o primeiro."""
+    return 1 if players >= 3 else 0
+
+
+def mulligan_owed(saved, players, hand=MULLIGAN_HAND):
+    """Quantas cartas o jogador ainda deve devolver ao fundo (0 se ja ficou com a mao)."""
+    saved = _as_dict(saved)
+    if saved.get('kept') or not saved.get('count'):
+        return 0
+    count = to_int(saved.get('count'), 0, 0, 99)
+    return max(0, min(hand, count - mulligan_free(players)))
+
+
+def attacks_now(table, turn, phase):
+    """Atacantes declarados que ainda valem: mesmo turno e o combate nao terminou."""
+    saved = _as_dict(table.get('attacks'))
+    if saved.get('turn') != turn:
+        return {}
+    if phase not in COMBAT_PHASES and phase != saved.get('phase'):
+        return {}
+    return dict(_as_dict(saved.get('by')))
+
+
+def conforto_state(game, table, on_field, players):
+    """O que o pacote conforto acrescenta ao estado que vai para a mesa."""
+    seats = [str(player['seat_position']) for player in players]
+    seated = len(seats)
+    named, prefs, mulligans = {}, {}, {}
+    for seat in seats:
+        saved = _as_dict(_as_dict(table.get('named')).get(seat))
+        named[seat] = {kind: to_int(saved.get(kind), 0, 0, 9999) for kind in NAMED_COUNTERS}
+        named[seat]['other_name'] = clean_text(saved.get('other_name'), NAMED_OTHER_MAX)
+        saved = _as_dict(_as_dict(table.get('prefs')).get(seat))
+        prefs[seat] = {pref: saved.get(pref) is True for pref in PLAYER_PREFS}
+        saved = _as_dict(_as_dict(table.get('mull')).get(seat))
+        mulligans[seat] = {
+            'count': to_int(saved.get('count'), 0, 0, 99),
+            'owed': mulligan_owed(saved, seated),
+        }
+    attacks = {
+        card_id: to_int(seat, -1, -1, 20)
+        for card_id, seat in attacks_now(table, game.turn_number, game.current_phase).items()
+        if card_id in on_field and str(seat) in seats
+    }
+    entry = _responses.get(str(game.id))
+    current = (game.turn_number, game.current_phase, game.active_player_seat)
+    responses = dict(entry['seats']) if entry and entry['at'] == current else {}
+    return {
+        'named_counters': named,
+        'prefs': prefs,
+        'mulligans': mulligans,
+        'mulligan_free': mulligan_free(seated),
+        'attacks': attacks,
+        'responses': responses,
+    }
 
 
 @database_sync_to_async
@@ -1437,6 +1532,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     str(seat): clean_stacks(((game.table_state or {}).get('stacks') or {}).get(str(seat)), field_ids.get(seat, set()))
                     for seat in zones_data
                 },
+                **conforto_state(game, table_now, on_field, players),  # CONFORTO
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
@@ -1543,6 +1639,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 table['arrows'] = current.get('arrows') or []
                 game.table_state = table
                 game.save(update_fields=['table_state'])
+            # CONFORTO: a compra automatica e escolha de cada jogador e nao volta com o desfazer
+            if current.get('prefs') != (game.table_state or {}).get('prefs'):
+                table = dict(game.table_state or {})
+                table['prefs'] = current.get('prefs') or {}
+                game.table_state = table
+                game.save(update_fields=['table_state'])
         stack.pop()
         game_player = GamePlayer.objects.select_related('player').filter(game=game, seat_position=self.seat).first()
         GameAction.objects.create(
@@ -1576,6 +1678,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             return {'success': False, 'error': 'Esta partida foi encerrada.'}
 
         try:
+            # CONFORTO: as acoes do pacote conforto ficam num metodo proprio, mais abaixo
+            if action in CONFORTO_ACTIONS:
+                return self._conforto_action(action, data, game, game_player)
+
             if action == 'move_card':
                 obj_id = data.get('object_id')
                 new_zone = data.get('zone')
@@ -1780,6 +1886,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 target = GamePlayer.objects.filter(game=game, seat_position=target_seat).first()
                 if not target:
                     return {'success': False, 'error': 'Player not found'}
+                # CONFORTO: vida digitada chega como valor final; a diferenca e calculada aqui,
+                # sobre a vida gravada, e vale como uma mudanca so
+                if data.get('value') is not None:
+                    delta = to_int(data.get('value'), target.life, -9999, 9999) - target.life
 
                 old_life = target.life
                 target.life += delta
@@ -1930,6 +2040,21 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         turn_number=game.turn_number,
                         phase=game.current_phase
                     )
+                # CONFORTO: turno de outro jogador passado por quem nao esta na vez (a tela pede
+                # confirmacao antes): o registro diz quem passou o turno de quem
+                if absent is None and game.active_player_seat != game_player.seat_position:
+                    owner = game.players.select_related('player').filter(
+                        seat_position=game.active_player_seat).first()
+                    if owner is not None:
+                        GameAction.objects.create(
+                            game=game,
+                            action_type='manual',
+                            player=game_player,
+                            data={'passed_for': owner.player.nickname},
+                            display_text=f"{game_player.player.nickname} passou o turno de {owner.player.nickname}",
+                            turn_number=game.turn_number,
+                            phase=game.current_phase
+                        )
                 return self._advance_turn(game, game_player)
 
             elif action == 'untap_all':
@@ -3063,7 +3188,270 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             turn_number=game.turn_number,
             phase=game.current_phase
         )
+        # CONFORTO: quem pediu compra automatica recebe a carta do turno aqui, na mesma
+        # transacao do passar de turno (duas abas ou um reenvio nao compram duas vezes)
+        self._conforto_turn_start(game, active)
         return {'success': True, 'turn': game.turn_number, 'active_seat': game.active_player_seat}
+
+    # ------------------------------------------------------------ CONFORTO
+    def _conforto_turn_start(self, game, active):
+        """CONFORTO: compra a carta do turno para quem ligou a compra automatica."""
+        from game.models import Game, GameObject, GameAction
+        table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+        prefs = _as_dict(_as_dict(table.get('prefs')).get(str(active.seat_position)))
+        if prefs.get('auto_draw') is not True:
+            return False
+        top = GameObject.objects.filter(
+            game=game, owner=active, zone='library'
+        ).select_related('card').order_by('zone_position').first()
+        if top is None:
+            # Biblioteca vazia: ninguem sai da partida sozinho (mesma regra de "Comprar")
+            return False
+        top.zone = 'hand'
+        top.save()
+        GameAction.objects.create(
+            game=game,
+            action_type='draw',
+            player=active,
+            data={'card': top.card.name if top.card else '', 'auto': True},
+            display_text=f"{active.player.nickname} comprou a carta do turno (automático)",
+            turn_number=game.turn_number,
+            phase=game.current_phase
+        )
+        return True
+
+    def _conforto_action(self, action, data, game, game_player):
+        """CONFORTO: acoes do pacote conforto de jogo. Cada jogador so mexe no que e dele."""
+        from game.models import Game, GamePlayer, GameObject, GameAction
+        seat = game_player.seat_position
+        seat_key = str(seat)
+        nick = game_player.player.nickname
+
+        def log(kind, text, extra=None):
+            GameAction.objects.create(
+                game=game, action_type=kind, player=game_player, data=extra or {},
+                display_text=text[:250], turn_number=game.turn_number, phase=game.current_phase
+            )
+
+        def id_list(raw, limit):
+            """So ids bem formados, sem repetir, na ordem em que vieram."""
+            ids = []
+            for item in (raw if isinstance(raw, list) else [])[:limit]:
+                if isinstance(item, str) and _ID_RE.fullmatch(item) and item not in ids:
+                    ids.append(item)
+            return ids
+
+        if action == 'named_counter':
+            # Marcador do proprio jogador com nome (energia, radiacao...), visto por todos
+            kind = data.get('kind')
+            if not isinstance(kind, str) or kind not in NAMED_COUNTERS:
+                return {'success': False, 'error': 'Marcador desconhecido'}
+            delta = to_int(data.get('delta'), 0, -1000, 1000)
+            rename = kind == 'other' and data.get('name') is not None
+            new_name = clean_text(data.get('name'), NAMED_OTHER_MAX) if rename else ''
+
+            def change_named(table):
+                everyone = dict(_as_dict(table.get('named')))
+                mine = dict(_as_dict(everyone.get(seat_key)))
+                old = to_int(mine.get(kind), 0, 0, 9999)
+                new = max(0, min(9999, old + delta))
+                old_name = clean_text(mine.get('other_name'), NAMED_OTHER_MAX)
+                mine[kind] = new
+                if rename:
+                    mine['other_name'] = new_name
+                everyone[seat_key] = mine
+                table['named'] = everyone
+                return old, new, old_name
+            old, new, old_name = update_table(self.game_id, change_named)
+            other_name = new_name if rename else old_name
+            label = (other_name or 'marcador livre') if kind == 'other' else NAMED_COUNTERS[kind]
+            if rename and new_name != old_name and new_name:
+                log('counter_change', f"{nick} chamou o marcador livre de {new_name}", {'target': nick, 'named': kind})
+            if new != old:
+                log('counter_change', f"{nick}: {label} {old} -> {new}",
+                    {'target': nick, 'named': kind, 'old': old, 'new': new})
+            return {'success': True, 'seat': seat, 'kind': kind, 'value': new}
+
+        if action == 'set_pref':
+            pref = data.get('pref')
+            if not isinstance(pref, str) or pref not in PLAYER_PREFS:
+                return {'success': False, 'error': 'Preferência desconhecida'}
+            value = data.get('value') is True
+
+            def change_pref(table):
+                everyone = dict(_as_dict(table.get('prefs')))
+                mine = dict(_as_dict(everyone.get(seat_key)))
+                before = mine.get(pref) is True
+                mine[pref] = value
+                everyone[seat_key] = mine
+                table['prefs'] = everyone
+                return before
+            before = update_table(self.game_id, change_pref)
+            if before != value:
+                log('manual', f"{nick} {'ligou' if value else 'desligou'} a compra automática no começo do turno",
+                    {'pref': pref, 'value': value})
+            return {'success': True, 'pref': pref, 'value': value}
+
+        if action == 'mulligan':
+            # London: a mao inteira volta para a biblioteca, embaralha e compra 7, numa jogada so.
+            # A contagem fica gravada; as cartas do fundo sao escolhidas em 'mulligan_keep'.
+            seated = game.players.count()
+            hand = list(GameObject.objects.filter(game=game, owner=game_player, zone='hand'))
+            for obj in hand:
+                obj.zone = 'library'
+                obj.is_tapped = False
+                obj.is_transformed = False
+                obj.is_revealed = False
+                obj.controller = game_player
+            GameObject.objects.bulk_update(hand, ['zone', 'is_tapped', 'is_transformed', 'is_revealed', 'controller'])
+            library = list(GameObject.objects.filter(game=game, owner=game_player, zone='library'))
+            if not library:
+                return {'success': False, 'error': 'Você não tem cartas para embaralhar.'}
+            random.shuffle(library)
+            drawn = 0
+            for position, card in enumerate(library):
+                card.zone_position = position
+                if position < MULLIGAN_HAND:
+                    card.zone = 'hand'
+                    drawn += 1
+            GameObject.objects.bulk_update(library, ['zone_position', 'zone'])
+
+            def change_mull(table):
+                everyone = dict(_as_dict(table.get('mull')))
+                count = to_int(_as_dict(everyone.get(seat_key)).get('count'), 0, 0, 99) + 1
+                owed = max(0, min(drawn, count - mulligan_free(seated)))
+                everyone[seat_key] = {'count': count, 'kept': owed == 0}
+                table['mull'] = everyone
+                return count, owed
+            count, owed = update_table(self.game_id, change_mull)
+            cost = (f"se ficar com a mão, devolve {plural(owed, 'carta', 'cartas')} ao fundo" if owed else 'grátis')
+            log('shuffle_into',
+                f"{nick} fez o {count}º mulligan: embaralhou a mão na biblioteca e comprou {drawn} ({cost})",
+                {'mulligan': count, 'count': len(hand), 'owed': owed})
+            return {'success': True, 'count': count, 'owed': owed, 'drawn': drawn}
+
+        if action == 'mulligan_keep':
+            # Fica com a mao: devolve ao fundo, na ordem escolhida, as cartas que a contagem pede
+            seated = game.players.count()
+            table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+            saved = _as_dict(_as_dict(table.get('mull')).get(seat_key))
+            if saved.get('kept') or not saved.get('count'):
+                return {'success': False, 'error': 'Não há mulligan esperando a sua decisão.'}
+            hand = {str(obj.id): obj for obj in GameObject.objects.filter(game=game, owner=game_player, zone='hand')}
+            owed = mulligan_owed(saved, seated, len(hand))
+            ids = id_list(data.get('object_ids'), MULLIGAN_HAND + 5)
+            if len(ids) != owed or any(card_id not in hand for card_id in ids):
+                return {'success': False,
+                        'error': f"Escolha {plural(owed, 'carta', 'cartas')} da sua mão para devolver ao fundo."}
+            last = GameObject.objects.filter(
+                game=game, owner=game_player, zone='library'
+            ).order_by('-zone_position').values_list('zone_position', flat=True).first()
+            position = (last if last is not None else -1) + 1
+            moved = []
+            for card_id in ids:
+                obj = hand[card_id]
+                obj.zone = 'library'
+                obj.zone_position = position
+                obj.is_tapped = False
+                obj.is_revealed = False
+                position += 1
+                moved.append(obj)
+            GameObject.objects.bulk_update(moved, ['zone', 'zone_position', 'is_tapped', 'is_revealed'])
+
+            def keep_hand(table):
+                everyone = dict(_as_dict(table.get('mull')))
+                everyone[seat_key] = {**_as_dict(everyone.get(seat_key)), 'kept': True}
+                table['mull'] = everyone
+            update_table(self.game_id, keep_hand)
+            log('put_bottom',
+                f"{nick} ficou com a mão e devolveu {plural(owed, 'carta', 'cartas')} ao fundo da biblioteca",
+                {'mulligan': to_int(saved.get('count'), 0, 0, 99), 'count': owed})
+            return {'success': True, 'returned': owed}
+
+        if action == 'respond':
+            # "Respondo" e "sem resposta": so comunicacao, nao trava nada e nada vai ao banco
+            kind = data.get('kind')
+            if kind in (None, ''):
+                kind = ''
+            elif not isinstance(kind, str) or kind not in RESPONSE_KINDS:
+                return {'success': False, 'error': 'Resposta desconhecida'}
+            if not game_player.is_alive:
+                return {'success': False, 'error': 'Você já saiu desta partida.'}
+            game_key = str(game.id)
+            current = (game.turn_number, game.current_phase, game.active_player_seat)
+            entry = _responses.get(game_key)
+            if not entry or entry['at'] != current:
+                entry = {'at': current, 'seats': {}}
+            before = entry['seats'].get(seat_key)
+            if kind:
+                entry['seats'][seat_key] = kind
+            else:
+                entry['seats'].pop(seat_key, None)
+            if game_key not in _responses and len(_responses) >= RESPONSE_GAMES_KEPT:
+                _responses.pop(next(iter(_responses)))
+            _responses[game_key] = entry
+            result = {'success': True, 'kind': kind}
+            now = time.monotonic()
+            if kind == 'respond' and before != 'respond' and now - getattr(self, '_last_respond', -1e9) >= RESPOND_ALERT_SECONDS:
+                self._last_respond = now
+                log('manual', f"{nick}: respondo!", {'respond': True})
+                result['conforto_notice'] = {'kind': 'respond', 'seat': seat, 'nickname': nick}
+            return result
+
+        if action == 'declare_attack':
+            # Marca permanentes do proprio jogador como atacando um oponente (ou tira a marca)
+            ids = id_list(data.get('object_ids'), 100)
+            if not ids:
+                return {'success': False, 'error': 'Escolha as criaturas que vão atacar.'}
+            target = None
+            if data.get('target_seat') is not None:
+                target = GamePlayer.objects.select_related('player').filter(
+                    game=game, seat_position=to_int(data.get('target_seat'), -1, -1, 20)).first()
+                if not target or target.id == game_player.id:
+                    return {'success': False, 'error': 'Escolha outro jogador para atacar.'}
+                if not target.is_alive:
+                    return {'success': False, 'error': f"{target.player.nickname} já saiu da partida."}
+            mine = {str(obj.id): obj for obj in GameObject.objects.filter(
+                game=game, id__in=ids, zone='battlefield', controller=game_player).select_related('card')}
+            if len(mine) != len(ids):
+                return {'success': False, 'error': 'Só dá para atacar com o que você controla no campo.'}
+            old_phase = game.current_phase
+            if target and game.active_player_seat == seat and old_phase not in ('combat_attackers', 'combat_blockers', 'combat_damage'):
+                # Atacar na propria vez leva a mesa para "Atacantes": e por ali que o servidor
+                # sabe quando o combate acabou e tira as marcas
+                game.current_phase = 'combat_attackers'
+                save_game(game)
+                log('phase_change', f"Fase: {game.get_current_phase_display()}", {'from': old_phase, 'to': game.current_phase})
+            target_seat = target.seat_position if target else None
+
+            def change_attacks(table):
+                by = attacks_now(table, game.turn_number, old_phase)
+                changed = 0
+                for card_id in ids:
+                    if by.get(card_id) != target_seat:
+                        changed += 1
+                    if target_seat is None:
+                        by.pop(card_id, None)
+                    else:
+                        by[card_id] = target_seat
+                table['attacks'] = {'turn': game.turn_number, 'phase': game.current_phase, 'by': by}
+                return changed
+            changed = update_table(self.game_id, change_attacks)
+            if changed:
+                names = [public_name(mine[card_id]) for card_id in ids]
+                shown = ', '.join(names[:6]) + ('...' if len(names) > 6 else '')
+                if target:
+                    log('attack', f"{nick} atacou {target.player.nickname} com {shown}",
+                        {'attackers': names, 'defender': target.player.nickname})
+                else:
+                    log('attack', f"{nick} tirou do ataque: {shown}", {'attackers': names, 'defender': None})
+            return {'success': True, 'attacking': changed}
+
+        return {'success': False, 'error': 'Unknown action'}
+
+    async def conforto_notice(self, event):
+        """CONFORTO: aviso para a mesa inteira (alguem quer responder)."""
+        await self.send_json({'type': 'conforto_notice', **event['notice']})
 
     def take_token(self, cost):
         now = time.monotonic()
@@ -3323,6 +3711,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if result.get('duplicate'):
                 # Ja valeu e a mesa ja recebeu; quem reenviou acabou de receber o estado ao reconectar
                 return
+            # CONFORTO: aviso que a mesa inteira precisa ver na hora ("respondo")
+            if result.get('success') and result.get('conforto_notice'):
+                await self.channel_layer.group_send(
+                    self.group_name, {'type': 'conforto_notice', 'notice': result['conforto_notice']}
+                )
             if result.get('success'):
                 # Check if it's a private action (only sender sees)
                 if result.get('private'):
