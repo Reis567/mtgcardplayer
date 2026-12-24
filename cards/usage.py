@@ -187,7 +187,10 @@ def _cardlists(raw):
 
 
 def _card_info(raw):
-    info = raw.get('container', {}).get('json_dict', {}).get('card')
+    try:
+        info = raw['container']['json_dict']['card']
+    except (KeyError, TypeError):
+        return {}
     return info if isinstance(info, dict) else {}
 
 
