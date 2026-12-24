@@ -54,6 +54,11 @@ class Card(models.Model):
     digital = models.BooleanField(default=False)
     # Impressao promocional, sem borda, showcase etc. (evitada como imagem padrao)
     is_variant = models.BooleanField(default=False)
+    # Cada linha e uma impressao; uma por carta leva esta marca e e a que o catalogo
+    # e as buscas mostram. Calculada por cards.printings (comando mark_primary_cards,
+    # chamado tambem ao final do import_cards). Falsa em todas ate a primeira execucao.
+    # O indice dela e o card_primary_browse, la embaixo.
+    is_primary = models.BooleanField(default=False)
 
     # Back face data (para transform, modal_dfc, flip, etc)
     back_face_name = models.CharField(max_length=255, blank=True, null=True)
@@ -81,6 +86,22 @@ class Card(models.Model):
 
     class Meta:
         ordering = ['name']
+        indexes = [
+            # So as impressoes principais (uma por carta), ja na ordem "mais usadas" e com
+            # as colunas que o catalogo filtra e ordena. As buscas leem este indice em vez
+            # das linhas da tabela, que sao largas (imagens, verso) e custam caro de varrer.
+            models.Index(
+                fields=['edhrec_rank', 'name', 'type_line', 'color_identity', 'cmc', 'power',
+                        'toughness', 'rarity', 'set_code', 'oracle_id', 'oracle_text'],
+                name='card_primary_browse', condition=models.Q(is_primary=True),
+            ),
+            # Filtro de raridade: as impressoes de cada carta ja na ordem de preferencia
+            # (a principal primeiro), para achar a melhor de cada uma sem ler a tabela
+            models.Index(
+                fields=['rarity', 'oracle_id', '-is_primary', 'digital', 'is_variant', '-released_at'],
+                name='card_rarity_prints',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.name} ({self.set_code.upper()})"

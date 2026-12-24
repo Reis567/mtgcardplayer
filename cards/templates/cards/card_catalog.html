@@ -138,7 +138,7 @@
         <div>
             <div class="eyebrow">Catálogo</div>
             <h1>Cartas</h1>
-            <p><span class="js-num">{{ total_cards }}</span> cartas na base, atualizadas pela Scryfall.</p>
+            <p><span class="js-num">{{ total_cards }}</span> cartas na base{% if total_prints != total_cards %} (<span class="js-num">{{ total_prints }}</span> impressões){% endif %}, atualizadas pela Scryfall.</p>
         </div>
         <div class="page-actions">
             <a href="{% url 'card_random' %}" class="btn btn-ghost">{% icon 'dice-five' %} Carta aleatória</a>
@@ -253,9 +253,7 @@
                     <label class="label" for="setSelect">Coleção</label>
                     <select name="set" id="setSelect" class="select">
                         <option value="">Todas</option>
-                        {% for s in available_sets %}
-                        <option value="{{ s.set_code }}" {% if selected_set == s.set_code %}selected{% endif %}>{{ s.set_name }} ({{ s.set_code|upper }})</option>
-                        {% endfor %}
+                        {% for s in available_sets %}<option value="{{ s.set_code }}"{% if selected_set == s.set_code %} selected{% endif %}>{{ s.set_name }} ({{ s.set_code|upper }})</option>{% endfor %}
                     </select>
                 </div>
 
@@ -282,13 +280,14 @@
                 <div class="cat-tools">
                     <button type="button" class="btn btn-ghost btn-sm cat-open-filters" id="filtersToggle">{% icon 'funnel' %} Filtros</button>
                     <select id="sortOrder" name="order" form="filtersForm" class="select" aria-label="Ordenar por">
+                        <option value="popular" {% if order == 'popular' %}selected{% endif %}>Mais usadas</option>
                         <option value="name" {% if order == 'name' %}selected{% endif %}>Nome</option>
                         <option value="cmc" {% if order == 'cmc' %}selected{% endif %}>Valor de mana</option>
                         <option value="power" {% if order == 'power' %}selected{% endif %}>Poder</option>
                         <option value="rarity" {% if order == 'rarity' %}selected{% endif %}>Raridade</option>
                         <option value="set" {% if order == 'set' %}selected{% endif %}>Coleção</option>
                     </select>
-                    <select id="sortDir" name="dir" form="filtersForm" class="select" aria-label="Direção">
+                    <select id="sortDir" name="dir" form="filtersForm" class="select" aria-label="Direção" {% if order == 'popular' %}hidden disabled{% endif %}>
                         <option value="asc" {% if dir != 'desc' %}selected{% endif %}>Crescente</option>
                         <option value="desc" {% if dir == 'desc' %}selected{% endif %}>Decrescente</option>
                     </select>
@@ -396,7 +395,8 @@
         var hasColor = !!form.querySelector('input[name="color"]:checked');
         var order = document.getElementById('sortOrder');
         var dir = document.getElementById('sortDir');
-        var defaultSort = order.value === 'name' && dir.value === 'asc';
+        // "Mais usadas" e a ordem padrao e nao tem direcao
+        var defaultSort = order.value === 'popular';
         formFields().forEach(function (field) {
             if (field.type === 'checkbox' || field.type === 'radio') {
                 if (field.name === 'color_mode' && (!hasColor || field.value === 'include')) field.disabled = true;
@@ -411,6 +411,7 @@
     window.addEventListener('pageshow', function () {
         formFields().forEach(function (field) {
             if (field.id === 'viewInput') { field.disabled = field.value === ''; return; }
+            if (field.id === 'sortDir' && field.hidden) return;
             field.disabled = false;
         });
     });
@@ -419,7 +420,11 @@
         if (form.requestSubmit) form.requestSubmit(); else form.submit();
     }
 
-    document.getElementById('sortOrder').addEventListener('change', submitForm);
+    document.getElementById('sortOrder').addEventListener('change', function () {
+        // Ao trocar de ordem, a direcao volta para crescente
+        document.getElementById('sortDir').value = 'asc';
+        submitForm();
+    });
     document.getElementById('sortDir').addEventListener('change', submitForm);
 
     // Tipo: clicar de novo na opcao marcada desmarca

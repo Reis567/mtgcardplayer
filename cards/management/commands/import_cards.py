@@ -189,6 +189,22 @@ class Command(BaseCommand):
         if not self._keep_missing:
             self._remove_missing(existing_ids)
 
+        # Uma impressao por carta e a principal (a que o catalogo mostra). Cartas novas
+        # entram sem a marca, e uma principal pode ter sido removida: recalcula tudo.
+        # Uma falha aqui nao desfaz o import; o comando pode ser rodado depois.
+        try:
+            from cards.printings import recompute_primary
+
+            marks = recompute_primary()
+            self.stdout.write(
+                f'Impressoes principais: {marks["cards"]} cartas '
+                f'(marcadas {marks["marked"]}, desmarcadas {marks["cleared"]})'
+            )
+        except Exception as error:  # noqa: BLE001
+            self.stdout.write(self.style.WARNING(
+                f'Impressoes principais nao recalculadas ({error}). Rode: manage.py mark_primary_cards'
+            ))
+
         total_in_db = Card.objects.count()
         self.stdout.write(
             self.style.SUCCESS(

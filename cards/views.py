@@ -1,8 +1,10 @@
 from django.views.generic import ListView, DetailView
 from django.views import View
 from django.db.models import Q, Count, F
+from django.db.models.functions import Lower
 from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404
+from . import printings
 from .models import Card
 
 
@@ -55,20 +57,43 @@ class CardCatalogView(ListView):
     context_object_name = 'cards'
     paginate_by = 48  # Multiplo de 6 para grid
 
-    def get_player_context(self):
-        """Helper para obter jogador atual da sessao/tab"""
-        from accounts.views import get_current_player, get_tab_id
-        return {
-            'player': get_current_player(self.request),
-            'tab_id': get_tab_id(self.request)
-        }
+    # Ordens do catalogo. A padrao e "mais usadas" (printings.POPULAR), que tambem
+    # desempata as outras.
+    ORDER_FIELDS = {
+        'name': Lower('name'),
+        'cmc': F('cmc'),
+        'power': F('power'),
+        'toughness': F('toughness'),
+        'rarity': F('rarity'),
+        'set': F('set_code'),
+    }
+    DEFAULT_ORDER = 'popular'
+
+    def get_order(self):
+        order = self.request.GET.get('order', '')
+        if order not in self.ORDER_FIELDS:
+            order = self.DEFAULT_ORDER
+        return order, 'desc' if self.request.GET.get('dir') == 'desc' else 'asc'
+
+    def get_ordering(self):
+        order, direction = self.get_order()
+        if order == 'popular':
+            rank = F('edhrec_rank')
+            first = rank.desc(nulls_last=True) if direction == 'desc' else rank.asc(nulls_last=True)
+            return [first, 'name', 'id']
+        field = self.ORDER_FIELDS[order]
+        return [field.desc() if direction == 'desc' else field.asc(), *printings.POPULAR]
 
     def get_queryset(self):
+        # Uma impressao por carta (cards.printings). `queryset` leva so os filtros que
+        # valem para a carta inteira; colecao e raridade vao a parte, la embaixo.
         queryset = Card.objects.all()
+        filtered = False
 
         # Busca por nome/texto
         search = self.request.GET.get('q', '').strip()
         if search:
+            filtered = True
             queryset = queryset.filter(
                 Q(name__icontains=search) |
                 Q(oracle_text__icontains=search)
@@ -76,6 +101,7 @@ class CardCatalogView(ListView):
 
         # Filtro de cores - multiplas cores
         colors = self.request.GET.getlist('color')
+        filtered = filtered or bool(colors)
         color_mode = self.request.GET.get('color_mode', 'include')  # include, exact, at_most
 
         if colors:
@@ -97,6 +123,7 @@ class CardCatalogView(ListView):
 
         # Filtro colorless
         if 'C' in colors or self.request.GET.get('colorless'):
+            filtered = True
             queryset = queryset.filter(Q(color_identity='') | Q(color_identity__isnull=True))
 
         # Filtro de tipo
@@ -145,47 +172,31 @@ class CardCatalogView(ListView):
             except ValueError:
                 pass
 
-        # Filtro de raridade
-        rarity = self.request.GET.getlist('rarity')
-        if rarity:
-            queryset = queryset.filter(rarity__in=rarity)
-
-        # Filtro de set/colecao
-        set_code = self.request.GET.get('set', '').strip().lower()
-        if set_code:
-            queryset = queryset.filter(set_code=set_code)
-
         # Busca no texto do oracle (keywords)
         oracle_text = self.request.GET.get('oracle', '').strip()
         if oracle_text:
             queryset = queryset.filter(oracle_text__icontains=oracle_text)
 
-        # Ordenacao
-        order = self.request.GET.get('order', 'name')
-        order_dir = self.request.GET.get('dir', 'asc')
+        filtered = filtered or bool(
+            card_type or subtype or cmc_min or cmc_max or power_min or power_max
+            or tough_min or tough_max or oracle_text
+        )
 
-        order_fields = {
-            'name': 'name',
-            'cmc': 'cmc',
-            'power': 'power',
-            'toughness': 'toughness',
-            'rarity': 'rarity',
-            'set': 'set_code',
-        }
+        # Raridade e colecao mudam de impressao para impressao: a carta aparece se
+        # alguma impressao dela passa, mostrada por essa impressao
+        rarities = [r for r in self.request.GET.getlist('rarity') if r]
+        set_code = self.request.GET.get('set', '').strip().lower()
 
-        if order in order_fields:
-            field = order_fields[order]
-            if order_dir == 'desc':
-                field = f'-{field}'
-            queryset = queryset.order_by(field)
-
-        return queryset
+        self.facts = printings.facts()
+        return printings.card_list(
+            queryset.order_by(*self.get_ordering()),
+            set_code=set_code, rarities=rarities, filtered=filtered, known=self.facts,
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        # Player context for navbar
-        context.update(self.get_player_context())
+        # O perfil da barra de navegacao vem do context processor de accounts
 
         # Parametros atuais para manter nos links de paginacao
         context['current_params'] = self.request.GET.copy()
@@ -210,16 +221,17 @@ class CardCatalogView(ListView):
         context['selected_rarities'] = self.request.GET.getlist('rarity')
         context['selected_set'] = self.request.GET.get('set', '')
         context['oracle'] = self.request.GET.get('oracle', '')
-        context['order'] = self.request.GET.get('order', 'name')
-        context['dir'] = self.request.GET.get('dir', 'asc')
+        context['order'], context['dir'] = self.get_order()
         context['view_mode'] = self.request.GET.get('view', 'grid')
 
-        # Estatisticas
-        context['total_cards'] = Card.objects.count()
-        context['result_count'] = self.get_queryset().count()
+        # Estatisticas (a contagem do resultado e a do paginador: nao repete a consulta)
+        facts = self.facts
+        context['total_cards'] = facts['cards']
+        context['total_prints'] = facts['prints']
+        context['result_count'] = context['paginator'].count
 
-        # Sets disponiveis (para dropdown)
-        context['available_sets'] = Card.objects.values('set_code', 'set_name').distinct().order_by('set_name')[:100]
+        # Todas as colecoes, para o seletor
+        context['available_sets'] = facts['sets']
 
         # Tipos de carta comuns
         context['card_types'] = [
