@@ -12,14 +12,19 @@ django_asgi_app = get_asgi_application()
 from channels.routing import ProtocolTypeRouter, URLRouter
 from channels.auth import AuthMiddlewareStack
 from channels.sessions import SessionMiddlewareStack
+from channels.security.websocket import AllowedHostsOriginValidator
 
 from realtime.routing import websocket_urlpatterns
 
 application = ProtocolTypeRouter({
     'http': django_asgi_app,
-    'websocket': SessionMiddlewareStack(
-        AuthMiddlewareStack(
-            URLRouter(websocket_urlpatterns)
+    # So aceita conexao aberta por uma pagina do proprio site (o navegador manda a origem):
+    # outro site nao consegue usar a sessao de um jogador para falar com a mesa.
+    'websocket': AllowedHostsOriginValidator(
+        SessionMiddlewareStack(
+            AuthMiddlewareStack(
+                URLRouter(websocket_urlpatterns)
+            )
         )
     ),
 })
