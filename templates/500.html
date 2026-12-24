@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Erro - New XMagé{% endblock %}
+{% block navbar %}{% endblock %}
+
+{% block content %}
+<main class="stage">
+    <a href="/lobby/" aria-label="New XMagé - início"><img class="stage-logo" src="{% asset 'img/brand/selo.webp' %}" width="520" height="563" alt="New XMagé"></a>
+    <div class="eyebrow">Erro 500</div>
+    <h1>Algo deu errado do nosso lado</h1>
+    <p class="stage-sub">Não foi você. Espere um instante e tente de novo.</p>
+    <div class="row row-wrap" style="justify-content: center; margin-top: 28px">
+        <a href="javascript:location.reload()" class="btn btn-primary btn-lg">{% icon 'arrow-clockwise' %} Tentar de novo</a>
+        <a href="/lobby/" class="btn btn-ghost btn-lg">{% icon 'sword' %} Ir para as mesas</a>
+    </div>
+</main>
+{% endblock %}

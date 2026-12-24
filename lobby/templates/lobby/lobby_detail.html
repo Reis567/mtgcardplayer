@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}{{ lobby.name }} - MTG Commander{% endblock %}
+{% block title %}{{ lobby.name }} - New XMagé{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -43,6 +43,24 @@
     .chat-msg p { margin: 0; overflow-wrap: anywhere; }
     .chat-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
     .conn { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; color: var(--bone-3); }
+
+    /* No celular os lugares ficam baixos e dois por linha: a escolha do deck aparece sem rolar tanto */
+    @media (max-width: 720px) {
+        .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .seat { min-height: 176px; }
+        .seat-body { gap: 5px; padding: 12px 8px 12px; }
+        .seat-body .avatar { --size: 56px; }
+        .seat-name { font-size: 1.08rem; margin-top: 2px; overflow-wrap: anywhere; }
+        .seat-deck { font-size: .76rem; }
+        .seat-away { margin-top: 2px; font-size: .7rem; }
+        .seat.is-me::before { top: 8px; left: 8px; }
+        .seat-empty .icon { width: 30px; height: 30px; }
+        .start { flex-wrap: wrap; gap: 10px 14px; margin: 14px 0 18px; padding: 14px 16px; }
+        .start .progress { flex-basis: 100%; max-width: none; }
+        .deck-pick { gap: 11px; }
+        .deck-pick img, .deck-pick .deck-pick-noart { width: 58px; height: 44px; }
+        .deck-pick b { font-size: 1rem; }
+    }
 </style>
 {% endblock %}
 

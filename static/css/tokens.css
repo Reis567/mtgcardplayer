@@ -1,5 +1,5 @@
 /* ==========================================================================
-   MTG Commander - base visual compartilhada
+   New XMage - base visual compartilhada
    Tokens, icones, simbolos de mana e avatares. Carregado em todas as telas,
    inclusive na mesa de jogo (que tem a propria folha de estilos).
    ========================================================================== */
@@ -31,8 +31,8 @@
 
     --player: var(--brass);
 
-    --font-display: 'Marcellus', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-    --font-body: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+    --font-display: 'Figtree Titulo', 'Figtree', 'Segoe UI', system-ui, sans-serif;
+    --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
 
     --radius-sm: 8px;
     --radius: 12px;

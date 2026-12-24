@@ -284,3 +284,53 @@ class GroupPageTests(TableTestCase):
         row = response.context['overview']['ranking'][0]
         self.assertEqual((row['player'].nickname, row['record']['text'], row['record']['rate'], row['place_text']),
                          ('Ana', '1 de 1', None, '1º'))
+
+
+class BrandTests(TableTestCase):
+    """A marca aparece em todas as telas, inclusive nas de erro."""
+
+    def setUp(self):
+        self.ana = make_profile('Ana')
+
+    def test_login_leva_a_marca_e_as_fontes_proprias(self):
+        html = self.client.get(reverse('login')).content.decode()
+        self.assertIn('<title>Entrar - New XMagé</title>', html)
+        self.assertIn('img/brand/selo.webp', html)
+        self.assertIn('img/brand/favicon-32.png', html)
+        self.assertIn('fonts/figtree.woff2', html)
+        self.assertIn('og:image', html)
+        self.assertNotIn('MTG Commander', html)
+        self.assertNotIn('fonts.googleapis.com', html)
+
+    def test_menu_mostra_a_logo(self):
+        self.login(self.ana)
+        html = self.client.get(reverse('group_stats')).content.decode()
+        self.assertIn('img/brand/horizontal-nav.webp', html)
+        self.assertNotIn('MTG Commander', html)
+
+    def test_link_errado_cai_na_pagina_de_erro_do_app(self):
+        self.login(self.ana)
+        with self.settings(DEBUG=False):
+            response = self.client.get('/perfis/ninguem-com-esse-nome/')
+        self.assertEqual(response.status_code, 404)
+        html = response.content.decode()
+        self.assertIn('Essa página não existe', html)
+        self.assertIn('img/brand/selo.webp', html)
+        self.assertIn('href="/lobby/"', html)
+
+    def test_pagina_de_erro_interno_monta_sem_contexto(self):
+        from django.test import RequestFactory
+        from django.views.defaults import server_error
+        response = server_error(RequestFactory().get('/qualquer/'))
+        self.assertEqual(response.status_code, 500)
+        html = response.content.decode()
+        self.assertIn('Algo deu errado do nosso lado', html)
+        self.assertIn('img/brand/selo.webp', html)
+
+    def test_arquivos_da_marca_existem(self):
+        from django.contrib.staticfiles import finders
+        for path in ['img/brand/selo.webp', 'img/brand/horizontal.webp', 'img/brand/horizontal-nav.webp',
+                     'img/brand/favicon-32.png', 'img/brand/favicon-48.png', 'img/brand/icon-192.png',
+                     'img/brand/apple-touch-icon.png', 'img/brand/compartilhar.jpg',
+                     'fonts/figtree.woff2', 'fonts/figtree-italic.woff2', 'fonts/figtree-700.woff2', 'fonts/figtree-800.woff2']:
+            self.assertTrue(finders.find(path), path)

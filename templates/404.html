@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Página não encontrada - New XMagé{% endblock %}
+{% block navbar %}{% endblock %}
+
+{% block content %}
+<main class="stage">
+    <a href="/lobby/" aria-label="New XMagé - início"><img class="stage-logo" src="{% asset 'img/brand/selo.webp' %}" width="520" height="563" alt="New XMagé"></a>
+    <div class="eyebrow">Erro 404</div>
+    <h1>Essa página não existe</h1>
+    <p class="stage-sub">O link pode estar errado, ou a mesa já foi encerrada.</p>
+    <div class="row row-wrap" style="justify-content: center; margin-top: 28px">
+        <a href="/lobby/" class="btn btn-primary btn-lg">{% icon 'sword' %} Ir para as mesas</a>
+        <a href="/decks/" class="btn btn-ghost btn-lg">{% icon 'stack' %} Ver os decks</a>
+    </div>
+</main>
+{% endblock %}

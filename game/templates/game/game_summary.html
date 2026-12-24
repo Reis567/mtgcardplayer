@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}{{ title }} - Partida - MTG Commander{% endblock %}
+{% block title %}{{ title }} - Partida - New XMagé{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -44,7 +44,7 @@
     .seat-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; opacity: .26; -webkit-mask-image: linear-gradient(90deg, transparent 20%, #000 100%); mask-image: linear-gradient(90deg, transparent 20%, #000 100%); pointer-events: none; }
     .seat-top > :not(.seat-art) { position: relative; }
     .seat-who { min-width: 0; }
-    .seat-who a { display: block; color: var(--bone); font-family: var(--font-display); font-size: 1.3rem; line-height: 1.2; }
+    .seat-who a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; color: var(--bone); font-family: var(--font-display); font-size: 1.3rem; line-height: 1.15; }
     .seat-who small { display: block; margin-top: 2px; color: var(--bone-3); font-size: .78rem; }
     .seat-who a:hover { color: var(--brass-hi); }
     .seat-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; }

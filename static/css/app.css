@@ -1,5 +1,5 @@
 /* ==========================================================================
-   MTG Commander - sistema visual
+   New XMage - sistema visual
    Direcao: mesa de jogo a noite. Feltro escuro, latao, osso.
    A cor de cada jogador e o unico tom vivo da tela.
    Os tokens (cores, fontes), icones e avatares ficam em tokens.css.
@@ -44,7 +44,7 @@ h1, h2, h3, h4 {
     line-height: 1.15;
     margin: 0;
     color: var(--bone);
-    letter-spacing: .005em;
+    letter-spacing: -.012em;
 }
 
 h1 { font-size: clamp(1.7rem, 2.6vw, 2.35rem); }
@@ -224,14 +224,8 @@ button.chip:hover, a.chip:hover { color: var(--bone); border-color: #3b4d49; }
 
 .brand { display: inline-flex; align-items: center; gap: 11px; color: var(--bone); flex: none; }
 .brand:hover { color: var(--bone); }
-.brand-mark {
-    width: 36px; height: 36px; display: grid; place-items: center; color: #1a1406;
-    background: linear-gradient(160deg, var(--brass-hi), var(--brass) 60%, #a37b2c);
-    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-}
-.brand-mark .icon { width: 19px; height: 19px; }
-.brand-name { font-family: var(--font-display); font-size: 1.22rem; line-height: 1; letter-spacing: .02em; }
-.brand-name small { display: block; font-family: var(--font-body); font-size: .58rem; font-weight: 600; letter-spacing: .3em; color: var(--brass); margin-bottom: 3px; }
+.brand-logo { display: block; height: 54px; width: auto; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45)); transition: transform .25s var(--ease), filter .25s; }
+.brand:hover .brand-logo { transform: scale(1.03); filter: drop-shadow(0 2px 10px rgba(212, 168, 75, .35)); }
 
 .nav-links { display: flex; align-items: center; gap: 4px; flex: 1; }
 .nav-link {
@@ -347,9 +341,9 @@ a.list-item:hover { background: var(--line-soft); color: inherit; }
 
 /* ---------- Tela cheia centrada (codigo da mesa, escolha de perfil) ---------- */
 .stage { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 20px; text-align: center; }
-.stage-brand { display: inline-flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 34px; }
-.stage-brand .brand-mark { width: 58px; height: 58px; }
-.stage-brand .brand-mark .icon { width: 30px; height: 30px; }
+.stage-logo { display: block; width: min(250px, 62vw); height: auto; margin: 0 auto 22px; filter: drop-shadow(0 14px 34px rgba(0, 0, 0, .55)); animation: logo-in .9s var(--ease) both; }
+.stage-logo-wide { width: min(300px, 74vw); margin-bottom: 26px; }
+@keyframes logo-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
 .stage h1 { font-size: clamp(2rem, 5vw, 3.1rem); }
 .stage-sub { color: var(--bone-2); margin: 12px 0 0; }
 
@@ -392,7 +386,7 @@ a.list-item:hover { background: var(--line-soft); color: inherit; }
     .panel { padding: 16px; border-radius: 14px; }
     .panel-flush { padding: 0; }
     .page-head { align-items: flex-start; flex-direction: column; }
-    .brand-name small { display: none; }
+    .brand-logo { height: 46px; }
 }
 
 /* ---------- Cartao de deck ---------- */

@@ -1,10 +1,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0d1312">
-<link rel="icon" type="image/svg+xml" href="{% asset 'img/favicon.svg' %}">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+<meta name="application-name" content="New XMagé">
+<meta name="apple-mobile-web-app-title" content="New XMagé">
+<link rel="icon" type="image/png" sizes="32x32" href="{% asset 'img/brand/favicon-32.png' %}">
+<link rel="icon" type="image/png" sizes="48x48" href="{% asset 'img/brand/favicon-48.png' %}">
+<link rel="icon" type="image/png" sizes="192x192" href="{% asset 'img/brand/icon-192.png' %}">
+<link rel="apple-touch-icon" href="{% asset 'img/brand/apple-touch-icon.png' %}">
+<meta property="og:site_name" content="New XMagé">
+<meta property="og:title" content="New XMagé">
+<meta property="og:description" content="Commander online com a mesa de sempre.">
+<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% asset 'img/brand/compartilhar.jpg' %}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="{% asset 'fonts/figtree.woff2' %}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="{% asset 'fonts/figtree-700.woff2' %}">
+<style>
+@font-face { font-family: 'Figtree'; src: url("{% asset 'fonts/figtree.woff2' %}") format('woff2'); font-weight: 300 900; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Figtree'; src: url("{% asset 'fonts/figtree-italic.woff2' %}") format('woff2'); font-weight: 300 900; font-style: italic; font-display: swap; }
+/* Titulos: o mesmo desenho um degrau mais pesado, para que quem pede o peso normal ja saia firme */
+@font-face { font-family: 'Figtree Titulo'; src: url("{% asset 'fonts/figtree-700.woff2' %}") format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Figtree Titulo'; src: url("{% asset 'fonts/figtree-800.woff2' %}") format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+</style>
 <link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
 <script>window.ICON_SPRITE = "{% asset 'img/icons.svg' %}";</script>
 <script src="{% asset 'js/app.js' %}"></script>

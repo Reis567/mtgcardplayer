@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Cartas - MTG Commander{% endblock %}
+{% block title %}Cartas - New XMagé{% endblock %}
 {% block navbar %}{% include 'includes/navbar.html' with active_page='cards' %}{% endblock %}
 
 {% block extra_css %}
@@ -119,7 +119,10 @@
         .cat-search .btn { width: 54px; padding: 0; }
         .card-grid:not(.is-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
         .cat-head { align-items: stretch; flex-direction: column; }
-        .cat-tools .select { flex: 1 1 0; min-width: 0; }
+        /* Filtros e modo de exibicao em cima; as duas ordenacoes embaixo, com o texto inteiro */
+        .cat-tools { flex-wrap: wrap; }
+        .cat-tools .tabs { order: 1; margin-left: auto; }
+        .cat-tools .select { order: 2; flex: 1 1 40%; min-width: 0; }
         .is-list .cat-info { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; }
         .is-list .cat-type { grid-column: 1; grid-row: 2; }
         .is-list .cat-mana { grid-column: 2; grid-row: 1; }
