@@ -248,6 +248,7 @@ GAME_ACTIONS = frozenset([
     'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
     'attach', 'card_note', 'set_daynight', 'undo',
     'named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack',  # CONFORTO
+    'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm',  # AUTOPAY
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -529,6 +530,7 @@ UNDOABLE = {
     'commander_damage': 'dano de comandante', 'poison': 'veneno', 'set_title': 'título da mesa',
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
+    'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
 UNDO_BARRIERS = {
@@ -745,6 +747,46 @@ def conforto_state(game, table, on_field, players):
         'mulligan_free': mulligan_free(seated),
         'attacks': attacks,
         'responses': responses,
+    }
+
+
+# ---------------------------------------------------------------- AUTOPAY
+# AUTOPAY: Assistente de Jogo, modulo Auto-Pay (ajuda a pagar o custo de mana) e a reserva de
+# mana de cada jogador. A leitura das cartas, o calculo e a validacao moram em engine/assist
+# (sem Django, com testes proprios); aqui ficam so as acoes da mesa:
+#   assist_set       liga ou desliga um modulo do assistente (gravado no PERFIL do jogador)
+#   mana_pool        ajuste a mao da propria reserva (somar, tirar, esvaziar)
+#   autopay_preview  calcula o plano de pagamento a partir do estado gravado; nao muda nada
+#   autopay_confirm  recalcula, confere e aplica tudo de uma vez (ou nada)
+# A reserva mora em Game.table_state: mana {assento: {W, U, B, R, G, C}}. Como o desfazer
+# guarda a linha inteira da partida, ela volta junto com as cartas e a vida.
+AUTOPAY_ACTIONS = frozenset(['assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm'])
+AUTOPAY_KEYS_KEPT = 24
+AUTOPAY_STALE = 'A mesa mudou depois da prévia. Confira o pagamento de novo.'
+# Tentativas de pagamento ja aplicadas, pela chave que a tela mandou: (partida, assento) -> [chaves].
+# Um segundo clique no Confirmar (ou um reenvio) com a mesma chave nao paga duas vezes.
+_autopay_keys = {}
+
+
+class AutopayAbort(Exception):
+    """AUTOPAY: uma das jogadas do pagamento falhou; tudo o que ja tinha sido feito e desfeito."""
+
+
+def autopay_state(game, table, players):
+    """AUTOPAY: o que o assistente acrescenta ao estado que vai para a mesa."""
+    from accounts.models import PlayerProfile
+    from engine import assist
+    from engine.assist.plan import clean_pool
+    saved = dict(PlayerProfile.objects.filter(
+        id__in=[player['player_id'] for player in players]).values_list('id', 'assist'))
+    seats, pools = {}, {}
+    for player in players:
+        seat = str(player['seat_position'])
+        seats[seat] = assist.clean_assist(saved.get(uuid.UUID(player['player_id'])))
+        pools[seat] = clean_pool(_as_dict(_as_dict(table.get('mana')).get(seat)))
+    return {
+        'assist': {'modules': assist.public_modules(), 'seats': seats},
+        'mana_pool': pools,
     }
 
 
@@ -1533,6 +1575,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     for seat in zones_data
                 },
                 **conforto_state(game, table_now, on_field, players),  # CONFORTO
+                **autopay_state(game, table_now, players),  # AUTOPAY
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
@@ -1681,6 +1724,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             # CONFORTO: as acoes do pacote conforto ficam num metodo proprio, mais abaixo
             if action in CONFORTO_ACTIONS:
                 return self._conforto_action(action, data, game, game_player)
+            # AUTOPAY: assistente de jogo e reserva de mana, tambem em metodo proprio
+            if action in AUTOPAY_ACTIONS:
+                return self._autopay_action(action, data, game, game_player)
 
             if action == 'move_card':
                 obj_id = data.get('object_id')
@@ -3191,6 +3237,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # CONFORTO: quem pediu compra automatica recebe a carta do turno aqui, na mesma
         # transacao do passar de turno (duas abas ou um reenvio nao compram duas vezes)
         self._conforto_turn_start(game, active)
+        self._autopay_turn_start(game)   # AUTOPAY: a mana que sobrou na reserva nao passa de turno
         return {'success': True, 'turn': game.turn_number, 'active_seat': game.active_player_seat}
 
     # ------------------------------------------------------------ CONFORTO
@@ -3448,6 +3495,193 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             return {'success': True, 'attacking': changed}
 
         return {'success': False, 'error': 'Unknown action'}
+
+    # ------------------------------------------------------------ AUTOPAY
+    def _autopay_turn_start(self, game):
+        """AUTOPAY: passou o turno, a reserva de todo mundo esvazia (e o registro diz o que sobrou)."""
+        from game.models import GameAction, GamePlayer
+        from engine.assist.plan import clean_pool, pool_text
+
+        def empty(table):
+            saved = _as_dict(table.get('mana'))
+            left = {seat: clean_pool(pool) for seat, pool in saved.items() if any(clean_pool(pool).values())}
+            if saved:
+                table['mana'] = {}
+            return left
+        left = update_table(game.id, empty) or {}
+        for seat, pool in left.items():
+            owner = GamePlayer.objects.select_related('player').filter(
+                game=game, seat_position=to_int(seat, -1, -1, 20)).first()
+            if owner is None:
+                continue
+            GameAction.objects.create(
+                game=game, action_type='manual', player=owner, data={'mana_pool': {}, 'emptied': pool},
+                display_text=f"A reserva de mana de {owner.player.nickname} esvaziou: sobrou {pool_text(pool)}",
+                turn_number=game.turn_number, phase=game.current_phase
+            )
+
+    def _autopay_action(self, action, data, game, game_player):
+        """AUTOPAY: acoes do Assistente de Jogo. Cada jogador so mexe no que e dele."""
+        from game.models import GameObject, GameAction
+        from accounts.models import PlayerProfile
+        from engine import assist
+        from engine.assist import table as assist_table
+        from engine.assist.costs import TYPES
+        from engine.assist.plan import build_preview, clean_pool, clean_request, pool_text
+        seat = game_player.seat_position
+        seat_key = str(seat)
+        nick = game_player.player.nickname
+
+        def log(kind, text, extra=None):
+            GameAction.objects.create(
+                game=game, action_type=kind, player=game_player, data=extra or {},
+                display_text=text[:250], turn_number=game.turn_number, phase=game.current_phase
+            )
+
+        def refuse(code, error, **extra):
+            # 'private': a tela do Auto-Pay trata a recusa no proprio painel, sem o aviso geral
+            return {'success': False, 'private': True, 'code': code, 'error': error, **extra}
+
+        if action == 'assist_set':
+            module = data.get('module')
+            if not isinstance(module, str) or module not in assist.MODULE_KEYS:
+                return {'success': False, 'error': 'Módulo desconhecido'}
+            if module not in assist.AVAILABLE_KEYS:
+                return {'success': False, 'error': 'Esse módulo do assistente ainda não está disponível.'}
+            value = data.get('value') is True
+            profile = PlayerProfile.objects.select_for_update().get(id=game_player.player_id)
+            before = assist.is_enabled(profile.assist, module)
+            profile.assist = assist.set_module(profile.assist, module, value)
+            profile.save(update_fields=['assist'])
+            if before != value:
+                name = next(item['name'] for item in assist.MODULES if item['key'] == module)
+                log('manual', f"{nick} {'ligou' if value else 'desligou'} o {name} (Assistente de Jogo)",
+                    {'assist': module, 'value': value})
+            return {'success': True, 'module': module, 'value': value}
+
+        if action == 'mana_pool':
+            # Ajuste a mao da propria reserva: quem paga sem o assistente ou deixa mana flutuando
+            clear = data.get('clear') is True
+            mana = data.get('mana')
+            delta = to_int(data.get('delta'), 0, -99, 99)
+            if not clear and (not isinstance(mana, str) or mana not in TYPES or not delta):
+                return {'success': False, 'error': 'Mana desconhecida'}
+
+            def change_pool(table):
+                everyone = dict(_as_dict(table.get('mana')))
+                before = clean_pool(everyone.get(seat_key))
+                after = {kind: 0 for kind in TYPES} if clear else dict(before)
+                if not clear:
+                    after[mana] = max(0, min(99, before[mana] + delta))
+                everyone[seat_key] = after
+                table['mana'] = everyone
+                return before, after
+            before, after = update_table(self.game_id, change_pool)
+            if before != after:
+                shown = pool_text(after) or 'vazia'
+                log('manual', f"{nick} ajustou a reserva de mana: {shown}", {'mana_pool': after})
+            return {'success': True, 'seat': seat, 'pool': after}
+
+        # ---- previa e confirmacao do pagamento
+        object_id = data.get('object_id')
+        if not isinstance(object_id, str) or not _ID_RE.fullmatch(object_id):
+            return refuse('gone', 'Carta desconhecida.')
+        request = clean_request(data)
+        req = to_int(data.get('req'), 0, 0, 10 ** 9)
+        key = data.get('key')
+        keys_of = (str(game.id), seat)
+        if action == 'autopay_confirm':
+            # Antes de tudo: o segundo clique chega quando a carta ja saiu da mao
+            if not isinstance(key, str) or not _CID_RE.fullmatch(key):
+                return refuse('bad_key', 'Pedido de pagamento inválido.', req=req)
+            if key in _autopay_keys.get(keys_of, ()):
+                return refuse('duplicate', 'Esse pagamento já foi feito.', req=req)
+
+        def read_preview():
+            obj = GameObject.objects.select_related('card').filter(id=object_id, game=game).first()
+            if obj is None or assist_table.spell_of(obj, game_player) is None:
+                return None, None, None
+            found = assist_table.gather(game, game_player, obj)
+            preview = build_preview(found['spell'], request, found['pool'], found['sources'],
+                                    rules=found['rules'], life=found['life'])
+            preview.update(rev=found['rev'], warnings=found['warnings'], unrecognized=found['unrecognized'],
+                           cost_warnings=found['cost_warnings'], zone=obj.zone, req=req)
+            return obj, found, preview
+
+        obj, found, preview = read_preview()
+        if preview is None:
+            return refuse('gone', 'Essa carta não está mais na sua mão nem na zona de comando.', req=req)
+
+        if action == 'autopay_preview':
+            return {'success': True, 'private': True, 'preview': preview, 'req': req}
+
+        # autopay_confirm
+        if data.get('rev') != preview['rev'] or data.get('sig') != preview['sig']:
+            # A mesa mudou entre a previa e a confirmacao (outra aba, outro aparelho, vida,
+            # reserva...): nada e aplicado e a tela recebe a previa nova para o jogador conferir
+            return refuse('stale', AUTOPAY_STALE, preview=preview, req=req)
+        plan = preview.get('plan')
+        if preview.get('manual') or plan is None:
+            return refuse('manual', 'Esta carta pede pagamento manual.', preview=preview, req=req)
+        if preview.get('invalid_sources'):
+            return refuse('invalid', 'Uma das fontes escolhidas não pode ser usada.', preview=preview, req=req)
+        if not plan['payable']:
+            return refuse('unpayable', 'As fontes escolhidas não pagam o custo.', preview=preview, req=req)
+        if plan['lethal'] and data.get('lethal_ok') is not True:
+            return refuse('lethal', 'Este pagamento leva a sua vida a zero.', preview=preview, req=req)
+        row = data.get('row') if data.get('row') in SHOWN_ROWS else None
+        face = found['spell']['faces'][preview['face']]
+
+        def step(name, payload):
+            # As mesmas acoes que o jogador faria a mao: mesmas regras, mesmo registro
+            result = self._execute_game_action(name, payload)
+            if not (isinstance(result, dict) and result.get('success')):
+                raise AutopayAbort(name)
+            return result
+
+        try:
+            with transaction.atomic():
+                for tap in plan['taps']:
+                    if step('tap_card', {'object_id': tap['id']}).get('is_tapped') is not True:
+                        raise AutopayAbort('tap_card')
+                if plan['life_loss']:
+                    step('change_life', {'target_seat': seat, 'delta': -plan['life_loss']})
+                pool_after = clean_pool(plan['pool_after'])
+
+                def change_pool(table):
+                    everyone = dict(_as_dict(table.get('mana')))
+                    everyone[seat_key] = pool_after
+                    table['mana'] = everyone
+                update_table(self.game_id, change_pool)
+                move = {'object_id': object_id, 'zone': 'battlefield'}
+                if row:
+                    move['row'] = row
+                step('move_card', move)
+                if face.is_back:
+                    step('flip_card', {'object_id': object_id})
+                names = [tap['name'] for tap in plan['taps']]
+                text = f"{nick} pagou {plan['mana_used']} por {face.name} com o Auto-Pay"
+                if names:
+                    text += ': virou ' + ', '.join(names[:8]) + ('...' if len(names) > 8 else '')
+                if plan['pool_used']:
+                    text += f" (usou {pool_text(plan['pool_used'])} da reserva)"
+                if plan['life_loss']:
+                    text += f" e perdeu {plan['life_loss']} de vida"
+                log('cast_spell', text, {
+                    'autopay': True, 'card': face.name, 'cost': plan['mana_used'], 'sources': names,
+                    'life': plan['life_loss'], 'pool_used': plan['pool_used'], 'mana_pool': pool_after,
+                })
+        except AutopayAbort as failed:
+            log_text = 'pagamento do Auto-Pay desfeito na partida %s, assento %s: falhou "%s"'
+            logging.getLogger('realtime.game').warning(log_text, self.game_id, seat, failed)
+            return refuse('failed', 'Não foi possível concluir o pagamento. Nada foi alterado.', req=req)
+        done = _autopay_keys.setdefault(keys_of, [])
+        done.append(key)
+        del done[:-AUTOPAY_KEYS_KEPT]
+        while len(_autopay_keys) > RESPONSE_GAMES_KEPT * 6:
+            _autopay_keys.pop(next(iter(_autopay_keys)))
+        return {'success': True, 'req': req, 'paid': {
+            'card': face.name, 'taps': len(plan['taps']), 'life': plan['life_loss'], 'pool': pool_after}}
 
     async def conforto_notice(self, event):
         """CONFORTO: aviso para a mesa inteira (alguem quer responder)."""
