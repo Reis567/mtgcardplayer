@@ -2147,7 +2147,7 @@
         /* o numero da vida nao abre a janela de mudar vida (nem com o mouse, nem com o dedo) */
         body.is-spectator .player-life .life { pointer-events: none !important; cursor: default; }
         /* celular: a etiqueta vai para a barra de cima, onde ficariam "Proxima fase" e "Passar" */
-        .tq-bar .esp-tag { gap: 7px; padding: 0 12px; color: var(--brass-hi); background: transparent; border: 1px solid var(--brass); border-radius: 10px; }
+        .tq-bar .esp-tag { gap: 7px; padding: 0 12px; font-size: .86rem; color: var(--brass-hi); background: transparent; border: 1px solid var(--brass); border-radius: 10px; }
         .tq-bar .esp-tag span { display: inline; }
         .tq-bar .esp-tag .icon { color: var(--brass-hi); }
         body.is-spectator.tq-one .game-header > .watch-top { display: none; }
@@ -2160,12 +2160,13 @@
         }
         .esp-note .icon { width: 22px; height: 22px; flex: none; color: var(--brass-hi); }
         .esp-note.is-leaving { opacity: 0; }
+        /* a dica de primeira vez de quem assiste fica embaixo (ele nao tem mao ali) e atras das folhas */
+        .esp-note.is-first { top: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 1680; }
         /* menu "..." com poucos itens: tres por linha, sem um item sozinho embaixo */
         body.is-spectator .tq-sheet[data-kind="menu"] .tq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         /* janela de cemiterio e exilio no toque: a dica falava em mover a carta e abrir o menu */
         body.is-spectator.tq #zoneViewerModal .modal-hint::after { content: 'Toque na carta para ampliar.'; }
         /* painel da carta sem acoes: sobra lugar para a carta maior */
-        .tq-acts:empty { display: none; }
         body.is-spectator .tq-card { grid-template-columns: 132px minmax(0, 1fr); }
         body.is-spectator .tq-card-pic { width: 132px; }
         /* fim do bloco ESPECTADOR */
@@ -12337,7 +12338,6 @@
                     add('copy', 'Criar cópia', 'copy');
                     add('dots-three', 'Mais...', 'more');
                 }
-                if (IS_SPECTATOR) acts.length = 0;   // ESPECTADOR: quem assiste so ve a carta
 
                 // trocar de fileira sem arrastar: os botoes viram a escolha da fileira
                 const picking = rowPick === card.id && ctx.mine && ctx.zone === 'battlefield';
@@ -13200,27 +13200,47 @@
                 return gridBeforeSpectator(forceRender);
             };
 
-            // A dica "toque para agir, segure e arraste" e a aba "Jogar com o dedo" sao de quem joga
-            st.hinted = true;
-            st.guideSeen = true;
-
-            // Barra de cima do celular: saem "Proxima fase" e "Passar", entra a etiqueta
-            el.bar.querySelectorAll('.tq-next, .tq-pass').forEach(node => node.remove());
-            // Tocar na etiqueta diz o que da para ver (o texto da etiqueta do computador) e quem mais assiste
+            // Aviso curto que some sozinho (o desenho e o da dica de primeira vez do bloco TOQUE)
             let note = null;
-            const explain = () => {
+            const say = (text, ms, first) => {
                 if (note) note.remove();
-                const names = tableWatchers.filter(name => typeof name === 'string' && name);
-                const text = (pcTag ? pcTag.title : 'Você está assistindo.') + (names.length > 1 ? ' Assistindo agora: ' + names.join(', ') + '.' : '');
                 const box = note = document.createElement('div');
-                box.className = 'esp-note';
+                box.className = 'esp-note' + (first ? ' is-first' : '');
                 box.setAttribute('role', 'status');
                 box.innerHTML = `${UI.icon('eye')}<span>${escapeHtml(text)}</span>`;
                 document.body.appendChild(box);
                 setTimeout(() => {
                     box.classList.add('is-leaving');
                     setTimeout(() => box.remove(), 320);
-                }, 7000);
+                }, ms);
+            };
+
+            // A dica "toque para agir, segure e arraste" e a aba "Jogar com o dedo" sao de quem joga.
+            // Quem assiste recebe a dele, uma vez, no primeiro toque: embaixo, sem cobrir a mesa.
+            st.hinted = true;
+            st.guideSeen = true;
+            let firstTouch = false;
+            window.addEventListener('pointerdown', e => {
+                if (firstTouch || e.pointerType === 'mouse') return;
+                firstTouch = true;
+                setTimeout(() => {
+                    if (!touchUi() || !gameState) return;
+                    try {
+                        if (localStorage.getItem('tq-hint-watch') === '1') return;
+                        localStorage.setItem('tq-hint-watch', '1');
+                    } catch (err) { return; }
+                    say(document.body.classList.contains('tq-one')
+                        ? 'Você está assistindo. Toque num jogador para ver a mesa dele e numa carta para vê-la de perto.'
+                        : 'Você está assistindo. Toque numa carta para vê-la de perto.', 6000, true);
+                }, 700);
+            }, true);
+
+            // Barra de cima do celular: saem "Proxima fase" e "Passar", entra a etiqueta
+            el.bar.querySelectorAll('.tq-next, .tq-pass, .spectator-tag').forEach(node => node.remove());
+            // Tocar na etiqueta diz o que da para ver (o texto da etiqueta do computador) e quem mais assiste
+            const explain = () => {
+                const names = tableWatchers.filter(name => typeof name === 'string' && name);
+                say((pcTag ? pcTag.title : 'Você está assistindo.') + (names.length > 1 ? ' Assistindo agora: ' + names.join(', ') + '.' : ''), 7000);
             };
             const tag = document.createElement('button');
             tag.type = 'button';
@@ -13244,6 +13264,12 @@
                     if (!KEEP_TILE.test(tile.getAttribute('onclick') || '')) tile.remove();
                 });
             };
+
+            // Painel da carta: sem botoes de acao nem de marcador. A folha e redesenhada pelo bloco
+            // TOQUE a cada mudanca da carta; isto roda logo depois, antes de a tela ser pintada.
+            new MutationObserver(() => {
+                el.sheet.querySelectorAll('.tq-acts, .tq-acts-title, .tq-steps').forEach(node => node.remove());
+            }).observe(el.sheet, { childList: true });
 
             // Toque longo: para quem joga abre o menu de acoes; para quem assiste nao faz nada
             // (tocar na carta ja mostra a carta). Com mouse continua o "Ver carta" do botao direito.
