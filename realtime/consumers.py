@@ -61,6 +61,73 @@ def clean_stacks(raw, allowed_ids):
     return stacks
 
 
+# Presenca na mesa: quem esta com a pagina aberta, o que cada um silenciou e a carta
+# ou zona que esta olhando. Vive so na memoria deste processo: nada disso vai ao banco
+# e some quando a pessoa fecha a pagina.
+_presence = {}
+_presence_guard = threading.Lock()
+_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+VIEWABLE_ZONES = ('graveyard', 'exile', 'library', 'command')
+
+
+def _presence_seat(game_id, seat):
+    table = _presence.setdefault(str(game_id), {})
+    return table.setdefault(int(seat), {
+        'conns': 0, 'emotes_off': False, 'voice_off': False, 'hover': None, 'viewing': None,
+    })
+
+
+def presence_join(game_id, seat):
+    with _presence_guard:
+        _presence_seat(game_id, seat)['conns'] += 1
+
+
+def presence_leave(game_id, seat):
+    with _presence_guard:
+        entry = _presence_seat(game_id, seat)
+        entry['conns'] = max(0, entry['conns'] - 1)
+        if entry['conns'] == 0:
+            entry['hover'] = None
+            entry['viewing'] = None
+
+
+def presence_update(game_id, seat, data):
+    """Guarda so o que veio no recado; devolve True se algo mudou."""
+    with _presence_guard:
+        entry = _presence_seat(game_id, seat)
+        before = dict(entry)
+        if 'hover' in data:
+            hover = data.get('hover')
+            entry['hover'] = hover if isinstance(hover, str) and _ID_RE.fullmatch(hover) else None
+        if 'viewing' in data:
+            viewing = data.get('viewing')
+            entry['viewing'] = None
+            if isinstance(viewing, dict) and viewing.get('zone') in VIEWABLE_ZONES:
+                entry['viewing'] = {
+                    'zone': viewing['zone'],
+                    'seat': to_int(viewing.get('seat'), int(seat), 0, 20),
+                }
+        if 'emotes_off' in data:
+            entry['emotes_off'] = bool(data.get('emotes_off'))
+        if 'voice_off' in data:
+            entry['voice_off'] = bool(data.get('voice_off'))
+        return entry != before
+
+
+def presence_snapshot(game_id):
+    with _presence_guard:
+        return {
+            str(seat): {
+                'online': entry['conns'] > 0,
+                'emotes_off': entry['emotes_off'],
+                'voice_off': entry['voice_off'],
+                'hover': entry['hover'],
+                'viewing': entry['viewing'],
+            }
+            for seat, entry in _presence.get(str(game_id), {}).items()
+        }
+
+
 NOT_YOURS = {'success': False, 'error': 'Essa carta é de outro jogador: só o dono ou quem a controla mexe nela.'}
 
 
@@ -479,8 +546,31 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # Enviar estado inicial
         await self.send_game_state()
 
+        # Avisa a mesa de que este jogador esta com a pagina aberta
+        self._present = False
+        if self.seat is not None:
+            presence_join(self.game_id, self.seat)
+            self._present = True
+        await self.broadcast_presence()
+
     async def disconnect(self, close_code):
-        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        group_name = getattr(self, 'group_name', None)
+        if not group_name:
+            return
+        await self.channel_layer.group_discard(group_name, self.channel_name)
+        if getattr(self, '_present', False):
+            self._present = False
+            presence_leave(self.game_id, self.seat)
+            await self.broadcast_presence()
+
+    async def broadcast_presence(self):
+        await self.channel_layer.group_send(
+            self.group_name,
+            {'type': 'presence_message', 'seats': presence_snapshot(self.game_id)}
+        )
+
+    async def presence_message(self, event):
+        await self.send_json({'type': 'presence', 'seats': event['seats']})
 
     @database_sync_to_async
     def get_game_state(self):
@@ -772,6 +862,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Reset transform state when leaving battlefield (cards always enter other zones face-up)
                 if old_zone == 'battlefield' and new_zone != 'battlefield':
                     obj.is_transformed = False
+
+                # Fora do campo a carta e sempre do dono: mao, cemiterio, exilio e
+                # biblioteca de quem a trouxe, mesmo que outro jogador a controlasse
+                if new_zone != 'battlefield' and obj.controller_id != obj.owner_id:
+                    obj.controller = obj.owner
 
                 # Handle moving to another player's battlefield
                 if target_seat is not None:
@@ -1100,6 +1195,96 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 )
                 return {'success': True, 'milled': len(names)}
 
+            elif action == 'discard_random':
+                # Descarte ao acaso: o sorteio e do servidor
+                count = to_int(data.get('count'), 1, 1, 100)
+                hand = list(GameObject.objects.filter(
+                    game=game, owner=game_player, zone='hand'
+                ).select_related('card'))
+                if not hand:
+                    return {'success': False, 'error': 'Sua mão está vazia'}
+                picked = random.sample(hand, min(count, len(hand)))
+                names = []
+                for obj in picked:
+                    obj.zone = 'graveyard'
+                    obj.is_tapped = False
+                    obj.save()
+                    names.append(obj.card.name if obj.card else 'Unknown')
+                GameAction.objects.create(
+                    game=game,
+                    action_type='discard',
+                    player=game_player,
+                    data={'cards': names, 'random': True},
+                    display_text=f"{game_player.player.nickname} descartou ao acaso: {', '.join(names)}",
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {'success': True, 'count': len(names)}
+
+            elif action == 'reveal_hand':
+                # Mostra a mao inteira para a mesa
+                hand = list(GameObject.objects.filter(
+                    game=game, owner=game_player, zone='hand'
+                ).select_related('card').order_by('zone_position'))
+                if not hand:
+                    return {'success': False, 'error': 'Sua mão está vazia'}
+                cards = [{
+                    'id': str(obj.id),
+                    'name': obj.card.name if obj.card else 'Unknown',
+                    'image_small': (obj.card.image_small or '') if obj.card else '',
+                    'image_normal': (obj.card.image_normal or '') if obj.card else '',
+                } for obj in hand]
+                GameAction.objects.create(
+                    game=game,
+                    action_type='reveal',
+                    player=game_player,
+                    data={'cards': [c['name'] for c in cards], 'zone': 'hand'},
+                    display_text=f"{game_player.player.nickname} revelou a mão ({len(cards)} carta{'s' if len(cards) != 1 else ''})",
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {
+                    'success': True,
+                    'broadcast_hand': True,
+                    'player': game_player.player.nickname,
+                    'seat': game_player.seat_position,
+                    'cards': cards
+                }
+
+            elif action == 'zone_to_library':
+                # Cemiterio (ou exilio, ou mao) inteiro de volta para a biblioteca, embaralhando
+                zone = data.get('zone')
+                if zone not in ('graveyard', 'exile', 'hand'):
+                    return {'success': False, 'error': 'Zona invalida'}
+                moved = list(GameObject.objects.filter(game=game, owner=game_player, zone=zone))
+                returned = 0
+                for obj in moved:
+                    if obj.is_token:
+                        obj.delete()
+                        continue
+                    obj.zone = 'library'
+                    obj.is_tapped = False
+                    obj.is_transformed = False
+                    obj.controller = obj.owner
+                    obj.save()
+                    returned += 1
+                library_cards = list(GameObject.objects.filter(game=game, owner=game_player, zone='library'))
+                random.shuffle(library_cards)
+                for i, card in enumerate(library_cards):
+                    card.zone_position = i
+                    card.save()
+                zone_name = {'graveyard': 'o cemitério', 'exile': 'o exílio', 'hand': 'a mão'}[zone]
+                GameAction.objects.create(
+                    game=game,
+                    action_type='shuffle_into',
+                    player=game_player,
+                    data={'zone': zone, 'count': returned},
+                    display_text=f"{game_player.player.nickname} embaralhou {zone_name} na biblioteca ({returned} carta{'s' if returned != 1 else ''})",
+                    turn_number=game.turn_number,
+                    phase=game.current_phase
+                )
+                return {'success': True, 'count': returned}
+
             elif action == 'shuffle_library':
                 library_cards = list(GameObject.objects.filter(
                     game=game,
@@ -1153,6 +1338,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'id': str(c.id),
                     'name': c.card.name,
                     'type_line': c.card.type_line or '',
+                    'mana_cost': c.card.mana_cost or '',
+                    'oracle_text': c.card.oracle_text or '',
                     'image_normal': c.card.image_normal or '',
                     'image_small': c.card.image_small or ''
                 } for c in library_cards]
@@ -1182,6 +1369,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'id': str(c.id),
                     'name': c.card.name,
                     'type_line': c.card.type_line or '',
+                    'mana_cost': c.card.mana_cost or '',
+                    'oracle_text': c.card.oracle_text or '',
                     'image_normal': c.card.image_normal or '',
                     'image_small': c.card.image_small or ''
                 } for c in library_cards]
@@ -1191,7 +1380,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             elif action == 'put_top':
                 # Put a card on top of library
                 obj_id = data.get('object_id')
-                obj = GameObject.objects.filter(id=obj_id, game=game).first()
+                if obj_id == 'library_top':
+                    obj = GameObject.objects.filter(
+                        game=game, owner=game_player, zone='library'
+                    ).order_by('zone_position').first()
+                    if not obj:
+                        return {'success': False, 'error': 'Sua biblioteca esta vazia'}
+                    obj_id = obj.id
+                else:
+                    obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
@@ -1214,6 +1411,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 old_zone = obj.zone
                 card_name = obj.card.name if obj.card else 'Unknown'
+                # Carta que vem da mao ou da propria biblioteca nao tem o nome divulgado
+                shown_name = 'uma carta da mão' if old_zone == 'hand' else ('uma carta da biblioteca' if old_zone == 'library' else card_name)
 
                 # Shift all library cards down by 1 to make room at position 0
                 library_cards = GameObject.objects.filter(
@@ -1230,14 +1429,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj.zone = 'library'
                 obj.zone_position = 0
                 obj.is_tapped = False
+                obj.is_transformed = False
+                obj.controller = obj.owner
                 obj.save()
 
                 GameAction.objects.create(
                     game=game,
                     action_type='put_top',
                     player=game_player,
-                    data={'card': card_name, 'from': old_zone},
-                    display_text=f"{game_player.player.nickname} colocou {card_name} no topo da biblioteca",
+                    data={'card': shown_name, 'from': old_zone},
+                    display_text=f"{game_player.player.nickname} colocou {shown_name} no topo da biblioteca",
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -1246,7 +1447,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             elif action == 'put_bottom':
                 # Put a card on bottom of library
                 obj_id = data.get('object_id')
-                obj = GameObject.objects.filter(id=obj_id, game=game).first()
+                if obj_id == 'library_top':
+                    obj = GameObject.objects.filter(
+                        game=game, owner=game_player, zone='library'
+                    ).order_by('zone_position').first()
+                    if not obj:
+                        return {'success': False, 'error': 'Sua biblioteca esta vazia'}
+                    obj_id = obj.id
+                else:
+                    obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
@@ -1269,24 +1478,28 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 old_zone = obj.zone
                 card_name = obj.card.name if obj.card else 'Unknown'
+                # Carta que vem da mao ou da propria biblioteca nao tem o nome divulgado
+                shown_name = 'uma carta da mão' if old_zone == 'hand' else ('a carta do topo' if old_zone == 'library' else card_name)
                 # Get maximum position (bottom of library)
                 max_pos = GameObject.objects.filter(
                     game=game,
                     owner=obj.owner,
                     zone='library'
-                ).order_by('-zone_position').values_list('zone_position', flat=True).first()
+                ).exclude(id=obj.id).order_by('-zone_position').values_list('zone_position', flat=True).first()
 
                 obj.zone = 'library'
                 obj.zone_position = (max_pos or 0) + 1
                 obj.is_tapped = False
+                obj.is_transformed = False
+                obj.controller = obj.owner
                 obj.save()
 
                 GameAction.objects.create(
                     game=game,
                     action_type='put_bottom',
                     player=game_player,
-                    data={'card': card_name, 'from': old_zone},
-                    display_text=f"{game_player.player.nickname} colocou {card_name} no fundo da biblioteca",
+                    data={'card': shown_name, 'from': old_zone},
+                    display_text=f"{game_player.player.nickname} colocou {shown_name} no fundo da biblioteca",
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -1295,7 +1508,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             elif action == 'reveal_card':
                 # Reveal a card to all players
                 obj_id = data.get('object_id')
-                obj = GameObject.objects.filter(id=obj_id, game=game).select_related('card').first()
+                if obj_id == 'library_top':
+                    obj = GameObject.objects.filter(
+                        game=game, owner=game_player, zone='library'
+                    ).select_related('card').order_by('zone_position').first()
+                    if not obj:
+                        return {'success': False, 'error': 'Sua biblioteca esta vazia'}
+                else:
+                    obj = GameObject.objects.filter(id=obj_id, game=game).select_related('card').first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
@@ -1312,7 +1532,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     action_type='reveal',
                     player=game_player,
                     data={'card': card_name, 'zone': obj.zone},
-                    display_text=f"{game_player.player.nickname} revelou {card_name}",
+                    display_text=(
+                        f"{game_player.player.nickname} revelou o topo da biblioteca: {card_name}"
+                        if obj.zone == 'library' else f"{game_player.player.nickname} revelou {card_name}"
+                    ),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -1332,7 +1555,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             elif action == 'shuffle_into':
                 # Put a card into library and shuffle
                 obj_id = data.get('object_id')
-                obj = GameObject.objects.filter(id=obj_id, game=game).first()
+                if obj_id == 'library_top':
+                    obj = GameObject.objects.filter(
+                        game=game, owner=game_player, zone='library'
+                    ).order_by('zone_position').first()
+                    if not obj:
+                        return {'success': False, 'error': 'Sua biblioteca esta vazia'}
+                    obj_id = obj.id
+                else:
+                    obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
@@ -1355,16 +1586,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 old_zone = obj.zone
                 card_name = obj.card.name if obj.card else 'Unknown'
+                if old_zone == 'hand':
+                    card_name = 'uma carta da mão'
 
                 # Move to library
                 obj.zone = 'library'
                 obj.is_tapped = False
+                obj.is_transformed = False
+                obj.controller = obj.owner
                 obj.save()
 
                 # Shuffle all library cards
                 library_cards = list(GameObject.objects.filter(
                     game=game,
-                    owner=game_player,
+                    owner=obj.owner,
                     zone='library'
                 ))
                 random.shuffle(library_cards)
@@ -1483,6 +1718,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'id': str(c.id),
                     'name': c.card.name,
                     'type_line': c.card.type_line or '',
+                    'mana_cost': c.card.mana_cost or '',
+                    'oracle_text': c.card.oracle_text or '',
                     'image_normal': c.card.image_normal or '',
                     'image_small': c.card.image_small or ''
                 } for c in library_cards]
@@ -1510,7 +1747,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     action_type='dice_roll',
                     player=game_player,
                     data={'sides': sides, 'result': result},
-                    display_text=f"{game_player.player.nickname} rolou d{sides}: {result}",
+                    display_text=(
+                        f"{game_player.player.nickname} jogou a moeda: {'cara' if result == 1 else 'coroa'}"
+                        if sides == 2 else f"{game_player.player.nickname} rolou d{sides}: {result}"
+                    ),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -1792,6 +2032,22 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     }
                 )
 
+        elif action == 'presence':
+            # Carta ou zona que o jogador esta olhando e o que ele silenciou. Nada e gravado.
+            if self.seat is None:
+                return
+            now = time.monotonic()
+            if now - getattr(self, '_presence_window', 0.0) >= 1.0:
+                self._presence_window = now
+                self._presence_count = 0
+            self._presence_count = getattr(self, '_presence_count', 0) + 1
+            if self._presence_count > 20:
+                return
+            payload = content.get('data')
+            if isinstance(payload, dict) and presence_update(self.game_id, self.seat, payload):
+                await self.broadcast_presence()
+            return
+
         elif action == 'send_emote':
             # Broadcast emote to all players
             payload = content.get('data') or {}
@@ -1824,7 +2080,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'shuffle_into', 'reorder_scry', 'set_battlefield_row',
                         'go_to_phase', 'view_library', 'roll_dice', 'set_starting_player',
                         'create_token', 'untap_all', 'flip_card', 'mill', 'copy_object',
-                        'player_counter']:
+                        'player_counter', 'discard_random', 'reveal_hand', 'zone_to_library']:
             result = await self.execute_game_action(action, content.get('data', {}))
 
             # Send action result to the sender
@@ -1853,6 +2109,18 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         }
                     )
                     await self.broadcast_game_state()
+                # Mao revelada: todos recebem as cartas; a mesa nao muda
+                elif result.get('broadcast_hand'):
+                    await self.channel_layer.group_send(
+                        self.group_name,
+                        {
+                            'type': 'hand_revealed',
+                            'player': result['player'],
+                            'seat': result['seat'],
+                            'cards': result['cards']
+                        }
+                    )
+                    await self.broadcast_game_state()
                 # Check if we need to broadcast a dice roll
                 elif result.get('broadcast_dice'):
                     await self.channel_layer.group_send(
@@ -1865,6 +2133,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'result': result['result']
                         }
                     )
+                    # A rolagem entra no registro de todos na hora
+                    await self.broadcast_game_state()
                 # Check if we need to broadcast starting player
                 elif result.get('broadcast_starting'):
                     await self.channel_layer.group_send(
@@ -1927,6 +2197,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({
             'type': 'reveal',
             'card': event['card']
+        })
+
+    async def hand_revealed(self, event):
+        await self.send_json({
+            'type': 'hand_revealed',
+            'player': event['player'],
+            'seat': event['seat'],
+            'cards': event['cards']
         })
 
     async def dice_rolled(self, event):

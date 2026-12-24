@@ -559,9 +559,39 @@
         .card.token.color-R, .modal-token-display.color-R, .token-preview-card.color-R { --tk: var(--blood); }
         .card.token.color-G, .modal-token-display.color-G, .token-preview-card.color-G { --tk: var(--moss); }
 
+        /* Presenca: quem esta olhando a carta ou a pilha */
+        .watchers { position: absolute; top: 3px; left: 3px; z-index: 6; display: flex; gap: 2px; }
+        .zone-stack .watchers { top: -5px; left: -5px; }
+        .watch-chip { display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; color: #0b0f0e; background: var(--player, var(--brass));
+            box-shadow: 0 0 0 1.5px rgba(8, 12, 11, .9), 0 0 9px color-mix(in srgb, var(--player, var(--brass)) 70%, transparent); }
+        .watch-chip .icon { width: 10px; height: 10px; }
+        .watch-chip.is-new { animation: watch-in .28s var(--ease); }
+        @keyframes watch-in { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+        .card.is-watched:not(.selected) { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--watch) 80%, transparent), 0 0 14px color-mix(in srgb, var(--watch) 45%, transparent); }
+        .presence-badges { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+        .presence-badges:empty { display: none; }
+        .presence-badges .pb { display: inline-grid; place-items: center; }
+        .presence-badges .icon { width: 13px; height: 13px; color: var(--bone-3); }
+        .presence-badges .pb-off .icon, .presence-badges .pb-mute .icon { color: var(--blood); }
+        .presence-badges .pb-view .icon { color: var(--brass-hi); }
+        .player-area.is-offline .player-avatar { filter: grayscale(1) opacity(.5); }
+        .player-area.is-offline .name-text { color: var(--bone-3); }
+
+        /* Mao revelada para a mesa */
+        .hand-reveal { position: fixed; inset: 0; z-index: 2900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; background: rgba(4, 7, 6, .92); }
+        .hand-reveal h3 { margin: 0; font-family: var(--font-display); font-size: 1.5rem; color: var(--bone); text-align: center; }
+        .hand-reveal .hr-cards { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 94vw; max-height: 70vh; overflow: auto; padding: 4px; }
+        .hand-reveal .hr-cards img { width: 150px; border-radius: 4.6% / 3.3%; box-shadow: 0 10px 26px rgba(0, 0, 0, .6); }
+        .hand-reveal .hr-cards .hr-name { display: grid; place-items: center; width: 150px; min-height: 60px; padding: 8px; border: 1px solid var(--bone-3); border-radius: 6px; color: var(--bone); text-align: center; }
+        .hand-reveal .hr-close { min-height: 42px; padding: 0 26px; border-radius: 6px; border: 1px solid var(--brass); background: transparent; color: var(--brass-hi); font: inherit; cursor: pointer; }
+        .hand-reveal .hr-close:hover { background: var(--brass-wash); }
+        @media (max-width: 600px) { .hand-reveal .hr-cards img, .hand-reveal .hr-cards .hr-name { width: 104px; } }
+
         /* Marcadores na carta */
         .card .counters { position: absolute; bottom: 2px; right: 2px; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-size: .58rem; }
         .card .counter-badge { padding: 1px 5px; border-radius: 4px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+        .player-area.is-me .card .counter-badge { cursor: pointer; transition: transform .12s var(--ease), filter .12s var(--ease); }
+        .player-area.is-me .card .counter-badge:hover { transform: scale(1.14); filter: brightness(1.2); }
         .card .counter-badge.plus { background: #2f8a55; }
         .card .counter-badge.minus { background: #a83c2e; }
         .card .counter-badge.generic { background: #2f6fa5; }
@@ -664,6 +694,19 @@
         .modal-header-actions { display: flex; gap: 8px; align-items: center; }
         .modal-hint { margin-bottom: 12px; font-size: .78rem; color: var(--bone-3); text-align: center; }
         .modal-cards { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        /* Filtro, ordem e agrupamento das pilhas (so a visualizacao) */
+        .viewer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--ink-4); border-radius: 8px; background: var(--ink-2); font-size: .82rem; color: var(--bone-2); }
+        .viewer-tools .vt-search { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; min-width: 150px; padding: 0 8px; border: 1px solid var(--ink-4); border-radius: 6px; background: var(--ink-1, #0a0e0d); }
+        .viewer-tools .vt-search .icon { width: 14px; height: 14px; color: var(--bone-3); flex: none; }
+        .viewer-tools .vt-search input { flex: 1; min-width: 0; min-height: 32px; border: 0; outline: 0; background: transparent; color: var(--bone); font: inherit; }
+        .viewer-tools select { min-height: 34px; padding: 0 8px; border: 1px solid var(--ink-4); border-radius: 6px; background: var(--ink-3); color: var(--bone); font: inherit; }
+        .viewer-tools .vt-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+        .viewer-tools .vt-count { margin-left: auto; color: var(--bone-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .viewer-tools .vt-clear { min-height: 32px; padding: 0 12px; border: 1px solid var(--ink-4); border-radius: 6px; background: transparent; color: var(--bone-2); font: inherit; cursor: pointer; }
+        .viewer-tools .vt-clear:hover { color: var(--bone); border-color: var(--brass); }
+        .viewer-group-title { flex: 0 0 100%; display: flex; align-items: baseline; gap: 8px; margin: 8px 0 0; padding-bottom: 3px; border-bottom: 1px solid var(--ink-4); font-family: var(--font-display); font-size: .95rem; color: var(--brass-hi); text-align: left; }
+        .viewer-group-title small { color: var(--bone-3); font-family: inherit; font-size: .75rem; }
+        .viewer-empty { flex: 0 0 100%; padding: 26px 10px; color: var(--bone-3); text-align: center; }
         .modal-cards .card { width: 100px; height: 140px; cursor: pointer; }
         .modal-cards .card.selected { border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi), 0 0 14px rgba(239, 205, 128, .55); }
         .modal-cards .card.dragging { opacity: .5; }
@@ -1229,8 +1272,9 @@
 
         <!-- Minhas zonas -->
         <div class="my-zones-row">
-            <div class="zone-stack library-zone" id="myLibrary" title="Biblioteca (L). Arraste para tirar a carta do topo: para a mão, o campo, o cemitério ou o exílio."
+            <div class="zone-stack library-zone" id="myLibrary" title="Biblioteca (L). Arraste para tirar a carta do topo. Solte uma carta aqui para colocá-la no topo, no fundo ou embaralhada."
                  draggable="true" ondragstart="handlePileDragStart(event, 'library')" ondragend="handleBattlefieldDragEnd(event)"
+                 ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropToLibrary(event)"
                  onclick="showLibraryMenu()" oncontextmenu="showLibraryContextMenu(event); return false;">
                 <div class="stack-visual">
                     <div class="card-back"></div>
@@ -1386,11 +1430,13 @@
             <div class="modal-header">
                 <h3 id="zoneViewerTitle">Zona</h3>
                 <div class="modal-header-actions">
+                    <button id="shuffleZoneBtn" onclick="shuffleZoneIntoLibrary()" style="display: none;">{% icon 'shuffle' %} Embaralhar tudo na biblioteca</button>
                     <button id="exileAllGraveyardBtn" class="btn-danger-soft" onclick="exileAllFromGraveyard()" style="display: none;">{% icon 'prohibit' %} Exilar tudo</button>
                     <button onclick="closeZoneViewer()">Fechar</button>
                 </div>
             </div>
             <p class="modal-hint">Shift + clique para selecionar várias. Arraste para mover.</p>
+            <div class="viewer-tools" id="zoneViewerTools"></div>
             <div class="modal-cards" id="zoneViewerCards"></div>
             <div class="zone-viewer-actions" id="zoneViewerActions" style="display: none;">
                 <span class="selection-count" id="zoneSelectionCount">0 selecionadas</span>
@@ -1420,6 +1466,7 @@
                 <button onclick="closeLibraryViewer()">{% icon 'shuffle' %} Fechar e embaralhar</button>
             </div>
             <p class="modal-hint">Clique em uma carta para mover. A biblioteca é embaralhada ao fechar.</p>
+            <div class="viewer-tools" id="libraryViewerTools"></div>
             <div class="library-viewer-cards" id="libraryViewerCards"></div>
         </div>
     </div>
@@ -1620,6 +1667,7 @@
                 <button class="dice-btn d12" onclick="rollDice(12)">d12</button>
                 <button class="dice-btn d20" onclick="rollDice(20)">d20</button>
                 <button class="dice-btn d100" onclick="rollDice(100)">d100</button>
+                <button class="dice-btn coin" onclick="rollDice(2)" title="Cara ou coroa">Moeda</button>
             </div>
             <div class="dice-result-area" id="diceResultArea">
                 <div class="dice-placeholder">Escolha um dado para rolar</div>
@@ -1949,6 +1997,10 @@
                 reconnectAttempts = 0;
                 updateConnectionStatus(true);
                 ws.send(JSON.stringify({ action: 'get_state' }));
+                // Conexao nova: o servidor nao sabe mais o que eu silenciei nem o que estou olhando
+                hoverSent = null;
+                viewingSent = false;
+                announceMyPrefs();
             };
 
             ws.onclose = function() {
@@ -2041,6 +2093,14 @@
                     if (data.seat !== mySeat) {
                         applyRemoteStacks(data.seat, data.stacks);
                     }
+                    break;
+                case 'presence':
+                    presence = data.seats || {};
+                    presenceLoaded = true;
+                    applyPresence();
+                    break;
+                case 'hand_revealed':
+                    showHandReveal(data);
                     break;
                 case 'emote':
                     // Show emote from another player (skip if it's our own - already shown locally)
@@ -2718,7 +2778,7 @@
                              onclick="event.stopPropagation(); startArrowToPlayer(${player.seat_position})"
                              title="Clique para apontar uma seta">${UI.avatar(player, 'sm')}</div>
                         <div class="player-info">
-                            <div class="name"><span class="name-text">${escapeHtml(player.nickname)}</span>${isMe ? '<span class="you-tag">Você</span>' : ''}<span class="turn-tag">Na vez</span></div>
+                            <div class="name"><span class="name-text">${escapeHtml(player.nickname)}</span><span class="presence-badges" id="presenceBadges-${player.seat_position}"></span>${isMe ? '<span class="you-tag">Você</span>' : ''}<span class="turn-tag">Na vez</span></div>
                             ${zones.command && zones.command.length > 0 ? `
                                 <div class="commander-link" onclick="event.stopPropagation(); showCommanderCards(${player.seat_position})" title="Ver comandante(s)">${UI.icon('crown')}<span>${escapeHtml(zones.command.map(c => c.name).join(' + '))}</span></div>
                             ` : ''}
@@ -3738,6 +3798,79 @@
             draggedCard = null;
             draggedCardData = null;
             draggedCards.clear();
+        }
+
+        // Soltar uma carta em cima da biblioteca: pergunta se vai no topo, no fundo ou embaralhada
+        function handleDropToLibrary(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('drag-over');
+            document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+            if (!draggedCard) return;
+            const ids = draggedCards.size > 0 ? [...draggedCards] : [draggedCard];
+            const fromLibrary = draggedCardData && draggedCardData.zone === 'library';
+            draggedCard = null;
+            draggedCardData = null;
+            draggedCards.clear();
+            if (fromLibrary) return;
+            showToLibraryMenu({ clientX: e.clientX, clientY: e.clientY, preventDefault() {}, stopPropagation() {} }, ids, true);
+        }
+
+        // Cartas para a biblioteca: topo, fundo ou embaralhadas. Vale para carta da mao,
+        // do campo, do cemiterio, do exilio e da zona de comando.
+        function sendToLibrary(cardIds, how) {
+            const action = { top: 'put_top', bottom: 'put_bottom', shuffle: 'shuffle_into' }[how];
+            if (!action || !cardIds) return;
+            closeModal();
+            hideContextMenu();
+            cardIds.forEach(id => {
+                const zone = findCardZone(id);
+                if (zone === 'battlefield') {
+                    unstackCard(id);
+                    removeCardFromBattlefieldVisual(id);
+                } else if (zone === 'hand') {
+                    removeCardFromHandVisual(id);
+                }
+                sendAction(action, { object_id: id });
+            });
+            if (how === 'shuffle') animateShuffle();
+            selectedCards.clear();
+            updateCardSelectionVisual();
+        }
+
+        // cardRef: id de uma carta, lista de ids, ou null para as cartas selecionadas
+        function showToLibraryMenu(e, cardRef, openUpward = false) {
+            e.stopPropagation();
+            const ids = Array.isArray(cardRef) ? cardRef : (cardRef ? [cardRef] : [...selectedCards]);
+            if (!ids.length) return;
+            window._libraryIds = ids;
+            const suffix = ids.length > 1 ? ` (${ids.length})` : '';
+            showContextMenu(e, [
+                { label: `No topo da biblioteca${suffix}`, action: "sendToLibrary(window._libraryIds, 'top');" },
+                { label: `No fundo da biblioteca${suffix}`, icon: 'arrow-down', action: "sendToLibrary(window._libraryIds, 'bottom');" },
+                { label: `Embaralhar na biblioteca${suffix}`, action: "sendToLibrary(window._libraryIds, 'shuffle');" },
+            ], openUpward);
+        }
+
+        // Passar o controle de uma carta do campo para outro jogador
+        function showGiveControlMenu(e, cardId) {
+            e.stopPropagation();
+            const ids = cardId ? [cardId] : [...selectedCards];
+            const others = gameState.players.filter(p => p.seat_position !== mySeat && p.is_alive);
+            if (!ids.length || !others.length) return;
+            window._controlIds = ids;
+            showContextMenu(e, others.map(p => ({
+                label: escapeHtml(p.nickname), icon: 'user-switch', action: `giveControl(${Number(p.seat_position)});`
+            })));
+        }
+
+        function giveControl(seat) {
+            (window._controlIds || []).forEach(id => {
+                unstackCard(id);
+                sendAction('move_card', { object_id: id, zone: 'battlefield', target_seat: seat });
+            });
+            selectedCards.clear();
+            updateCardSelectionVisual();
+            hideContextMenu();
         }
 
         // Hand drop handlers
@@ -4805,6 +4938,8 @@
                 { divider: true },
                 { label: 'Ver topo (1)', action: "sendAction('look_top', {count: 1}); hideContextMenu();" },
                 { label: 'Ver topo (3)', action: "sendAction('look_top', {count: 3}); hideContextMenu();" },
+                { label: 'Revelar o topo para todos', action: "sendAction('reveal_card', {object_id: 'library_top'}); hideContextMenu();" },
+                { label: 'Passar o topo para o fundo', icon: 'arrow-down', action: "sendAction('put_bottom', {object_id: 'library_top'}); hideContextMenu();" },
                 { label: 'Vidência (Scry)...', action: "promptScry(); hideContextMenu();" },
                 { divider: true },
                 { label: 'Triturar 1 (mill)', action: "sendAction('mill', {count: 1}); hideContextMenu();" },
@@ -4965,15 +5100,39 @@
             // Don't show zone menu if clicking on a card - let card's own context menu handle it
             if (e.target.closest('.card')) return;
 
+            showWholeHandMenu(e);
+        }
+
+        // Acoes que valem para a mao inteira
+        function showWholeHandMenu(e) {
+            if (e.stopPropagation) e.stopPropagation();
             const zones = gameState.zones_data[mySeat];
             const handCount = zones && zones.hand ? zones.hand.length : 0;
 
             if (handCount === 0) return;
 
             showContextMenu(e, [
+                { label: `Revelar a mão para todos (${handCount})`, action: "sendAction('reveal_hand'); hideContextMenu();" },
+                { divider: true },
+                { label: 'Descartar 1 ao acaso', icon: 'dice-five', action: "sendAction('discard_random', {count: 1}); hideContextMenu();" },
+                { label: 'Descartar várias ao acaso...', icon: 'dice-five', action: "promptDiscardRandom(); hideContextMenu();" },
                 { label: `Descartar mão (${handCount})`, action: "discardHand(); hideContextMenu();" },
                 { label: `Exilar mão (${handCount})`, action: "exileHand(); hideContextMenu();" },
+                { divider: true },
+                { label: `Embaralhar a mão na biblioteca (${handCount})`, action: "shuffleHandIntoLibrary(); hideContextMenu();" },
             ], true);
+        }
+
+        function promptDiscardRandom() {
+            const answer = prompt('Quantas cartas descartar ao acaso?', '2');
+            const count = parseInt(answer, 10);
+            if (count > 0) sendAction('discard_random', { count });
+        }
+
+        function shuffleHandIntoLibrary() {
+            if (!confirm('Embaralhar a mão inteira na sua biblioteca?')) return;
+            sendAction('zone_to_library', { zone: 'hand' });
+            animateShuffle();
         }
 
         function discardHand() {
@@ -5030,8 +5189,11 @@
                 { divider: true },
                 { label: 'Revelar para todos', action: `sendAction('reveal_card', {object_id: '${card.id}'}); hideContextMenu();` },
                 { divider: true },
-                { label: 'Devolver ao topo', action: `sendAction('put_top', {object_id: '${card.id}'}); hideContextMenu();` },
-                { label: 'Devolver ao fundo', action: `sendAction('put_bottom', {object_id: '${card.id}'}); hideContextMenu();` },
+                { label: 'Devolver ao topo', action: `sendToLibrary(['${card.id}'], 'top');` },
+                { label: 'Devolver ao fundo', action: `sendToLibrary(['${card.id}'], 'bottom');` },
+                { label: 'Embaralhar na biblioteca', action: `sendToLibrary(['${card.id}'], 'shuffle');` },
+                { divider: true },
+                { label: 'A mão toda', submenu: true, icon: 'hand', action: `showWholeHandMenu(event);` },
             ], true); // openUpward = true for hand cards
         }
 
@@ -5103,6 +5265,8 @@
                     items.push({ label: `Enviar para Cemitério${countLabel}`, action: `moveSelectedCards('graveyard'); hideContextMenu();` });
                     items.push({ label: `Exilar${countLabel}`, action: `moveSelectedCards('exile'); hideContextMenu();` });
                     items.push({ label: `Devolver à Mão${countLabel}`, action: `moveSelectedCards('hand'); hideContextMenu();` });
+                    items.push({ label: `Colocar na biblioteca${countLabel}`, submenu: true, icon: 'stack', action: `showToLibraryMenu(event, null);` });
+                    items.push({ label: `Dar o controle para${countLabel}`, submenu: true, icon: 'user-switch', action: `showGiveControlMenu(event, null);` });
                 } else {
                     items.push({ label: 'Enviar para Cemitério', action: `moveCard('${card.id}', 'graveyard'); hideContextMenu();` });
                     items.push({ label: 'Exilar', action: `moveCard('${card.id}', 'exile'); hideContextMenu();` });
@@ -5110,6 +5274,8 @@
                     if (card.is_commander) {
                         items.push({ label: 'Devolver à Zona de Comando', action: `moveCard('${card.id}', 'command'); hideContextMenu();` });
                     }
+                    items.push({ label: 'Colocar na biblioteca', submenu: true, icon: 'stack', action: `showToLibraryMenu(event, '${card.id}');` });
+                    items.push({ label: 'Dar o controle para', submenu: true, icon: 'user-switch', action: `showGiveControlMenu(event, '${card.id}');` });
                 }
 
                 items.push({ divider: true });
@@ -5179,7 +5345,11 @@
         function showCommandContextMenu(e, cardId) {
             showContextMenu(e, [
                 { label: 'Lançar Comandante', action: `moveCard('${cardId}', 'battlefield'); hideContextMenu();` },
+                { divider: true },
+                { label: 'Colocar na Mão', action: `moveCard('${cardId}', 'hand'); hideContextMenu();` },
+                { label: 'Enviar para Cemitério', action: `moveCard('${cardId}', 'graveyard'); hideContextMenu();` },
                 { label: 'Exilar', action: `moveCard('${cardId}', 'exile'); hideContextMenu();` },
+                { label: 'Colocar na biblioteca', submenu: true, icon: 'stack', action: `showToLibraryMenu(event, '${cardId}');` },
             ]);
         }
 
@@ -5582,7 +5752,7 @@
         let currentZoneViewer = { zone: null, seat: null };
         let zoneViewerSelection = new Set(); // Selected cards in zone viewer
 
-        function showZoneViewer(zoneName, seat = mySeat) {
+        function showZoneViewer(zoneName, seat = mySeat, keepView = false) {
             const zones = gameState.zones_data[seat];
             if (!zones) return;
             const cards = zones[zoneName] || [];
@@ -5592,12 +5762,16 @@
             document.getElementById('zoneViewerTitle').innerHTML =
                 `${escapeHtml(titles[zoneName] || zoneName)} de ${escapeHtml(playerName)}<small>${cards.length} ${cards.length === 1 ? 'carta' : 'cartas'}</small>`;
 
-            // Clear previous selection
-            zoneViewerSelection.clear();
+            // Clear previous selection (mudar filtro ou ordem nao desfaz a selecao)
+            if (!keepView) {
+                zoneViewerSelection.clear();
+                resetViewerFilter('zone');
+            }
             updateZoneViewerActions();
 
             const isMyZone = seat === mySeat;
-            document.getElementById('zoneViewerCards').innerHTML = cards.map(c => {
+            document.getElementById('zoneViewerCards').innerHTML = organizeForViewer(cards, 'zone').map(c => {
+                if (c.viewerHtml) return c.viewerHtml;
                 const nameArg = jsArg(c.name);
                 const escapedImage = (c.image_normal || '').replace(/'/g, "\\'");
                 const contextMenu = isMyZone ? `oncontextmenu="showZoneCardContextMenu(event, '${c.id}', '${zoneName}'); return false;"` : '';
@@ -5605,7 +5779,7 @@
                 const clickHandler = isMyZone ? `onclick="handleZoneCardClick(event, '${c.id}', '${escapedImage}', ${nameArg}, '${zoneName}')"` : `onclick="showCard('${c.id}', '${escapedImage}', ${nameArg}, '${zoneName}', false)"`;
                 const hoverPreview = `onmouseenter="showCardHoverPreview(event, '${escapedImage}')" onmousemove="updateCardHoverPosition(event)" onmouseleave="hideCardHoverPreview()"`;
                 return `
-                    <div class="card" data-id="${c.id}"
+                    <div class="card${zoneViewerSelection.has(c.id) ? ' selected' : ''}" data-id="${c.id}"
                          ${clickHandler}
                          ${contextMenu} ${draggable} ${hoverPreview}>
                         <img src="${c.image_normal}" alt="${escapeHtml(c.name)}">
@@ -5624,8 +5798,12 @@
             // Show/hide actions based on zone ownership
             document.getElementById('zoneViewerActions').style.display = isMyZone ? 'flex' : 'none';
 
+            const shuffleBtn = document.getElementById('shuffleZoneBtn');
+            shuffleBtn.style.display = (isMyZone && (zoneName === 'graveyard' || zoneName === 'exile') && cards.length > 0) ? '' : 'none';
+
             currentZoneViewer = { zone: zoneName, seat: seat };
             document.getElementById('zoneViewerModal').classList.add('show');
+            if (zoneName !== 'hand') announceViewing(zoneName, seat);
         }
 
         function handleZoneCardClick(e, cardId, imageUrl, cardName, zoneName) {
@@ -5875,6 +6053,18 @@
 
         function closeZoneViewer() {
             document.getElementById('zoneViewerModal').classList.remove('show');
+            stopViewing();
+        }
+
+        // Cemiterio ou exilio inteiro de volta para a biblioteca, embaralhando
+        function shuffleZoneIntoLibrary() {
+            const zone = currentZoneViewer.zone;
+            if (currentZoneViewer.seat !== mySeat || (zone !== 'graveyard' && zone !== 'exile')) return;
+            const name = zone === 'graveyard' ? 'o cemitério' : 'o exílio';
+            if (!confirm(`Embaralhar ${name} inteiro na sua biblioteca?`)) return;
+            sendAction('zone_to_library', { zone });
+            animateShuffle();
+            closeZoneViewer();
         }
 
         // Library Viewer
@@ -5882,13 +6072,16 @@
 
         function showLibraryViewerModal(cards) {
             libraryViewerCards = cards;
+            resetViewerFilter('library');
             renderLibraryViewer();
             document.getElementById('libraryViewerModal').classList.add('show');
+            announceViewing('library', mySeat);
         }
 
         function renderLibraryViewer() {
             document.getElementById('libraryViewerTitle').innerHTML = `Sua biblioteca<small>${libraryViewerCards.length} cartas</small>`;
-            document.getElementById('libraryViewerCards').innerHTML = libraryViewerCards.map(c => {
+            document.getElementById('libraryViewerCards').innerHTML = organizeForViewer(libraryViewerCards, 'library').map(c => {
+                if (c.viewerHtml) return c.viewerHtml;
                 const escapedImage = (c.image_normal || c.image_small || '').replace(/'/g, "\\'");
                 return `
                     <div class="card library-card" data-id="${c.id}"
@@ -5971,6 +6164,7 @@
             libraryModal.classList.remove('show');
             libraryViewerCards = [];
             if (!wasOpen) return;
+            stopViewing();
             // Auto shuffle when closing
             sendAction('shuffle_library');
             animateShuffle();
@@ -5992,6 +6186,7 @@
 
         function showCard(objId, imageUrl, cardName, zone, isMe = false, cardData = null) {
             selectedCard = { id: objId, zone, name: cardName, image: imageUrl };
+            if (zone === 'battlefield') wantHover(objId);
 
             const modalImage = document.getElementById('modalImage');
             const modalTokenDisplay = document.getElementById('modalTokenDisplay');
@@ -6090,8 +6285,10 @@
         }
 
         function closeModal() {
+            const wasWatching = selectedCard && selectedCard.zone === 'battlefield';
             document.getElementById('cardModal').classList.remove('show');
             selectedCard = null;
+            if (wasWatching) wantHover(null);
         }
 
         // ===== GAME ACTIONS =====
@@ -6148,17 +6345,17 @@
 
                 if (type === '+1/+1') {
                     // Show as +N/+N
-                    badges.push(`<span class="counter-badge plus">+${count}/+${count}</span>`);
+                    badges.push(`<span class="counter-badge plus" data-counter="+1/+1">+${count}/+${count}</span>`);
                 } else if (type === '-1/-1') {
                     // Show as -N/-N
-                    badges.push(`<span class="counter-badge minus">-${count}/-${count}</span>`);
+                    badges.push(`<span class="counter-badge minus" data-counter="-1/-1">-${count}/-${count}</span>`);
                 } else if (type.startsWith('marker-')) {
                     // Color markers
                     const color = type.replace('marker-', '');
-                    badges.push(`<span class="counter-badge marker-${escapeHtml(color)}">${Number(count)}</span>`);
+                    badges.push(`<span class="counter-badge marker-${escapeHtml(color)}" data-counter="${escapeHtml(type)}">${Number(count)}</span>`);
                 } else {
                     // Generic counters (loyalty, poison, etc)
-                    badges.push(`<span class="counter-badge generic">${escapeHtml(type)}: ${Number(count)}</span>`);
+                    badges.push(`<span class="counter-badge generic" data-counter="${escapeHtml(type)}">${escapeHtml(type)}: ${Number(count)}</span>`);
                 }
             }
 
@@ -6282,6 +6479,341 @@
             if (e.target === this) closeSettingsModal();
         });
 
+        // ===== ORGANIZAR A VISUALIZACAO DAS PILHAS =====
+        // Filtro, ordem e agrupamento do cemiterio, do exilio e da biblioteca valem so
+        // para quem esta olhando: a ordem real das cartas nao muda e nada vai ao servidor.
+        const VIEW_TYPES = [
+            ['creature', 'Criaturas'], ['planeswalker', 'Planeswalkers'], ['instant', 'Mágicas instantâneas'],
+            ['sorcery', 'Feitiços'], ['artifact', 'Artefatos'], ['enchantment', 'Encantamentos'],
+            ['battle', 'Batalhas'], ['land', 'Terrenos'], ['other', 'Outras'],
+        ];
+        const VIEW_SORTS = [
+            ['zone', 'Ordem da pilha'], ['reverse', 'Ordem invertida'], ['name', 'Nome (A-Z)'],
+            ['cmc', 'Custo de mana'], ['type', 'Tipo'],
+        ];
+        const viewerView = {
+            zone: { q: '', type: 'all', sort: 'zone', group: false },
+            library: { q: '', type: 'all', sort: 'zone', group: false },
+        };
+
+        function cardBucket(card) {
+            const type = String(card.type_line || '').toLowerCase();
+            if (type.includes('creature')) return 'creature';
+            if (type.includes('land')) return 'land';
+            for (const [key] of VIEW_TYPES) {
+                if (key !== 'other' && type.includes(key)) return key;
+            }
+            return 'other';
+        }
+
+        function cardManaValue(card) {
+            const cost = String(card.mana_cost || '').split('//')[0];
+            let total = 0;
+            (cost.match(/\{[^}]+\}/g) || []).forEach(symbol => {
+                const inner = symbol.slice(1, -1);
+                const number = parseInt(inner, 10);
+                if (!isNaN(number)) total += number;
+                else if (!/^[XYZ]$/i.test(inner)) total += 1;
+            });
+            return total;
+        }
+
+        function organizeForViewer(cards, kind) {
+            const view = viewerView[kind];
+            const query = view.q.trim().toLowerCase();
+            let list = cards.map((card, index) => ({ card, index }));
+            if (query) {
+                list = list.filter(({ card }) =>
+                    [card.name, card.type_line, card.oracle_text].some(text => String(text || '').toLowerCase().includes(query)));
+            }
+            if (view.type !== 'all') {
+                list = list.filter(({ card }) => view.type === 'other'
+                    ? cardBucket(card) === 'other'
+                    : String(card.type_line || '').toLowerCase().includes(view.type));
+            }
+            const byName = (a, b) => String(a.card.name || '').localeCompare(String(b.card.name || ''), 'pt-BR');
+            const bucketOrder = key => VIEW_TYPES.findIndex(([k]) => k === key);
+            const sorters = {
+                zone: (a, b) => a.index - b.index,
+                reverse: (a, b) => b.index - a.index,
+                name: byName,
+                cmc: (a, b) => cardManaValue(a.card) - cardManaValue(b.card) || byName(a, b),
+                type: (a, b) => bucketOrder(cardBucket(a.card)) - bucketOrder(cardBucket(b.card)) || byName(a, b),
+            };
+            list.sort(sorters[view.sort] || sorters.zone);
+
+            const shown = document.getElementById(kind + 'ViewerShown');
+            if (shown) shown.textContent = list.length === cards.length ? `${cards.length} no total` : `Mostrando ${list.length} de ${cards.length}`;
+
+            if (!list.length) {
+                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' : 'Nenhuma carta aqui.'}</div>` }];
+            }
+            if (!view.group) return list.map(item => item.card);
+
+            const out = [];
+            VIEW_TYPES.forEach(([key, label]) => {
+                const group = list.filter(item => cardBucket(item.card) === key);
+                if (!group.length) return;
+                out.push({ viewerHtml: `<div class="viewer-group-title">${label}<small>${group.length}</small></div>` });
+                group.forEach(item => out.push(item.card));
+            });
+            return out;
+        }
+
+        function refreshViewer(kind) {
+            if (kind === 'library') renderLibraryViewer();
+            else if (currentZoneViewer.zone) showZoneViewer(currentZoneViewer.zone, currentZoneViewer.seat, true);
+        }
+
+        function setViewerView(kind, field, value) {
+            viewerView[kind][field] = value;
+            refreshViewer(kind);
+        }
+
+        // Ao abrir uma pilha o filtro comeca limpo; a ordem e o agrupamento escolhidos ficam
+        function resetViewerFilter(kind) {
+            viewerView[kind].q = '';
+            viewerView[kind].type = 'all';
+            renderViewerTools(kind);
+        }
+
+        function clearViewerView(kind) {
+            viewerView[kind] = { q: '', type: 'all', sort: 'zone', group: false };
+            renderViewerTools(kind);
+            refreshViewer(kind);
+        }
+
+        function renderViewerTools(kind) {
+            const box = document.getElementById(kind + 'ViewerTools');
+            if (!box) return;
+            const view = viewerView[kind];
+            const option = (value, label, current) => `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`;
+            box.innerHTML = `
+                <label class="vt-search" title="Filtrar por nome, tipo ou texto da carta">${UI.icon('magnifying-glass')}
+                    <input type="search" placeholder="Filtrar por nome, tipo ou texto" value="${escapeHtml(view.q)}"
+                           oninput="setViewerView('${kind}', 'q', this.value)"></label>
+                <select title="Tipo de carta" onchange="setViewerView('${kind}', 'type', this.value)">
+                    ${option('all', 'Todos os tipos', view.type)}${VIEW_TYPES.map(([k, l]) => option(k, l, view.type)).join('')}
+                </select>
+                <select title="Ordem" onchange="setViewerView('${kind}', 'sort', this.value)">
+                    ${VIEW_SORTS.map(([k, l]) => option(k, l, view.sort)).join('')}
+                </select>
+                <label class="vt-check"><input type="checkbox"${view.group ? ' checked' : ''}
+                       onchange="setViewerView('${kind}', 'group', this.checked)"> Agrupar por tipo</label>
+                <span class="vt-count" id="${kind}ViewerShown"></span>
+                <button type="button" class="vt-clear" onclick="clearViewerView('${kind}')" title="Voltar à ordem da pilha, sem filtro">Limpar</button>
+            `;
+        }
+
+        // ===== PRESENCA NA MESA =====
+        // Quem esta com a pagina aberta, quem silenciou as reacoes e a carta ou a pilha
+        // que cada um esta olhando. O servidor so repassa: nada disso e gravado.
+        let presence = {};
+        let presenceLoaded = false;
+        let hoverWanted = null;
+        let hoverSent = null;
+        let hoverTimer = null;
+        let viewingSent = false;
+        let lastWatchKeys = new Set();
+
+        function sendPresence(data) {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ action: 'presence', data }));
+            }
+        }
+
+        function announceMyPrefs() {
+            sendPresence({ emotes_off: !!emoteMuted, voice_off: !reactionVoiceOn });
+        }
+
+        // Passar o mouse por cima sem parar nao avisa ninguem: so depois de um instante
+        function wantHover(cardId) {
+            if (cardId === hoverWanted) return;
+            hoverWanted = cardId;
+            clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(() => {
+                if (hoverWanted === hoverSent) return;
+                hoverSent = hoverWanted;
+                sendPresence({ hover: hoverSent });
+            }, cardId ? 350 : 200);
+        }
+
+        document.addEventListener('mouseover', function(e) {
+            if (!e.target || !e.target.closest) return;
+            const modal = document.getElementById('cardModal');
+            if (modal && modal.classList.contains('show') && selectedCard && selectedCard.zone === 'battlefield') {
+                wantHover(selectedCard.id);
+                return;
+            }
+            const cardEl = e.target.closest('.player-battlefield .card[data-id]');
+            wantHover(cardEl ? cardEl.dataset.id : null);
+        });
+        document.documentElement.addEventListener('mouseleave', () => wantHover(null));
+        window.addEventListener('blur', () => wantHover(null));
+
+        function announceViewing(zone, seat) {
+            viewingSent = true;
+            sendPresence({ viewing: { zone, seat } });
+        }
+
+        function stopViewing() {
+            if (!viewingSent) return;
+            viewingSent = false;
+            sendPresence({ viewing: null });
+        }
+
+        const VIEW_ZONES = { graveyard: ['o', 'cemitério'], exile: ['o', 'exílio'], command: ['a', 'zona de comando'] };
+
+        function viewingText(player, viewing) {
+            if (viewing.zone === 'library') return `${player.nickname} está procurando na própria biblioteca`;
+            const [article, name] = VIEW_ZONES[viewing.zone] || ['a', 'zona'];
+            const male = article === 'o';
+            if (viewing.seat === player.seat_position) return `${player.nickname} está vendo ${article} ${male ? 'próprio' : 'própria'} ${name}`;
+            if (viewing.seat === mySeat) return `${player.nickname} está vendo ${male ? 'o seu' : 'a sua'} ${name}`;
+            const owner = gameState.players.find(p => p.seat_position === viewing.seat);
+            return `${player.nickname} está vendo ${article} ${name}${owner ? ' de ' + owner.nickname : ''}`;
+        }
+
+        function presenceBadge(iconName, cls, title) {
+            return `<span class="pb ${cls}" title="${escapeHtml(title)}">${UI.icon(iconName)}</span>`;
+        }
+
+        function addWatcher(el, player, title, key, glow, nowKeys) {
+            let box = el.querySelector(':scope > .watchers');
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'watchers';
+                el.appendChild(box);
+            }
+            const chip = document.createElement('span');
+            chip.className = 'watch-chip' + (lastWatchKeys.has(key) ? '' : ' is-new');
+            chip.style.setProperty('--player', playerColor(player));
+            chip.title = title;
+            chip.innerHTML = UI.icon('eye');
+            box.appendChild(chip);
+            nowKeys.add(key);
+            if (glow) {
+                el.classList.add('is-watched');
+                el.style.setProperty('--watch', playerColor(player));
+            }
+        }
+
+        function applyPresence() {
+            if (!gameState || !gameState.players) return;
+            document.querySelectorAll('.watchers').forEach(el => el.remove());
+            document.querySelectorAll('.is-watched').forEach(el => {
+                el.classList.remove('is-watched');
+                el.style.removeProperty('--watch');
+            });
+            const nowKeys = new Set();
+            const myArea = document.getElementById(`playerArea-${mySeat}`);
+
+            gameState.players.forEach(player => {
+                const seat = player.seat_position;
+                const info = presence[seat] || presence[String(seat)] || null;
+                const online = !!(info && info.online);
+                const offline = presenceLoaded && !online && seat !== mySeat;
+                const area = document.getElementById(`playerArea-${seat}`);
+                if (area) area.classList.toggle('is-offline', offline);
+
+                const badges = document.getElementById(`presenceBadges-${seat}`);
+                if (badges) {
+                    const parts = [];
+                    if (offline) {
+                        parts.push(presenceBadge('wifi-slash', 'pb-off', `${player.nickname} está fora da mesa (sem conexão)`));
+                    } else if (info) {
+                        if (info.emotes_off) parts.push(presenceBadge('speaker-slash', 'pb-mute', `${player.nickname} silenciou as reações: não vê nem ouve`));
+                        else if (info.voice_off) parts.push(presenceBadge('speaker-slash', 'pb-quiet', `${player.nickname} está sem a voz das reações: só vê`));
+                        if (info.viewing) parts.push(presenceBadge(info.viewing.zone === 'library' ? 'magnifying-glass' : 'eye', 'pb-view', viewingText(player, info.viewing)));
+                    }
+                    const html = parts.join('');
+                    if (badges.dataset.sig !== html) {
+                        badges.dataset.sig = html;
+                        badges.innerHTML = html;
+                    }
+                }
+
+                if (!online || seat === mySeat) return;
+                if (info.hover) {
+                    const cardEl = document.querySelector(`.player-battlefield .card[data-id="${info.hover}"]`);
+                    if (cardEl) {
+                        const mine = !!(myArea && myArea.contains(cardEl));
+                        addWatcher(cardEl, player, `${player.nickname} está olhando esta carta`, `${seat}:${info.hover}`, mine, nowKeys);
+                    }
+                }
+                if (info.viewing && info.viewing.seat === mySeat && (info.viewing.zone === 'graveyard' || info.viewing.zone === 'exile')) {
+                    const pile = document.getElementById(info.viewing.zone === 'graveyard' ? 'myGraveyard' : 'myExile');
+                    if (pile) addWatcher(pile, player, viewingText(player, info.viewing), `${seat}:${info.viewing.zone}`, false, nowKeys);
+                }
+            });
+            lastWatchKeys = nowKeys;
+        }
+
+        // A mesa e redesenhada a cada jogada: os avisos voltam para as cartas logo depois
+        const renderPlayersGridBase = renderPlayersGrid;
+        renderPlayersGrid = function(forceRender = false) {
+            const result = renderPlayersGridBase(forceRender);
+            try { applyPresence(); } catch (err) { console.error(err); }
+            return result;
+        };
+
+        // Mao revelada por outro jogador
+        function showHandReveal(data) {
+            const cards = Array.isArray(data.cards) ? data.cards : [];
+            if (data.seat === mySeat) {
+                showToast('Sua mão foi mostrada para a mesa.', false);
+                return;
+            }
+            document.querySelectorAll('.hand-reveal').forEach(el => el.remove());
+            const box = document.createElement('div');
+            box.className = 'hand-reveal';
+            box.innerHTML = '<h3></h3><div class="hr-cards"></div><button class="hr-close" type="button">Fechar</button>';
+            box.querySelector('h3').textContent = `Mão de ${data.player} (${cards.length} ${cards.length === 1 ? 'carta' : 'cartas'})`;
+            const list = box.querySelector('.hr-cards');
+            cards.forEach(card => {
+                const image = card.image_normal || card.image_small;
+                if (image) {
+                    const img = document.createElement('img');
+                    img.src = image;
+                    img.alt = card.name || '';
+                    img.title = card.name || '';
+                    list.appendChild(img);
+                } else {
+                    const label = document.createElement('div');
+                    label.className = 'hr-name';
+                    label.textContent = card.name || 'Carta';
+                    list.appendChild(label);
+                }
+            });
+            box.addEventListener('click', e => {
+                if (e.target === box || e.target.classList.contains('hr-close')) box.remove();
+            });
+            document.body.appendChild(box);
+        }
+
+        // Marcadores da carta: clique soma 1, botao direito tira 1 (so em carta sua)
+        function counterBadgeTarget(e) {
+            if (!e.target || !e.target.closest) return null;
+            const badge = e.target.closest('.player-battlefield .card .counter-badge[data-counter]');
+            if (!badge) return null;
+            const cardEl = badge.closest('.card[data-id]');
+            const card = cardEl ? findCardById(cardEl.dataset.id) : null;
+            if (!card || (card.controller_seat !== mySeat && card.owner_seat !== mySeat)) return null;
+            return { id: card.id, type: badge.dataset.counter };
+        }
+
+        function handleCounterBadge(e, action) {
+            const target = counterBadgeTarget(e);
+            if (!target) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (action) sendAction(action, { object_id: target.id, counter_type: target.type });
+        }
+
+        document.addEventListener('click', e => handleCounterBadge(e, 'add_counter'), true);
+        document.addEventListener('contextmenu', e => handleCounterBadge(e, 'remove_counter'), true);
+        document.addEventListener('dblclick', e => handleCounterBadge(e, null), true);
+
         // ===== EMOTE SYSTEM =====
         let emoteBarVisible = false;
         let emoteMuted = localStorage.getItem('mtg-mute-emotes') === 'true';
@@ -6376,11 +6908,13 @@
             localStorage.setItem('mtg-reaction-voice', reactionVoiceOn ? 'on' : 'off');
             if (reactionVoiceOn) speakReaction('Voz ligada!');
             else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            announceMyPrefs();
         }
 
         function toggleMuteEmotes() {
             emoteMuted = document.getElementById('muteEmotesCheckbox').checked;
             localStorage.setItem('mtg-mute-emotes', emoteMuted);
+            announceMyPrefs();
         }
 
         function toggleEmoteBar() {
@@ -6472,13 +7006,13 @@
             const resultArea = document.getElementById('diceResultArea');
 
             // Show rolling animation
-            resultArea.innerHTML = `<div class="dice-rolling">?</div><div class="dice-result-label">Rolando d${sides}...</div>`;
+            resultArea.innerHTML = `<div class="dice-rolling">?</div><div class="dice-result-label">${sides === 2 ? 'Jogando a moeda' : 'Rolando d' + sides}...</div>`;
 
             let rollCount = 0;
             const maxRolls = 10;
             const rollInterval = setInterval(() => {
                 const tempResult = Math.floor(Math.random() * sides) + 1;
-                resultArea.querySelector('.dice-rolling').textContent = tempResult;
+                resultArea.querySelector('.dice-rolling').textContent = diceValue(sides, tempResult);
                 rollCount++;
 
                 if (rollCount >= maxRolls) {
@@ -6489,13 +7023,20 @@
             }, 80);
         }
 
+        // Dado de dois lados e a moeda: 1 e cara, 2 e coroa
+        function diceLabel(sides) { return Number(sides) === 2 ? 'moeda' : `d${Number(sides)}`; }
+        function diceValue(sides, result) {
+            if (Number(sides) === 2) return Number(result) === 1 ? 'Cara' : 'Coroa';
+            return Number(result);
+        }
+
         // Resultado da minha rolagem, vindo do servidor
         function showMyDiceResult(sides, result) {
             const resultArea = document.getElementById('diceResultArea');
             if (!resultArea) return;
             resultArea.innerHTML = `
-                <div class="dice-result">${Number(result)}</div>
-                <div class="dice-result-label">d${Number(sides)}</div>
+                <div class="dice-result">${diceValue(sides, result)}</div>
+                <div class="dice-result-label">${diceLabel(sides)}</div>
             `;
         }
 
@@ -6509,7 +7050,7 @@
             const container = document.getElementById('diceHistory');
             container.innerHTML = diceHistory.map(h =>
                 `<div class="dice-history-item">
-                    <span class="player">${escapeHtml(h.player)}</span> rolou d${Number(h.sides)}: <span class="result">${Number(h.result)}</span>
+                    <span class="player">${escapeHtml(h.player)}</span> ${Number(h.sides) === 2 ? 'jogou a moeda' : 'rolou d' + Number(h.sides)}: <span class="result">${diceValue(h.sides, h.result)}</span>
                 </div>`
             ).join('');
         }
@@ -6522,8 +7063,8 @@
             const who = findPlayerByName(player);
             if (who) notif.style.setProperty('--player', playerColor(who));
             notif.innerHTML = `
-                <div class="dice-toast-who">${who ? UI.avatar(who, 'sm') : UI.icon('dice-five')}<span>${escapeHtml(player)} rolou d${Number(sides)}</span></div>
-                <div class="dice-toast-value">${Number(result)}</div>
+                <div class="dice-toast-who">${who ? UI.avatar(who, 'sm') : UI.icon('dice-five')}<span>${escapeHtml(player)} ${Number(sides) === 2 ? 'jogou a moeda' : 'rolou d' + Number(sides)}</span></div>
+                <div class="dice-toast-value">${diceValue(sides, result)}</div>
             `;
             document.body.appendChild(notif);
 
