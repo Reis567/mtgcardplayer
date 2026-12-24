@@ -91,7 +91,7 @@
         if (!data || !data.items || !data.items.length) { partners.hidden = true; return; }
         document.getElementById('relPartnersTitle').textContent = data.title || 'Parceiros';
         var note = data.note || '';
-        if (data.source !== 'usage') note += ' Sem dados de uso de duplas agora: a ordem é a popularidade de cada carta.';
+        if (data.source !== 'usage' && data.kind !== 'with' && data.items.length > 1) note += ' Sem dados de uso de duplas agora: a ordem é a popularidade de cada carta.';
         document.getElementById('relPartnersNote').textContent = note;
         partnerList.innerHTML = data.items.map(partnerTile).join('');
         partners.hidden = false;

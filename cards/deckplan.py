@@ -524,7 +524,8 @@ def autobuild(plan):
         if free <= 0:
             break
         roles = plan.roles_of(item['record'], item['tag'])
-        serves = any(role in floors and role_count[role] < floors[role] for role in roles)
+        serves = item['use'] >= FLOOR_MIN_USE and any(
+            role in floors and role_count[role] < floors[role] for role in roles)
         if free <= owed() and not serves and item['use'] < SURE_USE:
             waiting.append(item)
             continue

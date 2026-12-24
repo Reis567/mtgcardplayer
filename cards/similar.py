@@ -31,7 +31,7 @@ SUBTYPES = [(S.F_EQUIPMENT, 'Equipamento'), (S.F_AURA, 'Aura'), (S.F_VEHICLE, 'V
 
 FUNCTION_LABELS = {
     'rock': 'Pedra de mana', 'dork': 'Criatura que gera mana', 'landramp': 'Busca terreno', 'ramp': 'Aceleração de mana',
-    'ritual': 'Ritual de mana',
+    'ritual': 'Ritual de mana', 'anthem': 'Bônus para o time',
     'draw-engine': 'Compra recorrente', 'draw-spell': 'Compra de cartas', 'removal': 'Remoção pontual',
     'removal-body': 'Remoção em permanente', 'wipe': 'Limpeza de mesa', 'protection': 'Proteção',
     'counter': 'Anulação', 'tutor': 'Tutor', 'recursion': 'Recursão', 'land': 'Terreno',
@@ -39,6 +39,7 @@ FUNCTION_LABELS = {
 
 
 HITS = S.T_HITS_CREATURE | S.T_HITS_OTHER | S.T_HITS_ANY
+ATTACHED = S.F_EQUIPMENT | S.F_AURA | S.F_VEHICLE
 REMOVAL_KINDS = {'removal', 'removal-body'}
 
 
@@ -84,6 +85,8 @@ def profile(record, traits=0):
             functions.add('tutor')
         if roles & S.ROLE_RECURSION:
             functions.add('recursion')
+        if traits & S.T_TEAM_PUMP:
+            functions.add('anthem')
 
     tags = record[S.R_TAGS]
     points = {}
@@ -186,6 +189,10 @@ def _score(reference, candidate):
         if reference['flags'] & bit and candidate['flags'] & bit:
             points += 1.5
             reasons.append(name)
+    # Equipamento, Aura e Veiculo ocupam outra vaga: a compra de uma espada nao e a de um
+    # encantamento, e um equipamento que busca terreno nao e pedra de mana
+    if (reference['flags'] ^ candidate['flags']) & ATTACHED:
+        points -= 4.0
     gap = abs(reference['cmc'] - candidate['cmc'])
     if gap == 0:
         points += 1.5
@@ -193,7 +200,8 @@ def _score(reference, candidate):
         points += 1.0
     elif gap == 2:
         points += 0.25
-    else:
+    elif 'anthem' not in shared:
+        # Finalizador de time troca por outro de custo bem diferente (Craterhoof 8 x Overwhelming Stampede 5)
         points -= 1.5 + 0.5 * min(gap - 3, 3)
     return max(points, 0.0), reasons
 
@@ -228,6 +236,7 @@ def similar(index, record, picks=(), limit=LIMIT, other_limit=OTHER_LIMIT, allow
     wanted_tags = {position for position, archetype in enumerate(ARCHETYPES) if archetype['id'] in reference['themes']}
     wanted_tribes = reference['tribes']
     group = reference['group']
+    team = 'anthem' in reference['functions']
 
     same, other = [], []
     for candidate in index['cards']:
@@ -239,6 +248,8 @@ def similar(index, record, picks=(), limit=LIMIT, other_limit=OTHER_LIMIT, allow
             if is_land != bool(flags & S.F_LAND):
                 continue
             if is_land:
+                pass
+            elif team and traits.get(candidate[S.R_ID], 0) & S.T_TEAM_PUMP:
                 pass
             elif wanted_roles:
                 if not candidate[S.R_ROLES] & wanted_roles:
