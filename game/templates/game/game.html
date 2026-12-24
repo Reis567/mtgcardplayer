@@ -1229,7 +1229,8 @@
 
         <!-- Minhas zonas -->
         <div class="my-zones-row">
-            <div class="zone-stack library-zone" id="myLibrary" title="Biblioteca (L)"
+            <div class="zone-stack library-zone" id="myLibrary" title="Biblioteca (L). Arraste para tirar a carta do topo: para a mão, o campo, o cemitério ou o exílio."
+                 draggable="true" ondragstart="handlePileDragStart(event, 'library')" ondragend="handleBattlefieldDragEnd(event)"
                  onclick="showLibraryMenu()" oncontextmenu="showLibraryContextMenu(event); return false;">
                 <div class="stack-visual">
                     <div class="card-back"></div>
@@ -1239,7 +1240,8 @@
                 <span class="zone-count" id="libraryCount">0</span>
                 <span class="zone-label">Biblioteca</span>
             </div>
-            <div class="zone-stack graveyard-zone" id="myGraveyard" title="Cemitério (G)"
+            <div class="zone-stack graveyard-zone" id="myGraveyard" title="Cemitério (G). Arraste para tirar a carta de cima."
+                 draggable="true" ondragstart="handlePileDragStart(event, 'graveyard')" ondragend="handleBattlefieldDragEnd(event)"
                  onclick="showZoneViewer('graveyard')"
                  ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)"
                  ondrop="handleDropToMyZone(event, 'graveyard')">
@@ -1247,7 +1249,8 @@
                 <span class="zone-count" id="graveyardCount">0</span>
                 <span class="zone-label">Cemitério</span>
             </div>
-            <div class="zone-stack exile-zone" id="myExile" title="Exílio (E)"
+            <div class="zone-stack exile-zone" id="myExile" title="Exílio (E). Arraste para tirar a carta de cima."
+                 draggable="true" ondragstart="handlePileDragStart(event, 'exile')" ondragend="handleBattlefieldDragEnd(event)"
                  onclick="showZoneViewer('exile')"
                  ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)"
                  ondrop="handleDropToMyZone(event, 'exile')">
@@ -1972,6 +1975,7 @@
             switch (data.type) {
                 case 'game_state':
                     gameState = data.state;
+                    syncStacksFromState();
                     renderGame();
                     // Clear pending local actions after render - optimistic updates already happened
                     pendingTaps.clear();
@@ -2463,6 +2467,12 @@
             const container = document.getElementById('playersGrid');
             const playerCount = gameState.players.length;
             container.setAttribute('data-players', playerCount);
+
+            const signature = stackSignature();
+            if (signature !== lastStackSignature) {
+                lastStackSignature = signature;
+                forceRender = true;
+            }
 
             // First render: full render
             if (forceRender || container.children.length === 0) {
@@ -3598,6 +3608,27 @@
             e.currentTarget.classList.add('drag-over');
         }
 
+        // Arrastar uma das suas pilhas: sai a carta do topo da biblioteca (o servidor
+        // sabe qual e) ou a de cima do cemiterio / exilio. Os destinos sao os mesmos
+        // de qualquer carta: mao, fileiras do campo, cemiterio, exilio, campo de outro jogador.
+        function handlePileDragStart(e, zone) {
+            hideCardHoverPreview();
+            const zones = gameState && gameState.zones_data[mySeat];
+            let id = null;
+            if (zones && zone === 'library') {
+                if (zones.library_count > 0) id = 'library_top';
+            } else if (zones) {
+                const pile = zones[zone] || [];
+                if (pile.length) id = pile[pile.length - 1].id;
+            }
+            if (!id) { e.preventDefault(); return; }
+            draggedCard = id;
+            draggedCardData = { id, zone };
+            draggedCards.clear();
+            e.dataTransfer.setData('text/plain', id);
+            e.dataTransfer.effectAllowed = 'move';
+        }
+
         function handleDragLeave(e) {
             e.currentTarget.classList.remove('drag-over');
         }
@@ -3686,6 +3717,12 @@
             e.currentTarget.classList.remove('drag-over');
             document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
             if (!draggedCard) return;
+            // Soltou a pilha em cima dela mesma: nada a fazer
+            if (draggedCardData && draggedCardData.zone === zone && draggedCards.size === 0) {
+                draggedCard = null;
+                draggedCardData = null;
+                return;
+            }
 
             // Move all dragged cards (single or multiple)
             const cardsToMove = draggedCards.size > 0 ? [...draggedCards] : [draggedCard];
@@ -4138,6 +4175,77 @@
                     stacks: stacksArray
                 }
             }));
+        }
+
+        // As pilhas ficam gravadas no servidor e chegam junto com o estado da partida:
+        // quem recarrega a pagina ou entra depois ve as mesmas pilhas. As dos outros
+        // jogadores valem sempre as do servidor; as suas so na primeira carga (depois
+        // quem manda e esta tela), tirando as cartas que ja sairam do seu campo.
+        let myStacksLoaded = false;
+        let lastStackSignature = '';
+
+        function syncStacksFromState() {
+            if (!gameState || !gameState.zones_data) return;
+            const fromServer = gameState.stacks || {};
+            Object.keys(gameState.zones_data).forEach(seatKey => {
+                const seat = parseInt(seatKey);
+                if (seat === mySeat && myStacksLoaded) return;
+                setSeatStacks(seat, fromServer[seatKey] || []);
+            });
+            myStacksLoaded = true;
+            pruneMyStacks();
+        }
+
+        function pruneMyStacks() {
+            const zones = gameState.zones_data[mySeat];
+            if (!zones) return;
+            const onField = new Set((zones.battlefield || []).map(card => card.id));
+            pendingAdditions.forEach((data, cardId) => onField.add(cardId));
+            const data = getMyStackData();
+            let changed = false;
+            [...data.cardStacks.entries()].forEach(([stackId, stack]) => {
+                const kept = stack.cards.filter(cardId => onField.has(cardId));
+                if (kept.length === stack.cards.length) return;
+                changed = true;
+                stack.cards.forEach(cardId => data.cardToStack.delete(cardId));
+                if (kept.length >= 2) {
+                    stack.cards = kept;
+                    stack.topCardId = kept[kept.length - 1];
+                    kept.forEach(cardId => data.cardToStack.set(cardId, stackId));
+                } else {
+                    data.cardStacks.delete(stackId);
+                }
+            });
+            if (changed) syncStacksToServer();
+        }
+
+        // Muda quando alguma pilha muda, ou quando uma carta empilhada vira, troca de
+        // fileira ou sai do campo: nesses casos o campo e redesenhado por inteiro
+        // (a atualizacao carta a carta nao sabe montar nem desmontar pilha).
+        function stackSignature() {
+            if (!gameState || !gameState.zones_data) return '';
+            const parts = [];
+            Object.keys(seatStacks).sort().forEach(seat => {
+                const data = seatStacks[seat];
+                if (!data.cardStacks.size) return;
+                const field = (gameState.zones_data[seat] && gameState.zones_data[seat].battlefield) || [];
+                const stacked = field.filter(card => data.cardToStack.has(card.id))
+                    .map(card => card.id + (card.is_tapped ? 't' : '') + rowOf(card));
+                const piles = [...data.cardStacks.entries()].map(([id, stack]) => id + ':' + stack.cards.join(','));
+                parts.push(seat + '=' + piles.join('|') + '#' + stacked.join(','));
+            });
+            return parts.join(';');
+        }
+
+        function setSeatStacks(seat, stacksArray) {
+            const data = getSeatStackData(seat);
+            data.cardStacks.clear();
+            data.cardToStack.clear();
+            (stacksArray || []).forEach(stackData => {
+                data.cardStacks.set(stackData.id, { cards: stackData.cards.slice(), topCardId: stackData.topCardId });
+                stackData.cards.forEach(cardId => data.cardToStack.set(cardId, stackData.id));
+                if (stackData.id >= data.nextStackId) data.nextStackId = stackData.id + 1;
+            });
         }
 
         // Apply stack data received from another player
@@ -6226,13 +6334,22 @@
         // Voz do navegador em portugues. No Chrome e a "Google portugues do Brasil".
         let reactionVoiceOn = localStorage.getItem('mtg-reaction-voice') !== 'off';
         let reactionVoice = null;
+        let reactionVoiceIsMale = false;
 
         function pickReactionVoice() {
             if (!('speechSynthesis' in window)) return;
             const voices = window.speechSynthesis.getVoices() || [];
             const brazil = voices.filter(v => /^pt[-_]BR/i.test(v.lang));
-            reactionVoice = brazil.find(v => /google/i.test(v.name)) || brazil[0]
-                || voices.find(v => /^pt/i.test(v.lang)) || null;
+            const portuguese = voices.filter(v => /^pt/i.test(v.lang));
+            // Voz de homem quando o navegador tem uma (Daniel no Windows, Antonio no Edge,
+            // Felipe no Mac...); senao a do Google, que o tom baixo engrossa
+            const MALE = /daniel|antonio|ant[oô]nio|fabio|f[aá]bio|julio|j[uú]lio|humberto|nicolau|valerio|val[eé]rio|donato|felipe|ricardo|duarte|cristiano|\bmale\b|masculin/i;
+            reactionVoiceIsMale = true;
+            reactionVoice = brazil.find(v => MALE.test(v.name)) || portuguese.find(v => MALE.test(v.name)) || null;
+            if (!reactionVoice) {
+                reactionVoiceIsMale = false;
+                reactionVoice = brazil.find(v => /google/i.test(v.name)) || brazil[0] || portuguese[0] || null;
+            }
         }
         if ('speechSynthesis' in window) {
             pickReactionVoice();
@@ -6247,8 +6364,9 @@
                 const line = new SpeechSynthesisUtterance(String(text).slice(0, 80));
                 line.lang = 'pt-BR';
                 if (reactionVoice) line.voice = reactionVoice;
-                line.rate = 1.05;
-                line.pitch = 1.1;
+                // Voz grave: tom bem baixo e um pouco mais devagar
+                line.rate = 0.92;
+                line.pitch = reactionVoiceIsMale ? 0.55 : 0.1;
                 synth.speak(line);
             } catch (error) { /* sem voz neste navegador: a reacao aparece do mesmo jeito */ }
         }

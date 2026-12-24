@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import threading
 import time
 from urllib.parse import parse_qs
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
@@ -29,6 +30,36 @@ def row_for(obj):
     if 'land' in type_line:
         return 'lands'
     return 'enchantments'
+
+# Pilhas de cartas (organizacao visual do campo): gravadas em Game.table_state para
+# quem recarrega ou entra depois ver igual. Uma trava por partida evita que duas
+# gravacoes simultaneas se atropelem (o servico roda em um processo so).
+_table_locks = {}
+_table_locks_guard = threading.Lock()
+
+
+def _table_lock(game_id):
+    with _table_locks_guard:
+        return _table_locks.setdefault(str(game_id), threading.Lock())
+
+
+def clean_stacks(raw, allowed_ids):
+    """Pilhas validas: so cartas de allowed_ids, cada carta em uma pilha, 2 ou mais por pilha."""
+    stacks, used = [], set()
+    for item in (raw if isinstance(raw, list) else [])[:60]:
+        if not isinstance(item, dict):
+            continue
+        cards = []
+        for card_id in (item.get('cards') if isinstance(item.get('cards'), list) else [])[:60]:
+            card_id = str(card_id)
+            if card_id in allowed_ids and card_id not in used and card_id not in cards:
+                cards.append(card_id)
+        if len(cards) < 2:
+            continue
+        used.update(cards)
+        stacks.append({'id': to_int(item.get('id'), len(stacks) + 1, 1, 100000), 'cards': cards, 'topCardId': cards[-1]})
+    return stacks
+
 
 NOT_YOURS = {'success': False, 'error': 'Essa carta é de outro jogador: só o dono ou quem a controla mexe nela.'}
 
@@ -483,6 +514,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'library_count': 0
                 }
 
+            field_ids = {}
             # Organizar objetos por zona
             for obj in GameObject.objects.filter(game=game).select_related('card', 'owner', 'controller'):
                 seat = obj.controller.seat_position
@@ -584,6 +616,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             } if is_dfc else None
                         }
                     zones_data[seat][obj.zone].append(obj_data)
+                    if obj.zone == 'battlefield':
+                        field_ids.setdefault(seat, set()).add(str(obj.id))
 
             # Ações recentes
             recent_actions = []
@@ -622,6 +656,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'zones_data': zones_data,
                 'recent_actions': recent_actions,
                 'cmd_damage': cmd_damage,
+                # So as pilhas cujas cartas continuam no campo daquele jogador
+                'stacks': {
+                    str(seat): clean_stacks(((game.table_state or {}).get('stacks') or {}).get(str(seat)), field_ids.get(seat, set()))
+                    for seat in zones_data
+                },
                 'winner_id': str(game.winner.id) if game.winner else None
             }
         except Game.DoesNotExist:
@@ -683,7 +722,17 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if target_seat is not None:
                     target_seat = to_int(target_seat, None, 0, 20)
 
-                obj = GameObject.objects.filter(id=obj_id, game=game).first()
+                if obj_id == 'library_top':
+                    # Arrastar o deck: vale a carta do topo da propria biblioteca
+                    obj = GameObject.objects.filter(
+                        game=game, owner=game_player, zone='library'
+                    ).order_by('zone_position').first()
+                    if not obj:
+                        return {'success': False, 'error': 'Sua biblioteca esta vazia'}
+                    if new_zone == 'library':
+                        return {'success': True}
+                else:
+                    obj = GameObject.objects.filter(id=obj_id, game=game).first()
                 if not obj:
                     return {'success': False, 'error': 'Object not found'}
                 if not can_touch(obj, game_player):
@@ -747,6 +796,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Build display text
                 if target_seat is not None and obj.controller != old_controller:
                     display_text = f"{game_player.player.nickname} moveu {card_name} para o campo de {obj.controller.player.nickname}"
+                elif old_zone == 'library' and new_zone == 'hand':
+                    # Biblioteca para a mao e compra: o nome da carta nao vai para o registro
+                    card_name = 'uma carta'
+                    display_text = f"{game_player.player.nickname} comprou uma carta"
                 else:
                     display_text = f"{game_player.player.nickname} moveu {card_name} de {old_zone} para {new_zone}"
 
@@ -1727,16 +1780,17 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         # Card stacking (visual organization, broadcast to all)
         elif action == 'sync_stacks':
-            seat = content.get('data', {}).get('seat')
-            stacks = content.get('data', {}).get('stacks', [])
-            await self.channel_layer.group_send(
-                self.group_name,
-                {
-                    'type': 'stacks_broadcast',
-                    'seat': seat,
-                    'stacks': stacks
-                }
-            )
+            # O assento e o de quem manda (nunca o que vier no pedido) e so entram cartas dele
+            stacks = await self.save_stacks((content.get('data') or {}).get('stacks'))
+            if stacks is not None:
+                await self.channel_layer.group_send(
+                    self.group_name,
+                    {
+                        'type': 'stacks_broadcast',
+                        'seat': self.seat,
+                        'stacks': stacks
+                    }
+                )
 
         elif action == 'send_emote':
             # Broadcast emote to all players
@@ -1914,6 +1968,27 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             'type': 'arrows_update',
             **data
         })
+
+    @database_sync_to_async
+    def save_stacks(self, raw):
+        from game.models import Game, GameObject
+        if self.seat is None or not self.player_id:
+            return None
+        with _table_lock(self.game_id):
+            game = Game.objects.filter(id=self.game_id).first()
+            if game is None:
+                return None
+            mine = {str(pk) for pk in GameObject.objects.filter(
+                game=game, zone='battlefield', controller__seat_position=self.seat
+            ).values_list('id', flat=True)}
+            stacks = clean_stacks(raw, mine)
+            table = dict(game.table_state or {})
+            saved = dict(table.get('stacks') or {})
+            saved[str(self.seat)] = stacks
+            table['stacks'] = saved
+            game.table_state = table
+            game.save(update_fields=['table_state'])
+            return stacks
 
     async def stacks_broadcast(self, event):
         """Broadcast card stack updates to all players"""
