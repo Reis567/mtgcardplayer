@@ -252,7 +252,11 @@ _BASIC_WORDS = [('W', 'plains'), ('U', 'island'), ('B', 'swamp'), ('R', 'mountai
 
 # Tracos finos de uma carta, guardados a parte em index['traits'] ({id: bits}): quem
 # le o indice antigo, sem eles, simplesmente nao os encontra.
-T_TRIBAL_WIPE, T_ONESHOT_DRAW, T_HITS_CREATURE, T_HITS_OTHER, T_HITS_ANY, T_RITUAL = 1, 2, 4, 8, 16, 32
+T_TRIBAL_WIPE, T_ONESHOT_DRAW, T_HITS_CREATURE, T_HITS_OTHER, T_HITS_ANY, T_RITUAL, T_TEAM_PUMP = 1, 2, 4, 8, 16, 32, 64
+# Bonus de forca para o time inteiro (Craterhoof Behemoth, Overwhelming Stampede, Glorious Anthem);
+# o senhor de uma tribo ("other Elf creatures you control get") nao entra
+_TEAM_PUMP = re.compile(
+    r"(?:^|[.,:;\u2014\n] ?|\bother |\band |\bturn, )creatures you control (get|gain|have)[^.\n]{0,60}\+(\d+|x)/\+(\d+|x)", re.M)
 _TRIBAL_WIPE = re.compile(r"of the chosen (creature )?type|of a type chosen|share a creature type")
 _ONESHOT_LINE = re.compile(r"^[^\n]*(sacrifice ~[^:\n]{0,40}:|^when(ever)? ~ (enters|dies|leaves the battlefield)|^when ~ is put into a graveyard)[^\n]*$", re.M)
 _HITS_CREATURE = re.compile(r"target [^.]{0,50}\bcreature|any target|\bfights?\b|sacrifices an? [^.]{0,30}creature")
@@ -297,6 +301,8 @@ def card_traits(flags, roles, role_text):
     if roles & ROLE_RAMP and flags & (F_INSTANT | F_SORCERY) and _RITUAL.search(role_text) \
             and not _LAND_FETCH.search(role_text):
         traits |= T_RITUAL
+    if _TEAM_PUMP.search(role_text):
+        traits |= T_TEAM_PUMP
     return traits
 
 _lock = threading.Lock()

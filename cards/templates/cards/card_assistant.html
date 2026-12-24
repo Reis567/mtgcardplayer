@@ -182,7 +182,7 @@
     <section class="results" id="resultados"{% if by_role.pending %} data-pending="1"{% endif %}>
         <div class="results-head">
             <h2><span class="num">{{ similar_cards|length }}</span> carta{{ similar_cards|length|pluralize }} parecida{{ similar_cards|length|pluralize }}</h2>
-            {% if similar_cards and by_role %}<span class="small dim legend">Da mais usada no Commander para a menos usada. O selo é a posição da carta entre as mais usadas; embaixo, por que ela disputa a mesma vaga.</span>
+            {% if similar_cards and by_role %}<span class="small dim legend">{% if by_role.source == 'usage' %}Primeiro as que o EDHREC indica como parecidas; depois, da mais usada no Commander para a menos usada.{% else %}Da mais usada no Commander para a menos usada.{% endif %} O selo é a posição da carta entre as mais usadas; embaixo, por que ela disputa a mesma vaga.</span>
             {% elif similar_cards %}<span class="small dim legend">Da mais para a menos parecida. O selo mostra a afinidade; embaixo, o que ela tem em comum: {% icon 'gear' %} mecânicas, {% icon 'palette' %} cores, {% icon 'cards' %} tipo.</span>{% endif %}
         </div>
 

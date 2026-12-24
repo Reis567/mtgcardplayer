@@ -1030,6 +1030,16 @@ class RoleTextTests(SimpleTestCase):
                                      'tapped, then shuffle.', S.F_SORCERY) & S.T_RITUAL)
         self.assertNotIn('ramp', self.roles('spells your opponents cast cost {1} more to cast.'))
 
+    def test_bonus_para_o_time(self):
+        hoof = ('haste\nwhen ~ enters, creatures you control gain trample and get +x/+x until end of turn, where x '
+                'is the number of creatures you control.')
+        self.assertTrue(self.traits(hoof) & S.T_TEAM_PUMP)
+        self.assertTrue(self.traits('other creatures you control get +2/+2 and gain vigilance and trample.')
+                        & S.T_TEAM_PUMP)
+        self.assertFalse(self.traits('other elf creatures you control get +1/+1.') & S.T_TEAM_PUMP)
+        self.assertFalse(self.traits('trample\nwhen ~ enters, create three 1/1 colorless myr artifact creature '
+                                     'tokens.') & S.T_TEAM_PUMP)
+
     def test_compra_de_uma_vez_so(self):
         archive = '{t}: add {c}{c}.\n{2}, {t}, sacrifice ~: draw two cards.'                        # Hedron Archive
         self.assertTrue(self.traits(archive) & S.T_ONESHOT_DRAW)
@@ -1058,3 +1068,18 @@ class SimilarRoleTests(CatalogCase):
         self.assertEqual(study['functions'], {'draw-engine'})
         self.assertLess(similar._score(study, archive)[0], 4.0, 'pedra de mana nao e parecida com compra recorrente')
         self.assertIsNotNone(index)
+
+    def test_equipamento_ocupa_outra_vaga(self):
+        rock = similar.profile((1, 'Pedra', 1, 0, 1, None, S.F_ARTIFACT, b'', S.ROLE_RAMP, (), ()))
+        other = similar.profile((2, 'Outra pedra', 2, 0, 5, None, S.F_ARTIFACT, b'', S.ROLE_RAMP, (), ()))
+        sword = similar.profile((3, 'Espada', 2, 0, 90, None, S.F_ARTIFACT | S.F_EQUIPMENT, b'', S.ROLE_RAMP, (), ()))
+        self.assertGreaterEqual(similar._score(rock, other)[0], 4.0)
+        self.assertLess(similar._score(rock, sword)[0], 4.0)
+
+    def test_finalizador_de_time_so_e_parecido_com_bonus_para_o_time(self):
+        hoof = similar.profile((1, 'Finalizador', 8, 0, 100, None, S.F_CREATURE, b'', 0, (), ()), S.T_TEAM_PUMP)
+        stampede = similar.profile((2, 'Atropelo', 5, 0, 900, None, S.F_SORCERY, b'', 0, (), ()), S.T_TEAM_PUMP)
+        big = similar.profile((3, 'Criatura grande', 7, 0, 300, None, S.F_CREATURE, b'', 0, (), ()))
+        self.assertEqual(hoof['functions'], {'anthem'})
+        self.assertGreaterEqual(similar._score(hoof, stampede)[0], 4.0)
+        self.assertEqual(similar._score(hoof, big)[0], 0.0)
