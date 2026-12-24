@@ -1610,6 +1610,243 @@
         body.is-spectator .phase-btn { cursor: default; }
         @media (max-width: 1100px) { .watch-top .wt-names, .watch-top .wt-label { display: none; } }
         @media (max-width: 640px) { .spectator-tag span { display: none; } .spectator-tag { padding: 5px 8px; } }
+
+        /* =====================================================================
+           TOQUE: celular e tablet.
+           Tudo aqui depende de uma marca no <body>, posta pelo bloco TOQUE do
+           script: tq (aparelho de toque), tq-one (um jogador por vez) e tq-phone
+           (tela estreita, em pe). Sem essas marcas nada muda no computador.
+           ===================================================================== */
+        html, body { overscroll-behavior: none; }
+        .tq-bar, .tq-strip, .game-controls .tq-more-btn, .tq-shade, .tq-sheet { display: none; }
+
+        /* ----- TOQUE: aparelho de toque (alvos maiores, sem hover preso) ----- */
+        html:has(body.tq) { touch-action: pan-x pan-y; }
+        body.tq { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        body.tq .game-container { height: 100dvh; }
+        body.tq .card, body.tq .card img, body.tq .zone-stack, body.tq .mulligan-card, body.tq .mulligan-card img,
+        body.tq .tq-chip, body.tq .player-header {
+            -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+        }
+        body.tq .card:hover { transform: none; z-index: auto; }
+        body.tq .card.tapped:hover { transform: rotate(90deg); filter: brightness(.82); }
+        body.tq .card-stack .card.stack-top:hover { z-index: 10; }
+        body.tq .hand-cards .card:hover { transform: none; z-index: auto; box-shadow: 0 3px 8px rgba(0, 0, 0, .45); }
+        body.tq .player-avatar:hover, body.tq .zone-stack:hover, body.tq .generic-counter:hover,
+        body.tq .game-controls button:hover, body.tq .mulligan-card:hover { transform: none; }
+        body.tq .hand-toggle-btn:hover { padding-bottom: 7px; }
+        body.tq input, body.tq select, body.tq textarea { font-size: 16px; }
+
+        body.tq .hd-back { width: 40px; height: 40px; }
+        body.tq .game-controls button, body.tq .game-controls button.hd-icon { height: 40px; min-width: 40px; }
+        body.tq .phase-btn { min-height: 40px; }
+        body.tq .phase-next-btn { position: sticky; right: 0; z-index: 2; height: 40px; background: color-mix(in srgb, var(--brass) 16%, var(--ink-0)); box-shadow: -10px 0 12px var(--ink-0); }
+        body.tq .daynight-chip { height: 36px; }
+        body.tq .elim-chip { min-height: 36px; }
+        body.tq:not(.tq-one) .game-controls .tq-more-btn { display: inline-flex; }
+        @media (max-width: 1280px) {
+            body.tq .game-controls button[onclick^="showStartSelection"], body.tq .game-controls button[onclick^="openDiceModal"],
+            body.tq .game-controls button[onclick^="openGuideModal"], body.tq .game-controls button[onclick^="openKeywordsModal"],
+            body.tq .game-controls button[onclick^="openSettingsModal"], body.tq .game-controls #fullscreenBtn,
+            body.tq .game-controls .hd-danger, body.tq .game-controls .hd-sep { display: none; }
+        }
+
+        /* Cabecalho do jogador: vida com botoes de dedo na primeira linha, o resto embaixo */
+        body.tq .player-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
+        body.tq .player-life-counters { display: contents; }
+        body.tq .player-avatar { order: 1; margin: 2px 2px 2px 3px; }
+        body.tq .player-info { order: 2; flex: 1 1 104px; min-width: 0; }
+        body.tq .commander-tax { order: 3; display: inline-flex; min-height: 30px; }
+        body.tq .player-life { order: 4; gap: 2px; }
+        body.tq .threat-chips { order: 5; min-height: 30px; }
+        body.tq .generic-counters { order: 6; display: flex; gap: 5px; }
+        body.tq .player-zones-mini { order: 7; margin-left: auto; }
+        @container area (max-width: 760px) {
+            body.tq .player-header::after { content: ''; order: 4; flex-basis: 100%; height: 0; }
+            body.tq .player-zones-mini .mini-zone .icon { display: inline-block; }
+        }
+        body.tq .player-life button { width: 40px; height: 40px; }
+        body.tq .player-life button .icon { width: 15px; height: 15px; }
+        body.tq .player-life .life { min-width: 2.2ch; padding: 0 2px; font-size: 1.6rem; }
+        body.tq .generic-counter { position: relative; width: 26px; height: 26px; font-size: .74rem; }
+        body.tq .generic-counter::after, body.tq .threat-chips::after, body.tq .mini-zone.clickable::after,
+        body.tq .commander-link::after, body.tq .player-avatar::after { content: ''; position: absolute; inset: -7px -3px; }
+        body.tq .threat-chips, body.tq .mini-zone.clickable, body.tq .commander-link { position: relative; }
+        body.tq .mini-zone { min-height: 28px; padding: 3px 7px; }
+        body.tq .absent-pass { min-height: 44px; }
+
+        /* Carta arrastavel: o dedo move a carta em vez de rolar a tela. Onde a fileira
+           transborda, o sentido da rolagem continua rolando e o outro arrasta. */
+        .player-area.is-me .player-battlefield .card, #myHand .card, #commanderCards .card,
+        #myLibrary, #myGraveyard, #myExile, #scryModal .card { touch-action: none; }
+        .player-area.is-me .cards-container.tq-ovx .card, #myHand.tq-ovx .card { touch-action: pan-x; }
+        .player-area.is-me .cards-container.tq-ovy .card { touch-action: pan-y; }
+
+        /* ----- TOQUE: um jogador por vez (celular) ----- */
+        body.tq-one .game-container { gap: 4px; padding: 4px; padding-right: calc(var(--rail-w) + 8px); }
+        body.tq-one .game-header { flex-wrap: nowrap; gap: 6px; min-height: 0; padding: 4px; }
+        body.tq-one .game-header > .hd-back, body.tq-one .game-header > .turn-info,
+        body.tq-one .game-header > .connection-status, body.tq-one .game-header > .game-controls,
+        body.tq-one .phase-tracker { display: none; }
+
+        body.tq-one .tq-bar { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+        .tq-bar button {
+            position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
+            height: 44px; min-width: 44px; padding: 0 12px;
+            font-size: .88rem; font-weight: 600; white-space: nowrap;
+            color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 10px;
+        }
+        .tq-bar button .icon { width: 17px; height: 17px; color: var(--brass); flex: none; }
+        .tq-bar .tq-phase { flex: 1 1 0; min-width: 0; justify-content: flex-start; gap: 8px; padding: 0 10px 0 9px; text-align: left; }
+        .tq-net { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--moss); box-shadow: 0 0 0 3px var(--moss-wash); }
+        body.net-down .tq-net { background: var(--blood); box-shadow: 0 0 0 3px var(--blood-wash); }
+        .tq-phase-tx { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.16; }
+        .tq-phase-tx small { font-size: .62rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-3); overflow: hidden; text-overflow: ellipsis; }
+        .tq-phase-tx b { font-size: .92rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+        .tq-bar.my-turn .tq-phase { border-color: rgba(212, 168, 75, .5); background: var(--brass-wash); }
+        .tq-bar.my-turn .tq-phase-tx small { color: var(--brass-hi); }
+        .tq-bar .tq-phase > .icon { width: 12px; height: 12px; color: var(--bone-3); }
+        .tq-bar .tq-next { padding: 0; width: 46px; }
+        .tq-bar .tq-pass { color: #1a1406; border-color: transparent; background: linear-gradient(180deg, var(--brass-hi), var(--brass) 55%, #b98c35); box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset; }
+        .tq-bar .tq-pass .icon { color: #1a1406; }
+        .tq-bar:not(.can-pass) .tq-pass { color: var(--bone-3); background: var(--ink-3); border-color: var(--line); box-shadow: none; }
+        .tq-bar:not(.can-pass) .tq-pass .icon, .tq-bar:not(.my-turn) .tq-next .icon { color: var(--bone-3); }
+        .tq-bar .tq-more { padding: 0; width: 44px; }
+        .tq-bar .tq-more .icon { color: var(--bone-2); width: 20px; height: 20px; }
+        .game-header:has(.sidebar-toggle.has-unread) .tq-more::after {
+            content: ''; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%;
+            background: var(--brass-hi); box-shadow: 0 0 0 2px var(--ink-3);
+        }
+
+        /* Faixa de jogadores: foto, nome, vida e quem esta na vez */
+        body.tq-one .tq-strip { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 1px; }
+        .tq-strip::-webkit-scrollbar { display: none; }
+        .tq-chip {
+            position: relative; display: flex; align-items: center; gap: 7px; flex: 1 1 0; min-width: 86px; height: 52px;
+            padding: 0 8px 0 7px; text-align: left; color: var(--bone-2);
+            background: var(--ink-2); border: 1px solid var(--line); border-radius: 12px;
+            transition: background .16s, border-color .16s;
+        }
+        .tq-chip .avatar { --size: 30px; }
+        .tq-chip-tx { display: flex; flex-direction: column; min-width: 0; line-height: 1.12; }
+        .tq-chip-name { font-size: .72rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tq-chip-life { font-size: 1.2rem; font-weight: 700; color: var(--bone); font-variant-numeric: tabular-nums; }
+        .tq-chip-life.low { color: var(--blood); }
+        .tq-chip.is-view { color: var(--bone); border-color: var(--player); background: color-mix(in srgb, var(--player) 16%, var(--ink-2)); box-shadow: 0 0 0 1px var(--player) inset; }
+        .tq-chip-turn {
+            position: absolute; left: 25px; bottom: 5px; display: none; place-items: center; width: 17px; height: 17px;
+            color: #1a1406; background: var(--brass-hi); border-radius: 50%; box-shadow: 0 0 0 2px var(--ink-2);
+        }
+        .tq-chip-turn .icon { width: 9px; height: 9px; }
+        .tq-chip.is-turn .tq-chip-turn { display: grid; }
+        .tq-chip.is-turn { border-top-color: var(--brass-hi); }
+        .tq-chip.is-dead { opacity: .5; filter: saturate(.4); }
+        .tq-chip.is-off .avatar { filter: grayscale(1) opacity(.55); }
+        .tq-chip.is-off .tq-chip-name { color: var(--blood); }
+        .tq-chip.tq-drop { border-color: var(--brass-hi); background: var(--brass-wash); }
+        .tq-chip.tq-ping { animation: tq-ping .9s var(--ease); }
+        @keyframes tq-ping { 30% { transform: translateY(3px) scale(1.04); border-color: var(--brass-hi); } }
+
+        body.tq-one .players-grid { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+        body.tq-one .players-grid .player-area { display: none !important; grid-row: 1 !important; grid-column: 1 !important; touch-action: pan-y; }
+        body.tq-one .players-grid .player-area.tq-shown { display: flex !important; }
+        body.tq-one .player-info .you-tag, body.tq-one .player-info .turn-tag { display: none; }
+        .emote-popup .tq-from { font-family: var(--font-body); font-size: .72rem; font-weight: 600; letter-spacing: .04em; color: var(--bone-2); }
+
+        /* ----- TOQUE: celular em pe (zonas e mao viram uma doca embaixo) ----- */
+        body.tq-phone {
+            --card-h: 122px; --card-w: 87px;
+            --hand-card-w: 68px; --hand-card-h: 95px; --hand-h: 108px;
+            --zone-w: 31px; --zone-h: 43px; --rail-w: 0px; --tq-zones-h: 70px;
+        }
+        body.tq-phone .game-container { padding-right: 4px; padding-bottom: calc(var(--tq-zones-h) + 8px); }
+        body.tq-phone.hand-open .game-container { padding-bottom: calc(var(--tq-zones-h) + var(--hand-h) + 8px); }
+        body.tq-phone .player-area { padding: 6px 5px 5px; }
+        body.tq-phone .player-header { padding: 0 1px 5px; margin-bottom: 4px; }
+        body.tq-phone .player-avatar .avatar { --size: 32px; }
+        body.tq-phone .player-info .name { font-size: 1.02rem; }
+        body.tq-phone .commander-link { font-size: .72rem; max-width: 100%; }
+        body.tq-phone .player-area.is-me .player-zones-mini .mini-zone:not(.mini-clock) { display: none; }
+        body.tq-phone .battlefield-row { padding: 5px 6px; }
+        body.tq-phone .battlefield-row::after { display: block; top: auto; bottom: 3px; right: 7px; font-size: .5rem; }
+        body.tq-phone .cards-container { flex-wrap: nowrap; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+        body.tq-phone .cards-container::-webkit-scrollbar, body.tq-phone .hand-cards::-webkit-scrollbar { display: none; }
+
+        body.tq-phone .my-zones-row {
+            left: 4px; right: 4px; bottom: 4px; width: auto; height: var(--tq-zones-h);
+            flex-direction: row; align-items: center; justify-content: space-between; gap: 4px;
+            padding: 4px 8px 4px 82px; transition: bottom .28s var(--ease);
+        }
+        body.tq-phone.hand-open .my-zones-row { bottom: calc(var(--hand-h) + 4px); }
+        body.tq-phone .cmd-quick { width: 54px; height: 100%; padding: 4px 2px 3px; justify-content: center; }
+        body.tq-phone .zone-label { display: flex; margin-top: 2px; font-size: .5rem; letter-spacing: .04em; }
+        body.tq-phone .stack-visual { margin: 0 3px 3px 0; }
+        body.tq-phone .zone-stack { min-width: 46px; }
+        body.tq-phone .command-zone-stack { min-height: 0; padding: 3px 4px 2px; }
+        body.tq-phone .command-zone-stack .commanders-container { flex-wrap: nowrap; }
+        body.tq-phone .hand-toggle-btn, body.tq-phone .hand-toggle-btn.hand-open {
+            display: inline-grid; grid-template-columns: auto auto; place-content: center; align-items: center; gap: 2px 6px;
+            left: 12px; bottom: calc(4px + (var(--tq-zones-h) - 52px) / 2); transform: none;
+            width: 66px; height: 52px; padding: 0; font-size: .78rem; border-radius: 10px;
+            box-shadow: 0 4px 14px rgba(212, 168, 75, .22); transition: bottom .28s var(--ease);
+        }
+        body.tq-phone.hand-open .hand-toggle-btn { bottom: calc(var(--hand-h) + 4px + (var(--tq-zones-h) - 52px) / 2); }
+        body.tq-phone .hand-toggle-btn b { font-size: 1.05rem; justify-self: end; }
+        body.tq-phone .hand-toggle-btn .icon:last-child { transition: transform .2s; }
+        body.tq-phone .hand-toggle-btn.hand-open .icon:last-child { transform: rotate(180deg); }
+        body.tq-phone .my-hand-container { left: 4px; right: 4px; height: var(--hand-h); padding: 0 4px; border-radius: 12px 12px 0 0; }
+        body.tq-phone .my-hand-header { display: none; }
+        body.tq-phone .hand-cards { height: 100%; padding: 7px 2px 0; gap: 5px; scrollbar-width: none; }
+        body.tq-phone .hand-empty, body.tq-phone .hand-cards:empty::after { margin-top: 0; align-self: center; }
+        body.tq-phone .emote-bar { left: 6px; right: 6px; transform: none; max-width: none; max-height: 56dvh; overflow-y: auto; bottom: calc(var(--tq-zones-h) + 10px); }
+        body.tq-phone.hand-open .emote-bar { bottom: calc(var(--tq-zones-h) + var(--hand-h) + 10px); }
+        body.tq-phone .g-toast { top: 62px; }
+        body.tq-phone .attach-banner { top: 62px; max-width: calc(100vw - 12px); }
+        /* ----- TOQUE: folha que sobe de baixo (menu da mesa, carta, vida) ----- */
+        .tq-shade.show { display: block; position: fixed; inset: 0; z-index: 1690; background: rgba(4, 7, 6, .62); animation: fade .18s ease; }
+        .tq-sheet.show {
+            display: flex; flex-direction: column; position: fixed; z-index: 1700; left: 50%; bottom: 0; transform: translateX(-50%);
+            width: min(600px, 100vw); max-height: min(82dvh, 660px); padding-bottom: env(safe-area-inset-bottom, 0px);
+            background: linear-gradient(180deg, rgba(255, 255, 255, .03), transparent 120px), var(--ink-2);
+            border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0;
+            box-shadow: 0 -18px 50px rgba(0, 0, 0, .62); animation: tq-up .22s var(--ease);
+        }
+        @keyframes tq-up { from { opacity: 0; transform: translate(-50%, 26px); } }
+        .tq-sheet-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 9px 9px 8px 16px; border-bottom: 1px solid var(--line-soft); }
+        .tq-sheet-head h3 { flex: 1; min-width: 0; font-size: 1.12rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tq-clock { font-size: .76rem; color: var(--bone-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .tq-x {
+            display: grid; place-items: center; width: 44px; height: 44px; flex: none;
+            color: var(--bone-2); background: var(--ink-3); border: 1px solid var(--line); border-radius: 50%;
+        }
+        .tq-x .icon { width: 16px; height: 16px; }
+        .tq-sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 14px; }
+        .tq-sheet-body h4 { margin: 2px 2px 6px; font-family: var(--font-body); font-size: .64rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
+        .tq-one-only { display: none !important; }
+        body.tq-one h4.tq-one-only { display: block !important; }
+        body.tq-one .tq-phases.tq-one-only { display: grid !important; }
+        .tq-phases { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+        .tq-phases button {
+            min-height: 42px; padding: 2px 6px; font-size: .8rem; font-weight: 600; line-height: 1.15;
+            color: var(--bone-2); background: var(--ink-0); border: 1px solid var(--line); border-radius: 9px;
+        }
+        .tq-phases button.is-on { color: #1a1406; border-color: transparent; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
+        .tq-phases.is-locked button:not(.is-on) { opacity: .5; }
+        .tq-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 7px; }
+        .tq-tile {
+            position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+            min-height: 66px; padding: 8px 6px; font-size: .78rem; font-weight: 600; line-height: 1.15; text-align: center;
+            color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 12px;
+        }
+        .tq-tile .icon { width: 20px; height: 20px; color: var(--brass); }
+        .tq-tile:active { background: var(--ink-4); }
+        .tq-tile.is-dim { opacity: .45; }
+        .tq-tile.is-danger { color: #f0a093; background: var(--blood-wash); border-color: rgba(207, 86, 69, .35); }
+        .tq-tile.is-danger .icon { color: var(--blood); }
+        .tq-tile.is-armed { color: #1a1406; border-color: transparent; background: var(--brass-hi); }
+        .tq-tile.is-armed .icon { color: #1a1406; }
+        .tq-tile.has-unread::after { content: ''; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--brass-hi); }
+        /* fim do bloco TOQUE */
     </style>
 </head>
 <body>
@@ -11204,6 +11441,401 @@
         updateLocalStackRefs();
 
         connectWebSocket();
+
+        // =====================================================================
+        // TOQUE: celular e tablet.
+        // A mesa continua igual com mouse. Este bloco acrescenta o leiaute de um
+        // jogador por vez, o painel da carta, o toque longo, o toque duplo e o
+        // arrastar com o dedo, sempre chamando as mesmas funcoes e acoes que o
+        // mouse ja usa (nada novo vai para o servidor).
+        // =====================================================================
+        const TQ = (() => {
+            const body = document.body;
+            const mqCoarse = window.matchMedia('(pointer: coarse)');
+            const mqHover = window.matchMedia('(hover: hover)');
+            const mqNarrow = window.matchMedia('(max-width: 700px)');
+            const mqShort = window.matchMedia('(max-height: 500px)');
+            const st = {
+                touch: false,        // ja houve toque de dedo nesta pagina
+                view: mySeat,        // assento mostrado no modo de um jogador por vez
+                handOpened: false,   // a mao ja foi aberta sozinha uma vez no celular
+                sheet: null,         // { kind, ... } da folha aberta
+                clockTimer: null,
+            };
+            const el = {};
+            const one = () => body.classList.contains('tq-one');
+            const phone = () => body.classList.contains('tq-phone');
+            const touchUi = () => body.classList.contains('tq');
+
+            // ---------- modos ----------
+            function applyModes() {
+                const touch = st.touch || mqCoarse.matches || (navigator.maxTouchPoints > 0 && !mqHover.matches);
+                const narrow = mqNarrow.matches;
+                body.classList.toggle('tq', touch);
+                body.classList.toggle('tq-phone', narrow);
+                body.classList.toggle('tq-one', narrow || (touch && mqShort.matches));
+                const meta = document.querySelector('meta[name="viewport"]');
+                if (meta && touch && !meta.dataset.tq) {
+                    // sem zoom por engano no meio da partida
+                    meta.dataset.tq = '1';
+                    meta.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+                }
+                if (!gameState) return;
+                if (narrow && !st.handOpened) {
+                    // no celular a mao comeca aberta: e de onde sai quase toda jogada
+                    st.handOpened = true;
+                    if (!handOpen) toggleHand();
+                }
+                afterGrid();
+                renderArrows();
+            }
+
+            // ---------- pecas novas na pagina ----------
+            function build() {
+                const header = document.querySelector('.game-header');
+                el.bar = document.createElement('div');
+                el.bar.className = 'tq-bar';
+                el.bar.id = 'tqBar';
+                el.bar.innerHTML = `
+                    <button type="button" class="tq-phase" id="tqPhaseBtn" onclick="TQ.openMenu()" aria-label="Fase do turno e menu da mesa">
+                        <i class="tq-net"></i>
+                        <span class="tq-phase-tx"><small id="tqTurnText"></small><b id="tqPhaseText"></b></span>
+                        ${UI.icon('caret-down')}
+                    </button>
+                    <button type="button" class="tq-next" onclick="nextPhase()" title="Próxima fase" aria-label="Próxima fase">${UI.icon('arrow-right')}</button>
+                    <button type="button" class="tq-pass" onclick="nextTurn()" title="Passar o turno">${UI.icon('skip-forward')}<span>Passar</span></button>
+                    <button type="button" class="tq-more" onclick="TQ.openMenu()" title="Menu da mesa" aria-label="Menu da mesa">${UI.icon('dots-three')}</button>`;
+                header.appendChild(el.bar);
+
+                const more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'hd-icon tq-more-btn';
+                more.title = 'Menu da mesa';
+                more.setAttribute('onclick', 'TQ.openMenu()');
+                more.innerHTML = UI.icon('dots-three');
+                document.querySelector('.game-controls').appendChild(more);
+
+                el.strip = document.createElement('div');
+                el.strip.className = 'tq-strip';
+                el.strip.id = 'tqStrip';
+                const grid = document.getElementById('playersGrid');
+                grid.parentNode.insertBefore(el.strip, grid);
+
+                el.shade = document.createElement('div');
+                el.shade.className = 'tq-shade';
+                el.shade.id = 'tqShade';
+                el.shade.addEventListener('click', () => closeSheet());
+                document.body.appendChild(el.shade);
+                el.sheet = document.createElement('div');
+                el.sheet.className = 'tq-sheet';
+                el.sheet.id = 'tqSheet';
+                el.sheet.setAttribute('role', 'dialog');
+                document.body.appendChild(el.sheet);
+            }
+
+            // ---------- barra de cima compacta ----------
+            function renderBar() {
+                const mine = isMyTurn();
+                const active = findPlayerBySeat(gameState.active_player_seat);
+                const who = mine ? 'Sua vez' : (active ? 'Vez de ' + active.nickname : '');
+                document.getElementById('tqTurnText').textContent = `Turno ${gameState.turn_number}${who ? ' · ' + who : ''}`;
+                document.getElementById('tqPhaseText').textContent = PHASE_LABELS[gameState.current_phase] || '';
+                el.bar.classList.toggle('my-turn', !!mine);
+                el.bar.classList.toggle('can-pass', !!mine || canPassAbsentTurn());
+            }
+
+            // ---------- faixa de jogadores ----------
+            function seatOffline(seat) {
+                if (!presenceLoaded || seat === mySeat) return false;
+                const info = presence[seat] || presence[String(seat)] || null;
+                return !(info && info.online);
+            }
+
+            function renderStrip() {
+                const html = turnOrderFromMe().map(p => {
+                    const seat = Number(p.seat_position);
+                    const cls = ['tq-chip'];
+                    if (seat === st.view) cls.push('is-view');
+                    if (seat === gameState.active_player_seat) cls.push('is-turn');
+                    if (!p.is_alive) cls.push('is-dead');
+                    if (seatOffline(seat)) cls.push('is-off');
+                    const label = seat === mySeat ? 'Você' : p.nickname;
+                    return `<button type="button" class="${cls.join(' ')}" data-seat="${seat}" style="--player: ${playerColor(p)}"
+                                onclick="TQ.chip(event, ${seat})" aria-label="Ver a mesa de ${escapeHtml(p.nickname)}, vida ${Number(p.life)}">
+                                ${UI.avatar(p, 'sm')}
+                                <span class="tq-chip-tx"><span class="tq-chip-name">${escapeHtml(label)}</span><b class="tq-chip-life${p.life <= 10 ? ' low' : ''}">${p.is_alive ? Number(p.life) : UI.icon('skull')}</b></span>
+                                <span class="tq-chip-turn" title="Na vez">${UI.icon('play')}</span>
+                            </button>`;
+                }).join('');
+                if (el.strip.dataset.sig !== html) {
+                    el.strip.dataset.sig = html;
+                    el.strip.innerHTML = html;
+                }
+            }
+
+            function applyView() {
+                if (!findPlayerBySeat(st.view)) st.view = mySeat;
+                document.querySelectorAll('#playersGrid .player-area').forEach(area => {
+                    area.classList.toggle('tq-shown', Number(area.dataset.seat) === st.view);
+                });
+            }
+
+            function setView(seat) {
+                seat = Number(seat);
+                if (!findPlayerBySeat(seat)) seat = mySeat;
+                if (seat === st.view) return;
+                st.view = seat;
+                if (st.sheet && st.sheet.kind === 'card') closeSheet();
+                afterGrid();
+                renderArrows();
+                const chip = el.strip.querySelector(`.tq-chip[data-seat="${seat}"]`);
+                if (chip && chip.scrollIntoView) chip.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+            }
+
+            function stepView(direction) {
+                const order = turnOrderFromMe().map(p => Number(p.seat_position));
+                const at = order.indexOf(st.view);
+                const next = order[(at + direction + order.length) % order.length];
+                if (next !== undefined) setView(next);
+            }
+
+            function chip(event, seat) {
+                // dentro do modo de seta o toque na faixa so troca de mesa: a seta continua valendo
+                if (event) event.stopPropagation();
+                setView(seat);
+            }
+
+            // Fileira que transborda: o sentido em que ela rola continua rolando com o dedo
+            function markOverflow() {
+                document.querySelectorAll('.player-battlefield .cards-container').forEach(box => {
+                    box.classList.toggle('tq-ovx', box.scrollWidth > box.clientWidth + 2);
+                    box.classList.toggle('tq-ovy', box.scrollHeight > box.clientHeight + 2);
+                });
+                const hand = document.getElementById('myHand');
+                if (hand) hand.classList.toggle('tq-ovx', hand.scrollWidth > hand.clientWidth + 2);
+            }
+
+            // Chamado depois de cada desenho da mesa
+            function afterGrid() {
+                if (!gameState || !el.bar) return;
+                applyView();
+                renderStrip();
+                renderBar();
+                markOverflow();
+                refreshSheet();
+            }
+
+            // ---------- folha (painel que sobe de baixo) ----------
+            function openSheet(kind, html, data) {
+                st.sheet = Object.assign({ kind }, data || {});
+                el.sheet.dataset.kind = kind;
+                el.sheet.innerHTML = html;
+                el.sheet.classList.add('show');
+                el.shade.classList.toggle('show', kind !== 'card');
+                clearInterval(st.clockTimer);
+            }
+
+            function closeSheet(kind) {
+                if (!st.sheet || (kind && st.sheet.kind !== kind)) return;
+                st.sheet = null;
+                clearInterval(st.clockTimer);
+                el.sheet.classList.remove('show');
+                el.shade.classList.remove('show');
+                el.sheet.innerHTML = '';
+            }
+
+            function refreshSheet() {
+                if (!st.sheet) return;
+                if (st.sheet.kind === 'menu') paintMenuState();
+            }
+
+            // ---------- menu da mesa ----------
+            const MENU_ITEMS = [
+                ['cards', 'Comprar carta', 'drawCard()'],
+                ['arrow-counter-clockwise', 'Desfazer', 'undoLast()', 'undo'],
+                ['arrows-clockwise', 'Desvirar tudo', 'untapAll()'],
+                ['sparkle', 'Criar ficha', 'openTokenModal()'],
+                ['dice-five', 'Dados', 'openDiceModal()'],
+                ['smiley', 'Reações', 'toggleEmoteBar()'],
+                ['chats-circle', 'Registro e conversa', 'toggleSidebar()', 'chat'],
+                ['target', 'Quem começa', 'showStartSelection()'],
+                ['question', 'Guia', 'openGuideModal()'],
+                ['book-open', 'Keywords', 'openKeywordsModal()'],
+                ['gear', 'Configurações', 'openSettingsModal()'],
+                ['arrows-out', 'Tela cheia', 'toggleFullscreen()', 'full'],
+                ['eraser', 'Limpar setas', 'TQ.sure(this, \'clearAllArrows()\')', 'arrows'],
+                ['arrow-left', 'Voltar às mesas', 'location.href = \'/lobby/\'', 'leave'],
+                ['flag', 'Conceder', 'TQ.sure(this, \'sendAction(&quot;concede&quot;)\')', 'danger'],
+            ];
+
+            function openMenu() {
+                if (!gameState) return;
+                const canFull = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+                const items = MENU_ITEMS.filter(item => (item[3] !== 'full' || canFull) && (item[3] !== 'arrows' || arrows.length > 0));
+                const phases = PHASES.map(phase =>
+                    `<button type="button" data-phase="${phase}" onclick="TQ.phase('${phase}')">${escapeHtml(PHASE_LABELS[phase] || phase)}</button>`).join('');
+                openSheet('menu', `
+                    <div class="tq-sheet-head">
+                        <h3>Mesa</h3>
+                        <span class="tq-clock" id="tqMenuClock"></span>
+                        <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
+                    </div>
+                    <div class="tq-sheet-body">
+                        <h4 class="tq-one-only">Fase do turno</h4>
+                        <div class="tq-phases tq-one-only" id="tqMenuPhases">${phases}</div>
+                        <div class="tq-grid">
+                            ${items.map(([icon, label, action, kind]) => `<button type="button" class="tq-tile${kind ? ' is-' + kind : ''}" data-kind="${kind || ''}"
+                                onclick="${kind === 'arrows' || kind === 'danger' ? action : `TQ.closeSheet(); ${action}`}">${UI.icon(icon)}<span>${label}</span></button>`).join('')}
+                        </div>
+                    </div>`);
+                paintMenuState();
+                const tick = () => {
+                    const box = document.getElementById('tqMenuClock');
+                    if (!box) return;
+                    box.textContent = `Partida ${document.getElementById('matchClock').textContent} · Turno ${document.getElementById('turnClock').textContent}`;
+                };
+                tick();
+                st.clockTimer = setInterval(tick, 1000);
+            }
+
+            function paintMenuState() {
+                const box = document.getElementById('tqMenuPhases');
+                if (!box) return;
+                const mine = isMyTurn();
+                box.classList.toggle('is-locked', !mine);
+                box.querySelectorAll('button').forEach(btn => btn.classList.toggle('is-on', btn.dataset.phase === gameState.current_phase));
+                const undo = el.sheet.querySelector('.tq-tile.is-undo');
+                if (undo) undo.classList.toggle('is-dim', !canUndo());
+                const chat = el.sheet.querySelector('.tq-tile.is-chat');
+                if (chat) chat.classList.toggle('has-unread', !!document.querySelector('.sidebar-toggle.has-unread'));
+            }
+
+            function phase(name) {
+                goToPhase(name);
+                if (isMyTurn()) closeSheet('menu');
+            }
+
+            // Acao que pede certeza: o primeiro toque arma, o segundo (em ate 4 s) executa
+            function sure(button, action) {
+                if (button.dataset.armed === '1') {
+                    closeSheet();
+                    try { (new Function(action))(); } catch (err) { console.error(err); }
+                    return;
+                }
+                button.dataset.armed = '1';
+                button.classList.add('is-armed');
+                const label = button.querySelector('span');
+                const before = label.textContent;
+                label.textContent = 'Toque de novo para confirmar';
+                setTimeout(() => {
+                    if (!button.isConnected) return;
+                    button.dataset.armed = '';
+                    button.classList.remove('is-armed');
+                    label.textContent = before;
+                }, 4000);
+            }
+
+            // ---------- reacao de quem nao esta na tela ----------
+            function afterEmote(seat, sender) {
+                if (!one() || Number(seat) === st.view) return;
+                const hidden = document.getElementById(`playerArea-${seat}`);
+                const shown = document.getElementById(`playerArea-${st.view}`);
+                const popup = hidden && hidden.querySelector('.emote-popup');
+                if (popup && shown) {
+                    shown.querySelectorAll('.emote-popup').forEach(old => old.remove());
+                    const from = document.createElement('small');
+                    from.className = 'tq-from';
+                    from.textContent = sender || '';
+                    popup.appendChild(from);
+                    shown.appendChild(popup);
+                }
+                const chipEl = el.strip.querySelector(`.tq-chip[data-seat="${Number(seat)}"]`);
+                if (chipEl) {
+                    chipEl.classList.remove('tq-ping');
+                    void chipEl.offsetWidth;
+                    chipEl.classList.add('tq-ping');
+                }
+            }
+
+            // ---------- setas com um dos lados fora da tela ----------
+            function fixArrows() {
+                if (!one() || !arrows.length) return;
+                const svg = document.getElementById('arrowsSvg');
+                const shownRect = id => {
+                    const node = id ? document.querySelector(`[data-id="${id}"]`) : null;
+                    const rect = node ? node.getBoundingClientRect() : null;
+                    return rect && rect.width > 0 ? rect : null;
+                };
+                const chipPoint = seat => {
+                    const chipEl = seat === null || seat === undefined ? null : el.strip.querySelector(`.tq-chip[data-seat="${Number(seat)}"]`);
+                    const rect = chipEl ? chipEl.getBoundingClientRect() : null;
+                    return rect && rect.width > 0 ? { x: rect.left + rect.width / 2, y: rect.bottom } : null;
+                };
+                const seatOfCard = id => {
+                    const card = id ? findCardById(id) : null;
+                    return card ? (card.controller_seat !== undefined ? card.controller_seat : card.owner_seat) : null;
+                };
+                svg.querySelectorAll('line[data-arrow-idx]').forEach(line => {
+                    const arrow = arrows[Number(line.dataset.arrowIdx)];
+                    if (!arrow) return;
+                    const sourceShown = !!shownRect(arrow.sourceCardId);
+                    let targetSeat = null, targetShown = true;
+                    if (arrow.targetType === 'card') {
+                        targetShown = !!shownRect(arrow.targetId);
+                        targetSeat = seatOfCard(arrow.targetId);
+                    } else if (arrow.targetType === 'player') {
+                        targetSeat = arrow.targetId;
+                        targetShown = Number(targetSeat) === st.view;
+                    } else {
+                        targetSeat = arrow.targetSeat;
+                        targetShown = targetSeat === null || targetSeat === undefined || Number(targetSeat) === st.view;
+                    }
+                    if (sourceShown && targetShown) return;
+                    if (!sourceShown && !targetShown) { line.remove(); return; }
+                    const point = chipPoint(sourceShown ? targetSeat : seatOfCard(arrow.sourceCardId));
+                    if (!point) { line.remove(); return; }
+                    line.setAttribute(sourceShown ? 'x2' : 'x1', point.x);
+                    line.setAttribute(sourceShown ? 'y2' : 'y1', point.y);
+                });
+            }
+
+            // ---------- ganchos nas funcoes que ja existem ----------
+            build();
+            const gridBase = renderPlayersGrid;
+            renderPlayersGrid = function (forceRender = false) {
+                const result = gridBase(forceRender);
+                try { afterGrid(); } catch (err) { console.error(err); }
+                return result;
+            };
+            const presenceBase = applyPresence;
+            applyPresence = function () {
+                presenceBase();
+                try { if (gameState && el.strip) renderStrip(); } catch (err) { console.error(err); }
+            };
+            const emoteBase = showEmotePopup;
+            showEmotePopup = function (seat, emote, sender) {
+                const result = emoteBase.apply(this, arguments);
+                try { afterEmote(seat, sender); } catch (err) { console.error(err); }
+                return result;
+            };
+            const arrowsBase = renderArrows;
+            renderArrows = function () {
+                arrowsBase();
+                requestAnimationFrame(() => { try { fixArrows(); } catch (err) { console.error(err); } });
+            };
+            const gameBase = renderGame;
+            renderGame = function () {
+                gameBase();
+                // primeiro estado recebido: so agora da para abrir a mao no celular
+                if (!st.started && gameState) { st.started = true; applyModes(); }
+            };
+            [mqCoarse, mqHover, mqNarrow, mqShort].forEach(mq => { if (mq.addEventListener) mq.addEventListener('change', applyModes); });
+            window.addEventListener('resize', () => { if (gameState) { markOverflow(); } });
+            applyModes();
+
+            return { st, applyModes, setView, stepView, chip, openMenu, closeSheet, phase, sure, afterGrid };
+        })();
+        // fim do bloco TOQUE
     </script>
 </body>
 </html>
