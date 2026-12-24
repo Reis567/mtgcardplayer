@@ -97,21 +97,34 @@
         body.tq-one .hd-logo { display: none; }
 
         /* PAGINAS: etiqueta da partida de teste (nao entra no historico), visivel para todos.
-           Fica na barra de cima, que ja existe: nao gasta altura da mesa. */
+           Fica na barra de cima, que ja existe: nao gasta altura da mesa. A barra nao tem largura
+           sobrando (a 1440 a vez do jogador ja ocupa o que ha), entao a etiqueta e um selo que nao
+           ocupa lugar: largura zero, desenhado por cima do canto do item anterior. So em tela bem
+           larga ela vira a etiqueta com o nome. */
         .pg-kind {
-            display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
-            height: 26px; padding: 0 10px; font-size: .68rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
-            color: var(--brass); background: var(--ink-1); border: 2px dashed var(--brass); border-radius: 999px; white-space: nowrap;
+            --pg-gap: 14px;   /* o espaco entre os itens da barra, que este item a mais criaria */
+            position: relative; z-index: 2; flex: none; align-self: flex-start; width: 0; height: 0;
+            margin-left: calc(-1 * var(--pg-gap)); white-space: nowrap;
         }
-        .pg-kind .icon { width: 13px; height: 13px; flex: none; }
-        @media (max-width: 1100px) { .pg-kind { width: 30px; padding: 0; } .pg-kind b { display: none; } }
-        /* No celular a barra nao tem largura sobrando: vira um selo no canto, por cima, sem ocupar lugar */
-        body.tq-one .pg-kind {
-            position: relative; z-index: 2; align-self: flex-start; width: 18px; height: 18px; padding: 0;
-            margin: -3px -21px 0 -3px; color: #1a1406; background: var(--brass); border: 0;
+        .pg-kind .icon {
+            position: absolute; top: -3px; left: -9px; box-sizing: border-box; width: 19px; height: 19px; padding: 4px;
+            color: #1a1406; background: var(--brass); border-radius: 50%; box-shadow: 0 0 0 2px var(--tinta);
         }
-        body.tq-one .pg-kind .icon { width: 11px; height: 11px; }
-        body.tq-one .pg-kind b { display: none; }
+        .pg-kind b { display: none; }
+        @media (max-width: 640px) { .pg-kind { --pg-gap: 8px; } }
+        /* Celular: o selo fica no canto de cima da barra, sobre a quina do primeiro botao */
+        body.tq-one .pg-kind { margin: 0 -6px 0 0; }
+        body.tq-one .pg-kind .icon { top: -3px; left: -3px; }
+        @media (min-width: 1700px) {
+            body:not(.tq-one) .pg-kind {
+                display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: center;
+                width: auto; height: 26px; margin-left: 0; padding: 0 10px;
+                font-size: .68rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+                color: var(--brass); background: var(--ink-1); border: 2px dashed var(--brass); border-radius: 999px;
+            }
+            body:not(.tq-one) .pg-kind .icon { position: static; width: 13px; height: 13px; padding: 0; color: inherit; background: none; border-radius: 0; box-shadow: none; flex: none; }
+            body:not(.tq-one) .pg-kind b { display: inline; }
+        }
 
         .turn-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .turn-info .turn {
