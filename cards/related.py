@@ -492,19 +492,26 @@ def _card_usage(index, record, data):
     own = name.lower()
     spells, lands = [], []
     seen = set()
+    every = data.get('decks') or 0
     for other_name, tag, decks, potential, lift in data.get('cards') or []:
         other = played.find(index, other_name)
         if other is None or other[S.R_ID] in seen or _front(other[S.R_NAME]).lower() == own:
             continue
         flags = other[S.R_FLAGS]
-        share = played.share(decks, potential)
+        # A parte de TODOS os decks com a carta. O "potential" da fonte conta so os decks
+        # que poderiam usar a outra pela cor: com ele, uma carta de tres cores que aparece
+        # em 3% dos decks viraria "28%".
+        share = min(played.share(decks, every), 1.0) if every else played.share(decks, potential)
         if flags & S.F_BASIC or decks < PAIR_MIN_DECKS or share < PAIR_MIN_SHARE:
             continue
         seen.add(other[S.R_ID])
         percent = played.percent(share)
-        chips = [_use_chip('%d%% dos decks' % percent,
-                           'Em %d%% dos decks com %s que poderiam usar esta carta (%s decks)'
-                           % (percent, name, played.thousands(decks)))]
+        if every:
+            title = 'Em %s dos %s decks com %s' % (played.thousands(decks), played.thousands(every), name)
+        else:
+            title = 'Em %d%% dos decks com %s que poderiam usar esta carta (%s decks)' % (
+                percent, name, played.thousands(decks))
+        chips = [_use_chip('%d%% dos decks' % percent, title)]
         factor = min(lift or 1.0, LIFT_CAP)
         if lift and lift >= PAIR_LIFT:
             chips.append(_gain_chip('%s o esperado' % _times(lift),

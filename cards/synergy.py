@@ -115,6 +115,7 @@ _NOT_TRIBES = {
 
 # -------------------------------------------------------------------- funcoes
 _LAND_WORDS = r'(basic |snow )?(land|forest|plains|island|swamp|mountain|gate|desert)'
+_RITUAL_TEXT = r'^(\u2022 )?add (\{[wubrgc]\}|x mana|an amount of|(one|two|three|four|five|six|seven|ten) mana)'
 ROLE_PATTERNS = [
     (ROLE_RAMP, [
         r'\{t\}[^:\n]{0,40}: add ',
@@ -127,6 +128,11 @@ ROLE_PATTERNS = [
         r'whenever you tap a[^.]{0,30} for mana, add',
         r'lands? you control[^.]{0,40}(has|have|gains?) "\{t\}: add',
         r'enchanted land is tapped for mana[^.]{0,40}adds?',
+        r'^sacrifice an? [^:\n]{0,30}: add ',
+        # Rituais: a magica em si da mana (Dark Ritual, Brightstone Ritual, Jeska's Will)
+        _RITUAL_TEXT,
+        # Redutores de custo (os Medallions, Goblin Warchief, Urza's Incubator)
+        r'spells (you cast |of the chosen type )+cost (up to )?\{\d\} less to cast',
     ]),
     (ROLE_DRAW, [
         r'draws? (two|three|four|five|six|seven|x|that many|\d+) cards',
@@ -139,23 +145,35 @@ ROLE_PATTERNS = [
         r'exile the top [^.]{0,60}of your library.{0,120}you may (play|cast)',
     ]),
     (ROLE_REMOVAL, [
-        r'(destroy|exile) (up to (one|two|three|x) )?(other |another )?target (?!card|spell|player|opponent)[^.]{0,60}(creature|permanent|artifact|enchantment|planeswalker|nonland)s?\b(?! (card|spell|you control|you own))',
+        r'(destroy|exile) (up to (one|two|three|x) )?(other |another )?target (?!card|spell|player|opponent)[^.]{0,60}(creature|permanent|artifact|enchantment|planeswalker|nonland)s?\b(?! (card|spell|you control|you own))'
+        # Piscar (exilar e devolver) nao e remocao: Flicker of Fate, Flickerwisp
+        r'(?![^.]{0,60}\bthen return (it|that card|them)\b)(?![^.]{0,40}\. return (it|that card|them|the exiled cards?) to the battlefield)',
         r'deals? (\d+|x|that much) damage to (any target|target creature|target attacking|up to \w+ target|each of up to)',
         r'target creature gets -(\d+|x)/-(\d+|x)',
         r'\bfights? (up to one )?(other |another )?target',
         r'deals damage equal to its power to (another |up to one )?target',
         r"return target (nonland permanent|creature|permanent)[^.]{0,40}to its owner's hand",
         r'target (opponent|player) sacrifices a[^.]{0,30}(creature|permanent)',
+        r'each (opponent|player|other player) sacrifices an? [^.]{0,40}(creature|permanent|planeswalker)',
+        r'owner of target (nonland permanent|permanent|creature)[^.]{0,20}shuffles it into',
+        r'deals damage to (any target|target creature|target permanent)[^.]{0,30} equal to',
+        r'deals damage equal to [^.]{0,80} to (any target|target creature|target permanent|target planeswalker)',
         r"put target [^.]{0,40}(creature|permanent)[^.]{0,30}(on top of|on the bottom of|into) its owner's library",
         r'target (creature|permanent)[^.]{0,40}loses all abilities',
+        # So artefatos e encantamentos, mesmo que todos: e resposta, nao limpeza de mesa
+        r'(destroy|exile) (all|each) (other )?(non[a-z]+ )?(artifacts?|enchantments?)\b(?! cards?)',
     ]),
     (ROLE_WIPE, [
-        r'(destroy|exile) (all|each) (other )?(non[a-z]+ )?(creatures?|permanents?|artifacts?|enchantments?|planeswalkers?)',
-        r'(all|each other|each) creatures? gets? -(\d+|x)/-(\d+|x)',
+        r'(destroy|exile) (all|each) (other )?(non-?[a-z]+ |[a-z]+ )?((artifacts?|enchantments?|lands?|planeswalkers?)(, and |, | and | or )){0,3}(creatures?|permanents?|planeswalkers?)\b(?! cards?)'
+        r'(?![^.]{0,80}whose controller was dealt)',
+        # Sobrecarga troca "alvo" por "cada": Cyclonic Rift, Mizzium Mortars, Damn
+        r'(destroy|exile|return|damage to) target (nonland permanent|creature|permanent)[^\n]{0,260}\noverload\b',
+        r'(all|each other|each) creatures? gets? (twice )?-(\d+|x)/-(\d+|x)',
         r'deals? (\d+|x|that much) damage to each (other )?creature',
         r'each player sacrifices (all|\w+ of|every|six|five|four|three)[^.]{0,30}(creatures?|permanents?)',
-        r"return all (creatures|nonland permanents|permanents)[^.]{0,40}to their owners' hands",
+        r"return all (attacking |nonland |other |nontoken )?(creatures|permanents)[^.]{0,40}to their owner(s'|'s) hands?",
         r'each (opponent|player) sacrifices all',
+        r'\bsacrifices all (creatures|permanents|nonland permanents)',
     ]),
     (ROLE_PROTECTION, [
         r'(creatures|permanents|creature|permanent)s? you control[^.]{0,30}(gains?|have|has) [^.]{0,30}(hexproof|indestructible|protection from|shroud)',
@@ -231,6 +249,55 @@ _NOT_RAMP = re.compile(
     r'becomes? a treasure'
 )
 _BASIC_WORDS = [('W', 'plains'), ('U', 'island'), ('B', 'swamp'), ('R', 'mountain'), ('G', 'forest')]
+
+# Tracos finos de uma carta, guardados a parte em index['traits'] ({id: bits}): quem
+# le o indice antigo, sem eles, simplesmente nao os encontra.
+T_TRIBAL_WIPE, T_ONESHOT_DRAW, T_HITS_CREATURE, T_HITS_OTHER, T_HITS_ANY, T_RITUAL = 1, 2, 4, 8, 16, 32
+_TRIBAL_WIPE = re.compile(r"of the chosen (creature )?type|of a type chosen|share a creature type")
+_ONESHOT_LINE = re.compile(r"^[^\n]*(sacrifice ~[^:\n]{0,40}:|^when(ever)? ~ (enters|dies|leaves the battlefield)|^when ~ is put into a graveyard)[^\n]*$", re.M)
+_HITS_CREATURE = re.compile(r"target [^.]{0,50}\bcreature|any target|\bfights?\b|sacrifices an? [^.]{0,30}creature")
+_HITS_OTHER = re.compile(r"target [^.]{0,50}\b(artifact|enchantment)|(destroy|exile) (all|each) [^.]{0,30}(artifacts?|enchantments?)")
+_HITS_ANY = re.compile(r"target (nonland |noncreature )?permanent|target [^.]{0,30}\bor (nonland )?permanent|sacrifices an? [^.]{0,30}permanent")
+_RITUAL = re.compile(_RITUAL_TEXT, re.M)
+_LAND_FETCH = re.compile(r"search your library|land cards? [^.]{0,60}onto the battlefield|additional lands?")
+
+
+def card_roles(role_text):
+    """Bits ROLE_* de uma carta que nao e terreno, pelo texto normalizado (rules_text)."""
+    roles = 0
+    for bit, patterns in ROLE_PATTERNS:
+        if any(p.search(role_text) for p in patterns):
+            roles |= bit
+    if roles & ROLE_RAMP and _NOT_RAMP.search(role_text):
+        roles &= ~ROLE_RAMP
+    # Uma limpeza de mesa nao conta tambem como remocao pontual
+    if roles & ROLE_WIPE:
+        roles &= ~ROLE_REMOVAL
+    return roles
+
+
+def card_traits(flags, roles, role_text):
+    """Bits T_* de uma carta que nao e terreno, a partir do texto que define a funcao dela."""
+    traits = 0
+    if roles & ROLE_WIPE and _TRIBAL_WIPE.search(role_text):
+        traits |= T_TRIBAL_WIPE
+    if roles & ROLE_DRAW:
+        # Compra que so acontece uma vez (ao entrar, ao morrer, ao sacrificar a propria carta)
+        rest = _ONESHOT_LINE.sub('', role_text)
+        if rest != role_text and not any(p.search(rest) for bit, patterns in ROLE_PATTERNS if bit == ROLE_DRAW
+                                         for p in patterns):
+            traits |= T_ONESHOT_DRAW
+    if roles & ROLE_REMOVAL:
+        if _HITS_CREATURE.search(role_text):
+            traits |= T_HITS_CREATURE
+        if _HITS_OTHER.search(role_text):
+            traits |= T_HITS_OTHER
+        if _HITS_ANY.search(role_text):
+            traits |= T_HITS_ANY
+    if roles & ROLE_RAMP and flags & (F_INSTANT | F_SORCERY) and _RITUAL.search(role_text) \
+            and not _LAND_FETCH.search(role_text):
+        traits |= T_RITUAL
+    return traits
 
 _lock = threading.Lock()
 _TESTING = bool(getattr(settings, 'TESTING', False))
@@ -431,6 +498,7 @@ def build_index(progress=None):
 
     cards = []
     basics = {}
+    traits = {}
     empty = ()
     interned = {}
     done = 0
@@ -475,14 +543,10 @@ def build_index(progress=None):
             role_text = text
             if row['back_face_oracle_text'] and row['layout'] in FRONT_ONLY_LAYOUTS:
                 role_text = rules_text(name, row['oracle_text'])
-            for bit, patterns in ROLE_PATTERNS:
-                if any(p.search(role_text) for p in patterns):
-                    roles |= bit
-            if roles & ROLE_RAMP and _NOT_RAMP.search(role_text):
-                roles &= ~ROLE_RAMP
-            # Uma limpeza de mesa nao conta tambem como remocao pontual
-            if roles & ROLE_WIPE:
-                roles &= ~ROLE_REMOVAL
+            roles = card_roles(role_text)
+            found = card_traits(flags, roles, role_text)
+            if found:
+                traits[row['id']] = found
 
         types = empty
         if flags & F_LAND:
@@ -506,6 +570,7 @@ def build_index(progress=None):
     return {
         'cards': cards,
         'basics': basics,
+        'traits': traits,
         'has_rank': any(r[R_RANK] for r in cards),
         'built': time.time(),
     }
@@ -984,8 +1049,12 @@ def ranked(scorer, category):
             result.append((record, strength, why, value))
     else:
         bits = _role_bits(category)
+        # Limpeza de tribo ("destrua o que nao for do tipo escolhido") so serve a deck de tribo
+        tribal_only = (scorer.index.get('traits') or {}) if category == 'wipe' and not scorer.tribes else {}
         for record, strength, why, pop in scorer.pool():
             if record[R_ROLES] & bits and not record[R_FLAGS] & F_LAND:
+                if tribal_only and tribal_only.get(record[R_ID], 0) & T_TRIBAL_WIPE:
+                    continue
                 result.append((record, strength, why, scorer.role_score(record, strength, pop, category)))
     result.sort(key=lambda item: (-item[3], item[0][R_NAME]))
     return result

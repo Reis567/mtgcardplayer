@@ -31,14 +31,29 @@ SUBTYPES = [(S.F_EQUIPMENT, 'Equipamento'), (S.F_AURA, 'Aura'), (S.F_VEHICLE, 'V
 
 FUNCTION_LABELS = {
     'rock': 'Pedra de mana', 'dork': 'Criatura que gera mana', 'landramp': 'Busca terreno', 'ramp': 'Aceleração de mana',
+    'ritual': 'Ritual de mana',
     'draw-engine': 'Compra recorrente', 'draw-spell': 'Compra de cartas', 'removal': 'Remoção pontual',
     'removal-body': 'Remoção em permanente', 'wipe': 'Limpeza de mesa', 'protection': 'Proteção',
     'counter': 'Anulação', 'tutor': 'Tutor', 'recursion': 'Recursão', 'land': 'Terreno',
 }
 
 
-def profile(record):
-    """O papel de uma carta: {functions, roles, themes, tribes, group, cmc, flags, mask}."""
+HITS = S.T_HITS_CREATURE | S.T_HITS_OTHER | S.T_HITS_ANY
+REMOVAL_KINDS = {'removal', 'removal-body'}
+
+
+def same_targets(mine, theirs):
+    """Duas remocoes disputam a vaga se acertam o mesmo tipo de coisa (criatura x artefato/encantamento)."""
+    if not mine or not theirs or (mine | theirs) & S.T_HITS_ANY:
+        return True
+    return bool(mine & theirs)
+
+
+def profile(record, traits=0):
+    """O papel de uma carta: {functions, roles, themes, tribes, group, cmc, flags, mask}.
+
+    `traits`: os bits finos da carta em index['traits'] (compra de uma vez so, ritual, alvo da remocao).
+    """
     flags, roles = record[S.R_FLAGS], record[S.R_ROLES]
     permanent = bool(flags & PERMANENT)
     functions = set()
@@ -51,11 +66,12 @@ def profile(record):
             elif flags & S.F_ARTIFACT:
                 functions.add('rock')
             elif flags & (S.F_SORCERY | S.F_INSTANT):
-                functions.add('landramp')
+                functions.add('ritual' if traits & S.T_RITUAL else 'landramp')
             else:
                 functions.add('ramp')
         if roles & S.ROLE_DRAW:
-            functions.add('draw-engine' if permanent else 'draw-spell')
+            # Compra ao entrar ou ao sacrificar a propria carta (Mulldrifter, Hedron Archive) e de uma vez so
+            functions.add('draw-engine' if permanent and not traits & S.T_ONESHOT_DRAW else 'draw-spell')
         if roles & S.ROLE_REMOVAL:
             functions.add('removal-body' if permanent else 'removal')
         if roles & S.ROLE_WIPE:
@@ -85,7 +101,7 @@ def profile(record):
         'functions': functions, 'roles': roles, 'themes': themes, 'all_themes': points,
         'tribes': set(record[S.R_MENTIONS]), 'types': set(record[S.R_TYPES]) if flags & S.F_CREATURE else set(),
         'group': S.type_group(flags), 'cmc': record[S.R_CMC], 'flags': flags, 'mask': record[S.R_MASK],
-        'permanent': permanent,
+        'permanent': permanent, 'hits': traits & HITS,
     }
 
 
@@ -102,14 +118,23 @@ def _score(reference, candidate):
     points = 0.0
     reasons = []
     shared = reference['functions'] & candidate['functions']
+    common = reference['roles'] & candidate['roles']
+    if common & S.ROLE_REMOVAL and not same_targets(reference['hits'], candidate['hits']):
+        # Remocao de criatura nao disputa vaga com remocao de artefato ou encantamento
+        shared = shared - REMOVAL_KINDS
+        common &= ~S.ROLE_REMOVAL
+    # Uma pedra de mana que tambem compra ao ser sacrificada e, antes de tudo, pedra de mana
+    primary = reference['functions'] & {'rock', 'dork', 'landramp', 'ritual'}
+    if primary and not shared & primary and 'draw-spell' in shared:
+        shared = shared - {'draw-spell'}
     if reference['functions']:
         if not shared:
             # Mesma funcao em outro formato de carta (pedra x criatura de mana) ainda conta, valendo menos
-            if not reference['roles'] & candidate['roles'] or 'land' in reference['functions']:
+            if not common or 'land' in reference['functions']:
                 return 0.0, []
             points += 2.0
             for bit, name in S.ROLE_IDS:
-                if reference['roles'] & candidate['roles'] & bit:
+                if common & bit:
                     reasons.append(S.ROLE_LABELS.get(name, name))
                     break
         else:
@@ -188,7 +213,8 @@ def similar(index, record, picks=(), limit=LIMIT, other_limit=OTHER_LIMIT, allow
     Devolve (referencia, [item]), item = {record, score, reasons, tier, pick}, com
     tier 'same' (cabe em todo deck em que a carta entra) ou 'other' (outras cores).
     """
-    reference = profile(record)
+    traits = index.get('traits') or {}
+    reference = profile(record, traits.get(record[S.R_ID], 0))
     own = played.front(record[S.R_NAME]).lower()
     picked = {}
     for position, name in enumerate(picks or ()):
@@ -226,7 +252,7 @@ def similar(index, record, picks=(), limit=LIMIT, other_limit=OTHER_LIMIT, allow
                 continue
         if allowed is not None and not allowed(candidate):
             continue
-        theirs = profile(candidate)
+        theirs = profile(candidate, traits.get(candidate[S.R_ID], 0))
         points, reasons = _score(reference, theirs)
         if is_pick:
             points = max(points, 4.0)

@@ -20,18 +20,40 @@ import time
 
 from . import commanders, played, usage
 from . import synergy as S
+from .commander_archetypes import BY_ID
 from .models import Card, CardUsage
 
 # Minimo de cartas de cada funcao na lista pronta. O que os decks do comandante
 # usam costuma passar disso sozinho; o piso so garante que nenhuma lista saia sem
 # resposta ou sem compra.
 ROLE_FLOORS = {'ramp': 9, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 2}
+# Com dados de uso de bastante deck, o piso desce ate aqui quando os decks do
+# comandante jogam menos do que o piso daquela funcao (goblins nao usam limpeza,
+# cEDH nao usa 9 pedras): a vaga fica para o que eles jogam de verdade.
+ROLE_FLOORS_SOFT = {'ramp': 6, 'draw': 6, 'removal': 5, 'wipe': 1, 'protection': 0}
+FLOOR_TRUST_DECKS = 100
 ROLE_CEILINGS = {'wipe': 6}
+# A unica limpeza que o piso poe num deck cujas listas nao usam nenhuma tem de ser
+# das que todo mundo joga naquelas cores (Cyclonic Rift, Blasphemous Act, Toxic
+# Deluge, Farewell): posicao de uso ate aqui. Sem uma dessas, fica sem.
+WIPE_STAPLE_RANK = 400
+# Carta que quase todo deck do comandante usa nao espera vaga de cota
+SURE_USE = 0.6
+# Uma carta so e forcada para dentro por cota se ao menos esta parte dos decks do
+# comandante a usa; abaixo disso ela nao e "o que os decks dele jogam"
+FLOOR_MIN_USE = 0.10
 LANDS_DEFAULT = 36
+# A lista segue a media de terrenos dos decks do comandante dentro desta faixa.
+# Com muitos decks por tras a faixa abre: os decks enxutos de verdade tem menos de 33.
 LANDS_RANGE = (33, 40)
+LANDS_RANGE_TRUSTED = (30, 42)
+LANDS_TRUST_DECKS = 1000
 # Terreno que quase ninguem usa com aquele comandante nao entra so para completar
 LAND_MIN_USE = 0.05
-CURVE_SLACK = 3
+# Folga por custo sobre a curva media dos decks do comandante. Aperta nos custos
+# altos: as cartas mais usadas de um comandante costumam ser as caras (os dragoes
+# do deck de dragao), e sem isso a lista sai mais pesada que os decks de verdade.
+CURVE_SLACK = {0: 3, 1: 3, 2: 3, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1}
 # Quanto a sinergia (uso acima do normal) empurra uma carta na secao de sinergia
 GAIN_WEIGHT = 0.6
 NEIGHBORS = 8
@@ -46,6 +68,7 @@ COMBO_FETCH = 5         # paginas de carta pedidas em segundo plano por vez
 WAIT_COMMANDER = 3.5    # segundos que o construtor espera pela fonte
 
 ROLE_BITS = {role: S._role_bits(role) for role in S.ROLE_ORDER}
+MANA_STYLE_LABELS = {BY_ID[theme]['name'] for theme in ('ramp', 'colorless', 'multicolor') if theme in BY_ID}
 ALL_ROLE_BITS = 0
 for _bits in ROLE_BITS.values():
     ALL_ROLE_BITS |= _bits
@@ -68,6 +91,14 @@ class StrictScorer(S.Scorer):
     @staticmethod
     def synergy_score(strength, pop):
         return strength * (0.05 + 0.95 * pop ** 0.9)
+
+    @staticmethod
+    def role_score(record, strength, pop, role):
+        # Limpeza de mesa e escolhida pelo uso no formato: o estilo do comandante nao
+        # torna uma limpeza melhor (era assim que Steel Hellkite passava na frente)
+        if role == 'wipe':
+            return pop
+        return S.Scorer.role_score(record, strength, pop, role)
 
 
 def merge_entries(first, second):
@@ -305,6 +336,12 @@ def present(plan, items):
             payload['roles'] = payload['roles'] + ['ramp']
             if S.ROLE_LABELS['ramp'] not in payload['why']:
                 payload['why'] = (payload['why'] + [S.ROLE_LABELS['ramp']])[:4]
+        # O estilo "Ramp" do comandante casa com tudo que fala de mana: num terreno comum
+        # ou numa carta que nao acelera, a etiqueta so confunde
+        if record[S.R_FLAGS] & S.F_LAND:
+            payload['why'] = [label for label in payload['why'] if label not in MANA_STYLE_LABELS]
+        elif 'ramp' not in roles:
+            payload['why'] = [label for label in payload['why'] if label != S.ROLE_LABELS['ramp']]
         used = []
         if item['use'] is not None:
             percent = played.percent(item['use'])
@@ -338,7 +375,7 @@ def _curve_caps(data, spell_total):
             continue
         caps[slot] = caps.get(slot, 0) + amount
     scale = spell_total / max(sum(caps.values()), 1)
-    return {slot: int(round(caps.get(slot, 0) * scale)) + CURVE_SLACK for slot in range(8)}
+    return {slot: int(round(caps.get(slot, 0) * scale)) + CURVE_SLACK[slot] for slot in range(8)}
 
 
 def _type_caps(data):
@@ -365,6 +402,59 @@ def _land_fits(plan, record):
     return not named or any(color in plan.merged['identity'] for color in named)
 
 
+def lands_range(plan):
+    """Faixa de terrenos aceita para a lista deste comandante."""
+    if plan.source == 'usage' and plan.shown_decks >= LANDS_TRUST_DECKS:
+        return LANDS_RANGE_TRUSTED
+    return LANDS_RANGE
+
+
+def role_fill(plan, role, staples_only=False):
+    """Cartas de uma funcao para completar cota ou secao quando os dados de uso acabam.
+
+    Limpeza de mesa vai pela mais usada no formato dentro das cores (ver
+    StrictScorer.role_score). Com `staples_only`, so as que todo mundo joga.
+    """
+    found = S.ranked(plan.scorer, role)
+    if role == 'wipe':
+        found = [item for item in found if item[0][S.R_RANK]
+                 and (not staples_only or item[0][S.R_RANK] <= WIPE_STAPLE_RANK)]
+    return found
+
+
+def role_floors(plan, spells, spell_total):
+    """Piso de cada funcao para esta lista.
+
+    Com a pagina do proprio comandante e decks o bastante, o piso acompanha o que
+    esses decks jogam: a soma do uso das cartas de uma funcao e quantas cartas
+    daquela funcao um deck medio tem. A pagina so traz as mais usadas, entao a soma
+    e esticada ate o tamanho do deck (no maximo 1,5x).
+    """
+    floors = dict(ROLE_FLOORS)
+    if not trusted(plan):
+        return floors
+    listed = sum(item['use'] for item in spells)
+    if listed <= 0:
+        return floors
+    stretch = max(1.0, min(spell_total / listed, 1.5))
+    expected = {role: 0.0 for role in floors}
+    for item in spells:
+        for role in plan.roles_of(item['record'], item['tag']):
+            if role in expected:
+                expected[role] += item['use']
+    for role, default in ROLE_FLOORS.items():
+        amount = expected[role] * stretch
+        # Limpeza e protecao: a segunda so entra por piso se um deck medio tem duas inteiras
+        amount = int(amount) if role in ('wipe', 'protection') else int(round(amount))
+        floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount))
+    return floors
+
+
+def trusted(plan):
+    """Ha decks o bastante do proprio comandante para os numeros mandarem nas cotas."""
+    return plan.source == 'usage' and plan.shown_decks >= FLOOR_TRUST_DECKS
+
+
 def autobuild(plan):
     """Lista pronta: [item] somando `plan.size` cartas (99, ou 98 com dois comandantes)."""
     if not plan.data:
@@ -376,7 +466,8 @@ def autobuild(plan):
     land_total = types.get('land') or LANDS_DEFAULT
     if (plan.merged.get('cmc') or 0) >= 6 and not types.get('land'):
         land_total += 1
-    land_total = max(LANDS_RANGE[0], min(land_total, LANDS_RANGE[1]))
+    low, high = lands_range(plan)
+    land_total = max(low, min(land_total, high))
     spell_total = plan.size - land_total
 
     curve_caps = _curve_caps(data, spell_total)
@@ -408,11 +499,13 @@ def autobuild(plan):
             role_count[role] += 1
         return True
 
-    def owed():
-        return sum(max(ROLE_FLOORS[role] - role_count[role], 0) for role in ROLE_FLOORS)
-
     spells = [_item(plan, record, use, gain, decks, tag) for record, use, gain, decks, tag in pool
               if not record[S.R_FLAGS] & S.F_LAND]
+    floors = role_floors(plan, spells, spell_total)
+
+    def owed():
+        return sum(max(floors[role] - role_count[role], 0) for role in floors)
+
     core = []
     if plan.source == 'neighbors':
         # O que o texto do comandante pede, ja que nao ha deck dele para olhar
@@ -431,8 +524,8 @@ def autobuild(plan):
         if free <= 0:
             break
         roles = plan.roles_of(item['record'], item['tag'])
-        serves = any(role in ROLE_FLOORS and role_count[role] < ROLE_FLOORS[role] for role in roles)
-        if free <= owed() and not serves:
+        serves = any(role in floors and role_count[role] < floors[role] for role in roles)
+        if free <= owed() and not serves and item['use'] < SURE_USE:
             waiting.append(item)
             continue
         if not take(item):
@@ -440,15 +533,17 @@ def autobuild(plan):
 
     # 2. Cotas que as cartas do comandante nao fecharam: as mais usadas do formato naquela funcao
     for role in S.ROLE_ORDER:
-        if role_count[role] >= ROLE_FLOORS.get(role, 0):
+        if role_count[role] >= floors.get(role, 0):
             continue
         for item in spells:
-            if role_count[role] >= ROLE_FLOORS[role] or len(order) >= spell_total:
+            if role_count[role] >= floors[role] or len(order) >= spell_total or item['use'] < FLOOR_MIN_USE:
                 break
             if role in plan.roles_of(item['record'], item['tag']):
                 take(item, force=True)
-        for ranked_item in S.ranked(plan.scorer, role):
-            if role_count[role] >= ROLE_FLOORS[role] or len(order) >= spell_total:
+        # Com os decks do proprio comandante em maos, limpeza sem numero de uso so entra se
+        # for das que todo mundo joga naquelas cores
+        for ranked_item in role_fill(plan, role, staples_only=trusted(plan)):
+            if role_count[role] >= floors[role] or len(order) >= spell_total:
                 break
             take(_local_item(plan, ranked_item), force=True)
 
@@ -627,7 +722,7 @@ def suggestions(plan, have_ids=()):
         known = len(items)
         if len(items) < size:
             have = {item['record'][S.R_ID] for item in items}
-            local = S.ranked(plan.scorer, cid)
+            local = role_fill(plan, cid)
             if cid == 'synergy' and len(local) < size:
                 local = local + [entry for entry in S.goodstuff(plan.scorer)
                                  if not entry[0][S.R_ROLES] & ALL_ROLE_BITS]
