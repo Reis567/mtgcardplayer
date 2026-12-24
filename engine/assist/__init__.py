@@ -5,9 +5,9 @@ jogador (fica no perfil, vale em qualquer aparelho) e nunca age sem o jogador co
 
 Modulos:
     autopay     Auto-Pay, o assistente de pagamento de mana (implementado)
-    abilities   assistente de habilidades (so declarado)
-    triggers    assistente de gatilhos (so declarado)
-    counters    assistente de marcadores (so declarado)
+    abilities   assistente de habilidades ativadas (ASSISTENTES)
+    triggers    lembretes de gatilhos (ASSISTENTES)
+    counters    assistente de marcadores e proliferar (ASSISTENTES)
 
 Para acrescentar um modulo: uma entrada em MODULES com available=True e o codigo dele num
 arquivo deste pacote. A preferencia do jogador ja e guardada e enviada pela chave do modulo.
@@ -18,6 +18,14 @@ Arquivos do Auto-Pay (todos sem Django, menos table.py):
     solver.py   busca da melhor combinacao de pagamento
     plan.py     monta a previa (custo final, plano, alternativas) a partir dos tres acima
     table.py    le a partida do banco e entrega os dados prontos para plan.py
+
+Arquivos dos outros tres modulos (ASSISTENTES; todos sem Django, menos board.py):
+    reader.py     linhas do texto Oracle, ja limpas (lembretes fora, nome da carta trocado por ~)
+    effects.py    efeitos simples que a mesa sabe aplicar (comprar, vida, triturar, mana, marcador)
+    abilities.py  habilidades ativadas: custo em partes, efeito, previa
+    triggers.py   gatilhos e os acontecimentos da mesa que os disparam
+    counters.py   marcadores que o texto determina e o que prolifera
+    board.py      le a partida do banco: o que cada carta oferece e os lembretes de cada jogada
 """
 
 MODULES = (
@@ -34,22 +42,40 @@ MODULES = (
         'key': 'abilities',
         'name': 'Habilidades',
         'title': 'Assistente de habilidades',
-        'description': 'Ajuda a pagar e registrar habilidades ativadas.',
-        'available': False,
+        'description': 'O menu das suas cartas no campo lista as habilidades ativadas (custo: efeito, lealdade, '
+                       'equipar). Você confere a prévia e confirma: a mesa paga o custo de uma vez e avisa o efeito. '
+                       'Alvo e escolhas do efeito continuam com você.',
+        'covers': 'Paga sozinho: mana (motor do Auto-Pay), virar ou desvirar, vida, sacrificar ou exilar a própria '
+                  'carta, marcadores dela e lealdade. Pode aplicar: comprar, vida, triturar, mana para a reserva e '
+                  'marcador na própria carta.',
+        'limits': 'Não escolhe alvo nem resolve o efeito por você. Custo com outra carta (sacrificar uma criatura, '
+                  'descartar) fica descrito e você marca que pagou. Habilidade de mana simples continua no clique.',
+        'available': True,
     },
     {
         'key': 'triggers',
         'name': 'Gatilhos',
         'title': 'Assistente de gatilhos',
-        'description': 'Lembra os gatilhos das suas permanentes na hora certa.',
-        'available': False,
+        'description': 'Lembra, só para você, os gatilhos das suas permanentes na hora em que disparam. '
+                       'Nunca aplica nada sozinho: você marca Feito, Ignorar ou, em efeito simples, Aplicar. '
+                       'Não vê dano, alvo nem bloqueio.',
+        'covers': 'Começo de manutenção, compra, combate e etapa final; entrar no campo; magia conjurada; carta '
+                  'comprada; ataque; morte e saída do campo; ganho de vida. Vale para jogadas de qualquer jogador.',
+        'limits': 'Não vê dano, alvo, bloqueio, virar ou desvirar, descarte nem magia conjurada que vai direto para o '
+                  'cemitério. Condições do texto (“se você controla...”) não são conferidas: o lembrete avisa.',
+        'available': True,
     },
     {
         'key': 'counters',
         'name': 'Marcadores',
         'title': 'Assistente de marcadores',
-        'description': 'Sugere os marcadores que uma carta pede ao entrar ou ao ser ativada.',
-        'available': False,
+        'description': 'Sugere os marcadores que o texto da carta determina, com um clique para confirmar, '
+                       'e ajuda a proliferar. Os marcadores à mão continuam como sempre.',
+        'covers': 'Entra com N marcadores (e o X pago no Auto-Pay), lealdade inicial, capítulos de Saga, marcadores '
+                  'de manutenção (Vanishing, Fading, manutenção cumulativa), subir de nível e proliferar.',
+        'limits': 'Não soma efeitos de outras cartas (Doubling Season, Hardened Scales). Quantidade que depende da '
+                  'mesa (“para cada...”) você digita. Os marcadores à mão continuam como sempre.',
+        'available': True,
     },
 )
 

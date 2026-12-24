@@ -999,7 +999,8 @@ class AutopaySafetyTests(AutopayBase):
                                                           'counters': False},
                                                     '1': {'autopay': False, 'abilities': False, 'triggers': False,
                                                           'counters': False}})
-        self.assertEqual([m['key'] for m in state['assist']['modules'] if m['available']], ['autopay'])
+        self.assertEqual([m['key'] for m in state['assist']['modules'] if m['available']],
+                         ['autopay', 'abilities', 'triggers', 'counters'])   # ASSISTENTES: os tres novos existem
         island = self.permanent(self.a, 'Island')
         spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
         # Jogar a carta como sempre: vai para o campo, nada e virado, nada e cobrado
@@ -1028,8 +1029,8 @@ class AutopaySafetyTests(AutopayBase):
         self.assertTrue(self.act(self.a, 'assist_set', {'module': 'autopay', 'value': False})['success'])
         self.assertEqual(PlayerProfile.objects.get(id=self.a.player_id).assist, {'autopay': False})
         self.assertFalse(self.state()['assist']['seats']['0']['autopay'])
-        # Modulo que ainda nao existe, ou inventado, nao liga
-        for module in ('triggers', 'abilities', 'counters', 'x', None, 5):
+        # Modulo inventado nao liga (ASSISTENTES: os outros tres agora existem e tem testes proprios)
+        for module in ('x', None, 5):
             self.assertFalse(self.act(self.a, 'assist_set', {'module': module, 'value': True})['success'], module)
         self.assertEqual(PlayerProfile.objects.get(id=self.a.player_id).assist, {'autopay': False})
 
