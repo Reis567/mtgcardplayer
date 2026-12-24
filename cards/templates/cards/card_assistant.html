@@ -25,6 +25,18 @@
     .score-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--w); }
     .tile-badge-score { color: var(--brass-hi); border-color: color-mix(in srgb, var(--brass) 45%, transparent); }
 
+    /* Parecidas pelo papel no deck */
+    .ref-role { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    .tile-badge-use { color: var(--bone); }
+    .tile-tag.is-pick { background: var(--brass-wash); color: var(--brass-hi); font-weight: 700; }
+    .tile-tag.is-pick .icon { color: var(--brass-hi); }
+    .tier-head { grid-column: 1 / -1; margin: 22px 0 2px; padding-top: 20px; border-top: var(--bw, 2px) solid var(--line); }
+    .tier-head h3 { display: flex; align-items: center; gap: 9px; }
+    .tier-head p { margin: 4px 0 0; color: var(--bone-2); font-size: .88rem; max-width: 70ch; }
+    .sim-credit { display: flex; align-items: center; gap: 7px; margin-top: 22px; }
+    .sim-credit .icon { width: 13px; height: 13px; }
+    .sim-credit a { color: var(--bone-2); text-decoration: underline; text-underline-offset: 2px; }
+
     .legend { max-width: 62ch; text-align: right; }
     .legend .icon { color: var(--brass); width: 13px; height: 13px; }
     @media (max-width: 720px) { .legend { text-align: left; } }
@@ -50,7 +62,7 @@
         <div>
             <div class="eyebrow">Descobrir</div>
             <h1>Cartas parecidas</h1>
-            <p>Diga uma carta e a mesa mostra outras que fazem um papel parecido: mesmas mecânicas, cores e tipo. Bom para achar substitutas mais baratas ou repetir um efeito no deck.</p>
+            <p>Diga uma carta e a mesa mostra as que cumprem o mesmo papel e disputam a mesma vaga no deck: mesma função, custo parecido e cores que cabem nos mesmos decks. Da mais usada no Commander para a menos usada.</p>
         </div>
     </header>
 
@@ -161,16 +173,46 @@
                 <span class="chip"><span class="mana-row">{{ selected_card.color_identity|pips }}</span></span>
                 <span class="chip rarity-{{ selected_card.rarity }}">{% icon 'diamond' 'icon-sm' %} {% if selected_card.rarity == 'common' %}Comum{% elif selected_card.rarity == 'uncommon' %}Incomum{% elif selected_card.rarity == 'rare' %}Rara{% elif selected_card.rarity == 'mythic' %}Mítica{% else %}{{ selected_card.rarity|title }}{% endif %}</span>
             </div>
+            {% if by_role.role %}
+            <div class="ref-role"><span class="label">Papel no deck</span>{% for label in by_role.role %}<span class="chip chip-brass">{{ label }}</span>{% endfor %}</div>
+            {% endif %}
         </div>
     </section>
 
-    <section class="results" id="resultados">
+    <section class="results" id="resultados"{% if by_role.pending %} data-pending="1"{% endif %}>
         <div class="results-head">
             <h2><span class="num">{{ similar_cards|length }}</span> carta{{ similar_cards|length|pluralize }} parecida{{ similar_cards|length|pluralize }}</h2>
-            {% if similar_cards %}<span class="small dim legend">Da mais para a menos parecida. O selo mostra a afinidade; embaixo, o que ela tem em comum: {% icon 'gear' %} mecânicas, {% icon 'palette' %} cores, {% icon 'cards' %} tipo.</span>{% endif %}
+            {% if similar_cards and by_role %}<span class="small dim legend">Da mais usada no Commander para a menos usada. O selo é a posição da carta entre as mais usadas; embaixo, por que ela disputa a mesma vaga.</span>
+            {% elif similar_cards %}<span class="small dim legend">Da mais para a menos parecida. O selo mostra a afinidade; embaixo, o que ela tem em comum: {% icon 'gear' %} mecânicas, {% icon 'palette' %} cores, {% icon 'cards' %} tipo.</span>{% endif %}
         </div>
 
-        {% if similar_cards %}
+        {% if similar_cards and by_role %}
+        <div class="card-grid">
+            {% for item in similar_cards %}
+            {% ifchanged item.tier %}{% if item.tier == 'other' %}
+            <div class="tier-head">
+                <h3>{% icon 'palette' %} Mesma função em outras cores</h3>
+                <p>{% if by_role.same %}Fazem o mesmo papel, mas pedem cores que {{ selected_card.name }} não pede: só entram em decks que tenham essas cores.{% else %}Nenhuma carta das mesmas cores faz esse papel. Estas fazem, mas pedem outras cores.{% endif %}</p>
+            </div>
+            {% endif %}{% endifchanged %}
+            <a href="{% url 'card_detail' card_id=item.card.id %}" class="card-tile reveal" style="--i: {% if forloop.counter0 < 14 %}{{ forloop.counter0 }}{% else %}14{% endif %}">
+                <div class="tile-art">
+                    <span class="card-art">
+                        {% if item.card.image_normal %}<img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ item.card.name }}</span>{% endif %}
+                    </span>
+                    {% if item.rank %}<span class="tile-badge tile-badge-tr tile-badge-use" title="Posição entre as cartas mais usadas no Commander (EDHREC)">#{{ item.rank }}</span>{% endif %}
+                </div>
+                <span class="card-tile-name" title="{{ item.card.name }}">{{ item.card.name }}</span>
+                <span class="card-tile-meta">{{ item.card.type_line }}</span>
+                <span class="tile-tags">
+                    {% if item.pick %}<span class="tile-tag is-pick" title="O EDHREC lista esta carta como parecida com {{ selected_card.name }}">{% icon 'seal-check' %}<span>Indicada pelo EDHREC</span></span>{% endif %}
+                    {% for reason in item.reasons|slice:":3" %}<span class="tile-tag" title="{{ reason }}"><span>{{ reason }}</span></span>{% endfor %}
+                </span>
+            </a>
+            {% endfor %}
+        </div>
+        {% if by_role.credit %}<p class="sim-credit tiny dim">{% icon 'chart-bar' %} <span>Dados de uso: <a href="{{ by_role.credit.url }}" target="_blank" rel="noopener noreferrer">{{ by_role.credit.name }}</a></span></p>{% endif %}
+        {% elif similar_cards %}
         <div class="card-grid">
             {% for item in similar_cards %}
             <a href="{% url 'card_detail' card_id=item.card.id %}" class="card-tile reveal" style="--i: {% if forloop.counter0 < 14 %}{{ forloop.counter0 }}{% else %}14{% endif %}">
@@ -195,7 +237,7 @@
         <div class="panel empty">
             {% icon 'binoculars' %}
             <h3>Nenhuma carta parecida</h3>
-            <p>Os filtros deixaram a busca estreita demais. Tire alguma restrição ou tente outra carta.</p>
+            <p>{% if by_role and not filters.colors and not filters.type and not filters.subtype and not filters.cmc_min and not filters.cmc_max and not filters.power_min and not filters.power_max and not filters.rarity and not filters.oracle %}Não achei outra carta que faça o mesmo papel de {{ selected_card.name }}. Tente outra carta.{% else %}Os filtros deixaram a busca estreita demais. Tire alguma restrição ou tente outra carta.{% endif %}</p>
         </div>
         {% endif %}
     </section>
@@ -207,11 +249,11 @@
     <section class="how grid grid-3">
         <div class="panel how-step reveal" style="--i: 1">
             <span class="how-icon">{% icon 'gear' %}</span>
-            <div><h3>Mecânicas primeiro</h3><p>O texto da carta é lido em busca de efeitos em comum: gatilhos de entrada e de morte, ramp, remoção, marcadores e outros.</p></div>
+            <div><h3>O papel primeiro</h3><p>Pedra de mana disputa vaga com pedra de mana, remoção com remoção, dobrador de fichas com dobrador de fichas. Custo e tipo parecidos contam.</p></div>
         </div>
         <div class="panel how-step reveal" style="--i: 2">
-            <span class="how-icon">{% icon 'palette' %}</span>
-            <div><h3>Depois cores e tipo</h3><p>Identidade de cor, tipo, subtipos, custo e corpo parecidos aumentam a afinidade mostrada no selo.</p></div>
+            <span class="how-icon">{% icon 'chart-bar' %}</span>
+            <div><h3>Ordem pelo uso real</h3><p>Entre as que fazem o mesmo papel, vêm primeiro as mais jogadas no Commander e as que o EDHREC lista como parecidas. As de outras cores ficam separadas.</p></div>
         </div>
         <div class="panel how-step reveal" style="--i: 3">
             <span class="how-icon">{% icon 'sliders' %}</span>
@@ -359,6 +401,23 @@
     document.querySelectorAll('[data-oracle]').forEach(function (el) {
         el.innerHTML = UI.mana(UI.escapeHtml(el.textContent));
     });
+
+    /* ---------- A fonte de dados de uso ainda nao tinha respondido: busca os resultados de novo ---------- */
+    var resultsBox = document.getElementById('resultados');
+    if (resultsBox && resultsBox.dataset.pending === '1') {
+        setTimeout(function () {
+            var url = new URL(window.location.href);
+            url.searchParams.set('fresh', '1');
+            fetch(url.toString(), { credentials: 'same-origin' })
+                .then(function (response) { return response.ok ? response.text() : ''; })
+                .then(function (html) {
+                    if (!html) return;
+                    var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('resultados');
+                    if (fresh) resultsBox.innerHTML = fresh.innerHTML;
+                })
+                .catch(function () {});
+        }, 600);
+    }
 
     /* ---------- Motivo da sugestao: icone + texto legivel ---------- */
     var REASONS = [
