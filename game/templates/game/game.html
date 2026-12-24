@@ -759,6 +759,33 @@
             100% { opacity: 0; transform: translate(-50%, -80%); }
         }
 
+        /* Reacoes com carinha e voz */
+        .reaction-row { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding-bottom: 8px; margin-bottom: 2px; border-bottom: 1px solid var(--line); }
+        .reaction-btn {
+            display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 13px 0 6px;
+            font-size: .84rem; font-weight: 700; color: var(--bone);
+            background: var(--ink-3); border: 1px solid var(--line); border-radius: 999px;
+            transition: transform .15s var(--ease), background .15s, border-color .15s;
+        }
+        .reaction-btn:hover { transform: translateY(-2px) rotate(-2deg); background: var(--ink-4); border-color: rgba(212, 168, 75, .6); }
+        .reaction-btn:active { transform: scale(.94); }
+        .rx-face { width: 26px; height: 26px; flex: none; color: var(--brass-hi); }
+        .emote-popup.is-reaction {
+            flex-direction: column; gap: 6px; padding: 18px 30px 16px; border-radius: 26px; border-width: 2px;
+            font-size: 1.7rem; animation: reactionPopup 2.6s var(--ease) forwards;
+        }
+        .emote-popup.is-reaction .rx-face { width: 92px; height: 92px; color: var(--brass-hi); filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .6)); animation: reactionFace .5s ease-in-out 4; }
+        @keyframes reactionPopup {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(-12deg); }
+            10% { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(5deg); }
+            18% { transform: translate(-50%, -50%) scale(.95) rotate(-3deg); }
+            26% { transform: translate(-50%, -50%) scale(1) rotate(0); }
+            84% { opacity: 1; transform: translate(-50%, -54%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -78%) scale(.9); }
+        }
+        @keyframes reactionFace { 0%, 100% { transform: rotate(-7deg) scale(1); } 50% { transform: rotate(7deg) scale(1.08); } }
+        @media (prefers-reduced-motion: reduce) { .emote-popup.is-reaction .rx-face { animation: none; } }
+
         /* ===== CONFIGURACOES ===== */
         .settings-modal { z-index: 2500; }
         .settings-content { padding: 22px 24px; max-width: 520px; width: 92%; max-height: 84vh; overflow-y: auto; }
@@ -1272,7 +1299,18 @@
     </div>
 
     <!-- Emotes -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+        <defs>
+            <symbol id="rx-surprise" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0zM7 9.3a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM14 9.3a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM9.7 15.6a2.3 3 0 1 0 4.6 0a2.3 3 0 1 0-4.6 0z"/></symbol>
+            <symbol id="rx-laugh" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0zM6.4 10.2q2.2-3.4 4.4 0l-1.1.7q-1.1-1.8-2.2 0zM13.2 10.2q2.2-3.4 4.4 0l-1.1.7q-1.1-1.8-2.2 0zM6.8 12.8h10.4a5.2 5.2 0 0 1-10.4 0z"/></symbol>
+            <symbol id="rx-cry" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0zM7.2 8.6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0zM14.2 8.6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0zM7.6 11.2l1 2.2a1.1 1.1 0 1 1-2 0zM16.4 11.2l1 2.2a1.1 1.1 0 1 1-2 0zM8.4 18q3.6-4.2 7.2 0l-1.1.9q-2.5-2.8-5 0z"/></symbol>
+            <symbol id="rx-angry" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0zM6.2 7.6l4.4 1.9-.5 1.2-4.4-1.9zM17.8 7.6l-4.4 1.9.5 1.2 4.4-1.9zM7.5 11.9a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0zM14.1 11.9a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0zM8.2 17.4q3.8-3.6 7.6 0l-1 1q-2.8-2.4-5.6 0z"/></symbol>
+            <symbol id="rx-cool" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0zM5.2 8.4h13.6v1.8a2.9 2.9 0 0 1-5.8 0v-.3h-2v.3a2.9 2.9 0 0 1-5.8 0zM8 15l1-.9q3 2.6 6 0l1 .9q-4 3.8-8 0z"/></symbol>
+            <symbol id="rx-dead" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0zM7 8.9l.6-.6.9.9.9-.9.6.6-.9.9.9.9-.6.6-.9-.9-.9.9-.6-.6.9-.9zM14 8.9l.6-.6.9.9.9-.9.6.6-.9.9.9.9-.6.6-.9-.9-.9.9-.6-.6.9-.9zM8.5 14.6h7v1.4h-7zM12.4 16h2.6v1.3a1.3 1.3 0 0 1-2.6 0z"/></symbol>
+        </defs>
+    </svg>
     <div class="emote-bar" id="emoteBar">
+        <div class="reaction-row" id="reactionRow"></div>
         <button class="emote-btn" onclick="sendEmote('Boa jogada!')">{% icon 'star' %} Boa jogada!</button>
         <button class="emote-btn" onclick="sendEmote('Haha')">{% icon 'smiley' %} Haha</button>
         <button class="emote-btn" onclick="sendEmote('Uau!')">{% icon 'eyes' %} Uau!</button>
@@ -1301,6 +1339,10 @@
                 <label class="settings-check">
                     <input type="checkbox" id="muteEmotesCheckbox" onchange="toggleMuteEmotes()">
                     <span>Silenciar emotes dos outros jogadores</span>
+                </label>
+                <label class="settings-check">
+                    <input type="checkbox" id="reactionVoiceCheckbox" onchange="toggleReactionVoice()">
+                    <span>Falar as reações em voz alta</span>
                 </label>
             </div>
 
@@ -1999,7 +2041,7 @@
                 case 'emote':
                     // Show emote from another player (skip if it's our own - already shown locally)
                     if (data.seat !== mySeat) {
-                        showEmotePopup(data.seat, data.emote, data.sender, false);
+                        showEmotePopup(data.seat, data.emote, data.sender, false, data.kind);
                     }
                     break;
             }
@@ -6140,6 +6182,82 @@
         function loadEmoteMuteState() {
             const checkbox = document.getElementById('muteEmotesCheckbox');
             if (checkbox) checkbox.checked = emoteMuted;
+            const voiceBox = document.getElementById('reactionVoiceCheckbox');
+            if (voiceBox) voiceBox.checked = reactionVoiceOn;
+        }
+
+        // ----- Reacoes com carinha e voz -----
+        // say: como a voz deve ler (alongar vogais deixa a fala mais engracada)
+        const REACTIONS = {
+            eita:        { label: 'Eeeita!',            say: 'Êêêêita!',                 face: 'surprise' },
+            vixe:        { label: 'Vixe Maria!',        say: 'Vixe Mariiia!',            face: 'surprise' },
+            kkk:         { label: 'Kkkkk',              say: 'rá rá rá rá rá rá',        face: 'laugh' },
+            calma:       { label: 'Calma, calabreso!',  say: 'Calma, calabreso!',        face: 'laugh' },
+            aisim:       { label: 'Aí sim!',            say: 'Aí siiim!',                face: 'cool' },
+            respeita:    { label: 'Respeita o pai!',    say: 'Respeita o pai!',          face: 'cool' },
+            chora:       { label: 'Chora não!',         say: 'Chora não, bebê!',         face: 'cry' },
+            socorro:     { label: 'Socorro!',           say: 'Socoooorro!',              face: 'cry' },
+            brincadeira: { label: 'Tá de brincadeira?', say: 'Tá de brincadeira, né?',   face: 'angry' },
+            golpe:       { label: 'Olha o golpe!',      say: 'Olha o gooolpe!',          face: 'angry' },
+            morri:       { label: 'Morri.',             say: 'Morri.',                   face: 'dead' },
+            naoacredito: { label: 'Não acredito!',      say: 'Eu não acreditooo!',       face: 'dead' }
+        };
+
+        function faceIcon(face) {
+            return `<svg class="icon rx-face" viewBox="0 0 24 24" aria-hidden="true"><use href="#rx-${face}"></use></svg>`;
+        }
+
+        function renderReactionRow() {
+            document.getElementById('reactionRow').innerHTML = Object.keys(REACTIONS).map(key =>
+                `<button class="reaction-btn" data-reaction="${key}" onclick="sendReaction('${key}')">${faceIcon(REACTIONS[key].face)}${escapeHtml(REACTIONS[key].label)}</button>`
+            ).join('');
+        }
+
+        renderReactionRow();
+
+        function sendReaction(key) {
+            const reaction = REACTIONS[key];
+            if (!reaction) return;
+            sendAction('send_emote', { emote: reaction.label, kind: key });
+            showEmotePopup(mySeat, reaction.label, myNickname, true, key);
+            hideEmoteBar();
+        }
+
+        // Voz do navegador em portugues. No Chrome e a "Google portugues do Brasil".
+        let reactionVoiceOn = localStorage.getItem('mtg-reaction-voice') !== 'off';
+        let reactionVoice = null;
+
+        function pickReactionVoice() {
+            if (!('speechSynthesis' in window)) return;
+            const voices = window.speechSynthesis.getVoices() || [];
+            const brazil = voices.filter(v => /^pt[-_]BR/i.test(v.lang));
+            reactionVoice = brazil.find(v => /google/i.test(v.name)) || brazil[0]
+                || voices.find(v => /^pt/i.test(v.lang)) || null;
+        }
+        if ('speechSynthesis' in window) {
+            pickReactionVoice();
+            window.speechSynthesis.addEventListener('voiceschanged', pickReactionVoice);
+        }
+
+        function speakReaction(text) {
+            if (!reactionVoiceOn || !text || !('speechSynthesis' in window)) return;
+            try {
+                const synth = window.speechSynthesis;
+                if (synth.pending) return;          // nao deixa a fila de falas crescer
+                const line = new SpeechSynthesisUtterance(String(text).slice(0, 80));
+                line.lang = 'pt-BR';
+                if (reactionVoice) line.voice = reactionVoice;
+                line.rate = 1.05;
+                line.pitch = 1.1;
+                synth.speak(line);
+            } catch (error) { /* sem voz neste navegador: a reacao aparece do mesmo jeito */ }
+        }
+
+        function toggleReactionVoice() {
+            reactionVoiceOn = document.getElementById('reactionVoiceCheckbox').checked;
+            localStorage.setItem('mtg-reaction-voice', reactionVoiceOn ? 'on' : 'off');
+            if (reactionVoiceOn) speakReaction('Voz ligada!');
+            else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         }
 
         function toggleMuteEmotes() {
@@ -6184,7 +6302,8 @@
             'RIP': 'skull', 'GG!': 'handshake'
         };
 
-        function showEmotePopup(seat, emote, sender, isOwnEmote = false) {
+        function showEmotePopup(seat, emote, sender, isOwnEmote = false, kind = '') {
+            const reaction = REACTIONS[kind] || null;
             // If muted and not own emote, don't show popup (but still add to chat)
             const showPopup = !emoteMuted || isOwnEmote;
 
@@ -6197,16 +6316,18 @@
 
                     // Create popup
                     const popup = document.createElement('div');
-                    popup.className = 'emote-popup';
+                    popup.className = 'emote-popup' + (reaction ? ' is-reaction' : '');
                     const emoteIcon = EMOTE_ICONS[emote];
-                    popup.innerHTML = (emoteIcon ? UI.icon(emoteIcon) : '') + '<span></span>';
-                    popup.querySelector('span').textContent = emote;
+                    popup.innerHTML = (reaction ? faceIcon(reaction.face) : (emoteIcon ? UI.icon(emoteIcon) : '')) + '<span></span>';
+                    popup.querySelector('span').textContent = reaction ? reaction.label : emote;
                     playerArea.style.position = 'relative';
                     playerArea.appendChild(popup);
 
                     // Remove after animation
-                    setTimeout(() => popup.remove(), 2000);
+                    setTimeout(() => popup.remove(), reaction ? 2600 : 2000);
                 }
+                // A frase sai na voz do navegador (as prontas e os recados escritos)
+                speakReaction(reaction ? reaction.say : emote);
             }
 
             // Always add to chat (even if muted, so you can see history)

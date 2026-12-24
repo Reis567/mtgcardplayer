@@ -1740,8 +1740,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         elif action == 'send_emote':
             # Broadcast emote to all players
-            emote = content.get('data', {}).get('emote', '')
-            if emote:
+            payload = content.get('data') or {}
+            emote = clean_text(payload.get('emote'), 60)
+            # Reacao pronta (carinha + voz): a tela reconhece pela chave
+            kind = str(payload.get('kind') or '')
+            if not re.fullmatch(r'[a-z0-9_]{1,24}', kind):
+                kind = ''
+            # Uma reacao a cada meio segundo por conexao: ninguem trava a mesa falando
+            now = time.monotonic()
+            if emote and now - getattr(self, '_last_emote', 0.0) >= 0.5:
+                self._last_emote = now
                 player_info = await self.get_player_info()
                 if player_info:
                     await self.channel_layer.group_send(
@@ -1751,6 +1759,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'sender': player_info['nickname'],
                             'seat': player_info['seat'],
                             'emote': emote,
+                            'kind': kind,
                         }
                     )
             return
@@ -1849,7 +1858,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             'type': 'emote',
             'sender': event['sender'],
             'seat': event['seat'],
-            'emote': event['emote']
+            'emote': event['emote'],
+            'kind': event.get('kind', '')
         })
 
     async def game_state_update(self, event):
