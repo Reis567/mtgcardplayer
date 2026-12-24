@@ -67,6 +67,17 @@
                 </div>
                 <span class="hint">É o anel em volta da sua foto, no lobby e na partida.</span>
             </div>
+            <div class="field">
+                <label class="label" for="pinInput">Senha do perfil <span class="dim" style="letter-spacing: 0; text-transform: none; font-weight: 500">opcional</span></label>
+                {% if has_pin %}
+                <div class="notice">{% icon 'lock' %}<span>Este perfil pede senha em aparelhos novos.</span></div>
+                {% endif %}
+                <input class="input" id="pinInput" type="password" name="pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="new-password" placeholder="{% if has_pin %}Nova senha (deixe em branco para manter){% else %}4 a 8 números{% endif %}">
+                {% if has_pin %}
+                <label class="row small muted" style="gap: 8px; cursor: pointer"><input type="checkbox" name="remove_pin" value="1"> Tirar a senha e deixar o perfil aberto</label>
+                {% endif %}
+                <span class="hint">Sem senha, qualquer pessoa com o código da mesa entra com o seu rosto. Com senha, só pede uma vez por aparelho.</span>
+            </div>
             <div class="row" style="justify-content: flex-end; margin-top: 6px">
                 <a href="{% if editing %}/perfis/{{ profile.slug }}/{% else %}/perfis/{% endif %}" class="btn btn-quiet">Cancelar</a>
                 <button type="submit" class="btn btn-primary">{% icon 'check' %} {% if editing %}Salvar{% else %}Criar perfil e jogar{% endif %}</button>

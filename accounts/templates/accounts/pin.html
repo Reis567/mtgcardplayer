@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}Senha de {{ profile.nickname }} - New XMagé{% endblock %}
+{% block navbar %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .pin { width: min(380px, 100%); }
+    .pin .avatar { display: flex; margin: 0 auto 18px; }
+    .pin .eyebrow { justify-content: center; }
+    .pin .input { text-align: center; font-size: 1.5rem; letter-spacing: .5em; min-height: 58px; }
+    .pin .input::placeholder { letter-spacing: .04em; font-size: .95rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="stage" style="--player: {{ profile.avatar_color }}">
+    <div class="pin">
+        {% avatar profile 'xl' %}
+        <div class="eyebrow">{% icon 'lock' %} Perfil com senha</div>
+        <h1>{{ profile.nickname }}</h1>
+        <p class="stage-sub">Digite a senha deste perfil. Só pedimos uma vez neste aparelho.</p>
+
+        <form method="post" action="/perfis/" class="stack" style="margin-top: 26px">
+            {% csrf_token %}
+            <input type="hidden" name="profile_id" value="{{ profile.id }}">
+            <input type="hidden" name="next" value="{{ next }}">
+            {% if error %}
+            <div class="notice notice-error">{% icon 'warning-circle' %}<span>{{ error }}</span></div>
+            {% endif %}
+            <input class="input" type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="Senha" aria-label="Senha do perfil" {% if locked %}disabled{% else %}required autofocus{% endif %}>
+            <button type="submit" class="btn btn-primary btn-lg btn-block" {% if locked %}disabled{% endif %}>{% icon 'lock-open' %} Entrar</button>
+            <a href="/perfis/{% if next %}?next={{ next|urlencode }}{% endif %}" class="btn btn-quiet">{% icon 'arrow-left' %} Escolher outro perfil</a>
+        </form>
+    </div>
+</main>
+{% endblock %}

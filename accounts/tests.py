@@ -334,3 +334,90 @@ class BrandTests(TableTestCase):
                      'img/brand/apple-touch-icon.png', 'img/brand/compartilhar.jpg',
                      'fonts/figtree.woff2', 'fonts/figtree-italic.woff2', 'fonts/figtree-700.woff2', 'fonts/figtree-800.woff2']:
             self.assertTrue(finders.find(path), path)
+
+
+class ProfilePinTests(TableTestCase):
+    """Senha opcional do perfil: quem tem, so entra com ela (uma vez por aparelho)."""
+
+    def setUp(self):
+        from accounts import views
+        views._pin_tries.clear()
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+        self.ana.set_pin('4321')
+        self.ana.save()
+
+    def access(self):
+        session = self.client.session
+        session['table_access'] = True
+        session.save()
+
+    def pick(self, profile, **extra):
+        return self.client.post(reverse('profiles'), {'profile_id': str(profile.id), **extra})
+
+    def test_perfil_sem_senha_entra_com_um_toque(self):
+        self.access()
+        response = self.pick(self.bia)
+        self.assertRedirects(response, '/lobby/', fetch_redirect_response=False)
+        self.assertEqual(self.client.session['player_id'], str(self.bia.id))
+
+    def test_perfil_com_senha_pede_a_senha_e_nao_entra_sem_ela(self):
+        self.access()
+        response = self.pick(self.ana)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Perfil com senha', response.content.decode())
+        self.assertNotIn('player_id', self.client.session)
+        response = self.pick(self.ana, pin='0000')
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('Senha incorreta', response.content.decode())
+        self.assertNotIn('player_id', self.client.session)
+
+    def test_senha_certa_entra_e_nao_pede_de_novo_no_mesmo_aparelho(self):
+        self.access()
+        response = self.pick(self.ana, pin='4321')
+        self.assertRedirects(response, '/lobby/', fetch_redirect_response=False)
+        self.assertEqual(self.client.session['player_id'], str(self.ana.id))
+        self.pick(self.bia)
+        response = self.pick(self.ana)
+        self.assertRedirects(response, '/lobby/', fetch_redirect_response=False)
+        self.assertEqual(self.client.session['player_id'], str(self.ana.id))
+
+    def test_cinco_erros_travam_ate_para_a_senha_certa(self):
+        self.access()
+        for _ in range(5):
+            self.pick(self.ana, pin='1111')
+        response = self.pick(self.ana, pin='4321')
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('Muitas tentativas', response.content.decode())
+        self.assertNotIn('player_id', self.client.session)
+
+    def test_senha_nao_fica_gravada_em_texto(self):
+        self.ana.refresh_from_db()
+        self.assertNotIn('4321', self.ana.pin_hash)
+        self.assertTrue(self.ana.check_pin('4321'))
+        self.assertFalse(self.ana.check_pin('432'))
+
+    def test_dono_define_troca_e_tira_a_senha_pelo_editar(self):
+        self.login(self.bia)
+        url = reverse('profile_edit')
+        response = self.client.post(url, {'name': 'Bia', 'color': '#3b82f6', 'pin': '12'})
+        self.assertIn('4 a 8 números', response.content.decode())
+        self.client.post(url, {'name': 'Bia', 'color': '#3b82f6', 'pin': '9876'})
+        self.bia.refresh_from_db()
+        self.assertTrue(self.bia.check_pin('9876'))
+        # quem definiu continua dentro, sem redigitar
+        self.assertRedirects(self.pick(self.bia), '/lobby/', fetch_redirect_response=False)
+        # em branco mantem
+        self.client.post(url, {'name': 'Bia', 'color': '#3b82f6', 'pin': ''})
+        self.bia.refresh_from_db()
+        self.assertTrue(self.bia.check_pin('9876'))
+        self.client.post(url, {'name': 'Bia', 'color': '#3b82f6', 'remove_pin': '1'})
+        self.bia.refresh_from_db()
+        self.assertFalse(self.bia.has_pin)
+
+    def test_comando_de_resgate_tira_a_senha(self):
+        from django.core.management import call_command
+        from io import StringIO
+        call_command('limpar_senha_perfil', self.ana.slug, stdout=StringIO())
+        self.ana.refresh_from_db()
+        self.assertFalse(self.ana.has_pin)

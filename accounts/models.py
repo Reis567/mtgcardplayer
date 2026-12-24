@@ -23,6 +23,8 @@ class PlayerProfile(models.Model):
     active = models.BooleanField(default=True)
     lifecounter_id = models.PositiveIntegerField(null=True, blank=True, unique=True)
     lifecounter_photo = models.URLField(blank=True, default='')
+    # Senha opcional do perfil (so o resumo; vazio = perfil aberto, entra com um toque)
+    pin_hash = models.CharField(max_length=128, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen = models.DateTimeField(auto_now=True)
     is_online = models.BooleanField(default=False)
@@ -53,6 +55,18 @@ class PlayerProfile(models.Model):
         if not self.slug:
             self.slug = PlayerProfile.unique_slug(self.nickname, exclude_pk=self.pk)
         super().save(*args, **kwargs)
+
+    @property
+    def has_pin(self):
+        return bool(self.pin_hash)
+
+    def set_pin(self, raw):
+        from django.contrib.auth.hashers import make_password
+        self.pin_hash = make_password(raw) if raw else ''
+
+    def check_pin(self, raw):
+        from django.contrib.auth.hashers import check_password
+        return bool(self.pin_hash) and check_password(raw or '', self.pin_hash)
 
     @property
     def photo_url(self):

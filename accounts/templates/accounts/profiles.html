@@ -42,7 +42,7 @@
         <button type="submit" name="profile_id" value="{{ profile.id }}" class="face reveal {% if current.id == profile.id %}face-current{% endif %}" style="--player: {{ profile.avatar_color }}; --i: {{ forloop.counter0 }}">
             {% avatar profile 'xl' %}
             <span class="face-name">{{ profile.nickname }}</span>
-            <span class="face-meta">{% if current.id == profile.id %}jogando agora{% elif profile.deck_count %}{{ profile.deck_count }} deck{{ profile.deck_count|pluralize }}{% endif %}</span>
+            <span class="face-meta">{% if profile.has_pin %}{% icon 'lock' 'icon-sm' %} {% endif %}{% if current.id == profile.id %}jogando agora{% elif profile.deck_count %}{{ profile.deck_count }} deck{{ profile.deck_count|pluralize }}{% elif profile.has_pin %}com senha{% endif %}</span>
         </button>
         {% endfor %}
         <a href="/perfis/novo/" class="face face-new reveal" style="--i: {{ profiles|length }}">

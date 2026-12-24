@@ -1,5 +1,6 @@
 import hmac
 import re
+import time
 import uuid
 
 from django.conf import settings
@@ -13,6 +14,44 @@ from .photos import MAX_UPLOAD_BYTES, process_photo
 
 ACCESS_SESSION_KEY = 'table_access'
 PLAYER_SESSION_KEY = 'player_id'
+# Perfis com senha ja destravados neste aparelho (nao pede de novo a cada troca)
+UNLOCKED_SESSION_KEY = 'pin_ok'
+
+# Senha do perfil: curta de proposito (e uma mesa de amigos), por isso o limite de tentativas.
+_PIN = re.compile(r'[0-9]{4,8}')
+PIN_MAX_TRIES = 5
+PIN_LOCK_SECONDS = 300
+# perfil -> [tentativas erradas seguidas, travado ate]. Processo unico: memoria basta.
+_pin_tries = {}
+
+
+def pin_locked_for(profile_id):
+    """Segundos que faltam para aceitar nova tentativa de senha neste perfil (0 = liberado)."""
+    entry = _pin_tries.get(str(profile_id))
+    if not entry:
+        return 0
+    left = int(entry[1] - time.time())
+    if left <= 0 and entry[0] >= PIN_MAX_TRIES:
+        _pin_tries.pop(str(profile_id), None)
+        return 0
+    return max(0, left)
+
+
+def pin_failed(profile_id):
+    entry = _pin_tries.setdefault(str(profile_id), [0, 0])
+    entry[0] += 1
+    if entry[0] >= PIN_MAX_TRIES:
+        entry[1] = time.time() + PIN_LOCK_SECONDS
+    return max(0, PIN_MAX_TRIES - entry[0])
+
+
+def is_unlocked(request, profile):
+    return not profile.has_pin or str(profile.id) in (request.session.get(UNLOCKED_SESSION_KEY) or [])
+
+
+def mark_unlocked(request, profile):
+    unlocked = [x for x in (request.session.get(UNLOCKED_SESSION_KEY) or []) if x != str(profile.id)]
+    request.session[UNLOCKED_SESSION_KEY] = (unlocked + [str(profile.id)])[-20:]
 
 # O nome aparece na tela dos outros jogadores: sem caracteres de HTML/JS
 _NAME_UNSAFE = re.compile(r'[<>&"\'`\\\x00-\x1f\x7f]')
@@ -113,6 +152,25 @@ class ProfilePickerView(View):
         if not has_table_access(request):
             return redirect('login')
         profile = get_object_or_404(PlayerProfile, id=parse_uuid(request.POST.get('profile_id')), active=True)
+        if not is_unlocked(request, profile):
+            error = None
+            wait = pin_locked_for(profile.id)
+            pin = request.POST.get('pin')
+            if wait:
+                error = 'Muitas tentativas. Espere %d min para tentar de novo.' % max(1, round(wait / 60))
+            elif pin is not None:
+                if profile.check_pin(pin.strip()):
+                    _pin_tries.pop(str(profile.id), None)
+                    mark_unlocked(request, profile)
+                else:
+                    left = pin_failed(profile.id)
+                    error = ('Senha incorreta. Mais %d tentativa%s.' % (left, '' if left == 1 else 's')) if left \
+                        else 'Muitas tentativas. Espere %d min para tentar de novo.' % (PIN_LOCK_SECONDS // 60)
+            if not is_unlocked(request, profile):
+                return render(request, 'accounts/pin.html', {
+                    'profile': profile, 'error': error, 'locked': bool(pin_locked_for(profile.id)),
+                    'next': request.POST.get('next', ''),
+                }, status=403 if error else 200)
         _select_profile(request, profile)
         return redirect(_safe_next(request, '/lobby/'))
 
@@ -130,6 +188,7 @@ class ProfileFormView(View):
             'name': values.get('name', profile.nickname if profile else ''),
             'color': values.get('color', profile.avatar_color if profile else PROFILE_COLORS[0]),
             'error': error,
+            'has_pin': bool(profile and profile.has_pin),
         }
 
     def _target(self, request):
@@ -170,6 +229,12 @@ class ProfileFormView(View):
             return render(request, 'accounts/profile_form.html',
                           self._context(request, profile, 'Já existe um perfil com esse nome', values))
 
+        # Senha do perfil: em branco mantem como esta; "remover" abre o perfil de novo
+        new_pin = request.POST.get('pin', '').strip()
+        if new_pin and not _PIN.fullmatch(new_pin):
+            return render(request, 'accounts/profile_form.html',
+                          self._context(request, profile, 'A senha do perfil tem de 4 a 8 números', values))
+
         photo = request.FILES.get('photo')
         processed = None
         if photo:
@@ -194,7 +259,13 @@ class ProfileFormView(View):
             profile.photo.save(f'{profile.slug}.jpg', processed, save=False)
         elif request.POST.get('remove_photo') == '1' and profile.photo:
             profile.photo.delete(save=False)
+        if new_pin:
+            profile.set_pin(new_pin)
+        elif request.POST.get('remove_pin') == '1':
+            profile.set_pin('')
         profile.save()
+        if profile.has_pin:
+            mark_unlocked(request, profile)
 
         if not self.editing:
             _select_profile(request, profile)
