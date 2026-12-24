@@ -249,6 +249,7 @@ GAME_ACTIONS = frozenset([
     'attach', 'card_note', 'set_daynight', 'undo',
     'named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack',  # CONFORTO
     'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm',  # AUTOPAY
+    'bot_control', 'bot_block', 'bot_attack',  # BOT
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -531,6 +532,7 @@ UNDOABLE = {
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
     'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
+    'bot_block': 'bloqueio contra o bot', 'bot_attack': 'ataque ao bot',  # BOT
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
 UNDO_BARRIERS = {
@@ -689,7 +691,12 @@ def can_touch(obj, game_player):
     A tela ja escondia as opcoes nas cartas dos outros, mas o servidor aceitava
     o pedido de qualquer jogador (selecao multipla, atalho de teclado...).
     """
-    return game_player.id in (obj.owner_id, obj.controller_id)
+    if game_player.id in (obj.owner_id, obj.controller_id):
+        return True
+    # BOT: o bot aplica os efeitos das cartas dele nas cartas dos outros, e na partida contra a
+    # maquina o humano mexe nas cartas do bot (nao ha a quem pedir). Entre humanos nada muda.
+    from engine.bot.seats import is_bot_gp
+    return is_bot_gp(game_player.id) or is_bot_gp(obj.owner_id) or is_bot_gp(obj.controller_id)
 
 
 # Caracteres que nao entram em texto digitado por jogador e mostrado aos outros
@@ -821,6 +828,31 @@ AUTOPAY_STALE = 'A mesa mudou depois da prévia. Confira o pagamento de novo.'
 # Tentativas de pagamento ja aplicadas, pela chave que a tela mandou: (partida, assento) -> [chaves].
 # Um segundo clique no Confirmar (ou um reenvio) com a mesma chave nao paga duas vezes.
 _autopay_keys = {}
+
+
+# ---------------------------------------------------------------- BOT
+# Partida contra a maquina (engine/bot). O bot e um jogador sentado que age pelo servidor,
+# pelas mesmas acoes de mesa. Daqui so saem os desvios para la:
+#   bot_say, bot_tap                      so o proprio bot (engine/bot/actor.py) consegue chamar
+#   bot_control, bot_block, bot_attack    do humano: comecar/pausar/forcar passar e o combate com o bot
+BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack'])
+# Escolhas do humano sobre os bots: nao voltam com o desfazer
+BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started')
+
+
+def bot_public_state(game, table, players):
+    """BOT: o que a partida contra a maquina acrescenta ao estado da mesa."""
+    from engine.bot.actions import public_state
+    return public_state(game, table, players)
+
+
+def bot_kick(game_id):
+    """BOT: acorda o bot da partida (se houver) depois de uma conexao ou de uma jogada."""
+    try:
+        from engine.bot import runner
+        runner.kick(game_id)
+    except Exception:
+        log.exception('falha ao acordar o bot da partida %s', game_id)
 
 
 class AutopayAbort(Exception):
@@ -1266,6 +1298,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         # Enviar estado inicial
         await self.send_game_state()
+        bot_kick(self.game_id)   # BOT: se for a vez de um bot (ou o servico reiniciou), ele segue
 
         # Avisa a mesa de que este jogador esta com a pagina aberta
         if not self.watcher:   # PENDENCIAS: quem assiste nao ocupa assento na presenca
@@ -1631,6 +1664,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 },
                 **conforto_state(game, table_now, on_field, players),  # CONFORTO
                 **autopay_state(game, table_now, players),  # AUTOPAY
+                **bot_public_state(game, table_now, players),  # BOT
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
@@ -1759,6 +1793,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 table['prefs'] = current.get('prefs') or {}
                 game.table_state = table
                 game.save(update_fields=['table_state'])
+            # BOT: pausa, ritmo e "comecar" tambem ficam como estao agora
+            bot_now = current.get('bot') if isinstance(current.get('bot'), dict) else None
+            bot_old = (game.table_state or {}).get('bot')
+            if bot_now and isinstance(bot_old, dict) and any(bot_now.get(k) != bot_old.get(k) for k in BOT_KEPT_ON_UNDO):
+                table = dict(game.table_state or {})
+                table['bot'] = {**bot_old, **{k: bot_now[k] for k in BOT_KEPT_ON_UNDO if k in bot_now}}
+                game.table_state = table
+                game.save(update_fields=['table_state'])
         stack.pop()
         game_player = GamePlayer.objects.select_related('player').filter(game=game, seat_position=self.seat).first()
         GameAction.objects.create(
@@ -1798,6 +1840,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             # AUTOPAY: assistente de jogo e reserva de mana, tambem em metodo proprio
             if action in AUTOPAY_ACTIONS:
                 return self._autopay_action(action, data, game, game_player)
+            # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
+            if action in BOT_ACTIONS:
+                from engine.bot import actions as bot_actions
+                return bot_actions.handle(self, action, data, game, game_player)
 
             if action == 'move_card':
                 obj_id = data.get('object_id')
@@ -4026,6 +4072,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if result.get('duplicate'):
                 # Ja valeu e a mesa ja recebeu; quem reenviou acabou de receber o estado ao reconectar
                 return
+            if result.get('success'):
+                bot_kick(self.game_id)   # BOT: a jogada pode ter passado a vez para um bot
             # CONFORTO: aviso que a mesa inteira precisa ver na hora ("respondo")
             if result.get('success') and result.get('conforto_notice'):
                 await self.channel_layer.group_send(

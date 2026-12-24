@@ -1,0 +1,145 @@
+"""BOT: as acoes de mesa que existem por causa dos bots, e o que vai para a tela.
+
+Do bot (so aceitas quando quem age e o proprio servidor, por Actor):
+    bot_say      linha do registro escrita pelo bot
+    bot_tap      vira ou desvira varias cartas de uma vez, sem uma linha de registro por carta
+
+Do humano sentado numa partida com bot:
+    bot_control  comecar, pausar, continuar, forcar o bot a passar, ritmo
+    bot_block    resposta ao ataque de um bot (bloqueadores por atacante)
+    bot_attack   declarar ataque contra um bot (o bot bloqueia conforme o nivel)
+"""
+from . import LEVEL_NAMES, LIMITS, level_name
+from . import seats as S
+from .view import bot_state
+
+BOT_ONLY = frozenset(['bot_say', 'bot_tap'])
+HUMAN = frozenset(['bot_control', 'bot_block', 'bot_attack'])
+ACTIONS = BOT_ONLY | HUMAN
+LOG_KINDS = frozenset(['manual', 'cast_spell', 'attack', 'block', 'damage', 'concede'])
+FEED_SIZE = 14
+
+
+def refuse(error, code='bot'):
+    return {'success': False, 'private': True, 'code': code, 'error': error}
+
+
+def handle(consumer, action, data, game, game_player):
+    from game.models import GameAction, GameObject
+    is_bot = bool(getattr(consumer, 'is_bot_actor', False))
+    state = bot_state(game.table_state)
+    if not state.get('seats'):
+        return {'success': False, 'error': 'Esta partida não tem bot.'}
+
+    if action in BOT_ONLY:
+        if not is_bot:
+            return {'success': False, 'error': 'Unknown action'}
+        if action == 'bot_say':
+            kind = data.get('kind') if data.get('kind') in LOG_KINDS else 'manual'
+            extra = data.get('data') if isinstance(data.get('data'), dict) else {}
+            GameAction.objects.create(
+                game=game, action_type=kind, player=game_player, data={**extra, 'bot': True},
+                display_text=str(data.get('text') or '')[:600], turn_number=game.turn_number, phase=game.current_phase)
+            return {'success': True}
+        ids = [str(item) for item in (data.get('object_ids') or [])][:200]
+        GameObject.objects.filter(game=game, id__in=ids, zone='battlefield').update(is_tapped=bool(data.get('tapped')))
+        return {'success': True}
+
+    if is_bot or str(game_player.seat_position) in state['seats']:
+        return {'success': False, 'error': 'Unknown action'}
+    if action == 'bot_control':
+        return control(consumer, data, game, game_player, state)
+    from . import fight
+    if not game_player.is_alive:
+        return refuse('Você já saiu desta partida.')
+    if game.status == 'finished':
+        return refuse('Esta partida já terminou.')
+    if action == 'bot_block':
+        return fight.human_blocks(consumer, game, game_player, data)
+    return fight.human_attacks(consumer, game, game_player, data)
+
+
+def control(consumer, data, game, game_player, state):
+    from game.models import GameAction
+    op = data.get('op')
+    nick = game_player.player.nickname
+
+    def log(text, **extra):
+        GameAction.objects.create(
+            game=game, action_type='manual', player=game_player, data={'bot': True, 'control': op, **extra},
+            display_text=text[:250], turn_number=game.turn_number, phase=game.current_phase)
+
+    if op == 'start':
+        if not state.get('started'):
+            S.change(game.id, lambda saved: saved.update(started=True))
+            log('%s começou a partida contra a máquina' % nick)
+        return {'success': True}
+    if op in ('pause', 'resume'):
+        paused = op == 'pause'
+        if bool(state.get('paused')) != paused:
+            S.change(game.id, lambda saved: saved.update(paused=paused))
+            log('%s %s' % (nick, 'pausou os bots' if paused else 'soltou os bots'))
+        return {'success': True}
+    if op == 'speed':
+        speed = data.get('speed')
+        if speed not in S.SPEEDS:
+            return refuse('Ritmo desconhecido.')
+        S.change(game.id, lambda saved: saved.update(speed=speed))
+        return {'success': True}
+    if op == 'pass':
+        # Forcar o bot da vez a passar: larga o que estiver fazendo (ate um ataque esperando bloqueio)
+        seat = game.active_player_seat
+        if str(seat) not in state['seats']:
+            return refuse('Não é a vez de um bot.')
+        owner = game.players.select_related('player').filter(seat_position=seat).first()
+        S.change(game.id, lambda saved: saved.pop('combat', None))
+        log('%s forçou %s a passar o turno' % (nick, owner.player.nickname if owner else 'o bot'))
+        game.refresh_from_db()
+        return consumer._advance_turn(game, game_player)
+    return refuse('Comando desconhecido.')
+
+
+# ---------------------------------------------------------------- estado para a tela
+def public_state(game, table, players):
+    """O que entra no estado da mesa (get_game_state): {'bot': None} quando a partida nao tem bot."""
+    state = bot_state(table)
+    saved_seats = state.get('seats') or {}
+    if not saved_seats:
+        return {'bot': None}
+    from game.models import GameAction
+    seats = {}
+    humans_alive = False
+    for player in players:
+        key = str(player['seat_position'])
+        saved = saved_seats.get(key)
+        if not isinstance(saved, dict):
+            humans_alive = humans_alive or bool(player.get('is_alive'))
+            continue
+        level = saved.get('level') or ''
+        seats[key] = {'level': level, 'level_name': level_name(level),
+                      'stage': saved.get('stage') if saved.get('turn') == game.turn_number else ''}
+    feed = []
+    for row in GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE]:
+        data = row.data if isinstance(row.data, dict) else {}
+        feed.append({
+            'id': str(row.id), 'text': row.display_text, 'turn': row.turn_number, 'seat': data.get('seat'),
+            'card': data.get('card') or '', 'image': data.get('image') or '',
+            'marks': data.get('marks') or [], 'todo': data.get('todo') or [], 'unread': data.get('unread') or [],
+            'problem': bool(data.get('problem')), 'control': data.get('control') or '',
+        })
+    combat = state.get('combat')
+    if not (isinstance(combat, dict) and combat.get('turn') == game.turn_number):
+        combat = None
+    last = state.get('last') if isinstance(state.get('last'), dict) else None
+    return {'bot': {
+        'seats': seats,
+        'started': bool(state.get('started')) or game.turn_number > 1,
+        'paused': bool(state.get('paused')),
+        'speed': state.get('speed') if state.get('speed') in S.SPEEDS else 'normal',
+        'combat': combat,
+        'last': last,
+        'feed': feed,
+        'stopped': not humans_alive,
+        'levels': LEVEL_NAMES,
+        'limits': list(LIMITS),
+    }}

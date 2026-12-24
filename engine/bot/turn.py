@@ -1,0 +1,424 @@
+"""BOT: o turno do bot, um passo por vez.
+
+`step(game_id)` faz UMA coisa visivel pelo bot que esta na vez e devolve:
+    'acted'  fez algo; chame de novo (ao vivo, depois de uma pausa de ritmo de gente)
+    'wait'   fez algo e agora espera o humano (bloqueios)
+    'idle'   nada a fazer agora (vez de humano, bots pausados, partida sem bot, espera em curso)
+    'over'   a partida acabou
+
+Em que ponto do turno o bot esta fica gravado na partida (table_state['bot']['seats']), por
+isso um reinicio do servico no meio do turno retoma de onde parou. Qualquer erro numa decisao
+vira "passou o turno", com registro: o bot nunca trava a mesa.
+
+Ordem do turno: comprar -> fase principal (terreno, jogadas) -> combate -> segunda fase
+principal -> descartar ate 7 -> passar.
+"""
+import logging
+import random
+
+from . import seats as S
+from . import fight
+from .actor import Actor, BotActionFailed
+from .brains import Context, Play, brain_for
+from .effects import Applier, fresh
+from .mana import Wallet, cast, pay_cost, plan_taps
+from .view import bot_state
+
+log = logging.getLogger('engine.bot')
+
+MAX_ACTS = 70          # passos por turno; passou disso o bot passa a vez (trava de seguranca)
+HAND_LIMIT = 7
+COMMANDER_LETHAL = 21
+POISON_LETHAL = 10
+
+
+def humans_alive(game, seat_states):
+    """(ha humano sentado, algum humano vivo)"""
+    seated = alive = False
+    for gp in game.players.all():
+        if str(gp.seat_position) in seat_states:
+            continue
+        seated = True
+        alive = alive or gp.is_alive
+    return seated, alive
+
+
+def step(game_id, rng=None):
+    from game.models import Game
+    game = Game.objects.filter(id=game_id).first()
+    if game is None or game.status == 'finished':
+        return 'over'
+    state = bot_state(game.table_state)
+    seat_states = state.get('seats') or {}
+    if not seat_states:
+        return 'idle'
+    if state.get('paused'):
+        return 'idle'
+    seated, alive = humans_alive(game, seat_states)
+    if seated and not alive:
+        return 'idle'            # o humano saiu da partida: os bots param
+    try:
+        if settle_losses(game, seat_states):
+            return 'acted'
+    except Exception:
+        log.exception('falha ao conferir derrotas na partida %s', game_id)
+    seat = game.active_player_seat
+    if str(seat) not in seat_states:
+        return 'idle'
+    if seated and not state.get('started') and game.turn_number <= 1:
+        return 'idle'            # espera o humano terminar o mulligan e mandar comecar
+    pending = state.get('combat')
+    if pending and pending.get('turn') == game.turn_number:
+        return 'idle'            # ataque esperando os bloqueios do humano
+    gp = game.players.select_related('player', 'deck__commander', 'deck__partner_commander').filter(
+        seat_position=seat).first()
+    if gp is None:
+        return 'idle'
+    actor = Actor(game.id, gp)
+    if not gp.is_alive:
+        # Saiu da partida na propria vez: a vez segue para o proximo
+        result = actor.act('next_turn', {})
+        return 'acted' if isinstance(result, dict) and result.get('success') else 'idle'
+    try:
+        return Turn(game, gp, actor, state, rng).step()
+    except Exception as error:
+        log.exception('bot da partida %s, assento %s: erro numa decisao', game_id, seat)
+        return safe_pass(game_id, actor, 'teve um problema numa jogada (%s)' % type(error).__name__)
+
+
+def safe_pass(game_id, actor, reason):
+    """O bot desiste do que estava fazendo e passa o turno. Nunca levanta erro."""
+    try:
+        S.change(game_id, lambda state: state.pop('combat', None))
+        actor.say('%s %s e passou o turno' % (actor.nick, reason), data={'bot': True, 'seat': actor.seat, 'problem': True})
+    except Exception:
+        log.exception('bot da partida %s: nem o aviso de problema saiu', game_id)
+    try:
+        result = actor.act('next_turn', {})
+        if isinstance(result, dict) and result.get('success'):
+            return 'acted'
+    except Exception:
+        log.exception('bot da partida %s: falhou ao passar o turno', game_id)
+    return 'idle'
+
+
+def settle_losses(game, seat_states):
+    """Bot que ja perdeu pela regra (21 de dano de um comandante, 10 de veneno) sai da partida."""
+    damage = (game.table_state or {}).get('cmd_damage') or {}
+    for gp in game.players.select_related('player').all():
+        if str(gp.seat_position) not in seat_states or not gp.is_alive:
+            continue
+        taken = damage.get(str(gp.seat_position)) or {}
+        why = ''
+        if any(int(value or 0) >= COMMANDER_LETHAL for value in taken.values()):
+            why = 'recebeu 21 de dano de um comandante'
+        elif gp.poison_counters >= POISON_LETHAL:
+            why = 'chegou a 10 marcadores de veneno'
+        if why:
+            actor = Actor(game.id, gp)
+            actor.say('%s %s e perdeu' % (actor.nick, why), data={'bot': True, 'seat': actor.seat})
+            actor.act('concede', {})
+            return True
+    return False
+
+
+class Turn:
+    def __init__(self, game, gp, actor, state, rng=None):
+        self.game = game
+        self.gp = gp
+        self.actor = actor
+        self.seat = gp.seat_position
+        self.state = state
+        self.me = dict((state.get('seats') or {}).get(str(self.seat)) or {})
+        self.level = self.me.get('level') or gp.player.bot_level or 'medio'
+        self.rng = rng or random.Random()
+        self.brain = brain_for(self.level, self.rng)
+        # Vida que o bot aceita gastar em fontes que doem: o Noob nao faz conta
+        self.keep_life = 1 if self.level == 'noob' else 8
+        self.pending = {}
+
+    # ---- estado gravado do assento
+    def save(self, **changes):
+        """Anota o que mudou no estado do assento; `flush` grava tudo de uma vez no fim do passo."""
+        self.me.update(changes)
+        self.pending.update(changes)
+
+    def flush(self):
+        if self.pending:
+            changes, self.pending = self.pending, {}
+            S.change_seat(self.game.id, self.seat, lambda mine: mine.update(changes))
+
+    def skip(self, key):
+        skipped = list(self.me.get('skip') or []) + [key]
+        self.save(skip=skipped[-60:])
+
+    def view(self):
+        view = fresh(self.game.id, self.seat)
+        self.game = view.game
+        return view
+
+    def say(self, text, kind='manual', **data):
+        self.actor.say(text, kind, {'bot': True, 'seat': self.seat, **data})
+
+    # ---- um passo
+    def step(self):
+        try:
+            return self.run()
+        finally:
+            self.flush()
+
+    def run(self):
+        if self.me.get('turn') != self.game.turn_number:
+            self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None)
+            self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
+        acts = int(self.me.get('acts') or 0) + 1
+        self.save(acts=acts)
+        if acts > MAX_ACTS:
+            return safe_pass(self.game.id, self.actor, 'fez jogadas demais neste turno')
+        for _ in range(10):
+            handler = getattr(self, 'stage_' + str(self.me.get('stage') or 'start'), None)
+            if handler is None:
+                self.save(stage='end')
+                continue
+            status = handler()
+            if status:
+                return status
+        return safe_pass(self.game.id, self.actor, 'não conseguiu terminar o turno')
+
+    def stage_start(self):
+        players = self.game.players.count()
+        first_turn_of_game = self.game.turn_number == 1
+        acted = False
+        if not (first_turn_of_game and players == 2):       # em mesa de dois, quem comeca nao compra
+            result = self.actor.act('draw_card', {})
+            if not (isinstance(result, dict) and result.get('success')):
+                self.say('%s não tem mais cartas na biblioteca e perdeu' % self.actor.nick)
+                self.actor.act('concede', {})
+                return 'acted'
+            acted = True
+        if self.game.current_phase != 'main1':
+            self.actor.act('go_to_phase', {'phase': 'main1'})
+            acted = True
+        self.save(stage='main1')
+        return 'acted' if acted else None
+
+    def stage_main1(self):
+        return self.main('combat')
+
+    def stage_main2(self):
+        if self.game.current_phase != 'main2':
+            self.actor.act('go_to_phase', {'phase': 'main2'})
+            self.game.current_phase = 'main2'
+        return self.main('end')
+
+    def main(self, next_stage):
+        view = self.view()
+        self.sweep_auras(view)
+        if not self.me.get('land'):
+            lands = [card for card in view.hand if card.info.is_land]
+            if lands:
+                mana_now = len(view.lands(self.seat)) + 1
+                view.hand_has_play = any(not card.info.is_land and card.info.playable and card.info.cmc <= mana_now
+                                         for card in view.hand)
+                land = self.brain.choose_land(view, lands)
+                if land is not None:
+                    self.play_land(land)
+                    return 'acted'
+        play = self.pick(view)
+        if play is not None:
+            status = self.execute(view, play)
+            if status:
+                return status
+            return None          # nao deu: a carta entrou na lista do que pular e a fase e tentada de novo
+        self.save(stage=next_stage)
+        return None
+
+    # ---- terreno
+    def play_land(self, card):
+        self.actor.ok('move_card', {'object_id': card.id, 'zone': 'battlefield'})
+        if card.info.enters_tapped:
+            self.actor.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})
+        self.save(land=True)
+        self.say('%s jogou o terreno %s%s' % (self.actor.nick, card.name, ' (entra virado)' if card.info.enters_tapped else ''),
+                 card=card.name, image=card.image, card_id=card.id, land=True)
+
+    # ---- jogadas
+    def pick(self, view):
+        from game.models import GameObject
+        wallet = Wallet(self.game, self.gp)
+        capacity = wallet.capacity
+        skipped = set(self.me.get('skip') or ())
+        plays = []
+        if capacity > 0:
+            objects = {str(obj.id): obj for obj in GameObject.objects.filter(
+                game=self.game, owner=self.gp, zone__in=('hand', 'command')).select_related('card')}
+            for card in view.hand + view.command:
+                info = card.info
+                if info.is_land or not info.playable or card.id in skipped or card.id not in objects:
+                    continue
+                if card.zone == 'command' and not card.is_commander:
+                    continue
+                if info.cmc + (card.tax if card.zone == 'command' else 0) > capacity:
+                    continue
+                preview = wallet.payable(objects[card.id], self.keep_life)
+                if preview is None:
+                    continue
+                taps = plan_taps(preview)
+                plays.append(Play('cast', card, cost=info.cmc + (card.tax if card.zone == 'command' else 0), taps=taps))
+            if view.creatures(self.seat):
+                for perm in view.of(self.seat):
+                    info = perm.info
+                    if not info.equip_cost or perm.attached_to or perm.is_creature or ('equip:' + perm.id) in skipped:
+                        continue
+                    preview = wallet.payable_cost(info.equip_cost, 'Equipar', keep_life=self.keep_life)
+                    if preview is not None:
+                        plays.append(Play('equip', perm, cost=len(plan_taps(preview)), taps=plan_taps(preview)))
+        if not plays:
+            return None
+        return self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity))
+
+    def execute(self, view, play):
+        if play.kind == 'equip':
+            return self.equip(view, play)
+        card = play.perm
+        info = card.info
+        paid = cast(self.actor, card.id, self.keep_life)
+        if paid is None:
+            self.skip(card.id)
+            return None
+        data = {'card': info.name, 'image': card.image, 'card_id': card.id}
+        if not info.is_permanent:
+            # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
+            self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
+            effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
+            done = Applier(self.game.id, self.actor, self.brain, info.name).run(effects)
+            text = '%s conjurou %s' % (self.actor.nick, info.name)
+            if done.parts:
+                text += ': ' + '; '.join(done.parts)
+            self.say(text, 'cast_spell', marks=done.marks, todo=done.todo, **data)
+            return 'acted'
+        return self.entered(view, card, data, from_command=card.zone == 'command')
+
+    def entered(self, view, card, data, from_command=False):
+        """Uma permanente do bot acabou de entrar no campo: o que a carta manda fazer ao entrar."""
+        info = card.info
+        S.mark_fresh(self.game.id, self.seat, [card.id])
+        if info.enters_tapped:
+            self.actor.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})
+        for _ in range(min(info.etb_counters, 20)):
+            self.actor.ok('add_counter', {'object_id': card.id, 'counter_type': '+1/+1'})
+        parts, todo, marks = [], [], []
+        if info.aura:
+            target = self.brain.lock_target(view) if info.attach_lock else self.brain.buff_target(view)
+            if target is None:
+                self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
+                parts.append('sem criatura para encantar: foi para o cemitério')
+            else:
+                self.actor.ok('attach', {'object_id': card.id, 'target_id': target.id})
+                owner = '' if target.seat == self.seat else ' (de %s)' % view.seats[target.seat].nickname
+                parts.append('encantou %s%s' % (target.name, owner))
+                marks.append({'id': target.id, 'name': target.name, 'image': target.image, 'seat': target.seat})
+        if info.etb:
+            applier = Applier(self.game.id, self.actor, self.brain, info.name)
+            applier.self_id = card.id
+            applier.run(info.etb, spell=False)
+            parts.extend(applier.parts)
+            todo.extend(applier.todo)
+            marks.extend(applier.marks)
+        text = '%s conjurou %s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name)
+        if parts:
+            text += ': ' + '; '.join(parts)
+        unread = [line for line in info.unread if line]
+        if unread and not info.is_land:
+            data = {**data, 'unread': unread[:8]}
+        self.say(text, 'cast_spell', marks=marks, todo=todo, **data)
+        return 'acted'
+
+    def equip(self, view, play):
+        equipment = play.perm
+        target = play.target or self.brain.equip_target(view, equipment)
+        self.skip('equip:' + equipment.id)
+        if target is None:
+            return None
+        if not pay_cost(self.actor, self.game, equipment.info.equip_cost, 'Equipar', self.keep_life):
+            return None
+        self.actor.ok('attach', {'object_id': equipment.id, 'target_id': target.id})
+        self.say('%s pagou %s e equipou %s em %s' % (self.actor.nick, equipment.info.equip_cost, equipment.name, target.name),
+                 card=equipment.name, image=equipment.image,
+                 marks=[{'id': target.id, 'name': target.name, 'image': target.image, 'seat': target.seat}])
+        return 'acted'
+
+    def sweep_auras(self, view):
+        """Aura do bot que ficou sem a criatura vai para o cemiterio (a mesa nao faz isso sozinha)."""
+        for perm in view.of(self.seat):
+            if perm.info.aura and not perm.attached_to and not perm.is_creature and perm.owner_seat == self.seat \
+                    and perm.id not in (self.me.get('fresh') or ()):
+                try:
+                    self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'graveyard'})
+                except BotActionFailed:
+                    pass
+
+    # ---- combate
+    def stage_combat(self):
+        view = self.view()
+        choice = self.brain.choose_attacks(view)
+        if not choice or not choice[1]:
+            self.save(stage='main2')
+            return None
+        target_seat, attackers = choice
+        target = view.seats.get(target_seat)
+        attackers = [perm for perm in attackers if perm.can_attack]
+        if target is None or not target.alive or not attackers:
+            self.save(stage='main2')
+            return None
+        return fight.bot_attacks(self, view, target, attackers)
+
+    def stage_blocks(self):
+        # O ataque ja foi resolvido (ou cancelado): segue o turno
+        self.save(stage='main2')
+        return None
+
+    # ---- fim do turno
+    def stage_end(self):
+        view = self.view()
+        extra = len(view.hand) - HAND_LIMIT
+        if extra > 0:
+            gone = self.brain.discards(view, extra)
+            for card in gone:
+                self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
+            if gone:
+                self.say('%s descartou %d carta%s (limite de 7 na mão): %s' % (
+                    self.actor.nick, len(gone), '' if len(gone) == 1 else 's', ', '.join(card.name for card in gone)))
+        self.actor.ok('next_turn', {})
+        return 'acted'
+
+
+# ---------------------------------------------------------------- mulligan (no comeco da partida)
+def mulligans(game_id, seat, rng=None):
+    """O bot decide a mao inicial: mulligan London pelas acoes da mesa, com o criterio do nivel dele."""
+    from game.models import Game
+    game = Game.objects.get(id=game_id)
+    gp = game.players.select_related('player').filter(seat_position=seat).first()
+    if gp is None:
+        return 0
+    actor = Actor(game_id, gp)
+    brain = brain_for(gp.player.bot_level or 'medio', rng or random.Random())
+    done = 0
+    for _ in range(3):
+        view = fresh(game_id, seat)
+        if not brain.wants_mulligan(view.hand, done):
+            break
+        result = actor.act('mulligan', {})
+        if not (isinstance(result, dict) and result.get('success')):
+            break
+        done += 1
+    if done:
+        game = Game.objects.get(id=game_id)
+        saved = ((game.table_state or {}).get('mull') or {}).get(str(seat)) or {}
+        if not saved.get('kept'):
+            from realtime.consumers import mulligan_owed
+            view = fresh(game_id, seat)
+            owed = mulligan_owed(saved, game.players.count(), len(view.hand))
+            gone = brain.bottom(view.hand, owed)
+            actor.act('mulligan_keep', {'object_ids': [card.id for card in gone]})
+    return done
