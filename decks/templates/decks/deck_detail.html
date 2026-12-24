@@ -71,6 +71,15 @@
     .card-row { break-inside: avoid; }
     .card-row .mana-row { flex: none; }
     .decklist-none { padding: 34px 20px; text-align: center; color: var(--bone-3); }
+    .row-flag {
+        flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px;
+        font-size: .66rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+        color: #f0a093; background: var(--blood-wash); border: 1px solid rgba(207, 86, 69, .32);
+    }
+    .row-flag .icon { width: 11px; height: 11px; }
+    .card-row.is-flagged .card-row-name { color: #f0a093; }
+    .rule-list { margin: 6px 0 0; padding: 0; list-style: none; }
+    .rule-list li + li { margin-top: 3px; }
 
     /* Coluna lateral: numeros do deck */
     .side-stack { display: flex; flex-direction: column; gap: 18px; position: sticky; top: calc(var(--nav-h) + 18px); }
@@ -206,6 +215,9 @@
                 {% if deck.partner_commander %}
                 <div class="deck-commander">{% icon 'crown' %} {{ deck.partner_commander.name }}</div>
                 {% endif %}
+                {% for name, marks in commander_marks %}
+                <div style="margin-top: 8px">{% for mark in marks %}<span class="chip chip-blood">{% icon 'prohibit' %} {{ name }}: {{ mark }}</span> {% endfor %}</div>
+                {% endfor %}
 
                 <div class="deck-hero-meta">
                     <span class="mana-row">{{ deck.color_identity|pips }}</span>
@@ -214,8 +226,10 @@
                     <span class="chip">{% icon 'archive' %} Excluído pelo dono, guardado pelo histórico de partidas</span>
                     {% elif deck.is_valid %}
                     <span class="chip chip-moss">{% icon 'seal-check' %} Pronto para jogar</span>
-                    {% else %}
+                    {% elif check.only_count %}
                     <span class="chip chip-blood">{% icon 'warning' %} Incompleto</span>
+                    {% else %}
+                    <span class="chip chip-blood">{% icon 'prohibit' %} Fora das regras do Commander</span>
                     {% endif %}
                 </div>
 
@@ -248,9 +262,12 @@
     </section>
 
     {% if not deck.is_valid and deck.validation_errors %}
-    <div class="notice notice-error" style="margin-top: 18px">
+    <div class="notice notice-error" id="deckProblems" style="margin-top: 18px">
         {% icon 'warning-circle' %}
-        <div>{% for message in deck.validation_errors %}<div>{{ message.message|default:message }}</div>{% endfor %}</div>
+        <div>
+            <b>{% if deck.is_archived %}Este deck tinha pendências.{% else %}Este deck ainda não pode ir para a mesa.{% endif %}</b>
+            <ul class="rule-list">{% for message in deck.validation_errors %}<li>{{ message.message|default:message }}</li>{% endfor %}</ul>
+        </div>
     </div>
     {% endif %}
 
@@ -290,9 +307,10 @@
                             </button>
                             <div class="type-rows">
                                 {% for dc in type_cards %}
-                                <a href="/cards/card/{{ dc.card.id }}/" class="card-row" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
+                                <a href="/cards/card/{{ dc.card.id }}/" class="card-row{% if dc.marks %} is-flagged{% endif %}" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
                                     <span class="card-row-qty">{{ dc.quantity }}</span>
                                     <span class="card-row-name">{{ dc.card.name }}</span>
+                                    {% for mark in dc.marks %}<span class="row-flag">{% icon 'prohibit' %} {{ mark }}</span>{% endfor %}
                                     {% if dc.card.mana_cost %}<span class="mana-row">{{ dc.card.mana_cost|mana }}</span>{% endif %}
                                 </a>
                                 {% endfor %}
@@ -312,9 +330,10 @@
                 <div class="panel panel-flush">
                     <div class="decklist decklist-flat">
                         {% for dc in deck_cards %}
-                        <a href="/cards/card/{{ dc.card.id }}/" class="card-row" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
+                        <a href="/cards/card/{{ dc.card.id }}/" class="card-row{% if dc.marks %} is-flagged{% endif %}" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
                             <span class="card-row-qty">{{ dc.quantity }}</span>
                             <span class="card-row-name">{{ dc.card.name }}</span>
+                            {% for mark in dc.marks %}<span class="row-flag">{% icon 'prohibit' %} {{ mark }}</span>{% endfor %}
                             {% if dc.card.mana_cost %}<span class="mana-row">{{ dc.card.mana_cost|mana }}</span>{% endif %}
                         </a>
                         {% endfor %}

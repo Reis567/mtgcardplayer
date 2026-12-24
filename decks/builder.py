@@ -13,6 +13,7 @@ from cards.models import Card
 from engine.validators import BASIC_LANDS, validate_commander_deck
 
 from .models import Deck, DeckCard
+from .service import card_info, legal_status
 
 BUDGETS = [('', 'Sem limite de preço'), ('20', 'Até US$ 20 por carta'), ('5', 'Até US$ 5 por carta'), ('1', 'Até US$ 1 por carta')]
 
@@ -263,10 +264,6 @@ class BuilderSaveView(View):
         if len(cards) != len(quantities):
             return JsonResponse({'error': 'Alguma carta da lista não existe mais no catálogo. Recarregue a página.'}, status=400)
 
-        banned = [card.name for card in cards.values() if card.commander_legal == 'banned']
-        if banned:
-            return JsonResponse({'error': 'Carta banida no Commander: %s.' % ', '.join(banned[:5])}, status=400)
-
         identity = set(entry['identity'])
         outside = [card.name for card in cards.values()
                    if set(c for c in (card.color_identity or '') if c in 'WUBRG') - identity]
@@ -275,16 +272,12 @@ class BuilderSaveView(View):
 
         by_name = {card.name.lower(): card for card in cards.values()}
         by_name[commander.name.lower()] = commander
+        # Carta banida entra na lista, mas o deck nao fica pronto para jogar ate ela sair
+        status = legal_status(by_name.values())
 
         def card_lookup(name):
             card = by_name.get(name.lower())
-            if not card:
-                return None
-            return {
-                'name': card.name, 'type_line': card.type_line, 'oracle_text': card.oracle_text,
-                'color_identity': card.color_identity, 'colors': card.colors,
-                'power': card.power, 'oracle_id': card.oracle_id,
-            }
+            return card_info(card, status.get(card.id, '')) if card else None
 
         parsed = [(quantity, cards[card_id].name) for card_id, quantity in quantities.items()]
         result = validate_commander_deck(parsed, commander.name, card_lookup)

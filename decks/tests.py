@@ -1,5 +1,8 @@
+import uuid
 from datetime import timedelta
+from io import StringIO
 
+from django.core.management import call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -9,7 +12,18 @@ from game.models import Game, GameAction, GamePlayer
 from game.stats import deck_history
 from game.tests import TableTestCase, log, make_card, make_deck, make_game, make_profile
 
-from .models import DeckCard
+from .models import Deck, DeckCard
+from .service import legal_status, revalidate
+
+
+def full_deck(owner, name='Completo', commander=None, extra=()):
+    """Deck de 100 cartas: comandante, as cartas de `extra` e o resto em Forest."""
+    deck = make_deck(owner, name, commander=commander or make_card('Chefe de %s' % name, color_identity='G'))
+    for card in extra:
+        DeckCard.objects.create(deck=deck, card=card, quantity=1)
+    forest = make_card('Forest', 'Basic Land \u2014 Forest', color_identity='G')
+    DeckCard.objects.create(deck=deck, card=forest, quantity=99 - len(extra))
+    return deck
 
 
 def finish(game, winner=None):
@@ -220,3 +234,82 @@ class DeckPageTests(TableTestCase):
         response = self.client.get(self.url + '?partidas=1')
         self.assertEqual(response.context['insights'], {'games': 0})
         self.assertNotContains(response, 'id="analises"')
+
+
+class LegalityTests(TableTestCase):
+    def setUp(self):
+        self.ana = make_profile('Ana')
+        self.bia = make_profile('Bia')
+
+    def test_carta_banida_aparece_marcada_e_tira_o_pronto_para_jogar(self):
+        banned = make_card('Anel Proibido', 'Artifact', commander_legal='banned')
+        deck = full_deck(self.ana, extra=[banned, make_card('Anel Comum', 'Artifact', commander_legal='legal')])
+        self.assertTrue(deck.is_valid)      # salvo antes de a carta ser banida
+        self.login(self.bia)
+        response = self.client.get(reverse('deck_detail', args=[deck.id]))
+        self.assertContains(response, '&quot;Anel Proibido&quot; está banida no Commander.')
+        self.assertContains(response, 'Fora das regras do Commander')
+        self.assertNotContains(response, 'Pronto para jogar')
+        self.assertContains(response, 'Banida</span>', count=2)     # nas duas listas (por tipo e A-Z)
+        marked = [dc.card.name for dc in response.context['deck_cards'] if dc.marks]
+        self.assertEqual(marked, ['Anel Proibido'])
+        deck.refresh_from_db()
+        self.assertFalse(deck.is_valid)
+        self.assertEqual(deck.validation_errors, ['"Anel Proibido" está banida no Commander.'])
+
+    def test_deck_certo_continua_pronto(self):
+        deck = full_deck(self.ana)
+        before = deck.updated_at
+        self.login(self.ana)
+        response = self.client.get(reverse('deck_detail', args=[deck.id]))
+        self.assertContains(response, 'Pronto para jogar')
+        self.assertNotContains(response, 'id="deckProblems"')
+        deck.refresh_from_db()
+        self.assertTrue(deck.is_valid)
+        self.assertEqual(deck.updated_at, before)
+
+    def test_deck_incompleto_diz_quantas_faltam(self):
+        deck = full_deck(self.ana)
+        DeckCard.objects.filter(deck=deck).update(quantity=90)
+        self.login(self.ana)
+        response = self.client.get(reverse('deck_detail', args=[deck.id]))
+        self.assertContains(response, 'Incompleto')
+        self.assertContains(response, 'O deck tem 91 cartas contando o comandante. Faltam 9')
+        self.assertNotContains(response, 'Fora das regras')
+
+    def test_vale_a_carta_e_nao_a_impressao(self):
+        oracle = uuid.uuid4()
+        gold = make_card('Anel Dourado', 'Artifact', commander_legal='not_legal', oracle_id=oracle)
+        make_card('Anel Dourado', 'Artifact', commander_legal='legal', oracle_id=oracle)
+        digital = make_card('Carta Digital', 'Artifact', commander_legal='not_legal', oracle_id=uuid.uuid4())
+        self.assertEqual(legal_status([gold, digital]), {gold.id: 'legal', digital.id: 'not_legal'})
+        deck = full_deck(self.ana, extra=[gold, digital])
+        check = revalidate(deck)
+        self.assertEqual(check.messages, ['"Carta Digital" não vale no Commander.'])
+        self.assertEqual(check.marks, {'Carta Digital': ['Não vale no Commander']})
+
+    def test_comandante_banido(self):
+        deck = full_deck(self.ana, commander=make_card('Chefe Banido', color_identity='G', commander_legal='banned'))
+        self.login(self.ana)
+        response = self.client.get(reverse('deck_detail', args=[deck.id]))
+        self.assertContains(response, 'Chefe Banido: Banida')
+        self.assertFalse(Deck.objects.get(id=deck.id).is_valid)
+
+    def test_deck_arquivado_fica_como_estava(self):
+        deck = full_deck(self.ana, extra=[make_card('Anel Proibido', 'Artifact', commander_legal='banned')])
+        Deck.objects.filter(id=deck.id).update(is_archived=True)
+        self.login(self.ana)
+        self.assertEqual(self.client.get(reverse('deck_detail', args=[deck.id])).status_code, 200)
+        self.assertTrue(Deck.objects.get(id=deck.id).is_valid)
+
+    def test_comando_que_confere_todos_os_decks(self):
+        deck = full_deck(self.ana, extra=[make_card('Anel Proibido', 'Artifact', commander_legal='banned')])
+        fine = full_deck(self.bia, name='Certo')
+        out = StringIO()
+        call_command('revalidate_decks', '--dry-run', stdout=out)
+        self.assertIn('pronto -> pendente', out.getvalue())
+        self.assertIn('2 deck(s) conferido(s), 1 mudariam.', out.getvalue())
+        self.assertTrue(Deck.objects.get(id=deck.id).is_valid)
+        call_command('revalidate_decks', stdout=StringIO())
+        self.assertFalse(Deck.objects.get(id=deck.id).is_valid)
+        self.assertTrue(Deck.objects.get(id=fine.id).is_valid)

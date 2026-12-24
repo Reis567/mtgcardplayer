@@ -14,6 +14,7 @@ from .models import Deck, DeckCard
 from engine.validators import (
     parse_decklist, validate_commander_deck, can_pair, pair_needs, is_background,
 )
+from .service import card_info, legal_status, revalidate
 
 
 class ParseDecklistView(View):
@@ -179,14 +180,7 @@ class DeckImportView(View):
             if not card:
                 card = Card.objects.filter(name__icontains=name).first()
             if card:
-                return {
-                    'name': card.name,
-                    'type_line': card.type_line,
-                    'oracle_text': card.oracle_text,
-                    'color_identity': card.color_identity,
-                    'colors': card.colors,
-                    'power': card.power,
-                }
+                return card_info(card, legal_status([card])[card.id])
             return None
 
         # O Background sempre fica como segundo comandante, nao importa a ordem do clique
@@ -277,7 +271,12 @@ class DeckDetailView(View):
 
         # Permitir visualizar qualquer deck
         deck = get_object_or_404(Deck, id=deck_id)
-        deck_cards = deck.cards.select_related('card').order_by('card__name')
+        deck_cards = list(deck.cards.select_related('card').order_by('card__name'))
+
+        # Regras e lista de banidas de hoje: marca as cartas com problema
+        check = revalidate(deck, deck_cards)
+        for dc in deck_cards:
+            dc.marks = check.marks.get(dc.card.name, ())
 
         # Agrupar cartas por tipo
         cards_by_type = {
@@ -370,6 +369,10 @@ class DeckDetailView(View):
         return render(request, 'decks/deck_detail.html', {
             'deck': deck,
             'deck_cards': deck_cards,
+            'check': check,
+            'commander_marks': [
+                (card.name, check.marks[card.name]) for card in (deck.commander, deck.partner_commander)
+                if card and card.name in check.marks],
             'history': history,
             'insights': insights,
             'match_page': match_page,

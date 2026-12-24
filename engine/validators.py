@@ -256,6 +256,16 @@ def calculate_color_identity(commander: dict, partner: Optional[dict] = None) ->
     return ''.join(c for c in 'WUBRG' if c in colors)
 
 
+def legality_error(card: dict, name: str) -> Optional[ValidationError]:
+    """Carta banida ou que nao vale no formato (commander_legal vem do Scryfall)"""
+    status = card.get('commander_legal')
+    if status == 'banned':
+        return ValidationError('BANNED_CARD', f'"{name}" est\u00e1 banida no Commander.', name)
+    if status == 'not_legal':
+        return ValidationError('NOT_LEGAL_CARD', f'"{name}" n\u00e3o vale no Commander.', name)
+    return None
+
+
 COLOR_WORDS = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
 
 
@@ -330,6 +340,12 @@ def validate_commander_deck(
                 partner_name
             ))
 
+    # Comandante banido ou fora do formato
+    for card in (commander, partner):
+        problem = legality_error(card, card.get('name') or '') if card else None
+        if problem:
+            errors.append(problem)
+
     # 3. Calcular identidade de cor
     color_identity = calculate_color_identity(commander, partner)
     color_identity_set = set(color_identity)
@@ -360,6 +376,10 @@ def validate_commander_deck(
         entry[1] += qty
         if entry[1] > qty:
             continue    # ja conferida na primeira vez que apareceu
+
+        problem = legality_error(card, shown)
+        if problem:
+            errors.append(problem)
 
         # Validar identidade de cor
         outside = _identity(card) - color_identity_set

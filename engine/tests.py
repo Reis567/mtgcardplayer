@@ -115,3 +115,27 @@ class SingletonTests(SimpleTestCase):
     def test_carta_desconhecida(self):
         result = check(filled([(1, 'Carta Inventada')]))
         self.assertEqual(codes(result), ['CARD_NOT_FOUND', 'INVALID_CARD_COUNT'])
+
+
+class LegalityTests(SimpleTestCase):
+    def catalog(self, **status):
+        cards = {key: dict(value) for key, value in BY_NAME.items()}
+        for name, value in status.items():
+            cards[name.replace('_', ' ')]['commander_legal'] = value
+        return lambda name: cards.get(name.lower())
+
+    def test_carta_banida_e_carta_fora_do_formato(self):
+        lookup_ = self.catalog(sol_ring='banned', llanowar_elves='not_legal', forest='legal')
+        result = validate_commander_deck(filled([(1, 'Sol Ring'), (1, 'Llanowar Elves')]), 'Chefe Verde', lookup_)
+        self.assertFalse(result.is_valid)
+        self.assertEqual(codes(result), ['BANNED_CARD', 'NOT_LEGAL_CARD'])
+        self.assertEqual(result.errors[0].message, '"Sol Ring" est\u00e1 banida no Commander.')
+        self.assertEqual(result.errors[1].card_name, 'Llanowar Elves')
+
+    def test_comandante_banido(self):
+        result = validate_commander_deck(filled([]), 'Chefe Verde', self.catalog(chefe_verde='banned'))
+        self.assertEqual(codes(result), ['BANNED_CARD'])
+        self.assertIn('Chefe Verde', result.errors[0].message)
+
+    def test_sem_informacao_de_legalidade_nao_acusa(self):
+        self.assertTrue(validate_commander_deck(filled([(1, 'Sol Ring')]), 'Chefe Verde', self.catalog(sol_ring='')).is_valid)
