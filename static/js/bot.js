@@ -969,8 +969,20 @@ const BT = (function () {
             && item.text.startsWith(`Combate: ${last.attacker_name} atacou ${last.defender_name}`);
     }
 
+    // O que a mesa abre para eu fazer a pendencia num toque (so quando a frase e para mim)
+    function todoGo(text) {
+        const player = me();
+        if (!player || !String(text).startsWith(player.nickname + ' ')) return null;
+        if (/\b(buscar|procurar|busca)\b.*\bbiblioteca\b/i.test(text)) return ['library', 'Abrir a biblioteca'];
+        return null;
+    }
+
     function todoHtml(item, withDone) {
-        return (item.todo || []).map(text => `<span class="bt-todo${doneTodo.has(item.id) ? ' is-done' : ''}">${UI.icon(doneTodo.has(item.id) ? 'check' : 'hand-pointing')}<span>${esc(text)}</span>${withDone && !doneTodo.has(item.id) && !IS_SPECTATOR ? `<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}">Feito</button>` : ''}</span>`).join('');
+        const open = withDone && !doneTodo.has(item.id) && !IS_SPECTATOR;
+        return (item.todo || []).map(text => {
+            const go = open ? todoGo(text) : null;
+            return `<span class="bt-todo${doneTodo.has(item.id) ? ' is-done' : ''}${go ? ' has-go' : ''}">${UI.icon(doneTodo.has(item.id) ? 'check' : 'hand-pointing')}<span>${esc(text)}</span>${open ? `<span class="bt-todo-acts">${go ? `<button type="button" class="bt-todo-ok is-go" data-todo="${go[0]}">${esc(go[1])}</button>` : ''}<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}">Feito</button></span>` : ''}</span>`;
+        }).join('');
     }
 
     function playHtml(item, group) {
@@ -992,7 +1004,7 @@ const BT = (function () {
         const again = isLastCombat(item) ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver a conta deste combate</button>` : '';
         return `<li class="bt-play${combat ? ' is-combat' : ''}${item.problem ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}">
             ${pic}
-            <span class="bt-play-tx"><span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon('arrow-right')}${marks}</span>` : ''}${todoHtml(item, true)}${unread}${again}</span></li>`;
+            <span class="bt-play-tx"><span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon('arrow-right')}${marks}</span>` : ''}${todoHtml(item, false)}${unread}${again}</span></li>`;
     }
 
     function playsHtml() {
@@ -1099,7 +1111,11 @@ const BT = (function () {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
         if (el.dataset.done) markDone(el.dataset.done);
-        else if (el.dataset.seat !== undefined) {
+        else if (el.dataset.todo === 'library') {
+            // a biblioteca inteira, para buscar a carta (a pendencia continua ate o "Feito")
+            closePlays();
+            sendAction('view_library');
+        } else if (el.dataset.seat !== undefined) {
             playsBox.seat = el.dataset.seat === '' ? null : Number(el.dataset.seat);
             paintPlays();
             const body = playsBox.root.querySelector('.bt-body');
