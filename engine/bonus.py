@@ -615,3 +615,11 @@ def _define(body):
 
 __all__ = ['Bonus', 'Grant', 'Group', 'Match', 'Count', 'read', 'parse_group', 'parse_match', 'parse_count', 'parse_when',
            'OTHER_SUBTYPES', 'KEYWORDS']
+
+
+def counted_boost(name, type_line, text):
+    """A aura ou o equipamento da um bonus que cresce com uma contagem que a mesa sabe fazer ("for each artifact you
+    control")? So os que ajudam a criatura: serve para o bot saber que a carta vale a pena."""
+    grants = read(name, type_line, text).attach
+    return any(grant.each is not None and grant.power >= 0 and grant.toughness >= 0 and grant.power + grant.toughness > 0
+               for grant in grants) and not any(grant.lose or grant.unread for grant in grants)

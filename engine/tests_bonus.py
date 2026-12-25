@@ -132,6 +132,21 @@ class ReadTests(TestCase):
             self.assertEqual([grant.unread for grant in grants], [True], text)
 
 
+class BotKnowsTests(TestCase):
+    """O bot joga a aura que cresce e equipa o que cresce; a que atrapalha ou que ele nao le, nao."""
+
+    def info(self, name):
+        type_line, text, cost = CARDS[name][:3]
+        return C.read(name, type_line, text, cost, 2, None, None, '')
+
+    def test_aura_contada_e_jogavel(self):
+        from engine.bot.brains import Medio
+        for name in ('All That Glitters', 'Ethereal Armor', 'Mantle of the Ancients'):
+            self.assertTrue(self.info(name).playable, name)
+        for name in ('All That Glitters', 'Blackblade Reforged', 'Cranial Plating'):
+            self.assertGreater(Medio.attach_bonus(self.info(name)), 0, name)
+
+
 class AttachStatsTests(StatsBase):
     def test_ethereal_armor_com_cinco_encantamentos(self):
         bear = self.put('Bear')

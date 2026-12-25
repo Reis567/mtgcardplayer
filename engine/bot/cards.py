@@ -1428,7 +1428,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         info.playable = False
         info.why_not = 'anulação (o bot não anula)' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
-                            or info.attach_each or info.attach_return):
+                            or info.attach_each or info.attach_return or _counted_aura(info, raw_text)):   # BONUS
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
     elif 'land' not in types and not mana_cost and not is_spell:
         info.playable, info.why_not = False, 'sem custo de mana'
@@ -1437,6 +1437,12 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
 
 _CHOOSE = re.compile(r'^Choose (one|two)( or both| or more)? —$')
 _CHOOSE_BOTH = re.compile(r'^Choose one\. If you control a commander as you cast this spell, you may choose both instead\.?$')
+
+
+def _counted_aura(info, text):
+    """BONUS: All That Glitters e parecidas (a conta esta em engine/bonus.py)."""
+    from engine.bonus import counted_boost
+    return counted_boost(info.name, info.type_line, text)
 
 
 def _read_spell(info, lines, roles):
