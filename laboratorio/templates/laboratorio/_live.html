@@ -1,0 +1,2 @@
+{# LABORATORIO: tudo o que muda enquanto as partidas chegam (servido na pagina e por lab_live) #}
+{% if r.kind == 'match' %}{% include 'laboratorio/_match.html' %}{% else %}{% include 'laboratorio/_compare.html' %}{% endif %}

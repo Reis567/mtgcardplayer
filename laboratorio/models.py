@@ -71,16 +71,24 @@ class Experiment(models.Model):
     o que foi medido, e a versao nova pode enfrentar exatamente os mesmos adversarios (`baseline`)."""
     QUEUED, RUNNING, DONE, CANCELLED, FAILED = 'queued', 'running', 'done', 'cancelled', 'failed'
     STATUS = [(QUEUED, 'Na fila'), (RUNNING, 'Jogando'), (DONE, 'Pronta'), (CANCELLED, 'Parada'), (FAILED, 'Falhou')]
-    DUEL, TABLE = 'duel', 'table'
-    MODES = [(DUEL, 'Um contra um'), (TABLE, 'Mesa de quatro')]
+    DUEL, TRIO, TABLE = 'duel', 'trio', 'table'
+    MODES = [(DUEL, 'Um contra um'), (TRIO, 'Mesa de três'), (TABLE, 'Mesa de quatro')]
+    MATCH, MATRIX, SWAP, PAIR, AMOUNT, COMBO = 'match', 'matrix', 'swap', 'pair', 'amount', 'combo'
+    KINDS = [(MATCH, 'Confronto'), (MATRIX, 'Todos contra todos'), (SWAP, 'Troca'), (PAIR, 'Dupla'), (AMOUNT, 'Quantidade'),
+             (COMBO, 'Combinações')]
+    FIRST = [('any', 'Reveza'), ('deck', 'O deck testado'), ('foe', 'Um adversário')]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(PlayerProfile, on_delete=models.CASCADE, related_name='experiments')
     deck = models.ForeignKey('decks.Deck', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     deck_name = models.CharField(max_length=100)
     mode = models.CharField(max_length=6, choices=MODES, default=DUEL)
+    kind = models.CharField(max_length=8, choices=KINDS, default=MATCH)
+    first = models.CharField(max_length=4, choices=FIRST, default='any')     # quem comeca as partidas
+    # O que se compara (ver laboratorio/planos.py); vazio no confronto
+    plan = models.JSONField(default=dict, blank=True)
     level = models.CharField(max_length=10)
-    games_total = models.PositiveSmallIntegerField()
+    games_total = models.PositiveSmallIntegerField()          # no maximo: a comparacao para antes quando ja da para concluir
     seed = models.PositiveIntegerField()
     # {'deck': lista, 'opponents': [lista, ...]}; ver laboratorio/lists.py
     lists = models.JSONField()
@@ -104,12 +112,18 @@ class ExperimentGame(models.Model):
     RESULTS = [(WIN, 'Venceu'), (LOSS, 'Perdeu'), (NONE, 'Sem vencedor')]
 
     experiment = models.ForeignKey(Experiment, on_delete=models.CASCADE, related_name='games')
-    number = models.PositiveSmallIntegerField()
+    number = models.PositiveSmallIntegerField()               # a ordem em que foi jogada
+    # Qual lista jogou e com que semente (planos.py): o mesmo bloco com listas diferentes e a mesma partida
+    arm = models.PositiveSmallIntegerField(default=0)
+    block = models.PositiveIntegerField(default=0)
     result = models.CharField(max_length=5, choices=RESULTS)
     # O que foi medido: ver laboratorio/collect.py
     data = models.JSONField(default=dict)
     seconds = models.FloatField(default=0)
+    # A partida contada lance a lance, comprimida (laboratorio/narrar.py); so nas que valem a pena rever
+    story = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['number']
-        constraints = [models.UniqueConstraint(fields=['experiment', 'number'], name='experiment_game_number')]
+        constraints = [models.UniqueConstraint(fields=['experiment', 'number'], name='experiment_game_number'),
+                       models.UniqueConstraint(fields=['experiment', 'arm', 'block'], name='experiment_game_block')]

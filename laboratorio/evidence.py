@@ -4,7 +4,7 @@
     dados = for_deck(deck)          # nunca levanta erro por falta de teste: volta com games = 0
 
     games, decided, wins   partidas jogadas, as que tiveram vencedor e as que este deck venceu
-    expected               vitorias que um deck igual aos outros teria (metade no 1x1, um quarto na mesa de quatro)
+    expected               vitorias que um deck igual aos outros teria (metade no 1x1, um terco na mesa de tres, um quarto na de quatro)
     low, high              faixa de 95% da chance real de vitoria (0 a 1), das partidas com vencedor
     tests, last_at         quantos testes entraram na conta e quando foi o ultimo
     enough                 ha partidas suficientes para dizer algo? (False: mostre so "ainda e cedo")
@@ -19,13 +19,14 @@
         p                  a chance corrigida de ser so sorte (1.0 quando nao houve amostra)
     }}
 
-So entram cartas que estao na lista de agora, e so partidas em que elas estavam no deck. Os numeros sao de
+So os Confrontos entram aqui (as outras experiencias jogam listas trocadas). So entram cartas que estao na lista de agora, e so partidas em que elas estavam no deck. Os numeros sao de
 bots jogando: servem de pista, nunca de prova sobre a mesa de verdade. Comparar `wins/seen` com `wins_missed/missed`
 a olho engana (partida longa mostra mais cartas); quem ja fez a conta certa e o `verdict`.
 """
 from . import numbers as N
 from .lists import trust
 from .models import Experiment, ExperimentGame
+from .planos import SEATS
 
 ENOUGH = 15            # partidas com vencedor
 MOST_GAMES = 600       # as mais novas: o bastante para a conta, sem pesar na pagina
@@ -52,7 +53,7 @@ def _signature(commander, partner, cards):
 
 def for_deck(deck):
     from cards.models import Card
-    tests = {test.pk: test for test in Experiment.objects.filter(deck=deck).order_by('-created_at')[:30]}
+    tests = {test.pk: test for test in Experiment.objects.filter(deck=deck, kind=Experiment.MATCH).order_by('-created_at')[:30]}
     if not tests:
         return empty()
     games = list(ExperimentGame.objects.filter(experiment__in=tests).order_by('-experiment__created_at', '-number').values_list(
@@ -71,7 +72,7 @@ def for_deck(deck):
     out = {**empty(), **_tally([result for _, result, _ in games])}
     used = [pk for pk in tests if any(pk == game[0] for game in games)]
     newest = tests[used[0]]
-    base = {pk: 0.5 if test.mode == Experiment.DUEL else 0.25 for pk, test in tests.items()}
+    base = {pk: 1 / SEATS[test.mode] for pk, test in tests.items()}
     cards = {}
     rows = []                      # partidas com vencedor, para a conta de cada carta
     for pk, result, data in games:

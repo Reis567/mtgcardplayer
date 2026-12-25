@@ -1,0 +1,1 @@
+{% for turn in turns %}<div class="lb-turn"><h4>Turno {{ turn.turn }} da mesa</h4><ul>{% for text, mine in turn.lines %}<li{% if mine %} class="is-mine"{% endif %}>{{ text }}</li>{% endfor %}</ul></div>{% empty %}<p class="muted">Nada mudou.</p>{% endfor %}
