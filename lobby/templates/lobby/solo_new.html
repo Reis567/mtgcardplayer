@@ -72,13 +72,16 @@
     .limits-note { margin: 12px 0 0; font-size: .84rem; color: var(--bone-3); }
     .limits-box > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; cursor: pointer; }
     .limits-box > summary::-webkit-details-marker { display: none; }
-    .limits-box > summary h2 { margin: 0; }
+    .limits-box > summary h2 { flex: 1; min-width: 0; margin: 0; }
+    .limits-count { flex: none; font-size: .8rem; font-weight: 700; color: var(--bone-3); }
+    .limits-box[open] .limits-count { display: none; }
     .limits-box[open] > summary { margin-bottom: 12px; }
     .limits-box .limits-caret { flex: none; color: var(--bone-3); transition: transform .15s; }
     .limits-box[open] .limits-caret { transform: rotate(180deg); }
 
-    /* Comecar */
-    .solo-start { display: flex; align-items: center; gap: 18px; margin-top: 22px; padding: 16px 20px; }
+    /* Comecar: a barra fica presa embaixo da janela (computador e celular), entao "Voce contra ..." e o
+       botao estao sempre a vista, com um bot ou com tres, sem atravessar a pagina */
+    .solo-start { position: sticky; bottom: 12px; z-index: 30; display: flex; align-items: center; gap: 18px; margin-top: 22px; padding: 14px 20px; background: var(--ink-3); border-color: var(--tinta); }
     .solo-start > .icon { color: var(--brass); }
     .solo-start-text { flex: 1; min-width: 0; }
     .solo-start-text strong { display: block; font-size: 1.05rem; }
@@ -122,7 +125,7 @@
         .speed span { display: flex; align-items: baseline; gap: 10px; }
         .speed small { margin: 0; }
         /* celular: o botao de comecar fica preso embaixo, a pagina inteira nao precisa ser atravessada */
-        .solo-start { position: sticky; bottom: 8px; z-index: 30; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+        .solo-start { bottom: 8px; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
         .solo-start > .icon { display: none; }
         .solo-start-text strong { font-size: .95rem; }
         .solo-start-text span { display: none; }
@@ -170,8 +173,8 @@
                 </div>
                 <p class="limits-note">Dá para mudar o ritmo, pausar os bots ou forçar um bot a passar a qualquer momento, dentro da partida.</p>
             </section>
-            <details class="panel limits-box" id="soloLimits" open>
-                <summary><h2>{% icon 'info' %} O que o bot ainda não faz</h2>{% icon 'caret-down' 'limits-caret' %}</summary>
+            <details class="panel limits-box" id="soloLimits">
+                <summary><h2>{% icon 'info' %} O que o bot ainda não faz</h2><span class="limits-count">{{ limits|length }} pontos</span>{% icon 'caret-down' 'limits-caret' %}</summary>
                 <ul class="limits">
                     {% for line in limits %}<li>{% icon 'minus-circle' %}<span>{{ line }}</span></li>{% endfor %}
                 </ul>
@@ -315,8 +318,6 @@
     }
 
     // ---- janela de escolha de deck
-    const limitsBox = document.getElementById('soloLimits');
-    if (limitsBox && window.matchMedia('(max-width: 640px)').matches) limitsBox.removeAttribute('open');
     const modal = document.getElementById('pickModal');
     const list = document.getElementById('pickList');
     const search = document.getElementById('pickSearch');
