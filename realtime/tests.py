@@ -272,7 +272,8 @@ class GameSocketTests(TransactionTestCase):
             self.assertEqual(error['code'], 'too_big')
             # O outro jogador segue na mesa
             await b.send_json_to({'action': 'ping', 't': 5})
-            self.assertEqual((await self.read_until(b, 'pong'))['t'], 5)
+            # (antes do pong ha ate um aviso por jogada aceita na fila dele)
+            self.assertEqual((await self.read_until(b, 'pong', limit=2 * total))['t'], 5)
         self.run_async(body)
 
     def test_conexao_muda_e_derrubada_e_os_outros_ficam_sabendo(self):
