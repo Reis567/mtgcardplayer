@@ -457,7 +457,8 @@ class BuildTests(Base):
 
     def test_deck_gravado_tem_a_pilha_inteira(self):
         saved = {}
-        with mock.patch.object(bridge, 'save_deck', side_effect=lambda event, seat, main, side: saved.update({seat.player_id: (main, side)})):
+        with mock.patch.object(bridge, 'save_deck', side_effect=lambda event, seat, main, side: saved.update({seat.player_id: (main, side)})), \
+                mock.patch.object(bridge, 'start_tournament'):
             self.ready_all()
         for person in (self.ana, self.beto):
             main, side = saved[person.pk]
