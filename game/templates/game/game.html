@@ -13007,7 +13007,8 @@
                     const keep = ctx.zone === 'battlefield' && ctx.mine;
                     closeSheet('card');
                     if (keep) { selectedCards.add(id); updateCardSelectionVisual(); }
-                    fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2);
+                    // PASTAS: depois deste clique, senao ele mesmo fecha o menu que acabou de abrir
+                    setTimeout(() => fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2), 0);
                 }
             }
 
@@ -13081,7 +13082,7 @@
                 } else if (kind === 'more') {
                     const node = cardNode([...selectedCards][0]);
                     endMulti(false);
-                    if (node) fireMenu(node, window.innerWidth / 2, window.innerHeight / 2);
+                    if (node) setTimeout(() => fireMenu(node, window.innerWidth / 2, window.innerHeight / 2), 0);   // PASTAS: idem
                 } else if (kind === 'attack') {
                     endMulti(false);
                     BT.openAttack();   // o painel abre com as selecionadas marcadas
