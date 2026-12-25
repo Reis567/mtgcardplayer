@@ -172,5 +172,82 @@
         document.querySelectorAll('details.menu[open]').forEach(function (menu) { menu.removeAttribute('open'); });
     });
 
-    window.UI = { escapeHtml: escapeHtml, icon: icon, avatar: avatar, initials: initials, mana: mana, pips: pips, art: art, toast: toast, csrfToken: csrfToken, confirm: confirmDialog };
+    /* ---- PORTUGUES: "Voce quis dizer", para a busca que nao achou nada ---- */
+
+    /* Titulo das sugestoes de uma lista: o servidor marca com `maybe` as cartas de nome parecido */
+    function maybe(results) {
+        return results && results[0] && results[0].maybe ? '<div class="maybe-head">Nada com esse nome. Você quis dizer:</div>' : '';
+    }
+
+    function plain(text) {
+        return String(text || '').normalize('NFD').replace(/[\u0300-\u036f'\u2019]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    /* Letras trocadas, a mais, a menos ou duas vizinhas invertidas (cards/typo.py faz a mesma conta) */
+    function distance(a, b) {
+        var before, row = [];
+        for (var k = 0; k <= b.length; k++) row.push(k);
+        for (var i = 1; i <= a.length; i++) {
+            var next = [i];
+            for (var j = 1; j <= b.length; j++) {
+                var cost = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cost = Math.min(cost, before[j - 2] + 1);
+                next.push(cost);
+            }
+            before = row; row = next;
+        }
+        return row[b.length];
+    }
+
+    /* Nomes parecidos com o termo entre os que ja estao na tela. names: [[nome, nome em portugues]] */
+    function near(term, names, limit) {
+        var words = plain(term).split(' ').filter(Boolean);
+        if (!words.length || words.join('').length < 3) return [];
+        var found = {};
+        names.forEach(function (pair) {
+            pair.forEach(function (name) {
+                var has = plain(name).split(' ').filter(Boolean);
+                if (!has.length) return;
+                var total = 0.15 * Math.max(0, has.length - words.length);
+                for (var i = 0; i < words.length && total < 9; i++) {
+                    var word = words[i];
+                    var most = word.length < 3 ? 0 : word.length < 7 ? 1 : 2;
+                    var best = 9;
+                    has.forEach(function (other) {
+                        if (Math.abs(other.length - word.length) > most) return;
+                        var cost = distance(word, other);
+                        if (cost <= most) best = Math.min(best, cost + (cost && word[0] !== other[0] ? 0.3 : 0));
+                    });
+                    total += best;
+                }
+                if (total < 9 && !(found[pair[0]] <= total)) found[pair[0]] = total;
+            });
+        });
+        return Object.keys(found).sort(function (a, b) { return found[a] - found[b]; }).slice(0, limit || 3);
+    }
+
+    /* "Voce quis dizer X?" embaixo de um filtro que ficou vazio; tocar no nome refaz o filtro */
+    function tryNames(box, input, names) {
+        var close = near(input.value, names, 2);
+        if (!close.length) return;
+        var line = document.createElement('p');
+        line.className = 'did-you-mean';
+        line.append('Você quis dizer ');
+        close.forEach(function (name, i) {
+            if (i) line.append(' ou ');
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = name;
+            button.addEventListener('click', function () {
+                input.value = name;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            line.append(button);
+        });
+        line.append('?');
+        box.append(line);
+    }
+
+    window.UI = { escapeHtml: escapeHtml, icon: icon, avatar: avatar, initials: initials, mana: mana, pips: pips, art: art, toast: toast, csrfToken: csrfToken, confirm: confirmDialog,
+                  maybe: maybe, near: near, tryNames: tryNames };
 })();

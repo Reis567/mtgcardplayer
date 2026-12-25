@@ -855,11 +855,13 @@
     /* ---- Filtro por nome ---- */
     var cardFilter = document.getElementById('cardFilter');
     cardFilter.addEventListener('input', function () {
-        var term = cardFilter.value.trim().toLowerCase();
+        // PORTUGUES: vale o nome nas duas linguas, com ou sem acento
+        var plain = function (text) { return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+        var term = plain(cardFilter.value.trim());
         document.querySelectorAll('.tab-panel .decklist').forEach(function (list) {
             var shown = 0;
             list.querySelectorAll('.card-row').forEach(function (row) {
-                var match = !term || row.dataset.name.indexOf(term) !== -1;
+                var match = !term || plain(row.dataset.name).indexOf(term) !== -1;
                 row.hidden = !match;
                 if (row.parentElement.classList.contains('card-line')) row.parentElement.hidden = !match;
                 if (match) shown++;
@@ -868,7 +870,11 @@
                 block.hidden = !block.querySelector('.card-row:not([hidden])');
             });
             var none = list.parentElement.querySelector('.decklist-none');
-            if (none) none.hidden = shown > 0;
+            if (none) {
+                none.hidden = shown > 0;
+                none.textContent = none.dataset.text = none.dataset.text || none.textContent;
+                if (!shown) UI.tryNames(none, cardFilter, Array.prototype.map.call(list.querySelectorAll('.card-row'), function (row) { return [row.querySelector('.card-row-name').textContent, row.dataset.name.split(' | ')[1]]; }));
+            }
             list.hidden = shown === 0;
         });
     });

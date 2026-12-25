@@ -3,9 +3,9 @@ import re
 import time
 from collections import Counter
 
-from django.db.models import Count
+from django.db.models import Count, Q
 
-from cards import printings
+from cards import portugues, printings
 
 from .models import Combo, ComboCard
 
@@ -158,7 +158,8 @@ def search(text='', colors='', size=''):
     """Combos com todas as cartas procuradas (separadas por +), nas cores e no tamanho pedidos."""
     combos = Combo.objects.all()
     for name in [part.strip() for part in text.split('+') if part.strip()][:4]:
-        combos = combos.filter(id__in=ComboCard.objects.filter(name__icontains=name).values('combo_id'))
+        combos = combos.filter(id__in=ComboCard.objects.filter(
+            Q(name__icontains=name) | portugues.name_q(name)).values('combo_id'))
     colors = [c for c in 'WUBRG' if c in colors]
     if colors:
         for other in 'WUBRG':

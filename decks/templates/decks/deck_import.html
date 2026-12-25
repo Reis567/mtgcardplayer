@@ -581,11 +581,11 @@ Sideboard
                     if (current !== seekRequest) return;
                     var results = data.results || [];
                     results.forEach(function (card) { optionCards[card.id] = card; });
-                    list.innerHTML = results.length ? results.map(function (card) {
+                    list.innerHTML = results.length ? UI.maybe(results) + results.map(function (card) {
                         return '<div class="suggest-item" role="option" data-pick="' + card.id + '">' +
                             (card.image_small ? '<img src="' + esc(card.image_small) + '" alt="">' : '') +
                             '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + esc(card.name) + '</span>' +
-                            '<small class="truncate">' + esc(card.type_line) + '</small></span>' + flagHtml(card) + '</div>';
+                            '<small class="truncate">' + esc((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + card.type_line) + '</small></span>' + flagHtml(card) + '</div>';
                     }).join('') : '<div class="hint" style="padding: 12px">Nenhuma carta com esse nome.</div>';
                     list.hidden = false;
                 })
@@ -659,6 +659,8 @@ Sideboard
         return false;
     }
 
+    function namesOf(cards) { return cards.map(function (card) { return [card.name, card.name_pt]; }); }
+
     function emptyGrid(message) {
         grid.innerHTML = '<p class="muted" style="grid-column: 1 / -1; margin: 0; padding: 20px 0">' + esc(message) + '</p>';
     }
@@ -672,14 +674,16 @@ Sideboard
             return;
         }
 
-        var searchTerm = searchInput.value.trim().toLowerCase();
+        var plain = function (text) { return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+        var searchTerm = plain(searchInput.value.trim());
         var candidates = parsedCards.filter(isCommanderCandidate);
         var showingAll = candidates.length === 0;
         var cardsToShow = showingAll ? parsedCards : candidates;
-        var filtered = cardsToShow.filter(function (card) { return card.name.toLowerCase().includes(searchTerm); });
+        var filtered = cardsToShow.filter(function (card) { return plain(card.name + '\n' + (card.name_pt || '')).includes(searchTerm); });
 
         if (!filtered.length) {
             emptyGrid(searchTerm ? 'Nenhuma carta com esse nome.' : 'Nenhuma carta disponível para seleção.');
+            if (searchTerm) UI.tryNames(grid, searchInput, namesOf(cardsToShow));
             return;
         }
 
