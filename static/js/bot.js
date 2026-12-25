@@ -647,7 +647,7 @@ const BT = (function () {
     // "Jogadas": rever o que os bots fizeram, turno a turno. Com pendencia para mim, o botao chama.
     function playsButton() {
         if (!bot().started) return '';
-        const todo = pendingTodo().length;
+        const todo = pendingCount();
         if (todo) return `<button type="button" class="bt-btn is-todo" data-bt="plays" title="O bot deixou ${plural(todo, 'coisa', 'coisas')} para você fazer à mão: veja qual">${UI.icon('hand-pointing')}<span>A fazer</span><b>${todo}</b></button>`;
         return `<button type="button" class="bt-btn is-plays" data-bt="plays" title="Jogadas dos bots, turno a turno: o que cada um jogou, em quem e o combate">${UI.icon('clock-counter-clockwise')}<span>Jogadas</span></button>`;
     }
@@ -1006,13 +1006,28 @@ const BT = (function () {
     // O que o bot deixou para eu fazer a mao e ainda nao dei por feito
     function pendingTodo() {
         if (IS_SPECTATOR) return [];
-        return plays.filter(item => (item.todo || []).length && !doneTodo.has(item.id)).slice(-6);
+        return plays.filter(item => openTodo(item).length).slice(-6);
+    }
+
+    // uma linha pode trazer varias coisas a fazer ("3 gatilhos para voce aplicar"): cada uma tem o seu "Feito"
+    // (doneTodo guarda o id da jogada, tudo feito, ou "id#n", so aquela)
+    function todoDone(item, index) {
+        return doneTodo.has(item.id) || doneTodo.has(`${item.id}#${index}`);
+    }
+
+    function openTodo(item) {
+        return (item.todo || []).filter((text, index) => !todoDone(item, index));
+    }
+
+    function pendingCount() {
+        return pendingTodo().reduce((sum, item) => sum + openTodo(item).length, 0);
     }
 
     function markDone(id) {
         doneTodo.add(String(id));
         savePlays();
-        if (feedBox) [...feedBox.children].forEach(node => { if (node.dataset.id === String(id)) dropTick(node); });
+        const play = plays.find(item => item.id === String(id).split('#')[0]);
+        if (feedBox && play && !openTodo(play).length) [...feedBox.children].forEach(node => { if (node.dataset.id === play.id) dropTick(node); });
         paintDock();
         paintPlays();
     }
@@ -1041,10 +1056,11 @@ const BT = (function () {
     }
 
     function todoHtml(item, withDone) {
-        const open = withDone && !doneTodo.has(item.id) && !IS_SPECTATOR;
-        return (item.todo || []).map(text => {
+        return (item.todo || []).map((text, index) => {
+            const done = todoDone(item, index);
+            const open = withDone && !done && !IS_SPECTATOR;
             const go = open ? todoGo(text) : null;
-            return `<span class="bt-todo${doneTodo.has(item.id) ? ' is-done' : ''}${go ? ' has-go' : ''}">${UI.icon(doneTodo.has(item.id) ? 'check' : 'hand-pointing')}<span>${esc(text)}</span>${open ? `<span class="bt-todo-acts">${go ? `<button type="button" class="bt-todo-ok is-go" data-todo="${go[0]}">${esc(go[1])}</button>` : ''}<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}">Feito</button></span>` : ''}</span>`;
+            return `<span class="bt-todo${done ? ' is-done' : ''}${go ? ' has-go' : ''}">${UI.icon(done ? 'check' : 'hand-pointing')}<span>${richText(text)}</span>${open ? `<span class="bt-todo-acts">${go ? `<button type="button" class="bt-todo-ok is-go" data-todo="${go[0]}">${esc(go[1])}</button>` : ''}<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}#${index}">Feito</button></span>` : ''}</span>`;
         }).join('');
     }
 
@@ -1063,14 +1079,14 @@ const BT = (function () {
             ? `<img class="bt-pic is-mark${!IS_SPECTATOR && Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" loading="lazy" data-big="${esc(bigOf(mark.image))}">`
             : `<span class="bt-pic is-mark is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
         const unread = (item.unread || []).length
-            ? `<details class="bt-unread"><summary>${UI.icon('book-open')}Texto que o bot não aplicou (confira)</summary>${item.unread.map(line => `<p>${esc(line)}</p>`).join('')}</details>` : '';
+            ? `<details class="bt-unread"><summary>${UI.icon('book-open')}Texto que o bot não aplicou (confira)</summary>${item.unread.map(line => `<p>${richText(line)}</p>`).join('')}</details>` : '';
         const pic = item.image
             ? `<img class="bt-pic is-play" src="${esc(item.image)}" alt="" loading="lazy" data-big="${esc(bigOf(item.image))}">`
             : `<span class="bt-pic is-play is-blank">${UI.icon(combat ? 'sword' : (isProblem(item) ? 'warning' : 'robot'))}</span>`;
         const again = isLastCombat(item) ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver a conta deste combate</button>` : '';
         const tags = tagsHtml(item);
         // gatilho aplicado: a frase da carta, para dar para conferir o que o bot leu
-        const why = trigger && trigger.applied && trigger.text ? `<small class="bt-trig">${esc(trigger.text)}</small>` : '';
+        const why = trigger && trigger.applied && trigger.text ? `<small class="bt-trig">${richText(trigger.text)}</small>` : '';
         return `<li class="bt-play${combat ? ' is-combat' : ''}${isProblem(item) ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}${info ? ' is-counter' : ''}${counterMine(item) ? ' is-mine' : ''}${item.countered ? ' is-countered' : ''}">
             ${pic}
             <span class="bt-play-tx">${tags ? `<span class="bt-tags">${tags}</span>` : ''}<span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon(info ? 'prohibit' : 'arrow-right')}${marks}</span>` : ''}${why}${todoHtml(item, false)}${unread}${again}</span></li>`;
@@ -1087,7 +1103,7 @@ const BT = (function () {
             ${bots.map(player => `<button type="button" role="tab" aria-selected="${seat === player.seat_position}" class="${seat === player.seat_position ? 'is-on' : ''}" data-seat="${player.seat_position}">${avatarHtml(player, 'xs')}<span>${esc(String(player.nickname).replace(/^Bot\s+/i, ''))}</span></button>`).join('')}
         </div>` : '';
         const pending = pendingTodo();
-        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão${pending.length > 1 ? `<button type="button" class="bt-link" data-bt="done-all">${UI.icon('check')}Tudo feito</button>` : ''}</h4>
+        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão${pendingCount() > 1 ? `<button type="button" class="bt-link" data-bt="done-all">${UI.icon('check')}Tudo feito</button>` : ''}</h4>
             ${pending.map(item => `<div class="bt-pending-row">${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : ''}<span class="bt-pending-tx">${todoHtml(item, true)}<small>Turno ${item.turn} · ${esc(item.card || item.text.slice(0, 60))}</small></span></div>`).join('')}</div>` : '';
         const body = turns.length ? turns.map(group => {
             const owner = group.owner !== null ? findPlayerBySeat(group.owner) : null;
@@ -1182,7 +1198,7 @@ const BT = (function () {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
         if (el.dataset.done) markDone(el.dataset.done);
-        else if (el.dataset.bt === 'done-all') plays.filter(item => (item.todo || []).length && !doneTodo.has(item.id)).forEach(item => markDone(item.id));
+        else if (el.dataset.bt === 'done-all') plays.filter(item => openTodo(item).length).forEach(item => markDone(item.id));
         else if (el.dataset.todo === 'library') {
             // a biblioteca inteira, para buscar a carta (a pendencia continua ate o "Feito")
             closePlays();
@@ -1246,7 +1262,7 @@ const BT = (function () {
             const marks = (item.marks || []).slice(0, 4).map((mark, index) => mark.image
                 ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(bigOf(mark.image))}">`
                 : `<span class="bt-pic is-mini is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
-            const todoBits = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}<span>${esc(text)}</span></span>`).join('');
+            const todoBits = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}<span>${richText(text)}</span></span>`).join('');
             node.innerHTML = `
                 ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : `<span class="bt-pic is-blank">${UI.icon(problem ? 'warning' : (combatLine ? 'sword' : (info ? 'prohibit' : 'robot')))}</span>`}
                 <span class="bt-tick-tx">${info ? counterHtml(item) : `<span>${richText(feedText(item))}</span>`}${marks ? `<span class="bt-marks">${info ? UI.icon('prohibit') : ''}${marks}</span>` : ''}${todoBits}
