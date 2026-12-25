@@ -1066,6 +1066,12 @@ def people_state(game, table, players):
         return {'gente': None}
 
 
+def rematch_state(game):
+    """FIM: a sala "Jogar de novo com a turma" desta partida (None: nao oferece)."""
+    from lobby import revanche
+    return revanche.state(game)
+
+
 def spells_state(table, objects, cards, seat_of):
     """MAGICA: as instantaneas e feiticos que esperam no campo o Resolver de quem jogou."""
     from game import magica
@@ -2141,6 +2147,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
                 **spells_state(table_now, objects, cards, seat_of),  # MAGICA
                 **people_state(game, table_now, players),  # GENTE
+                'revanche': rematch_state(game),  # FIM
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
