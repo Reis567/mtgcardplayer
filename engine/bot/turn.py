@@ -19,6 +19,7 @@ from dataclasses import replace
 
 from . import seats as S
 from . import fight
+from . import memory        # CEREBRO: o que e publico sobre os outros
 from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
 from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
@@ -358,9 +359,31 @@ class Turn:
         return False
 
     # ---- jogadas
+    def replan(self, view):
+        """CEREBRO: cada passo ja le a mesa de novo; o que atravessa o turno e o que ficou guardado (instantaneas e a
+        mana delas). Se a mesa mudou por fora do plano (carta mostrada, conjurada ou anulada, vida, mana aberta de
+        alguem, permanente que saiu), isso e largado e decidido outra vez."""
+        if not getattr(self.brain, 'reads', False):
+            return
+        now = memory.signature(view)
+        if self.me.get('held') or self.me.get('reserved') or self.me.get('guard') == self.game.turn_number:
+            if memory.changed(self.me.get('sig'), now):
+                self.save(held=[], reserved=[], guard=None)
+        self.save(sig=now)
+
+    def leave_open(self, view):
+        """CEREBRO: o que qualquer um ve quando ele passa a vez com mana de pe. Sai sempre que sobra (com ou sem
+        resposta na mao), para nao entregar nada."""
+        if self.level not in instant.LEVELS:
+            return
+        amount = Wallet(self.game, self.gp).capacity
+        if amount >= 2:
+            self.say('%s deixou %d de mana aberta' % (self.actor.nick, amount), open=amount)
+
     def pick(self, view):
         from game.models import GameObject
         # Instantanea que o nivel deixou para fora da vez: fica na mao e as fontes dela ficam guardadas
+        self.replan(view)
         held = set(self.me.get('held') or ())
         reserved = frozenset(self.me.get('reserved') or ())
         reserved = instant.reserve_counter(self, view, reserved)     # CEREBRO: mana de pe para a anulacao da mao
@@ -683,6 +706,7 @@ class Turn:
                 self.say('%s descartou %d carta%s (limite de 7 na mão): %s' % (
                     self.actor.nick, len(gone), '' if len(gone) == 1 else 's', ', '.join(card.name for card in gone)))
         self.save(stuck=[perm.id for perm in self.view().of(self.seat) if perm.tapped and perm.info.stays_tapped])     # bot-cartas
+        self.leave_open(view)                           # CEREBRO
         empty_pool(self.game.id, self.seat)
         self.actor.ok('next_turn', {})
         return 'acted'
