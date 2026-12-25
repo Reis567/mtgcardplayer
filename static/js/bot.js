@@ -1231,7 +1231,7 @@ const BT = (function () {
             // Nenhum aviso fica preso: o que pede algo de mim dura mais e, quando sai, continua em "A fazer"
             const long = mine || todo || problem;
             const node = document.createElement('div');
-            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '') + (info ? ' is-counter' : '');
+            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '') + (info ? ' is-counter' : '') + (todo ? ' has-todo' : '');
             node.dataset.id = String(item.id);
             const marks = (item.marks || []).slice(0, 4).map((mark, index) => mark.image
                 ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(bigOf(mark.image))}">`
@@ -1240,6 +1240,7 @@ const BT = (function () {
             node.innerHTML = `
                 ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : `<span class="bt-pic is-blank">${UI.icon(problem ? 'warning' : (combatLine ? 'sword' : (info ? 'prohibit' : 'robot')))}</span>`}
                 <span class="bt-tick-tx">${info ? counterHtml(item) : `<span>${richText(feedText(item))}</span>`}${marks ? `<span class="bt-marks">${info ? UI.icon('prohibit') : ''}${marks}</span>` : ''}${todoBits}
+                    ${(item.todo || []).length > 1 ? `<small class="bt-more">e mais ${item.todo.length - 1}: toque para ver</small>` : ''}
                     ${(item.unread || []).length ? `<small>${UI.icon('book-open')}Tem texto que o bot não aplica: toque para ver.</small>` : ''}</span>
                 ${long ? `<button type="button" class="bt-x" data-bt="ok" aria-label="${todo ? 'Feito' : 'Entendi'}" title="${todo ? 'Já fiz' : 'Entendi'}">${UI.icon('check')}</button>` : ''}`;
             feedBox.appendChild(node);

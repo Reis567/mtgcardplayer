@@ -490,10 +490,20 @@ body:has(.mulligan-modal.show) .bt-start, body:has(.cf-dialog) .bt-start { displ
 .bt-panel.is-sheet .bt-targets button { height: 44px; }
 .bt-panel.is-sheet .bt-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 2px; font-size: .82rem; }
 body.tq .cf-mark.bt-mark { height: 20px; font-size: .66rem; }
+small.bt-more { display: none; }
 @media (max-width: 700px) {
     /* celular: os avisos ficam embaixo, acima das zonas (e da doca do bot), nunca sobre a vida e os jogadores */
     .bt-ticker { top: auto; right: 8px; left: 8px; bottom: calc(var(--tq-zones-h, 76px) + 76px); width: auto; max-width: none; justify-content: flex-end; }
     .bt-tick { padding: 6px 8px; font-size: .78rem; }
+    /* baixos, para nao tapar o meu campo: o texto inteiro esta em "Jogadas" (tocar no aviso) e em "A fazer" */
+    .bt-tick-tx > span:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .bt-tick .bt-todo { padding-top: 2px; padding-bottom: 2px; }
+    .bt-tick .bt-todo > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .bt-tick .bt-todo ~ .bt-todo { display: none; }
+    .bt-tick-tx > small.bt-more { display: flex; }
+    /* texto cortado nao se da por feito daqui: o toque abre "Jogadas", com a frase inteira e o "Feito" */
+    .bt-tick.has-todo .bt-x { display: none; }
+    .bt-tick:not(.is-counter) .bt-marks { display: none; }
     .bt-start { left: 50%; bottom: calc(var(--tq-zones-h, 76px) + var(--hand-h, 110px) + 16px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; gap: 10px 12px; padding: 12px; }
     .bt-start-ico { width: 40px; height: 40px; }
     .bt-start-acts { flex: 1 1 100%; }
