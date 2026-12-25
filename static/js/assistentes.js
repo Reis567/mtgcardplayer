@@ -32,6 +32,7 @@ const AS = (function () {
     let menuRow = false;     // menu do fundo do meu campo sendo montado agora
     const seen = new Set();  // lembretes que o jogador ja viu na lista (o botao so chama atencao para os novos)
     const amounts = {};      // quantidade digitada em cada sugestao de marcador que pergunta
+    const remMana = {};      // {id do lembrete: posicao da mana escolhida}
     const remTargets = {};   // jogador escolhido em cada lembrete cujo efeito pede um: {id: {posicao: assento}}
     const remCards = {};     // cartas que podem ser o alvo de cada lembrete: {id: {posicao: [carta]}} (o servidor diz)
     const expanded = new Set();   // lembretes de texto longo que o jogador abriu inteiros
@@ -543,6 +544,11 @@ const AS = (function () {
         return alive;
     }
 
+    // "add one mana of any color" num gatilho: a cor e sempre do jogador
+    function choosesMana(effect) {
+        return effect.kind === 'mana' && (effect.options || []).length > 1;
+    }
+
     // {posicao: assento} dos efeitos do lembrete que pedem jogador; null enquanto faltar escolher algum
     function reminderTargets(item) {
         const picked = remTargets[item.id] || {};
@@ -555,6 +561,7 @@ const AS = (function () {
             // "If you do": sem o efeito de antes, este tambem fica de fora
             if (effect.linked && broken) return;
             broken = false;
+            if (choosesMana(effect) && remMana[item.id] === undefined) { missing = true; return; }
             if ((!effect.who && !picks(effect)) || effect.card) { rest += 1; return; }
             const choices = reminderChoices(item, effect);
             const valid = choices.includes(picked[position]) || aimCards(item, position).some(card => card.id === picked[position]);
@@ -707,8 +714,9 @@ const AS = (function () {
             const active = scry ? !box.later.has(effect.i) : applied.has(effect.i);
             let extra = '';
             if (effect.kind === 'mana' && (effect.options || []).length > 1) {
-                const now = Number((box.request.mana_pick || {})[effect.i] || 0);
-                extra = `<div class="ap-opts">${effect.options.map((option, position) =>
+                // mana que o texto nao diz qual e ("da cor escolhida"): a tela nao marca nenhuma por conta propria
+                const now = effect.pick === null || effect.pick === undefined ? -1 : Number(effect.pick);
+                extra = `${now < 0 && active ? '<span class="as-ask">Escolha a mana:</span>' : ''}<div class="ap-opts">${effect.options.map((option, position) =>
                     `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
             }
             if (picks(effect)) {
@@ -782,8 +790,15 @@ const AS = (function () {
     }
 
     // Efeito marcado para aplicar que pede um jogador e ainda nao tem
+    // mana que so o jogador sabe qual e, ainda sem escolha
+    function missingMana() {
+        const applied = new Set((box.request && box.request.apply) || []);
+        return !!box.preview && (box.preview.effects || []).some(effect => effect.kind === 'mana' && effect.pick === null && applied.has(effect.i));
+    }
+
     function missingTarget() {
         const preview = box.preview;
+        if (missingMana()) return true;
         const applied = new Set((box.request && box.request.apply) || []);
         return !!preview && (preview.effects || []).some(effect => Array.isArray(effect.choices) && (effect.choices.length || (effect.cards || []).length)
             && applied.has(effect.i) && (effect.target === null || effect.target === undefined));
@@ -802,7 +817,7 @@ const AS = (function () {
         const canEdit = preview && preview.mana && !preview.mana.manual && !box.request.mana_by_hand;
         return `${head(box.image, box.name, cost)}<div class="ap-body">${abilityBody()}</div>
             <div class="ap-foot">
-                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : (missingTarget() ? 'Escolha o alvo do efeito' : 'Confirmar e ativar')}</span>${box.busy || missingTarget() ? '' : '<kbd>Enter</kbd>'}</button>
+                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : (missingTarget() ? (missingMana() ? 'Escolha a mana' : 'Escolha o alvo do efeito') : 'Confirmar e ativar')}</span>${box.busy || missingTarget() ? '' : '<kbd>Enter</kbd>'}</button>
                 ${canEdit ? `<button type="button" class="ap-btn" data-act="edit" ${lock} aria-pressed="${box.edit}">${box.edit ? 'Ver o resumo' : 'Alterar pagamento'}</button>` : ''}
                 ${box.back ? `<button type="button" class="ap-btn" data-act="back" ${lock}>Outra habilidade</button>` : ''}
                 <button type="button" class="ap-btn" data-act="close" title="Cancelar (Esc)">Cancelar</button>
@@ -1301,7 +1316,7 @@ const AS = (function () {
     function quickApply(item) {
         if (!isNow(item) || item.modes || item.hit === 2 || item.cond || item.check) return false;
         if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
-        if (!applyLabel(item) || reminderTargets(item) === null) return false;
+        if (!applyLabel(item) || reminderTargets(item) === null || (item.fx || []).some(choosesMana)) return false;
         if (item.ask || (item.fx || []).some(effect => picks(effect) && !effect.card)) return false;
         if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
         return !wouldDie(item);
@@ -1341,6 +1356,11 @@ const AS = (function () {
         }
         const apply = applyLabel(item);
         (item.fx || []).forEach((effect, position) => {
+            if (choosesMana(effect)) {
+                extra += `<div class="as-pick"><span class="ap-dim">Qual mana?</span><div class="ap-opts">${effect.options.map((option, index) =>
+                    `<button type="button" class="ap-mini${remMana[item.id] === index ? ' is-on' : ''}" data-act="rem-mana" data-id="${esc(item.id)}" data-option="${index}" aria-pressed="${remMana[item.id] === index}">${symbols(option)}</button>`).join('')}</div></div>`;
+                return;
+            }
             if ((!effect.who && !picks(effect)) || effect.card || effect.client || effect.hand) return;
             const choices = reminderChoices(item, effect);
             if (picks(effect)) {
@@ -1359,7 +1379,7 @@ const AS = (function () {
             }
         });
         const ready = reminderTargets(item) !== null;
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o alvo"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}${(item.fx || []).some(effect => effect.kind === 'search') ? ', e abrir a busca' : ''}</span></button>`);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Falta escolher"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}${(item.fx || []).some(effect => effect.kind === 'search') ? ', e abrir a busca' : ''}</span></button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
@@ -1414,6 +1434,7 @@ const AS = (function () {
             const data = { id, key: newKey(), lethal_ok: lethalOk };
             if (item.modes) data.mode = remMode[id];
             if (item.ctr && item.ctr.ask) data.amount = amountOf(`rem:${id}`, item.ctr.x || 1);
+            if ((item.fx || []).some(choosesMana)) data.pick = remMana[id];
             const targets = reminderTargets(item);
             if (targets && Object.keys(targets).length) data.targets = targets;
             if (box) box.error = '';
@@ -1423,7 +1444,7 @@ const AS = (function () {
             sendAction('reminder_apply', data);
         };
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
-        if (reminderTargets(item) === null) return showToast('Escolha o alvo do efeito.');
+        if (reminderTargets(item) === null) return showToast((item.fx || []).some(choosesMana) ? 'Escolha a mana.' : 'Escolha o alvo do efeito.');
         const apply = applyLabelFor(item);
         const fatal = () => {
             const lost = lifeLost(item);
@@ -1594,6 +1615,10 @@ const AS = (function () {
             } else if (act === 'rem-apply') applyReminder(el.dataset.id);
             else if (act === 'rem-target') {
                 remTargets[el.dataset.id] = Object.assign({}, remTargets[el.dataset.id], { [el.dataset.effect]: el.dataset.card || Number(el.dataset.seat) });
+                paint();
+            }
+            else if (act === 'rem-mana') {
+                remMana[el.dataset.id] = Number(el.dataset.option);
                 paint();
             }
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });

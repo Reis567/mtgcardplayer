@@ -303,7 +303,7 @@ def clean_ability_request(raw):
     picks = {}
     if isinstance(raw.get('mana_pick'), dict):
         for key, value in list(raw['mana_pick'].items())[:8]:
-            if isinstance(key, str) and key.isdigit() and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 12:
+            if isinstance(key, str) and key.isdigit() and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < E.MOST_OPTIONS:
                 picks[key] = value
     request['mana_pick'] = picks
     request['mana_by_hand'] = raw.get('mana_by_hand') is True
@@ -430,7 +430,9 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
             have = int(counters.get(effect.counter) or 0)
             entry['have'] = have
         if effect.kind == E.MANA and len(effect.options) > 1:
-            entry['pick'] = min(request['mana_pick'].get(str(position), 0), len(effect.options) - 1)
+            # word='pick' ("da cor escolhida"): a mesa nao sabe qual e, o jogador sempre aponta
+            asked = request['mana_pick'].get(str(position), None if effect.word == 'pick' else 0)
+            entry['pick'] = asked if asked is None else min(asked, len(effect.options) - 1)
         if effect.who or effect.picks:
             # efeito em um jogador ou em uma carta: quem pode ser, e quem foi escolhido. Um jogador so
             # possivel ja vem escolhido; carta nunca (o jogador sempre aponta o alvo)
@@ -456,6 +458,8 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
                 warnings.append('esta Classe está no nível %d: o nível %d vem depois do %d'
                                 % (have, effect.amount, effect.amount - 1))
         effects.append(entry)
+    if blockers and any(effect.kind == E.MANA for effect in ability.effects):
+        warnings.append('na mesa há efeito que muda a mana gerada: confira a reserva depois')
     if request['apply'] is None:
         # Sugestao: o que o texto manda fazer sem "you may" e sem condicao. O jogador desmarca o que nao quiser.
         request['apply'] = [entry['i'] for entry in effects if not entry.get('optional') and not ability.conditional

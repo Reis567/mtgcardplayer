@@ -4441,6 +4441,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 amount = max(-999, min(999, amount * count))
                 effect = {**effect, 'amount': amount}
                 del effect['per']
+                if kind == assist_effects.MANA:
+                    effect['options'] = [list(option) * min(count, 99) for option in effect.get('options') or []]
                 if kind == assist_effects.PUMP:
                     effect['size'] = '/'.join('%+d' % (int(side) * count) for side in str(effect.get('size') or '+0/+0').split('/'))
                 elif amount == 0:
@@ -4626,6 +4628,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             chosen = [preview['effects'][position] for position in preview['request']['apply']]
             if any('choices' in effect and effect.get('target') is None for effect in chosen):
                 return refuse('target', 'Escolha o alvo do efeito (ou desmarque o efeito).', preview=preview)
+            if any('pick' in effect and effect['pick'] is None for effect in chosen):
+                return refuse('mana_pick', 'Escolha a mana que vai para a reserva.', preview=preview)
             picks = preview['request']['mana_pick']
             token = None
             reads_token = any(effect['kind'] == assist_effects.TOKEN for effect in preview['effects'])
@@ -4672,7 +4676,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     if leaves:
                         step('move_card', {'object_id': object_id, 'zone': leaves})
                     for effect in chosen:
-                        apply_effect(effect, None if leaves else obj, to_int(picks.get(str(effect['i'])), 0, 0, 11), info['name'])
+                        apply_effect(effect, None if leaves else obj, to_int(picks.get(str(effect['i'])), 0, 0, assist_effects.MOST_OPTIONS - 1), info['name'])
                     if token is not None:
                         step('create_token', token)
                     cost = preview['cost_shown'] + (f", X = {preview['x']}" if preview['x_needed'] else '')
@@ -4785,7 +4789,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     lost += to_int(effect.get('amount'), 0, 0, 999) * times
             if lost and game_player.life - lost <= 0 and data.get('lethal_ok') is not True:
                 return refuse('lethal', 'Este efeito leva a sua vida a zero.')
-            pick = to_int(data.get('pick'), 0, 0, 11)
+            if any(effect.get('kind') == assist_effects.MANA and len(effect.get('options') or []) > 1 for effect in effects) \
+                    and (not isinstance(data.get('pick'), int) or isinstance(data.get('pick'), bool)):
+                return refuse('mana_pick', 'Escolha a mana que vai para a reserva.')
+            pick = to_int(data.get('pick'), 0, 0, assist_effects.MOST_OPTIONS - 1)
             done = []
             try:
                 with transaction.atomic():

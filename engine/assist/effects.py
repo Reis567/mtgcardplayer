@@ -17,6 +17,7 @@ Sem Django. Usado pelas habilidades ativadas (abilities.py) e pelos gatilhos (tr
 """
 import re
 from dataclasses import dataclass, replace
+from itertools import combinations_with_replacement
 
 from .aims import aim_label, read_aim
 from .reader import NUMBER, number, sentences
@@ -27,6 +28,7 @@ GAIN = 'gain'
 LOSE = 'lose'
 MILL = 'mill'
 MANA = 'mana'
+MOST_OPTIONS = 40      # quantos jeitos de gerar mana um efeito pode oferecer
 COUNTER = 'counter'      # marcador na propria permanente (amount negativo tira)
 SCRY = 'scry'            # so anunciado com atalho: a mesa abre a vidência de sempre
 OPP_LOSE = 'opp_lose'    # cada oponente perde N de vida (word='damage': leva N de dano)
@@ -631,6 +633,57 @@ def _first_label(said):
     return '\u201c%s\u201d' % said
 
 
+# ---------------------------------------------------------------- mana que a carta nao diz qual e
+# O leitor do Auto-Pay (sources.EFFECTS) so aceita o que entra no calculo dele. Aqui o jogador esta ativando a
+# mao e aponta a mana: word='pick' marca a que a mesa NUNCA escolhe por ele.
+_MANA_SYM = r'\{[WUBRGC]\}'
+_ANY = tuple((color,) for color in 'WUBRG')
+_CHECK_COLOR = 'a mesa não confere a cor: veja no texto quais valem'
+
+
+def _times(options, amount):
+    return tuple(option * amount for option in options)
+
+
+def _mixes(colors, amount):
+    """Todas as misturas de `amount` manas destas cores, sem repetir a ordem."""
+    return tuple(combinations_with_replacement(colors, amount))
+
+
+def _mana_groups(text):
+    return tuple(tuple(re.findall(r'[WUBRGC]', group)) for group in re.findall(r'(?:%s)+' % _MANA_SYM, text))
+
+
+_MANA_MORE = (
+    (re.compile(r'Add (%s) mana of (?:the chosen|any one|any) color' % NUMBER), lambda m: _times(_ANY, _n(m))),
+    (re.compile(r'Add one mana of any color (?:among|that) [^.]+'), lambda m: _ANY),
+    (re.compile(r'Add one mana of any type that [^.]+ could produce'), lambda m: _ANY + (('C',),)),
+    (re.compile(r'Add ((?:%s)+(?:, (?:%s)+)*,? or (?:%s)+)' % ((_MANA_SYM,) * 3)), lambda m: _mana_groups(m.group(1))),
+    (re.compile(r'Add (%s) (%s)' % (NUMBER, _MANA_SYM)), lambda m: ((m.group(2)[1],) * _n(m),)),
+    (re.compile(r'Add two mana in any combination of colors'), lambda m: _mixes('WUBRG', 2)),
+    (re.compile(r'Add (two|three) mana in any combination of (%s(?:, %s)*,? and/or %s)' % ((_MANA_SYM,) * 3)),
+     lambda m: _mixes(re.findall(r'[WUBRGC]', m.group(2)), _n(m))),
+)
+# Frases depois de "Add ...": o que a mana pode pagar. A reserva da mesa nao separa mana por uso: vira aviso
+_MANA_TAIL = (
+    re.compile(r"Spend this mana only [^.]+", re.I),
+    re.compile(r"This mana can't be spent [^.]+", re.I),
+    re.compile(r"(?:When|If) (?:that|any of that) mana is spent [^.]+", re.I),
+    re.compile(r"If you spend this mana [^.]+", re.I),
+)
+_CHOOSE_COLOR = re.compile(r'^Choose a color\. Add one mana of that color', re.I)
+_MANA_KEEPS = re.compile(r"Until end of turn, you don't lose this mana as steps and phases end", re.I)
+
+
+def _mana(clause):
+    for pattern, options in _MANA_MORE:
+        match = pattern.fullmatch(clause)
+        if match:
+            found = options(match)
+            return Effect(MANA, len(found[0]), options=found, word='pick' if len(found) > 1 else '') if found else None
+    return None
+
+
 def _one(clause, it='', that_player=False):
     """Uma oracao -> Effect ou None. it: quem e "it" ('self', 'card' = a carta do acontecimento, '' = nao se sabe)."""
     clause = clause.strip()
@@ -659,7 +712,8 @@ def _one(clause, it='', that_player=False):
             if not produced:
                 return None   # "na identidade do comandante": depende da mesa, quem chama resolve
             return Effect(MANA, len(produced[0]), options=produced, optional=optional)
-    return None
+    made = _mana(clause[:1].upper() + clause[1:])
+    return replace(made, optional=True) if made is not None and optional else made
 
 
 _ON_SELF = (COUNTER, UNTAP_SELF, TRANSFORM, LEVEL)
@@ -681,7 +735,7 @@ def _it_after(effects, it):
 
 
 # ---------------------------------------------------------------- contas da mesa
-_PER_FIELD = re.compile(r'(other )?([A-Za-z -]+?) you control')
+_PER_FIELD = re.compile(r'(other )?([A-Za-z -]+?) (you control|on the battlefield)')
 _PER_GRAVE = re.compile(r'(?:(creature|land|artifact|enchantment|instant|sorcery|permanent) )?cards? in your graveyard')
 _PER_COUNTER = re.compile(r'%s counters? on ~' % COUNTER_KIND)
 
@@ -709,7 +763,7 @@ def read_per(text, many=False):
             words = what.split(' ')
             words[-1] = _PLURALS.get(words[-1], words[-1][:-1] if words[-1].endswith('s') else words[-1])
             what = ' '.join(words)
-        aim = '%starget %s you control' % ('another ' if match.group(1) else '', what)
+        aim = '%starget %s%s' % ('another ' if match.group(1) else '', what, ' you control' if match.group(3) == 'you control' else '')
         return 'field:' + aim if read_aim(aim) is not None else None
     return None
 
@@ -725,12 +779,12 @@ def per_label(per):
     if kind == 'counter':
         return 'para cada marcador %s nesta permanente' % counter_name(what)
     if kind == 'field':
-        return 'para cada ' + aim_label(what)
+        return 'para cada ' + aim_label(what) + ('' if 'you control' in what else ' no campo')
     return 'para cada ponto de vida ganho ou perdido'
 
 
 # o que "para cada" sabe multiplicar
-_SCALES = (DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP, PEOPLE)
+_SCALES = (MANA, DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP, PEOPLE)
 _WHERE_X = re.compile(r'(.*(?<![{A-Za-z])X(?![}A-Za-z]).*?),? where X is the number of (.+)', re.S)
 _FOR_EACH = re.compile(r'(.+?) for each (.+)', re.S)
 _EQUAL = re.compile(r'(.*\b)(?:(cards)|life|(damage)) equal to the number of ([^,]+?)((?: to | and |, then ).+)?', re.S)
@@ -779,6 +833,8 @@ def _scaled(sentence, it, that_player, event_amount):
     for single, double in zip(one, two):
         if single == double:
             out.append(single)
+        elif single.kind == double.kind == MANA and double.options == _times(single.options, 2):
+            out.append(replace(single, per=per))
         elif single.kind in _SCALES and (replace(double, amount=1) == single or single.kind == PUMP and single.size):
             out.append(replace(single, per=per))      # so a quantidade muda com X
         else:
@@ -835,7 +891,9 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
     conditional = False
     known = True
     first = ''        # custo opcional da frase anterior, a espera do "If you do"
-    for position, sentence in enumerate(sentences(text or '')):
+    # "Choose a color. Add one mana of that color...": as duas frases sao uma escolha so
+    text = _CHOOSE_COLOR.sub('Add one mana of the chosen color', text or '')
+    for position, sentence in enumerate(sentences(text)):
         linked = False
         timing = next((label for pattern, label in TIMING + EXTRA_NOTES if pattern.fullmatch(sentence)), None)
         if timing:
@@ -859,6 +917,13 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
         if effects and effects[-1].kind == PUMP and effects[-1].word == 'all' and re.fullmatch(r'Untap (?:those creatures|them)', sentence):
             effects.append(Effect(UNTAP, 1, word='all', aim=effects[-1].aim))
             continue
+        if effects and effects[-1].kind == MANA:
+            if _MANA_KEEPS.fullmatch(sentence):
+                notes.append('a mana fica na reserva até o fim do turno')
+                continue
+            if any(pattern.fullmatch(sentence) for pattern in _MANA_TAIL):
+                notes.append('a mesa não separa esta mana na reserva: \u201c%s\u201d' % sentence)
+                continue
         if effects and effects[-1].kind == COPY:
             after = next((label for pattern, label in _COPY_NOTES if pattern.fullmatch(sentence)), None)
             if after:
@@ -891,6 +956,8 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             known = False
             continue
         effects.extend([replace(effect, linked=True) for effect in found] if linked else found)
+        if any(effect.kind == MANA and re.search(r'of any (?:color|type) (?:among|that)', sentence) for effect in found):
+            notes.append(_CHECK_COLOR)
         notes.extend(_COPY_WORDS[word] for effect in found if effect.kind == COPY for word in effect.words)
     if first:
         known = False
@@ -1154,7 +1221,7 @@ def counter_name(kind):
     return COUNTER_NAMES.get(kind, kind)
 
 
-__all__ = ['PEOPLE', 'own_part', 'PUT', 'SACRIFICE', 'ATTACH', 'SURVEIL', 'THIS_IN_GRAVE', 'FIXED', 'COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
+__all__ = ['MOST_OPTIONS', 'PEOPLE', 'own_part', 'PUT', 'SACRIFICE', 'ATTACH', 'SURVEIL', 'THIS_IN_GRAVE', 'FIXED', 'COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
            'Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',

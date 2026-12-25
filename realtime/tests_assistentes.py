@@ -1617,6 +1617,55 @@ class EachPlayerTests(AssistentesBase):
         self.assertEqual([self.fresh(card).zone for card in cards], ['graveyard', 'exile'])
 
 
+class ManaEffectTests(AssistentesBase):
+    """Mana gerada por habilidade e gatilho: contada na mesa, ou da cor que o jogador aponta."""
+
+    def pool(self, gp=None):
+        saved = (Game.objects.get(id=self.game.id).table_state or {}).get('mana') or {}
+        return {mana: amount for mana, amount in (saved.get(str((gp or self.a).seat_position)) or {}).items() if amount}
+
+    def test_gaeas_cradle_conta_as_criaturas(self):
+        cradle = self.permanent(self.a, "Gaea's Cradle")
+        for _ in range(3):
+            self.permanent(self.a, 'Reclamation Sage')
+        self.permanent(self.b, 'Reclamation Sage')
+        self.assertTrue(self.activate(self.a, cradle, self.ability(self.a, cradle))['success'])
+        self.assertEqual((self.pool(), self.fresh(cradle).is_tapped), ({'G': 3}, True))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.pool(), self.fresh(cradle).is_tapped), ({}, False))
+
+    def test_sem_nada_para_contar_nao_gera_mana(self):
+        cradle = self.permanent(self.a, "Gaea's Cradle")
+        self.assertTrue(self.activate(self.a, cradle, self.ability(self.a, cradle))['success'])
+        self.assertEqual(self.pool(), {})
+
+    def test_cor_escolhida_a_mesa_nao_escolhe_sozinha(self):
+        heart = self.permanent(self.a, 'Coldsteel Heart')
+        preview = self.ability(self.a, heart)
+        self.assertIsNone(preview['effects'][0]['pick'])
+        refused = self.activate(self.a, heart, preview)
+        self.assertEqual((refused['code'], self.fresh(heart).is_tapped), ('mana_pick', False))
+        preview = self.ability(self.a, heart, mana_pick={'0': 3})
+        self.assertTrue(self.activate(self.a, heart, preview)['success'])
+        self.assertEqual(self.pool(), {'R': 1})
+
+    def test_x_mana_de_uma_cor(self):
+        weaver = self.permanent(self.a, 'Sanctum Weaver')
+        self.permanent(self.a, 'Black Market')
+        preview = self.ability(self.a, weaver, mana_pick={'0': 4})
+        self.assertTrue(self.activate(self.a, weaver, preview)['success'])
+        self.assertEqual(self.pool(), {'G': 2})
+
+    def test_gatilho_de_qualquer_cor_pede_a_cor(self):
+        self.permanent(self.a, 'Lotus Cobra')
+        self.play(self.a, self.in_hand(self.a, 'Forest'))
+        (item,) = self.reminders()
+        refused = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertEqual((refused['code'], self.pool()), ('mana_pick', {}))
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), 'pick': 1})['success'])
+        self.assertEqual(self.pool(), {'U': 1})
+
+
 class UntilEndOfTurnTests(AssistentesBase):
     """Bonus e palavras-chave ate o fim do turno: etiqueta que vence sozinha."""
 

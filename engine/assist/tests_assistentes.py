@@ -323,6 +323,32 @@ CARDS = {
         "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card.", ''),
     'Liliana, Dreadhorde General': ('Legendary Planeswalker \u2014 Liliana',
         'Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n\u22124: Each player sacrifices two creatures of their choice.\n\u22129: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.', '6'),
+    "Gaea's Cradle": ('Legendary Land',
+        '{T}: Add {G} for each creature you control.', ''),
+    'Priest of Titania': ('Creature \u2014 Elf Druid',
+        '{T}: Add {G} for each Elf on the battlefield.', ''),
+    'Mystic Gate': ('Land',
+        '{T}: Add {C}.\n{W/U}, {T}: Add {W}{W}, {W}{U}, or {U}{U}.', ''),
+    'Coldsteel Heart': ('Snow Artifact',
+        'This artifact enters tapped.\nAs this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.', ''),
+    'Cavern of Souls': ('Land',
+        "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered.", ''),
+    'Relic of Sauron': ('Artifact',
+        '{T}: Add two mana in any combination of {U}, {B}, and/or {R}.\n{3}, {T}: Draw two cards, then discard a card.', ''),
+    'Sanctum Weaver': ('Enchantment Creature \u2014 Dryad',
+        '{T}: Add X mana of any one color, where X is the number of enchantments you control.', ''),
+    'Mox Amber': ('Legendary Artifact',
+        '{T}: Add one mana of any color among legendary creatures and planeswalkers you control.', ''),
+    'Black Market': ('Enchantment',
+        'Whenever a creature dies, put a charge counter on this enchantment.\nAt the beginning of your first main phase, add {B} for each charge counter on this enchantment.', ''),
+    'Selvala, Heart of the Wilds': ('Legendary Creature \u2014 Elf Scout',
+        "Whenever another creature enters, its controller may draw a card if its power is greater than each other creature's power.\n{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control.", ''),
+    'Astral Cornucopia': ('Artifact',
+        'This artifact enters with X charge counters on it.\n{T}: Choose a color. Add one mana of that color for each charge counter on this artifact.', ''),
+    'Castle Garenbrig': ('Land',
+        'This land enters tapped unless you control a Forest.\n{T}: Add {G}.\n{2}{G}{G}, {T}: Add six {G}. Spend this mana only to cast creature spells or activate abilities of creatures.', ''),
+    'Lotus Cobra': ('Creature \u2014 Snake',
+        'Landfall \u2014 Whenever a land you control enters, add one mana of any color.', ''),
 }
 
 
@@ -925,6 +951,42 @@ class EffectReadingTests(SimpleTestCase):
         for text in ('Each opponent sacrifices a nontoken creature or planeswalker of their choice.',   # o adjetivo vale para os dois?
                      'Each player discards their hand, then draws seven cards.', 'They draw a card.',
                      'Target player draws X cards.'):
+            self.assertEqual(self.read(text), [], text)
+
+    # ---- mana que a carta nao diz qual e: o jogador aponta, a mesa nunca escolhe
+    def test_mana_que_o_jogador_escolhe(self):
+        def one(name, index=0):
+            found = abilities(name)[index]
+            self.assertEqual([item.kind for item in found.effects], [E.MANA], name)
+            return found.effects[0], found.notes
+        gate = one('Mystic Gate', -1)[0]
+        self.assertEqual((gate.options, gate.word), ((('W', 'W'), ('W', 'U'), ('U', 'U')), 'pick'))
+        self.assertEqual(one('Relic of Sauron')[0].options,
+                         (('U', 'U'), ('U', 'B'), ('U', 'R'), ('B', 'B'), ('B', 'R'), ('R', 'R')))
+        self.assertEqual((len(one('Coldsteel Heart')[0].options), one('Coldsteel Heart')[0].word), (5, 'pick'))
+        amber, notes = one('Mox Amber')
+        self.assertEqual((amber.word, len(notes)), ('pick', 1))
+        self.assertIn('a mesa n\u00e3o confere a cor', notes[0])
+        cavern, notes = one('Cavern of Souls', -1)
+        self.assertEqual(len(cavern.options), 5)
+        self.assertIn('Spend this mana only', notes[0])
+        self.assertEqual(one('Castle Garenbrig', -1)[0].options, (('G',) * 6,))
+        self.assertEqual(len(E.read('Add two mana in any combination of colors.')['effects'][0].options), 15)
+
+    def test_mana_contada_na_mesa(self):
+        def one(found):
+            (item,) = found.effects
+            return item.kind, item.per, len(item.options)
+        self.assertEqual(one(abilities("Gaea's Cradle")[0]), (E.MANA, 'field:target creature you control', 1))
+        self.assertEqual(one(abilities('Priest of Titania')[0]), (E.MANA, 'field:target Elf', 1))
+        self.assertEqual(one(abilities('Sanctum Weaver')[0]), (E.MANA, 'field:target enchantment you control', 5))
+        self.assertEqual(one(abilities('Astral Cornucopia')[0]), (E.MANA, 'counter:charge', 5))
+        self.assertEqual(one([item for item in triggers('Black Market') if item.effects and item.effects[0].kind == E.MANA][0]),
+                         (E.MANA, 'counter:charge', 1))
+        # poder e "em vez disso": a mesa nao calcula
+        self.assertEqual(abilities('Selvala, Heart of the Wilds')[0].effects, ())
+        for text in ('Add {C}. If ~ has a luck counter on it, instead add one mana of any color.',
+                     'Add an amount of {G} equal to ~\'s power.', 'Add five mana in any combination of colors.'):
             self.assertEqual(self.read(text), [], text)
 
 
