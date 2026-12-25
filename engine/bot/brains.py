@@ -25,6 +25,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from .combat import can_block, resolve
+from .view import filter_match          # bot-cartas
 
 NEG = -1000.0          # jogada impossivel (sem alvo)
 HOLD = -0.5            # jogada possivel, mas melhor guardar
@@ -136,6 +137,8 @@ def legal_targets(view, flt, me, how=''):
         if flt.legendary is not None and ('legendary' in types) != flt.legendary:
             continue
         if how == 'destroy' and perm.has('indestructible'):
+            continue
+        if not filter_match(flt, perm, me):     # bot-cartas: condicoes novas do filtro (cor, subtipo), ver view.filter_match
             continue
         found.append(perm)
     return found
@@ -499,7 +502,8 @@ class Brain:
             if not mine:
                 return NEG if spell else 0.0
             return 1.2 * effect.amount * (len(mine) if effect.on == 'each' else 1)
-        return 0.0
+        from .effects import base_value     # bot-cartas: valor padrao dos tipos de efeito que o cerebro nao trata
+        return base_value(self, view, effect, spell)
 
     # ------------------------------------------------------------ custo com X
     def choose_x(self, view, card, most):
@@ -834,6 +838,8 @@ def legal_targets_all(view, flt, how):
             if 'token' in flt.exclude and perm.is_token:
                 continue
             if flt.controller == 'opp' and perm.seat == view.me:
+                continue
+            if not filter_match(flt, perm, view.me):     # bot-cartas: "todos ... com poder 4 ou mais", ver view.filter_match
                 continue
         if how == 'destroy' and perm.has('indestructible'):
             continue

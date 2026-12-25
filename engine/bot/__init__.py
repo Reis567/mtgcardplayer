@@ -46,8 +46,16 @@ LIMITS = (
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
     '(entrar em campo com efeito simples, bônus de equipamento e aura). O resto aparece no registro para você aplicar.',
-    'Custo X: só quando o X é dano, compra, fichas, vida ou marcadores que ele lê na carta. Não joga mágicas com '
-    'custo adicional ou alternativo, nem cartas que não entende.',
+    # bot-cartas (rodada 4): custo adicional, buscas e o que continua de fora
+    'Custo X: só quando o X é dano, compra, fichas, vida, marcadores ou o valor de mana do que ele busca. Custo '
+    'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Nunca usa custo '
+    'alternativo (conjurar sem pagar, convocar, escavar, reforço). Não joga cartas que não entende.',
+    'Buscar no grimório, devolver do cemitério, vidência e lutar: ele escolhe por uma regra simples (terreno se falta '
+    'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra). Busca sem revelar não '
+    'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
+    'é sua. Reanimar e devolver à mão: só do cemitério dele.',
+    'Continua sem jogar: mágicas com modos de custo próprio (Spree), cópias, rituais de mana, turnos extras, '
+    '"olhe as N cartas do topo e escolha", rodas de descarte, névoas e piscar. Anulação ele já lê, mas ainda não usa.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '
