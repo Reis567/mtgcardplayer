@@ -14,7 +14,8 @@ Arquivos:
     brains.py   os quatro niveis (Noob, Medio, Bom, Hard): decisoes diferentes de verdade
     turn.py     o turno do bot, um passo por vez (o mesmo codigo roda ao vivo e na simulacao)
     fight.py    protocolo de combate: bot ataca humano, humano ataca bot, bot contra bot
-    instant.py  jogadas fora da propria vez (Bom e Hard): resposta a ataque, truque de combate, fim do turno alheio
+    triggers.py gatilhos das permanentes dos bots: o que a mesa percebe e o bot le inteiro, ele aplica
+    instant.py  jogadas fora da propria vez (Bom e Hard): anulacao, resposta a ataque, truque de combate, fim do turno alheio
     runner.py   ritmo ao vivo: uma tarefa por partida, pausa, forcar passar, retomada apos reinicio
     setup.py    cria a partida solo (perfis de sistema dos bots, assentos, mulligans)
     sim.py      partidas bot contra bot sem navegador, com conferencia de estado
@@ -37,15 +38,20 @@ MAX_BOTS = 3
 
 # O que o bot nao sabe fazer nesta versao (texto unico: tela de entrada e relatorio)
 LIMITS = (
-    'Não anula mágicas: a mesa não tem pilha, então não há como responder a uma mágica sua. Fora da vez dele só o '
-    'Bom e o Hard jogam, e só três coisas: remoção instantânea em resposta a um ataque contra ele (antes de bloquear), '
-    'truque de combate (+X/+X) quando muda a conta, e remoção instantânea no fim do turno de quem joga antes dele. '
-    'Noob e Médio só jogam na própria vez.',
+    # bot-cerebro (rodada 4): anulacao e gatilhos
+    'Anular: só o Bom e o Hard, só com anulação que eles leem inteira (Counterspell, Negate, Swan Song...) e mana aberta, '
+    'e só a carta que vai da sua mão ou da zona de comando para o campo. A mesa não tem pilha: a carta anulada sai do campo '
+    'na hora, e o Desfazer volta tudo. Não anula o que não pode ser anulado, nem habilidades. Dá para desligar no painel Bots.',
+    'Fora da vez dele só o Bom e o Hard jogam: anulação, remoção instantânea em resposta a um ataque contra ele (antes de '
+    'bloquear), truque de combate (+X/+X) quando muda a conta, e remoção, compra, vida ou fichas instantâneas no fim do turno '
+    'de quem joga antes dele.',
     'Habilidades ativadas: só as de custo simples (mana, virar, vida, sacrificar a própria carta) com efeito que ele '
     'lê inteiro, na segunda fase principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
-    'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
-    '(entrar em campo com efeito simples, bônus de equipamento e aura). O resto aparece no registro para você aplicar.',
+    'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
+    'combate): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
+    'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',
+    'Efeitos contínuos: só bônus de equipamento, aura e hino que ele lê com certeza.',
     # bot-cartas (rodada 4): custo adicional, buscas e o que continua de fora
     'Custo X: só quando o X é dano, compra, fichas, vida, marcadores ou o valor de mana do que ele busca. Custo '
     'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Nunca usa custo '
@@ -55,7 +61,7 @@ LIMITS = (
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
     'é sua. Reanimar e devolver à mão: só do cemitério dele.',
     'Continua sem jogar: mágicas com modos de custo próprio (Spree), cópias, rituais de mana, turnos extras, '
-    '"olhe as N cartas do topo e escolha", rodas de descarte, névoas e piscar. Anulação ele já lê, mas ainda não usa.',
+    '"olhe as N cartas do topo e escolha", rodas de descarte, névoas e piscar.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '

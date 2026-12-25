@@ -124,9 +124,15 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
         result['mulligans'] = setup.opening_hands(game, rng)
         checker = Checker(game) if check else None
         idle = 0
+        slowest, slow = 0.0, 0          # CEREBRO: tempo por passo (a decisao mais lenta e quantas passaram de 1 s)
         while result['steps'] < max_steps:
+            tick = time.perf_counter()
             with transaction.atomic():
                 status = turn.step(game.id, rng)
+            tick = time.perf_counter() - tick
+            slowest = max(slowest, tick)
+            if tick > 1.0:
+                slow += 1
             result['steps'] += 1
             if checker is not None:
                 current = checker.check('passo %d' % result['steps'])
@@ -168,6 +174,12 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
             result['payments'] = checker.payments
         result['casts'] = GameAction.objects.filter(game=game, action_type='cast_spell', data__bot=True).count()
         result['attacks'] = GameAction.objects.filter(game=game, action_type='attack').count()
+        # CEREBRO: gatilhos aplicados, deixados para o humano e cortados pelo limite; anulacoes; tempo por passo
+        result['triggers'] = GameAction.objects.filter(game=game, data__trigger__applied=True).count()
+        result['triggers_capped'] = GameAction.objects.filter(game=game, data__trigger__capped=True).count()
+        result['counters'] = GameAction.objects.filter(game=game, data__counter__isnull=False).count()
+        result['step_max'] = round(slowest, 3)
+        result['steps_slow'] = slow
     except Exception as error:      # a simulacao relata, nao esconde
         import traceback
         result['error'] = '%s: %s' % (type(error).__name__, error)

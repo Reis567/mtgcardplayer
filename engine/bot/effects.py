@@ -414,6 +414,8 @@ class Applier:
             self.parts.append('%s encantou %s%s' % (info.name, target.name, whose(view, target, self.seat)))
             mark(self.marks, target)
         if info.etb:
+            from . import triggers
+            triggers.etb_done(self.game_id, card.id)      # CEREBRO: aplicado aqui, o gatilho nao repete
             inner = Applier(self.game_id, self.actor, self.brain, info.name, inner=self.inner)
             inner.self_id = card.id
             inner.run(info.etb, spell=False)

@@ -216,6 +216,19 @@ def rule_out(actor, game_id, seat, nickname, kind, inner=True, commander=''):
 
 
 def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inner=False, adjusted=False):
+    """CEREBRO: o combate (`_settle`, abaixo) e, em seguida, os gatilhos das permanentes dos bots que ele
+    dispara: dano de combate a um jogador, dano recebido, criatura que morreu, vida ganha."""
+    from . import triggers
+    watch = triggers.open_watch(game_id)
+    try:
+        summary = _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inner=inner, adjusted=adjusted)
+        triggers.combat(game_id, attacker_seat, defender_seat, attackers, resolve(attackers, assign), inner=inner)
+        return summary
+    finally:
+        triggers.close_watch(watch)
+
+
+def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inner=False, adjusted=False):
     """Faz a conta e aplica na mesa. `mover` e o Actor de um bot (pode mexer em qualquer carta).
 
     Devolve o resumo do combate (o mesmo que fica em table_state['bot']['last'])."""
@@ -319,6 +332,8 @@ def bot_attacks(turn, view, target, attackers):
     tapping = [perm.id for perm in attackers if not perm.has('vigilance')]
     if tapping:
         actor.ok('bot_tap', {'object_ids': tapping, 'tapped': True})
+    from . import triggers
+    attackers = triggers.attack(turn, target.seat, attackers)     # CEREBRO: "whenever ~ attacks" antes da conta
     units = [unit_of(perm) for perm in attackers]
     if target.is_bot:
         # O defensor pode responder ao ataque antes de bloquear (Bom e Hard)

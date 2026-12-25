@@ -19,6 +19,8 @@ from dataclasses import replace
 
 from . import seats as S
 from . import fight
+from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
+from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
@@ -186,9 +188,14 @@ class Turn:
 
     # ---- um passo
     def step(self):
+        watch = triggers.open_watch(self.game.id)       # CEREBRO: retrato da mesa antes do passo
         try:
-            return self.run()
+            status = self.run()
+            self.flush()
+            triggers.after_step(self)                   # CEREBRO: gatilhos do que o passo fez acontecer
+            return status
         finally:
+            triggers.close_watch(watch)
             self.flush()
 
     def run(self):
@@ -211,6 +218,7 @@ class Turn:
         return safe_pass(self.game.id, self.actor, 'não conseguiu terminar o turno')
 
     def stage_start(self):
+        triggers.phase(self, 'upkeep')                  # CEREBRO: "at the beginning of your upkeep"
         players = self.game.players.count()
         first_turn_of_game = self.game.turn_number == 1
         acted = False
@@ -287,6 +295,7 @@ class Turn:
         extra = {}
         if card.info.etb:
             # bot-cartas: terreno com efeito ao entrar ("When ~ enters, scry 1")
+            triggers.etb_done(self.game.id, card.id)       # CEREBRO: aplicado aqui, o gatilho nao repete
             applier = Applier(self.game.id, self.actor, self.brain, card.name)
             applier.self_id = card.id
             applier.run(card.info.etb, spell=False)
@@ -337,6 +346,7 @@ class Turn:
         # Instantanea que o nivel deixou para fora da vez: fica na mao e as fontes dela ficam guardadas
         held = set(self.me.get('held') or ())
         reserved = frozenset(self.me.get('reserved') or ())
+        reserved = instant.reserve_counter(self, view, reserved)     # CEREBRO: mana de pe para a anulacao da mao
         wallet = Wallet(self.game, self.gp, used=reserved)
         capacity = wallet.capacity
         skipped = set(self.me.get('skip') or ()) | held
@@ -409,6 +419,14 @@ class Turn:
         data = {'card': info.name, 'image': card.image, 'card_id': card.id, 'paid': paid['cost'], 'sources': paid['taps']}
         if play.x:
             data['x'] = play.x
+        triggers.note_cast(self, card)                  # CEREBRO: "whenever you cast" / "an opponent casts"
+        # CEREBRO: outro bot (Bom ou Hard) pode anular: a carta sai do campo e o efeito nao acontece
+        stopped = instant.respond_to_cast(self.game.id, self.seat, card.id, card.zone, x=play.x or None, rng=self.rng)
+        if stopped:
+            self.say('%s conjurou %s%s%s: anulada por %s com %s' % (
+                self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, paid_text(paid),
+                stopped['nick'], stopped['with']), 'cast_spell', countered=True, **data)
+            return 'acted'
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
@@ -463,7 +481,8 @@ class Turn:
                                          paid_text({'cost': data.get('paid')}), x_text(data.get('x')))
         if parts:
             text += ': ' + '; '.join(parts)
-        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line for line in info.unread if line]
+        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line
+                  for line in triggers.still_unread(info) if line]      # CEREBRO: sem os gatilhos que ele aplica
         if unread and not info.is_land:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)
@@ -562,6 +581,7 @@ class Turn:
 
     # ---- combate
     def stage_combat(self):
+        triggers.phase(self, 'combat_begin')            # CEREBRO: "at the beginning of combat on your turn"
         view = self.view()
         choice = self.brain.choose_attacks(view)
         if not choice or not choice[1]:
@@ -583,6 +603,7 @@ class Turn:
 
     # ---- fim do turno
     def stage_end(self):
+        triggers.phase(self, 'end')                     # CEREBRO: "at the beginning of your end step"
         view = self.view()
         extra = len(view.hand) - HAND_LIMIT
         if extra > 0:

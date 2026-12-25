@@ -581,6 +581,60 @@ class Brain:
         """Esta instantanea fica para fora da vez (resposta a ataque, fim do turno do oponente)? So Bom e Hard."""
         return False
 
+    # ------------------------------------------------------------ gatilhos das proprias permanentes
+    def wants_may(self, view, effects):
+        """Gatilho com "you may": aplica? Sim quando a soma dos efeitos vale alguma coisa agora
+        (comprar com a biblioteca no fim, remocao so com alvo proprio e vida que mataria ficam de fora)."""
+        total = 0.0
+        for effect in effects:
+            value = self.effect_value(view, effect, spell=False)
+            if value <= NEG / 2:
+                return False
+            total += 0.0 if value == HOLD else value
+        return total > 0
+
+    # ------------------------------------------------------------ anulacao (instant.respond_to_cast)
+    def cast_value(self, view, info, caster, commander=False):
+        """Quanto pesa, para quem olha, a magica que `caster` esta conjurando (na moeda de perm_value)."""
+        if info.is_creature:
+            value = stats_value(info.power + info.etb_counters, info.toughness + info.etb_counters, info.keywords,
+                                info.cmc, bool(info.unread), commander)
+            if info.is_mana_source:
+                value += 1.5
+        elif info.is_permanent:
+            value = 1.5 + 1.1 * info.cmc + (2.5 if commander else 0.0)
+            if info.unread:
+                value += min(2.0, 0.3 * info.cmc)
+            if info.is_mana_source:
+                value += info.mana_amount
+        else:
+            value = 1.0 + 1.0 * info.cmc
+            rivals = max(1, len([seat for seat in view.seats.values() if seat.alive and seat.seat != caster]))
+            mine = [perm for perm in view.of(view.me) if not perm.is_land]
+            if 'wipe' in info.roles:
+                lost = sum(creature_value(perm) for perm in mine if perm.is_creature)
+                theirs = sum(creature_value(perm) for perm in view.creatures(caster))
+                value = max(value, lost - 0.5 * theirs)
+            elif info.roles & {'removal', 'burn'} and mine:
+                value = max(value, 0.8 * max(perm_value(perm) for perm in mine) / rivals)
+        return value + 0.6 * len(info.etb)
+
+    def wants_counter(self, view, info, caster, commander, options):
+        """Anula esta magica? Devolve a opcao escolhida (instant.Option) ou None. Noob e Medio nao anulam."""
+        return None
+
+    def holds_counter(self, view, counter, cost, capacity):
+        """Na propria vez: deixa de pe a mana da anulacao que tem na mao?"""
+        return False
+
+    @staticmethod
+    def keeps_counter(card):
+        """Carta da mao que e uma anulacao que o bot sabe usar (nao e 'jogavel' na vez dele, mas nao e peso morto)."""
+        if 'counter' not in card.info.roles:
+            return False
+        from .instant import holds_counter
+        return holds_counter(card)
+
     def burn_candidates(self, view, effect):
         flt = effect.target
         if flt is None:
@@ -872,6 +926,12 @@ class Noob(Brain):
         mine = view.creatures(view.me)
         return self.rng.choice(mine) if mine else None
 
+    def wants_may(self, view, effects):
+        # Nao faz conta: aceita quase sempre, a nao ser que o efeito nao tenha como acontecer
+        if any(Brain.effect_value(self, view, effect, spell=False) <= NEG / 2 for effect in effects):
+            return False
+        return self.rng.random() < 0.8
+
     def pick_ability(self, view, plays):
         # Usa habilidade sem fazer conta, mas nem sempre lembra que tem
         plays = [play for play in plays if not play.ability.sac]
@@ -1040,7 +1100,7 @@ class Bom(Brain):
             if info.is_land:
                 return 3.0 if len(lands) > 4 else -5.0
             if not info.playable:
-                return 6.0
+                return 1.0 if self.keeps_counter(card) else 6.0
             return info.cmc - (2.0 if 'ramp' in info.roles else 0)
         chosen = []
         pool = list(hand)
@@ -1104,6 +1164,19 @@ class Bom(Brain):
             value = super().effect_value(view, effect, spell)
             return value + (1.0 if value > 0 and view.turn_of_mine <= 6 else 0.0)
         return super().effect_value(view, effect, spell)
+
+    # ---- anulacao
+    counter_bar = 6.0          # a magica precisa pesar isto para valer a anulacao
+
+    def wants_counter(self, view, info, caster, commander, options):
+        """Bom: anula a primeira coisa que pesa o bastante, com a anulacao mais barata que serve."""
+        value = self.cast_value(view, info, caster, commander)
+        option = min(options, key=lambda item: (not item.counter.tax, item.cost))
+        bar = self.counter_bar - (2.0 if option.counter.tax else 0.0)
+        for kind, what in option.counter.gifts:
+            if kind == 'tokens':
+                bar += 0.6 * int(what.get('count') or 1)
+        return option if value >= bar else None
 
     def pick_play(self, ctx):
         """A jogada de maior valor agora; nada que valha zero ou menos (guardar)."""
@@ -1202,7 +1275,7 @@ class Bom(Brain):
         def keep(card):
             info = card.info
             if not info.playable:
-                return -5.0
+                return 3.5 if self.keeps_counter(card) else -5.0
             if info.is_land:
                 return 4.0 if lands_out < 6 else 0.5
             return 3.0 - abs(info.cmc - min(lands_out, 6)) * 0.5 + (1.0 if info.roles & {'removal', 'wipe', 'draw'} else 0)
@@ -1288,6 +1361,46 @@ class Hard(Bom):
         if dying or len(others) > 1:
             return max(dying or others, key=lambda other: ranks[other.seat]).seat
         return others[0].seat
+
+    # ---- anulacao
+    def wants_counter(self, view, info, caster, commander, options):
+        """Hard: a anulacao e contada. Com uma so na mao ela espera o que decide a partida (comandante, bomba,
+        limpa-mesa que o pega na frente); com duas ou mais a barra desce. Em mesa cheia, o que vem de quem nao
+        e a maior ameaca pesa menos. A anulacao de imposto (so serve com o dono sem mana) sai antes da dura."""
+        value = self.cast_value(view, info, caster, commander)
+        if len(view.opponents()) > 1 and caster != self.top_threat(view) and 'wipe' not in info.roles:
+            value *= 0.75
+        soft = [item for item in options if item.counter.tax]
+        hard = [item for item in options if not item.counter.tax]
+        if soft:
+            option = min(soft, key=lambda item: item.cost)
+            if value >= 3.5:
+                return option
+        if not hard:
+            return None
+        option = min(hard, key=lambda item: (item.counter.to == 'hand', item.cost))
+        bar = 6.5 if len(hard) == 1 else 5.0
+        if commander:
+            bar -= 1.0
+        if option.counter.to == 'hand':
+            bar += 1.0                    # Remand: a carta volta, vale so o tempo
+        for kind, what in option.counter.gifts:
+            if kind == 'tokens':
+                bar += 0.6 * int(what.get('count') or 1)
+        return option if value >= bar else None
+
+    def holds_counter(self, view, counter, cost, capacity):
+        """Deixa a mana da anulacao de pe quando isso nao trava o proprio jogo: sobra mana para pelo menos
+        mais uma jogada do tamanho da mesa, ou nao ha o que jogar com ela."""
+        if not any(other.hand_count or view.creatures(other.seat) for other in view.opponents()):
+            return False
+        if counter.tax and cost > 1:
+            return False
+        spare = capacity - cost
+        plays = [card.info.cmc for card in view.hand + view.command if not card.info.is_land and card.info.playable]
+        if not plays:
+            return True
+        return spare >= 3 and spare >= min(max(plays), 5)
 
     # ---- remocao: guardar para o alvo certo
     def removal_bar(self, view, best):
