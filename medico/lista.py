@@ -1,7 +1,8 @@
 """MEDICO: a lista do deck lida uma vez, com tudo o que os exames e a receita perguntam de cada carta.
 
-Funcao, sinergia, popularidade e preco vem do indice de cards.synergy; quanto cada carta e usada
-com o comandante, de cards.deckplan (dados de uso guardados). Nada aqui espera a rede: o que nao
+A funcao de cada carta vem de cards.funcoes e as metas de cards.metas, as mesmas da Analise e do construtor;
+sinergia, popularidade e preco, do indice de cards.synergy; quanto cada carta e usada com o comandante, de
+cards.deckplan (dados de uso guardados). Nada aqui espera a rede: o que nao
 esta guardado e pedido em segundo plano e a pagina diz que esta buscando.
 """
 import re
@@ -9,63 +10,24 @@ from collections import Counter
 
 from django.db.models import Min
 
-from cards import commanders, deckplan, played, similar
+from cards import commanders, deckplan, funcoes, leitura, metas, played, similar
 from cards import synergy as S
 from cards.models import Card
 from decks.builder import land_colors
 from decks.models import DeckCard
-from decks.views import cost_pips, is_land_card
+from decks.views import is_land_card
 from engine.assist.sources import read_card
 
 ROLES = ('ramp', 'draw', 'removal', 'wipe', 'protection')
 _TAPPED = re.compile(r'enters(?: the battlefield)? tapped(?![^.\n]*\bunless\b)', re.I)
 _TAPPED_MAYBE = re.compile(r'\bunless\b|\bif you (?:control|don\'t|do not)|you may (?:pay|reveal)|opponents? controls?', re.I)
 
-# Formas de ganhar: (chave, rotulo, padrao no texto normalizado)
-WINS = (
-    ('alt', 'Vence sem combate', re.compile(
-        r'you win the game|repeat this process|(target|each|that) (player|opponent)s? loses? the game|(opponents|players) lose the game')),
-    ('team', 'Time inteiro mais forte', None),
-    ('combat', 'Combate ou turno extra', re.compile(
-        r'additional combat phase|take an extra turn|creatures you control (gain|have) [^.\n]*(double strike|trample|infect)')),
-    ('drain', 'Dano ou perda de vida em todos', re.compile(
-        r'(whenever|at the beginning)[^.\n]{0,170}(each opponent loses|(deals?|damage)[^.\n]{0,30} to (each opponent|each player|any target)|target (player|opponent) loses)'
-        r'|each opponent loses (x|half|life equal|that much)')),
-    ('poison', 'Veneno', re.compile(r'\binfect\b|\btoxic\b|poison counter')),
-    ('mill', 'Esvaziar a biblioteca', re.compile(r'(each|target) (opponent|player) mills? (x|half|ten|\d{2}|that many)|(opponent|player) mills? [^.\n]*(each|every)')),
-)
-_WINS_TEXT = {key: pattern for key, _label, pattern in WINS}
+WINS = funcoes.FORMAS
 
 
-# O indice le a funcao pelo texto e deixa passar alguns jeitos de escrever; aqui a mesma correcao vale
-# para as cartas do deck e para as dos decks do comandante, entao a comparacao continua justa.
-_MORE_ROLES = (
-    ('protection', re.compile(
-        r'enchanted (creature|permanent)[^.\n]{0,60}\bha(s|ve)\b[^.\n]{0,40}(hexproof|shroud|indestructible|protection from)'
-        r'|target (creature|permanent|artifact|enchantment|commander)[^.\n]{0,40} gains? [^.\n]{0,40}(hexproof|indestructible|protection from|shroud)'
-        r'|\b(\w+ )?\w+s you control (have|gain) [^.\n]{0,40}(hexproof|shroud|indestructible)'
-        r'|(target|up to \w+ target) [^.\n]{0,40}you control phases? out')),
-    ('draw', re.compile(r'draws? (two|three|x) additional cards|draws? an additional card')),
-    ('wipe', re.compile(
-        r'creatures (your opponents control|target (player|opponent) controls) get -(\d+|x)/-(\d+|x)'
-        r'|(destroy|exile) (those|each of those) creatures|each creature with mana value [^.\n]{0,40} loses all abilities')),
-)
-_AURA_REMOVAL = re.compile(
-    r"enchanted (creature|permanent|artifact)[^.\n]{0,90}(loses all|can't attack|is an? )|enchanted (creature|permanent) is an? ")
-
-
-def fix_roles(roles, text, type_line):
-    """As funcoes do indice mais o que o texto da carta mostra e ele nao marcou."""
-    roles = list(roles)
-    for role, pattern in _MORE_ROLES:
-        if role not in roles and pattern.search(text):
-            roles.append(role)
-    if 'Aura' in (type_line or '') and 'removal' not in roles and _AURA_REMOVAL.search(text) \
-            and 'creature you control' not in text and 'protection' not in roles:
-        roles.append('removal')
-    if 'wipe' in roles and 'removal' in roles:
-        roles.remove('removal')
-    return roles
+def named(found):
+    """As funcoes de quantidade (ROLES) na leitura de cards.funcoes, na ordem da pagina."""
+    return [role for role in ROLES if role in found]
 
 
 _USEFUL_LAND = re.compile(
@@ -93,10 +55,29 @@ def entry_for(card):
 def tapped(card):
     """'sempre', 'as vezes' ou '' : como o terreno entra."""
     text = (card.oracle_text or '')
+    # Terreno que so busca outro (Evolving Wilds): o que ele traz entra virado, e o turno se perde igual
+    if re.search(r'search your library[^.]*battlefield tapped', text, re.I) and 'add' not in text.lower():
+        return 'as vezes' if 'untap that land' in text.lower() else 'sempre'
     for sentence in re.split(r'(?<=\.)\s|\n', text):
         if _TAPPED.search(sentence) or re.search(r'enters(?: the battlefield)? tapped', sentence, re.I):
             return 'as vezes' if _TAPPED_MAYBE.search(text) else 'sempre'
     return ''
+
+
+_reading = {}           # (id da carta, texto) -> leitura; o texto nao muda entre pedidos
+READING_KEPT = 6000
+
+
+def reading(card):
+    """Custo, texto das duas faces e o que a carta responde, lidos uma vez por processo."""
+    key = (card.id, card.mana_cost, card.oracle_text, card.back_face_oracle_text)
+    found = _reading.get(key)
+    if found is None:
+        if len(_reading) >= READING_KEPT:
+            _reading.clear()
+        text = leitura.full_text(card)
+        found = _reading[key] = (leitura.cost_of(card), text, leitura.answers(card, text))
+    return found
 
 
 def mana_made(found, identity):
@@ -106,7 +87,7 @@ def mana_made(found, identity):
 class Item:
     """Uma carta da lista principal."""
 
-    def __init__(self, card, quantity, identity, record, roles=(), use=None, gain=None, strength=0.0, why=(), traits=0):
+    def __init__(self, card, quantity, identity, record, use=None, gain=None, strength=0.0, why=(), traits=0):
         self.card, self.qty, self.record = card, quantity, record
         self.name = card.name
         self.short = card.name.split(' // ')[0]
@@ -114,18 +95,20 @@ class Item:
         self.type_line = (card.type_line or '').split(' // ')[0]
         self.land = is_land_card(card)
         self.basic = 'basic' in self.type_line.lower() and self.land
+        self.cost, self.whole, self.answers = reading(card)
         self.cmc = int(card.cmc or 0)
         self.back_land = not self.land and 'Land' in (card.back_face_type_line or (card.type_line or '').partition(' // ')[2])
-        self.roles = list(roles)
+        # {funcao: a linha do texto que justifica}, da regua unica
+        self.found = {} if self.land else funcoes.funcoes(card)
+        self.roles = named(self.found)
         self.use, self.gain = use, gain
         self.strength, self.why = strength, list(why)
         self.traits = traits
+        self.tags = [role for role in funcoes.FUNCOES if role in self.found]
         self.colors = land_colors(card.type_line, card.oracle_text, identity) if self.land else ''
         self.makes = ''
         self.tapped = tapped(card) if self.land and not self.basic else ''
         self.text = commanders.rules_text(card.name, card.oracle_text)
-        if not self.land:
-            self.roles = fix_roles(self.roles, self.text, self.type_line)
         if not self.land and 'ramp' in self.roles and 'add' in self.text:
             found = read_card(card.name, card.type_line or '', card.oracle_text or '', {'identity': identity})
             self.makes = mana_made(found, identity)
@@ -135,10 +118,33 @@ class Item:
         return played.percent(self.use) if self.use is not None else None
 
 
+def changed(rows, changes):
+    """As linhas do deck com as trocas aplicadas: a mesma carta soma, a que zera some.
+
+    A carta que entra ocupa o lugar da que sai: as partidas simuladas das duas versoes usam a mesma
+    ordem de compra, e a diferenca entre elas e so das trocas.
+    """
+    rows = [[card, quantity] for card, quantity in rows]
+    for gone, new, quantity in changes:
+        place = next((index for index, row in enumerate(rows) if gone is not None and row[0].id == gone.id), None)
+        if place is not None:
+            quantity = min(quantity, rows[place][1])
+            rows[place][1] -= quantity
+        if new is not None and (gone is None or place is not None):
+            twin = next((row for row in rows if row[0].name == new.name), None)
+            if twin:
+                twin[1] += quantity
+            else:
+                rows.insert(len(rows) if place is None else place + 1, [new, quantity])
+    return [(card, quantity) for card, quantity in rows if quantity > 0]
+
+
 class Lista:
     """O deck, os comandantes e o plano do comandante (dados de uso), prontos para examinar."""
 
-    def __init__(self, deck, budget=None):
+    def __init__(self, deck, budget=None, changes=(), rows=None):
+        """changes: [(carta que sai ou None, carta que entra ou None, quantas)] para examinar a lista sem mexer no deck.
+        rows: [(carta, quantas)] no lugar das cartas do deck (a lista de uma consulta antiga)."""
         self.deck = deck
         self.leaders = [card for card in (deck.commander, deck.partner_commander) if card]
         self.identity = ''.join(c for c in 'WUBRG' if any(c in (card.color_identity or '') for card in self.leaders))
@@ -150,8 +156,10 @@ class Lista:
         if self.index is not None and entry is not None:
             self.plan = deckplan.Plan(self.index, entry, partner, budget=budget)
 
-        rows = [(row.card, row.quantity) for row in
-                deck.all_cards.filter(board=DeckCard.MAIN).select_related('card').order_by('card__name')]
+        rows = rows if rows is not None else [(row.card, row.quantity) for row in
+                    deck.all_cards.filter(board=DeckCard.MAIN).select_related('card').order_by('card__name')]
+        if changes:
+            rows = changed(rows, changes)
         records = S.lookup(self.index, [card.name for card, _q in rows]) if self.index else {}
         used = {}
         if self.plan and self.plan.data:
@@ -169,14 +177,7 @@ class Lista:
             if record is not None and self.plan:
                 use, gain, tag = used.get(record[S.R_ID], (0.0 if self.plan.data else None, None, ''))
                 strength, why = self.plan.scorer.synergy(record)
-                roles = self.plan.roles_of(record, tag)
-            elif is_land_card(card):
-                roles = []
-            else:
-                # Carta fora do indice (ou indice sendo montado): a funcao sai do texto na hora
-                bits = S.card_roles(commanders.rules_text(card.name, card.oracle_text))
-                roles = [role for role in S.ROLE_ORDER if bits & deckplan.ROLE_BITS[role]]
-            self.items.append(Item(card, quantity, self.identity, record, roles, use, gain, strength, why,
+            self.items.append(Item(card, quantity, self.identity, record, use, gain, strength, why,
                                    traits.get(record[S.R_ID], 0) if record is not None else 0))
         self.spells = [item for item in self.items if not item.land]
         self.lands = [item for item in self.items if item.land]
@@ -184,6 +185,7 @@ class Lista:
         self.back_lands = sum(item.qty for item in self.spells if item.back_land)
         self.count = sum(item.qty for item in self.items)
         self.size = 100 - len(self.leaders)
+        self.leader_roles = {role for card in self.leaders for role in funcoes.funcoes(card)}
         self.keys = {item.key for item in self.items} | {str(card.oracle_id or '') for card in self.leaders}
         self.names = {item.short.lower() for item in self.items} | {
             card.name.split(' // ')[0].lower() for card in self.leaders}
@@ -191,33 +193,13 @@ class Lista:
     # -------------------------------------------------------------- os decks do comandante
     def pool(self):
         """Cartas que os decks do comandante jogam: [(registro, uso, ganho, etiqueta, funcoes)]."""
-        if not hasattr(self, '_pool'):
-            rows = self.plan.pool() if self.plan else []
-            texts = {pk: (name, text, kind) for pk, name, text, kind in Card.objects.filter(
-                id__in=[row[0][S.R_ID] for row in rows]).values_list('id', 'name', 'oracle_text', 'type_line')}
-            self._pool = []
-            for record, use, gain, _decks, tag in rows:
-                roles = self.plan.roles_of(record, tag)
-                name, text, kind = texts.get(record[S.R_ID], ('', '', ''))
-                if not record[S.R_FLAGS] & S.F_LAND:
-                    roles = fix_roles(roles, commanders.rules_text(name, text), kind.split(' // ')[0])
-                self._pool.append((record, use, gain, tag, roles))
-        return self._pool
+        return metas.linhas(self.plan) if self.plan else []
 
-    def usual_roles(self):
-        """Quantas cartas de cada funcao um deck medio do comandante tem ({} sem dados o bastante).
-
-        A soma do uso das cartas de uma funcao e o numero medio delas; a pagina so traz as mais
-        usadas, entao a soma e esticada ate o tamanho do deck (no maximo 1,5x), como em deckplan.
-        """
-        if not hasattr(self, '_usual'):
-            self._usual = {}
-            rows = [row for row in self.pool() if not row[0][S.R_FLAGS] & S.F_LAND] if self.trusted else []
-            listed = sum(row[1] for row in rows)
-            if listed:
-                stretch = max(1.0, min((self.plan.size - self.plan.lands()) / listed, 1.5))
-                self._usual = {role: int(round(stretch * sum(row[1] for row in rows if role in row[4]))) for role in ROLES}
-        return self._usual
+    def goals(self):
+        """Quanto um deck costuma levar de cada funcao e de onde vem o numero (cards.metas)."""
+        if not hasattr(self, '_goals'):
+            self._goals = metas.metas(self.plan)
+        return self._goals
 
     # -------------------------------------------------------------- situacao dos dados
     @property
@@ -240,9 +222,10 @@ class Lista:
         """Simbolos de cada cor nas magicas (o comandante conta em dobro)."""
         total = Counter()
         for card, quantity in [(item.card, item.qty) for item in self.spells] + [(card, 2) for card in self.leaders]:
-            for color, count in cost_pips(card.mana_cost).items():
-                if color in self.identity:
-                    total[color] += count * quantity
+            for slot in reading(card)[0].slots:
+                for color in slot:
+                    if color in self.identity:
+                        total[color] += quantity
         return total
 
     def average_cmc(self):
@@ -263,7 +246,4 @@ class Lista:
 
 def wins_of(item):
     """De que jeitos a carta termina a partida: ['alt', 'team', ...]."""
-    found = [key for key, pattern in _WINS_TEXT.items() if pattern is not None and pattern.search(item.text)]
-    if item.traits & S.T_TEAM_PUMP and item.cmc >= 4:
-        found.append('team')
-    return found
+    return list(funcoes.vitorias(item.text, item.cmc))

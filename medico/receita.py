@@ -10,6 +10,7 @@ Regras da casa:
   comandante jogam, carta forte do formato, carta nova demais para ter dados, carta do tema;
 - partida jogada pesa, mas nao decide sozinha, e resposta parada na mao nao e defeito.
 """
+from collections import Counter
 from datetime import timedelta
 
 from django.utils import timezone
@@ -22,11 +23,15 @@ from decks.builder import land_colors
 from decks.service import legal_status
 from engine.assist.sources import read_card
 
-from .exames import BAD, WARN, lands_goal, plural, role_goal
-from .lista import mana_made, only_mana, tapped, wins_of
+from cards import funcoes, leitura
+
+from . import contas
+from .exames import BAD, WARN, decimal, formula, lands_goal, pct, plural, role_goal
+from .lista import mana_made, named, only_mana, reading, tapped, wins_of
 
 LIMIT = 10                  # trocas da mesma funcao mostradas
-ADJUST_LIMIT = 6            # ajustes de quantidade
+COLOR_LIMIT = 3             # terrenos a mais por cor que falta
+ADJUST_LIMIT = 8            # ajustes de quantidade
 LAND_LIMIT = 3
 ADD_LIMIT = 14              # cartas sugeridas por vez a um deck incompleto
 MIN_GAIN = 26               # quanto a que entra precisa valer a mais que a que sai
@@ -39,8 +44,10 @@ THEME_SHARE = 0.45          # parte do deck que vem de uma colecao so
 BUDGETS = (2, 5, 10, 20, 50)
 BUDGET_DEFAULT = 20
 
+NAMES = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
 ROLE_WORDS = {'ramp': 'aceleração', 'draw': 'compra', 'removal': 'remoção', 'wipe': 'limpa-mesa',
               'protection': 'proteção'}
+KIND_WORDS = {'creature': 'criatura', 'artifact': 'artefato', 'enchantment': 'encantamento', 'graveyard': 'cemitério'}
 
 
 def money(value):
@@ -76,10 +83,12 @@ def worth(use, strength, rank):
 
 
 class Receita:
-    def __init__(self, lista, facts=None, check=None, combos=(), budget=BUDGET_DEFAULT, exams=(), only_theme=False):
+    def __init__(self, lista, facts=None, check=None, combos=(), budget=BUDGET_DEFAULT, exams=(), only_theme=False, lab=None):
         self.lista, self.budget, self.only_theme = lista, budget, only_theme
         self.facts = facts or {}                    # {nome: evidencia das partidas} (partidas.diagnose)
         self.check = check
+        self.spent = Counter()       # basicos ja trocados, por nome
+        self.lab = (lab or {}).get('cards') or {}     # {nome: evidencia do Laboratorio} (laboratorio.evidence)
         self.combo_keys = {str(key) for key in combos}
         self.exams = {exam['id']: exam for exam in exams}
         self.plan = lista.plan
@@ -127,7 +136,7 @@ class Receita:
         else:
             source = []
             for role in ('synergy', 'ramp', 'draw', 'removal', 'wipe', 'protection', 'land'):
-                source += [(item[0], None, None, self.plan.roles_of(item[0])) for item in S.ranked(self.plan.scorer, role)[:40]
+                source += [(item[0], None, None, ()) for item in S.ranked(self.plan.scorer, role)[:40]
                            if item[0][S.R_RANK] and item[0][S.R_RANK] <= 2500]
         seen = set()
         for record, use, gain, roles in source:
@@ -151,7 +160,8 @@ class Receita:
             option.card = cards.get(option.id)
             if option.card is None or status.get(option.id) in ('banned', 'not_legal'):
                 continue
-            if 'ramp' in option.roles and not option.land:
+            option.roles = [] if option.land else named(funcoes.funcoes(option.card))
+            if 'ramp' in option.roles:
                 option.makes = mana_made(read_card(option.card.name, option.card.type_line or '', option.card.oracle_text or '',
                                                    {'identity': lista.identity}), lista.identity)
             kept.append(option)
@@ -180,6 +190,9 @@ class Receita:
                 value -= min(14, 5 + 6 * fact['stuck']) * fact['stuck'] / fact['seen']
             elif fact['table'] and fact['games'] >= 2:
                 value += 4 * fact['table'] / fact['games']
+        # O laboratorio ja corrige para sorte: so o veredito dele pesa, e pouco (sao bots jogando)
+        verdict = (self.lab.get(item.name) or {}).get('verdict')
+        value += {'above': 5, 'below': -5}.get(verdict, 0)
         return value
 
     @staticmethod
@@ -211,6 +224,23 @@ class Receita:
         if first and first > timezone.localdate() - timedelta(days=NEW_DAYS):
             return 'carta nova'
         return ''
+
+    def needs(self):
+        """(tipos de alvo com pouca resposta, funcoes em falta): o que uma troca nao pode levar embora."""
+        if getattr(self, '_needs', None) is None:
+            rows = self.exams.get('respostas', {}).get('rows') or []
+            thin = {row['id'] for row in rows if row['id'] in KIND_WORDS and (row['state'] in (BAD, WARN) or row['count'] == 1)}
+            short = {role for role in ROLE_WORDS if self.exams.get(role, {}).get('state') in (BAD, WARN)}
+            self._needs = thin, short
+        return self._needs
+
+    def harms(self, item, option=None):
+        """A que sai cobre algo que ja falta, e a que entra nao cobre?"""
+        thin, short = self.needs()
+        covers = reading(option.card)[2].hits if option else {}
+        if any(item.answers.hits.get(kind) == leitura.FULL and covers.get(kind) != leitura.FULL for kind in thin):
+            return True
+        return bool(short & set(item.roles) - set(option.roles if option else ()))
 
     @staticmethod
     def solid(item):
@@ -280,9 +310,52 @@ class Receita:
         if not item.basic:
             self.gone.add(item.key)
         self.taken.add(option.id)
-        return {'kind': kind, 'out': item, 'in': option, 'card': option.card, 'label': label, 'reason': reason,
-                'price': money(option.price), 'price_value': option.price or 0, 'strong': gain >= 45, 'qty': 1,
+        return {'kind': kind, 'out': item, 'in': option, 'card': option.card, 'label': label, 'reason': reason, 'impact': gain,
+                'effects': self.effects(item, option), 'price': money(option.price), 'price_value': option.price or 0, 'strong': gain >= 45, 'qty': 1,
                 'token': f'{item.card.id}-{option.id}'}
+
+    def effects(self, item, option):
+        """O que a troca muda na conta, antes e depois: [{'name', 'before', 'after', 'good'}], o mais importante primeiro.
+
+        Cada troca e medida sozinha contra a lista de hoje; as marcadas juntas passam por numeros.compare.
+        """
+        lista, rows = self.lista, []
+        size = max(lista.count, 40)
+
+        def row(name, before, after, good=None):
+            if before != after:
+                rows.append({'name': name, 'before': before, 'after': after, 'good': good})
+        if option.land != item.land:
+            step = 1 if option.land else -1
+            before, after = (contas.by_turn(lista.land_count + extra, 4, 4, size) for extra in (0, step))
+            row('4 terrenos até o turno 4', f'{pct(before)}%', f'{pct(after)}%', option.land)
+        for role, word in ROLE_WORDS.items():
+            change = (role in option.roles and not option.land) - (role in item.roles)
+            if change:
+                count = lista.role_count(role)
+                row(word.capitalize(), count, count + change, change > 0)
+        answers = reading(option.card)[2].hits
+        for kind, word in KIND_WORDS.items():
+            change = (answers.get(kind) == leitura.FULL) - (item.answers.hits.get(kind) == leitura.FULL)
+            if change:
+                count = sum(other.qty for other in lista.items if other.answers.hits.get(kind) == leitura.FULL)
+                odds = [f'{pct(contas.by_turn(value, 7, 1, size))}%' if value else '0%' for value in (count, count + change)]
+                row(f'Resposta a {word} até o turno 7', odds[0], odds[1], change > 0)
+        if not option.land and not item.land:
+            total = sum(other.qty for other in lista.spells) or 1
+            before = lista.average_cmc()
+            row('Custo médio', decimal(before, 2), decimal(before + (option.cmc - item.cmc) / total, 2), option.cmc < item.cmc)
+        if item.land and option.land:
+            gained = [color for color in getattr(option, 'colors', '') if color not in item.colors]
+            count = sum(other.qty for other in lista.lands if other.tapped == 'sempre')
+            if item.tapped == 'sempre' and option.tapped != 'sempre':
+                row('Terrenos sempre virados', count, count - 1, True)
+            for color in gained:
+                have = sum(other.qty for other in lista.lands if color in other.colors)
+                row(f'Fontes de {NAMES[color]}', have, have + 1, True)
+        if option.use is not None and self.known and not item.land:
+            row('Uso com o comandante', f'{played.percent(item.use)}%' if item.use else 'raro', f'{played.percent(option.use)}%', (option.use or 0) > (item.use or 0))
+        return rows[:4]
 
     # ---------------------------------------------------------------- trocas da mesma funcao
     def fits(self, item, option):
@@ -328,6 +401,8 @@ class Receita:
                 continue
             for option in options:
                 gain = option.value - low
+                if self.harms(item, option):
+                    continue
                 if gain < MIN_GAIN or self.known and (option.use or 0) - (item.use or 0) < 0.12:
                     continue
                 fit = self.fits(item, option)
@@ -356,7 +431,7 @@ class Receita:
         for item in [item for item in rows if not self.solid(item)] + [item for item in rows if self.solid(item)]:
             if item.key in self.gone or set(item.roles) & (short | set(avoid)) or wins_of(item):
                 continue
-            if walkers and self.is_walker(item.type_line):
+            if walkers and self.is_walker(item.type_line) or self.harms(item):
                 continue
             if any(self.lista.role_count(role) <= role_goal(self.lista, role)[0] for role in item.roles if role in ROLE_WORDS):
                 continue
@@ -388,17 +463,20 @@ class Receita:
             return found
         mana = self.exams.get('mana', {})
         goal = lands_goal(lista)
-        lack = goal - 1 - int(lista.land_count + lista.back_lands * 0.5)
-        if mana.get('state') in (BAD, WARN) and lack > 0:
-            for option in self.land_options()[:min(lack, 3)]:
+        lack = round(min(goal, formula(lista)['lands'])) - int(lista.land_count + lista.back_lands * 0.5)
+        if mana.get('state') in (BAD, WARN) and lack >= 2:
+            for option in self.land_options()[:min(lack, 4)]:
                 item = self._spare()
                 if item is None:
                     break
                 found.append(self.swap(item, option, 'Mais um terreno',
-                                       f'O deck tem {lista.land_count} terrenos e o alvo é perto de {goal}; '
-                                       f'{item.short} {self.out_words(item)} e abre a vaga.', 'ajuste', 40))
-        order = [role for state in (BAD, WARN) for role in ('ramp', 'draw', 'removal', 'wipe', 'protection')
-                 if self.exams.get(role, {}).get('state') == state]
+                                       f'O deck tem {lista.land_count} terrenos e a referência mais baixa é {lista.land_count + lack}; '
+                                       f'{item.short} {self.out_words(item)} e abre a vaga.', 'ajuste', 120 - len(found)))
+
+        def weight(role):
+            return max([row['weight'] for row in self.exams.get(role, {}).get('problems') or []], default=0)
+        order = sorted((role for role in ROLE_WORDS if self.exams.get(role, {}).get('state') in (BAD, WARN)), key=lambda role: -weight(role))
+        found += self.gaps()
         for role in order:
             exam = self.exams[role]
             goal, count = exam['goal'], exam['count']
@@ -413,12 +491,15 @@ class Receita:
                 item = land or self._spare(avoid=(role,))
                 if item is None:
                     break
-                option = max(options, key=lambda option: (option.value, option.short))
+                # Entre remocoes parecidas, a que tambem cobre o alvo que falta
+                thin = self.needs()[0] if role in ('removal', 'wipe') else ()
+                option = max(options, key=lambda option: (option.value + 9 * sum(
+                    reading(option.card)[2].hits.get(kind) == leitura.FULL for kind in thin), option.short))
                 found.append(self.swap(item, option, f'Mais {ROLE_WORDS[role]}',
                                        f'O deck tem {count} de {ROLE_WORDS[role]} e o normal é perto de {goal}: {option.short} '
                                        f'{self.usage_words(option)}, e ' + (
                                            f'há {lista.land_count} terrenos para um alvo de {lands_goal(lista)}.' if land
-                                           else f'{item.short} {self.out_words(item)}.'), 'ajuste', 40))
+                                           else f'{item.short} {self.out_words(item)}.'), 'ajuste', weight(role) - _turn))
         # Ainda sobra terreno: a vaga vai para a carta mais jogada com o comandante
         while len(found) < ADJUST_LIMIT:
             options = [option for option in self.options() if not option.land and option.id not in self.taken]
@@ -429,6 +510,41 @@ class Receita:
             found.append(self.swap(land, option, 'Terreno sobrando',
                                    f'Há {lista.land_count} terrenos para um alvo de {lands_goal(lista)}; '
                                    f'{option.short} {self.usage_words(option)}.', 'ajuste', 40))
+        return found
+
+    def gaps(self):
+        """Tipo de carta que nada no deck responde: entra uma resposta (terreno que cuida de cemiterio, se houver)."""
+        found = []
+        rows = {row['id']: row for row in self.exams.get('respostas', {}).get('rows') or []}
+        for kind in ('creature', 'enchantment', 'artifact', 'graveyard'):
+            gap = rows.get(kind)
+            if not gap or gap['count'] or gap['state'] not in (BAD, WARN):
+                continue
+            options = [option for option in self.options() if option.id not in self.taken
+                       and reading(option.card)[2].hits.get(kind) == leitura.FULL]
+            if any(kind in (reading(row['card'])[2].hits if row['card'] else ()) for row in found):
+                continue                # a que entrou por outra falta ja cobre esta
+            lands = [option for option in options if option.land]
+            option = item = None
+            if lands and kind == 'graveyard':
+                option = max(lands, key=lambda option: (option.value, option.short))
+                option.colors = land_colors(option.card.type_line, option.card.oracle_text, self.lista.identity)
+                option.tapped = tapped(option.card)
+                basics = [land for land in self.lista.lands if land.basic and land.qty >= 3 and set(land.colors) & set(option.colors or land.colors)]
+                item = max(basics, key=lambda land: (land.qty, land.short), default=None)
+            if item is None:
+                options = [option for option in options if not option.land]
+                if not options:
+                    continue
+                option = max(options, key=lambda option: (option.value, option.short))
+                item = self._spare(avoid=())
+            if item is None:
+                continue
+            word = 'exila cemitério' if kind == 'graveyard' else f'tira {KIND_WORDS[kind]} da mesa'
+            found.append(self.swap(item, option, f'Resposta a {KIND_WORDS[kind]}',
+                                   f'Nenhuma carta do deck {word}; {option.short} {self.usage_words(option)}'
+                                   + (' e ocupa vaga de terreno, não de mágica.' if item.land else f', e {item.short} {self.out_words(item)}.'),
+                                   'ajuste', 60 if kind != 'graveyard' else 24))
         return found
 
     # ---------------------------------------------------------------- terrenos
@@ -452,6 +568,20 @@ class Receita:
         found = []
         if len(self.lista.identity) < 2 or not self.plan:
             return found
+        rows = {row['color']: row for row in self.exams.get('mana', {}).get('colors') or [] if row['state'] in (BAD, WARN)}
+        short = set(rows)
+        for color in sorted(short, key=lambda color: -rows[color]['lack']):
+            for _turn in range(min(rows[color]['lack'], COLOR_LIMIT)):
+                basics = [land for land in self.lista.lands if land.basic and land.qty - self.spent[land.key] >= 3 and color not in land.colors]
+                pairs = [(option, land) for option in self.land_options() if color in option.colors for land in basics
+                         if set(land.colors) <= set(option.colors)]
+                if not pairs:
+                    break
+                option, land = max(pairs, key=lambda pair: (pair[0].value, pair[1].qty, pair[0].short))
+                self.spent[land.key] += 1
+                how = 'entra desvirado' if not option.tapped else 'quase sempre entra desvirado'
+                found.append(self.swap(land, option, f'Mais {NAMES[color]}', f'{option.short} também faz {NAMES[color]} e {how}; '
+                                       f'hoje {rows[color]["lands"]} terrenos fazem a cor e {rows[color]["worst"]["name"]} pede {rows[color]["needed"]}.', 'terreno', 50))
         weak = []
         for item in self.lista.lands:
             if item.basic or item.key in self.gone or item.tapped != 'sempre' or item.record is None:
@@ -462,10 +592,11 @@ class Receita:
             weak.append((item.use or 0, item.short, item))
         weak.sort(key=lambda row: row[:2])
         for _use, _name, item in weak:
-            if len(found) >= LAND_LIMIT:
+            if len(found) >= LAND_LIMIT + (len(short) > 0) * 2:
                 break
-            option = next((option for option in self.land_options()
-                           if set(item.colors) <= set(option.colors) and (option.use or 0) >= (item.use or 0) + 0.1), None)
+            fits = [option for option in self.land_options()
+                    if set(item.colors) <= set(option.colors) and (option.use or 0) >= (item.use or 0) + 0.1]
+            option = next((option for option in fits if short & set(option.colors)), fits[0] if fits else None)
             if option is None:
                 continue
             how = 'entra desvirado' if not option.tapped else 'quase sempre entra desvirado'
@@ -498,7 +629,7 @@ class Receita:
             else:
                 self.gone.add(item.key)
                 found.append({'kind': 'regra', 'out': item, 'in': None, 'card': None, 'label': 'Fora das regras',
-                              'reason': f'{item.short} {why}.', 'price': None, 'price_value': 0, 'strong': True,
+                              'reason': f'{item.short} {why}.', 'price': None, 'price_value': 0, 'strong': True, 'effects': [],
                               'qty': item.qty, 'token': f'{item.card.id}-0'})
         return found
 
@@ -547,7 +678,7 @@ class Receita:
     @staticmethod
     def addition(card, quantity, price, label, reason):
         return {'kind': 'entra', 'out': None, 'in': card, 'card': card, 'label': label, 'reason': reason,
-                'price': money(price), 'price_value': price or 0, 'strong': False, 'qty': quantity, 'token': f'0-{card.id}'}
+                'price': money(price), 'price_value': price or 0, 'strong': False, 'effects': [], 'qty': quantity, 'token': f'0-{card.id}'}
 
     def surplus(self):
         """Carta sobrando: as menos uteis, ate voltar a 100."""
@@ -561,7 +692,7 @@ class Receita:
             extra -= item.qty
             found.append({'kind': 'sai', 'out': item, 'in': None, 'card': None, 'label': 'Sobrando',
                           'reason': f'O deck passa de 100 cartas, e {item.short} {self.out_words(item)}.', 'price': None,
-                          'price_value': 0, 'strong': False, 'qty': item.qty, 'token': f'{item.card.id}-0'})
+                          'price_value': 0, 'strong': False, 'effects': [], 'qty': item.qty, 'token': f'{item.card.id}-0'})
         return found
 
     # ---------------------------------------------------------------- tudo
@@ -571,6 +702,8 @@ class Receita:
 
         def group(key, title, text, rows):
             if rows:
+                if key in ('ajuste', 'troca', 'terreno'):
+                    rows.sort(key=lambda row: -row['impact'])
                 groups.append({'id': key, 'title': title, 'text': text, 'rows': rows})
         group('regra', 'Primeiro, as regras', 'O deck não vai para a mesa com estas cartas.', self.illegal())
         incomplete = self.lista.count < self.lista.size - 5
@@ -582,11 +715,10 @@ class Receita:
                   'Aqui a vaga muda de função, porque um exame mostrou falta.', self.adjustments())
             group('troca', 'Trocas da mesma função', 'A que entra faz o mesmo trabalho, melhor para este comandante.',
                   self.same_function())
-            group('terreno', 'Terrenos', 'Mesmas cores, sem perder o turno.', self.lands())
+            group('terreno', 'Terrenos', 'Cor que falta e terreno que atrasa.', self.lands())
         rows = [row for item in groups for row in item['rows']]
+        for number, row in enumerate(rows, 1):
+            row['number'] = number
         total = sum(row['price_value'] * row['qty'] for row in rows)
         return {'groups': groups, 'count': len(rows), 'total': money(total) if total else None,
                 'theme': self.theme and {key: self.theme[key] for key in ('name', 'count', 'total')}}
-
-
-
