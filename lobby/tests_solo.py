@@ -1,8 +1,9 @@
 """BOT-TELA: testes da entrada da partida contra a maquina (formulario, criacao e os dois atalhos)."""
 from django.urls import reverse
+from django.utils.html import escape
 
 from decks.models import Deck
-from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, MAX_BOTS
+from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, LIMITS, MAX_BOTS
 from engine.bot.tests import make_deck
 from game.models import Game, GameObject
 from game.tests import TableTestCase, make_profile
@@ -40,6 +41,17 @@ class SoloEntryTests(TableTestCase):
         self.assertEqual(setup['bots'], [{'level': 'medio', 'deck': ''}])
         # os decks validos da mesa entram na busca, os meus e os dos outros
         self.assertEqual({deck['name'] for deck in response.context['decks']}, {'Deck da Ana', 'Deck da Bia'})
+
+    def test_lista_do_que_o_bot_nao_faz_vem_do_motor_e_recolhida(self):
+        self.login(self.ana)
+        response = self.client.get(self.url)
+        html = response.content.decode()
+        self.assertEqual(tuple(response.context['limits']), tuple(LIMITS))
+        for line in LIMITS:
+            self.assertIn(escape(line), html)
+        # recolhida por padrao: a pagina fica curta e "Comecar partida" a vista
+        self.assertIn('<details class="panel limits-box" id="soloLimits">', html)
+        self.assertIn('%d pontos' % len(LIMITS), html)
 
     def test_sem_escolha_vem_o_meu_deck_e_o_endereco_pode_trazer_outro(self):
         self.login(self.ana)
