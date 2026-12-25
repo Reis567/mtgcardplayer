@@ -20,7 +20,7 @@
             </div>
         </div>
         <div class="page-actions">
-            <a href="{{ builder_url }}" class="btn btn-primary" id="ptBuilder">{% icon 'magic-wand' %} Abrir no construtor</a>
+            <a href="{{ builder_url }}" class="btn btn-primary" id="ptBuilder" hidden>{# aparece quando o construtor aceitar ?pasta= #}{% icon 'magic-wand' %} Abrir no construtor</a>
             <button type="button" class="btn" data-do="deck">{% icon 'stack' %} Adicionar a um deck</button>
             {% if mine %}<button type="button" class="btn btn-ghost" data-do="paste">{% icon 'clipboard-text' %} Colar lista</button>{% endif %}
             <button type="button" class="btn btn-ghost" data-do="export">{% icon 'export' %} Exportar</button>

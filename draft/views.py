@@ -175,7 +175,7 @@ class DraftDecksView(View):
     def get(self, request):
         player = get_current_player(request)
         return render(request, 'draft/decks.html', {
-            'active_page': 'draft', 'decks': meus.decks_of(player), 'friendly': meus.open_friendly(player)})
+            'active_page': 'draft_decks', 'decks': meus.decks_of(player), 'friendly': meus.open_friendly(player)})
 
 
 class DraftDeckPlayView(View):
