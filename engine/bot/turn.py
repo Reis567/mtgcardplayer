@@ -428,7 +428,7 @@ class Turn:
                 self.actor.ok('add_counter', {'object_id': card.id, 'counter_type': '+1/+1'})
         parts, todo, marks = [], [], []
         if info.x_value is not None and info.etb_counters:
-            parts.append('entrou com %d marcadores +1/+1' % info.etb_counters)
+            parts.append('entrou com %d marcador%s +1/+1' % (info.etb_counters, '' if info.etb_counters == 1 else 'es'))
         if 'planeswalker' in info.types and info.loyalty:
             self.actor.ok('bot_tap', {'object_ids': [], 'counter': {
                 'object_id': card.id, 'type': 'loyalty', 'value': info.loyalty}})
