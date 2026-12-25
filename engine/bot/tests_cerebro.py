@@ -224,6 +224,14 @@ class TriggerTableTests(BotTableBase):
         self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='library').count(), before - 2)
         self.assertEqual(self.triggered(), ['Bot Médio: gatilho de Beast Whisperer (conjurou Grizzly Bears): comprou 1 carta'])
 
+    def test_a_propria_conjuracao_nao_dispara_quem_ainda_nao_estava_no_campo(self):
+        self.lands(self.bot, 4)
+        self.own(self.bot, 'Beast Whisperer', 'hand')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertTrue(any('conjurou Beast Whisperer' in text for text in self.said()), self.said())
+        self.assertEqual(self.triggered(), [])
+
     def test_terreno_que_entra_dispara_landfall(self):
         self.own(self.bot, 'Rampaging Baloths', is_tapped=True)
         self.put(self.bot, 'Forest', 'hand')
