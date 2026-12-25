@@ -219,7 +219,8 @@ class Applier:
 
     def do_wipe(self, effect, spell):
         view = self.view()
-        hit = legal_targets_all(view, effect.target, effect.how)
+        hit = [perm for perm in legal_targets_all(view, effect.target, effect.how)
+               if not (effect.on == 'others' and perm.id == str(self.self_id))]
         if not hit:
             self.parts.append('não havia o que destruir')
             return
@@ -240,7 +241,8 @@ class Applier:
             shrink = effect.how == 'shrink'       # -N/-N: indestrutivel nao salva
             dead = [perm for perm in view.field if perm.is_creature and perm.dies_to(amount)
                     and (shrink or not perm.has('indestructible'))
-                    and (effect.to != 'each_opp_creature' or perm.seat != self.seat)]
+                    and (effect.to != 'each_opp_creature' or perm.seat != self.seat)
+                    and not (effect.on == 'others' and perm.id == str(self.self_id))]
             for perm in dead:
                 remove_perm(self.actor, perm, 'damage', self.inner)
                 mark(self.marks, perm)

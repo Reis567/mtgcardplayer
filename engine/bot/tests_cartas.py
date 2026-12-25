@@ -1485,6 +1485,13 @@ class AbilityReadingTests(SimpleTestCase):
         trade = read('Springbloom Druid').etb[0]
         self.assertEqual((trade.kind, kinds(trade.riders), trade.optional), ('trade', ['sacrifice', 'fetch'], True))
 
+    def test_it_depois_de_mexer_em_outra_carta_nao_e_a_propria(self):
+        for text in ('Untap target creature you control. Put a +1/+1 counter on it.', 'Destroy target creature. It deals 3 damage to any target.',
+                     'Create a 1/1 white Soldier creature token. Put a +1/+1 counter on it.'):
+            with self.subTest(text=text):
+                self.assertFalse(C.read_text(text).ok)
+        self.assertTrue(C.read_text('You gain 2 life. Put a +1/+1 counter on ~.').ok)
+
     def test_pode_no_meio_do_texto(self):
         piper = read('Elvish Piper').abilities[0].effects[0]
         self.assertEqual((piper.kind, piper.optional), ('cheat', True))
@@ -1874,6 +1881,23 @@ class AbilityTableTests(BotTableBase):
         perm = next(perm for perm in view.field if perm.name == 'Vampiric Rites')
         play = brains.Play('ability', perm, ability=perm.info.abilities[0], mark='x')
         self.assertTrue(all(noob.pick_ability(view, [play]) is None for _ in range(20)))
+
+
+class SparesItselfTests(BotTableBase):
+    start = NewEffectTests.start
+
+    def test_destruir_as_outras_poupa_a_propria_carta(self):
+        for text in ('Destroy all other creatures.', '~ deals 3 damage to each other creature.', "Return all other creatures to their owners' hands."):
+            with self.subTest(text=text):
+                self.start(0)
+                mine, bear = self.put(self.bot, 'Grizzly Bears', 'battlefield'), self.put(self.me, 'Grizzly Bears', 'battlefield')
+                read_now = C.read_text(text)
+                self.assertTrue(read_now.ok)
+                applier = E.Applier(self.game.id, turn.Actor(self.game.id, self.bot), brains.brain_for('hard', random.Random(1)), 'Teste')
+                applier.self_id = str(mine.id)
+                applier.run(read_now.effects, spell=False)
+                self.assertEqual(self.zone(mine), 'battlefield')
+                self.assertNotEqual(self.zone(bear), 'battlefield')
 
 
 class ExtraManaTests(BotTableBase):
