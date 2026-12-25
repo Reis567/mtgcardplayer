@@ -439,6 +439,8 @@ class BuildTests(Base):
         with mock.patch.object(bridge, 'start_tournament', side_effect=ValueError('x')), self.assertLogs('draft', 'ERROR'):
             self.ready_all()
         self.assertEqual((self.event.status, self.event.note), ('building', service.TOURNAMENT_NOTE))
+        # maquina lenta: sem isto, o relogio acha que ficou parado e so devolve o tempo
+        DraftEvent.objects.filter(pk=self.event.pk).update(clock_at=timezone.now())
         with mock.patch.object(bridge, 'start_tournament') as start:
             self.assertTrue(service.tick(self.event, online=[self.ana.pk]))
         self.event.refresh_from_db()
@@ -448,7 +450,7 @@ class BuildTests(Base):
         own = [item for item in self.state(self.event, self.ana)['pool'] if 'Land' not in item['type_line']]
         main = [item['token'] for item in own[:22]]
         service.save_build(self.seat(self.event, self.ana), main, {})
-        DraftEvent.objects.filter(pk=self.event.pk).update(build_deadline=timezone.now() - timedelta(seconds=5))
+        DraftEvent.objects.filter(pk=self.event.pk).update(build_deadline=timezone.now() - timedelta(seconds=5), clock_at=timezone.now())
         service.tick(self.event, online=[self.beto.pk], away=lambda pk: 0)
         seat = self.seat(self.event, self.ana)
         self.assertEqual(set(seat.build['main']), set(main))
