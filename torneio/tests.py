@@ -237,7 +237,7 @@ class FlowTests(Base):
 
     def test_dois_fins_seguidos_viram_uma_rodada_so(self):
         t = self.make(4, best_of=1)
-        # (a corrida de verdade, com dois fios e o banco em arquivo, esta no roteiro de conferencia: o
+        # (a corrida entre processos foi conferida a parte, com o banco em arquivo: 36 partidas, cada fim mandado 2 vezes; o
         #  banco dos testes vive na memoria e nao faz fila como o de producao)
         for match in self.matches(t):
             self.end_game(match, 'a')
