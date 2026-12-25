@@ -930,12 +930,20 @@ class Sim:
         name = data.get('token_name') or 'Ficha'
         model = None
         if data.get('copy_of'):
-            source = self.find(short_id(data['copy_of']))
-            if source and not source[2].get('fd'):
-                model = dict(_identity(source[2]), r=source[2].get('r') or 'c')
+            wanted = short_id(data['copy_of'])
+            source = self.find(wanted)
+            origin = source[2] if source else self.in_target(wanted)
+            if origin is None:
+                # A copiada e uma de varias iguais que entraram neste turno: o registro nao diz qual
+                # delas ficou com qual id, mas o nome basta para saber como e a copia
+                origin = next((card for seat in [actor] + [s for s in self.ctx.seats if s != actor]
+                               for card in self.player(seat)['bf']
+                               if 'c' in card and not card.get('fd') and name in self.names(card)), None)
+            if origin and not origin.get('fd'):
+                model = dict(_identity(origin), r=origin.get('r') or 'c')
                 if 'c' in model:
                     model['k'] = 1
-                    if source[2].get('x'):
+                    if origin.get('x'):
                         model['x'] = 1
         for _ in range(amount):
             if model:
@@ -1150,7 +1158,9 @@ class Sim:
             if zone != 'bf':
                 self.arrive(to_seat, zone, name, hint)
                 return
-            found = self.claim_field(to_seat, (lambda e: bool(e.get('fd'))) if enters_down else self.named(name))
+            # Vem da mao ou da biblioteca: e uma carta de verdade, nunca a ficha de copia de mesmo nome
+            found = self.claim_field(to_seat, (lambda e: bool(e.get('fd'))) if enters_down
+                                     else (lambda e: 'k' not in e and 'tk' not in e and name in self.names(e)))
             if found:
                 new = dict(_identity(found[1]), i=found[1]['i'], r=found[1].get('r') or 'c')
                 for key in ('m', 'o'):

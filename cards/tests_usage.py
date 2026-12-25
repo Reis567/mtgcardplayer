@@ -549,6 +549,18 @@ class DeckPlanTests(CatalogCase):
         self.assertEqual(deckplan.role_floors(plan, no_wipes, 63)['wipe'], 1)
         self.assertGreaterEqual(deckplan.role_floors(plan, no_wipes, 63)['ramp'], deckplan.ROLE_FLOORS_SOFT['ramp'])
 
+    def test_sem_limpeza_nos_decks_nem_nas_cores_o_piso_e_zero_e_a_lista_sai_sem(self):
+        # Verde puro (Wilson + Raised by Giants): os decks nao jogam limpeza e nao ha uma das de sempre nas cores
+        plan = self.plan("Atraxa, Praetors' Voice")
+        plan._pool = [row for row in plan.pool() if 'wipe' not in plan.roles_of(row[0], row[4])]
+        spells = self.spells(plan)
+        with mock.patch('cards.deckplan.role_fill', return_value=[]):
+            self.assertEqual(deckplan.role_floors(plan, spells, 63)['wipe'], 0)
+            self.assertEqual(plan.summary()['floors']['wipe'], 0)
+            items = deckplan.autobuild(plan)
+        self.check_list(plan, items)
+        self.assertFalse([item for item in items if 'wipe' in plan.roles_of(item['record'], item['tag'])])
+
     def test_deck_que_nao_usa_limpeza_ganha_no_maximo_uma_das_que_todo_mundo_joga(self):
         plan = self.plan("Atraxa, Praetors' Voice")
         plan._pool = [row for row in plan.pool() if 'wipe' not in plan.roles_of(row[0], row[4])]
@@ -587,6 +599,9 @@ class DeckPlanTests(CatalogCase):
         staples = deckplan.role_fill(plan, 'wipe', staples_only=True)
         self.assertTrue(every)
         self.assertTrue(all(item[0][S.R_RANK] <= deckplan.WIPE_STAPLE_RANK for item in staples))
+        self.assertTrue(all(item[0][S.R_RANK] <= deckplan.WIPE_SHELF_RANK for item in every))
+        traits = self.synergy_index['traits']
+        self.assertFalse(any(traits.get(item[0][S.R_ID], 0) & S.T_TRIBAL_WIPE for item in every))
         ranks = [item[0][S.R_RANK] for item in every]
         self.assertEqual(ranks, sorted(ranks), 'limpeza vai pela mais usada no formato, nao pelo estilo')
 
@@ -704,10 +719,18 @@ class DeckPlanTests(CatalogCase):
         self.assertEqual(set(usual), set(S.ROLE_ORDER))
         self.assertGreater(usual['ramp'], 3)
         self.assertTrue(all(isinstance(amount, int) for amount in usual.values()))
+        summary = self.plan("Atraxa, Praetors' Voice").summary()
+        self.assertEqual(summary['lands'], 36)
+        for role, default in deckplan.ROLE_FLOORS.items():
+            self.assertLessEqual(summary['floors'][role], default)
+            self.assertGreaterEqual(summary['floors'][role], deckplan.ROLE_FLOORS_SOFT[role])
         self.source.down = True
         related.forget()
         CardUsage.objects.all().delete()
-        self.assertEqual(self.plan("Atraxa, Praetors' Voice").summary()['usual'], {})
+        local = self.plan("Atraxa, Praetors' Voice").summary()
+        self.assertEqual(local['usual'], {})
+        self.assertEqual(local['floors'], deckplan.ROLE_FLOORS)
+        self.assertEqual(local['lands'], deckplan.LANDS_DEFAULT)
 
     def test_tema_que_a_fonte_nao_tem_volta_para_todos_os_decks(self):
         plan = self.plan("Atraxa, Praetors' Voice", theme='tema-inventado')
@@ -1033,6 +1056,12 @@ class RoleTextTests(SimpleTestCase):
         disenchant = self.traits('destroy target artifact or enchantment.')
         beast = self.traits('destroy target permanent. its controller creates a 3/3 green beast creature token.')
         self.assertFalse(similar.same_targets(swords & similar.HITS, disenchant & similar.HITS))
+        # Carta de modos (Light of Hope): o modo que poe marcador numa criatura nao faz dela remocao de criatura
+        hope = self.traits('choose one \u2014\n\u2022 you gain 4 life.\n\u2022 destroy target enchantment.\n'
+                           '\u2022 put a +1/+1 counter on target creature.')
+        self.assertFalse(similar.same_targets(swords & similar.HITS, hope & similar.HITS))
+        bolt = self.traits('~ deals 3 damage to any target.')
+        self.assertTrue(similar.same_targets(swords & similar.HITS, bolt & similar.HITS))
         self.assertTrue(similar.same_targets(swords & similar.HITS, beast & similar.HITS))
         self.assertTrue(similar.same_targets(disenchant & similar.HITS, beast & similar.HITS))
 

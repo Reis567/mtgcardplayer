@@ -85,6 +85,8 @@
     }
     function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
     function clone(value) { return value === undefined ? null : JSON.parse(JSON.stringify(value)); }
+    // O registro escreve "40 -> 35": na tela vai a seta
+    function pretty(text) { return esc(text).replace(/ -&gt; /g, ' \u2192 '); }
     function setHtml(node, html) { if (node._h !== html) { node.innerHTML = html; node._h = html; } }
     function count(t) { return TURNS[t].plays.length; }
     function lastTurn() { return TURNS.length - 1; }
@@ -308,14 +310,14 @@
             '</div>' +
             '<div class="rp-body"><div class="rp-rows">' +
                 ROWS.map(function (row) {
-                    return '<div class="rp-row" data-row="' + row[0] + '"><span class="rp-label">' + row[1] + '</span><div class="rp-cards"></div></div>';
+                    return '<div class="rp-row" data-row="' + row[0] + '"><span class="rp-label">' + row[1] + '</span><span class="rp-count"></span><div class="rp-cards"></div></div>';
                 }).join('') + '</div>' +
                 '<div class="rp-rail">' +
                     '<div class="rp-pile-cmd" data-pile="cmd" title="Zona de comando"></div>' +
                     pileHtml(seat, 'lib', 'Deck', 'stack', false) + pileHtml(seat, 'hand', 'Mão', 'hand', false) +
                     pileHtml(seat, 'gy', 'Cemitério', 'skull', true) + pileHtml(seat, 'ex', 'Exílio', 'prohibit', true) +
                 '</div><div class="rp-zone" hidden></div></div>';
-        var o = { seat: seat, el: el, rows: {}, piles: {}, rowSig: {}, life: null, raf: 0 };
+        var o = { seat: seat, el: el, rows: {}, counts: {}, piles: {}, rowSig: {}, load: {}, dims: null, planKey: '', life: null, raf: 0 };
         o.chips = el.querySelector('.rp-chips');
         o.tallies = el.querySelector('.rp-tallies');
         o.lifeBox = el.querySelector('.rp-life');
@@ -324,7 +326,10 @@
         o.body = el.querySelector('.rp-body');
         o.zone = el.querySelector('.rp-zone');
         o.cmd = el.querySelector('.rp-pile-cmd');
-        ROWS.forEach(function (row) { o.rows[row[0]] = el.querySelector('.rp-row[data-row="' + row[0] + '"] .rp-cards'); });
+        ROWS.forEach(function (row) {
+            o.rows[row[0]] = el.querySelector('.rp-row[data-row="' + row[0] + '"] .rp-cards');
+            o.counts[row[0]] = el.querySelector('.rp-row[data-row="' + row[0] + '"] .rp-count');
+        });
         ['lib', 'hand', 'gy', 'ex'].forEach(function (key) {
             var node = el.querySelector('.rp-pile[data-pile="' + key + '"]');
             o.piles[key] = { el: node, thumb: node.querySelector('.rp-thumb'), b: node.querySelector('b'), n: null };
@@ -395,6 +400,7 @@
 
         // Campo: cada carta com o que esta anexado a ela logo atras
         var attach = state.attach, byId = {}, children = {}, lists = { c: [], e: [], l: [] }, fresh = baseIds(cur.t);
+        var load = { c: [0, 0], e: [0, 0], l: [0, 0] }, tally = { c: { n: 0, names: {} }, e: { n: 0, names: {} }, l: { n: 0, names: {} } };
         p.bf.forEach(function (card) { byId[card.i] = card; });
         function hosted(card) {
             var host = attach[card.i];
@@ -408,7 +414,13 @@
                 return cardEl(item, { isNew: !!fresh && !fresh[item.i], seat: seat, owner: item.o, note: state.notes[item.i],
                                       on: position ? hostName : '', holds: position ? 0 : group.length - 1 });
             });
-            var node = nodes[0];
+            var node = nodes[0], units = 0, rowKey = lists[cardInfo(card).row] ? cardInfo(card).row : 'e';
+            group.forEach(function (item, position) {
+                var name = cardInfo(item).name;
+                units += (item.t ? 1.397 : 1) - (position ? .46 : 0);
+                tally[rowKey].n++;
+                tally[rowKey].names[name] = (tally[rowKey].names[name] || 0) + 1;
+            });
             if (group.length > 1) {
                 node = groups[card.i];
                 if (!node) {
@@ -418,13 +430,23 @@
                 usedGroups[card.i] = true;
                 sync(node, nodes);
             }
-            (lists[cardInfo(card).row] || lists.e).push(node);
+            load[rowKey][0]++;
+            load[rowKey][1] += units;
+            lists[rowKey].push(node);
         });
         ROWS.forEach(function (row) {
             var key = row[0], sig = lists[key].length + ':' + p.bf.map(function (card) { return card.i + (card.t ? 't' : ''); }).join(',');
             sync(o.rows[key], lists[key]);
             if (o.rowSig[key] !== sig) { o.rowSig[key] = sig; o.rows[key]._dirty = true; }
+            // Fileira cheia: as cartas se sobrepoem, e este resumo diz quantas sao e quais se repetem
+            var names = tally[key].names, twins = Object.keys(names).filter(function (name) { return names[name] > 1; })
+                .sort(function (a, b) { return names[b] - names[a] || (a < b ? -1 : 1); });
+            var parts = twins.map(function (name) { return names[name] + ' ' + name; });
+            setHtml(o.counts[key], tally[key].n ? '<b>' + tally[key].n + '</b>' + (parts.length ? '<span>' + esc(parts.slice(0, 2).join(' · ')) + (parts.length > 2 ? ' …' : '') + '</span>' : '') : '');
+            o.counts[key].title = tally[key].n ? plural(tally[key].n, 'carta', 'cartas') + ' em ' + row[1].toLowerCase() + (parts.length ? ': ' + parts.join(', ') : '') : '';
         });
+        o.load = load;
+        if (!narrow.matches && planKey(sizePlan(o)) !== o.planKey) needFit = true;
         drawZone(o, p);
     }
     function drawZone(o, p) {
@@ -495,6 +517,25 @@
         });
         if (needFit) fit(); else overlap(false);
     }
+    // Tamanho da carta de um jogador. Com as tres fileiras em uso, a altura da fileira manda. Com fileira vazia, ela
+    // encolhe para so o nome e as outras crescem: a carta cresce junto, ate onde a fileira mais cheia cabe quase sem
+    // sobrepor. O tamanho anda em degraus, para a mesa nao ficar mudando de tamanho a cada carta que entra.
+    var SLIM_ROW = 24, CARD_GAP = 5, EASE = .25, SIZE_STEP = 6;
+    function sizePlan(o) {
+        var d = o.dims;
+        if (!d || !d.h) return null;
+        var base = clamp(Math.floor((d.h / 3 - 10) / 1.397), 30, 104), used = 0;
+        ROWS.forEach(function (row) { if (o.load[row[0]] && o.load[row[0]][0]) used++; });
+        if (!used || used === 3) return { cw: base, rows: '' };
+        var big = clamp(Math.floor(((d.h - (3 - used) * SLIM_ROW) / used - 10) / 1.397), base, 104), cw = big, room = d.w - 16;
+        ROWS.forEach(function (row) {
+            var load = o.load[row[0]], n = load ? load[0] : 0;
+            if (n) cw = Math.min(cw, (room - (n - 1) * CARD_GAP) / Math.max(.5, load[1] - EASE * (n - 1)));
+        });
+        if (cw < big) cw = Math.max(base, base + Math.floor((cw - base) / SIZE_STEP) * SIZE_STEP);
+        return { cw: cw, rows: ROWS.map(function (row) { return o.load[row[0]][0] ? 'minmax(0, 1fr)' : SLIM_ROW + 'px'; }).join(' ') };
+    }
+    function planKey(plan) { return plan ? plan.cw + '|' + plan.rows : ''; }
     // No computador a mesa cabe na tela: o tamanho da carta sai da altura da fileira, e a fileira cheia sobrepoe as cartas
     function fit() {
         needFit = false;
@@ -505,15 +546,23 @@
             if (narrow.matches) {
                 o.el.style.removeProperty('--cw');
                 o.el.style.removeProperty('--pw');
+                o.el.style.removeProperty('--rows');
+                o.dims = null;
+                o.planKey = '';
                 return;
             }
             var height = o.body.clientHeight;
             if (!height) return;
-            o.el.style.setProperty('--cw', clamp(Math.floor((height / 3 - 10) / 1.397), 30, 104) + 'px');
+            o.dims = { h: height, w: o.rows.c.parentNode.clientWidth };
+            var plan = sizePlan(o);
+            o.planKey = planKey(plan);
+            o.el.style.setProperty('--cw', plan.cw + 'px');
+            if (plan.rows) o.el.style.setProperty('--rows', plan.rows); else o.el.style.removeProperty('--rows');
             o.el.style.setProperty('--pw', clamp(Math.floor((height - 30) / 5 / 1.397), 13, 30) + 'px');
         });
         overlap(true);
     }
+    var LABEL_ROOM = 112;   // largura do nome da fileira ("CRIATURAS") mais a folga
     function overlap(all) {
         var boxes = [];
         Object.keys(seatObjs).forEach(function (seat) {
@@ -527,14 +576,20 @@
         });
         if (!boxes.length) return;
         boxes.forEach(function (box) { box.style.setProperty('--ov', '0px'); });
-        if (narrow.matches) return;
-        var plans = boxes.map(function (box) {
+        if (narrow.matches) { boxes.forEach(function (box) { box.parentNode.classList.remove('is-crowded'); }); return; }
+        // Ler tudo, depois escrever tudo: fileira cheia aperta as cartas e esconde o nome dela, que ficaria por baixo
+        var crowded = [];
+        var plans = boxes.map(function (box, index) {
             var n = box.children.length;
+            crowded[index] = n > 0 && box.scrollWidth > box.parentNode.clientWidth - LABEL_ROOM;
             if (n < 2) return 0;
             var over = box.scrollWidth - box.clientWidth;
             return over > 0 ? Math.ceil(over / (n - 1)) + 1 : 0;
         });
-        boxes.forEach(function (box, index) { if (plans[index]) box.style.setProperty('--ov', plans[index] + 'px'); });
+        boxes.forEach(function (box, index) {
+            if (plans[index]) box.style.setProperty('--ov', plans[index] + 'px');
+            box.parentNode.classList.toggle('is-crowded', crowded[index]);
+        });
     }
     var fitFrame = 0;
     var sizeWatch = window.ResizeObserver ? new ResizeObserver(function () {
@@ -603,7 +658,7 @@
                     ? '<span class="rp-mark">' + icon(MARK_ICONS[mark]) + '</span>'
                     : (who ? UI.avatar(who, 'xs') : '<span class="rp-mark">' + icon(KIND_ICONS[play[6]] || 'cards') + '</span>');
                 return '<li class="rp-play' + (mark ? ' is-' + mark : '') + '" data-step="' + (index + 1) + '" tabindex="0" role="button">' + sign +
-                    '<p>' + esc(play[1]) + '</p><time>' + clock(play[2]) + '</time></li>';
+                    '<p>' + pretty(play[1]) + '</p><time>' + clock(play[2]) + '</time></li>';
             }).join('') : '<li class="rp-plays-none">Nenhuma jogada registrada neste turno.</li>';
             playsList.scrollTop = 0;
         }
@@ -626,7 +681,7 @@
         if (play) {
             var mark = play[3], who = PLAYERS[play[0]];
             html = '<span class="rp-cap-kind">' + icon(MARK_ICONS[mark] || KIND_ICONS[play[6]] || 'cards') + '</span>' +
-                (who && mark !== 'turn' ? UI.avatar(who, 'xs') : '') + '<span class="rp-cap-text">' + esc(play[1]) + '</span>';
+                (who && mark !== 'turn' ? UI.avatar(who, 'xs') : '') + '<span class="rp-cap-text">' + pretty(play[1]) + '</span>';
             if (mark) cls += ' is-' + mark;
         } else {
             html = '<span class="rp-cap-kind">' + icon(cur.t === 0 ? 'play' : 'hourglass') + '</span><span class="rp-cap-text">' +
@@ -929,9 +984,11 @@
             var rect = el.getBoundingClientRect();
             var dx = first[id].left + first[id].width / 2 - rect.left - rect.width / 2;
             var dy = first[id].top + first[id].height / 2 - rect.top - rect.height / 2;
-            if (Math.abs(dx) < 1.5 && Math.abs(dy) < 1.5) return;
+            var grow = rect.width ? first[id].width / rect.width : 1;
+            if (Math.abs(grow - 1) < .03) grow = 1;
+            if (Math.abs(dx) < 1.5 && Math.abs(dy) < 1.5 && grow === 1) return;
             var far = Math.abs(dx) + Math.abs(dy) > 60;
-            track(el.animate([{ transform: 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)' }, { transform: 'none' }],
+            track(el.animate([{ transform: 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)' + (grow !== 1 ? ' scale(' + grow.toFixed(3) + ')' : '') }, { transform: 'none' }],
                 { duration: dur(far ? 480 : 260), easing: 'cubic-bezier(.3,.7,.2,1)' }), far ? lift(el) : null);
         });
         // Compra (biblioteca -> mao) e carta devolvida (mao -> biblioteca): voa o verso, a carta nao e de ninguem ver
@@ -1489,9 +1546,12 @@
         var m = { l: 36, r: wide ? 118 : 14, t: 14, b: 30 };
         var low = 0, high = 40;
         series.forEach(function (line) { line.values.forEach(function (v) { low = Math.min(low, v); high = Math.max(high, v); }); });
+        // Vida muito abaixo de zero (o golpe que mata por 200) nao estica o eixo: a linha para no chao e o numero vai ao lado
+        low = Math.max(low, -10);
         var stepY = (high - low) > 120 ? 40 : (high - low) > 60 ? 20 : 10;
         low = Math.floor(low / stepY) * stepY;
         high = Math.ceil(high / stepY) * stepY;
+        var floorY = low;
         var pw = W - m.l - m.r, ph = H - m.t - m.b;
         var X = function (i) { return m.l + (T ? i / T : 0) * pw; };
         var Y = function (v) { return m.t + (1 - (v - low) / Math.max(1, high - low)) * ph; };
@@ -1511,16 +1571,24 @@
         var order = series.slice().sort(function (a, b) { return (outAt(a.seat) ? 0 : 1) - (outAt(b.seat) ? 0 : 1); });
         order.forEach(function (line) {
             var out = outAt(line.seat), stopAt = out ? Math.min(T, out.t + 1) : T;
-            var path = line.values.slice(0, stopAt + 1).map(function (value, index) { return (index ? 'L' : 'M') + X(index).toFixed(1) + ' ' + Y(value).toFixed(1); }).join(' ');
+            var path = line.values.slice(0, stopAt + 1).map(function (value, index) { return (index ? 'L' : 'M') + X(index).toFixed(1) + ' ' + Y(Math.max(value, floorY)).toFixed(1); }).join(' ');
             line.endX = X(stopAt);
-            line.endY = Y(line.values[stopAt]);
+            line.endY = Y(Math.max(line.values[stopAt], floorY));
             line.endValue = line.values[stopAt];
+            line.below = line.values[stopAt] < floorY;
             svg += '<path class="rp-series" d="' + path + '" stroke="' + color(line.seat) + '"/>';
         });
         order.forEach(function (line) {
             svg += outAt(line.seat)
                 ? '<circle class="rp-end-dot rp-skull" cx="' + line.endX.toFixed(1) + '" cy="' + line.endY.toFixed(1) + '" r="5"/>'
                 : '<circle class="rp-end-dot" cx="' + line.endX.toFixed(1) + '" cy="' + line.endY.toFixed(1) + '" r="4.5" fill="' + color(line.seat) + '"/>';
+        });
+        // quem terminou abaixo do chao do grafico: o valor de verdade escrito ao lado do ponto, um embaixo do outro
+        var lowY = {};
+        order.forEach(function (line) {
+            if (!line.below) return;
+            var key = Math.round(line.endX), y = lowY[key] = (lowY[key] == null ? line.endY - 9 : lowY[key] - 13);
+            svg += '<text class="rp-below" x="' + (line.endX - 9).toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="end">' + esc(nick(line.seat).slice(0, 10)) + ' ' + String(line.endValue).replace('-', '\u2212') + '</text>';
         });
         if (wide) {
             // nomes na ponta das linhas, afastados um do outro quando as vidas terminam perto

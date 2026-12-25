@@ -42,6 +42,10 @@ RAMP_CEILING_MIN = 12
 # das que todo mundo joga naquelas cores (Cyclonic Rift, Blasphemous Act, Toxic
 # Deluge, Farewell): posicao de uso ate aqui. Sem uma dessas, fica sem.
 WIPE_STAPLE_RANK = 400
+# Na prateleira de limpezas das sugestoes cabe mais, mas so limpeza que se ve em mesa
+# (ate Wrath of God e Vanquish the Horde); All Is Dust e as de tribo so aparecem com
+# numero de uso, quando os decks do comandante jogam
+WIPE_SHELF_RANK = 900
 # Carta que quase todo deck do comandante usa nao espera vaga de cota
 SURE_USE = 0.6
 # Uma carta so e forcada para dentro por cota se ao menos esta parte dos decks do
@@ -214,7 +218,7 @@ class Plan:
                     'no Commander nas cores do deck.' % self.short)
         return {
             'source': self.source, 'pending': self.pending, 'text': text, 'decks': self.shown_decks,
-            'usual': self.usual_roles(),
+            'usual': self.usual_roles(), 'floors': self.floors(), 'lands': self.lands(),
             'theme': self.theme, 'themes': self.themes[:12], 'neighbors': self.neighbors[:6],
             'credit': usage.credit() if self.source in ('usage', 'neighbors') else None,
         }
@@ -225,11 +229,27 @@ class Plan:
         Serve para a tela comparar o deck com o que se joga de verdade com o comandante,
         em vez de um limite fixo: {'ramp': 15, 'draw': 9, 'removal': 6, 'wipe': 1, 'protection': 4}.
         """
+        spells, spell_total = self._spells()
+        return {role: int(round(amount)) for role, amount in expected_roles(self, spells, spell_total).items()}
+
+    def floors(self):
+        """O minimo de cada funcao que a lista pronta deste comandante garante: {'ramp': 9, 'draw': 8, ...}."""
+        spells, spell_total = self._spells()
+        return role_floors(self, spells, spell_total)
+
+    def lands(self):
+        """Quantos terrenos a lista pronta leva: a media dos decks do comandante, dentro da faixa aceita."""
+        types = (self.data or {}).get('types') or {}
+        total = types.get('land') or LANDS_DEFAULT
+        if (self.merged.get('cmc') or 0) >= 6 and not types.get('land'):
+            total += 1
+        low, high = lands_range(self)
+        return max(low, min(total, high))
+
+    def _spells(self):
         spells = [{'record': record, 'use': use, 'tag': tag} for record, use, _, _, tag in self.pool()
                   if not record[S.R_FLAGS] & S.F_LAND]
-        low, high = lands_range(self)
-        lands = max(low, min((self.data or {}).get('types', {}).get('land') or LANDS_DEFAULT, high))
-        return {role: int(round(amount)) for role, amount in expected_roles(self, spells, self.size - lands).items()}
+        return spells, self.size - self.lands()
 
     # ------------------------------------------------------------- cartas
     def pool(self):
@@ -435,8 +455,12 @@ def role_fill(plan, role, staples_only=False):
     """
     found = S.ranked(plan.scorer, role)
     if role == 'wipe':
-        found = [item for item in found if item[0][S.R_RANK]
-                 and (not staples_only or item[0][S.R_RANK] <= WIPE_STAPLE_RANK)]
+        limit = WIPE_STAPLE_RANK if staples_only else WIPE_SHELF_RANK
+        found = [item for item in found if item[0][S.R_RANK] and item[0][S.R_RANK] <= limit]
+        if plan.data:
+            # Com dado de uso, limpeza de tribo so vale se os decks do comandante a jogam (ai ela tem numero)
+            traits = plan.index.get('traits') or {}
+            found = [item for item in found if not traits.get(item[0][S.R_ID], 0) & S.T_TRIBAL_WIPE]
     return found
 
 
@@ -457,7 +481,21 @@ def role_floors(plan, spells, spell_total):
         # Limpeza e protecao: a segunda so entra por piso se um deck medio tem duas inteiras
         amount = int(amount) if role in ('wipe', 'protection') else int(round(amount))
         floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount))
+    if floors.get('wipe') and expected['wipe'] < 1 and not _wipe_at_hand(plan, spells):
+        # Os decks do comandante nao jogam limpeza e nas cores dele nao ha uma das que
+        # todo mundo joga (verde puro): a lista sai sem, e o piso diz isso
+        floors['wipe'] = 0
     return floors
+
+
+def _wipe_at_hand(plan, spells):
+    """Ha limpeza que a lista pronta aceitaria: uma que os decks do comandante jogam ou uma das de sempre nas cores."""
+    for item in spells:
+        if item['use'] >= FLOOR_MIN_USE and 'wipe' in plan.roles_of(item['record'], item['tag']):
+            return True
+    if getattr(plan, '_wipe_staple', None) is None:
+        plan._wipe_staple = bool(role_fill(plan, 'wipe', staples_only=True))
+    return plan._wipe_staple
 
 
 def expected_roles(plan, spells, spell_total):
@@ -488,11 +526,7 @@ def autobuild(plan):
     data = plan.data
     pool = plan.pool()
     types = data.get('types') or {}
-    land_total = types.get('land') or LANDS_DEFAULT
-    if (plan.merged.get('cmc') or 0) >= 6 and not types.get('land'):
-        land_total += 1
-    low, high = lands_range(plan)
-    land_total = max(low, min(land_total, high))
+    land_total = plan.lands()
     spell_total = plan.size - land_total
 
     curve_caps = _curve_caps(data, spell_total)
