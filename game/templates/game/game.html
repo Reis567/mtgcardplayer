@@ -2227,6 +2227,7 @@
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
     <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
     <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
 </head>
@@ -13841,6 +13842,8 @@
     <script src="{% asset 'js/bot.js' %}"></script>
     {# FIM: resumo e "Jogar de novo com a turma" na tela de fim da partida entre pessoas #}
     <script src="{% asset 'js/fim.js' %}"></script>
+    {# CAMPO: cartas do tamanho que a fileira permite e o campo de um jogador em tamanho grande #}
+    <script src="{% asset 'js/campo.js' %}"></script>
     {# MESA-LIMITADA: tela da partida de draft; ajusta o que os scripts acima desenharam, por isso vem por ultimo #}
     {% if game.kind == 'draft' %}<script src="{% asset 'js/mesa_limitada.js' %}"></script>{% endif %}
 </body>
