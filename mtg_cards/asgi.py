@@ -15,6 +15,7 @@ from channels.sessions import SessionMiddlewareStack
 from channels.security.websocket import AllowedHostsOriginValidator
 
 from realtime.routing import websocket_urlpatterns
+from draft.routing import websocket_urlpatterns as draft_urlpatterns   # DRAFT
 
 application = ProtocolTypeRouter({
     'http': django_asgi_app,
@@ -23,7 +24,7 @@ application = ProtocolTypeRouter({
     'websocket': AllowedHostsOriginValidator(
         SessionMiddlewareStack(
             AuthMiddlewareStack(
-                URLRouter(websocket_urlpatterns)
+                URLRouter(websocket_urlpatterns + draft_urlpatterns)
             )
         )
     ),
