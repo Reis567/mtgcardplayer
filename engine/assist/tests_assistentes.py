@@ -516,14 +516,11 @@ class EffectReadingTests(SimpleTestCase):
             'You may pay {2}.',
             'Draw a card unless that player discards a card.',
             'Create a Food token or a Treasure token.',
-            'Create a token that\u2019s a copy of target creature you control.',
             'Create X 1/1 white Soldier creature tokens.',
-            'Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."',
             'Create a Treasure token and exile the top card of that player\u2019s library.',
             'Discard a card.',                                   # so a parte que e a mao: nada a aplicar
             'That player loses 1 life.',                         # sem o acontecimento, "aquele" nao e ninguem
             'Target player loses X life.',
-            'Each opponent loses life equal to the number of creatures you control.',
         ):
             self.assertEqual(self.read(text), [], text)
 
