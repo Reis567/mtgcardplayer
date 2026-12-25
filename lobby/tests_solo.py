@@ -86,6 +86,30 @@ class SoloEntryTests(TableTestCase):
         for size in hands[1:]:
             self.assertTrue(4 <= size <= 7, hands)
 
+    def test_pausar_e_soltar_em_silencio_nao_escreve_no_registro(self):
+        # o "passo a passo" da tela pausa e solta os bots a cada jogada: com `quiet` o registro nao enche
+        from engine.bot import actions
+        from game.models import GameAction
+        self.post(deck=str(self.deck.id), bot_level=['medio'], bot_deck=[''])
+        game = Game.objects.get()
+        seat = game.players.get(seat_position=0)
+
+        def control(**data):
+            game.refresh_from_db()
+            return actions.handle(None, 'bot_control', data, game, seat)
+
+        before = GameAction.objects.filter(game=game).count()
+        self.assertTrue(control(op='pause', quiet=True)['success'])
+        game.refresh_from_db()
+        self.assertTrue(game.table_state['bot']['paused'])
+        self.assertTrue(control(op='resume', quiet=True)['success'])
+        game.refresh_from_db()
+        self.assertFalse(game.table_state['bot']['paused'])
+        self.assertEqual(GameAction.objects.filter(game=game).count(), before)
+        # sem `quiet` continua escrevendo, como antes
+        control(op='pause')
+        self.assertEqual(GameAction.objects.filter(game=game).count(), before + 1)
+
     def test_tres_oponentes_cabem(self):
         self.post(deck=str(self.deck.id), bot_level=['noob', 'medio', 'hard'], bot_deck=['', '', ''])
         game = Game.objects.get()

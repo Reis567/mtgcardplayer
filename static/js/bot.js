@@ -53,6 +53,8 @@ const BT = (function () {
     let myTurnSeen = 0;      // numero do meu ultimo turno (para o resumo "enquanto voce esperava")
     let lifeAtPass = null;   // a minha vida quando passei a vez
     let wasMine = null;      // a vez era minha no ultimo estado
+    let stepMode = null;     // ritmo "passo a passo" (null = ainda nao leu o que estava guardado)
+    let stepGo = null;       // um passo solto, esperando acabar: { top, key, whole, at }
 
     // ---------------------------------------------------------------- leitura do estado
     function bot() {
@@ -343,6 +345,7 @@ const BT = (function () {
         const turn = active ? ' is-turn' : '';
         const one = (cls, icon, what, tip) => `<span class="cf-mark bt-mark ${cls}${turn}" title="${esc((active ? 'Na vez: ' : '') + tip + '. ' + about)}">${UI.icon(icon)}<b>${esc(level)}</b><i class="bt-mark-st">${what}</i></span>`;
         if (humanOut()) return one('is-paused', 'pause', 'parado', 'você foi eliminado e os bots não continuam sem você');
+        if (stepMode && state.paused) return active ? one('is-live', 'play', 'passo a passo', 'esperando você mandar o próximo passo') : plain;
         if (state.paused) return one('is-paused', 'pause', 'pausado', 'os bots estão pausados');
         if (combat) return one('is-live', 'sword', 'atacando', 'esperando os bloqueios');
         if (thinking) return one('is-live', 'robot', 'jogando<i class="bt-dots"><i></i><i></i><i></i></i>', STAGES[info.stage] || 'jogando');
@@ -521,6 +524,67 @@ const BT = (function () {
         paintStart();
     }
 
+    // ---------------------------------------------------------------- passo a passo
+    // Um quarto ritmo, so da tela: os bots ficam pausados e cada "Proximo passo" solta UMA jogada (uma
+    // linha do registro) e pausa de novo. O servidor so conhece pausar e continuar; quem conta e a tela.
+    function loadStep() {
+        try { stepMode = sessionStorage.getItem(playsStore('step')) === '1' || sessionStorage.getItem('bt-step-next') === '1'; } catch (err) { stepMode = false; }
+        try { if (sessionStorage.getItem('bt-step-next')) { sessionStorage.removeItem('bt-step-next'); sessionStorage.setItem(playsStore('step'), stepMode ? '1' : '0'); } } catch (err) { /* sem sessionStorage */ }
+    }
+
+    function setStep(on) {
+        stepMode = !!on;
+        stepGo = null;
+        try { sessionStorage.setItem(playsStore('step'), stepMode ? '1' : '0'); } catch (err) { /* so nesta aba */ }
+        const state = bot();
+        if (state && state.started && canAct()) {
+            if (stepMode && activeBot() && !state.paused && !pendingBlock()) control('pause', { quiet: true });
+            if (!stepMode && state.paused) control('resume', { quiet: true });
+        }
+        paintDock();
+        paintBots();
+    }
+
+    // A ultima jogada de bot (comando meu, como pausar e soltar, nao conta como passo)
+    function feedTop() {
+        const top = ((bot() || {}).feed || []).find(item => !item.control);
+        return top ? String(top.id) : '';
+    }
+
+    function turnKey() {
+        return gameState.turn_number + ':' + gameState.active_player_seat;
+    }
+
+    // Solta uma jogada (ou o turno inteiro do bot da vez)
+    function stepNext(whole) {
+        const state = bot();
+        if (!stepMode || !state || !activeBot() || stepGo || !canAct()) return;
+        stepGo = { top: feedTop(), key: turnKey(), whole: !!whole, at: Date.now() };
+        if (state.paused) control('resume', { quiet: true });
+        paintDock();
+        paintBots();
+    }
+
+    // A cada estado: o passo acabou (linha nova, ou a vez passou)? Pausa de novo. Vez de bot solta: pausa.
+    function stepWatch() {
+        const state = bot();
+        if (stepMode === null) loadStep();
+        if (!stepMode || !state || !state.started || IS_SPECTATOR || !canAct() || !activeBot() || pendingBlock()) {
+            stepGo = null;
+            return;
+        }
+        if (stepGo) {
+            const moved = stepGo.key !== turnKey();
+            const line = !stepGo.whole && stepGo.top !== feedTop();
+            if (!moved && !line && Date.now() - stepGo.at < 20000) {
+                if (state.paused && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true });
+                return;
+            }
+            stepGo = null;
+        }
+        if (!state.paused && !(waiting === 'pause' && Date.now() - waitingAt < 1500)) control('pause', { quiet: true });
+    }
+
     // ---------------------------------------------------------------- controles (doca)
     function dockHtml() {
         const state = bot();
@@ -543,9 +607,11 @@ const BT = (function () {
             html += `<button type="button" class="bt-btn is-alert" data-bt="block" title="Escolher os bloqueadores">${UI.icon('shield')}<span>Bloquear</span><b>${total}</b></button>`;
         } else if (active && state.started) {
             // (antes de comecar quem fala e o cartao da mao inicial)
-            const stage = state.paused ? 'pausado' : (STAGES[info && info.stage] || 'jogando');
-            html += `<span class="bt-live${state.paused ? ' is-paused' : ''}" title="${esc(active.nickname + ': ' + stage)}">${UI.icon('robot')}<span class="bt-live-tx"><b>${esc(active.nickname)}</b><small>${esc(stage)}${state.paused || !state.started ? '' : '<i class="bt-dots"><i></i><i></i><i></i></i>'}</small></span></span>`;
-        } else if (state.paused) {
+            const stepping = stepMode && !humanOut();
+            const stage = stepping ? (stepGo ? (STAGES[info && info.stage] || 'jogando') : 'passo a passo') : state.paused ? 'pausado' : (STAGES[info && info.stage] || 'jogando');
+            const moving = stepping ? !!stepGo : !state.paused && state.started;
+            html += `<span class="bt-live${(state.paused && !stepping) || (stepping && !stepGo) ? ' is-paused' : ''}" title="${esc(active.nickname + ': ' + stage)}">${UI.icon('robot')}<span class="bt-live-tx"><b>${esc(active.nickname)}</b><small>${esc(stage)}${moving ? '<i class="bt-dots"><i></i><i></i><i></i></i>' : ''}</small></span></span>`;
+        } else if (state.paused && !stepMode) {
             html += `<span class="bt-live is-paused" title="Os bots estão pausados">${UI.icon('pause')}<span class="bt-live-tx"><b>Bots pausados</b><small>não jogam até você soltar</small></span></span>`;
         }
         if (!spectator && canAct()) {
@@ -555,7 +621,13 @@ const BT = (function () {
                     ? `<button type="button" class="bt-btn is-attack is-kept" data-bt="attack" title="Voltar ao ataque que você estava montando">${UI.icon('sword')}<span>Atacar</span><b>${fight.chosen.size}</b></button>`
                     : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
             }
-            if (state.started && (active || state.paused)) {
+            if (stepMode && state.started) {
+                // passo a passo: no lugar de pausar/continuar, soltar uma jogada ou o turno inteiro do bot
+                if (active) {
+                    html += `<button type="button" class="bt-btn is-main" data-bt="step" ${stepGo ? 'disabled' : ''} title="Soltar a próxima jogada de ${esc(active.nickname)} e parar de novo">${UI.icon('play')}<span>Próximo passo</span></button>`;
+                    html += `<button type="button" class="bt-btn is-step-turn" data-bt="step-turn" ${stepGo ? 'disabled' : ''} title="Deixar ${esc(active.nickname)} jogar o turno inteiro e parar no próximo bot">${UI.icon('fast-forward')}<span>Turno todo</span></button>`;
+                }
+            } else if (state.started && (active || state.paused)) {
                 html += state.paused
                     ? `<button type="button" class="bt-btn is-main" data-bt="pause" title="Soltar os bots: eles voltam a jogar">${UI.icon('play')}<span>Continuar</span></button>`
                     : `<button type="button" class="bt-btn" data-bt="pause" title="Pausar os bots: eles param onde estão até você soltar">${UI.icon('pause')}<span>Pausar</span></button>`;
@@ -629,6 +701,8 @@ const BT = (function () {
         else if (act === 'pass') forcePass();
         else if (act === 'bots') openBots(el);
         else if (act === 'plays') openPlays(el);
+        else if (act === 'step') stepNext(false);
+        else if (act === 'step-turn') stepNext(true);
         else if (act === 'undo') undoLast();
         else if (act === 'close-game') soloClose();
         else if (act === 'attack') {
@@ -683,13 +757,17 @@ const BT = (function () {
         const can = canAct() && state.started;
         const controls = IS_SPECTATOR ? '' : `
             <div class="bt-ctl">
-                <button type="button" class="bt-btn${state.paused ? ' is-main' : ''}" data-bt="pause" ${can ? '' : 'disabled'}>${UI.icon(state.paused ? 'play' : 'pause')}<span>${state.paused ? 'Continuar' : 'Pausar os bots'}</span></button>
+                ${stepMode
+                    ? `<button type="button" class="bt-btn is-main" data-bt="step" ${can && active && !stepGo ? '' : 'disabled'}>${UI.icon('play')}<span>Próximo passo</span></button>`
+                    : `<button type="button" class="bt-btn${state.paused ? ' is-main' : ''}" data-bt="pause" ${can ? '' : 'disabled'}>${UI.icon(state.paused ? 'play' : 'pause')}<span>${state.paused ? 'Continuar' : 'Pausar os bots'}</span></button>`}
                 <button type="button" class="bt-btn" data-bt="pass" ${can && active ? '' : 'disabled'}>${UI.icon('skip-forward')}<span>Forçar a passar</span></button>
             </div>
             <div class="bt-speed" role="radiogroup" aria-label="Ritmo dos bots">
                 <span>Ritmo</span>
-                ${SPEEDS.map(([key, label]) => `<button type="button" role="radio" aria-checked="${state.speed === key}" class="${state.speed === key ? 'is-on' : ''}" data-speed="${key}" ${canAct() ? '' : 'disabled'}>${label}</button>`).join('')}
-            </div>`;
+                ${SPEEDS.map(([key, label]) => `<button type="button" role="radio" aria-checked="${!stepMode && state.speed === key}" class="${!stepMode && state.speed === key ? 'is-on' : ''}" data-speed="${key}" ${canAct() ? '' : 'disabled'}>${label}</button>`).join('')}
+                <button type="button" role="radio" aria-checked="${!!stepMode}" class="is-step${stepMode ? ' is-on' : ''}" data-speed="step" ${canAct() ? '' : 'disabled'} title="Os bots param depois de cada jogada e esperam você mandar a próxima">Passo a passo</button>
+            </div>
+            ${stepMode ? `<p class="bt-note">${UI.icon('info')}<span>Passo a passo: cada bot para depois de cada jogada. "Próximo passo" solta uma; "Turno todo" deixa o bot terminar o turno.</span></p>` : ''}`;
         const last = state.last ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver o último combate</button>` : '';
         return `
             <div class="bt-head">
@@ -758,7 +836,9 @@ const BT = (function () {
     function onBotsClick(e) {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
-        if (el.dataset.speed) setSpeed(el.dataset.speed);
+        if (el.dataset.speed === 'step') setStep(true);
+        else if (el.dataset.speed) { if (stepMode) setStep(false); setSpeed(el.dataset.speed); }
+        else if (el.dataset.bt === 'step') stepNext(false);
         else if (el.dataset.bt === 'close') closeBots();
         else if (el.dataset.bt === 'pause') togglePause();
         else if (el.dataset.bt === 'pass') forcePass();
@@ -2522,6 +2602,7 @@ const BT = (function () {
         if (fight && fight.kind === 'result' && fight.last && state.last && state.last.id !== fight.last.id && !fight.byHand) closeFight(true);
         if (fight && fight.kind === 'result' && !state.last) closeFight(true);   // o combate foi desfeito
         if (fight && fight.busy && Date.now() - (fight.busyAt || 0) > 6000) fight.busy = false;
+        stepWatch();
         if (fight) fight.askedSig = null;   // a mesa mudou: a previa do servidor e pedida de novo
         if (feedBox && feedBox.children.length) placeTicker(null);
         if (!fight && pendingBlock()) openBlock(false);
@@ -2657,5 +2738,5 @@ const BT = (function () {
         };
     }
 
-    return { openMana, glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();

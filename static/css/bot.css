@@ -322,6 +322,15 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-limits li + li { margin-top: 4px; }
 .bt-limits p { margin: 8px 0 0; color: var(--bone-3); }
 
+/* passo a passo */
+.bt-speed button.is-step { flex: 1.5 1 0; }
+.bt-live { overflow: hidden; }
+.bt-live-tx small { max-width: 100%; overflow: hidden; }
+.bt-dock.is-phone .bt-live { flex: 0 1 auto; }
+.bt-dock.is-phone .bt-btn { flex: none; }
+.bt-dock.is-phone .bt-btn.is-step-turn { width: 44px; padding: 0; justify-content: center; }
+.bt-dock.is-phone .bt-btn.is-step-turn > span { display: none; }
+
 /* mana aberta do bot, junto dos contadores de zona do assento */
 .mini-zone.bt-mana i { font-style: normal; font-weight: 600; color: var(--bone-3); }
 .mini-zone.bt-mana.is-open { color: var(--bone); border-color: #6b5a22; }

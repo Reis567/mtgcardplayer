@@ -105,7 +105,9 @@ def control(consumer, data, game, game_player, state):
         paused = op == 'pause'
         if bool(state.get('paused')) != paused:
             S.change(game.id, lambda saved: saved.update(paused=paused))
-            log('%s %s' % (nick, 'pausou os bots' if paused else 'soltou os bots'))
+            # bot-tela: o "passo a passo" da tela pausa e solta a cada jogada do bot; com `quiet` nao escreve no registro
+            if not data.get('quiet'):
+                log('%s %s' % (nick, 'pausou os bots' if paused else 'soltou os bots'))
         return {'success': True}
     if op == 'speed':
         speed = data.get('speed')
