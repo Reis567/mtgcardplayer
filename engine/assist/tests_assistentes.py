@@ -305,6 +305,24 @@ CARDS = {
         'Equipped creature gets +3/+2.\nWhenever a legendary creature you control enters, you may attach this Equipment to it.\nEquip {4} ({4}: Attach to target creature you control. Equip only as a sorcery.)', ''),
     'Temur Sabertooth': ('Creature \u2014 Cat',
         "{1}{G}: You may return another creature you control to its owner's hand. If you do, this creature gains indestructible until end of turn.", ''),
+    'Bojuka Bog': ('Land',
+        "This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}.", ''),
+    'Temple Bell': ('Artifact',
+        '{T}: Each player draws a card.', ''),
+    'Grave Pact': ('Enchantment',
+        'Whenever a creature you control dies, each other player sacrifices a creature of their choice.', ''),
+    'Fleshbag Marauder': ('Creature \u2014 Zombie Warrior',
+        'When this creature enters, each player sacrifices a creature of their choice.', ''),
+    'Hedron Crab': ('Creature \u2014 Crab',
+        'Landfall \u2014 Whenever a land you control enters, target player mills three cards. (They put the top three cards of their library into their graveyard.)', ''),
+    'Mindcrank': ('Artifact',
+        'Whenever an opponent loses life, that player mills that many cards. (Damage causes loss of life.)', ''),
+    'Burglar Rat': ('Creature \u2014 Rat',
+        'When this creature enters, each opponent discards a card.', ''),
+    'Howling Mine': ('Artifact',
+        "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card.", ''),
+    'Liliana, Dreadhorde General': ('Legendary Planeswalker \u2014 Liliana',
+        'Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n\u22124: Each player sacrifices two creatures of their choice.\n\u22129: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.', '6'),
 }
 
 
@@ -373,7 +391,7 @@ class AbilityReadingTests(SimpleTestCase):
         plus, minus, last = abilities('Jace Beleren')
         self.assertEqual([item.parts[0].amount for item in (plus, minus, last)], [2, -1, -10])
         self.assertTrue(all(item.kind == A.LOYALTY_ABILITY for item in (plus, minus, last)))
-        self.assertEqual(plus.effects, ())      # "each player draws": nao e so o jogador
+        self.assertEqual([(effect.kind, effect.word, effect.dest) for effect in plus.effects], [(E.PEOPLE, 'draw', 'each')])
         draw = abilities('Ob Nixilis Reignited')[0]
         self.assertEqual(effects(draw), [(E.DRAW, 1), (E.LOSE, 1)])
         ugin = abilities('Ugin, the Spirit Dragon')
@@ -526,8 +544,6 @@ class EffectReadingTests(SimpleTestCase):
 
     def test_o_que_nao_e_so_efeito_simples_nao_e_lido(self):
         for text in (
-            'Target player draws a card.',
-            'Each player draws a card.',
             'Draw a card. If it entered from your library, draw two cards instead.',
             'Put a +1/+1 counter on each creature an opponent controls.',
             'Put a +1/+1 counter on target attacking creature.',     # a mesa nao sabe quem ataca
@@ -893,6 +909,23 @@ class EffectReadingTests(SimpleTestCase):
         from .aims import read_aim
         self.assertEqual(read_aim('target land card in your hand').zone, 'hand')
         self.assertIsNone(read_aim("target land card in an opponent's hand"))
+
+    def test_cada_jogador_faz_a_sua_parte(self):
+        def one(effect):
+            return effect.word, effect.amount, effect.dest or effect.who
+        self.assertEqual(one(triggers('Bojuka Bog')[0].effects[0]), ('exile_grave', 1, 'player'))
+        self.assertEqual(one(abilities('Temple Bell')[0].effects[0]), ('draw', 1, 'each'))
+        self.assertEqual(one(triggers('Grave Pact')[0].effects[0]), ('sacrifice', 1, 'each_opp'))
+        self.assertEqual(one(triggers('Hedron Crab')[0].effects[0]), ('mill', 3, 'player'))
+        self.assertEqual(one(triggers('Burglar Rat')[0].effects[0]), ('discard', 1, 'each_opp'))
+        self.assertEqual(one(triggers('Howling Mine')[0].effects[0]), ('draw', 1, 'that'))
+        (crank,) = triggers('Mindcrank')[0].effects
+        self.assertEqual((one(crank), crank.per), (('mill', 1, 'that'), 'event'))
+        self.assertFalse(triggers('Grave Pact')[0].effects[0].picks)       # quem escolhe e o outro jogador
+        for text in ('Each opponent sacrifices a nontoken creature or planeswalker of their choice.',   # o adjetivo vale para os dois?
+                     'Each player discards their hand, then draws seven cards.', 'They draw a card.',
+                     'Target player draws X cards.'):
+            self.assertEqual(self.read(text), [], text)
 
 
 class TriggerReadingTests(SimpleTestCase):

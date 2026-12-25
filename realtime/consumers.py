@@ -4332,6 +4332,66 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     told.append(f"{name} é comandante: o dono pode levá-lo para a zona de comando")
             step('move_card', {'object_id': object_id, 'zone': zone})
 
+        def people(read, target, source_name, source):
+            """Cada jogador, ou o escolhido, faz a parte dele. Eu e o bot na hora; outro humano recebe o pedido."""
+            everyone = {item.seat_position: item for item in GamePlayer.objects.filter(
+                game=game, is_alive=True).select_related('player')}
+            if read.dest:
+                seats = [each for each in everyone if read.dest == 'each' or (each == seat) == (read.dest == 'me')]
+            else:
+                seats = [target]
+            info = {'name': source_name, 'image': board.face(source)['image'] if source is not None else ''}
+            fresh = []
+            for each in sorted(seats):
+                holder = everyone.get(each)
+                if holder is None:
+                    raise AutopayAbort('target')
+                who = holder.player.nickname
+                if read.word == 'exile_grave' and (each == seat or holder.player.is_bot):
+                    gone = GameObject.objects.filter(game=game, owner=holder, zone='graveyard').update(zone='exile')
+                    log_line('zone_change', f"{nick} exilou o cemitério de {who} ({gone} carta{'' if gone == 1 else 's'}): {source_name}",
+                             {'from': 'graveyard', 'to': 'exile', 'assist': True})
+                elif each == seat and read.word in ('draw', 'mill'):
+                    apply_effect(assist_effects.own_part(read).as_dict(), None, 0, source_name)
+                elif each == seat and read.word == 'discard':
+                    told.append(f"agora é com você: descartar {read.amount}")
+                elif holder.player.is_bot:
+                    bot_does(holder, read)
+                elif each == seat or board.flags(game.id).get(each, {}).get('triggers'):
+                    fresh.append(board.ask_player(game, each, nick, info, source.id if source is not None else game.id, read, source_name))
+                    if each != seat:
+                        told.append(f"pedido enviado a {who}")
+                else:
+                    told.append(f"{who} resolve à mão a parte dele")
+            if fresh:
+                update_table(self.game_id, lambda saved: board.merge_reminders(saved, fresh, game.turn_number))
+
+        def bot_does(holder, read):
+            """A parte do bot num efeito de "each player": ele escolhe o que descarta ou sacrifica, na hora."""
+            from engine.bot.actor import Actor
+            from engine.bot.brains import brain_for, perm_value
+            from engine.bot.effects import fresh as bot_view
+            hands = Actor(game.id, holder).consumer._assistentes_run
+            if read.word == 'draw':
+                for _ in range(read.amount):
+                    if not hands('draw_card', {}).get('success'):
+                        break
+            elif read.word == 'mill':
+                hands('mill', {'count': read.amount})
+            elif read.word == 'discard':
+                view = bot_view(game.id, holder.seat_position)
+                for card in brain_for(holder.player.bot_level).discards(view, min(read.amount, len(view.hand))):
+                    hands('move_card', {'object_id': str(card.id), 'zone': 'graveyard'})
+            elif read.word == 'sacrifice':
+                for _ in range(read.amount):
+                    view = bot_view(game.id, holder.seat_position)
+                    able = {card['id'] for card in board.aim_choices(game, holder, assist_effects.own_part(read), limit=None)}
+                    mine = [perm for perm in view.field if str(perm.id) in able]
+                    if not mine:
+                        break
+                    least = min(mine, key=perm_value)
+                    hands('move_card', {'object_id': str(least.id), 'zone': 'command' if least.is_commander else 'graveyard'})
+
         def pump(read, objects, source_name):
             """Bonus e palavras-chave ate o fim do turno: uma etiqueta na carta, que vence sozinha na virada."""
             if not objects:
@@ -4430,6 +4490,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         told.append('já tem marcador +1/+1: nada a pôr')
                         return
                 change_counter(target, str(effect.get('counter') or ''), delta=amount)
+            elif kind == assist_effects.PEOPLE:
+                people(assist_effects.Effect.from_dict(effect), effect.get('target'), source_name, target)
             elif kind in (assist_effects.PLAYER_LOSE, assist_effects.PLAYER_GAIN):
                 chosen = effect.get('target')
                 if not isinstance(chosen, int) or isinstance(chosen, bool):

@@ -431,6 +431,16 @@ def ask_reminder(game, seat, asker, obj, said, effect, source_name):
                      fx=[entry], ask=asker)
 
 
+def ask_player(game, seat, asker, info, object_id, effect, source_name):
+    """Pedido para outro jogador fazer a parte dele de um efeito ("each player draws a card")."""
+    own = E.own_part(effect)
+    text = '%s usou %s: %s.' % (asker, source_name, E.describe(effect))
+    made = _reminder('triggers', seat, game.turn_number, object_id, info, '%s usou %s' % (asker, source_name), text,
+                     'people|%s|%s' % (effect.word, asker), False, fx=[own.as_dict()], ask=asker)
+    made['n'] = effect.amount if effect.word == 'sacrifice' else 1
+    return made
+
+
 def controlled(game, game_player, word, skip=None):
     """Permanentes de face para cima que `game_player` controla e que casam com `word`:
     'creature', 'other creature' (todas menos `skip`) ou um subtipo ('Vampire', 'other Elf')."""
@@ -1140,4 +1150,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'aim_choices', 'measure', 'pump_targets', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
+           'aim_choices', 'measure', 'pump_targets', 'aim_lists', 'ask_reminder', 'ask_player', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']

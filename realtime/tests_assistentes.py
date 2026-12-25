@@ -1561,6 +1561,62 @@ class OwnCardEffectTests(AssistentesBase):
         self.assertEqual((self.fresh(mine).is_tapped, self.fresh(theirs).is_tapped), (False, True))
 
 
+class EachPlayerTests(AssistentesBase):
+    """"Each player ...": eu faco a minha parte, o outro humano recebe um pedido e faz a dele."""
+
+    def apply(self, gp, item, **extra):
+        return self.act(gp, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), **extra})
+
+    def test_temple_bell_eu_compro_e_o_outro_recebe_o_pedido(self):
+        self.turn_on(self.b, **ALL_ON)
+        bell = self.permanent(self.a, 'Temple Bell')
+        mine, theirs = self.hand(self.a), self.hand(self.b)
+        self.assertTrue(self.activate(self.a, bell, self.ability(self.a, bell))['success'])
+        self.assertEqual((self.hand(self.a), self.hand(self.b)), (mine + 1, theirs))
+        (asked,) = self.reminders(self.b)
+        self.assertEqual((asked['name'], asked['ask'], asked['fx'][0]['text']), ('Temple Bell', self.a.player.nickname, 'comprar 1 carta'))
+        self.assertTrue(self.apply(self.b, asked)['success'])
+        self.assertEqual((self.hand(self.a), self.hand(self.b)), (mine + 1, theirs + 1))
+
+    def test_sem_o_modulo_o_outro_faz_a_mao(self):
+        self.turn_on(self.b)
+        bell = self.permanent(self.a, 'Temple Bell')
+        theirs = self.hand(self.b)
+        result = self.activate(self.a, bell, self.ability(self.a, bell))
+        self.assertIn('resolve à mão', ' '.join(result['activated']['told']))
+        self.assertEqual((self.hand(self.b), self.reminders(self.b)), (theirs, []))
+
+    def test_fleshbag_cada_um_escolhe_o_que_sacrifica(self):
+        self.turn_on(self.b, **ALL_ON)
+        sage = self.permanent(self.b, 'Reclamation Sage')
+        rider = self.permanent(self.b, 'Hellrider')
+        flesh = self.in_hand(self.a, 'Fleshbag Marauder')
+        self.play(self.a, flesh)
+        (item,) = self.reminders(self.a)
+        self.assertTrue(self.apply(self.a, item)['success'])
+        (own,) = self.reminders(self.a)
+        (asked,) = self.reminders(self.b)
+        cards = self.act(self.b, 'reminder_targets', {'id': asked['id']})['cards']['0']
+        self.assertEqual(sorted(card['id'] for card in cards), sorted([str(sage.id), str(rider.id)]))
+        self.assertTrue(self.apply(self.b, asked, targets={'0': str(sage.id)})['success'])
+        self.assertEqual((self.fresh(sage).zone, self.fresh(rider).zone), ('graveyard', 'battlefield'))
+        self.assertTrue(self.apply(self.a, own, targets={'0': str(flesh.id)})['success'])
+        self.assertEqual(self.fresh(flesh).zone, 'graveyard')
+
+    def test_bojuka_bog_no_meu_cemiterio_e_no_do_outro(self):
+        self.turn_on(self.b, **ALL_ON)
+        cards = [GameObject.objects.create(game=self.game, card=self.make('Hellrider'), owner=gp, controller=gp, zone='graveyard')
+                 for gp in (self.a, self.b)]
+        self.play(self.a, self.in_hand(self.a, 'Bojuka Bog'))
+        (item,) = self.reminders(self.a)
+        self.assertEqual(self.apply(self.a, item)['code'], 'target')
+        self.assertTrue(self.apply(self.a, item, targets={'0': self.b.seat_position})['success'])
+        self.assertEqual([self.fresh(card).zone for card in cards], ['graveyard', 'graveyard'])
+        (asked,) = self.reminders(self.b)
+        self.assertTrue(self.apply(self.b, asked)['success'])
+        self.assertEqual([self.fresh(card).zone for card in cards], ['graveyard', 'exile'])
+
+
 class UntilEndOfTurnTests(AssistentesBase):
     """Bonus e palavras-chave ate o fim do turno: etiqueta que vence sozinha."""
 
@@ -1802,3 +1858,32 @@ class BotReminderTests(BotTableBase):
         artist = [item for item in self.reminders() if item['name'] == 'Blood Artist']
         self.assertEqual([(item['title'], item['n']) for item in artist], [('Morreu: Hill Giant', 2)], self.reminders())
 
+    def test_each_player_o_bot_faz_a_parte_dele_na_hora(self):
+        PlayerProfile.objects.filter(id=self.human.id).update(assist=ALL_ON)
+        board.forget_flags()
+        pact = self.mine(self.me, 'Fleshbag Marauder', 'hand')
+        small = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        big = self.put(self.bot, 'Hill Giant', 'battlefield')
+        self.assertTrue(self.act(self.me, 'move_card', {'object_id': str(pact.id), 'zone': 'battlefield'})['success'])
+        (item,) = self.reminders()
+        result = self.act(self.me, 'reminder_apply', {'id': item['id'], 'key': 'k%020d' % 7})
+        self.assertTrue(result['success'], result)
+        self.assertEqual((self.zone(small), self.zone(big)), ('graveyard', 'battlefield'))     # a que vale menos
+        self.assertEqual(self.saved().get('1', []), [])
+        # comprar e descartar: a mao do bot muda na mesma confirmacao, e um desfazer devolve tudo
+        bell = self.mine(self.me, 'Temple Bell')
+        hand = GameObject.objects.filter(game=self.game, owner=self.bot, zone='hand')
+        before = hand.count()
+        preview = self.act(self.me, 'ability_preview', {'object_id': str(bell.id), 'index': 0})['preview']
+        done = self.act(self.me, 'ability_confirm', {
+            'object_id': str(bell.id), 'index': 0, 'rev': preview['rev'], 'sig': preview['sig'], 'key': 'k%020d' % 8, **preview['request']})
+        self.assertTrue(done['success'], done)
+        self.assertEqual(hand.count(), before + 1)
+        self.assertTrue(self.act(self.me, 'undo', {})['success'])
+        self.assertEqual(hand.count(), before)
+        rat = self.mine(self.me, 'Burglar Rat', 'hand')
+        self.put(self.bot, 'Hill Giant', 'hand')
+        self.assertTrue(self.act(self.me, 'move_card', {'object_id': str(rat.id), 'zone': 'battlefield'})['success'])
+        item = [entry for entry in self.reminders() if entry['name'] == 'Burglar Rat'][0]
+        self.assertTrue(self.act(self.me, 'reminder_apply', {'id': item['id'], 'key': 'k%020d' % 9})['success'])
+        self.assertEqual(hand.count(), before)

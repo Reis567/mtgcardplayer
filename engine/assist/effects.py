@@ -67,6 +67,8 @@ PUT = 'put'              # carta da propria mao para o campo (`dest`: 'battlefie
 SACRIFICE = 'sacrifice'  # sacrifica a permanente escolhida
 ATTACH = 'attach'        # anexa a propria permanente a carta escolhida
 SURVEIL = 'surveil'      # a tela abre a janela: topo ou cemiterio
+PEOPLE = 'people'        # cada jogador (`dest`: 'each', 'each_opp' ou 'me') ou o escolhido (`who`) faz `word`: 'draw', 'mill',
+                         # 'discard', 'sacrifice' (uma permanente `aim`, a escolha dele) ou 'exile_grave'
 THIS_IN_GRAVE = 'this card from your graveyard'    # `aim` da propria carta que acabou de ir para o cemiterio
 FIXED = (THAT_CARD, THIS_IN_GRAVE)                 # alvos que o jogador nao escolhe
 AIMED = (PUT, SACRIFICE, ATTACH, COPY, DESTROY, EXILE, BOUNCE, TAP, UNTAP, COUNTER_ON, HIT, RECUR, BLINK, PUMP)
@@ -128,7 +130,7 @@ class Effect:
     @property
     def picks(self):
         """O jogador escolhe uma carta para este efeito? ("creatures you control get..." vale para todas)"""
-        return bool(self.aim) and self.word != 'all' and self.aim not in FIXED
+        return bool(self.aim) and self.word != 'all' and self.aim not in FIXED and self.kind != PEOPLE
 
     @classmethod
     def from_dict(cls, raw):
@@ -430,6 +432,27 @@ def _recur(match):
     return made if made is not None and read_aim(made.aim).side == 'mine' else None
 
 
+_SUBJECT = r'(each player|each opponent|each other player|target player|target opponent)'
+_GROUPS = {'each player': {'dest': 'each'}, 'each opponent': {'dest': 'each_opp'}, 'each other player': {'dest': 'each_opp'},
+           'target player': {'who': ANY_PLAYER}, 'target opponent': {'who': OPPONENT},
+           'that player': {'who': THAT_PLAYER}, 'they': {'who': THAT_PLAYER}, 'defending player': {'who': THAT_PLAYER}}
+_DOES = r'(draws?|mills?|discards?) (?:(an additional card)|(%s) (?:additional )?cards?)' % NUMBER
+_GIVES = r'sacrifices? (%s) ((?:nontoken )?(?:creature|artifact|enchantment|land|planeswalker|permanent)(?: or planeswalker)?)s? of their choice' % NUMBER
+
+
+def _people(match):
+    return Effect(PEOPLE, 1 if match.group(3) else number(match.group(4)), word=match.group(2).lower().rstrip('s'),
+                  **_GROUPS[match.group(1).lower()])
+
+
+def _people_give(match):
+    aim = 'target %s you control' % match.group(3)
+    if read_aim(aim) is None:
+        return None
+    return Effect(PEOPLE, number(match.group(2)), word='sacrifice', aim=aim,
+                  **_GROUPS[match.group(1).lower()])
+
+
 def _patterns(target):
     return (
         (re.compile(r'destroy %s' % _AT, re.I), _aimed(DESTROY)),
@@ -471,6 +494,11 @@ def _patterns(target):
          lambda m: Effect(UNTAP if m.group(1) else TAP, 1, word='host')),
         (re.compile(r'put (%s) %s counters? on (?:enchanted|equipped) (?:creature|permanent)' % (NUMBER, COUNTER_KIND), re.I),
          lambda m: Effect(COUNTER_ON, _n(m), counter=m.group(2).lower(), word='host')),
+        (re.compile(r'%s %s' % (_SUBJECT, _DOES), re.I), _people),
+        (re.compile(r'%s %s' % (_SUBJECT, _GIVES), re.I), _people_give),
+        (re.compile(r"exile (target player|target opponent|each opponent)'s graveyard", re.I),
+         lambda m: Effect(PEOPLE, 1, word='exile_grave', **_GROUPS[m.group(1).lower()])),
+        (re.compile(r'exile all graveyards', re.I), lambda m: Effect(PEOPLE, 1, word='exile_grave', dest='each')),
         (re.compile(r'surveil (\d+)', re.I), lambda m: Effect(SURVEIL, int(m.group(1)))),
         (re.compile(r'adapt (\d+)', re.I), lambda m: Effect(COUNTER, int(m.group(1)), counter='+1/+1', word='adapt')),
         (re.compile(r"(?:you )?create (%s) tokens? (?:that's a copy|that are copies) of %s%s" % (NUMBER, target, _COPY_BUT), re.I),
@@ -565,7 +593,9 @@ _PLAY_EXILED = (
 # "that player": so vale quando quem chama garante que o acontecimento tem um jogador (gatilho de
 # "an opponent draws", "a player casts", "each opponent's upkeep")
 _THAT_PLAYER = (
-    (re.compile(r'that player loses (\d+) life', re.I), lambda m: Effect(PLAYER_LOSE, int(m.group(1)), who=THAT_PLAYER)),
+    (re.compile(r'(that player|they) %s' % _DOES, re.I), _people),
+    (re.compile(r'(that player|they) %s' % _GIVES, re.I), _people_give),
+    (re.compile(r'(?:that player|they) loses? (\d+) life', re.I), lambda m: Effect(PLAYER_LOSE, int(m.group(1)), who=THAT_PLAYER)),
     (re.compile(r'~ deals (\d+) damage to that player', re.I),
      lambda m: Effect(PLAYER_LOSE, int(m.group(1)), word='damage', who=THAT_PLAYER)),
 )
@@ -700,7 +730,7 @@ def per_label(per):
 
 
 # o que "para cada" sabe multiplicar
-_SCALES = (DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP)
+_SCALES = (DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP, PEOPLE)
 _WHERE_X = re.compile(r'(.*(?<![{A-Za-z])X(?![}A-Za-z]).*?),? where X is the number of (.+)', re.S)
 _FOR_EACH = re.compile(r'(.+?) for each (.+)', re.S)
 _EQUAL = re.compile(r'(.*\b)(?:(cards)|life|(damage)) equal to the number of ([^,]+?)((?: to | and |, then ).+)?', re.S)
@@ -962,6 +992,35 @@ def _glue(text):
     return text
 
 
+_PEOPLE_DO = {'draw': 'compra', 'mill': 'tritura', 'discard': 'descarta'}
+
+
+def _people_label(effect):
+    whom = {'each': 'cada jogador', 'each_opp': 'cada oponente', 'me': 'você'}.get(effect.dest) or \
+        {ANY_PLAYER: 'um jogador', OPPONENT: 'um oponente', THAT_PLAYER: 'aquele jogador'}.get(effect.who, 'um jogador')
+    if effect.word == 'exile_grave':
+        return 'exilar todos os cemitérios' if effect.dest == 'each' else 'exilar o cemitério de ' + whom
+    if effect.word == 'sacrifice':
+        what = aim_label(effect.aim.replace(' you control', ''))
+        if effect.amount != 1:
+            what = re.sub(r'^\w+', lambda m: m.group(0) + 's', what)
+        return '%s sacrifica %d %s, à escolha dele' % (whom, effect.amount, what)
+    return '%s %s %d carta%s' % (whom, _PEOPLE_DO[effect.word], effect.amount, '' if effect.amount == 1 else 's')
+
+
+def own_part(effect):
+    """O que UM dos jogadores faz num efeito PEOPLE, do ponto de vista dele: o efeito que vai no pedido."""
+    if effect.word == 'draw':
+        return Effect(DRAW, effect.amount)
+    if effect.word == 'mill':
+        return Effect(MILL, effect.amount)
+    if effect.word == 'discard':
+        return Effect(DISCARD, effect.amount)
+    if effect.word == 'sacrifice':
+        return Effect(SACRIFICE, 1, aim=effect.aim)
+    return Effect(PEOPLE, 1, word=effect.word, dest='me')
+
+
 def describe(effect):
     """O efeito em portugues, para o botao e para o registro."""
     if effect.per and effect.kind != PUMP:
@@ -975,6 +1034,8 @@ def describe(effect):
         return _glue(describe_on(effect, 'a criatura encantada ou equipada'))
     if effect.kind == UNTAP and effect.word == 'all':
         return 'desvirar cada ' + aim_label(effect.aim)
+    if effect.kind == PEOPLE:
+        return _people_label(effect)
     if effect.word == 'adapt':
         return 'pôr %d marcador%s +1/+1 nesta permanente, se ela não tiver nenhum' % (amount, '' if amount == 1 else 'es')
     if effect.kind == SURVEIL:
@@ -1093,7 +1154,7 @@ def counter_name(kind):
     return COUNTER_NAMES.get(kind, kind)
 
 
-__all__ = ['PUT', 'SACRIFICE', 'ATTACH', 'SURVEIL', 'THIS_IN_GRAVE', 'FIXED', 'COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
+__all__ = ['PEOPLE', 'own_part', 'PUT', 'SACRIFICE', 'ATTACH', 'SURVEIL', 'THIS_IN_GRAVE', 'FIXED', 'COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
            'Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',
