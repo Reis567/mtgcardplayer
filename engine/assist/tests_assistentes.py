@@ -19,6 +19,12 @@ from .sources import read_card
 
 # nome -> (linha de tipo, texto, lealdade)
 CARDS = {
+    # ----- rodada 4: escolha de um modo, X e "se voce fizer"
+    "Umezawa's Jitte": ('Legendary Artifact \u2014 Equipment', "Whenever equipped creature deals combat damage, put two charge counters on Umezawa's Jitte.\nRemove a charge counter from Umezawa's Jitte: Choose one \u2014\n\u2022 Equipped creature gets +2/+2 until end of turn.\n\u2022 Target creature gets -1/-1 until end of turn.\n\u2022 You gain 2 life.\nEquip {2}", ''),
+    'Charming Prince': ('Creature \u2014 Human Noble', 'When this creature enters, choose one \u2014\n\u2022 Scry 2.\n\u2022 You gain 3 life.\n\u2022 Exile another target creature you own. Return it to the battlefield under your control at the beginning of the next end step.', ''),
+    'Riveteers Overlook': ('Land', 'When this land enters, sacrifice it. When you do, search your library for a basic Swamp, Mountain, or Forest card, put it onto the battlefield tapped, then shuffle and you gain 1 life.', ''),
+    'Kessig Wolf Run': ('Land', '{T}: Add {C}.\n{X}{R}{G}, {T}: Target creature gets +X/+0 and gains trample until end of turn.', ''),
+    'Mentor of the Meek': ('Creature \u2014 Human Soldier', 'Whenever another creature you control with power 2 or less enters, you may pay {1}. If you do, draw a card.', ''),
     # ----- rodada 4: ate o fim do turno
     "Slayers' Stronghold": ('Land', '{T}: Add {C}.\n{R}{W}, {T}: Target creature gets +2/+0 and gains vigilance and haste until end of turn.', ''),
     'Elvish Warmaster': ('Creature \u2014 Elf Warrior', 'Whenever one or more other Elves you control enter, create a 1/1 green Elf Warrior creature token. This ability triggers only once each turn.\n{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn.', ''),
@@ -482,7 +488,9 @@ class EffectReadingTests(SimpleTestCase):
             'Tap target untapped artifact or creature.',             # o adjetivo vale para os dois?
             '~ deals 2 damage to target permanent.',
             'Draw a card. You gain 1 life. Draw a card.',       # duas compras: nao somar por conta propria
-            'You may draw a card unless that player pays {1}.',
+            'You may pay {2}. If you do, copy that spell.',
+            'You may pay {2}.',
+            'Draw a card unless that player discards a card.',
             'Create a Food token or a Treasure token.',
             'Create a token that\u2019s a copy of target creature you control.',
             'Create X 1/1 white Soldier creature tokens.',
@@ -521,6 +529,41 @@ class EffectReadingTests(SimpleTestCase):
         self.assertEqual(E.read('Create a Food token and put a +1/+1 counter on it.', it_is_self=True)['effects'], [])
         bolt = one('~ deals 1 damage to any target.')
         self.assertEqual((bolt.kind, bolt.who, bolt.aim), (E.PLAYER_LOSE, E.ANY_TARGET, 'target creature, planeswalker, or battle'))
+
+    def test_escolha_de_um_modo(self):
+        jitte = abilities("Umezawa's Jitte")
+        self.assertEqual([item.effect_text for item in jitte][:3], [
+            'Equipped creature gets +2/+2 until end of turn.', 'Target creature gets -1/-1 until end of turn.', 'You gain 2 life.'])
+        self.assertEqual([[effect.kind for effect in item.effects] for item in jitte], [[E.PUMP], [E.PUMP], [E.GAIN], []])
+        self.assertEqual(len({item.index for item in jitte}), 4)
+        self.assertEqual(len({item.cost_text for item in jitte[:3]}), 1)
+        type_line, text, _ = CARDS["Umezawa's Jitte"]
+        self.assertEqual([item.effect_text for item in A.read_abilities("Umezawa's Jitte", type_line, text)][0], 'Choose one \u2014')
+        (prince,) = T.read_triggers('Charming Prince', *CARDS['Charming Prince'][:2])
+        self.assertEqual([[effect.kind for effect in read['effects']] for _, read in prince.modes], [[E.SCRY], [E.GAIN], []])
+        self.assertEqual(E.read_modes('Choose two \u2014', ['\u2022 Draw a card.', '\u2022 You gain 3 life.']), ())
+        food = E.read_modes('Create a Food token or a Treasure token.', [])
+        self.assertEqual([dict(read['effects'][0].token)['token_name'] for _, read in food], ['Food', 'Treasure'])
+
+    def test_x_pago_entra_no_texto(self):
+        (run,) = abilities('Kessig Wolf Run')
+        self.assertEqual((run.effects, run.for_x(0).effects), ((), ()))
+        (pump,) = run.for_x(3).effects
+        self.assertEqual((pump.size, pump.words), ('+3/+0', ('trample',)))
+        self.assertIsNone(E.with_x('Draw X cards, where X is the number of creatures you control.', 2))
+        self.assertEqual(E.with_x('Create X Treasure tokens. Pay {X}.', 2), 'Create 2 Treasure tokens. Pay {X}.')
+
+    def test_se_voce_fizer_e_a_nao_ser_que_paguem(self):
+        (mentor,) = T.read_triggers('Mentor of the Meek', *CARDS['Mentor of the Meek'][:2])
+        self.assertEqual(([effect.kind for effect in mentor.effects], mentor.conditional), ([E.DRAW], True))
+        self.assertIn('antes, com você: pagar {1}', mentor.notes)
+        (overlook,) = T.read_triggers('Riveteers Overlook', *CARDS['Riveteers Overlook'][:2])
+        self.assertEqual([effect.kind for effect in overlook.effects], [E.SAC_SELF, E.SEARCH, E.GAIN])
+        self.assertFalse(overlook.conditional)
+        loot = E.read('You may draw two cards. If you do, discard a card.')
+        self.assertEqual([effect.kind for effect in loot['effects']], [E.DRAW, E.DISCARD])
+        study = E.read('You may draw a card unless that player pays {1}.')
+        self.assertTrue(study['conditional'])
 
     def test_ate_o_fim_do_turno(self):
         def one(text, **how):
@@ -724,7 +767,8 @@ class TriggerReadingTests(SimpleTestCase):
 
     def test_dos_oponentes(self):
         study = self.one('Rhystic Study')
-        self.assertEqual((study.event, study.scope, study.effects), (T.CAST, T.OPPONENTS, ()))
+        self.assertEqual((study.event, study.scope, study.conditional), (T.CAST, T.OPPONENTS, True))
+        self.assertEqual([effect.kind for effect in study.effects], [E.DRAW])       # "unless": o jogador diz se foi pago
         tithe = self.one('Smothering Tithe')
         self.assertEqual((tithe.event, tithe.scope), (T.DRAW, T.OPPONENTS))
         remora = self.one('Mystic Remora')

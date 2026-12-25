@@ -20,7 +20,7 @@ Sem Django: tudo aqui recebe os dados ja lidos.
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from . import costs as C
@@ -42,6 +42,7 @@ MANUAL = 'manual'
 ACTIVATED = 'activated'
 LOYALTY_ABILITY = 'loyalty'
 KEYWORD = 'keyword'
+MODE_STEP = 100
 
 _CARD_ID = re.compile(r'[0-9a-f-]{36}')
 _SYMBOLS = re.compile(r'(?:\{[^{}]+\})+')
@@ -96,6 +97,8 @@ class Ability:
     gate: str = ''        # de que nivel depende, quando depende
     after: str = ''       # 'attach': depois de pagar, a tela abre o anexar de sempre
     simple_mana: bool = False   # {T}: Add ... reconhecida pelo Auto-Pay
+    modes: tuple = ()     # "Choose one \u2014": ((texto do modo, leitura de effects.read), ...)
+    own_cost: bool = False  # o custo fala so da propria permanente: "it" no efeito e ela
 
     @property
     def mana_cost(self):
@@ -104,6 +107,16 @@ class Ability:
     @property
     def has_x(self):
         return '{X}' in self.mana_cost or any(part.variable for part in self.parts)
+
+    def for_x(self, x):
+        """A mesma habilidade com o X pago no texto do efeito ("Create X Treasure tokens" com X = 3)."""
+        if not self.has_x or self.effects or x <= 0:
+            return self
+        text = E.with_x(self.effect_text, x)
+        if text is None or text == self.effect_text:
+            return self
+        read = E.read(text, it_is_self=self.own_cost)
+        return replace(self, effects=tuple(read['effects']), notes=tuple(read['notes']), conditional=read['conditional'])
 
     @property
     def manual(self):
@@ -180,7 +193,10 @@ def read_abilities(name, type_line, oracle_text):
     found = []
     walker = 'Planeswalker' in front_types(type_line)
 
-    def add(line, kind, cost_text, effect_text, parts, word='', after='', simple=False, gate=None, effects=None):
+    def modes_of(place, effect_text):
+        return E.read_modes(effect_text, [item.text for item in every[place + 1:]])
+
+    def add(line, kind, cost_text, effect_text, parts, word='', after='', simple=False, gate=None, effects=None, modes=()):
         # "Remove a counter from ~: It deals 1 damage...": com o custo falando so da propria carta, "it" e ela
         own_cost = '~' in cost_text and not any(part.kind == MANUAL for part in parts)
         read = E.read(effect_text, it_is_self=own_cost)
@@ -188,9 +204,10 @@ def read_abilities(name, type_line, oracle_text):
             index=len(found), line=line.index, kind=kind, cost_text=cost_text, effect_text=effect_text,
             parts=tuple(parts), effects=tuple(read['effects']) if effects is None else effects, notes=tuple(read['notes']),
             conditional=read['conditional'], word=word, gate=_gate(line) if gate is None else gate,
-            after=after, simple_mana=simple))
+            after=after, simple_mana=simple, modes=modes, own_cost=own_cost))
 
-    for line in lines(oracle_text, name):
+    every = lines(oracle_text, name)
+    for place, line in enumerate(every):
         if line.chapters:
             continue   # capitulo de Saga: e gatilho, nao habilidade ativada
         body = line.body
@@ -204,7 +221,7 @@ def read_abilities(name, type_line, oracle_text):
                 amount = -amount
             cost_text = '%s%s' % (sign.replace('-', '\u2212'), value)
             add(line, LOYALTY_ABILITY, cost_text, effect,
-                [CostPart(LOYALTY, cost_text, amount=amount, variable=variable)])
+                [CostPart(LOYALTY, cost_text, amount=amount, variable=variable)], modes=modes_of(place, effect))
             continue
         # ---- habilidades-chave com custo
         match = _EQUIP.match(line.text)
@@ -247,13 +264,24 @@ def read_abilities(name, type_line, oracle_text):
         gate = None
         if _CLASS_LEVEL.match(effect.rstrip('.')):
             gate = ''   # a propria linha de subir de nivel da Classe nao depende de nivel
-        add(line, ACTIVATED, head, effect, parts, word=line.word, simple=simple, gate=gate)
+        add(line, ACTIVATED, head, effect, parts, word=line.word, simple=simple, gate=gate,
+            modes=modes_of(place, effect))
     return tuple(found)
 
 
 def listed(abilities):
-    """As que entram no menu da carta: tudo menos a habilidade de mana simples."""
-    return [ability for ability in abilities if not ability.simple_mana]
+    """As que entram no menu da carta: tudo menos a habilidade de mana simples. "Choose one \u2014" vira
+    uma linha para cada modo (index = MODE_STEP * modo + index da habilidade)."""
+    out = []
+    for ability in abilities:
+        if ability.simple_mana:
+            continue
+        if not ability.modes:
+            out.append(ability)
+        for position, (text, read) in enumerate(ability.modes, 1):
+            out.append(replace(ability, index=MODE_STEP * position + ability.index, effect_text=text, effects=tuple(read['effects']),
+                               notes=tuple(read['notes']), conditional=read['conditional'], modes=()))
+    return out
 
 
 # ---------------------------------------------------------------- previa
@@ -321,6 +349,7 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
     """
     request = clean_ability_request(raw_request)
     x = request['x'] if ability.has_x else 0
+    ability = ability.for_x(x)
     counters = perm.get('counters') or {}
     steps = []          # o que a mesa faz sozinha ao confirmar
     manual = list(ability.manual)

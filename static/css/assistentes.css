@@ -115,6 +115,11 @@ body.tq-phone .as-pill span { display: none; }
 .action-btn.as-search-go { display: inline-flex; align-items: center; gap: 6px; background: #ffc83d; border-color: #050506; color: #16171b; font-weight: 800; }
 .action-btn.as-search-go .icon { width: 15px; height: 15px; }
 .as-ask { display: block; margin-top: 3px; font-size: .72rem; font-weight: 700; color: var(--w); }
+/* "Choose one": uma linha por opcao */
+.as-modes { display: grid; gap: 5px; margin: 7px 0 2px; }
+.as-modes .ap-alt { min-height: 36px; padding: 6px 10px; font-size: .76rem; text-align: left; }
+.as-modes .ap-alt.is-on { border-color: #ffc83d; color: #ffc83d; }
+.as-panel.is-sheet .as-modes .ap-alt { min-height: 44px; font-size: .84rem; }
 /* escolher o alvo: miniaturas das cartas que servem, e o toque direto na mesa */
 .as-aims { display: flex; gap: 6px; margin: 6px 0 2px; padding: 2px 2px 6px; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 .as-aim { flex: none; width: 68px; padding: 3px; text-align: left; font: inherit; color: var(--bone); background: #191b20; border: 2px solid #050506; border-radius: 8px; cursor: pointer; }

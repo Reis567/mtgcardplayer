@@ -70,8 +70,18 @@ const AS = (function () {
         return ((gameState && gameState.assist_hints) || {})[id] || {};
     }
 
+    const remAfter = {};     // o que a tela abre depois que um lembrete e aplicado
+    const remMode = {};      // modo escolhido em cada lembrete de "Choose one": {id: numero}
+
+    // Lembrete de "Choose one" com o modo escolhido: os efeitos dele entram no lugar
+    function withMode(item) {
+        if (!Array.isArray(item.modes)) return item;
+        const mode = item.modes[remMode[item.id]];
+        return mode ? Object.assign({}, item, { fx: mode.fx || [], cond: item.cond || mode.cond, notes: (item.notes || []).concat(mode.notes || []) }) : item;
+    }
+
     function reminders() {
-        return (gameState && Array.isArray(gameState.assist_rem)) ? gameState.assist_rem : [];
+        return (gameState && Array.isArray(gameState.assist_rem)) ? gameState.assist_rem.map(withMode) : [];
     }
 
     function plural(count, one, many) {
@@ -516,7 +526,7 @@ const AS = (function () {
         aimTimer = setTimeout(() => {
             if (!box || box.kind !== 'tray' || !online()) return;
             reminders().filter(item => (item.fx || []).some(effect => picks(effect) && !effect.card)).slice(0, 12)
-                .forEach(item => sendAction('reminder_targets', { id: item.id }));
+                .forEach(item => sendAction('reminder_targets', Object.assign({ id: item.id }, item.modes ? { mode: remMode[item.id] } : {})));
         }, 120);
     }
 
@@ -864,11 +874,7 @@ const AS = (function () {
             const wanted = (box.preview.effects || []).filter(effect => effect.client && !skipped.has(effect.i));
             closeBox();
             if (done.after === 'attach' && done.object_id) startAttach(done.object_id);
-            wanted.forEach(effect => {
-                if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
-                else if (effect.kind === 'search') startSearch(effect, done.name || box_name);
-                else if (effect.kind === 'proliferate') proliferate();
-            });
+            runClient(wanted, done.name || box_name);
             const said = (done.told || []).concat((done.hand || []).length ? [`Agora é com você: ${done.hand.join(' e ')}`] : []);
             if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
             return;
@@ -883,6 +889,15 @@ const AS = (function () {
         } else box.error = result.error || 'Não foi possível concluir. Nada foi alterado.';
         box.key = result.code === 'failed' ? newKey() : box.key;
         paint();
+    }
+
+    // Efeitos que a tela resolve com as janelas de sempre
+    function runClient(effects, name) {
+        effects.forEach(effect => {
+            if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
+            else if (effect.kind === 'search') { closeBox(); startSearch(effect, name); }
+            else if (effect.kind === 'proliferate') proliferate();
+        });
     }
 
     function failed(result) {
@@ -1227,7 +1242,7 @@ const AS = (function () {
 
     // Lembrete que um toque so resolve sem pergunta: efeito lido, nada a conferir, nenhum jogador a escolher
     function quickApply(item) {
-        if (!isNow(item) || item.hit === 2 || item.cond || item.check) return false;
+        if (!isNow(item) || item.modes || item.hit === 2 || item.cond || item.check) return false;
         if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
         if (!applyLabel(item) || reminderTargets(item) === null) return false;
         if ((item.fx || []).some(picks)) return false;
@@ -1264,6 +1279,9 @@ const AS = (function () {
                 else acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon(ctr.amount > 0 ? 'plus-circle' : 'minus-circle')}<span>${esc(putLabel(ctr.amount, ctr.counter))}</span></button>`);
             }
         }
+        if (item.modes) {
+            extra += `<div class="as-modes">${item.modes.map((mode, position) => `<button type="button" class="ap-alt${remMode[item.id] === position ? ' is-on' : ''}" data-act="rem-mode" data-id="${esc(item.id)}" data-mode="${position}" aria-pressed="${remMode[item.id] === position}"><span>${text(mode.text)}</span></button>`).join('')}</div>`;
+        }
         const apply = applyLabel(item);
         (item.fx || []).forEach((effect, position) => {
             if ((!effect.who && !picks(effect)) || effect.card || effect.client || effect.hand) return;
@@ -1284,16 +1302,16 @@ const AS = (function () {
             }
         });
         const ready = reminderTargets(item) !== null;
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o alvo"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}</span></button>`);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o alvo"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}${(item.fx || []).some(effect => effect.kind === 'search') ? ', e abrir a busca' : ''}</span></button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
         const token = reminderToken(item);
         if (token) acts.push(`<button type="button" class="ap-btn" data-act="rem-token" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>Criar a ficha ${esc(tokenLabel(token))}</span></button>`);
         const search = (item.fx || []).find(effect => effect.kind === 'search');
-        if (search) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-search" data-id="${esc(item.id)}">${UI.icon('magnifying-glass')}<span>${esc(search.text.charAt(0).toUpperCase() + search.text.slice(1))}</span></button>`);
+        if (search && !apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-search" data-id="${esc(item.id)}">${UI.icon('magnifying-glass')}<span>${esc(search.text.charAt(0).toUpperCase() + search.text.slice(1))}</span></button>`);
         const scry = (item.fx || []).find(effect => effect.kind === 'scry');
-        if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
+        if (scry && !apply) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
         const many = Number(item.n) > 1;
         acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
@@ -1335,10 +1353,13 @@ const AS = (function () {
         if (!item || !online()) return;
         const send = lethalOk => {
             const data = { id, key: newKey(), lethal_ok: lethalOk };
+            if (item.modes) data.mode = remMode[id];
             if (item.ctr && item.ctr.ask) data.amount = amountOf(`rem:${id}`, item.ctr.x || 1);
             const targets = reminderTargets(item);
             if (targets && Object.keys(targets).length) data.targets = targets;
             if (box) box.error = '';
+            // depois de aplicado, a tela abre o que e dela: busca, vidência, proliferar
+            remAfter[id] = { name: item.name, fx: (item.fx || []).filter(effect => effect.client) };
             sendAction('reminder_apply', data);
         };
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
@@ -1380,6 +1401,11 @@ const AS = (function () {
     }
 
     function onReminderResult(action, result) {
+        if (result.success && result.id && remAfter[result.id]) {
+            const after = remAfter[result.id];
+            delete remAfter[result.id];
+            if (after.fx.length) runClient(after.fx, after.name);
+        }
         const said = !result.success ? [] : (result.told || []).concat((result.hand || []).length ? [`Agora é com você: ${result.hand.join(' e ')}`] : []);
         if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
         if (Array.isArray(result.reminders)) {
@@ -1501,6 +1527,14 @@ const AS = (function () {
             }
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
             else if (act === 'rem-skip') sendAction('reminder_done', { id: el.dataset.id, all: true });
+            else if (act === 'rem-mode') {
+                const id = el.dataset.id;
+                remMode[id] = remMode[id] === Number(el.dataset.mode) ? undefined : Number(el.dataset.mode);
+                delete remTargets[id];
+                delete remCards[id];
+                askReminderCards();
+                paint();
+            }
             else if (act === 'rem-all') applyAll();
             else if (act === 'rem-none') dismissAll();
             else if (act === 'rem-more') {

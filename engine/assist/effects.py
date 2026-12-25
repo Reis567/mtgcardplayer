@@ -58,6 +58,7 @@ COUNTER_ON = 'counter_on'   # marcador no alvo
 HIT = 'hit_it'           # `amount` de dano na carta escolhida
 RECUR = 'recur'          # do cemiterio para `dest`
 BLINK = 'blink'          # exila e devolve na hora
+SAC_SELF = 'sac_self'    # sacrifica a propria permanente
 PUMP = 'pump'            # ate o fim do turno: `size` ("+2/+0") e palavras (`words`). word: 'self', 'host' (a criatura
                          # encantada ou equipada), 'all' (todas as que casam com `aim`) ou '' (a escolhida)
 AIMED = (DESTROY, EXILE, BOUNCE, TAP, UNTAP, COUNTER_ON, HIT, RECUR, BLINK, PUMP)
@@ -390,6 +391,7 @@ def _patterns(target):
                           word=('other ' if m.group(3) else '') + m.group(4))),
         (re.compile(r'Level (\d+)'), lambda m: Effect(LEVEL, int(m.group(1)))),
         (re.compile(r'proliferate', re.I), lambda m: Effect(PROLIFERATE, 1)),
+        (re.compile(r'sacrifice %s' % target, re.I), lambda m: Effect(SAC_SELF, 1)),
         (re.compile(r'untap ~', re.I), lambda m: Effect(UNTAP_SELF, 1)),
         (re.compile(r'transform ~', re.I), lambda m: Effect(TRANSFORM, 1)),
         (re.compile(r'exile the top card of your library', re.I), lambda m: Effect(EXILE_TOP, 1)),
@@ -454,6 +456,25 @@ _MAY = re.compile(r'^you may ', re.I)
 _IF = re.compile(r'^if [^,]+, ', re.I)
 
 
+# "You may pay {2}. If you do, draw a card": a mesa nao paga; o efeito vira condicional, com o que fazer antes
+_FIRST = re.compile(r'You may ((?:pay|discard|sacrifice|exile|tap) [^.]+)', re.I)
+_IF_YOU_DO = re.compile(r'(?:If|When) you do, ', re.I)
+# "You may draw a card unless that player pays {1}": o jogador diz se foi pago
+_UNLESS = re.compile(r'(.+) unless ((?:that player|they|any player|an opponent|its controller) pays? (?:\{[^{}]+\})+)', re.I)
+_COSTS = {'a card': 'descartar uma carta', 'a creature': 'sacrificar uma criatura', 'another creature': 'sacrificar outra criatura',
+          'a land': 'sacrificar um terreno'}
+
+
+def _first_label(said):
+    """'pay {2}' -> 'pagar {2}'; o que nao tem traducao certa fica como esta na carta."""
+    verb, _, rest = said.partition(' ')
+    if verb.lower() == 'pay' and re.fullmatch(r'(?:\{[^{}]+\})+', rest):
+        return 'pagar ' + rest
+    if verb.lower() in ('discard', 'sacrifice') and rest in _COSTS and (verb.lower() == 'discard') == (rest == 'a card'):
+        return _COSTS[rest]
+    return '\u201c%s\u201d' % said
+
+
 def _one(clause, it_is_self=False, that_player=False):
     """Uma oracao -> Effect ou None."""
     clause = clause.strip()
@@ -500,6 +521,13 @@ def _clauses(sentence, it_is_self=False, that_player=False):
     whole = _one(sentence, it_is_self, that_player)
     if whole is not None:
         return [whole]
+    # "search your library for a basic Swamp, Mountain, or Forest card, ..., then shuffle and you gain 1 life":
+    # os dois lados do "and" inteiros, para a virgula de dentro de um deles nao atrapalhar
+    for cut in re.finditer(r',? and ', sentence):
+        left = _one(sentence[:cut.start()], it_is_self, that_player)
+        right = left and _one(sentence[cut.end():], it_is_self and not _takes_it([left]), that_player)
+        if right:
+            return [left, right]
     parts = [part for part in _AND.split(sentence) if part.strip()]
     if len(parts) < 2 or len(parts) > 3:
         return None
@@ -523,6 +551,7 @@ def read(text, it_is_self=False, that_player=False):
     notes = []
     conditional = False
     known = True
+    first = ''        # custo opcional da frase anterior, a espera do "If you do"
     for position, sentence in enumerate(sentences(text or '')):
         timing = next((label for pattern, label in TIMING + EXTRA_NOTES if pattern.fullmatch(sentence)), None)
         if timing:
@@ -537,6 +566,24 @@ def read(text, it_is_self=False, that_player=False):
             if play:
                 notes.append(play)
                 continue
+        if first or _IF_YOU_DO.match(sentence):
+            if not _IF_YOU_DO.match(sentence) or not (first or effects):
+                known = False
+                continue
+            sentence = _IF_YOU_DO.sub('', sentence)
+            if first:
+                conditional = True
+                notes.append('antes, com você: %s' % first)
+            first = ''
+            sentence = sentence[:1].upper() + sentence[1:]
+        elif _FIRST.fullmatch(sentence) and _clauses(sentence, it_is_self, that_player) is None:
+            first = _first_label(_FIRST.fullmatch(sentence).group(1))
+            continue
+        unless = _UNLESS.fullmatch(sentence)
+        if unless:
+            conditional = True
+            notes.append('só se não for pago: \u201cunless %s\u201d' % unless.group(2))
+            sentence = unless.group(1)
         if position == 0 and _IF.match(sentence):
             conditional = True
             sentence = _IF.sub('', sentence)
@@ -545,6 +592,8 @@ def read(text, it_is_self=False, that_player=False):
             known = False
             continue
         effects.extend(found)
+    if first:
+        known = False
     if not known or not effects or all(effect.kind in HAND_KINDS for effect in effects):
         effects = []
     kinds = [effect.kind for effect in effects]
@@ -598,6 +647,38 @@ def describe_on(effect, name):
     return (_VERBS[effect.kind](effect) % name) if effect.kind in _VERBS else describe(effect)
 
 
+_MODE = re.compile(r'^\u2022 ?(.+)$')
+_EITHER_TOKEN = re.compile(r'Create (an? [A-Z][a-z]+) token or (an? [A-Z][a-z]+) token')
+_CHOOSE_ONE = re.compile(r'(?:You may )?choose one \u2014', re.I)
+
+
+def read_modes(effect_text, following, **how):
+    """"Choose one \u2014" e as linhas "\u2022 ..." de baixo -> [(texto do modo, read(...))]; () se nao for escolha de um so."""
+    either = _EITHER_TOKEN.fullmatch((effect_text or '').strip().rstrip('.'))
+    if either:
+        out = [('Create %s token.' % one, read('Create %s token.' % one, **how)) for one in either.groups()]
+        return tuple(out) if all(got['effects'] for _, got in out) else ()
+    if not _CHOOSE_ONE.fullmatch((effect_text or '').strip()):
+        return ()
+    out = []
+    for text in following:
+        match = _MODE.match(text)
+        if not match:
+            break
+        said = match.group(1)
+        named = re.match(r'^[A-Z][^.{}"\u2014]{1,40} \u2014 (.+)$', said)     # modo com nome ("Sell Contraband \u2014 ...")
+        out.append((said, read(named.group(1) if named else said, **how)))
+    return tuple(out) if len(out) > 1 else ()
+
+
+def with_x(text, x):
+    """O texto do efeito com o X pago no lugar; None se o texto diz por conta propria quanto vale X."""
+    if re.search(r'\bwhere X is\b', text or '') or '"' in (text or ''):
+        return None
+    text = re.sub(r" X can't be 0\.", '', text or '')
+    return re.sub(r'(?<![{A-Za-z])X(?![}A-Za-z])', str(int(x)), text)
+
+
 def describe(effect):
     """O efeito em portugues, para o botao e para o registro."""
     amount = abs(effect.amount)
@@ -636,6 +717,8 @@ def describe(effect):
         return 'passar para o nível %d' % amount
     if effect.kind == PROLIFERATE:
         return 'proliferar'
+    if effect.kind == SAC_SELF:
+        return 'sacrificar esta permanente'
     if effect.kind == UNTAP_SELF:
         return 'desvirar esta permanente'
     if effect.kind == TRANSFORM:
@@ -705,7 +788,7 @@ def counter_name(kind):
     return COUNTER_NAMES.get(kind, kind)
 
 
-__all__ = ['PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
+__all__ = ['SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
            'Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',

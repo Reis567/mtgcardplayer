@@ -4396,6 +4396,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if target is None:
                     raise AutopayAbort('level')
                 change_counter(target, 'level', value=amount)
+            elif kind == assist_effects.SAC_SELF:
+                if target is None:
+                    raise AutopayAbort('sacrifice')
+                step('move_card', {'object_id': str(target.id), 'zone': 'graveyard'})
             elif kind == assist_effects.UNTAP_SELF:
                 if target is None:
                     raise AutopayAbort('untap')
@@ -4461,7 +4465,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return {'success': True, 'private': True, 'req': req, 'object_id': str(obj.id),
                         'name': info['name'], 'image': info['image'], 'abilities': rows}
             info, offered = board.abilities_of(obj)
-            index = to_int(data.get('index'), -1, -1, 80)
+            index = to_int(data.get('index'), -1, -1, 2000)
             ability = next((item for item in offered if item.index == index), None)
             if ability is None:
                 return refuse('gone', 'Essa habilidade não existe mais nesta carta.')
@@ -4470,7 +4474,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 ability, perm, data, found['pool'], found['sources'], life=found['life'], identity=found['identity'],
                 blockers=found['blockers'], no_life=found['no_life'], blocked=blocked,
                 players=seats_alive(), seat=seat,
-                aims=board.aim_lists(game, game_player, ability.effects, obj, leaves=(
+                aims=board.aim_lists(game, game_player, ability.for_x(to_int(data.get('x'), 0, 0, 99)).effects, obj, leaves=(
                     ability.has(assist_abilities.SAC_SELF) or ability.has(assist_abilities.EXILE_SELF))))
             preview.update(rev=rev, req=req, effect_shown=board.shown(ability.effect_text, info['name']),
                            cost_shown=board.shown(ability.cost_text, info['name']),
@@ -4588,6 +4592,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return refuse('gone', 'Esse lembrete não está mais aberto.', reminders=my_reminders())
             if not enabled.get(reminder.get('m')):
                 return refuse('off', 'Esse módulo do Assistente de Jogo está desligado nas suas configurações.')
+            if isinstance(reminder.get('modes'), list):
+                # "Choose one": os efeitos sao os do modo que o jogador escolheu na lista
+                mode = to_int(data.get('mode'), -1, -1, 20)
+                if not 0 <= mode < len(reminder['modes']):
+                    return refuse('mode', 'Escolha uma das opções.')
+                reminder = dict(reminder, fx=reminder['modes'][mode].get('fx') or [])
             source = GameObject.objects.filter(id=str(reminder.get('obj')), game=game).first() \
                 if _ID_RE.fullmatch(str(reminder.get('obj') or '')) else None
             if action == 'reminder_targets':
@@ -4623,7 +4633,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if not effects and suggestion is None:
                 return refuse('nothing', 'Este lembrete não tem efeito que a mesa saiba aplicar.')
             target = my_permanent(reminder.get('obj'))
-            needs_card = (assist_effects.COUNTER, assist_effects.LEVEL, assist_effects.UNTAP_SELF, assist_effects.TRANSFORM)
+            needs_card = (assist_effects.COUNTER, assist_effects.LEVEL, assist_effects.UNTAP_SELF, assist_effects.TRANSFORM,
+                          assist_effects.SAC_SELF)
             if target is None and (suggestion is not None or any(
                     effect.get('kind') in needs_card or effect.get('kind') == assist_effects.PUMP and effect.get('word') in ('self', 'host')
                     for effect in effects)):
@@ -4670,7 +4681,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 log.warning('lembrete nao aplicado na partida %s, assento %s: falhou "%s"', self.game_id, seat, failed)
                 return refuse('failed', 'Não foi possível aplicar. Nada foi alterado.')
             remember(key)
-            return {'success': True, 'req': req, 'applied': done, 'hand': by_hand, 'told': told}
+            return {'success': True, 'req': req, 'id': ident, 'applied': done, 'hand': by_hand, 'told': told}
 
         # ---------------------------------------------------- marcadores da carta
         if action in ('counter_list', 'counter_apply'):

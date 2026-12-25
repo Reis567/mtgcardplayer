@@ -180,6 +180,7 @@ class Trigger:
     notes: tuple = ()         # avisos que o texto traz ("só uma vez por turno")
     nth: int = 0              # CAST e DRAW: "second spell each turn" = 2
     counter: str = ''         # COUNTERS_SELF e COUNTERS: de que marcador a condicao fala ('' = qualquer)
+    modes: tuple = ()         # "Choose one \u2014": ((texto do modo, leitura de effects.read), ...)
     versus: str = ''          # HIT: 'opponents' = o jogador que leva o dano e oponente de quem controla
 
     @property
@@ -483,7 +484,8 @@ def read_triggers(name, type_line, oracle_text):
     found = []
     if any(kind in _NEVER_ON_FIELD for kind in front_types(type_line)):
         return ()   # magica instantanea ou feitico nao fica no campo: gatilho dela e de outra zona
-    for line in lines(oracle_text, name):
+    every = lines(oracle_text, name)
+    for place, line in enumerate(every):
         if line.chapters or line.gated or line.level:
             continue   # capitulo de Saga e do modulo de marcadores; nivel a mesa nao confere
         body = line.body
@@ -502,10 +504,12 @@ def read_triggers(name, type_line, oracle_text):
                 fields = dict(fields)
                 note = fields.pop('note', None)
                 names_player = fields['event'] in _NAMES_PLAYER or (fields['event'] == PHASE and fields.get('scope') != YOU)
-                read = E.read(effect_text, it_is_self=fields['event'] in _IT_IS_SELF, that_player=names_player)
+                how = {'it_is_self': fields['event'] in _IT_IS_SELF, 'that_player': names_player}
+                read = E.read(effect_text, **how)
+                modes = E.read_modes(effect_text, [item.text for item in every[place + 1:]], **how)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,
-                    effects=tuple(read['effects']), conditional=read['conditional'], word=line.word,
+                    effects=tuple(read['effects']), conditional=read['conditional'], word=line.word, modes=modes,
                     notes=tuple(read['notes']) + ((note,) if note else ()), **fields))
             break
     return tuple(found)

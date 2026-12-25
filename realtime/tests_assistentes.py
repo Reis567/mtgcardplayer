@@ -414,7 +414,7 @@ class TriggerReminderTests(AssistentesBase):
         self.assertEqual(names, ['Elvish Visionary', 'Rhystic Study'])
         study = next(item for item in self.reminders() if item['name'] == 'Rhystic Study')
         self.assertIn('conjurou Soul Warden', study['title'])
-        self.assertNotIn('fx', study)                             # "unless that player pays": so lembrete
+        self.assertEqual((study['cond'], study['notes']), (True, ['só se não for pago: \u201cunless that player pays {1}\u201d']))
         self.play(self.b, self.in_hand(self.b, 'Mind Stone'))
         study = next(item for item in self.reminders() if item['name'] == 'Rhystic Study')
         self.assertEqual(study['n'], 2)                           # dois disparos, um lembrete
@@ -1324,6 +1324,50 @@ class AimedEffectTests(AssistentesBase):
         self.assertEqual(GamePlayer.objects.get(id=self.b.id).life, 39)
         self.pass_turn(self.a)
         self.assertEqual(self.state(self.a).get('assist_eot'), {})
+
+
+class ChoiceTests(AssistentesBase):
+    """"Choose one \u2014", X e o que se sacrifica para buscar."""
+
+    def test_modo_de_habilidade_e_uma_linha_do_menu(self):
+        jitte = self.permanent(self.a, "Umezawa's Jitte", counters={'charge': 2})
+        rows = self.act(self.a, 'ability_list', {'object_id': str(jitte.id)})['abilities']
+        self.assertEqual([row['effect'] for row in rows][2], 'You gain 2 life.')
+        preview = self.ability(self.a, jitte, rows[2]['index'])
+        self.assertTrue(self.activate(self.a, jitte, preview)['success'])
+        self.assertEqual(self.counters(jitte)['charge'], 1)
+        self.assertEqual(GamePlayer.objects.get(id=self.a.id).life, 42)
+
+    def test_modo_de_gatilho_precisa_ser_escolhido(self):
+        self.play(self.a, self.in_hand(self.a, 'Charming Prince'))
+        (prince,) = self.reminders()
+        self.assertEqual([mode['text'] for mode in prince['modes']][:2], ['Scry 2.', 'You gain 3 life.'])
+        ask = {'id': prince['id'], 'key': self.new_key()}
+        self.assertEqual(self.act(self.a, 'reminder_apply', ask)['code'], 'mode')
+        self.assertEqual(self.act(self.a, 'reminder_apply', dict(ask, mode=2))['code'], 'nothing')
+        self.assertTrue(self.act(self.a, 'reminder_apply', dict(ask, mode=1))['success'])
+        self.assertEqual(GamePlayer.objects.get(id=self.a.id).life, 43)
+        self.assertEqual(self.reminders(), [])
+
+    def test_x_pago_vale_no_efeito(self):
+        run = self.permanent(self.a, 'Kessig Wolf Run')
+        sage = self.permanent(self.a, 'Reclamation Sage')
+        self.lands(self.a, 'Mountain', 2)
+        self.lands(self.a, 'Forest', 2)
+        self.assertEqual(self.ability(self.a, run)['effects'], [])
+        preview = self.ability(self.a, run, x=2, targets={'0': str(sage.id)})
+        self.assertIn('+2/+0', preview['effects'][0]['text'])
+        self.assertTrue(self.activate(self.a, run, preview)['success'])
+        self.assertEqual(self.state(self.a)['assist_eot'][str(sage.id)], {'p': 2, 'kw': ['trample']})
+
+    def test_terreno_que_se_sacrifica_para_buscar(self):
+        land = self.in_hand(self.a, 'Riveteers Overlook')
+        self.play(self.a, land)
+        (item,) = self.reminders()
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(GameObject.objects.get(id=land.id).zone, 'graveyard')
+        self.assertEqual((GamePlayer.objects.get(id=self.a.id).life, result['id']), (41, item['id']))
 
 
 class UntilEndOfTurnTests(AssistentesBase):

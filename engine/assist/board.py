@@ -457,7 +457,10 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     module = 'triggers' if mine.get('triggers') else ('counters' if mine.get('counters') and trigger.counters_only else '')
     if not module:
         return None
-    names_player = any(effect.who == E.THAT_PLAYER for effect in trigger.effects)
+    names_player = any(effect.who == E.THAT_PLAYER for effect in trigger.effects) or any(
+        effect.who == E.THAT_PLAYER for _, read in trigger.modes for effect in read['effects'])
+    modes = [{'text': said, 'fx': [effect.as_dict() for effect in read['effects']], 'cond': read['conditional'],
+              'notes': list(read['notes'])} for said, read in trigger.modes]
     ev = extra.pop('ev', None)
     if (names_player or extra.get('hit') is not None) and ev is not None:
         # "that player": o lembrete guarda de quem foi o acontecimento, e nao junta os de jogadores diferentes
@@ -466,7 +469,7 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
         fx=[effect.as_dict() for effect in trigger.effects], cond=trigger.conditional, check=trigger.check,
-        notes=list(trigger.notes),
+        notes=list(trigger.notes), modes=modes,
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
 
@@ -825,19 +828,26 @@ def shown_reminders(table, seat, turn):
             continue
         row = {key: value for key, value in item.items() if key not in ('seat', 'key', 'stable')}
         if row.get('fx'):
-            shown_fx = []
-            for raw in row['fx']:
-                effect = E.Effect.from_dict(raw)
-                if effect is None:
-                    continue
-                entry = dict(raw, text=raw.get('said') or E.describe(effect))
-                if effect.kind in E.CLIENT_KINDS:
-                    entry['client'] = True
-                if effect.kind in E.HAND_KINDS:
-                    entry['hand'] = True
-                shown_fx.append(entry)
-            row['fx'] = shown_fx
+            row['fx'] = _shown_effects(row['fx'])
+        if isinstance(row.get('modes'), list):
+            row['modes'] = [dict(mode, fx=_shown_effects(mode.get('fx') or []), text=shown(mode.get('text'), row.get('name')))
+                            for mode in row['modes']]
         out.append(row)
+    return out
+
+
+def _shown_effects(raws):
+    out = []
+    for raw in raws:
+        effect = E.Effect.from_dict(raw)
+        if effect is None:
+            continue
+        entry = dict(raw, text=raw.get('said') or E.describe(effect))
+        if effect.kind in E.CLIENT_KINDS:
+            entry['client'] = True
+        if effect.kind in E.HAND_KINDS:
+            entry['hand'] = True
+        out.append(entry)
     return out
 
 
