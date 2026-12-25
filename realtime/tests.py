@@ -2,6 +2,7 @@
 import asyncio
 import json
 import uuid
+from unittest import mock
 
 from asgiref.sync import async_to_sync
 from channels.auth import AuthMiddlewareStack
@@ -247,6 +248,10 @@ class GameSocketTests(TransactionTestCase):
             self.assertEqual(update['arrows'], [{'sourceCardId': 'abc', 'targetType': 'player', 'targetId': 1, 'creatorSeat': 0}])
 
             # Rajada: toda jogada tem resposta, aceita ou recusada, e a maior parte e recusada
+            # (reposicao quase parada: sem isto, numa maquina lenta a cota volta antes de a jogada seguinte ser lida)
+            slow = mock.patch.object(consumers, 'RATE_PER_SECOND', 0.5)
+            slow.start()
+            self.addCleanup(slow.stop)
             total = consumers.RATE_CAPACITY + 250
             for _ in range(total):
                 await a.send_json_to({'action': 'change_life', 'data': {'target_seat': 0, 'delta': -1}})
@@ -260,6 +265,7 @@ class GameSocketTests(TransactionTestCase):
                         applied += 1
             self.assertGreater(refused, 100)
             self.assertLess(applied, consumers.RATE_CAPACITY + 100)
+            slow.stop()
 
             await a.send_to(text_data=json.dumps({'action': 'chat', 'message': 'x', 'pad': 'y' * (consumers.MAX_MESSAGE_CHARS + 10)}))
             error = await self.read_until(a, 'error')
