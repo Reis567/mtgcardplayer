@@ -34,6 +34,18 @@
     .hp-keys dt, .hp-terms dt { color: var(--bone); font-weight: 700; }
     .hp-keys dd, .hp-terms dd { margin: 0; color: var(--bone-2); line-height: 1.55; max-width: 74ch; }
     .hp-keys + .hp-keys, .hp-list + .hp-keys, .hp-list + .hp-terms { margin-top: 16px; }
+    .hp-words { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .hp-words > div { padding: 12px 14px; border-radius: 10px; background: var(--ink-0); border: var(--bw) solid var(--line); }
+    .hp-words dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--bone); font-weight: 800; }
+    .hp-words dt small { font-size: .84rem; font-weight: 600; color: var(--brass); }
+    .hp-words dd { margin: 5px 0 0; color: var(--bone-2); font-size: .92rem; line-height: 1.5; }
+    .hp-rule { font-size: .74rem; color: var(--bone-3); white-space: nowrap; }
+    .hp-examples { display: block; margin-top: 7px; font-size: .82rem; color: var(--bone-3); }
+    .hp-examples a { color: var(--bone); text-decoration: underline; text-decoration-color: var(--bone-3); text-underline-offset: 3px; }
+    .hp-cards { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 18px; }
+    .hp-cards a { display: block; padding: 8px 0; color: var(--bone); font-weight: 600; line-height: 1.3; }
+    .hp-examples a:hover, .hp-cards a:hover { color: var(--brass); }
+    .hp .mana { width: 15px; height: 15px; margin: 0 1px; vertical-align: -.16em; }
     .hp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .hp-note { display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 0; font-size: .86rem; color: var(--bone-2); }
     .hp-note .icon { flex: none; margin-top: 3px; color: var(--brass); }
@@ -49,6 +61,7 @@
         .hp-index a { flex: none; padding: 8px 12px; background: var(--ink-0); border: var(--bw) solid var(--line); white-space: nowrap; }
     }
     @media (max-width: 640px) {
+        .hp-words { grid-template-columns: minmax(0, 1fr); }
         .hp-keys > div { grid-template-columns: 92px minmax(0, 1fr); gap: 12px; }
         .hp-terms > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
         .hp-section > h2 { font-size: 1.25rem; }

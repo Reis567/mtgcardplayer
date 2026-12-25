@@ -1,0 +1,41 @@
+{# PAGINAS: secoes das paginas de Ajuda; o formato vem de ajuda/guide.py e ajuda/rules.py #}
+{% load ajuda_tags %}
+{% for section in sections %}
+<section class="panel hp-section" id="{{ section.id }}" data-title="{{ section.title }}">
+    <h2><a href="#{{ section.id }}" class="hp-anchor" aria-label="Link para esta seção">{% icon section.icon %}</a>{{ section.title }}</h2>
+    <p class="hp-intro">{{ section.intro|rich }}</p>
+    {% for block in section.blocks %}
+    <div class="hp-block" data-title="{{ block.title }}">
+        <h3>{{ block.title }}</h3>
+        {% for part in block.parts %}
+        {% if part.kind == 'keys' %}
+        <dl class="hp-keys">
+            {% for row in part.rows %}<div class="hp-item" data-search="{{ row.key }} {{ row.text|plain }}"><dt><kbd class="kbd">{{ row.key }}</kbd></dt><dd>{{ row.text|rich }}</dd></div>{% endfor %}
+        </dl>
+        {% elif part.kind == 'terms' %}
+        <dl class="hp-terms">
+            {% for row in part.rows %}<div class="hp-item" data-search="{{ row.term }} {{ row.text|plain }}"><dt>{{ row.term }}</dt><dd>{{ row.text|rich }}</dd></div>{% endfor %}
+        </dl>
+        {% elif part.kind == 'chips' %}
+        <div class="hp-chips">
+            {% for row in part.rows %}<span class="chip hp-item" data-search="{{ row }}">{{ row }}</span>{% endfor %}
+        </div>
+        {% elif part.kind == 'words' %}
+        <dl class="hp-words">
+            {% for row in part.rows %}<div class="hp-item" data-search="{{ row.word }} {{ row.name }} {{ row.text }}"><dt>{{ row.word }}{% if row.name and row.name != row.word %}<small>{{ row.name }}</small>{% endif %}</dt><dd>{{ row.text|rich }} <span class="hp-rule" title="Número da regra oficial">{{ row.rule }}</span>{% if row.cards %}<span class="hp-examples">Exemplos: {% for card in row.cards %}<a href="{{ card.url }}">{{ card.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</dd></div>{% endfor %}
+        </dl>
+        {% elif part.kind == 'cards' %}
+        <ul class="hp-cards">
+            {% for row in part.rows %}<li class="hp-item" data-search="{{ row.name }}"><a href="{{ row.url }}">{{ row.name }}</a></li>{% endfor %}
+        </ul>
+        {% else %}
+        <ul class="hp-list">
+            {% for row in part.rows %}<li class="hp-item" data-search="{{ row|plain }}">{{ row|rich }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% endfor %}
+        {% if block.note %}<p class="hp-note hp-item" data-search="{{ block.note|plain }}">{% icon 'info' 'icon-sm' %} {{ block.note|rich }}</p>{% endif %}
+    </div>
+    {% endfor %}
+</section>
+{% endfor %}

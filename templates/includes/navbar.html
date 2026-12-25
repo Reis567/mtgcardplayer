@@ -31,9 +31,10 @@
 
             {# PAGINAS: ajuda. Cada item so entra aqui quando a pagina dele existe. #}
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'help_guide' %}is-active{% endif %}">{% icon 'question' %} Ajuda {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'help_guide' or active_page == 'help_rules' %}is-active{% endif %}">{% icon 'question' %} Ajuda {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
                     <a href="/ajuda/" class="menu-item {% if active_page == 'help_guide' %}is-active{% endif %}">{% icon 'book-open' %}<span>Guia do app<small>Atalhos, gestos, assistentes e a mesa</small></span></a>
+                    <a href="/ajuda/regras/" class="menu-item {% if active_page == 'help_rules' %}is-active{% endif %}">{% icon 'gavel' %}<span>Regras rápidas<small>Commander, palavras-chave, banidas</small></span></a>
                 </div>
             </details>
         </div>

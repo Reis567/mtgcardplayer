@@ -1,0 +1,14 @@
+{# PAGINAS: campo de busca das paginas de Ajuda (com _search_js.html) #}
+{% load ajuda_tags %}
+<div class="hp-search">
+    <div class="input-icon">
+        {% icon 'magnifying-glass' %}
+        <input class="input" type="search" id="guideSearch" placeholder="{{ placeholder }}" autocomplete="off" aria-label="{{ label }}">
+    </div>
+    <span class="hp-search-count" id="guideCount" role="status" aria-live="polite"></span>
+</div>
+<div class="empty" id="guideEmpty" hidden>
+    {% icon 'magnifying-glass' %}
+    <h3>Nada aqui com esse termo</h3>
+    <p>Tente outra palavra, ou <button type="button" class="hp-link" id="guideClear">limpe a busca</button>.</p>
+</div>
