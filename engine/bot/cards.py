@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 
 from engine.assist import abilities as A
 from engine.assist import effects as AE
+from engine.assist.plan import read_cost_rules
 from engine.assist.sources import read_ability
 
 X_MARK = 77            # numero que fica no lugar do X ao ler a carta; with_x troca pelo X escolhido
@@ -81,6 +82,7 @@ class Filter:
     legendary: bool = None
     colors: tuple = ()           # 'blue spell' / 'green creature card' -> ('U',): precisa ter uma destas cores
     subtypes: tuple = ()         # 'Aura or Equipment card' -> ('Aura', 'Equipment'): precisa ter um destes subtipos
+    needs: tuple = ()            # 'artifact creature' -> ('artifact', 'creature'): precisa ter TODOS estes tipos
 
     def describe(self):
         return ' ou '.join(self.types) or 'permanente'
@@ -121,7 +123,7 @@ def parse_target(text):
             colors.append(_COLOR_WORDS[low])
         elif low.startswith('non'):
             rest = low[3:]
-            if rest in _TYPE_WORDS or rest == 'token':
+            if rest in _TYPE_WORDS or rest in ('token', 'basic'):
                 exclude.append(rest)
             elif rest in _COLOR_WORDS:
                 not_colors.append(_COLOR_WORDS[rest])
@@ -199,6 +201,22 @@ class Effect:
       protect     indestrutivel / resistencia a magia ate o fim do turno (keywords, on: 'team' | 'target', how: '' | 'permanents')
       exile_self  a propria carta vai para o exilio depois de resolver
       shuffle_self a propria carta volta para a biblioteca
+      untap / tap desvira ou vira permanentes                        (amount, target=Filter, on: 'target' | 'self' | 'all', how: 'other')
+      boost       +P/+T e palavras-chave ate o fim do turno          (power, toughness, keywords, count, on: 'self' | 'target' | 'group', target, how: 'other')
+      grow        marcadores +1/+1 num grupo ou em alvos com filtro  (amount, take, on: 'target' | 'group', target, how: 'other')
+      adapt       N marcadores +1/+1 em si, se nao tiver nenhum      (amount)
+      proliferate mais um marcador de cada tipo                      (amount = vezes)
+      each_draw   cada jogador compra N                              (amount, who: 'each_player' | 'target' = voce e um oponente)
+      exile_grave exila cemiterio                                    (who: 'target' | 'each_opp' | 'all' | 'card', target=Filter da carta)
+      drains      cada oponente perde vida pela contagem             (count, how: 'same' = o bot ganha o que perderam)
+      gains / loses  o bot ganha / perde vida pela contagem          (count, amount = por unidade)
+      swarm       cria fichas pela contagem                          (count, token)
+      dig         olha as N do topo e fica com algumas               (amount, take, target=Filter da carta, to: 'hand' | 'battlefield', how: 'bottom' | 'graveyard', tapped)
+      top_land    revela a do topo: terreno para o campo, senao para a mao (tapped)
+      cheat       poe em campo uma carta da mao                      (target=Filter da carta, tapped)
+      trade       paga riders[0] e, se pagou, faz os outros riders
+      strip       oponente descarta N                                (amount, who)
+      modal       escolhe um dos `modes`
     cost=True: custo adicional da magica (pago antes do resto; sem como pagar, a magica nao e jogavel).
     """
     kind: str
@@ -219,6 +237,10 @@ class Effect:
     who: str = ''                # quem faz ou sofre: 'you' | 'target' | 'each_opp' | 'each_player'
     cost: bool = False           # custo adicional da magica
     count: tuple = None          # contagem que define a quantidade ao resolver: (kind, arg, plus), ver count_spec
+    take: int = 0                # 'dig': quantas das cartas olhadas ficam; 'grow': em quantos alvos
+    modes: list = field(default_factory=list)      # 'modal': uma lista de efeitos por modo que o bot leu
+    need: tuple = None           # condicao para o efeito valer: (Filter ou 'graveyard', minimo), ver read_need
+    until: bool = False          # 'remove' (exile): so ate a propria permanente sair do campo (Banishing Light)
 
     @property
     def role(self):
@@ -236,6 +258,10 @@ ROLES = {
     'edict': 'removal', 'fight': 'removal', 'scry': 'filter', 'topdeck': 'filter', 'mill': 'mill',
     'extra_land': 'ramp', 'protect': 'protection', 'exile_self': 'other', 'shuffle_self': 'other',
     'bounce_land': 'other', 'sac_self': 'cost',
+    'untap': 'other', 'tap': 'other', 'boost': 'pump', 'grow': 'pump', 'adapt': 'pump', 'proliferate': 'pump',
+    'each_draw': 'draw', 'exile_grave': 'other', 'drains': 'burn', 'gains': 'lifegain', 'loses': 'other',
+    'swarm': 'tokens', 'dig': 'draw', 'top_land': 'draw', 'cheat': 'ramp', 'trade': 'other', 'strip': 'other',
+    'modal': 'other', 'tap_own': 'cost',
 }
 # Magicas que so servem em resposta a algo. Enquanto o cerebro nao souber usar um destes tipos, a carta e lida
 # (info.effects, info.reactive) mas fica de fora (playable = False). bot-cerebro: acrescente o tipo aqui.
@@ -272,7 +298,8 @@ def parse_token(sentence):
     match = _TOKEN_RE.match(sentence)
     if match:
         count = number(match.group(1))
-        keywords = _keyword_list(match.group(8)) if match.group(8) else []
+        keywords = ([] if not match.group(8) else ['changeling'] if match.group(8) == 'changeling'
+                    else _keyword_list(match.group(8)))
         if count is None or keywords is None:
             return None
         colors = ''.join(_COLOR_WORDS[word] for word in re.findall(r'white|blue|black|red|green', match.group(5)))
@@ -333,7 +360,7 @@ _RIDER_TOKEN = re.compile(r"^(?:its|that creature's|that permanent's|that spell'
 _RIDER_LIFE_POWER = re.compile(r'^its controller gains life equal to its (power|toughness)$', re.I)
 _RIDER_LIFE = re.compile(r'^its controller gains ' + _NUM + r' life$', re.I)
 _RIDER_LAND = re.compile(
-    r'^its controller may search their library for a basic land card, put (?:that card|it) onto the battlefield( tapped)?, then shuffle$', re.I)
+    r'^(?:its|that land\'s) controller may search their library for a basic land card, put (?:that card|it) onto the battlefield( tapped)?, then shuffle$', re.I)
 _RIDER_LOSE_MV = re.compile(r"^you lose life equal to (?:that card's|that permanent's|that creature's|its) mana value$", re.I)
 _RIDER_COUNTER_EXILE = re.compile(
     r"^if that spell is countered this way, exile it instead of putting it into its owner's graveyard$", re.I)
@@ -454,6 +481,12 @@ def card_matches(flt, info):
         return False
     if flt.legendary is not None and ('legendary' in types) != flt.legendary:
         return False
+    if flt.needs and not set(flt.needs) <= types:
+        return False
+    if flt.power_max is not None and (info.variable_pt or info.power > flt.power_max):
+        return False
+    if flt.toughness_max is not None and (info.variable_pt or info.toughness > flt.toughness_max):
+        return False
     return True
 
 
@@ -465,7 +498,7 @@ _COUNTER_RE = re.compile(
 _COUNTER_IF = re.compile(r"^counter target spell if it's (white|blue|black|red|green)$", re.I)
 _TUTOR_RE = re.compile(
     r'^search your library for (?:(a|an)|up to ' + _NUM + r') (?P<what>.+? )?cards?'
-    r'(?: with mana value (?P<mv>\d+) or less)?'
+    r'(?: with (?P<stat>mana value|power|toughness) (?P<mv>\d+)(?P<less> or less)?)?'
     r'(?P<reveal>, reveal (?:it|them|that card|those cards))?'
     r'(?:, put (?:it|them|that card|those cards) (?P<dest>into your hand|onto the battlefield(?P<tap> tapped)?|into your graveyard), then shuffle'
     r'|, then shuffle and put (?:it|that card|the card) on top)$', re.I)
@@ -487,10 +520,11 @@ _EACH_YOU_CONTROL = re.compile(r'^([A-Za-z]+) you control$')
 
 
 def _cost_option(text):
-    match = re.match(r'^sacrifice ' + _NUM + r' (.+)$', text, re.I)
+    match = re.match(r'^sacrifice (?:(another)|' + _NUM + r'(?: other)?) (.+)$', text, re.I)
     if match:
-        amount = number(match.group(1))
-        target = parse_target(_singular(match.group(2)))
+        # "another" / "other": quem sacrifica nunca escolhe a propria carta (Applier.do_sacrifice)
+        amount = 1 if match.group(1) else number(match.group(2))
+        target = parse_target(_singular(match.group(3))) or permanent_word(match.group(3))
         if amount and target is not None and target.controller == 'any':
             return Effect('sacrifice', amount=amount, target=replace(target, controller='you'))
         return None
@@ -501,6 +535,26 @@ def _cost_option(text):
     if match and int(match.group(1)):
         return Effect('lose', amount=int(match.group(1)))
     return None
+
+
+def _ability_cost(text):
+    """Parte de custo de uma habilidade que nao e mana, virar, vida ou a propria carta -> Effect com cost=True, ou None."""
+    found = _cost_option(text)
+    if found is None:
+        match = re.match(r'^discard an? (.+) card$', text, re.I)
+        if match:
+            flt = card_filter(match.group(1))
+            found = Effect('discard', amount=1, target=flt) if flt is not None else None
+    if found is None:
+        match = re.match(r'^tap ' + _NUM + r' untapped (.+?) you control$', text, re.I)
+        if match and number(match.group(1)):
+            target = parse_target(_singular(match.group(2))) or permanent_word(match.group(2))
+            if target is not None:
+                found = Effect('tap_own', amount=number(match.group(1)), target=replace(target, controller='you', tapped=False))
+    if found is None or found.kind == 'lose':
+        return None
+    found.cost = True
+    return found
 
 
 def _parse_add_cost(text):
@@ -578,7 +632,13 @@ def _parse_more(text):
         if not amount or flt is None:
             return None
         if match.group('mv'):
-            flt = replace(flt, mv_max=int(match.group('mv')))
+            value, stat = int(match.group('mv')), match.group('stat').lower()
+            if stat != 'mana value':
+                if not match.group('less') or flt.types != ('creature',):
+                    return None
+                flt = replace(flt, **{stat + '_max': value})
+            else:
+                flt = replace(flt, mv_max=value, mv_min=None if match.group('less') else value)
         dest = (match.group('dest') or '').lower()
         to = 'top' if not dest else 'hand' if 'hand' in dest else 'graveyard' if 'graveyard' in dest else 'battlefield'
         if to == 'top' and amount != 1:
@@ -638,8 +698,10 @@ def _parse_more(text):
     # ---- terreno a mais
     if re.match(r'^you may play an additional land this turn$', text, re.I):
         return Effect('extra_land', how='drop')
-    if re.match(r'^you may put a land card from your hand onto the battlefield$', text, re.I):
-        return Effect('extra_land', how='put')
+    match = re.match(r'^(?:you may )?put a (?:(basic) )?land card from your hand onto the battlefield( tapped)?$', text, re.I)
+    if match:
+        return Effect('extra_land', how='put', tapped=bool(match.group(2)),
+                      target=Filter(types=('land',), needs=('basic',) if match.group(1) else ()))
 
     # ---- compra e descarte
     match = re.match(r'^discard ' + _NUM + r' cards?$', text, re.I)
@@ -688,7 +750,376 @@ def _parse_more(text):
         return Effect('exile_self')
     if re.match(r"^shuffle ~ into its owner's library$", text, re.I):
         return Effect('shuffle_self')
+    return _parse_third(text)
+
+
+# ---------------------------------------------------------------- bloco 3: grupos, contagens e frases de habilidade
+_ODD_TYPES = {'Elves': 'Elf', 'Wolves': 'Wolf', 'Werewolves': 'Werewolf', 'Dwarves': 'Dwarf', 'Mice': 'Mouse',
+              'Fungi': 'Fungus', 'Merfolk': 'Merfolk', 'Sheep': 'Sheep', 'Allies': 'Ally', 'Heroes': 'Hero',
+              'Harpies': 'Harpy', 'Pegasus': 'Pegasus', 'Plains': 'Plains', 'Locus': 'Locus', 'Homunculus': 'Homunculus'}
+
+
+def singular_type(word):
+    """'Zombies' -> 'Zombie', 'Sphinxes' -> 'Sphinx', 'Elf' -> 'Elf'."""
+    if word in _ODD_TYPES:
+        return _ODD_TYPES[word]
+    if re.search(r'(?:x|ch|sh|ss)es$', word):
+        return word[:-2]
+    return word[:-1] if word.endswith('s') and not word.endswith('ss') else word
+
+
+# Palavras de maiuscula no comeco da linha que nao sao tipo de criatura
+_NOT_A_TYPE = frozenset(['other', 'nontoken', 'token', 'tokens', 'attacking', 'blocking', 'blocked', 'unblocked', 'tapped', 'untapped',
+                         'equipped', 'enchanted', 'modified', 'historic', 'colorless', 'multicolored', 'monocolored', 'commander',
+                         'commanders', 'snow', 'basic', 'outlaw', 'outlaws', 'suspected', 'saddled', 'renowned', 'face-down', 'permanents', 'each', 'all',
+                         'spells', 'target', 'your', 'these', 'those', 'nonlegendary', 'noncreature', 'chosen', 'party', 'cards', 'instants', 'sorceries'])
+
+
+def permanent_word(text):
+    """Um grupo escrito por subtipo ou por dois tipos: 'Goblin', 'Elf creatures', 'artifact creature', 'Foods',
+    'white creatures' -> Filter; None se nao for exatamente isso."""
+    words = (text or '').strip().split()
+    if not words or len(words) > 2:
+        return None
+    head = words[0]
+    if len(words) == 2:
+        if words[1].lower() not in ('creature', 'creatures'):
+            return None
+        low = head.lower()
+        if low == 'artifact':
+            return Filter(types=('creature',), needs=('artifact', 'creature'))
+        if low in _COLOR_WORDS:
+            return Filter(types=('creature',), colors=(_COLOR_WORDS[low],))
+        if low == 'legendary':
+            return Filter(types=('creature',), legendary=True)
+        if not re.fullmatch(r'[A-Z][a-z]+', head) or low in _CARD_TYPES or low in _NOT_A_TYPE or low.startswith('non'):
+            return None
+        return Filter(types=('creature',), subtypes=(singular_type(head),))
+    if head in ('creature', 'creatures'):
+        return Filter(types=('creature',))
+    if not re.fullmatch(r'[A-Z][a-z]+', head) or head.lower() in _COLOR_WORDS or singular_type(head).lower() in _CARD_TYPES \
+            or head.lower() in _NOT_A_TYPE:
+        return None
+    return Filter(subtypes=(singular_type(head),))
+
+
+_LORD = re.compile(r'^(Other )?((?:[A-Z][a-z]+ creatures)|[A-Z][a-z]+|(?:[a-z]+ creatures)) you control '
+                   r'(?:get \+(\d+)/\+(\d+)(?: and have (.+))?|have (.+))$')
+
+
+def read_lord(bare):
+    """'Other Elf creatures you control get +1/+1' -> (True, Filter, 1, 1, ()), ou None."""
+    match = _LORD.match(bare)
+    if not match:
+        return None
+    group = match.group(2)
+    if group.split()[0].lower() in ('creatures', 'permanents', 'lands', 'artifacts', 'enchantments'):
+        return None                              # "Creatures you control ...": lido como hino (anthem)
+    flt = permanent_word(group)
+    if flt is None or (flt.subtypes and flt.subtypes[0] in _NOT_CREATURE_TYPES):
+        return None
+    words = match.group(5) or match.group(6)
+    keywords = _keyword_list(words) if words else []
+    if keywords is None:
+        return None
+    return (bool(match.group(1)), flt, int(match.group(3) or 0), int(match.group(4) or 0), tuple(keywords))
+
+
+_NOT_CREATURE_TYPES = frozenset(['Food', 'Treasure', 'Clue', 'Blood', 'Map', 'Equipment', 'Aura', 'Vehicle', 'Shrine', 'Gate',
+                                 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Desert', 'Saga', 'Powerstone'])
+
+
+def _any_count(text):
+    """Contagem com certeza: 'the number of Swamps you control', 'your devotion to black',
+    'the greatest power among creatures you control'... -> (kind, arg, plus), ou None."""
+    return _count_phrase(text)
+
+
+_BOOST_GROUP = re.compile(
+    r'^(other )?(.+?) you control (?:gain (?P<first>[a-z ,]+?) and )?get \+(?P<p>\d+|X)/\+(?P<t>\d+|X)'
+    r'(?: and gain (?P<words>[a-z ,]+?))? until end of turn(?:, where X is (?P<where>.+))?$', re.I)
+_BOOST_SELF = re.compile(r'^~ (?:gets \+(\d+)/\+(\d+)(?: and gains ([a-z ,]+?))?|gains ([a-z ,]+?)) until end of turn$')
+_EVADE = re.compile(r"^(?:(~)|(?:up to one )?target (creature(?: you control)?(?: with power \d+ or less)?)) can't be blocked this turn$", re.I)
+_GROW = re.compile(
+    r'^put ' + _NUM + r' \+1/\+1 counters? on (?:(?P<each>each) (?P<other>other )?(?P<group>.+?) you control'
+    r'|(?P<another>another )?target (?P<one>.+)|each of up to (?P<many>two|three|four) (?P<others>other )?target creatures(?: you control)?)$', re.I)
+_DIG_LOOK = re.compile(r'^(?:look at|reveal) the top ' + _NUM + r' cards of your library$', re.I)
+_DIG_TAKE = re.compile(
+    r'^(?:you may )?(?:reveal|put) (?:(?:an?|(?P<one>one))|up to ' + _NUM + r') (?P<what>.+? )?cards?(?: with mana value (?P<mv>\d+) or less)? '
+    r'from among them (?:and put (?:it|them|that card|those cards) )?(?P<dest>into your hand|onto the battlefield(?P<tap> tapped)?)$', re.I)
+_DIG_KEEP = re.compile(
+    r'^put ' + _NUM + r' of (?:them|those cards) into your hand and the (?:rest|other) '
+    r'(?P<rest>into your graveyard|on the bottom of your library(?: in (?:any|a random) order)?)$', re.I)
+_DIG_REST = re.compile(r'^(?:then )?put the rest (?P<rest>into your graveyard|on the bottom of your library(?: in (?:any|a random) order)?)$', re.I)
+_IF_YOU_DO = re.compile(r'^(?:if|when) you do, (.+)$', re.I)
+_GAIN_LOST = re.compile(r'^you gain life equal to the life lost this way$', re.I)
+_TOP_LAND = re.compile(r"^if it's a land card, put it onto the battlefield( tapped)?$", re.I)
+_TOP_ELSE = re.compile(r'^otherwise, (?:draw a card|put (?:that card|it) into your hand)$', re.I)
+
+
+def _group(text, other=False):
+    """O grupo de "each X you control" / "X you control get" -> Filter de permanentes proprias, ou None."""
+    text = text.strip()
+    flt = parse_target(_singular(text)) or permanent_word(text)
+    if flt is None or flt.controller != 'any' or flt.combat:
+        return None
+    return replace(flt, controller='you')
+
+
+def _parse_exile(text):
+    """Exilar cemiterio, ou exilar ate a permanente sair do campo: antes do "exile target ..." de sempre."""
+    match = re.match(r"^exile (?:(target player's|target opponent's)|(each opponent's)) graveyard$", text, re.I)
+    if match:
+        return Effect('exile_grave', who='target' if match.group(1) else 'each_opp')
+    if re.match(r'^exile all graveyards$', text, re.I):
+        return Effect('exile_grave', who='all')
+    match = re.match(r'^exile (?:up to one )?target (?P<what>.+? )?card from a graveyard$', text, re.I)
+    if match:
+        flt = card_filter(match.group('what'))
+        return Effect('exile_grave', who='card', target=flt) if flt is not None else None
+    match = re.match(r'^exile (up to one )?target (.+?) until ~ leaves the battlefield$', text, re.I)
+    if match:
+        target = parse_target(match.group(2))
+        if target is not None:
+            return Effect('remove', how='exile', target=target, until=True, optional=bool(match.group(1)))
+        return None
     return None
+
+
+def _parse_third(text):
+    """As frases do bloco 3 (habilidades ativadas e gatilhos). Cada uma casa inteira ou nao casa."""
+    # ---- desvirar e virar
+    if re.match(r'^untap ~$', text, re.I):
+        return Effect('untap', amount=1, on='self')
+    match = re.match(r'^untap (?:(another )?target|up to ' + _NUM + r' (other )?target) (.+)$', text, re.I)
+    if match:
+        amount = number(match.group(2)) if match.group(2) else 1
+        target = parse_target(_singular(match.group(4))) or permanent_word(match.group(4))
+        if amount and target is not None:
+            return Effect('untap', amount=amount, on='target', target=target,
+                          how='other' if match.group(1) or match.group(3) else '')
+        return None
+    match = re.match(r'^untap (?:up to ' + _NUM + r' (lands)|all (.+?) you control)$', text, re.I)
+    if match:
+        if match.group(2):
+            return Effect('untap', amount=number(match.group(1)) or 0, on='all', target=Filter(types=('land',), controller='you'))
+        target = _group(match.group(3))
+        return Effect('untap', amount=99, on='all', target=target) if target is not None else None
+    match = re.match(r'^tap (?:up to one )?target (.+)$', text, re.I)
+    if match:
+        target = parse_target(match.group(1))
+        return Effect('tap', amount=1, on='target', target=target) if target is not None and target.controller != 'you' else None
+
+    # ---- bonus ate o fim do turno
+    match = _BOOST_SELF.match(text)
+    if match:
+        words = match.group(3) or match.group(4)
+        extra = _keyword_list(words) if words else []
+        if extra is None:
+            return None
+        return Effect('boost', on='self', power=int(match.group(1) or 0), toughness=int(match.group(2) or 0), keywords=tuple(extra))
+    match = _EVADE.match(text)
+    if match:
+        if match.group(1):
+            return Effect('boost', on='self', keywords=('unblockable',))
+        target = parse_target(match.group(2))
+        return Effect('boost', on='target', target=target, keywords=('unblockable',)) if target is not None else None
+    match = _BOOST_GROUP.match(text)
+    if match:
+        target = _group(match.group(2))
+        if target is None or (match.group('first') and match.group('words')):
+            return None
+        words = match.group('first') or match.group('words')
+        extra = _keyword_list(words) if words else []
+        by_x = [match.group('p') == 'X', match.group('t') == 'X']
+        if extra is None or any(by_x) != bool(match.group('where')):
+            return None
+        spec = _any_count(match.group('where')) if match.group('where') else None
+        if any(by_x) and spec is None:
+            return None
+        # com contagem, power e toughness sao 1 ou 0: quantas vezes a contagem entra em cada um
+        return Effect('boost', on='group', target=target, how='other' if match.group(1) else '', keywords=tuple(extra), count=spec,
+                      power=(1 if by_x[0] else 0) if spec else int(match.group('p')),
+                      toughness=(1 if by_x[1] else 0) if spec else int(match.group('t')))
+    match = re.match(r'^creatures your opponents control get -(\d+)/-(\d+) until end of turn$', text, re.I)
+    if match and match.group(1) == match.group(2) and int(match.group(1)):
+        return Effect('damage', amount=int(match.group(1)), to='each_opp_creature', how='shrink')
+
+    # ---- marcadores
+    match = _GROW.match(text)
+    if match and number(match.group(1)):
+        amount = number(match.group(1))
+        if match.group('each'):
+            target = _group(match.group('group'))
+            return Effect('grow', amount=amount, on='group', target=target, how='other' if match.group('other') else '') if target else None
+        if match.group('many'):
+            return Effect('grow', amount=amount, take=number(match.group('many')), on='target', optional=True,
+                          target=Filter(types=('creature',)), how='other' if match.group('others') else '')
+        target = parse_target(match.group('one')) or permanent_word(match.group('one'))
+        if target is None or target.controller == 'opp':
+            return None
+        return Effect('grow', amount=amount, take=1, on='target', target=target, how='other' if match.group('another') else '')
+    match = re.match(r'^adapt (\d+)$', text, re.I)
+    if match and int(match.group(1)):
+        return Effect('adapt', amount=int(match.group(1)), on='self')
+    match = re.match(r'^proliferate( twice)?$', text, re.I)
+    if match:
+        return Effect('proliferate', amount=2 if match.group(1) else 1)
+
+    # ---- cartas
+    match = re.match(r'^(each player draws|you and target opponent each draw) ' + _NUM + r' cards?$', text, re.I)
+    if match and number(match.group(2)):
+        return Effect('each_draw', amount=number(match.group(2)), who='each_player' if match.group(1).lower().startswith('each') else 'target')
+    match = re.match(r'^draw X cards, where X is (.+)$', text, re.I)
+    if match:
+        spec = _any_count(match.group(1))
+        return Effect('draws', count=spec) if spec else None
+    match = re.match(r'^(target player|target opponent|each opponent) discards ' + _NUM + r' cards?$', text, re.I)
+    if match and number(match.group(2)):
+        return Effect('strip', amount=number(match.group(2)), who='each_opp' if match.group(1).lower().startswith('each') else 'target')
+    match = re.match(r'^put target (?P<what>.+? )?card from your graveyard on top of your library$', text, re.I)
+    if match:
+        flt = card_filter(match.group('what'))
+        return Effect('regrow', amount=1, target=flt, to='top') if flt is not None else None
+    match = re.match(r'^put an? (?P<what>.+? )?card from your hand onto the battlefield( tapped)?$', text, re.I)
+    if match:
+        flt = card_filter(match.group('what'))
+        return Effect('cheat', amount=1, target=flt, tapped=bool(match.group(2))) if flt is not None else None
+    match = re.match(r'^look at the top ' + _NUM + r' cards of your library, then put them back in any order$', text, re.I)
+    if match and number(match.group(1)):
+        return Effect('scry', amount=number(match.group(1)), how='order')
+    # ---- vida e fichas pela contagem
+    match = re.match(r'^each opponent loses (?:life equal to (.+)|X life, where X is (.+))$', text, re.I)
+    if match:
+        spec = _any_count(match.group(1) or match.group(2))
+        return Effect('drains', count=spec) if spec else None
+    match = re.match(r'^you (gain|lose) life equal to (.+)$', text, re.I)
+    if match:
+        spec = _any_count(match.group(2))
+        return Effect('gains' if match.group(1).lower() == 'gain' else 'loses', amount=1, count=spec) if spec else None
+    match = re.match(r'^you gain ' + _NUM + r' life for each (.+)$', text, re.I)
+    if match and number(match.group(1)):
+        spec = _each_phrase(match.group(2))
+        return Effect('gains', amount=number(match.group(1)), count=spec) if spec else None
+    match = re.match(r'^create (?:X (.+?), where X is (.+)|an? (.+?) for each (.+))$', text, re.I)
+    if match:
+        spec = _any_count(match.group(2)) if match.group(1) else _each_phrase(match.group(4))
+        token = parse_token('create two ' + match.group(1) if match.group(1) else 'create a ' + match.group(3))
+        return Effect('swarm', count=spec, token=token) if spec and token else None
+
+    # ---- dois basicos do mesmo tipo (Myriad Landscape)
+    if re.match(r'^search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped, '
+                r'then shuffle$', text, re.I):
+        return Effect('fetch', amount=2, to='battlefield', tapped=True, how='basic', on='share')
+
+    # ---- luta da propria permanente, exilio ate ela sair do campo
+    match = re.match(r"^~ (fights|deals damage equal to its power to) (up to one )?(?:other |another )?target creature"
+                     r"(?: (?:you don't control|an opponent controls))$", text, re.I)
+    if match:
+        return Effect('fight', how='fight' if match.group(1).lower() == 'fights' else 'bite', on='self', optional=bool(match.group(2)))
+    return None
+
+
+def _parse_group(sentences, position):
+    """Efeitos escritos em mais de uma frase -> ([Effect], quantas frases usou), ou (None, 0)."""
+    first = sentences[position]
+    second = sentences[position + 1] if position + 1 < len(sentences) else ''
+    third = sentences[position + 2] if position + 2 < len(sentences) else ''
+    match = _DIG_LOOK.match(first)
+    if match and number(match.group(1)) and second:
+        amount = number(match.group(1))
+        keep = _DIG_KEEP.match(second)
+        if keep and number(keep.group(1)):
+            return [Effect('dig', amount=amount, take=number(keep.group(1)), target=Filter(), to='hand',
+                           how='graveyard' if 'graveyard' in keep.group('rest').lower() else 'bottom')], 2
+        taken, rest = _DIG_TAKE.match(second), _DIG_REST.match(third)
+        if taken and rest:
+            flt = card_filter(taken.group('what'))
+            many = number(taken.group(2)) if taken.group(2) else 1
+            if flt is None or not many:
+                return None, 0
+            if taken.group('mv'):
+                flt = replace(flt, mv_max=int(taken.group('mv')))
+            return [Effect('dig', amount=amount, take=many, target=flt, tapped=bool(taken.group('tap')),
+                           to='hand' if 'hand' in taken.group('dest').lower() else 'battlefield', optional=True,
+                           how='graveyard' if 'graveyard' in rest.group('rest').lower() else 'bottom')], 3
+        return None, 0
+    if second and _IF_YOU_DO.match(second):
+        # "You may sacrifice a creature. If you do, draw two cards."
+        optional = bool(re.match(r'^you may ', first, re.I))
+        cost = _cost_option(re.sub(r'^you may ', '', first, flags=re.I))
+        effects, unread = parse_sentences([_IF_YOU_DO.match(second).group(1)]) if cost is not None else ([], [])
+        if cost is not None and effects and not unread:
+            cost.cost = True
+            return [Effect('trade', riders=[cost] + effects, optional=optional)], 2
+        return None, 0
+    land = _TOP_LAND.match(second)
+    otherwise = _TOP_ELSE.match(third)
+    if land and otherwise:
+        match = re.match(r'^(?:(.+), then )?reveal the top card of your library$', first, re.I)
+        if match:
+            before = parse_effect(match.group(1)) if match.group(1) else None
+            if match.group(1) and before is None:
+                return None, 0
+            return ([before] if before else []) + [Effect('top_land', amount=1, tapped=bool(land.group(1)),
+                                                                how='draw' if 'draw' in otherwise.group(0).lower() else '')], 3
+    return None, 0
+
+
+_MODAL_HEAD = re.compile(r'^choose one —$', re.I)
+
+
+def read_modal(lines):
+    """['choose one —', '• ...', '• ...'] -> Effect('modal') com os modos que o bot le inteiros, ou None."""
+    if len(lines) < 2 or not _MODAL_HEAD.match(lines[0]) or not all(line.startswith('•') for line in lines[1:]):
+        return None
+    modes = []
+    for line in lines[1:]:
+        effects, unread = parse_sentences(_sentences(line.lstrip('• ').strip()))
+        if effects and not unread and not any(effect.cost for effect in effects):
+            modes.append(effects)
+    return Effect('modal', modes=modes) if modes else None       # escolher so entre os modos lidos e sempre permitido
+
+
+def join_modal_etb(lines):
+    """Tira de `lines` a "When ~ enters, choose one —" com os modos dela -> (linhas que sobram, [Effect])."""
+    left, found, position = [], [], 0
+    while position < len(lines):
+        match = re.match(r'^When ~ enters(?: the battlefield)?, (choose one —)$', lines[position])
+        end = position + 1
+        while match and end < len(lines) and lines[end].startswith('•'):
+            end += 1
+        modal = read_modal([match.group(1)] + list(lines[position + 1:end])) if match else None
+        if modal is not None:
+            found.append(modal)
+            position = end
+            continue
+        left.append(lines[position])
+        position += 1
+    return left, found
+
+
+def read_enters(text, optional):
+    """O efeito de "When ~ enters, ..." -> [Effect] se o bot leu tudo, senao []."""
+    need = None
+    match = re.match(r'^if (you control .+?), (.+)$', text)
+    if match:
+        need = read_need(match.group(1))
+        if need is None:
+            return []
+        text = match.group(2)
+        if re.match(r'^you may ', text):
+            optional, text = True, text[8:]
+    # Na entrada da propria carta, "it" no comeco da frase e a propria carta
+    text = re.sub(r'^have (?:it|~) fight ', '~ fights ', text) if optional else text
+    text = re.sub(r'^it (?=fights |deals damage equal )', '~ ', text)
+    effects, unread = parse_sentences(_sentences(text))
+    if not effects or unread:
+        return []
+    for effect in effects:
+        effect.optional = effect.optional or optional
+        effect.need = need
+    return effects
 
 
 @dataclass
@@ -708,7 +1139,11 @@ def read_text(text, name=''):
     Nunca levanta erro. So aplique se `.ok`: com frase em `unread`, nada deve ser aplicado pela metade."""
     try:
         sentences = []
-        for line in clean_text(text or '', name):
+        lines = clean_text(text or '', name)
+        modal = read_modal(lines)
+        if modal is not None:
+            return Reading([modal], [])
+        for line in lines:
             sentences.extend(_sentences(line))
         optional = bool(sentences) and bool(re.match(r'^you may ', sentences[0], re.I))
         if optional:
@@ -726,6 +1161,9 @@ def parse_effect(sentence):
     """Uma frase (sem ponto final, nome da carta ja trocado por ~) -> Effect ou None."""
     text = sentence.strip()
     low = text.lower()
+    special = _parse_exile(text)
+    if special is not None:
+        return special
 
     match = re.match(r"^(destroy|exile) target (.+?) if it's (white|blue|black|red|green)$", text, re.I)
     if match:
@@ -922,7 +1360,16 @@ def _split_compound(sentence):
 def parse_sentences(sentences):
     """Lista de frases -> (efeitos, frases nao lidas)."""
     effects, unread = [], []
-    for sentence in sentences:
+    sentences = list(sentences)
+    position = 0
+    while position < len(sentences):
+        group, used = _parse_group(sentences, position)
+        if group:
+            effects.extend(group)
+            position += used
+            continue
+        sentence = sentences[position]
+        position += 1
         if _IGNORABLE.match(sentence) or _UNUSED_WAY.match(sentence):
             continue
         if re.match(r'^then ', sentence, re.I) and not re.match(r'^then shuffle', sentence, re.I):
@@ -936,6 +1383,9 @@ def parse_sentences(sentences):
         parts = _split_compound(sentence)
         if parts:
             effects.extend(parts)
+            continue
+        if effects and effects[-1].kind in ('drains', 'drain') and _GAIN_LOST.match(sentence):
+            effects[-1].how = 'same'
             continue
         if effects and effects[-1].kind == 'wipe':
             match = _RIDER_WIPE_GAIN.match(sentence)
@@ -1026,9 +1476,38 @@ class BotAbility:
     life: int = 0
     sac: bool = False      # sacrifica a propria permanente
     loyalty: int = 0       # variacao da lealdade (com sinal)
+    exile: bool = False    # exila a propria permanente
+    remove: tuple = ()     # (tipo de marcador, quantos) tirados da propria permanente
+    costs: tuple = ()      # Effects com cost=True: sacrificar outra, descartar, virar outra
+    need: tuple = None     # "Activate only if you control ...": (Filter ou 'graveyard', minimo)
+    early: bool = False    # so serve antes do combate (bonus ate o fim do turno)
 
 
-_PAYABLE_PARTS = frozenset([A.MANA, A.TAP, A.LIFE, A.SAC_SELF, A.LOYALTY])
+_PAYABLE_PARTS = frozenset([A.MANA, A.TAP, A.LIFE, A.SAC_SELF, A.LOYALTY, A.EXILE_SELF, A.REMOVE_COUNTER])
+_EARLY_KINDS = frozenset(['pump', 'boost', 'tap', 'protect'])
+_ONLY_IF = re.compile(r'^Activate only if (.+?)(?: and only as a sorcery)?$')
+_NEED_CONTROL = re.compile(r'^you control (?:an?|' + _NUM + r' or more) (.+)$', re.I)
+_NEED_GRAVE = re.compile(r'^there are ' + _NUM + r' or more cards in your graveyard$', re.I)
+
+
+def touches_self(effect):
+    """O efeito cai na propria permanente (ou um dos modos / da troca dele)?"""
+    return effect.on == 'self' or effect.kind in ('exile_self', 'sac_self', 'shuffle_self') or bool(effect.until) \
+        or any(touches_self(rider) for rider in effect.riders) or any(touches_self(inner) for mode in effect.modes for inner in mode)
+
+
+def read_need(text):
+    """'you control a creature with power 4 or greater' -> (Filter, 1); None se o bot nao sabe conferir."""
+    match = _NEED_GRAVE.match(text.strip())
+    if match and number(match.group(1)):
+        return ('graveyard', number(match.group(1)))
+    match = _NEED_CONTROL.match(text.strip())
+    if match:
+        least = number(match.group(1)) if match.group(1) else 1
+        target = parse_target(_singular(match.group(2))) or permanent_word(match.group(2))
+        if least and target is not None and target.controller == 'any':
+            return (replace(target, controller='you'), least)
+    return None
 
 
 def usable_ability(ability):
@@ -1037,14 +1516,35 @@ def usable_ability(ability):
         return None
     if ability.has_x or ability.gate or ability.conditional:
         return None
-    if any(part.kind not in _PAYABLE_PARTS for part in ability.parts):
+    costs = []
+    for part in ability.parts:
+        if part.kind == A.MANUAL:
+            cost = _ability_cost(part.text)
+            if cost is None:
+                return None
+            costs.append(cost)
+        elif part.kind not in _PAYABLE_PARTS:
+            return None
+    if len(costs) > 1:
         return None
-    sentences = [sentence for sentence in _sentences(ability.effect_text)
-                 if not any(pattern.fullmatch(sentence) for pattern, _ in AE.TIMING)]
+    sentences, need = [], None
+    for sentence in _sentences(ability.effect_text):
+        if any(pattern.fullmatch(sentence) for pattern, _ in AE.TIMING):
+            continue
+        match = _ONLY_IF.match(sentence)
+        if match:
+            need = read_need(match.group(1))
+            if need is None:
+                return None
+            continue
+        sentences.append(sentence)
     effects, unread = parse_sentences(sentences)
     if not effects or unread:
         return None
-    made = {'mana': '', 'tap': False, 'life': 0, 'sac': False, 'loyalty': 0}
+    if any(touches_self(effect) for effect in effects) and any(part.kind in (A.SAC_SELF, A.EXILE_SELF) for part in ability.parts):
+        return None          # a permanente ja saiu do campo ao pagar: o efeito nela nao teria onde cair
+    made = {'mana': '', 'tap': False, 'life': 0, 'sac': False, 'loyalty': 0, 'costs': tuple(costs), 'need': need,
+            'early': any(effect.kind in _EARLY_KINDS for effect in effects)}
     for part in ability.parts:
         if part.kind == A.MANA:
             made['mana'] = part.text
@@ -1056,6 +1556,10 @@ def usable_ability(ability):
             made['sac'] = True
         elif part.kind == A.LOYALTY:
             made['loyalty'] = part.amount
+        elif part.kind == A.EXILE_SELF:
+            made['exile'] = True
+        elif part.kind == A.REMOVE_COUNTER:
+            made['remove'] = (part.counter, part.amount)
     return BotAbility(index=ability.index, kind='loyalty' if ability.kind == A.LOYALTY_ABILITY else 'activated',
                       cost_text=ability.cost_text, effects=tuple(effects), text=ability.effect_text.strip(), **made)
 
@@ -1079,14 +1583,15 @@ def _swap_x(effect, x):
                             for key, value in effect.token.items()}
     if effect.target is not None and effect.target.mv_max == X_MARK:
         changes['target'] = replace(effect.target, mv_max=x)
-    return replace(effect, riders=[_swap_x(rider, x) for rider in effect.riders], **changes)
+    return replace(effect, riders=[_swap_x(rider, x) for rider in effect.riders],
+                   modes=[[_swap_x(inner, x) for inner in mode] for mode in effect.modes], **changes)
 
 
 def _marked(effect):
     token = effect.token or {}
     return (effect.amount == X_MARK or effect.gain == X_MARK or any(value in (X_MARK, str(X_MARK)) for value in token.values())
             or (effect.target is not None and effect.target.mv_max == X_MARK)
-            or any(_marked(rider) for rider in effect.riders))
+            or any(_marked(rider) for rider in effect.riders) or any(_marked(inner) for mode in effect.modes for inner in mode))
 
 
 def with_x(info, x):
@@ -1094,6 +1599,7 @@ def with_x(info, x):
     return replace(
         info, effects=[_swap_x(effect, x) for effect in info.effects], etb=[_swap_x(effect, x) for effect in info.etb],
         modes=[[_swap_x(effect, x) for effect in mode] for mode in info.modes],
+        cast_effects=[_swap_x(effect, x) for effect in info.cast_effects],
         etb_counters=x if info.etb_counters == X_MARK else info.etb_counters,
         cmc=info.cmc + x * info.x_count, x_value=x)
 
@@ -1156,6 +1662,9 @@ class CardInfo:
     chooses_type: bool = False           # "As ~ enters, choose a creature type" (o bot anota o tipo que escolheu)
     joins_type: bool = False             # "~ is the chosen type in addition to its other types"
     every_type: bool = False             # changeling
+    lords: tuple = ()                    # hinos de um grupo: ((outros?, Filter, poder, resistencia, palavras), ...)
+    cast_effects: list = field(default_factory=list)   # "When you cast this spell, ..." (so quando e conjurada)
+    stays_tapped: bool = False           # "~ doesn't untap during your untap step" (Mana Vault)
     tribe_power: int = 0                 # "Creatures you control of the chosen type get +X/+Y"
     tribe_toughness: int = 0
     tribe_others: bool = False
@@ -1318,7 +1827,8 @@ _SHOCK = re.compile(r"^As ~ enters(?: the battlefield)?, you may pay \d+ life\. 
 _EQUIP = re.compile(r'^Equip (\{[^}]+\}(?:\{[^}]+\})*)$')
 _ATTACH_GETS = re.compile(r'^(?:Equipped|Enchanted) creature gets ([+-]\d+)/([+-]\d+)(?: and (?:has|gains) (.+))?$')
 _ATTACH_HAS = re.compile(r'^(?:Equipped|Enchanted) creature (?:has|gains) (.+)$')
-_ATTACH_PROTECTED = re.compile(r'^Equipped creature gets ([+-]\d+)/([+-]\d+) and has protection from .+$')
+_ATTACH_PROTECTED = re.compile(r'^(?:Equipped|Enchanted) creature gets (\+\d+)/(\+\d+) and has protection from .+$')
+_ATTACH_QUOTED = re.compile(r'^(?:Equipped|Enchanted) creature gets (\+\d+)/(\+\d+) and has "(?:Whenever|When|At) .+"$')
 _ATTACH_TYPED = re.compile(
     r'^Enchanted creature gets ([+-]\d+)/([+-]\d+), has (.+), and is an? [A-Z][a-z]+ in addition to its other (?:creature )?types$')
 _ATTACH_UNBLOCKABLE = re.compile(r"^Enchanted creature can't be blocked$")
@@ -1459,7 +1969,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
 
     # ---- o bot joga?
     x_used = info.etb_counters == X_MARK or any(
-        _marked(effect) for effect in list(info.effects) + list(info.etb) + [e for mode in info.modes for e in mode])
+        _marked(effect) for effect in list(info.effects) + list(info.etb) + list(info.cast_effects) + [e for mode in info.modes for e in mode])
     if info.has_x and (not x_used or any(str(X_MARK) in line for line in info.unread)):
         # Sem saber o que o X faz, nao ha como escolher o X
         info.playable, info.why_not = False, 'custo com X que o bot não sabe usar'
@@ -1531,6 +2041,8 @@ def _read_spell(info, lines, roles):
 def _read_permanent(info, lines, keywords, roles):
     mana_options = 0
     land_colors = set()
+    lines, modal_etb = join_modal_etb(lines)
+    info.etb.extend(modal_etb)
     for line in lines:
         found = _keyword_line(line)
         if found is not None:
@@ -1575,6 +2087,23 @@ def _read_permanent(info, lines, keywords, roles):
             continue
         if _IGNORABLE.match(bare) or _OPTIONAL_LINE.match(line):
             continue
+        if read_cost_rules(info.name, line, True):
+            continue          # "Artifact spells you cast cost {1} less": o Auto-Pay ja desconta quando o bot paga
+        if re.match(r"^~ doesn't untap during your untap step$", bare):
+            info.stays_tapped = True
+            continue
+        lord = read_lord(bare)
+        if lord is not None:
+            info.lords += (lord,)
+            continue
+        match = re.match(r'^When you cast this spell, (you may )?(.+)$', line)
+        if match:
+            effects, unread = parse_sentences(_sentences(match.group(2)))
+            if effects and not unread and not any(effect.on == 'self' for effect in effects):
+                for effect in effects:
+                    effect.optional = effect.optional or bool(match.group(1))
+                info.cast_effects.extend(effects)
+                continue
         if _SHOCK.match(line) or _ENTERS_TAPPED.match(bare) or _REVEAL_LAND.match(line):
             # "you may pay 2 life / reveal a card": o bot nunca paga nem revela, o terreno entra virado
             info.enters_tapped = True
@@ -1642,9 +2171,10 @@ def _read_permanent(info, lines, keywords, roles):
         if _ATTACH_LOCK.match(bare):
             info.attach_lock = info.attach_pacify = True
             continue
-        match = _ATTACH_PROTECTED.match(bare)
+        match = _ATTACH_PROTECTED.match(bare) or _ATTACH_QUOTED.match(bare)
         if match:
-            # O bonus conta; a protecao o bot nao sabe aplicar: a linha continua na lista do que ele nao leu
+            # O bonus conta; a protecao (ou o texto que a criatura ganha) o bot nao sabe aplicar: a linha continua
+            # na lista do que ele nao leu
             info.attach_power += int(match.group(1))
             info.attach_toughness += int(match.group(2))
             info.unread.append(line)
@@ -1711,10 +2241,8 @@ def _read_permanent(info, lines, keywords, roles):
                 continue
         match = _ETB_RE.match(line)
         if match:
-            effects, unread = parse_sentences(_sentences(match.group(2)))
-            if effects and not unread:
-                for effect in effects:
-                    effect.optional = bool(match.group(1))
+            effects = read_enters(match.group(2), bool(match.group(1)))
+            if effects:
                 info.etb.extend(effects)
                 continue
         info.unread.append(line)

@@ -548,7 +548,16 @@ class Brain:
     # ------------------------------------------------------------ habilidades ativadas
     def ability_value(self, view, play):
         ability, perm = play.ability, play.perm
-        value = self.spell_value(view, list(ability.effects))
+        from .effects import ability_cost_value      # bot-cartas: marcadores, exilio, sacrificar outra, descartar
+        view.source_id = perm.id
+        view.source_cost = int(sum(int(part) if part.isdigit() else 1 for part in re.findall(r'\{([^}]+)\}', ability.mana)))
+        try:
+            value = self.spell_value(view, list(ability.effects))
+            extra = ability_cost_value(self, view, ability, perm)
+        finally:
+            view.source_id, view.source_cost = '', 0
+        if extra is None:
+            return NEG
         if value <= NEG / 2 or value == HOLD:
             return NEG
         if ability.kind == 'loyalty':
@@ -557,7 +566,7 @@ class Brain:
             value -= perm_value(perm)
         if ability.life:
             value -= ability.life * life_weight(view.my.life) * 0.6
-        return value - 0.3
+        return value - extra - 0.3
 
     def pick_ability(self, view, plays):
         best, best_value = None, 0.0
@@ -934,7 +943,8 @@ class Noob(Brain):
 
     def pick_ability(self, view, plays):
         # Usa habilidade sem fazer conta, mas nem sempre lembra que tem
-        plays = [play for play in plays if not play.ability.sac]
+        plays = [play for play in plays if not (play.ability.sac or play.ability.exile or play.ability.costs or play.ability.remove)
+                 and self.ability_value(view, play) > NEG / 2]      # bot-cartas: nada de custo que doi nem de efeito impossivel
         if not plays or self.rng.random() < 0.5:
             return None
         return self.rng.choice(plays)

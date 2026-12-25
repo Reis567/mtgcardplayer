@@ -24,7 +24,8 @@ from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
-from .effects import creature_type_choice, no_hand_limit, playable_lands, static_land_drops      # bot-cartas
+from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit, note_entered,
+                      open_jails, playable_lands, static_land_drops)      # bot-cartas
 from .cards import COLOR_NAMES, X_MARK, with_x
 from .mana import Wallet, cast, empty_pool, pay_cost, plan_taps
 from .view import bot_state
@@ -191,6 +192,7 @@ class Turn:
     def step(self):
         watch = triggers.open_watch(self.game.id)       # CEREBRO: retrato da mesa antes do passo
         try:
+            open_jails(self.game, self.state)           # bot-cartas: Banishing Light saiu do campo, o exilado volta
             status = self.run()
             self.flush()
             triggers.after_step(self)                   # CEREBRO: gatilhos do que o passo fez acontecer
@@ -223,6 +225,7 @@ class Turn:
         players = self.game.players.count()
         first_turn_of_game = self.game.turn_number == 1
         acted = False
+        self.keep_tapped()                              # bot-cartas: Mana Vault nao desvira
         if not (first_turn_of_game and players == 2):       # em mesa de dois, quem comeca nao compra
             result = self.actor.act('draw_card', {})
             if not (isinstance(result, dict) and result.get('success')):
@@ -238,6 +241,16 @@ class Turn:
         if drops:
             self.save(extra_land=drops)
         return 'acted' if acted else None
+
+    def keep_tapped(self):
+        """bot-cartas: "~ doesn't untap during your untap step": a mesa desvirou tudo, estas voltam a ficar viradas."""
+        stuck = set(self.me.get('stuck') or ())
+        if not stuck:
+            return
+        ids = [perm.id for perm in self.view().of(self.seat) if perm.id in stuck and perm.info.stays_tapped]
+        if ids:
+            self.actor.ok('bot_tap', {'object_ids': ids, 'tapped': True})
+        self.save(stuck=[])
 
     def stage_main1(self):
         return self.main('combat')
@@ -301,6 +314,7 @@ class Turn:
         extra = {}
         if card.info.etb:
             # bot-cartas: terreno com efeito ao entrar ("When ~ enters, scry 1")
+            note_entered(self.game.id, card.id)         # triggers.py nao aplica o mesmo gatilho outra vez
             applier = Applier(self.game.id, self.actor, self.brain, card.name)
             applier.self_id = card.id
             applier.run(card.info.etb, spell=False)
@@ -322,19 +336,7 @@ class Turn:
 
     def choose_color(self, card):
         """Cor para "escolha uma cor ao entrar": a que mais falta para as cartas da mao e o comandante."""
-        from engine.assist.table import commander_identity
-        view = self.view()
-        identity = [color for color in commander_identity(self.gp) if color != card.info.not_color]
-        if not identity:
-            return ''
-        have = set()
-        for perm in view.lands(self.seat):
-            have |= perm.info.land_colors
-        want = {color: 0.0 for color in identity}
-        for other in view.hand + view.command:
-            for color in want:
-                want[color] += (other.info.mana_cost or '').count(color)
-        return max(identity, key=lambda color: (color not in have, want[color], -identity.index(color)))
+        return land_color(self.view(), self.gp, card.info)       # bot-cartas: a mesma conta serve ao aplicador (effects.py)
 
     def crack_land(self, view):
         """Terreno do tipo Evolving Wilds: sacrifica e busca o basico (o unico jeito de ele dar mana)."""
@@ -435,11 +437,21 @@ class Turn:
         if play.x:
             data['x'] = play.x
         triggers.note_cast(self, card)                  # CEREBRO: "whenever you cast" / "an opponent casts"
+        cast_note = ''
+        if info.cast_effects:
+            # bot-cartas: "When you cast this spell, ...": acontece mesmo que a magica seja anulada
+            first = Applier(self.game.id, self.actor, self.brain, info.name).run(info.cast_effects, spell=False)
+            if first.parts:
+                cast_note = ' (ao conjurar: %s)' % '; '.join(first.parts)
+            data['cast_note'] = cast_note
+            data['cast_marks'], data['cast_todo'] = first.marks, first.todo
         # CEREBRO: outro bot (Bom ou Hard) pode anular: a carta sai do campo e o efeito nao acontece
         stopped = instant.respond_to_cast(self.game.id, self.seat, card.id, card.zone, x=play.x or None, rng=self.rng)
         if stopped:
+            data.pop('cast_note', None)
+            data = {'marks': data.pop('cast_marks', []), 'todo': data.pop('cast_todo', []), **data}
             self.say('%s conjurou %s%s%s: anulada por %s com %s' % (
-                self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, paid_text(paid),
+                self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, paid_text(paid) + cast_note,
                 stopped['nick'], stopped['with']), 'cast_spell', countered=True, **data)
             return 'acted'
         if not info.is_permanent:
@@ -468,7 +480,8 @@ class Turn:
         else:
             for _ in range(min(info.etb_counters, 20)):
                 self.actor.ok('add_counter', {'object_id': card.id, 'counter_type': '+1/+1'})
-        parts, todo, marks = [], [], []
+        parts, todo, marks = [], list(data.pop('cast_todo', ())), list(data.pop('cast_marks', ()))      # bot-cartas
+        cast_note = data.pop('cast_note', '')
         if info.x_value is not None and info.etb_counters:
             parts.append('entrou com %d marcador%s +1/+1' % (info.etb_counters, '' if info.etb_counters == 1 else 'es'))
         if 'planeswalker' in info.types and info.loyalty:
@@ -499,7 +512,7 @@ class Turn:
             todo.extend(applier.todo)
             marks.extend(applier.marks)
         text = '%s conjurou %s%s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name,
-                                         paid_text({'cost': data.get('paid')}), x_text(data.get('x')))
+                                         paid_text({'cost': data.get('paid')}), x_text(data.get('x')) + cast_note)
         if parts:
             text += ': ' + '; '.join(parts)
         unread = [line.replace(str(X_MARK), 'X') if info.x_count else line for line in info.unread if line]
@@ -541,16 +554,23 @@ class Turn:
                     if not walker or perm.loyalty + ability.loyalty < 0:
                         continue
                 else:
-                    if not after_combat:
-                        continue          # a mana e as criaturas do turno primeiro: habilidade so na segunda fase
+                    if after_combat == ability.early:
+                        continue          # a mana e as criaturas do turno primeiro: habilidade so na segunda fase;
+                        # bot-cartas: a que so vale ate o fim do turno (bonus, imbloqueavel), so antes do combate
                     if ability.tap and (perm.tapped or (perm.is_creature and perm.fresh and not perm.has('haste'))):
                         continue
                     if ability.life and life - ability.life < self.keep_life:
                         continue
+                    # bot-cartas: condicao, marcadores e outras permanentes ou cartas que o custo pede
+                    if not need_met(view, ability.need) or ability_cost_value(self.brain, view, ability, perm) is None:
+                        continue
                     if ability.mana:
                         if wallet is None:
-                            wallet = Wallet(self.game, self.gp)
-                        purse = wallet.spend([perm.id]) if ability.tap else wallet
+                            wallet = Wallet(self.game, self.gp, used=frozenset(self.me.get('reserved') or ()))
+                        busy = [item.id for cost in ability.costs for item in cost_objects(self.brain, view, cost, perm.id)]
+                        if ability.tap or ability.sac or ability.exile:
+                            busy.append(perm.id)
+                        purse = wallet.spend(busy) if busy else wallet
                         if purse.payable_cost(ability.mana, perm.name, keep_life=self.keep_life) is None:
                             continue
                 options.append(Play('ability', perm, ability=ability, mark=key))
@@ -562,13 +582,20 @@ class Turn:
         perm, ability = play.perm, play.ability
         self.skip(play.mark)
         gone = False
+        spent = []             # bot-cartas: o que foi entregue como custo
         if ability.kind == 'loyalty':
             after = perm.loyalty + ability.loyalty
             self.actor.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': perm.id, 'type': 'loyalty', 'value': after}})
             cost = '%s, lealdade %d' % (ability.cost_text, after)
         else:
-            if ability.mana and not pay_cost(self.actor, self.game, ability.mana, perm.name, self.keep_life,
-                                             exclude=[perm.id] if ability.tap else ()):
+            # bot-cartas: o que o custo pede alem da mana e escolhido antes e fica fora das fontes de mana
+            given = [(cost, cost_objects(self.brain, view, cost, perm.id)) for cost in ability.costs]
+            if any(items is None for _, items in given):
+                return None
+            busy = [item.id for _, items in given for item in items]
+            if ability.tap or ability.sac or ability.exile:
+                busy.append(perm.id)
+            if ability.mana and not pay_cost(self.actor, self.game, ability.mana, perm.name, self.keep_life, exclude=busy):
                 return None
             if ability.tap:
                 self.actor.ok('bot_tap', {'object_ids': [perm.id], 'tapped': True})
@@ -577,14 +604,35 @@ class Turn:
             if ability.sac:
                 self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'graveyard'})
                 gone = True
+            if ability.exile:            # bot-cartas
+                self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'exile'})
+                gone = True
+            if ability.remove:           # bot-cartas
+                kind, amount = ability.remove
+                self.actor.ok('bot_tap', {'object_ids': [], 'counter': {
+                    'object_id': perm.id, 'type': kind, 'value': int(perm.counters.get(kind) or 0) - amount}})
+                if ability_kills_itself(ability, perm):
+                    self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'graveyard'})
+                    gone = True
+            for part, items in given:    # bot-cartas: sacrificar outra, descartar, virar outra
+                if part.kind == 'tap_own':
+                    self.actor.ok('bot_tap', {'object_ids': [item.id for item in items], 'tapped': True})
+                else:
+                    for item in items:
+                        back = 'command' if part.kind == 'sacrifice' and item.is_commander else 'graveyard'
+                        self.actor.ok('move_card', {'object_id': item.id, 'zone': back})
+                spent.extend(items)
             cost = ability.cost_text.replace('~', perm.name)
+            if spent:
+                cost += ': ' + ', '.join(item.name for item in spent)
         applier = Applier(self.game.id, self.actor, self.brain, perm.name)
         applier.self_id = '' if gone else perm.id
         applier.run(ability.effects)
         text = '%s ativou %s (%s)' % (self.actor.nick, perm.name, cost)
         text += ': ' + ('; '.join(applier.parts) if applier.parts else ability.text.replace('~', perm.name))
         self.say(text, 'cast_spell', card=perm.name, image=perm.image, card_id=perm.id, ability=ability.cost_text,
-                 marks=applier.marks, todo=applier.todo)
+                 marks=[{'id': item.id, 'name': item.name, 'image': item.image, 'seat': item.seat} for item in spent] + applier.marks,
+                 todo=applier.todo)
         if ability.kind == 'loyalty' and perm.loyalty + ability.loyalty <= 0:
             self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'graveyard'})
         return 'acted'
@@ -633,6 +681,7 @@ class Turn:
             if gone:
                 self.say('%s descartou %d carta%s (limite de 7 na mão): %s' % (
                     self.actor.nick, len(gone), '' if len(gone) == 1 else 's', ', '.join(card.name for card in gone)))
+        self.save(stuck=[perm.id for perm in self.view().of(self.seat) if perm.tapped and perm.info.stays_tapped])     # bot-cartas
         empty_pool(self.game.id, self.seat)
         self.actor.ok('next_turn', {})
         return 'acted'

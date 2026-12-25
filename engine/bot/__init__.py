@@ -41,11 +41,13 @@ LIMITS = (
     'Bom e o Hard jogam, e só três coisas: remoção instantânea em resposta a um ataque contra ele (antes de bloquear), '
     'truque de combate (+X/+X) quando muda a conta, e remoção instantânea no fim do turno de quem joga antes dele. '
     'Noob e Médio só jogam na própria vez.',
-    'Habilidades ativadas: só as de custo simples (mana, virar, vida, sacrificar a própria carta) com efeito que ele '
-    'lê inteiro, na segunda fase principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
+    'Habilidades ativadas: só as de efeito que ele lê inteiro e custo que ele sabe pagar (mana, virar, vida, tirar '
+    'marcador, sacrificar ou exilar a própria carta, e uma parte a mais: sacrificar outra, descartar ou virar outra). Cada uma '
+    'no máximo uma vez por turno, só no turno dele: bônus e "não pode ser bloqueada" antes do combate, o resto na segunda fase '
+    'principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
-    '(entrar em campo com efeito simples, bônus de equipamento e aura, hino do tipo de criatura que ele escolheu, terreno '
+    '(entrar em campo com efeito simples, bônus de equipamento e aura, hino das criaturas dele, de um tipo ou de uma cor, terreno '
     'a mais por turno, mão sem limite). O resto aparece no registro para você aplicar.',
     # bot-cartas (rodada 4): o que ele faz pela metade nas permanentes
     'Terreno que entra desvirado se pagar vida ou revelar uma carta: ele nunca paga nem revela, então entra virado. '
@@ -59,8 +61,12 @@ LIMITS = (
     'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra). Busca sem revelar não '
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
     'é sua. Reanimar e devolver à mão: só do cemitério dele.',
-    'Continua sem jogar: mágicas com modos de custo próprio (Spree), cópias, rituais de mana, turnos extras, '
-    '"olhe as N cartas do topo e escolha", rodas de descarte, névoas e piscar. Anulação ele já lê, mas ainda não usa.',
+    'Olhar as cartas do topo e pegar, exilar até a permanente sair do campo, proliferar: ele faz. Quem ficou exilado assim volta '
+    'na próxima ação de um bot, não na hora. Ao proliferar ele só mexe em marcador que com certeza ajuda. Oponente que '
+    'descarta: se for você, a escolha é sua e aparece no registro.',
+    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), cópias, rituais de mana, turnos extras, rodas de '
+    'descarte, névoas, piscar, entrar como cópia, tripular veículo, níveis de classe, monarca, provocar, infectar e habilidade '
+    'ativada com modos.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '

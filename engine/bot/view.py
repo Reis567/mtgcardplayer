@@ -113,6 +113,8 @@ class Table:
     hand_has_play: bool = False                    # ha carta na mao que a mana do turno paga (quem preenche e turn.py)
     cards: dict = field(default_factory=dict)      # cartas ja carregadas (id -> Card), para montar outras zonas
     seat_of: dict = field(default_factory=dict)    # id do GamePlayer -> assento
+    source_id: str = ''                            # a permanente cuja habilidade esta sendo avaliada (brains.ability_value)
+    source_cost: int = 0                           # quanta mana ela custa
     _library: list = None                          # a propria biblioteca, lida so quando uma carta manda procurar nela
 
     @property
@@ -245,6 +247,10 @@ def read_table(game, me=None, cards=None):
         if child in by_id and host in by_id:
             by_id[child].attached_to = host
             by_id[host].attachments.append(by_id[child])
+    lords = {}          # "Other Elves you control get +1/+1": {assento: [permanentes]}
+    for perm in field_perms:
+        if perm.info.lords and not perm.face_down:
+            lords.setdefault(perm.seat, []).append(perm)
     # Hinos ("Creatures you control get +1/+1"), por quem controla
     anthems = {}
     for perm in field_perms:
@@ -323,6 +329,12 @@ def read_table(game, me=None, cards=None):
             power += source.info.anthem_power
             toughness += source.info.anthem_toughness
             keywords.update(source.info.anthem_keywords)
+        for source in lords.get(perm.seat, ()):
+            for others, flt, more_power, more_toughness, words in source.info.lords:
+                if not (others and source.id == perm.id) and in_group(flt, perm):
+                    power += more_power
+                    toughness += more_toughness
+                    keywords.update(words)
         for source in anthems.get(perm.seat, ()):
             # Hino do tipo escolhido (Vanquisher's Banner): so quando o bot anotou o tipo ao entrar
             tribe = chosen.get(source.id)
@@ -407,9 +419,32 @@ def filter_match(flt, perm, me=None):
         return False
     if flt.legendary is not None and ('legendary' in types) != flt.legendary:
         return False
-    if flt.subtypes and (perm.face_down or not (set(flt.subtypes) & set(perm.info.subtypes))):
+    if flt.needs and not set(flt.needs) <= types:
+        return False
+    if flt.subtypes and not has_subtype(perm, flt.subtypes):
         return False
     return True
+
+
+def has_subtype(perm, subtypes):
+    """Tem um destes subtipos? Changeling tem todos os de criatura."""
+    if perm.face_down:
+        return False
+    if set(subtypes) & set(perm.info.subtypes):
+        return True
+    return perm.info.every_type and any(word not in C._NOT_CREATURE_TYPES for word in subtypes)
+
+
+def in_group(flt, perm):
+    """A criatura e do grupo de um hino (cards.CardInfo.lords)? So olha o que a carta diz: poder e palavras ainda mudam."""
+    types = {'creature'} if perm.face_down else set(perm.info.types)
+    if flt.subtypes and not has_subtype(perm, flt.subtypes):
+        return False
+    if flt.needs and not set(flt.needs) <= types:
+        return False
+    if flt.colors and not set(flt.colors) & set(perm.colors or ''):
+        return False
+    return flt.legendary is None or ('legendary' in types) == flt.legendary
 
 
 def zone_cards(view, objects, seat=None):
@@ -453,7 +488,19 @@ def count_value(view, seat, spec):
         return (view.seats[seat].hand_count if seat in view.seats else 0) + plus
     if kind in ('control', 'field'):
         return sum(1 for perm in view.field if not perm.face_down and (kind == 'field' or perm.seat == seat)
-                   and (arg == 'permanent' or arg in perm.info.types or arg in perm.info.subtypes)) + plus
+                   and (arg == 'permanent' or arg in perm.info.types or arg in perm.info.subtypes
+                        or (arg[:1].isupper() and has_subtype(perm, (arg,))))) + plus
+    if kind == 'devotion':
+        total = 0
+        for perm in view.of(seat):
+            if not perm.face_down and not perm.is_token:
+                cost = (perm.info.mana_cost or '').split(' // ')[0]
+                total += sum(1 for symbol in _SYMBOL.findall(cost) if set(symbol.split('/')) & set(arg))
+        return total + plus
+    if kind == 'graves':
+        from game.models import GameObject
+        return sum(1 for type_line in GameObject.objects.filter(game=view.game, zone='graveyard').values_list('card__type_line', flat=True)
+                   if arg in (type_line or '').lower()) + plus
     if kind == 'grave' and seat == view.me:
         return sum(1 for card in view.graveyard if not arg or arg in card.info.types) + plus
     return 0

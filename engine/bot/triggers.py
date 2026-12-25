@@ -345,11 +345,13 @@ def _flush(key, pending, rng, inner, cast_ids):
         watch = Watch(key)          # ninguem abriu retrato: valem so os avisados (e o que eles encadearem)
     else:
         pending = watch.diff() + pending
+    from .effects import take_entered          # bot-cartas: "When ~ enters" que o aplicador ja fez (terreno, reanimar)
     total = 0
     for round_number in range(MAX_ROUNDS):
+        done_etb = take_entered(key)
         if not pending:
             break
-        done = resolve(key, pending, rng, inner, cast_ids if round_number == 0 else frozenset())
+        done = resolve(key, pending, rng, inner, done_etb | (cast_ids if round_number == 0 else frozenset()))
         total += done
         if not done:
             break
