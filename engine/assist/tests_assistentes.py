@@ -277,6 +277,34 @@ CARDS = {
         'Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.', ''),
     'Grist, the Hunger Tide': ('Legendary Planeswalker \u2014 Grist',
         "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.\n+1: Create a 1/1 black and green Insect creature token, then mill a card. If an Insect card was milled this way, put a loyalty counter on Grist and repeat this process.\n\u22122: You may sacrifice a creature. When you do, destroy target creature or planeswalker.\n\u22125: Each opponent loses life equal to the number of creature cards in your graveyard.", '3'),
+    'Simic Growth Chamber': ('Land',
+        "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{U}.", ''),
+    'Undercity Sewers': ('Land \u2014 Island Swamp',
+        '({T}: Add {U} or {B}.)\nThis land enters tapped.\nWhen this land enters, surveil 1. (Look at the top card of your library. You may put it into your graveyard.)', ''),
+    'Arboreal Grazer': ('Creature \u2014 Sloth Beast',
+        'Reach\nWhen this creature enters, you may put a land card from your hand onto the battlefield tapped.', ''),
+    'Embercleave': ('Legendary Artifact \u2014 Equipment',
+        'Flash\nThis spell costs {1} less to cast for each attacking creature you control.\nWhen Embercleave enters, attach it to target creature you control.\nEquipped creature gets +1/+1 and has double strike and trample.\nEquip {3}', ''),
+    'Rancor': ('Enchantment \u2014 Aura',
+        "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.", ''),
+    'Wilderness Reclamation': ('Enchantment',
+        'At the beginning of your end step, untap all lands you control.', ''),
+    'Jeskai Ascendancy': ('Enchantment',
+        'Whenever you cast a noncreature spell, creatures you control get +1/+1 until end of turn. Untap those creatures.\nWhenever you cast a noncreature spell, you may draw a card. If you do, discard a card.', ''),
+    'Wilhelt, the Rotcleaver': ('Legendary Creature \u2014 Zombie Warrior',
+        "Whenever another Zombie you control dies, if it didn't have decayed, create a 2/2 black Zombie creature token with decayed. (It can't block. When it attacks, sacrifice it at end of combat.)\nAt the beginning of your end step, you may sacrifice a Zombie. If you do, draw a card.", ''),
+    'Incubation Druid': ('Creature \u2014 Elf Druid',
+        '{T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.\n{3}{G}{G}: Adapt 3. (If this creature has no +1/+1 counters on it, put three +1/+1 counters on it.)', ''),
+    'Freed from the Real': ('Enchantment \u2014 Aura',
+        'Enchant creature\n{U}: Tap enchanted creature.\n{U}: Untap enchanted creature.', ''),
+    'Ojer Taq, Deepest Foundation': ('Legendary Creature \u2014 God // Land',
+        "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.", ''),
+    'Springbloom Druid': ('Creature \u2014 Elf Druid',
+        'When this creature enters, you may sacrifice a land. If you do, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.', ''),
+    "Hero's Blade": ('Artifact \u2014 Equipment',
+        'Equipped creature gets +3/+2.\nWhenever a legendary creature you control enters, you may attach this Equipment to it.\nEquip {4} ({4}: Attach to target creature you control. Equip only as a sorcery.)', ''),
+    'Temur Sabertooth': ('Creature \u2014 Cat',
+        "{1}{G}: You may return another creature you control to its owner's hand. If you do, this creature gains indestructible until end of turn.", ''),
 }
 
 
@@ -829,6 +857,42 @@ class EffectReadingTests(SimpleTestCase):
                          ('Eldrazi Spawn', '0', '1', 'Sacrifice this token: Add {C}.'))
         got = E.read('Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."')['effects']
         self.assertEqual(dict(got[0].token)['token_abilities'], 'Sacrifice this token: Add {C}.')
+
+    # ---- cartas proprias: escolher para devolver, sacrificar, por no campo, anexar; surveil; "if you do"
+    def test_efeitos_nas_proprias_cartas(self):
+        def one(name):
+            return [(item.kind, item.aim, item.dest) for item in triggers(name)[0].effects]
+        self.assertEqual(one('Simic Growth Chamber'), [(E.BOUNCE, 'target land you control', '')])
+        self.assertEqual(one('Undercity Sewers'), [(E.SURVEIL, '', '')])
+        self.assertEqual(one('Arboreal Grazer'), [(E.PUT, 'target land card in your hand', 'tapped')])
+        self.assertEqual(one('Embercleave'), [(E.ATTACH, 'target creature you control', '')])
+        self.assertEqual(one("Hero's Blade"), [(E.ATTACH, E.THAT_CARD, '')])
+        self.assertEqual(one('Rancor'), [(E.RECUR, E.THIS_IN_GRAVE, 'hand')])
+        self.assertEqual(one('Wilderness Reclamation'), [(E.UNTAP, 'target land you control', '')])
+        self.assertEqual(one('Korvold, Fae-Cursed King'), [(E.SACRIFICE, 'another target permanent you control', '')])
+        ascend = [item for item in triggers('Jeskai Ascendancy') if item.effects][0]
+        self.assertEqual([(item.kind, item.word) for item in ascend.effects], [(E.PUMP, 'all'), (E.UNTAP, 'all')])
+        (druid,) = abilities('Incubation Druid')[-1].effects
+        self.assertEqual((druid.kind, druid.amount, druid.word), (E.COUNTER, 3, 'adapt'))
+        self.assertEqual([(item.kind, item.word) for item in abilities('Freed from the Real')[0].effects], [(E.TAP, 'host')])
+        taq = [item for item in triggers('Ojer Taq, Deepest Foundation') if item.event == T.DIES_SELF][0]
+        self.assertEqual([(item.dest, item.words) for item in taq.effects], [('tapped', ('transformed',))])
+        # "return it" so vale quando a carta acabou de ir para o cemiterio; mais tarde, e com o jogador
+        self.assertEqual(E.read("Return it to its owner's hand.", it_is_self=True)['effects'], [])
+        self.assertEqual(E.read("Return it to its owner's hand at the beginning of the next end step.", just_gone=True)['effects'], [])
+
+    def test_se_fizer_depende_do_efeito_de_antes(self):
+        wilhelt = [item for item in triggers('Wilhelt, the Rotcleaver') if item.event == T.PHASE][0]
+        self.assertEqual([(item.kind, item.optional, item.linked) for item in wilhelt.effects],
+                         [(E.SACRIFICE, True, False), (E.DRAW, False, True)])
+        druid = triggers('Springbloom Druid')[0]
+        self.assertEqual([(item.kind, item.linked) for item in druid.effects], [(E.SACRIFICE, False), (E.SEARCH, True)])
+        self.assertEqual(E.Effect.from_dict(wilhelt.effects[1].as_dict()), wilhelt.effects[1])
+
+    def test_so_a_propria_mao_e_alvo(self):
+        from .aims import read_aim
+        self.assertEqual(read_aim('target land card in your hand').zone, 'hand')
+        self.assertIsNone(read_aim("target land card in an opponent's hand"))
 
 
 class TriggerReadingTests(SimpleTestCase):

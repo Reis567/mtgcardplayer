@@ -548,9 +548,13 @@ const AS = (function () {
         const picked = remTargets[item.id] || {};
         const out = {};
         let missing = false;
+        let broken = false;
         let rest = 0;       // efeitos que se aplicam sem alvo, ou com o alvo ja escolhido
         (item.fx || []).forEach((effect, position) => {
             if (effect.client || effect.hand) return;
+            // "If you do": sem o efeito de antes, este tambem fica de fora
+            if (effect.linked && broken) return;
+            broken = false;
             if ((!effect.who && !picks(effect)) || effect.card) { rest += 1; return; }
             const choices = reminderChoices(item, effect);
             const valid = choices.includes(picked[position]) || aimCards(item, position).some(card => card.id === picked[position]);
@@ -558,6 +562,7 @@ const AS = (function () {
             if (chosen !== null) { out[position] = chosen; rest += 1; }
             // "up to one", "you may": sem alvo escolhido, so este efeito fica de fora
             else if (!picks(effect) || !(effect.optional || /^up to/.test(effect.aim))) missing = true;
+            else broken = true;
         });
         return missing || !rest ? null : out;
     }
@@ -721,7 +726,7 @@ const AS = (function () {
                     : '<span class="ap-dim">não há jogador que possa ser o alvo</span>';
             }
             const label = !scry ? effect.text : (effect.kind === 'search' ? `${effect.text}: abrir a biblioteca já filtrada`
-                : `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : 'proliferar'}`);
+                : `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : (effect.kind === 'surveil' ? 'escolha' : 'proliferar')}`);
             const may = effect.optional ? '<span class="ap-dim">o texto diz “você pode”</span>' : '';
             rows.push(`<li class="ap-tap">
                 <button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="${scry ? 'scry' : 'apply'}" data-effect="${Number(effect.i)}" aria-pressed="${!!active}" aria-label="${esc(label)}">${UI.icon('check')}</button>
@@ -891,10 +896,58 @@ const AS = (function () {
         paint();
     }
 
+    // ---------------------------------------------------------------- surveil
+    // A janela de vidência de sempre, com o cemitério no lugar do fundo da biblioteca
+    let surveilHooked = false;
+    let surveiling = '';       // '' | 'asked' | 'open'
+
+    function surveil(count) {
+        if (!hookSurveil()) return sendAction('look_top', { count });
+        surveiling = 'asked';
+        sendAction('scry', { count, surveil: true });
+    }
+
+    function drawSurveil() {
+        const label = document.querySelector('#scryBottom > span');
+        const open = surveiling === 'open';
+        document.body.classList.toggle('as-surveil', open);
+        if (open) document.getElementById('scryTitle').textContent = 'Surveil: topo ou cemitério';
+        if (label) label.innerHTML = `${UI.icon(open ? 'skull' : 'arrow-down', 'icon-sm')} ${open ? 'Cemitério' : 'Fundo'}`;
+    }
+
+    function hookSurveil() {
+        if (surveilHooked) return true;
+        if (![window.showScryModal, window.confirmScry, window.closeScryModal].every(fn => typeof fn === 'function')) return false;
+        surveilHooked = true;
+        const show = window.showScryModal;
+        window.showScryModal = function () {
+            show.apply(this, arguments);
+            surveiling = surveiling === 'asked' ? 'open' : '';
+            drawSurveil();
+        };
+        const confirm = window.confirmScry;
+        window.confirmScry = function () {
+            if (surveiling !== 'open') return confirm.apply(this, arguments);
+            const ids = where => Array.from(document.querySelectorAll(`#${where} .card`)).map(el => el.dataset.id);
+            const top = ids('scryTopCards');
+            if (top.length) sendAction('reorder_scry', { order: top.map(id => ({ id, position: 'top' })) });
+            ids('scryBottomCards').forEach(id => sendAction('move_card', { object_id: id, zone: 'graveyard' }));
+            window.closeScryModal();
+        };
+        const close = window.closeScryModal;
+        window.closeScryModal = function () {
+            close.apply(this, arguments);
+            surveiling = '';
+            drawSurveil();
+        };
+        return true;
+    }
+
     // Efeitos que a tela resolve com as janelas de sempre
     function runClient(effects, name) {
         effects.forEach(effect => {
             if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
+            else if (effect.kind === 'surveil') surveil(Number(effect.amount) || 1);
             else if (effect.kind === 'search') { closeBox(); startSearch(effect, name); }
             else if (effect.kind === 'proliferate') proliferate();
         });
@@ -1194,8 +1247,11 @@ const AS = (function () {
     // O mesmo, com o nome do jogador escolhido no lugar de "um oponente"
     function applyLabelFor(item) {
         const targets = reminderTargets(item) || {};
+        let broken = false;
         return (item.fx || []).map((effect, position) => {
             if (effect.client || effect.hand || effect.kind === 'scry') return null;
+            if (effect.linked && broken) return null;
+            broken = picks(effect) && !effect.card && targets[position] === undefined && !!(effect.optional || /^up to/.test(effect.aim));
             if (effect.card) return effect.text;
             if (picks(effect) && targets[position] === undefined) return effect.optional || /^up to/.test(effect.aim) ? null : effect.text;
             if (typeof targets[position] === 'string') {
@@ -1310,8 +1366,8 @@ const AS = (function () {
         if (token) acts.push(`<button type="button" class="ap-btn" data-act="rem-token" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>Criar a ficha ${esc(tokenLabel(token))}</span></button>`);
         const search = (item.fx || []).find(effect => effect.kind === 'search');
         if (search && !apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-search" data-id="${esc(item.id)}">${UI.icon('magnifying-glass')}<span>${esc(search.text.charAt(0).toUpperCase() + search.text.slice(1))}</span></button>`);
-        const scry = (item.fx || []).find(effect => effect.kind === 'scry');
-        if (scry && !apply) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
+        const scry = (item.fx || []).find(effect => effect.kind === 'scry' || effect.kind === 'surveil');
+        if (scry && !apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-scry" data-id="${esc(item.id)}" data-kind="${esc(scry.kind)}" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>${scry.kind === 'scry' ? 'Vidência' : 'Surveil'} ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
         const many = Number(item.n) > 1;
         acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
@@ -1407,7 +1463,9 @@ const AS = (function () {
         if (result.success && result.id && remAfter[result.id]) {
             const after = remAfter[result.id];
             delete remAfter[result.id];
-            if (after.fx.length) runClient(after.fx, after.name);
+            // "If you do" depois de um efeito que ficou de fora: a janela dele tambem nao abre
+            const open = after.fx.filter(effect => !(effect.linked && result.unaimed));
+            if (open.length) runClient(open, after.name);
         }
         const said = !result.success ? [] : (result.told || []).concat((result.hand || []).length ? [`Agora é com você: ${result.hand.join(' e ')}`] : []);
         if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
@@ -1553,7 +1611,13 @@ const AS = (function () {
                 if (expanded.has(el.dataset.id)) expanded.delete(el.dataset.id); else expanded.add(el.dataset.id);
                 paint();
             }
-            else if (act === 'rem-scry') sendAction('scry', { count: Number(el.dataset.count) || 1 });
+            else if (act === 'rem-scry') {
+                // um toque: abre a janela e fecha o lembrete, se ele so pedia isso
+                const item = reminders().find(entry => entry.id === el.dataset.id);
+                if (item && item.fx.every(entry => entry.kind === el.dataset.kind)) sendAction('reminder_done', { id: item.id, n: Number(item.n) || 1 });
+                closeBox();
+                runClient([{ kind: el.dataset.kind, amount: el.dataset.count }], '');
+            }
             else if (act === 'rem-search') {
                 const item = reminders().find(entry => entry.id === el.dataset.id);
                 const effect = item && (item.fx || []).find(entry => entry.kind === 'search');

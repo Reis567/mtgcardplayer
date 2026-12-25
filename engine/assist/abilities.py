@@ -465,6 +465,14 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
                         and effects[item]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS
                         # sem nenhum alvo possivel agora, o efeito nao tem o que fazer
                         and not (ability.effects[item].picks and not effects[item]['cards'] and not effects[item]['choices'])]
+    # "If you do": acompanha o efeito de antes, sem ele nao acontece
+    for position, effect in enumerate(ability.effects):
+        if effect.linked and position and effects[position]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS:
+            if position - 1 not in request['apply']:
+                request['apply'] = [item for item in request['apply'] if item != position]
+            elif not effect.optional and position not in request['apply'] and (
+                    not effect.picks or effects[position]['cards'] or effects[position]['choices']):
+                request['apply'] = sorted(request['apply'] + [position])
     request['targets'] = {str(entry['i']): entry['target'] for entry in effects if entry.get('target') is not None}
     out = {
         'object_id': str(perm['id']), 'index': ability.index, 'name': perm.get('name', ''), 'image': perm.get('image', ''),

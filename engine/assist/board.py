@@ -342,13 +342,15 @@ def aim_choices(game, game_player, effect, source=None, leaves=False, limit=AIMS
     if aim is None:
         return []
     found = GameObject.objects.filter(game_id=game.id, zone=aim.zone).select_related('card', 'controller', 'owner')
+    if aim.zone == AIM.HAND:
+        found = found.filter(owner=game_player)      # a mao dos outros nunca entra numa lista
     table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
     bonus = end_of_turn(table, game.turn_number)
     out = []
     for obj in found.order_by('zone_position', 'id'):
         if source is not None and obj.id == source.id and (aim.other or leaves):
             continue
-        if aim.zone == AIM.GRAVE and obj.is_token:
+        if aim.zone != AIM.FIELD and obj.is_token:
             continue
         holder = obj.controller if aim.zone == AIM.FIELD else obj.owner
         mine = holder.id == game_player.id
@@ -384,7 +386,7 @@ def aim_lists(game, game_player, effects, source=None, leaves=False):
 def pump_targets(game, game_player, effect, source):
     """Quem recebe um PUMP que nao pede escolha: a propria permanente, a criatura em que ela esta, ou todas."""
     from game.models import Game, GameObject
-    if effect.word == 'all':
+    if effect.aim and effect.word == 'all':
         ids = [item['id'] for item in aim_choices(game, game_player, effect, source, limit=None)]
     elif source is None:
         return []
@@ -488,6 +490,8 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
         if effect.per == 'event' and amount:
             out['amount'] = min(999, effect.amount * int(amount))
             out.pop('per')
+        if effect.aim == E.THIS_IN_GRAVE:
+            out.update(card=str(obj.id), said=E.describe_on(effect, info['name']) + (', transformada' if 'transformed' in effect.words else ''))
         if effect.aim == E.THAT_CARD and subject:
             out.update(card=str(subject[0]), said=E.describe_on(effect, subject[1]))
         return out
@@ -1102,7 +1106,8 @@ def after(action, data, result, ctx, game, game_player):
         name = 'uma carta virada para baixo' if obj.is_face_down else info['name']
         types = [item.lower() for item in what['types']]
         permanent = 'instant' not in types and 'sorcery' not in types
-        own_cast = old_zone in ('hand', 'command') and ctx['obj'].owner_id == game_player.id and not obj.is_face_down
+        # `put`: um efeito pos a carta no campo ("put a land card from your hand"), ninguem a conjurou
+        own_cast = not data.get('put') and old_zone in ('hand', 'command') and ctx['obj'].owner_id == game_player.id and not obj.is_face_down
         if own_cast and 'land' not in types:
             events.append({'kind': 'cast', 'seat': seat, 'id': str(obj.id), 'name': name, 'thing': what})
         if permanent:

@@ -511,6 +511,7 @@ def read_triggers(name, type_line, oracle_text):
                 names_player = fields['event'] in _NAMES_PLAYER or (fields['event'] == PHASE and fields.get('scope') != YOU)
                 how = {'it_is_self': fields['event'] in _IT_IS_SELF, 'that_player': names_player,
                        'it_is_card': fields['event'] in _IT_IS_CARD and not fields.get('once'),
+                       'just_gone': fields['event'] in (DIES_SELF, GRAVE_SELF),
                        'event_amount': fields['event'] in _HAS_AMOUNT}
                 read = E.read(effect_text, **how)
                 if fields['event'] in _GONE and any(E.needs_field(effect) for effect in read['effects']):
