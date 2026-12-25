@@ -56,10 +56,12 @@ def flags(game_id, fresh=False):
     if saved and not fresh and now - saved[0] < FLAGS_SECONDS:
         return saved[1]
     out = {}
-    for seat, nick, raw in GamePlayer.objects.filter(game_id=game_id).values_list(
-            'seat_position', 'player__nickname', 'player__assist'):
-        out[seat] = {module: is_enabled(raw, module) for module in MODULES}
+    for seat, nick, raw, is_bot in GamePlayer.objects.filter(game_id=game_id).values_list(
+            'seat_position', 'player__nickname', 'player__assist', 'player__is_bot'):
+        # Bot nao tem tela: nunca recebe lembrete, sugestao nem previa, mesmo que o perfil dele diga outra coisa
+        out[seat] = {module: (not is_bot) and is_enabled(raw, module) for module in MODULES}
         out[seat]['nick'] = nick
+        out[seat]['bot'] = bool(is_bot)
     if len(_flags) > 300:
         _flags.clear()
     _flags[key] = (now, out)
@@ -68,6 +70,16 @@ def flags(game_id, fresh=False):
 
 def any_on(seat_flags, *modules):
     return any(item.get(module) for item in seat_flags.values() for module in (modules or MODULES))
+
+
+def carried_from(seat_flags, old_active):
+    """O turno que acabou de passar era de um bot? Devolve o apelido dele (ou None).
+
+    Na partida contra a maquina a vez do bot dura segundos: o que disparou nela para o humano
+    nao pode vencer junto com o turno, senao ele nunca chega a ver. Esses lembretes seguem para
+    o turno seguinte, marcados com o nome de quem estava na vez."""
+    mine = seat_flags.get(old_active) if old_active is not None else None
+    return (mine.get('nick') or 'bot') if mine and mine.get('bot') else None
 
 
 # ---------------------------------------------------------------- a carta no campo
@@ -443,7 +455,7 @@ def merge_reminders(table, fresh, turn):
             mine.append(item)
         else:
             same = next((old for old in mine if old.get('key') == item['key'] and old.get('turn') == turn
-                         and not old.get('stable')), None)
+                         and not old.get('stable') and not old.get('late')), None)
             if same is not None:
                 same['n'] = min(99, int(same.get('n') or 1) + int(item.get('n') or 1))
                 same['title'] = item['title']
@@ -458,8 +470,11 @@ def merge_reminders(table, fresh, turn):
     return changed
 
 
-def drop_old(table, turn, seat=None, modules=None):
-    """Tira os lembretes de turnos passados (ou, com seat e modules, os de um modulo desligado)."""
+def drop_old(table, turn, seat=None, modules=None, carry=None):
+    """Tira os lembretes de turnos passados (ou, com seat e modules, os de um modulo desligado).
+
+    carry: apelido do bot cuja vez acabou agora (ver carried_from). Com ele, o que era do turno
+    que acabou de passar nao sai: segue para este turno com a marca `late` (de quem era a vez)."""
     saved = table.get('assist_rem') if isinstance(table.get('assist_rem'), dict) else {}
     kept = {}
     changed = False
@@ -469,8 +484,14 @@ def drop_old(table, turn, seat=None, modules=None):
             if not isinstance(item, dict):
                 changed = True
                 continue
-            old = int(item.get('turn') or 0) < turn
+            was = int(item.get('turn') or 0)
+            old = was < turn
             off = seat is not None and str(seat) == str(key) and item.get('m') in (modules or ())
+            if old and not off and carry and was == turn - 1:
+                item = dict(item, turn=turn, late=item.get('late') or carry)
+                changed = True
+                rows.append(item)
+                continue
             if old or off:
                 changed = True
                 continue
@@ -548,8 +569,13 @@ def shown_reminders(table, seat, turn):
 
 
 # ---------------------------------------------------------------- o que a jogada fez
+# Partida contra a maquina: o combate do humano com o bot e uma acao so (bot_attack, bot_block,
+# bot_bury) que por dentro ataca, muda vida e tira cartas do campo sem passar pelas acoes de
+# sempre; e bot_control pode forcar o bot a passar o turno. A mesa e comparada antes e depois.
+COMBAT_ACTIONS = frozenset(['bot_attack', 'bot_block', 'bot_bury'])
+TURN_ACTIONS = frozenset(['next_turn', 'next_phase', 'bot_control'])
 WATCHED = frozenset(['move_card', 'autopay_confirm', 'create_token', 'copy_object', 'draw_card', 'next_turn',
-                     'next_phase', 'declare_attack', 'change_life'])
+                     'next_phase', 'declare_attack', 'change_life']) | COMBAT_ACTIONS | TURN_ACTIONS
 
 
 def before(action, data, game, game_player):
@@ -575,9 +601,63 @@ def before(action, data, game, game_player):
         target = GamePlayer.objects.filter(game_id=game.id, seat_position=data.get('target_seat')).first() \
             if isinstance(data.get('target_seat'), int) else None
         return {'life': target.life, 'seat': target.seat_position} if target else None
-    if action in ('next_turn', 'next_phase'):
-        return {'turn': game.turn_number}
+    if action in TURN_ACTIONS:
+        return {'turn': game.turn_number, 'active': game.active_player_seat}
+    if action in COMBAT_ACTIONS:
+        on_field = {str(obj.id): obj for obj in GameObject.objects.filter(
+            game_id=game.id, zone='battlefield').select_related('card', 'controller')}
+        links = (game.table_state or {}).get('attach')
+        return {'field': on_field, 'links': dict(links) if isinstance(links, dict) else {},
+                'lives': dict(GamePlayer.objects.filter(game_id=game.id).values_list('seat_position', 'life'))}
     return {}
+
+
+def _combat_events(action, data, ctx, game, game_player):
+    """O que um combate com o bot fez, comparando o campo e a vida de antes com os de agora."""
+    from game.models import GameObject, GamePlayer
+    before_field = ctx['field']
+    now = {str(obj.id): obj for obj in GameObject.objects.filter(game_id=game.id, id__in=list(before_field))}
+    events = []
+
+    def left(object_id):
+        current = now.get(object_id)
+        return current is None or current.zone != 'battlefield'
+
+    if action == 'bot_attack':
+        wanted = data.get('attackers') if isinstance(data.get('attackers'), list) else []
+        for object_id in dict.fromkeys(item for item in wanted[:60] if isinstance(item, str)):
+            old = before_field.get(object_id)
+            if old is None or old.controller_id != game_player.id:
+                continue
+            info = face(old)
+            seat = old.controller.seat_position
+            event = {'kind': 'attacks', 'seat': seat, 'id': object_id, 'thing': thing(old, info),
+                     'name': 'carta virada para baixo' if old.is_face_down else info['name'],
+                     'defender': data.get('target_seat')}
+            if left(object_id) and not old.is_face_down:
+                event['gone'] = {'obj': old, 'info': info, 'seat': seat}   # atacou e morreu: o gatilho dela disparou
+            events.append(event)
+    for seat, life in GamePlayer.objects.filter(game_id=game.id).values_list('seat_position', 'life'):
+        if seat in ctx['lives'] and life > ctx['lives'][seat]:
+            events.append({'kind': 'gain_life', 'seat': seat})
+    for object_id, old in before_field.items():
+        if not left(object_id):
+            continue
+        current = now.get(object_id)
+        if current is None and not old.is_token:
+            continue
+        new_zone = current.zone if current is not None else 'graveyard'    # ficha destruida deixa de existir
+        info = face(old)
+        what = thing(old, info)
+        seat = old.controller.seat_position
+        base = {'seat': seat, 'id': object_id, 'thing': what, 'to': new_zone,
+                'name': 'uma carta virada para baixo' if old.is_face_down else info['name'],
+                'gone': None if old.is_face_down else {'obj': old, 'info': info, 'seat': seat},
+                'children': [child for child, host in ctx['links'].items() if host == object_id]}
+        events.append(dict(base, kind='leaves'))
+        if new_zone == 'graveyard' and 'creature' in [item.lower() for item in what['types']]:
+            events.append(dict(base, kind='dies'))
+    return events
 
 
 def after(action, data, result, ctx, game, game_player):
@@ -589,7 +669,9 @@ def after(action, data, result, ctx, game, game_player):
     game = Game.objects.get(id=game.id)
     seat = game_player.seat_position
     events = []
-    if action in ('next_turn', 'next_phase'):
+    if action in COMBAT_ACTIONS:
+        return game, (_combat_events(action, data, ctx, game, game_player) if ctx and 'field' in ctx else []), False
+    if action in TURN_ACTIONS:
         turned = ctx is not None and game.turn_number != ctx.get('turn')
         if turned and GameAction.objects.filter(game_id=game.id, turn_number=game.turn_number, action_type='draw',
                                                 data__auto=True).exists():
@@ -662,4 +744,5 @@ def after(action, data, result, ctx, game, game_player):
 
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
-           'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES']
+           'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
+           'carried_from']

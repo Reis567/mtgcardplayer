@@ -754,7 +754,8 @@ const AS = (function () {
 
     // ---------------------------------------------------------------- lembretes
     function isNow(item) {
-        if (!item.phase) return true;
+        // `late`: disparou na vez de um bot (que dura segundos) e ficou para eu resolver agora
+        if (item.late || !item.phase) return true;
         const at = PHASES.indexOf(item.phase);
         return at <= Math.max(TURN_START, PHASES.indexOf(gameState.current_phase));
     }
@@ -887,7 +888,7 @@ const AS = (function () {
             ${pic(item.img)}
             <div class="as-rem-main">
                 <div class="as-rem-top"><b>${esc(item.name)}</b>${many ? `<span class="as-n">×${Number(item.n)}</span>` : ''}</div>
-                <div class="as-when">${esc(item.title || '')}${item.m === 'counters' ? ' · marcador' : ''}</div>
+                <div class="as-when">${esc(item.title || '')}${item.late && !String(item.title || '').includes(item.late) ? ' · na vez de ' + esc(item.late) : ''}${item.m === 'counters' ? ' · marcador' : ''}</div>
                 ${ctr && item.saga ? '' : `<p class="as-rem-text">${text(item.text || item.label || '')}</p>`}
                 ${extra}${cond}
                 <div class="as-acts">${acts.join('')}</div>
