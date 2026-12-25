@@ -4,8 +4,8 @@ Quem resolve a magica abre a limpeza (`wipe_start`). A mesa le o texto e marca, 
 sai; ninguem perde nada sem confirmar as suas (`wipe_confirm`). Texto que o app nao entende: quem resolve
 diz o que sai. Jogador ausente nao trava: a limpeza dele espera, e quem abriu pode encerrar o que falta.
 
-    wipes  [{id, by, src, op, n, counter, say, loose, turn, seats: {assento: {items, pick, done, took}}}]
-    items  [{id, op, n, on, note}]   so permanentes do campo, que a mesa inteira ja ve
+    wipes  [{id, by, src, op, n, counter, say, loose, turn, seats: {assento: {items, pick, keep, done, took}}}]
+    items  [{id, op, n, on, note, p}]   so permanentes do campo, que a mesa inteira ja ve
 """
 import logging
 
@@ -73,6 +73,8 @@ def sweep_words(sweep, n=None):
     what = group_words(sweep.group)
     n = sweep.n if n is None else n
     shown = 'X' if n is None else str(n)
+    if sweep.keep:
+        return keep_words(sweep, what)
     if sweep.op == 'damage':
         said = '%s de dano em todas as %s' % (shown, what) if what.startswith('criaturas') else '%s de dano: %s' % (shown, what)
     elif sweep.op == 'shrink':
@@ -86,7 +88,44 @@ def sweep_words(sweep, n=None):
     return said[:1].upper() + said[1:] + {'opp': ' dos oponentes', 'one': ' de um jogador'}.get(sweep.who, '')
 
 
+def keep_words(sweep, what):
+    """'Cada um fica com criaturas somando até 4 de poder e sacrifica as outras'."""
+    kind, value = sweep.keep
+    if kind == 'power':
+        kept = '%s somando até %d de poder' % (what, value)
+    elif kind == 'n':
+        kept = '%d (%s)' % (value, what)
+    else:
+        names = [('uma ' if name in ('creature', 'battle') else 'um ') + KIND_WORDS[name][0] for name in value]
+        kept = ', '.join(names[:-1]) + ' e ' + names[-1] if len(names) > 1 else names[0]
+    return '%s fica com %s e %s o resto' % ('Cada um' if sweep.who == 'each' else 'Cada oponente', kept,
+                                           'sacrifica' if sweep.op == 'sacrifice' else 'destrói')
+
+
 # ---------------------------------------------------------------- quem e atingido
+def kept_best(perms, keep):
+    """Ids do que mais vale guardar dentro do limite da carta. O bot segue; a pessoa recebe como sugestao."""
+    from engine.bot.brains import perm_value
+    kind, value = keep
+    ranked = sorted(perms, key=lambda perm: (-perm_value(perm), perm.id))
+    if kind == 'n':
+        return {perm.id for perm in ranked[:value]}
+    if kind == 'kinds':
+        kept = set()
+        for name in value:
+            kept.update(perm.id for perm in [perm for perm in ranked if name in perm.types][:1])
+        return kept
+    # poder somado: a melhor soma de valor que cabe. Poder 0 (ou negativo) cabe sempre
+    best = {0: (0.0, ())}
+    for perm in ranked:
+        cost = max(0, perm.power or 0)
+        for used, (worth, ids) in list(best.items()):
+            total, now = used + cost, worth + max(0.01, perm_value(perm))
+            if total <= value and now > best.get(total, (-1.0, ()))[0]:
+                best[total] = (now, ids + (perm.id,))
+    return set(max(best.values(), key=lambda item: item[0])[1])
+
+
 def loses(game, perm, op, n, counter=''):
     """(sai do campo?, aviso) desta permanente, pela conta da mesa. Na duvida, o dono decide."""
     if perm.face_down:
@@ -131,7 +170,13 @@ def hit(game, view, sweep, me, source_id='', n=None, seat=None):
         if sweep.group.flt.combat:
             gone, note = False, 'só se estiver em combate'
         out.setdefault(perm.seat, []).append({'id': perm.id, 'op': sweep.op, 'n': n or 0, 'on': gone, 'note': note,
-                                              **({'counter': sweep.counter} if sweep.counter else {})})
+                                              **({'counter': sweep.counter} if sweep.counter else {}),
+                                              **({'p': perm.power or 0} if sweep.keep and sweep.keep[0] == 'power' else {})})
+    if sweep.keep:
+        for items in out.values():
+            kept = kept_best([view.perm(item['id']) for item in items], sweep.keep)
+            for item in items:
+                item['on'] = item['on'] and item['id'] not in kept
     return out
 
 
@@ -245,6 +290,8 @@ def wipe_start(consumer, data, game, gp):
                     old.update(item)
             if sweep.pick:
                 mine['pick'] = min(n or 1, len(items))
+            if sweep.keep:
+                mine['keep'] = [sweep.keep[0], sweep.keep[1]]
     # quem so tem carta que sobrevive sem marca nenhuma nao precisa responder
     seats = {seat: mine for seat, mine in seats.items()
              if mine.get('pick') or any(item['on'] or item['note'] not in SAFE for item in mine['items'])}
@@ -413,6 +460,8 @@ def shown(game, table, by_id, seat_of, alive):
                 row['items'] = items
                 if mine.get('pick'):
                     row['pick'] = min(mine['pick'], len(items))
+                if mine.get('keep'):
+                    row['keep'] = mine['keep']
             seats[seat] = row
         if any(not row['done'] for row in seats.values()):
             out.append({**{key: value for key, value in wipe.items() if key != 'seats'}, 'seats': seats})

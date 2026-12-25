@@ -34,6 +34,7 @@ NEWS = (
         (NOVO, 'No fim da partida, jogue de novo com a turma em um toque.', ''),
         (NOVO, 'Remoção na carta do outro: solte a sua carta em cima do alvo. O dono recebe o pedido e aplica com um toque.', ''),
         (NOVO, 'Limpa-mesa: ao resolver, cada jogador recebe as próprias cartas já marcadas, ajusta e confirma.', ''),
+        (CORRIGIDO, 'Destined Confrontation, Cataclysm e outras cartas em que cada um guarda algumas e sacrifica o resto agora limpam a mesa. O bot sacrifica as dele na hora.', ''),
         (NOVO, 'Rhystic Study, Smothering Tithe e parecidas perguntam se você paga. Se não pagar, o dono já compra ou ganha o Tesouro.', ''),
         (NOVO, 'Combinar uma noite: marque dia e hora, mande o link e cada um diz se vai e já deixa o deck. Na hora, um toque abre a sala.', '/noite/'),
         (NOVO, 'Na sala, uma frase conta em que os decks se afastam, e um botão acha um deck seu mais perto dos outros.', '/lobby/'),

@@ -58,6 +58,7 @@ class Sweep:
     counter: str = ''
     who: str = 'each'               # 'each' | 'opp' | 'one' (um jogador escolhido): quem perde
     pick: bool = False              # cada jogador escolhe N das suas (Innocent Blood)
+    keep: tuple = ()                # o que cada um GUARDA: ('n', 2) | ('power', 4) | ('kinds', ('artifact', ...)); o resto sai
     needs_x: bool = False
     modal: bool = False
     riders: tuple = ()
@@ -263,6 +264,12 @@ _ALL_DAMAGE = re.compile(r'\bdeals? (?:' + _N + r' damage|damage (equal to [^.]+
 _ALL_COUNTER = re.compile(r'^put ' + _N + r' ([+-]\d/[+-]\d|[a-z]+) counters? on each (.+)$', re.I)
 _ALL_SHRINK = re.compile(r'^(?:all |each )?((?:other )?(?:non\S+ )*creatures? .*?)\s?gets? -(\d+|X)/-(\d+|X) until', re.I)
 _EACH_SACS = re.compile(r'^each (player|opponent|other player) sacrifices (all|an?|one|two|three|four|five|six|X|\d+) (.+)$', re.I)
+_KEEPS = re.compile(r'^each (player|opponent|other player) chooses (.+?),? (?:then|and) (sacrifice|destroy)s (?:the rest|all other .+)$', re.I)
+_KEEP_POWER = re.compile(r'^any number of (.+?) with total power (\d+) or less$', re.I)
+_KEEP_KINDS = (re.compile(r'^from among the ((?:nonland )?permanents) they control (.+)$', re.I),
+               re.compile(r'^(.+) from among the ((?:nonland )?permanents) they control$', re.I))
+_KEEP_N = re.compile(r'^(?:up to )?(an?|one|two|three|four|five|six|\d+) (?!number of )(.+)$', re.I)
+_KEEP_KIND = re.compile(r'(?:, and |, | and )?an? (artifact|creature|enchantment|planeswalker|land|battle)', re.I)
 _BOUND = re.compile(r"^(?:When(?:ever)? [^,]+, |At [^,]+, |(?:[^:.]{1,120}): )(?:if [^,]+, )?(?:you may )?", re.I)
 _BULLET = re.compile('^\u2022 *(?:[^\u2014.]{1,40} \u2014 )?')
 
@@ -276,6 +283,7 @@ def sweeps(name, type_line, text, x=None):
         modal = body.startswith('\u2022')
         body = _BULLET.sub('', body)
         body = re.sub(r'"[^"]*"', '""', body)
+        body = re.sub(r'(each player chooses [^.]+)\. Destroy the rest', r'\1, then destroys the rest', body, flags=re.I)
         parts = sentences(body)
         for index, sentence in enumerate(parts):
             rest = '. '.join(parts[index:index + 3])
@@ -308,6 +316,11 @@ def _sweep_of(said, x, modal, riders, raw):
             who = 'one'
         return Sweep(op, group, who=who, needs_x=needs, modal=modal, riders=riders, raw=raw, **extra)
 
+    match = _KEEPS.match(said)
+    if match:
+        words, keep = _kept(match.group(2).strip())
+        found = made(match.group(3).lower(), words, keep=keep) if keep else None
+        return replace(found, who='each' if match.group(1).lower() == 'player' else 'opp') if found else None
     match = _ALL.match(said)
     if match:
         if re.search(r'\b(?:cards?|graveyards?|spells?)\b', match.group(2).split(',')[0]) and 'creature' not in match.group(2)[:30]:
@@ -344,6 +357,21 @@ def _sweep_of(said, x, modal, riders, raw):
             who = 'each' if match.group(1).lower() == 'player' else 'opp'
             return replace(found, who=who, needs_x=not whole and count is None)
     return None
+
+
+def _kept(said):
+    """(de que grupo, o que cada um guarda) em "any number of creatures they control with total power 4 or less"."""
+    match = _KEEP_POWER.match(said)
+    if match:
+        return match.group(1), ('power', int(match.group(2)))
+    for index, pattern in enumerate(_KEEP_KINDS):
+        match = pattern.match(said)
+        if match:
+            group, listed = match.group(1 + index), match.group(2 - index)
+            kinds = tuple(kind.lower() for kind in _KEEP_KIND.findall(listed))
+            return (group, ('kinds', kinds)) if kinds and not _KEEP_KIND.sub('', listed).strip() else ('', ())
+    match = _KEEP_N.match(said)
+    return (match.group(2), ('n', amount(match.group(1)))) if match and ' from ' not in match.group(2) else ('', ())
 
 
 def fits(group, perm, me):

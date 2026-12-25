@@ -325,6 +325,53 @@ class WipeTests(BonusBase):
         self.start(blood)
         self.assertEqual((self.wipe()['seats']['1']['pick'], self.marked(1)), (1, set()))
 
+    DUEL = 'Each player chooses any number of creatures they control with total power 4 or less, then sacrifices all other creatures they control.'
+
+    def test_fica_com_quatro_de_poder_e_sacrifica_o_resto(self):
+        """Partida de 25/12: Destined Confrontation resolveu e ninguem perdeu nada."""
+        big = self.put(self.b, 'Zuko', 'Creature — Human', power='4', toughness='3')
+        duel = self.put(self.a, 'Destined Confrontation', 'Sorcery', self.DUEL)
+        done = self.act(self.a, 'resolve_spell', {'object_id': str(duel.id)})
+        self.assertEqual(done['resolved']['to'], 'graveyard')
+        mode = self.act(self.a, 'wipe_options', {'source_id': str(duel.id)})['modes'][0]
+        self.assertEqual((mode['say'], mode['loose'], mode['x']),
+                         ('Cada um fica com criaturas somando até 4 de poder e sacrifica o resto', False, False))
+        ident = self.start(duel)['wipe']
+        wipe = self.wipe()
+        self.assertEqual(set(wipe['seats']), {'1'})                    # so Bia passa de 4 de poder (2 + 6 + 4)
+        self.assertEqual(wipe['seats']['1']['keep'], ['power', 4])
+        items = {item['id']: item for item in wipe['seats']['1']['items']}
+        self.assertEqual(items[str(self.god.id)]['p'], 6)
+        self.assertTrue(items[str(self.god.id)]['on'])                 # sacrificio leva ate o indestrutivel
+        self.assertLessEqual(sum(item['p'] for item in items.values() if not item['on']), 4)
+        self.act(self.b, 'wipe_confirm', {'id': ident, 'ids': [str(self.god.id), str(big.id)]})   # a escolha e dela
+        self.assertEqual((self.zone(self.bear), self.zone(big), self.zone(self.god)), ('battlefield', 'graveyard', 'graveyard'))
+
+    def test_as_outras_cartas_que_guardam_e_sacrificam_o_resto(self):
+        def keep(text):
+            return [(item.op, item.keep, item.who) for item in P.sweeps('Carta', 'Sorcery', text)]
+        for text, wanted in (
+                ('Each player chooses up to two creatures they control, then sacrifices the rest. Then you create a tapped Treasure token for each creature your opponents control.', ('sacrifice', ('n', 2), 'each')),
+                ('Each player chooses a creature they control. Destroy the rest.', ('destroy', ('n', 1), 'each')),
+                ('Each player chooses a creature or planeswalker they control, then sacrifices the rest.', ('sacrifice', ('n', 1), 'each')),
+                ('When you set this scheme in motion, each opponent chooses a creature they control, then sacrifices the rest.', ('sacrifice', ('n', 1), 'opp')),
+                ('When this enchantment enters, each player chooses five lands they control and sacrifices the rest.', ('sacrifice', ('n', 5), 'each')),
+                ('Each player chooses from among the permanents they control an artifact, a creature, an enchantment, and a land, then sacrifices the rest.',
+                 ('sacrifice', ('kinds', ('artifact', 'creature', 'enchantment', 'land')), 'each')),
+                ('When this creature enters, each player chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest.',
+                 ('sacrifice', ('kinds', ('artifact', 'creature', 'enchantment', 'planeswalker')), 'each'))):
+            self.assertEqual(keep(text), [wanted], text)
+        for text in ('Each player chooses a number of lands they control equal to the number of lands controlled by the player who controls the fewest, then sacrifices the rest.',
+                     'Each player chooses from the lands they control a land of each basic land type, then sacrifices the rest.',
+                     'Each player chooses a party from among creatures they control, then sacrifices the rest.'):
+            self.assertEqual(keep(text), [], text)                       # nao deu para ler inteira: a tela pergunta
+
+    def test_um_de_cada_tipo(self):
+        storm = self.put(self.a, 'Cataclismo', 'Sorcery', 'Each player chooses from among the permanents they control an artifact, a creature, an enchantment, and a land, then sacrifices the rest.')
+        self.assertTrue(self.start(storm)['success'])
+        self.assertEqual(self.marked(1), {str(self.bear.id)})           # fica o deus e a pedra
+        self.assertIn('um artefato, uma criatura, um encantamento e um terreno', self.wipe()['say'])
+
     def test_texto_que_o_app_nao_le_pergunta_o_que_sai(self):
         odd = self.put(self.a, 'Estranha', 'Sorcery', 'Something odd happens to the board.')
         self.assertEqual(self.act(self.a, 'wipe_options', {'source_id': str(odd.id)})['modes'], [])
@@ -514,6 +561,14 @@ class BotAnswerTests(BotTableBase):
         self.assertEqual((self.zone(bear), self.zone(mine)), ('graveyard', 'battlefield'))
         wipe = self.public()['wipes'][0]
         self.assertEqual((wipe['seats']['0']['done'], wipe['seats']['1']['done']), (False, True))
+
+    def test_o_bot_guarda_ate_quatro_de_poder_e_perde_o_resto_na_hora(self):
+        zuko = self.make(self.bot, 'Zuko', 'Creature \u2014 Human', power='4', toughness='3')
+        lee = self.make(self.bot, 'Ty Lee', 'Creature \u2014 Human', power='3', toughness='2')
+        duel = self.make(self.me, 'Destined Confrontation', 'Sorcery', WipeTests.DUEL)
+        self.assertTrue(self.act(self.me, 'wipe_start', {'source_id': str(duel.id), 'picks': [0]})['success'])
+        self.assertEqual(sorted((self.zone(zuko), self.zone(lee))), ['battlefield', 'graveyard'])
+        self.assertEqual(self.zone(zuko), 'battlefield')
 
     def test_o_bot_paga_quando_a_mana_sobra_e_senao_deixa_comprar(self):
         self.make(self.me, 'Rhystic Study', 'Enchantment', STUDY)

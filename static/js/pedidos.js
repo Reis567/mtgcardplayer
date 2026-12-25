@@ -776,6 +776,17 @@ const PD = (function () {
         paintTray();     // com o painel aberto, a bandeja nao repete o botao
     }
 
+    // "Fica com ate 4 de poder e sacrifica o resto": quanto do limite ja foi usado com o que esta desmarcado
+    function keepLine(part) {
+        if (!part.keep || part.keep[0] === 'kinds') return '';
+        const [kind, most] = part.keep;
+        const kept = part.items.filter(item => !mine.marks.get(item.id) && myCard(item.id));
+        const used = kind === 'power' ? kept.reduce((sum, item) => sum + (item.p || 0), 0) : kept.length;
+        const over = used > most;
+        const said = kind === 'power' ? `Ficam ${used} de poder. O limite é ${most}.` : `${used === 1 ? 'Fica' : 'Ficam'} ${used}. O limite é ${most}.`;
+        return `<p class="pd-note ${over ? 'is-warn' : ''}">${UI.icon(over ? 'warning-circle' : 'check')}<span>${said}${over ? ' Marque mais cartas para sair.' : ''}</span></p>`;
+    }
+
     function paintMine(force = false) {
         if (!watching) wipes().forEach(wipe => { if (myPart(wipe) && !opened.has(wipe.id) && !mine && !comp && !sweep) showMine(wipe.id); });
         if (!mine) return;
@@ -795,12 +806,13 @@ const PD = (function () {
         const verb = wipe.op === 'tap' ? 'viram' : 'saem';
         const label = !out.length ? (wipe.op === 'tap' ? 'Nada vira' : 'Nada sai') : out.length === 1 ? `Confirmar: 1 ${wipe.op === 'tap' ? 'vira' : 'sai'}` : `Confirmar: ${out.length} ${verb}`;
         mine.root.innerHTML = `<div class="pd-head"><div class="pd-pair">${thumb(wipe.src)}</div><div><b>${esc(wipe.src.name)}${wipe.by === mySeat ? '' : `, de ${esc(nickOf(wipe.by))}`}</b>
-                <span>${esc(wipe.say)}. ${part.pick ? `Escolha ${part.pick}.` : 'Toque para marcar ou desmarcar.'}</span></div>
+                <span>${esc(wipe.say)}. ${part.pick ? `Escolha ${part.pick}.` : part.keep ? 'Marcamos uma sugestão do que sai. Toque para trocar.' : 'Toque para marcar ou desmarcar.'}</span></div>
                 <button type="button" class="pd-x" data-pd="close" aria-label="Ver a mesa">${UI.icon('caret-down')}</button></div>
             ${wipe.loose ? `<p class="pd-note is-warn">${UI.icon('warning-circle')}<span>O texto tem uma condição que o app não leu. Confira as marcadas.</span></p>` : ''}
+            ${keepLine(part)}
             <div class="pd-grid">${shown.map(card => {
                 const on = !!mine.marks.get(card.id), item = items.get(card.id);
-                return `<button type="button" class="pd-card ${on ? 'is-out' : ''}" data-card="${esc(card.id)}" aria-pressed="${on}" title="${esc(card.name || 'Carta')}">${thumb(card)}<u>${on ? UI.icon(wipe.op === 'tap' ? 'arrow-clockwise' : 'x') : ''}</u><i>${esc(card.name || 'Carta')}</i>${item && item.note ? `<em>${esc(item.note)}</em>` : ''}</button>`;
+                return `<button type="button" class="pd-card ${on ? 'is-out' : ''}" data-card="${esc(card.id)}" aria-pressed="${on}" title="${esc(card.name || 'Carta')}">${thumb(card)}<u>${on ? UI.icon(wipe.op === 'tap' ? 'arrow-clockwise' : 'x') : ''}</u><i>${esc(card.name || 'Carta')}</i>${item && item.note ? `<em>${esc(item.note)}</em>` : item && item.p !== undefined ? `<em>poder ${item.p}</em>` : ''}</button>`;
             }).join('')}</div>
             <div class="pd-ops">${others.length ? `<button type="button" class="pd-op is-more" data-pd="more">${mine.more ? 'Esconder as outras' : 'Mostrar as outras'}</button>` : ''}
                 ${leader ? `<button type="button" class="pd-op ${mine.command ? 'is-on' : ''}" data-pd="command" aria-pressed="${mine.command}">${UI.icon('crown')}<span>Comandante para a zona de comando</span></button>` : ''}</div>
