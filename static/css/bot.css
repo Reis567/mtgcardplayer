@@ -11,7 +11,18 @@
 /* "Vez de Bot Hard" no alto: quando nao cabe, reticencias em vez de letra cortada ao meio */
 body.bt-on .turn-info .active > .avatar { flex: none; }
 body.bt-on .turn-info .active > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cf-mark.bt-mark .icon { width: 11px; height: 11px; color: var(--bone-2); }
+/* a barra de cima e apertada: com a conexao boa o ponto verde basta, e o lugar da palavra vai para o nome de quem esta na vez */
+@media (max-width: 1560px) { body.bt-on .connection-dot.connected + #connectionText { display: none; } }
+.cf-mark.bt-mark .icon { flex: none; width: 11px; height: 11px; color: var(--bone-2); }
+/* uma etiqueta so no assento do bot: o nivel e, na vez dele, o que ele esta fazendo */
+.cf-mark.bt-mark { min-width: 0; }
+.cf-mark.bt-mark b { flex: none; font-weight: 800; }
+.cf-mark.bt-mark .bt-mark-st { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; font-style: normal; white-space: nowrap; }
+.cf-mark.bt-mark .bt-mark-st::before { content: '\00b7'; flex: none; margin: 0 4px 0 0; opacity: .6; }
+/* o nome do bot nao vira "Bot ...": quem cede e a etiqueta; e o "Na vez" da mesa sai quando a etiqueta ja diz */
+body.bt-on .player-area.bt-seat .player-info .name .name-text { flex-shrink: 0; }
+body.bt-on .player-area.bt-seat .player-info .name .cf-marks { flex: 0 1 auto; min-width: 0; }
+body.bt-on .player-area.bt-turn .player-info .name .turn-tag { display: none; }
 .cf-mark.bt-mark.is-live { color: #111216; background: var(--w); }
 .cf-mark.bt-mark.is-live .icon { color: #111216; }
 .cf-mark.bt-mark.is-paused { color: var(--bone-2); background: transparent; border-style: dashed; border-color: var(--bone-3); }
@@ -435,6 +446,7 @@ body.bt-ended .winner-more { margin-top: 12px; }
     body.bt-ended .winner-more #winnerUndoBtn { order: -1; }
 }
 
+.bt-ticker.is-off { display: none; }
 @media (prefers-reduced-motion: reduce) {
     .bt-panel, .bt-tick, .bt-btn.is-alert, .bt-dots i { animation: none; }
     .bt-btn { transition: none; }

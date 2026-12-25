@@ -299,15 +299,62 @@ const BT = (function () {
         if (!info) return '';
         const state = bot();
         const level = info.level_name || (state.levels || {})[info.level] || 'Bot';
-        let html = `<span class="cf-mark bt-mark" title="${esc('Bot, nível ' + level + '. ' + levelNote(player.seat_position))}">${UI.icon('robot')}${esc(level)}</span>`;
-        if (!player.is_alive || !playing()) return html;
+        const about = 'Bot, nível ' + level + '. ' + levelNote(player.seat_position);
+        const plain = `<span class="cf-mark bt-mark" title="${esc(about)}">${UI.icon('robot')}<b>${esc(level)}</b></span>`;
+        if (!player.is_alive || !playing()) return plain;
+        // Uma etiqueta so (o assento de uma mesa de 4 e estreito): o nivel e, na vez do bot, o que ele
+        // esta fazendo. A etiqueta amarela ja e o "na vez": a da mesa sai do assento do bot (bt-turn).
         const active = gameState.active_player_seat === player.seat_position;
         const combat = state.combat && Number(state.combat.attacker_seat) === player.seat_position;
-        if (state.paused) html += `<span class="cf-mark bt-mark is-paused" title="Os bots estão pausados">${UI.icon('pause')}pausado</span>`;
-        else if (combat) html += `<span class="cf-mark bt-mark is-live" title="Esperando os bloqueios">${UI.icon('sword')}atacando</span>`;
-        else if (info.thinking !== undefined ? info.thinking : (active && state.started)) html += `<span class="cf-mark bt-mark is-live" title="${esc(STAGES[info.stage] || 'jogando')}">jogando<i class="bt-dots"><i></i><i></i><i></i></i></span>`;
-        return html;
+        const thinking = info.thinking !== undefined ? info.thinking : (active && state.started);
+        const turn = active ? ' is-turn' : '';
+        const one = (cls, icon, what, tip) => `<span class="cf-mark bt-mark ${cls}${turn}" title="${esc((active ? 'Na vez: ' : '') + tip + '. ' + about)}">${UI.icon(icon)}<b>${esc(level)}</b><i class="bt-mark-st">${what}</i></span>`;
+        if (state.paused) return one('is-paused', 'pause', 'pausado', 'os bots estão pausados');
+        if (combat) return one('is-live', 'sword', 'atacando', 'esperando os bloqueios');
+        if (thinking) return one('is-live', 'robot', 'jogando<i class="bt-dots"><i></i><i></i><i></i></i>', STAGES[info.stage] || 'jogando');
+        if (active) return one('is-live', 'play', 'na vez', 'vai jogar');
+        return plain;
     });
+
+    // Classes no assento do bot: o nome nao encolhe (bt-seat) e o "Na vez" da mesa sai quando a etiqueta do bot ja diz (bt-turn)
+    function seatClasses() {
+        if (!gameState || !gameState.players) return;
+        gameState.players.forEach(player => {
+            const area = document.getElementById(`playerArea-${player.seat_position}`);
+            if (!area) return;
+            const isBot = isBotSeat(player.seat_position);
+            area.classList.toggle('bt-seat', isBot);
+            area.classList.toggle('bt-turn', isBot && !!area.querySelector('.bt-mark.is-turn'));
+        });
+    }
+
+    // "Vez de Bot Médio 2" no alto da tela: a barra e apertada e as reticencias comiam justamente o que
+    // distingue um bot do outro. Quando nao cabe, encurta o comeco ("Vez de", depois "Bot") e nunca o fim.
+    function paintWho() {
+        const span = document.querySelector('#activePlayer > span:last-child:not(.avatar)');
+        if (!span || !bot()) return;
+        const player = findPlayerBySeat(gameState.active_player_seat);
+        if (!player || !isBotSeat(player.seat_position)) return;
+        const nick = String(player.nickname || '');
+        const rest = nick.replace(/^bot\s+/i, '');
+        const tries = [`Vez de ${nick}`, nick];
+        if (rest && rest !== nick) tries.push(`B. ${rest}`, rest);
+        // (o relogio ao lado muda de largura a cada segundo: nada a refazer enquanto a largura for a mesma)
+        const sig = nick + '|' + span.clientWidth;
+        if (span.dataset.btWho === sig && tries.includes(span.textContent)) return;
+        span.title = `Vez de ${nick}`;
+        // mede com uns pixels de folga, para o texto nao ganhar reticencias no proximo segundo do relogio
+        span.style.paddingRight = '8px';
+        for (const text of tries) {
+            span.textContent = text;
+            if (span.scrollWidth <= span.clientWidth) break;
+        }
+        span.style.paddingRight = '';
+        span.dataset.btWho = nick + '|' + span.clientWidth;
+    }
+    setInterval(() => {
+        try { if (bot() && playing()) paintWho(); } catch (err) { console.error(err); }
+    }, 1000);
 
     // Bot nao tem conexao: nada de "fora da mesa" nem de "passar a vez de quem caiu" no assento dele
     const awaySecondsBase = awaySeconds;
@@ -1760,6 +1807,7 @@ const BT = (function () {
     }
     window.addEventListener('resize', () => {
         if (!bot()) return;
+        paintWho();
         paintDock();
         if (feedBox && feedBox.children.length) placeTicker(null);
     });
@@ -1771,9 +1819,13 @@ const BT = (function () {
         paintBots();
         paintEnd();
         soloLabels();
+        seatClasses();
+        paintWho();
         if (fight && !minimized) paintFight();
         markField();
         showFeed();
+        // Enquanto um ataque espera os meus bloqueios, os avisos de jogada saem da frente dos atacantes
+        if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock());
     });
 
     const handleMessageBase = handleMessage;
