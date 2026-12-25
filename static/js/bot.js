@@ -75,6 +75,14 @@ const BT = (function () {
         return !!player && player.is_alive && playing();
     }
 
+    // BOT-16: fui eliminado e a partida segue aberta (dois ou mais bots vivos): os bots nao continuam sem
+    // o humano. O "stage" do bot que deu o golpe fica parado em "blocks" e nada mais espera bloqueio.
+    function humanOut() {
+        const player = me();
+        const state = bot();
+        return !!state && !!state.started && !!player && !player.is_alive && playing() && typeof isSolo === 'function' && isSolo();
+    }
+
     function activeBot() {
         if (!bot() || !playing()) return null;
         const player = findPlayerBySeat(gameState.active_player_seat);
@@ -309,6 +317,7 @@ const BT = (function () {
         const thinking = info.thinking !== undefined ? info.thinking : (active && state.started);
         const turn = active ? ' is-turn' : '';
         const one = (cls, icon, what, tip) => `<span class="cf-mark bt-mark ${cls}${turn}" title="${esc((active ? 'Na vez: ' : '') + tip + '. ' + about)}">${UI.icon(icon)}<b>${esc(level)}</b><i class="bt-mark-st">${what}</i></span>`;
+        if (humanOut()) return one('is-paused', 'pause', 'parado', 'você foi eliminado e os bots não continuam sem você');
         if (state.paused) return one('is-paused', 'pause', 'pausado', 'os bots estão pausados');
         if (combat) return one('is-live', 'sword', 'atacando', 'esperando os bloqueios');
         if (thinking) return one('is-live', 'robot', 'jogando<i class="bt-dots"><i></i><i></i><i></i></i>', STAGES[info.stage] || 'jogando');
@@ -436,6 +445,14 @@ const BT = (function () {
         const block = pendingBlock();
         const info = active ? botSeat(active.seat_position) : null;
         let html = '';
+        if (!spectator && humanOut()) {
+            // Eliminado: nada de "esperando o seu bloqueio" nem de pausar ou forcar; so o que ainda da para fazer
+            html += `<span class="bt-live is-out" title="Você foi eliminado: os bots não continuam sem você e ninguém venceu">${UI.icon('skull')}<span class="bt-live-tx"><b>Você foi eliminado</b><small>os bots pararam</small></span></span>`;
+            if (canUndo()) html += `<button type="button" class="bt-btn" data-bt="undo" title="${esc(undoTip())}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>`;
+            html += `<button type="button" class="bt-btn is-main" data-bt="close-game" title="Encerrar a partida contra a máquina, sem vencedor">${UI.icon('flag')}<span>Encerrar</span></button>`;
+            html += `<button type="button" class="bt-btn is-icon" data-bt="bots" title="Bots: níveis, ritmo, últimas jogadas e o que eles não fazem" aria-label="Bots">${UI.icon('robot')}</button>`;
+            return html;
+        }
         if (!spectator && block) {
             const total = block.attackers.length;
             html += `<button type="button" class="bt-btn is-alert" data-bt="block" title="Escolher os bloqueadores">${UI.icon('shield')}<span>Bloquear</span><b>${total}</b></button>`;
@@ -505,7 +522,8 @@ const BT = (function () {
         }
         // No celular a doca so aparece quando ha o que fazer com ela (o painel "Bots" fica no menu "...")
         const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"]');
-        dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox);
+        // (eliminado, no celular: o cartao "Voce foi eliminado" ja traz os mesmos botoes)
+        dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || humanOut());
     }
 
     function onDockClick(e) {
@@ -516,6 +534,8 @@ const BT = (function () {
         if (act === 'pause') togglePause();
         else if (act === 'pass') forcePass();
         else if (act === 'bots') openBots(el);
+        else if (act === 'undo') undoLast();
+        else if (act === 'close-game') soloClose();
         else if (act === 'attack') {
             if (fight && fight.kind === 'attack' && minimized) restore();
             else openAttack();
@@ -551,6 +571,7 @@ const BT = (function () {
             const commander = (zones.command || []).concat(fieldOf(player.seat_position)).filter(card => card.is_commander).map(card => card.name).join(' + ');
             let status = 'esperando a vez';
             if (!player.is_alive) status = 'eliminado';
+            else if (humanOut()) status = 'parado: você foi eliminado';
             else if (state.paused) status = 'pausado';
             else if (state.combat && Number(state.combat.attacker_seat) === player.seat_position) status = 'esperando o seu bloqueio';
             else if (active && active.seat_position === player.seat_position) status = state.started ? (STAGES[info.stage] || 'jogando') : 'esperando você começar';

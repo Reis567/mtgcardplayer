@@ -44,6 +44,7 @@ body.bt-solo #cfRespond { display: none !important; }
 .bt-live-tx small { display: inline-flex; align-items: center; font-size: .62rem; font-weight: 700; white-space: nowrap; opacity: .8; }
 .bt-live.is-paused { color: var(--bone); background: #101114; border-style: dashed; border-color: var(--bone-3); box-shadow: none; }
 .bt-live.is-paused > .icon { color: var(--w); }
+.bt-live.is-out { background: var(--r); }
 .bt-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 0; height: 30px; padding: 0 10px; cursor: pointer; white-space: nowrap;
     font: inherit; font-size: .76rem; font-weight: 700; line-height: 1; color: var(--bone); background: #2a2d36;
