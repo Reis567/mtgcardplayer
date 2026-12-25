@@ -82,7 +82,10 @@ const AS = (function () {
     }
 
     function reminders() {
-        return (gameState && Array.isArray(gameState.assist_rem)) ? gameState.assist_rem.map(withMode) : [];
+        if (!gameState || !Array.isArray(gameState.assist_rem)) return [];
+        // equipamento ou aura solta: o lembrete espera quieto ate ela estar em alguem (Helm of the Host)
+        const links = gameState.attachments || {};
+        return gameState.assist_rem.filter(item => !item.host || links[item.obj]).map(withMode);
     }
 
     function plural(count, one, many) {
@@ -1184,23 +1187,33 @@ const AS = (function () {
         pill.classList.toggle('is-open', !!(box && box.kind === 'tray'));
         // Celular: logo abaixo do cabecalho da minha area (o canto de baixo fica sobre os terrenos)
         const header = area.querySelector('.player-header');
-        pill.style.setProperty('--as-top', (header ? header.offsetTop + header.offsetHeight + 6 : 60) + 'px');
+        pill.style.setProperty('--as-top', (header ? header.offsetTop + header.offsetHeight + 3 : 60) + 'px');
         if (document.body.classList.contains('tq-phone')) dodge(pill, area);
     }
 
     // Celular: o botao nao fica em cima de outro controle da minha area (etiqueta do Auto-Pay, reserva
-    // de mana, "+ Marcador"...). Se encostar em algum, desce para baixo dele.
+    // de mana, "+ Marcador"...). Se encostar em algum, vai para a esquerda dele, na mesma linha, onde nao
+    // tapa carta; sem espaco ali, desce para baixo dele.
     function dodge(pill, area) {
-        for (let turn = 0; turn < 4; turn++) {
+        const frame = area.getBoundingClientRect();
+        pill.style.setProperty('--as-right', '6px');
+        for (let turn = 0; turn < 6; turn++) {
             const mine = pill.getBoundingClientRect();
             let below = 0;
+            let left = mine.left;
             area.querySelectorAll('button, [role="button"], .ap-row > *').forEach(el => {
                 if (el === pill || pill.contains(el) || el.closest('.card') || !el.getClientRects().length) return;
                 const rect = el.getBoundingClientRect();
                 if (rect.right <= mine.left - 4 || rect.left >= mine.right + 4 || rect.bottom <= mine.top || rect.top >= mine.bottom) return;
                 below = Math.max(below, rect.bottom);
+                left = Math.min(left, rect.left);
             });
             if (!below) return;
+            if (left - mine.width - 6 > frame.left + 8) {
+                pill.style.setProperty('--as-right', Math.round(frame.right - left + 6) + 'px');
+                continue;
+            }
+            pill.style.setProperty('--as-right', '6px');
             pill.style.setProperty('--as-top', Math.round(below - area.getBoundingClientRect().top + 3) + 'px');
         }
     }

@@ -1894,6 +1894,35 @@ class UnpaidTests(AssistentesBase):
         self.assertEqual(self.reminders(), [])
 
 
+class LooseEquipmentTests(AssistentesBase):
+    """Equipamento solto nao pede o que nao tem em quem fazer; preso, um toque resolve."""
+
+    def test_soulcleaver_so_lembra_equipada(self):
+        blade = self.permanent(self.a, "Tarrian's Soulcleaver")
+        bear = self.permanent(self.a, 'Elvish Visionary')
+        self.play(self.a, self.permanent(self.a, 'Mind Stone'), zone='graveyard')
+        self.assertEqual(self.reminders(), [])
+        self.assertTrue(self.act(self.a, 'attach', {'object_id': str(blade.id), 'target_id': str(bear.id)})['success'])
+        self.play(self.a, self.permanent(self.a, 'Mind Stone'), zone='graveyard')
+        (item,) = self.reminders()
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(bear), {'+1/+1': 1})
+
+    def test_helm_of_the_host_copia_a_equipada(self):
+        helm = self.permanent(self.a, 'Helm of the Host')
+        bear = self.permanent(self.a, 'Elvish Visionary')
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        item = next(row for row in self.reminders() if row['name'] == 'Helm of the Host')
+        self.assertTrue(item['host'])                               # a tela so mostra com ela equipada
+        refused = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertEqual(refused['code'], 'host')
+        self.assertTrue(self.act(self.a, 'attach', {'object_id': str(helm.id), 'target_id': str(bear.id)})['success'])
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.a, is_token=True, token_name='Elvish Visionary').count(), 1)
+
+
 class BoostedCounterTests(AssistentesBase):
     """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
 

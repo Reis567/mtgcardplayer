@@ -462,6 +462,10 @@ CARDS = {
         'When you play another land, sacrifice this land.\n{T}: Add {C}{C}.', ''),
     'Kambal, Profiteering Mayor': ('Legendary Creature \u2014 Human Advisor',
         "Whenever one or more tokens your opponents control enter, for each of them, create a tapped token that's a copy of it. This ability triggers only once each turn.\nWhenever one or more tokens you control enter, each opponent loses 1 life and you gain 1 life.", ''),
+    'Helm of the Host': ('Legendary Artifact \u2014 Equipment',
+        "At the beginning of combat on your turn, create a token that's a copy of equipped creature, except the token isn't legendary. That token gains haste.\nEquip {5}", ''),
+    "Tarrian's Soulcleaver": ('Legendary Artifact \u2014 Equipment',
+        'Equipped creature has vigilance.\nWhenever another artifact or creature is put into a graveyard from the battlefield, put a +1/+1 counter on equipped creature.\nEquip {2}', ''),
 }
 
 

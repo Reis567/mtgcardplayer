@@ -5000,6 +5000,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     log_line('manual', f"{nick} aplicou {what} de {reminder.get('name', 'uma carta')}{f' {times} vezes' if times > 1 else ''}: {', '.join(done)}",
                              {'assist': True, 'reminder': reminder.get('m'), 'card': reminder.get('name', ''), 'applied': done})
             except AutopayAbort as failed:
+                if str(failed) == 'host':
+                    return refuse('host', 'Esta carta não está em nenhuma criatura: não há o que aplicar.')
                 log.warning('lembrete nao aplicado na partida %s, assento %s: falhou "%s"', self.game_id, seat, failed)
                 return refuse('failed', 'Não foi possível aplicar. Nada foi alterado.')
             remember(key)

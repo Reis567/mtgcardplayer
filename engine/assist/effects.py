@@ -516,6 +516,9 @@ def _patterns(target):
         (re.compile(r'untap %s' % _MANY, re.I), _untap_all),
         (re.compile(r'(un)?tap (?:enchanted|equipped) (?:creature|permanent|artifact|land)', re.I),
          lambda m: Effect(UNTAP if m.group(1) else TAP, 1, word='host')),
+        # Helm of the Host, Followed Footsteps
+        (re.compile(r"create a token that's a copy of (?:enchanted|equipped) creature(, except the token isn't legendary)?", re.I),
+         lambda m: Effect(COPY, 1, word='host', words=('nonlegendary',) if m.group(1) else ())),
         (re.compile(r'put (%s) %s counters? on (?:enchanted|equipped) (?:creature|permanent)' % (NUMBER, COUNTER_KIND), re.I),
          lambda m: Effect(COUNTER_ON, _n(m), counter=m.group(2).lower(), word='host')),
         (re.compile(r'%s %s' % (_SUBJECT, _DOES), re.I), _people),

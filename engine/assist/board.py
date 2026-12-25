@@ -593,7 +593,7 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
         extra['ev'] = int(ev)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
-        fx=entries(trigger.effects), cond=trigger.conditional, unpaid=trigger.unpaid and not trigger.check, check=trigger.check,
+        fx=entries(trigger.effects), cond=trigger.conditional, unpaid=trigger.unpaid and not trigger.check, check=trigger.check, host=trigger.needs_host,
         notes=list(trigger.notes), modes=modes,
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
@@ -741,6 +741,8 @@ def event_reminders(game, events, seat_flags):
                     continue      # a Classe ainda nao chegou neste nivel
                 if perm.get('spell') and trigger.event != T.CAST_SELF:
                     continue
+                if trigger.needs_host and not perm.get('host'):
+                    continue      # equipamento solto: o gatilho nao tem em quem agir
                 stable = trigger.once
                 tag = kind
                 extra = {'amount': event.get('amount'), 'subject': (event['id'], name or 'essa carta') if event.get('id') else None}

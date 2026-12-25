@@ -203,6 +203,11 @@ class Trigger:
     beyond: bool = False      # DRAW: menos a primeira compra da etapa de compra de quem compra
 
     @property
+    def needs_host(self):
+        """Tudo o que o efeito faz e na criatura equipada ou encantada: sem ela, o gatilho nao faz nada."""
+        return bool(self.effects) and all(effect.word == 'host' for effect in self.effects)
+
+    @property
     def counters_only(self):
         """O efeito inteiro e por ou tirar marcador da propria permanente."""
         return bool(self.effects) and all(effect.kind == E.COUNTER for effect in self.effects)
