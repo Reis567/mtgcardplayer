@@ -87,7 +87,10 @@ class WaitingTests(Base):
         event, (ana, beto) = table(start=False)
         self.refused('forbidden', service.start, event, beto)
         service.start(event, ana)
-        self.refused('started', service.start, event, ana)
+        first = set(DraftPack.objects.filter(event=event).values_list('pk', flat=True))
+        service.start(event, ana)          # clique duplo: nada muda
+        self.refused('forbidden', service.cancel, event, beto)
+        self.assertEqual(first, set(DraftPack.objects.filter(event=event).values_list('pk', flat=True)))
         event.refresh_from_db()
         self.assertEqual((event.status, event.places.count(), DraftPack.objects.filter(event=event).count()), ('drafting', 8, 24))
         self.assertEqual(sorted(event.places.values_list('position', flat=True)), list(range(8)))
@@ -121,6 +124,9 @@ class WaitingTests(Base):
         self.assertEqual(event.host, beto)
         self.assertEqual(service.sweep(), 0)
         self.assertEqual(service.sweep(timezone.now() + timedelta(days=2)), 1)
+        going, _ = table(('Caio', 'Dani'))
+        self.assertEqual(service.sweep(timezone.now() + timedelta(days=2)), 0)
+        self.assertEqual(service.sweep(timezone.now() + timedelta(days=20)), 1)
 
     def test_cancelar_so_o_anfitriao(self):
         event, (ana, beto) = table()
@@ -221,6 +227,8 @@ class ClockTests(Base):
         self.now = timezone.now()
 
     def tick(self, seconds, online=None):
+        # o relogio andou ate aqui (ao vivo ele e gravado a cada poucos segundos)
+        DraftEvent.objects.filter(pk=self.event.pk).update(clock_at=self.now + timedelta(seconds=seconds - 1))
         return service.tick(self.event, now=self.now + timedelta(seconds=seconds), online=self.online if online is None else online,
                             away=lambda pk: 1000)
 
@@ -261,13 +269,21 @@ class ClockTests(Base):
         self.assertTrue(all(deadline > self.now for deadline in deadlines))
 
     def test_ninguem_conectado_para_o_relogio_e_resume_devolve(self):
-        self.assertFalse(self.tick(500, online=[]))
+        self.assertFalse(service.tick(self.event, now=self.now + timedelta(seconds=500), online=[], away=lambda pk: 0))
         before = self.seat(self.event, self.ana).pick_deadline
         DraftEvent.objects.filter(pk=self.event.pk).update(clock_at=self.now)
         self.assertTrue(service.resume(self.event, self.now + timedelta(seconds=500)))
         self.assertEqual(self.seat(self.event, self.ana).pick_deadline, before + timedelta(seconds=500))
         self.assertFalse(self.tick(505))
-        self.assertFalse(service.resume(self.event, self.now + timedelta(seconds=501)))
+        self.assertFalse(service.resume(self.event, self.now + timedelta(seconds=506)))
+
+    def test_so_gente_assistindo_nao_gasta_o_tempo_de_ninguem(self):
+        stranger = player('Curiosa')
+        late = self.now + timedelta(seconds=900)
+        self.assertFalse(service.tick(self.event, now=late, online=[stranger.pk], away=lambda pk: 0))
+        self.assertTrue(service.tick(self.event, now=late, online=self.online, away=lambda pk: 0))
+        self.assertEqual(self.seat(self.event, self.ana).picks.count(), 0)
+        self.assertGreater(self.seat(self.event, self.ana).pick_deadline, late + timedelta(seconds=50))
 
     def test_tres_faltas_poem_no_automatico_e_voltar_tira(self):
         at = 0
@@ -313,11 +329,12 @@ class NoLimitTests(Base):
         event, (ana, beto) = table(pick_seconds=0)
         self.assertEqual(self.state(event, ana)['pack']['deadline'], 0)
         far = timezone.now() + timedelta(hours=5)
+        DraftEvent.objects.filter(pk=event.pk).update(clock_at=far)
         self.assertFalse(service.tick(event, now=far, online=[ana.pk, beto.pk], away=lambda pk: 0))
         self.assertTrue(service.tick(event, now=far, online=[ana.pk], away=lambda pk: 900 if str(pk) == str(beto.pk) else 0))
         self.assertTrue(self.seat(event, beto).auto)
         self.assertFalse(self.seat(event, ana).auto)
-        self.assertTrue(service.tick(event, now=far + timedelta(seconds=10), online=[ana.pk], away=lambda pk: 0))
+        self.assertTrue(service.tick(event, now=far + timedelta(seconds=6), online=[ana.pk], away=lambda pk: 0))
         self.assertEqual(self.seat(event, beto).picks.count(), 1)
 
 
@@ -431,7 +448,8 @@ class BuildTests(Base):
         own = [item for item in self.state(self.event, self.ana)['pool'] if 'Land' not in item['type_line']]
         main = [item['token'] for item in own[:22]]
         service.save_build(self.seat(self.event, self.ana), main, {})
-        service.tick(self.event, now=timezone.now() + timedelta(hours=1), online=[self.beto.pk], away=lambda pk: 0)
+        DraftEvent.objects.filter(pk=self.event.pk).update(build_deadline=timezone.now() - timedelta(seconds=5))
+        service.tick(self.event, online=[self.beto.pk], away=lambda pk: 0)
         seat = self.seat(self.event, self.ana)
         self.assertEqual(set(seat.build['main']), set(main))
         self.assertEqual(len(main) + sum(seat.build['basics'].values()), 40)
@@ -439,7 +457,8 @@ class BuildTests(Base):
 
     def test_deck_gravado_tem_a_pilha_inteira(self):
         saved = {}
-        with mock.patch.object(bridge, 'save_deck', side_effect=lambda event, seat, main, side: saved.update({seat.player_id: (main, side)})):
+        with mock.patch.object(bridge, 'save_deck', side_effect=lambda event, seat, main, side: saved.update({seat.player_id: (main, side)})), \
+                mock.patch.object(bridge, 'start_tournament'):
             self.ready_all()
         for person in (self.ana, self.beto):
             main, side = saved[person.pk]

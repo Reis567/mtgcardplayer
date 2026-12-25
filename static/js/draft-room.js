@@ -89,9 +89,11 @@
         }).then(data => { if (data) receive(data.state || data); }).catch(() => { /* sem rede: a proxima tentativa resolve */ });
     }
 
+    let httpLine = Promise.resolve();
     function send(message) {
         if (ws && ws.readyState === 1) { ws.send(JSON.stringify(message)); return; }
-        fetch('/draft/api/' + ID + '/action/', {
+        // Um de cada vez: guardar o deck tem de chegar antes de dizer pronto
+        httpLine = httpLine.then(() => fetch('/draft/api/' + ID + '/action/', {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify(message),
         }).then(r => r.json()).then(data => {
@@ -100,7 +102,7 @@
         }).catch(() => {
             if (message.type === 'select' || message.type === 'build') return;     // vai de novo sozinho
             refused({ message: 'Sem conexão agora. Tente de novo em instantes.' });
-        });
+        }));
     }
 
     function refused(data) {
@@ -469,7 +471,7 @@
             if (window.innerWidth <= 760 && !build.main.length) build.tab = 'side';
         } else if (server) {
             if (snapOf(server) === snap()) saved();
-            else if (!build.dirty) { adopt(server); if (build.auto) { build.auto = false; UI.toast('Deck montado. Se não gostar, é só desfazer.', 'ok'); } }
+            else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { build.auto = false; UI.toast('Deck montado. Se não gostar, é só desfazer.', 'ok'); } }
         }
         paintBuild(prev);
     }
@@ -542,7 +544,7 @@
 
         const slow = state.seats.filter(seat => !seat.deck_ready);
         put(part('ready'), ready
-            ? '<div class="db-wait">' + icon('check-circle') + '<span><b>Seu deck está pronto.</b><small>' + (slow.length ? 'Falta ' + slow.map(nick).join(', ') + '.' : esc(state.event.note || 'Preparando o torneio.')) + '</small></span></div><button type="button" class="btn" data-do="unready">' + icon('pencil-simple') + ' Voltar a mexer</button>'
+            ? '<div class="db-wait">' + icon('check-circle') + '<span><b>Seu deck está pronto.</b><small>' + (slow.length ? 'Falta: ' + slow.map(nick).join(', ') + '.' : esc(state.event.note || 'Preparando o torneio.')) + '</small></span></div><button type="button" class="btn" data-do="unready">' + icon('pencil-simple') + ' Voltar a mexer</button>'
             : '<button type="button" class="btn btn-primary btn-lg btn-block" data-do="ready"' + (missing > 0 ? ' disabled' : '') + '>' + icon('check') + (missing > 0 ? ' Faltam ' + missing + ' cartas' : ' Pronto para jogar') + '</button>');
     }
 
