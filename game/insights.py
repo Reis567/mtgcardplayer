@@ -55,13 +55,13 @@ def digest(game, seats, commanders, rows):
         'player_id': seat['player_id'], 'deck_id': seat['deck_id'],
         'actions': 0, 'draws': 0, 'onto_field': 0, 'lands': 0, 'tokens': 0, 'searches': 0,
         'casts': 0, 'cast_turn': None, 'cast_own_turn': None,
-        'life_min': 40, 'life_max': 40, 'life_lost': 0, 'life_gained': 0,
+        'life_min': game.starting_life, 'life_max': game.starting_life, 'life_lost': 0, 'life_gained': 0,
         'played': Counter(), 'seen': set(),
         'turns': 0, 'skipped': 0, 'turn_seconds': 0, 'longest': None,
         'place': None, 'exit': None, 'order': None, 'dealt': {},
     } for seat in seats}
 
-    life = {seat['pos']: 40 for seat in seats}
+    life = {seat['pos']: game.starting_life for seat in seats}
     gone = {}                # assento -> {'at', 'turn', 'cause', 'commander'}
     turn_starts = {}         # turno -> (horario, assento de quem joga ou None)
     own_turns = Counter()    # turnos ja comecados por assento
@@ -106,7 +106,7 @@ def digest(game, seats, commanders, rows):
             if active:
                 own_turns[active['pos']] += 1
             continue                     # a troca de turno e da mesa, nao e jogada
-        if action_type == 'starting_player':
+        if action_type == 'starting_player' or (action_type == 'game_start' and 'seat' in data):   # MESA-LIMITADA
             if turn <= 1 and data.get('seat') in by_pos:
                 start_pos = data['seat']
             continue

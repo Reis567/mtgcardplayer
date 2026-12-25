@@ -241,7 +241,7 @@
         {% if hero_art %}<img class="match-bg" src="{{ hero_art|art }}" alt="">{% endif %}
         <div class="match-head">
             <div class="grow">
-                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% else %}Partida de Commander{% endif %}</div>
+                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% elif game.is_limited %}{% icon 'cards-three' %} Partida de draft{% else %}Partida de Commander{% endif %}</div>
                 <h1>{{ title }}</h1>
                 <div class="match-meta">
                     {% if winner_seat %}<span class="chip chip-brass">{% icon 'trophy' %} Terminou com vencedor</span>
@@ -262,11 +262,14 @@
                 </form>
                 <a href="{% url 'solo_new' %}?deck={{ solo.deck_id }}" class="btn btn-ghost" id="soloChange" title="Escolher outros bots, com este deck">{% icon 'swap' %} Trocar oponentes</a>
                 {% endif %}
+                {% if tournament_url %}{# MESA-LIMITADA #}
+                <a href="{{ tournament_url }}" class="btn {% if finished %}btn-primary{% else %}btn-ghost{% endif %}" id="toTournament">{% icon 'trophy' %} Ir para o torneio</a>
+                {% endif %}
                 {# REPLAY: a partida turno a turno #}
                 <a href="{% url 'game_replay' game.id %}" class="btn btn-ghost">{% icon 'film-strip' %} Replay</a>
                 {% if my_seat and not finished %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'play' %} Voltar para a mesa</a>
-                {% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' kind=game.kind %}
+                {% if game.kind != 'draft' %}{% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' kind=game.kind %}{% endif %}
                 {% elif my_seat and winner_seat %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-ghost">{% icon 'eye' %} Ver a mesa como ficou</a>
                 {% endif %}
@@ -280,7 +283,7 @@
         {# PAGINAS: partida que nao conta para historico: por que, ate quando existe e como voltar atras #}
         {% if game.kind != 'normal' %}
         <div class="match-kind" id="kindNotice">
-            {% if game.kind == 'solo' %}{% icon 'robot' %}{% else %}{% icon 'flask' %}{% endif %}
+            {% if game.kind == 'solo' %}{% icon 'robot' %}{% elif game.kind == 'draft' %}{% icon 'cards-three' %}{% else %}{% icon 'flask' %}{% endif %}
             <div class="grow">
                 {% if removal %}
                 <strong>Fora do histórico</strong>
@@ -291,6 +294,9 @@
                 <div class="solo-foes" id="soloFoes">
                     {% for bot in solo.bots %}<span class="solo-foe" data-level="{{ bot.player.bot_level }}">{% avatar bot.player 'xs' %}{{ bot.player.nickname }}{% if bot.bot_level %} <em>nível {{ bot.bot_level }}</em>{% endif %}</span>{% endfor %}
                 </div>
+                {% elif game.kind == 'draft' %}
+                <strong>Partida de draft</strong>
+                <span>Um contra um, 20 de vida, sem comandante. Conta para o torneio e não entra nos números de Commander.</span>
                 {% else %}
                 <strong>Partida de teste</strong>
                 <span>Não entra no histórico nem nas estatísticas de ninguém.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}, {{ keep_hours }} horas depois de encerrada.{% elif not finished %} Depois de encerrada, fica {{ keep_hours }} horas e é apagada.{% endif %}</span>
@@ -317,8 +323,8 @@
             {% elif no_result %}
             <span class="outcome-mark">{% icon 'stop' %}</span>
             <div class="match-outcome-text">
-                <strong>Encerrada sem vencedor</strong>
-                <span>{% if closing %}{{ closing.by }} encerrou a partida em {{ closing.at|date:"d/m/Y \à\s H:i" }}. {% endif %}Não conta como vitória nem como derrota de ninguém.</span>
+                <strong>{% if game.kind == 'draft' %}Empate{% else %}Encerrada sem vencedor{% endif %}</strong>
+                <span>{% if game.kind == 'draft' %}Ninguém venceu este jogo.{% elif closing %}{{ closing.by }} encerrou a partida em {{ closing.at|date:"d/m/Y \à\s H:i" }}. {% endif %}{% if game.kind != 'draft' %}Não conta como vitória nem como derrota de ninguém.{% endif %}</span>
             </div>
             {% else %}
             <span class="outcome-mark is-live">{% icon 'play' %}</span>
@@ -368,7 +374,7 @@
                     <div class="seat-line">
                         {% icon 'stack' %}
                         <span class="grow">
-                            <a class="truncate" style="display: block" href="{% url 'deck_detail' seat.deck.id %}">{{ seat.deck.name }}</a>
+                            {% if seat.deck.is_limited %}<span class="truncate" style="display: block">{{ seat.deck.name }}</span>{% else %}<a class="truncate" style="display: block" href="{% url 'deck_detail' seat.deck.id %}">{{ seat.deck.name }}</a>{% endif %}
                             <small class="truncate">{% if seat.deck.owner_id != seat.player_id %}deck de {{ seat.deck.owner.nickname }} &middot; {% endif %}<span class="mana-row">{{ seat.deck.color_identity|pips }}</span></small>
                         </span>
                     </div>
@@ -608,7 +614,7 @@
         if (!width) return;
         var m = { l: 34, r: 12, t: 10, b: 24 };
         var x0 = 1, x1 = DATA.last_turn + 1;
-        var lo = 0, hi = 40;
+        var lo = 0, hi = {{ game.starting_life }};
         DATA.players.forEach(function (p) {
             DATA.life[p.seat].forEach(function (pt) { lo = Math.min(lo, pt[1]); hi = Math.max(hi, pt[1]); });
         });

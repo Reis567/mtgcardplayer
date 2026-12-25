@@ -381,6 +381,8 @@ def replay_data(game, seats, rows):
             entry[3] = 'end'
         elif action_type == 'game_start':
             entry[3] = 'start'
+            if isinstance(data.get('seat'), int):    # MESA-LIMITADA: o draft ja nasce com quem comeca
+                active_of[1] = data['seat']
         change = _life_change(action_type, data, text)
         if change and change[0] in by_name:
             target = by_name[change[0]]
@@ -460,7 +462,7 @@ def replay_data(game, seats, rows):
         })
 
     # ----- as jogadas viram passos sobre a mesa, e a partida ganha momentos, vida por turno e resumo
-    ctx = steps.Context(seats, card_names, card_rows, by_name, commanders)
+    ctx = steps.Context(seats, card_names, card_rows, by_name, commanders, life=game.starting_life)
     plan = steps.undo_plan(played)
     checked = steps.build_steps(ctx, seats, turns, plan, items_by_turn) if frames else []
     moments, life, summary = steps.storyline(ctx, turns, items_by_turn, plan, _life_change)

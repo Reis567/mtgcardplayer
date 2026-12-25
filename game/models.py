@@ -90,6 +90,17 @@ class Game(models.Model):
     def starting_life(self):
         return 20 if self.is_limited else 40
 
+    @property
+    def table_title(self):
+        """Nome da partida nas paginas: o da sala de onde ela saiu ou, no draft, a rodada e o jogo."""
+        name = getattr(getattr(self, 'lobby', None), 'name', '')
+        if name:
+            return name
+        if self.kind != 'draft':
+            return 'Partida de Commander'
+        from .limited import match_label
+        return match_label(self)
+
     def get_active_player(self):
         return self.players.filter(seat_position=self.active_player_seat).first()
 

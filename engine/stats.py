@@ -29,6 +29,7 @@ class Context:
     """O que a conta precisa saber alem do campo. As contas preguicosas sao funcoes (so rodam se alguem pedir)."""
     turn: int = 0
     active: int = None
+    start_life: int = START_LIFE                   # MESA-LIMITADA: 20 na partida de draft
     life: dict = field(default_factory=dict)       # assento -> vida
     hands: dict = field(default_factory=dict)      # assento -> cartas na mao
     alive: tuple = ()                              # assentos em jogo
@@ -55,7 +56,7 @@ def context(table_state, turn, active, **extra):
     choices = {**{str(key): value for key, value in asdict(table.get('mana_colors')).items() if isinstance(value, str)},
                **{str(key): value for key, value in asdict(table.get('pt_choice')).items() if isinstance(value, str)}}
     return Context(
-        turn=turn, active=active, manual=manual, choices=choices,
+        turn=turn, active=active, start_life=20 if table.get('match') else START_LIFE, manual=manual, choices=choices,
         temp={int(seat): saved['temp'] for seat, saved in seats.items() if str(seat).isdigit() and isinstance(saved, dict)
               and isinstance(saved.get('temp'), dict) and saved['temp'].get('turn') == turn},
         pump={str(key): value for key, value in asdict(bot.get('pump')).items()
@@ -265,7 +266,7 @@ class Table:
         if kind == 'life':
             return self.ctx.life.get(seat, 0) >= item[1]
         if kind == 'life_over':
-            return self.ctx.life.get(seat, 0) >= START_LIFE + item[1]
+            return self.ctx.life.get(seat, 0) >= self.ctx.start_life + item[1]
         if kind == 'tapped':
             return source.tapped
         if kind == 'untapped':

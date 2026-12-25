@@ -310,6 +310,8 @@ class Turn:
         from engine.assist.table import commander_identity
         view = self.view()
         identity = [color for color in commander_identity(self.gp) if color != card.info.not_color]
+        if self.gp.deck.commander_id is None:     # mesa-limitada: sem comandante, valem as cores do deck (ou todas)
+            identity = [color for color in (self.gp.deck.color_identity or 'WUBRG') if color != card.info.not_color]
         if not identity:
             return ''
         have = set()

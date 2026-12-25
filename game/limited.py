@@ -17,6 +17,7 @@ metade e ele e chamado de novo mais tarde; se der certo, nunca mais.
 """
 import logging
 import random
+import re
 from datetime import timedelta
 
 from django.db import transaction
@@ -120,6 +121,26 @@ def match_of(game):
     return value if isinstance(value, dict) else {}
 
 
+def match_label(game):
+    """'Sexta do draft, rodada 2, jogo 1': o nome da partida nas paginas e na mesa."""
+    match = match_of(game)
+    parts = [str(match.get('title') or 'Partida de draft')]
+    if match.get('round'):
+        parts.append('rodada %s' % match['round'])
+    if match.get('game_number') and match.get('best_of') != 1:
+        parts.append('jogo %s' % match['game_number'])
+    return ', '.join(parts)
+
+
+def match_url(game):
+    """Endereco do torneio desta partida ('' se nao houver)."""
+    match = match_of(game)
+    url = match.get('url')
+    if isinstance(url, str) and re.match(r'^/(?!/)', url):
+        return url
+    return '/torneios/%s/' % match['tournament'] if match.get('tournament') else ''
+
+
 # --------------------------------------------------------------------------------------
 # Fim
 # --------------------------------------------------------------------------------------
@@ -175,6 +196,15 @@ def sealed(game):
     from .models import GameFinish
     row = GameFinish.objects.filter(game_id=game.id).first()
     return bool(row and (row.delivered_at or row.due_at <= timezone.now()))
+
+
+def seconds_left(game_id):
+    """Quanto falta para o resultado valer (0 = ja pode entregar); None se nao ha o que entregar."""
+    from .models import GameFinish
+    due = GameFinish.objects.filter(game_id=game_id, delivered_at__isnull=True).values_list('due_at', flat=True).first()
+    if due is None or not _callbacks:
+        return None
+    return max(0.0, (due - timezone.now()).total_seconds())
 
 
 def deliver(game_id):
