@@ -6288,8 +6288,8 @@
             // Store current selection before modifying (for double-click)
             preClickSelection = new Set(selectedCards);
 
-            // Shift+click for multi-select
-            if (e.shiftKey && isMe) {
+            // Shift+click for multi-select. No combate da minha vez o clique ja soma, para montar o ataque
+            if ((e.shiftKey || (isMyTurn() && /^combat/.test(gameState.current_phase || ''))) && isMe) {
                 if (selectedCards.has(cardId)) {
                     selectedCards.delete(cardId);
                 } else {
@@ -6598,8 +6598,8 @@
                 { divider: true },
                 { label: 'Ver toda biblioteca', action: "sendAction('view_library'); hideContextMenu();" },
                 { label: 'Embaralhar', action: "sendAction('shuffle_library'); animateShuffle(); hideContextMenu();" },
-                { divider: true },
-                { label: mulliganLabel, action: "performMulligan(); hideContextMenu();" },
+                // depois da primeira rodada nao ha mao inicial para trocar
+                ...(Number(gameState.turn_number) <= gameState.players.length ? [{ divider: true }, { label: mulliganLabel, action: "performMulligan(); hideContextMenu();" }] : []),
             ]);
         }
 

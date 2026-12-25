@@ -449,7 +449,7 @@
 
         <aside class="home-side">
             <div class="panel panel-flush">
-                <div class="panel-head"><h3>{% icon 'trophy' %} Placar</h3>{% if ranking %}<span class="tiny dim">partidas terminadas</span>{% endif %}</div>
+                <div class="panel-head"><h3>{% icon 'trophy' %} Placar</h3>{% if ranking %}<span class="tiny dim" title="Mais vitórias primeiro; no empate, o melhor aproveitamento e depois quem jogou mais">empate: aproveitamento</span>{% endif %}</div>
                 {% if ranking %}
                 <div class="list">
                     {% for p in ranking %}
