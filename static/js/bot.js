@@ -1820,14 +1820,18 @@ const BT = (function () {
         acts.parentNode.insertBefore(mine, acts);
     }
 
-    // O botao da janela de configuracoes: "Encerrar a partida para todos" vira "Encerrar a partida"
+    // A linha "Encerrar a partida" da janela de configuracoes fala em "mesa inteira" e "para todos":
+    // contra a maquina nao ha mais ninguem na mesa, a frase e a dica dizem o que acontece de fato
     function soloLabels() {
         const button = document.getElementById('closeGameBtn');
         if (!button || button.dataset.bt || !soloTable()) return;
         button.dataset.bt = '1';
         [...button.childNodes].filter(node => node.nodeType === 3 && /para todos/i.test(node.textContent))
             .forEach(node => { node.textContent = node.textContent.replace(/\s*para todos/i, ''); });
-        button.title = 'Termina a partida contra a máquina sem vencedor';
+        button.title = 'Encerrar a partida contra a máquina, sem vencedor';
+        const row = button.closest('.settings-row');
+        const note = row ? row.querySelector('small') : null;
+        if (note) note.textContent = 'Termina a partida contra a máquina, sem vencedor. A mesa pede confirmação antes.';
     }
 
     // Fui eliminado (vida, ou 21 de um comandante) e ainda ha mais de um bot vivo: ninguem venceu, os bots
