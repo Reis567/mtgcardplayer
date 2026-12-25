@@ -351,6 +351,12 @@ _WIPE_GROUPS = {
     'tokens': None,
 }
 
+
+def _spares(group):
+    """'others' quando o efeito de todos poupa a propria carta ("destroy all other creatures", "each other creature")."""
+    return 'others' if re.match(r'^(?:each )?other\b', group, re.I) else ''
+
+
 # Frases que acompanham uma remocao e nao mudam o que o bot faz
 _RIDER_IGNORE = re.compile(
     r"^(?:it can't be regenerated|they can't be regenerated|a creature destroyed this way can't be regenerated"
@@ -1201,13 +1207,13 @@ def parse_effect(sentence):
     if match:
         group = _wipe_group(match.group(2))
         if group is not None:
-            return Effect('wipe', how=match.group(1).lower(), target=group)
+            return Effect('wipe', how=match.group(1).lower(), target=group, on=_spares(match.group(2)))
         return None
     match = re.match(r"^return all (.+) to their owners?'s? hands?$", text, re.I)
     if match:
         group = _wipe_group(match.group(1))
         if group is not None:
-            return Effect('wipe', how='bounce', target=group)
+            return Effect('wipe', how='bounce', target=group, on=_spares(match.group(1)))
         return None
     match = re.match(r'^target creature(?: you control)? gets \+(\d+)/\+(\d+)(?: and gains (.+?))? until end of turn$', text, re.I)
     if match:
@@ -1236,7 +1242,7 @@ def parse_effect(sentence):
         if amount is None:
             return None
         if where in _DAMAGE_TO:
-            return Effect('damage', amount=amount, to=_DAMAGE_TO[where][0])
+            return Effect('damage', amount=amount, to=_DAMAGE_TO[where][0], on=_spares(where))
         if where.startswith('target '):
             target = parse_target(where[7:])
             if target is not None and (not target.types or 'creature' in target.types or 'planeswalker' in target.types):
@@ -1371,6 +1377,15 @@ def _parse_may(sentence):
     return effect
 
 
+_ABOUT_IT = re.compile(r'^(?:then )?(?:it (?:deals|gets|gains|fights|can\'t)\b|put .+ counters? on it$|(?:un)?tap it$|sacrifice it$|exile it$)', re.I)
+_OTHER_CARD_KINDS = frozenset(['remove', 'recur', 'regrow', 'tutor', 'fetch', 'tokens', 'swarm', 'cheat', 'dig', 'fight', 'top_land', 'extra_land', 'exile_grave'])
+
+
+def _it_is_another(sentence, effects):
+    """"Untap target creature. Put a +1/+1 counter on it": depois de mexer em outra carta ou criar ficha, "it" nao e ~."""
+    return bool(_ABOUT_IT.match(sentence)) and any(effect.on == 'target' or effect.kind in _OTHER_CARD_KINDS for effect in effects)
+
+
 def parse_sentences(sentences):
     """Lista de frases -> (efeitos, frases nao lidas)."""
     effects, unread = [], []
@@ -1388,7 +1403,7 @@ def parse_sentences(sentences):
             continue
         if re.match(r'^then ', sentence, re.I) and not re.match(r'^then shuffle', sentence, re.I):
             sentence = sentence[5:].strip()
-        effect = parse_effect(sentence) or _parse_may(sentence)
+        effect = None if _it_is_another(sentence, effects) else parse_effect(sentence) or _parse_may(sentence)
         if effect is not None:
             effects.append(effect)
             continue
