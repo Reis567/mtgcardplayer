@@ -323,6 +323,29 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-limits li + li { margin-top: 4px; }
 .bt-limits p { margin: 8px 0 0; color: var(--bone-3); }
 
+/* ---- rodada 4: anulacao, jogada anulada e gatilho de permanente do bot */
+.bt-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
+.bt-tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-style: normal; font-size: .6rem; font-weight: 800; letter-spacing: .08em; line-height: 1.6; text-transform: uppercase; color: var(--bone-2); border: 1.5px solid #3a3e47; border-radius: 6px; }
+.bt-tag .icon { width: 10px; height: 10px; }
+.bt-tag.is-counter { color: #ff9484; border-color: #ff9484; }
+.bt-pic.is-countered { filter: grayscale(1) brightness(.62); outline: 2px solid #ff6b57; outline-offset: -2px; }
+.bt-play.is-countered .bt-pic.is-play { filter: grayscale(1) brightness(.62); }
+.bt-marks > .icon { flex: none; width: 13px; height: 13px; color: var(--bone-3); }
+.bt-tick.is-counter .bt-marks > .icon, .bt-play.is-counter .bt-marks > .icon { color: #ff9484; }
+.bt-after { display: block; margin-top: 2px; font-size: .74rem; line-height: 1.3; color: var(--bone-2); }
+.bt-trig { display: block; margin-top: 3px; padding-left: 8px; font-size: .72rem; line-height: 1.3; color: var(--bone-3); border-left: 2px solid #3a3e47; }
+.bt-pending h4 .bt-link { margin-left: auto; letter-spacing: 0; text-transform: none; font-size: .74rem; }
+.bt-opt { display: flex; align-items: center; gap: 10px; padding: 7px 9px; background: #101114; border: 2px solid #050506; border-radius: 11px; }
+.bt-opt-tx { flex: 1; min-width: 0; }
+.bt-opt-tx b { display: block; font-size: .82rem; color: var(--bone); }
+.bt-opt-tx small { display: block; font-size: .72rem; line-height: 1.3; color: var(--bone-3); }
+.bt-switch { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 6px; cursor: pointer; font: inherit; font-size: .76rem; font-weight: 800; color: var(--bone-2); background: #1b1d22; border: 2px solid #050506; border-radius: 999px; }
+.bt-switch i { width: 16px; height: 16px; background: #5a5f6b; border-radius: 50%; }
+.bt-switch.is-on { color: #111216; background: var(--w); }
+.bt-switch.is-on i { background: #111216; }
+.bt-switch:disabled { cursor: default; opacity: .6; }
+.bt-panel.is-sheet .bt-switch { height: 40px; }
+
 /* passo a passo */
 .bt-speed button.is-step { flex: 1.5 1 0; }
 .bt-live { overflow: hidden; }
@@ -377,7 +400,7 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-todo.is-done .icon { color: var(--g); }
 .bt-todo-ok { flex: none; align-self: center; height: 24px; padding: 0 9px; cursor: pointer; font: inherit; font-size: .72rem; font-weight: 800; color: var(--bone); background: #111216; border: 0; border-radius: 6px; }
 .bt-todo-ok:hover { background: #2a2d36; }
-.bt-todo-acts { display: inline-flex; flex: none; align-self: center; gap: 5px; }
+.bt-todo > .bt-todo-acts { display: inline-flex; flex: none; align-self: center; gap: 5px; }
 .bt-todo.has-go { flex-wrap: wrap; }
 .bt-todo.has-go > span:first-of-type { flex: 1 1 calc(100% - 24px); }
 .bt-todo.has-go .bt-todo-acts { margin: 2px 0 1px 18px; }

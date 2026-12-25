@@ -571,6 +571,9 @@ const BT = (function () {
         if (stepMode === null) loadStep();
         if (!stepMode || !state || !state.started || IS_SPECTATOR || !canAct() || !activeBot() || pendingBlock()) {
             stepGo = null;
+            // na minha vez os bots ficam soltos: bot pausado nao anula, nao responde e nao aplica gatilho
+            if (stepMode && state && state.started && state.paused && !IS_SPECTATOR && canAct() && !activeBot()
+                && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true });
             return;
         }
         if (stepGo) {
@@ -767,7 +770,8 @@ const BT = (function () {
                 ${SPEEDS.map(([key, label]) => `<button type="button" role="radio" aria-checked="${!stepMode && state.speed === key}" class="${!stepMode && state.speed === key ? 'is-on' : ''}" data-speed="${key}" ${canAct() ? '' : 'disabled'}>${label}</button>`).join('')}
                 <button type="button" role="radio" aria-checked="${!!stepMode}" class="is-step${stepMode ? ' is-on' : ''}" data-speed="step" ${canAct() ? '' : 'disabled'} title="Os bots param depois de cada jogada e esperam você mandar a próxima">Passo a passo</button>
             </div>
-            ${stepMode ? `<p class="bt-note">${UI.icon('info')}<span>Passo a passo: cada bot para depois de cada jogada. "Próximo passo" solta uma; "Turno todo" deixa o bot terminar o turno.</span></p>` : ''}`;
+            ${stepMode ? `<p class="bt-note">${UI.icon('info')}<span>Passo a passo: cada bot para depois de cada jogada. "Próximo passo" solta uma; "Turno todo" deixa o bot terminar o turno.</span></p>` : ''}
+            ${counterRow()}`;
         const last = state.last ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver o último combate</button>` : '';
         return `
             <div class="bt-head">
@@ -785,6 +789,17 @@ const BT = (function () {
                     <p>Ele não olha a sua mão nem o seu grimório. O que ele não aplica aparece no registro para você resolver à mão.</p>
                 </details>
             </div>`;
+    }
+
+    // "Bots podem anular": so aparece quando o servidor manda o campo (bot.counter); so o Bom e o Hard anulam
+    function counterRow() {
+        const state = bot();
+        if (!state || typeof state.counter !== 'boolean') return '';
+        const able = gameState.players.some(player => player.is_alive && isBotSeat(player.seat_position) && ['bom', 'hard'].includes(String(botSeat(player.seat_position).level || '')));
+        const note = !able ? 'Nesta mesa nenhum bot anula: só o Bom e o Hard sabem.'
+            : state.counter ? 'O Bom e o Hard podem anular uma carta que você conjurar (ou a de outro bot).' : 'Nenhum bot anula mágica nesta partida.';
+        return `<div class="bt-opt"><span class="bt-opt-tx"><b>Bots podem anular</b><small>${note}</small></span>
+            <button type="button" class="bt-switch${state.counter ? ' is-on' : ''}" role="switch" aria-checked="${state.counter}" data-bt="counter" ${canAct() ? '' : 'disabled'} aria-label="Bots podem anular mágicas"><i></i><span>${state.counter ? 'Ligado' : 'Desligado'}</span></button></div>`;
     }
 
     function openBots(anchor) {
@@ -839,6 +854,7 @@ const BT = (function () {
         if (el.dataset.speed === 'step') setStep(true);
         else if (el.dataset.speed) { if (stepMode) setStep(false); setSpeed(el.dataset.speed); }
         else if (el.dataset.bt === 'step') stepNext(false);
+        else if (el.dataset.bt === 'counter') control('counter', { on: !bot().counter });
         else if (el.dataset.bt === 'close') closeBots();
         else if (el.dataset.bt === 'pause') togglePause();
         else if (el.dataset.bt === 'pass') forcePass();
@@ -903,6 +919,7 @@ const BT = (function () {
                 id, text: String(item.text || ''), turn: Number(item.turn) || 0, seat: item.seat === null || item.seat === undefined ? null : Number(item.seat),
                 owner: live ? Number(gameState.active_player_seat) : null, card: item.card || '', card_id: item.card_id || '', image: item.image || '',
                 marks: item.marks || [], todo: item.todo || [], unread: item.unread || [], problem: !!item.problem, control: item.control || '',
+                counter: item.counter || null, trigger: item.trigger || null, countered: !!item.countered,
             };
             plays.push(play);
             fresh.push(play);
@@ -915,6 +932,45 @@ const BT = (function () {
     }
 
     const COMBAT_LINE = /^Combate: /;
+
+    // Rodada 4 (contrato "cerebro -> tela"): anulacao (item.counter), jogada de bot anulada
+    // (item.countered) e gatilho de permanente de bot (item.trigger: aplicado sozinho ou deixado para mim)
+    function counterOf(item) {
+        return item && item.counter && typeof item.counter === 'object' ? item.counter : null;
+    }
+
+    function counterMine(item) {
+        const info = counterOf(item);
+        return !!info && !IS_SPECTATOR && Number(info.spell_seat) === mySeat;
+    }
+
+    function triggerOf(item) {
+        return item && item.trigger && typeof item.trigger === 'object' ? item.trigger : null;
+    }
+
+    function isProblem(item) {
+        const trigger = triggerOf(item);
+        return !!item.problem || !!(trigger && trigger.capped);
+    }
+
+    // "Bot Hard anulou Craw Wurm com Counterspell" + o resto da linha do servidor (para onde a carta foi)
+    function counterHtml(item) {
+        const info = counterOf(item);
+        const who = findPlayerBySeat(Number(info.by));
+        const text = String(item.text || '');
+        const cut = text.indexOf(': ');
+        const rest = cut >= 0 ? text.slice(cut + 2) : '';
+        const cost = (text.slice(0, cut >= 0 ? cut : text.length).match(/ por ((?:\{[^{}\s]{1,7}\})+)$/) || [])[1] || '';
+        return `<span><b>${esc(who ? who.nickname : 'Bot')} anulou ${esc(info.spell || 'a mágica')}</b> com ${esc(info.with || item.card || 'uma anulação')}${cost ? ' ' + richText(cost) : ''}</span>
+            ${rest ? `<small class="bt-after">${richText(rest.charAt(0).toUpperCase() + rest.slice(1))}${counterMine(item) ? '. Desfazer volta a sua jogada e a anulação.' : ''}</small>` : ''}`;
+    }
+
+    function tagsHtml(item) {
+        const trigger = triggerOf(item);
+        return (counterOf(item) ? `<i class="bt-tag is-counter">${UI.icon('prohibit')}anulação</i>` : '')
+            + (item.countered ? `<i class="bt-tag is-counter">${UI.icon('prohibit')}anulada</i>` : '')
+            + (trigger ? `<i class="bt-tag">${UI.icon('lightning')}${trigger.applied ? 'gatilho' : 'gatilho para você'}</i>` : '');
+    }
 
     // Os turnos que tiveram jogada de bot, do mais novo para o mais velho: { turn, owner, items }
     function playTurns(seat) {
@@ -991,20 +1047,26 @@ const BT = (function () {
         const combat = COMBAT_LINE.test(text);
         // o cabecalho do turno ja diz quem jogou
         if (who && group && item.seat === group.owner && text.startsWith(who.nickname + ' ')) text = text.slice(who.nickname.length + 1);
+        else if (who && group && item.seat === group.owner && text.startsWith(who.nickname + ': ')) text = text.slice(who.nickname.length + 2);
         if (combat) text = text.slice('Combate: '.length);
         text = text.charAt(0).toUpperCase() + text.slice(1);
-        const marks = (item.marks || []).slice(0, 8).map(mark => mark.image
-            ? `<img class="bt-pic is-mark${!IS_SPECTATOR && Number(mark.seat) === mySeat ? ' is-mine' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" loading="lazy" data-big="${esc(bigOf(mark.image))}">`
+        const info = counterOf(item);
+        const trigger = triggerOf(item);
+        const marks = (item.marks || []).slice(0, 8).map((mark, index) => mark.image
+            ? `<img class="bt-pic is-mark${!IS_SPECTATOR && Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" loading="lazy" data-big="${esc(bigOf(mark.image))}">`
             : `<span class="bt-pic is-mark is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
         const unread = (item.unread || []).length
             ? `<details class="bt-unread"><summary>${UI.icon('book-open')}Texto que o bot não aplicou (confira)</summary>${item.unread.map(line => `<p>${esc(line)}</p>`).join('')}</details>` : '';
         const pic = item.image
             ? `<img class="bt-pic is-play" src="${esc(item.image)}" alt="" loading="lazy" data-big="${esc(bigOf(item.image))}">`
-            : `<span class="bt-pic is-play is-blank">${UI.icon(combat ? 'sword' : (item.problem ? 'warning' : 'robot'))}</span>`;
+            : `<span class="bt-pic is-play is-blank">${UI.icon(combat ? 'sword' : (isProblem(item) ? 'warning' : 'robot'))}</span>`;
         const again = isLastCombat(item) ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver a conta deste combate</button>` : '';
-        return `<li class="bt-play${combat ? ' is-combat' : ''}${item.problem ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}">
+        const tags = tagsHtml(item);
+        // gatilho aplicado: a frase da carta, para dar para conferir o que o bot leu
+        const why = trigger && trigger.applied && trigger.text ? `<small class="bt-trig">${esc(trigger.text)}</small>` : '';
+        return `<li class="bt-play${combat ? ' is-combat' : ''}${isProblem(item) ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}${info ? ' is-counter' : ''}${counterMine(item) ? ' is-mine' : ''}${item.countered ? ' is-countered' : ''}">
             ${pic}
-            <span class="bt-play-tx"><span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon('arrow-right')}${marks}</span>` : ''}${todoHtml(item, false)}${unread}${again}</span></li>`;
+            <span class="bt-play-tx">${tags ? `<span class="bt-tags">${tags}</span>` : ''}<span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon(info ? 'prohibit' : 'arrow-right')}${marks}</span>` : ''}${why}${todoHtml(item, false)}${unread}${again}</span></li>`;
     }
 
     function playsHtml() {
@@ -1016,7 +1078,7 @@ const BT = (function () {
             ${bots.map(player => `<button type="button" role="tab" aria-selected="${seat === player.seat_position}" class="${seat === player.seat_position ? 'is-on' : ''}" data-seat="${player.seat_position}">${avatarHtml(player, 'xs')}<span>${esc(String(player.nickname).replace(/^Bot\s+/i, ''))}</span></button>`).join('')}
         </div>` : '';
         const pending = pendingTodo();
-        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão</h4>
+        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão${pending.length > 1 ? `<button type="button" class="bt-link" data-bt="done-all">${UI.icon('check')}Tudo feito</button>` : ''}</h4>
             ${pending.map(item => `<div class="bt-pending-row">${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : ''}<span class="bt-pending-tx">${todoHtml(item, true)}<small>Turno ${item.turn} · ${esc(item.card || item.text.slice(0, 60))}</small></span></div>`).join('')}</div>` : '';
         const body = turns.length ? turns.map(group => {
             const owner = group.owner !== null ? findPlayerBySeat(group.owner) : null;
@@ -1111,6 +1173,7 @@ const BT = (function () {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
         if (el.dataset.done) markDone(el.dataset.done);
+        else if (el.dataset.bt === 'done-all') plays.filter(item => (item.todo || []).length && !doneTodo.has(item.id)).forEach(item => markDone(item.id));
         else if (el.dataset.todo === 'library') {
             // a biblioteca inteira, para buscar a carta (a pendencia continua ate o "Feito")
             closePlays();
@@ -1159,20 +1222,22 @@ const BT = (function () {
             // jogada do bot dentro do meu combate (resposta ao ataque, truque): o resumo do combate ja traz
             // (se ficou algo para eu fazer a mao, o aviso continua aparecendo, ao lado do painel)
             if (inMine && OFF_TURN.test(item.text || '') && Number(item.turn) === Number(last.turn) && !(item.todo || []).length && !(item.unread || []).length && !item.problem) return;
-            const mine = hitsMe(item);
+            const info = counterOf(item);
+            const mine = hitsMe(item) || counterMine(item);
             const todo = (item.todo || []).length > 0;
+            const problem = isProblem(item);
             // Nenhum aviso fica preso: o que pede algo de mim dura mais e, quando sai, continua em "A fazer"
-            const long = mine || todo || item.problem;
+            const long = mine || todo || problem;
             const node = document.createElement('div');
-            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (item.problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '');
+            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '') + (info ? ' is-counter' : '');
             node.dataset.id = String(item.id);
-            const marks = (item.marks || []).slice(0, 4).map(mark => mark.image
-                ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(bigOf(mark.image))}">`
+            const marks = (item.marks || []).slice(0, 4).map((mark, index) => mark.image
+                ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(bigOf(mark.image))}">`
                 : `<span class="bt-pic is-mini is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
             const todoBits = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}<span>${esc(text)}</span></span>`).join('');
             node.innerHTML = `
-                ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : `<span class="bt-pic is-blank">${UI.icon(item.problem ? 'warning' : (combatLine ? 'sword' : 'robot'))}</span>`}
-                <span class="bt-tick-tx"><span>${richText(feedText(item))}</span>${marks ? `<span class="bt-marks">${marks}</span>` : ''}${todoBits}
+                ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : `<span class="bt-pic is-blank">${UI.icon(problem ? 'warning' : (combatLine ? 'sword' : (info ? 'prohibit' : 'robot')))}</span>`}
+                <span class="bt-tick-tx">${info ? counterHtml(item) : `<span>${richText(feedText(item))}</span>`}${marks ? `<span class="bt-marks">${info ? UI.icon('prohibit') : ''}${marks}</span>` : ''}${todoBits}
                     ${(item.unread || []).length ? `<small>${UI.icon('book-open')}Tem texto que o bot não aplica: toque para ver.</small>` : ''}</span>
                 ${long ? `<button type="button" class="bt-x" data-bt="ok" aria-label="${todo ? 'Feito' : 'Entendi'}" title="${todo ? 'Já fiz' : 'Entendi'}">${UI.icon('check')}</button>` : ''}`;
             feedBox.appendChild(node);
@@ -1263,7 +1328,7 @@ const BT = (function () {
         const combat = COMBAT_LINE.test(item.text || '');
         const seat = item.seat === null || item.seat === undefined ? null : Number(item.seat);
         let card = '';
-        if (!combat) {
+        if (!combat && !item.countered && !counterOf(item)) {
             if (item.card_id) card = String(item.card_id);
             else if (item.card && seat !== null) {
                 // (o servidor manda o nome: entre copias iguais, a que entrou por ultimo e ainda nao esta marcada)

@@ -124,10 +124,17 @@ def _deck_row(deck, player):
     }
 
 
+def _takes_counter():
+    '''A criacao da partida aceita `counter` (bots podem anular)? Entrou na rodada 4 do servidor do bot.'''
+    import inspect
+    from engine.bot.setup import create_solo_game
+    return 'counter' in inspect.signature(create_solo_game).parameters
+
+
 class SoloNewView(View):
     """Formulario da partida contra a maquina e criacao dela."""
 
-    def _page(self, request, player, chosen=None, bots=None, speed='normal', error='', asked=False):
+    def _page(self, request, player, chosen=None, bots=None, speed='normal', error='', asked=False, counter=True):
         decks = [_deck_row(deck, player) for deck in decks_for(player).select_related('partner_commander')]
         ids = {deck['id'] for deck in decks}
         notice = ''
@@ -152,12 +159,13 @@ class SoloNewView(View):
             'decks': decks,
             'setup': {
                 'deck': chosen, 'bots': bots, 'speed': speed if speed in {key for key, _, _ in SPEEDS} or speed == STEP else 'normal',
-                'max_bots': MAX_BOTS, 'default_level': DEFAULT_LEVEL,
+                'max_bots': MAX_BOTS, 'default_level': DEFAULT_LEVEL, 'counter': bool(counter),
                 'levels': [{'key': key, 'name': LEVEL_NAMES[key], 'note': LEVEL_NOTES[key], 'avatar': bot_avatar(key)}
                            for key in LEVELS],
             },
             'speeds': SPEEDS,
             'step': {'key': STEP, 'name': 'Passo a passo', 'note': STEP_NOTE},
+            'can_counter': _takes_counter(),
             'limits': LIMITS,
             'error': error,
             'notice': notice,
@@ -186,9 +194,12 @@ class SoloNewView(View):
         bot_decks = [value.strip() for value in request.POST.getlist('bot_deck')[:MAX_BOTS]]
         bot_decks += [''] * (len(levels) - len(bot_decks))
         sent = [{'level': level, 'deck': str(parse_uuid(bot_decks[index]) or '')} for index, level in enumerate(levels)]
+        # "Bots podem anular" (so o Bom e o Hard anulam): ligado se o formulario nao trouxe a chave
+        counter = request.POST.get('counter') == '1' if request.POST.get('counter_sent') else True
 
         def again(error):
-            return self._page(request, player, chosen=str(chosen) if chosen else None, bots=sent, speed=request.POST.get('speed') or speed, error=error)
+            return self._page(request, player, chosen=str(chosen) if chosen else None, bots=sent, speed=request.POST.get('speed') or speed,
+                              error=error, counter=counter)
 
         valid = Deck.visible().filter(is_valid=True)
         deck = valid.filter(id=chosen).first() if chosen else None
@@ -216,7 +227,8 @@ class SoloNewView(View):
                     return again('Um dos decks escolhidos para os bots não está mais disponível. Escolha outro ou deixe sorteado.')
             bots.append({'level': entry['level'], 'deck': bot_deck})
         try:
-            game = create_solo_game(player, deck, bots, speed=speed)
+            extra = {'counter': counter} if _takes_counter() else {}
+            game = create_solo_game(player, deck, bots, speed=speed, **extra)
         except SoloError as problem:
             return again(str(problem))
         opening_hands(game)

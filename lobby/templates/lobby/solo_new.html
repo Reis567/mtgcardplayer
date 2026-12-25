@@ -108,6 +108,16 @@
     .limits li { display: flex; gap: 10px; font-size: .88rem; line-height: 1.4; color: var(--bone-2); }
     .limits .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--bone-3); }
     .limits-note { margin: 12px 0 0; font-size: .84rem; color: var(--bone-3); }
+    /* chave "bots podem anular" */
+    .solo-opt { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; cursor: pointer; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 12px; }
+    .solo-opt input { position: absolute; opacity: 0; pointer-events: none; }
+    .solo-opt-knob { flex: none; position: relative; width: 44px; height: 26px; background: var(--ink-3); border: var(--bw) solid var(--tinta); border-radius: 999px; }
+    .solo-opt-knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--bone-3); border-radius: 50%; transition: transform .12s; }
+    .solo-opt input:checked + .solo-opt-knob { background: var(--w); }
+    .solo-opt input:checked + .solo-opt-knob::after { background: #111216; transform: translateX(18px); }
+    .solo-opt input:focus-visible + .solo-opt-knob { outline: 3px solid var(--w); outline-offset: 2px; }
+    .solo-opt b { display: block; font-size: .92rem; }
+    .solo-opt small { display: block; font-size: .8rem; line-height: 1.3; color: var(--bone-3); }
     .limits-box > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; cursor: pointer; }
     .limits-box > summary::-webkit-details-marker { display: none; }
     .limits-box > summary h2 { flex: 1; min-width: 0; margin: 0; }
@@ -213,6 +223,14 @@
                     <label><input type="radio" name="speed" value="{{ step.key }}" {% if setup.speed == step.key %}checked{% endif %}><span><b>{{ step.name }}</b><small>{{ step.note }}</small></span></label>
                 </div>
                 <p class="limits-note">Dá para mudar o ritmo, pausar os bots ou forçar um bot a passar a qualquer momento, dentro da partida.</p>
+                {% if can_counter %}
+                <label class="solo-opt" id="soloCounter">
+                    <input type="hidden" name="counter_sent" value="1">
+                    <input type="checkbox" name="counter" value="1" {% if setup.counter %}checked{% endif %}>
+                    <span class="solo-opt-knob" aria-hidden="true"></span>
+                    <span><b>Bots podem anular as suas mágicas</b><small>Só o Bom e o Hard anulam. Desligado, nenhuma carta sua é anulada; dá para mudar dentro da partida, no painel Bots.</small></span>
+                </label>
+                {% endif %}
             </section>
             <details class="panel limits-box" id="soloLimits">
                 <summary><h2>{% icon 'info' %} O que o bot ainda não faz</h2><span class="limits-count">{{ limits|length }} pontos</span>{% icon 'caret-down' 'limits-caret' %}</summary>
