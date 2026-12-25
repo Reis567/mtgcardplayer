@@ -25,10 +25,13 @@ O que o bot NAO faz esta escrito em LIMITS (mostrado na tela de entrada) e no re
 LEVELS = ('noob', 'medio', 'bom', 'hard')
 LEVEL_NAMES = {'noob': 'Noob', 'medio': 'Médio', 'bom': 'Bom', 'hard': 'Hard'}
 LEVEL_NOTES = {
-    'noob': 'Joga quase ao acaso, esquece de atacar e bloqueia mal.',
+    'noob': 'Joga quase ao acaso, esquece de atacar e bloqueia mal, mas sempre faz alguma coisa no turno.',
     'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
-    'bom': 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave.',
-    'hard': 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados, checagem de letal e relógio da corrida.',
+    'bom': 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave e responde '
+           'fora da vez dele (remoção no seu ataque, truque de combate).',
+    'hard': 'Tudo do Bom, mais: melhor sequência do turno pensando na mana do turno seguinte, combates simulados, '
+            'letal em dois ataques e relógio da corrida. Em mesa cheia mira em quem pode matá-lo, guarda a remoção '
+            'única para o comandante e segura a limpa-mesa quando está na frente.',
 }
 MAX_BOTS = 3
 
@@ -46,6 +49,8 @@ LIMITS = (
     'Custo X: só quando o X é dano, compra, fichas, vida ou marcadores que ele lê na carta. Não joga mágicas com '
     'custo adicional ou alternativo, nem cartas que não entende.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
+    'Não adivinha a sua mão nem o que você ainda vai jogar: mede a ameaça de cada jogador só pelo que está na mesa '
+    '(criaturas, mana, dano de comandante) e pelo número de cartas na mão. O plano do Hard olha um turno à frente, não mais.',
 )
 
 
