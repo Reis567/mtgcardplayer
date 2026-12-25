@@ -12,6 +12,7 @@ escolhida por nos para chamar a atencao, nao uma medida de quem ganha; a tela mo
 Saem daqui apenas contagens: nunca o nome de uma carta da lista de outra pessoa (so o do comandante, que a sala ja mostra).
 """
 import hashlib
+from importlib import import_module
 
 FAR = {'gc': 3, 'combos': 2, 'avg': 0.7, 'ramp': 5}
 ORDER = ('gc', 'combos', 'avg', 'ramp')
@@ -26,7 +27,7 @@ def _measures():
     from cards.models import Card
     from combos.data import has_combos
     try:
-        from cards import funcoes
+        funcoes = import_module('cards.funcoes')
     except ImportError:
         funcoes = None
     return {'gc': Card.objects.filter(game_changer=True).exists(), 'combos': has_combos(), 'avg': True, 'ramp': funcoes}
