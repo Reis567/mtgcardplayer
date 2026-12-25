@@ -209,7 +209,9 @@ def public_state(game, table, players):
         logging.getLogger('engine.bot').exception('falha ao montar as criaturas da partida %s', game.id)
         units = {}
     feed = []
-    for row in GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE]:
+    rows = GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE + 20]
+    rows = [row for row in rows if not (isinstance(row.data, dict) and row.data.get('undone'))][:FEED_SIZE]     # CEREBRO
+    for row in rows:
         data = row.data if isinstance(row.data, dict) else {}
         feed.append({
             'id': str(row.id), 'text': row.display_text, 'turn': row.turn_number, 'seat': data.get('seat'),

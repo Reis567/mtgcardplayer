@@ -578,6 +578,10 @@ class CounterTableTests(BotTableBase):
         self.assertTrue(feed[0]['counter'], feed[:3])
         self.assertEqual((feed[1]['card'], feed[1]['trigger']), ('Rhystic Study', {'applied': False}))
         self.assertEqual(self.life(self.bot), 40)       # Soul Warden: a carta anulada nao chegou a entrar
+        # desfeita a jogada, a pendencia e a anulacao saem do feed; o comando do humano fica
+        self.assertTrue(self.act(self.me, 'bot_control', {'op': 'counter', 'on': False})['success'])
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assertEqual([item['control'] for item in self.public()['bot']['feed']], ['counter'])
 
     def test_medio_e_noob_nao_anulam(self):
         from .brains import brain_for

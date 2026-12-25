@@ -1036,6 +1036,18 @@ def bot_close_action(held):
         log.exception('falha ao fechar o retrato da partida %s (bots)', held.get('game_id'))
 
 
+def bot_forget_undone(game_id, since):
+    """BOT cerebro: o desfazer voltou a mesa; as linhas dos bots escritas de la para ca saem do feed da tela
+    (a pendencia "para voce aplicar" de uma jogada desfeita nao pode ficar). No registro geral elas ficam."""
+    if since is None:
+        return
+    from game.models import GameAction
+    for row in GameAction.objects.filter(game_id=game_id, data__bot=True, timestamp__gte=since):
+        if not row.data.get('control'):
+            row.data['undone'] = True
+            row.save(update_fields=['data'])
+
+
 def bot_kick(game_id):
     """BOT: acorda o bot da partida (se houver) depois de uma conexao ou de uma jogada."""
     try:
@@ -1991,6 +2003,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     and action not in AUTOPAY_UNDO_ALONE   # AUTOPAY: cada pagamento tem a sua entrada
                 )
                 snap = take_snapshot(game_key) if action in UNDOABLE and self.seat is not None and not merge else None
+                clock = timezone.now()   # BOT cerebro: as linhas dos bots daqui em diante somem se esta jogada for desfeita
                 assist_held = self._assistentes_before(action, data)   # ASSISTENTES: lembretes de gatilho
                 bot_held = bot_before_action(self, action, data)   # BOT cerebro: gatilhos e anulacao dos bots
                 try:
@@ -2006,7 +2019,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         stack[-1]['label'] = UNDOABLE[action] + ' (várias)'
                     elif snap is not None:
                         stack = _undo.setdefault(game_key, [])
-                        stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now})
+                        stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now,
+                                      'clock': clock})
                         del stack[:-UNDO_DEPTH]
                 elif done and action in UNDO_BARRIERS:
                     _undo.pop(game_key, None)
@@ -2050,6 +2064,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         with _table_lock(self.game_id):
             current = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
             restore_snapshot(game_key, entry['snap'])
+            bot_forget_undone(self.game_id, entry.get('clock'))   # BOT cerebro
             game = Game.objects.get(id=self.game_id)
             if 'stacks' in current:
                 # As pilhas sao arrumacao de cada jogador: ficam como estao agora
