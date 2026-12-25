@@ -54,6 +54,42 @@ class CardReadingTests(SimpleTestCase):
         self.assertEqual(wilds.unread, [])
         self.assertFalse(wilds.is_mana_source)
 
+    def test_terrenos_cuja_mana_o_bot_ativa_sozinho(self):
+        orchard = read('Exotic Orchard', 'Land', '{T}: Add one mana of any color that a land an opponent controls could produce.')
+        self.assertEqual([(e.cost, e.kind) for e in orchard.extra_mana], [('', 'opponents')])
+        self.assertTrue(orchard.is_mana_source and orchard.land_any)
+        mire = read('Desolate Mire', 'Land', '{1}, {T}: Add {W}{B}.')
+        self.assertEqual(mire.extra_mana, (C.ExtraMana('{1}', 'fixed', (('W', 'B'),)),))
+        self.assertEqual(mire.land_colors, frozenset('WB'))
+        heath = read('Fetid Heath', 'Land', '{T}: Add {C}.\n{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}.')
+        self.assertEqual(heath.extra_mana, (C.ExtraMana('{W/B}', 'fixed', (('W', 'W'), ('W', 'B'), ('B', 'B'))),))
+        self.assertEqual(heath.unread, [])
+        cave = read('Captivating Cave', 'Land', '{T}: Add {C}.\n{1}, {T}: Add one mana of any color.\n'
+                    '{4}, {T}: Put two +1/+1 counters on target creature. Activate only as a sorcery.')
+        self.assertEqual([(e.cost, e.kind) for e in cave.extra_mana], [('{1}', 'any')])
+        palace = read('Opal Palace', 'Land', "{T}: Add {C}.\n{1}, {T}: Add one mana of any color in your commander's "
+                      'color identity. If you spend this mana to cast your commander, it enters with a number of additional '
+                      "+1/+1 counters on it equal to the number of times it's been cast from the command zone this game.")
+        self.assertEqual([(e.cost, e.kind) for e in palace.extra_mana], [('{1}', 'identity')])
+        self.assertEqual(palace.unread, [])
+        grove = read('Thriving Grove', 'Land', 'Thriving Grove enters tapped. As it enters, choose a color other than green.\n'
+                     '{T}: Add {G} or one mana of the chosen color.')
+        self.assertTrue(grove.enters_tapped and grove.chooses_color)
+        self.assertEqual(grove.not_color, 'G')
+        self.assertEqual([(e.cost, e.kind) for e in grove.extra_mana], [('', 'chosen')])
+        self.assertEqual(grove.unread, [])
+
+    def test_terrenos_de_busca_com_vida_e_com_tipo(self):
+        passage = read('Fabled Passage', 'Land', '{T}, Sacrifice this land: Search your library for a basic land card, put it '
+                       'onto the battlefield tapped, then shuffle. Then if you control four or more lands, untap that land.')
+        self.assertEqual((passage.sac_fetch.kind, passage.sac_fetch.tapped, passage.sac_fetch_life), ('fetch', True, 0))
+        catacombs = read('Verdant Catacombs', 'Land', '{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp '
+                         'or Forest card, put it onto the battlefield, then shuffle.')
+        self.assertEqual(catacombs.sac_fetch_life, 1)
+        self.assertEqual(catacombs.sac_fetch.land_types, ('Swamp', 'Forest'))
+        self.assertEqual(catacombs.sac_fetch.how, 'typed')
+        self.assertEqual(catacombs.unread, [])
+
     def test_rampa_que_busca_terreno(self):
         growth = read('Rampant Growth', 'Sorcery', 'Search your library for a basic land card, put that card onto the '
                       'battlefield tapped, then shuffle.', '{1}{G}', 2)
@@ -258,6 +294,37 @@ class LevelDecisionTests(SimpleTestCase):
         bom = brains.brain_for('bom', random.Random(1)).choose_blocks(attackers, blockers, 12, {})
         hard = brains.brain_for('hard', random.Random(1)).choose_blocks(attackers, blockers, 12, {})
         self.assertGreaterEqual(brains.block_score(attackers, hard, 12)[0], brains.block_score(attackers, bom, 12)[0])
+
+    def hand(self, *cards):
+        from types import SimpleNamespace
+        return [SimpleNamespace(info=info, name=info.name) for info in cards]
+
+    def test_mulligan_olha_cores_e_curva_conforme_o_nivel(self):
+        forest = read('Forest', 'Basic Land — Forest')
+        plains = read('Plains', 'Basic Land — Plains')
+        bears = read('Grizzly Bears', 'Creature — Bear', '', '{1}{G}', 2, '2', '2')
+        knight = read('White Knight', 'Creature — Human Knight', '', '{W}{W}', 2, '2', '2')
+        angel = read('Serra Angel', 'Creature — Angel', 'Flying, vigilance', '{3}{W}{W}', 5, '4', '4')
+        wurm = read('Craw Wurm', 'Creature — Wurm', '', '{4}{G}{G}', 6, '6', '4')
+        levels = {name: brains.brain_for(name, random.Random(1)) for name in ('medio', 'bom', 'hard')}
+        # Tres terrenos que pagam as cores das magicas baratas: todo mundo fica
+        good = self.hand(forest, forest, plains, bears, knight, angel, wurm)
+        for name, brain in levels.items():
+            self.assertFalse(brain.wants_mulligan(good, 0), name)
+        # Dois terrenos verdes e a mao toda branca: o Medio so conta terrenos e fica; Bom e Hard trocam
+        off = self.hand(forest, forest, knight, knight, angel, angel, angel)
+        self.assertFalse(levels['medio'].wants_mulligan(off, 0))
+        self.assertTrue(levels['bom'].wants_mulligan(off, 0))
+        self.assertTrue(levels['hard'].wants_mulligan(off, 0))
+        # Mao mediana (dois terrenos, uma jogada barata, resto caro): o Hard so troca se for de graca
+        fair = self.hand(forest, forest, bears, wurm, wurm, wurm, wurm)
+        self.assertGreater(brains.hand_score(good), brains.hand_score(fair))
+        self.assertFalse(levels['hard'].wants_mulligan(fair, 0, free=False))
+        self.assertTrue(levels['hard'].wants_mulligan(fair, 0, free=True))
+        # Com cinco cartas ninguem troca uma mao que tem terreno e magica
+        five = self.hand(forest, wurm, wurm, wurm, wurm)
+        for name, brain in levels.items():
+            self.assertFalse(brain.wants_mulligan(five, 2), name)
 
     def race_view(self, my_life, their_life):
         from .view import Perm, Seat, Table
@@ -580,6 +647,71 @@ class BotTurnTests(BotTableBase):
         self.assertEqual(forests.count(), 1)
         self.assertTrue(forests.first().is_tapped or self.fresh_game().active_player_seat == 0)
         self.assertTrue(any('sacrificou Evolving Wilds e buscou Forest' in text for text in self.texts(data__bot=True)))
+
+    # ----- mana que o Auto-Pay nao usa e o bot ativa sozinho
+    def new_card(self, gp, name, type_line, cost, text='', zone='hand', power=None, toughness=None, **extra):
+        return GameObject.objects.create(game=self.game, owner=gp, controller=gp, zone=zone,
+                                         card=make_card(name, type_line, cost, text, power, toughness), **extra)
+
+    def test_terreno_de_filtro_paga_duas_brancas(self):
+        self.clear(self.bot)
+        plains = self.new_card(self.bot, 'Plains', 'Basic Land — Plains', '', zone='battlefield')
+        heath = self.new_card(self.bot, 'Fetid Heath', 'Land', '', '{T}: Add {C}.\n{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}.',
+                              zone='battlefield')
+        knight = self.new_card(self.bot, 'White Knight', 'Creature — Human Knight', '{W}{W}', '', power='2', toughness='2')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+        line = GameAction.objects.filter(game=self.game, data__bot=True, data__card='White Knight').first()
+        self.assertEqual(line.data['sources'][0], 'Fetid Heath')
+        self.assertEqual(line.data['paid'], '{W}{W}')
+        # A reserva do bot nao fica com sobra depois do turno
+        pool = (self.fresh_game().table_state.get('mana') or {}).get('1') or {}
+        self.assertFalse(any(pool.values()), pool)
+        for land in (plains, heath):
+            self.assertEqual(self.zone(land), 'battlefield')
+
+    def test_exotic_orchard_gera_a_cor_do_terreno_do_oponente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.new_card(self.bot, 'Exotic Orchard', 'Land', '',
+                      '{T}: Add one mana of any color that a land an opponent controls could produce.', zone='battlefield')
+        knight = self.new_card(self.bot, 'Soldado', 'Creature — Human Soldier', '{W}', '', power='1', toughness='1')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'hand')          # nenhum oponente tem terreno branco
+        self.new_card(self.me, 'Plains', 'Basic Land — Plains', '', zone='battlefield')
+        GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield').update(is_tapped=False)
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+
+    def test_captivating_cave_troca_uma_mana_por_qualquer_cor(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 1)
+        self.new_card(self.bot, 'Captivating Cave', 'Land', '', '{T}: Add {C}.\n{1}, {T}: Add one mana of any color.',
+                      zone='battlefield')
+        knight = self.new_card(self.bot, 'Soldado', 'Creature — Human Soldier', '{W}', '', power='1', toughness='1')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+
+    def test_terreno_de_cor_escolhida_o_bot_escolhe_e_usa(self):
+        Card.objects.filter(id=self.bot_deck.commander_id).update(color_identity='GW')
+        self.clear(self.bot)
+        grove = self.new_card(self.bot, 'Thriving Grove', 'Land', '', 'Thriving Grove enters tapped. As it enters, choose a '
+                              'color other than green.\n{T}: Add {G} or one mana of the chosen color.')
+        knight = self.new_card(self.bot, 'Soldado', 'Creature — Human Soldier', '{W}', '', power='1', toughness='1')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(grove), 'battlefield')
+        self.assertEqual(self.state()['seats']['1']['chosen'], {str(grove.id): 'W'})
+        self.assertTrue(any('cor escolhida: branco' in text for text in self.texts(data__bot=True)))
+        self.assertEqual(self.zone(knight), 'hand')          # entrou virado
+        GameObject.objects.filter(id=grove.id).update(is_tapped=False)
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
 
     def test_so_joga_um_terreno_por_turno(self):
         self.clear(self.bot)

@@ -40,6 +40,8 @@ _KEYWORD_PART = re.compile(
 
 BASIC_LAND_NAMES = ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes')
 _COLOR_WORDS = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
+_BASIC_COLORS = {'Plains': 'W', 'Island': 'U', 'Swamp': 'B', 'Mountain': 'R', 'Forest': 'G'}
+COLOR_NAMES = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde', 'C': 'incolor'}
 
 
 def number(text):
@@ -436,6 +438,64 @@ def parse_sentences(sentences):
 
 
 # ---------------------------------------------------------------- a carta inteira
+@dataclass(frozen=True)
+class ExtraMana:
+    """Habilidade de mana que o motor do Auto-Pay deixa de fora e o bot ativa por conta propria.
+
+    cost     '' (so virar), '{1}' ou '{W/B}' (hibrido de um terreno de filtro)
+    kind     'fixed'      gera uma das combinacoes de `outputs`
+             'any'        uma mana de qualquer cor
+             'identity'   uma mana de uma cor da identidade do comandante
+             'chosen'     uma mana da cor escolhida quando entrou (o bot anota a cor que escolheu)
+             'opponents'  uma mana de cor que um terreno de oponente geraria (Exotic Orchard)
+             'mine'       uma mana de cor que um terreno meu geraria (Reflecting Pool)
+    """
+    cost: str = ''
+    kind: str = 'fixed'
+    outputs: tuple = ()
+
+
+_X_OPPONENTS = re.compile(r'^\{T\}: Add one mana of any (?:color|type) that a land an opponent controls could produce$')
+_X_MINE = re.compile(r'^\{T\}: Add one mana of any (?:color|type) that a land you control could produce$')
+_X_PAY_FIXED = re.compile(r'^\{1\}, \{T\}: Add ((?:\{[WUBRGC]\}){2})$')
+_X_FILTER = re.compile(r'^\{([WUBRG])/([WUBRG])\}, \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}, \{([WUBRG])\}\{([WUBRG])\}, '
+                       r'or \{([WUBRG])\}\{([WUBRG])\}$')
+_X_PAY_ANY = re.compile(r'^\{1\}, \{T\}: Add one mana of any color$')
+_X_PAY_IDENTITY = re.compile(
+    r"^\{1\}, \{T\}: Add one mana of any color in your commander's color identity"
+    r"(?:\. If you spend this mana to cast your commander, it enters with a number of additional \+1/\+1 counters on it "
+    r"equal to the number of times it's been cast from the command zone this game)?$")
+_X_CHOSEN = re.compile(r'^\{T\}: Add (?:\{[WUBRGC]\} or )?one mana of the chosen color$')
+_CHOOSE_COLOR = re.compile(
+    r'^(~ enters(?: the battlefield)? tapped\. )?As (?:~|it|this land|this artifact) enters(?: the battlefield)?, '
+    r'choose a color(?: other than (white|blue|black|red|green))?$', re.I)
+
+
+def read_extra_mana(bare):
+    """ExtraMana da linha (sem o ponto final), ou None."""
+    if _X_OPPONENTS.match(bare):
+        return ExtraMana('', 'opponents')
+    if _X_MINE.match(bare):
+        return ExtraMana('', 'mine')
+    match = _X_PAY_FIXED.match(bare)
+    if match:
+        return ExtraMana('{1}', 'fixed', (tuple(re.findall(r'\{([WUBRGC])\}', match.group(1))),))
+    match = _X_FILTER.match(bare)
+    if match:
+        symbols = match.groups()
+        pairs = tuple((symbols[i], symbols[i + 1]) for i in (2, 4, 6))
+        if all(set(pair) <= set(symbols[:2]) for pair in pairs):
+            return ExtraMana('{%s/%s}' % symbols[:2], 'fixed', pairs)
+        return None
+    if _X_PAY_ANY.match(bare):
+        return ExtraMana('{1}', 'any')
+    if _X_PAY_IDENTITY.match(bare):
+        return ExtraMana('{1}', 'identity')
+    if _X_CHOSEN.match(bare):
+        return ExtraMana('', 'chosen')
+    return None
+
+
 @dataclass
 class CardInfo:
     name: str = ''
@@ -469,6 +529,12 @@ class CardInfo:
     anthem_others: bool = False          # "Other creatures you control..."
     anthem_keywords: tuple = ()
     sac_fetch: Effect = None             # "{T}, Sacrifice ~: Search your library for a basic land..." (Evolving Wilds)
+    sac_fetch_life: int = 0              # vida paga para isso (Verdant Catacombs)
+    extra_mana: tuple = ()               # habilidades de mana que o Auto-Pay nao usa e o bot ativa sozinho (ExtraMana)
+    chooses_color: bool = False          # "As ~ enters, choose a color"
+    not_color: str = ''                  # "...other than green" -> 'G'
+    land_colors: frozenset = frozenset() # cores que o terreno gera (para avaliar a mao inicial)
+    land_any: bool = False               # terreno que gera qualquer cor (ou que busca o basico que faltar)
     unread: list = field(default_factory=list)         # linhas que o bot nao entendeu
     playable: bool = True                # o bot joga esta carta?
     why_not: str = ''                    # motivo, em portugues, quando nao joga
@@ -534,7 +600,9 @@ _ATTACH_LOCK = re.compile(r"^Enchanted creature can't attack or block(?:, and it
 _ANTHEM = re.compile(r'^(Other creatures|Creatures) you control get ([+-]\d+)/([+-]\d+)(?: and have (.+))?$')
 _ANTHEM_HAVE = re.compile(r'^(Other creatures|Creatures) you control have (.+)$')
 
-_SAC_FETCH = re.compile(r'^\{T\}, Sacrifice (?:~|this land|this artifact): (Search your library for .+)$')
+_SAC_FETCH = re.compile(
+    r'^\{T\}, (?:Pay (\d+) life, )?Sacrifice (?:~|this land|this artifact): (Search your library for .+?)'
+    r'(?:\. Then if you control four or more lands, untap that land)?$')
 
 _ROLE_HINTS = (
     ('counter', re.compile(r'\bcounter target\b[^.]*\bspell', re.I)),
@@ -660,17 +728,42 @@ def _read_spell(info, lines, roles):
 
 def _read_permanent(info, lines, keywords, roles):
     mana_options = 0
+    land_colors = set()
     for line in lines:
         found = _keyword_line(line)
         if found is not None:
             keywords.update(word for word in found if word not in _HARMLESS_KEYWORDS)
             continue
-        options, _ = read_ability(line, {})
+        bare = line.rstrip('.')
+        options, pattern = read_ability(line, {})
         if options is not None:
             info.is_mana_source = True
             mana_options = max([mana_options, 1] + [len(option.mana) for option in options])
+            for option in options:
+                land_colors.update(color for color in option.mana if color in 'WUBRG')
+            if 'identidade' in (pattern or ''):
+                info.land_any = True
+            if _X_CHOSEN.match(bare):
+                info.extra_mana += (ExtraMana('', 'chosen'),)
+                info.land_any = True
             continue
-        bare = line.rstrip('.')
+        extra = read_extra_mana(bare)
+        if extra is not None:
+            info.extra_mana += (extra,)
+            info.is_mana_source = True
+            mana_options = max(mana_options, 1)
+            if extra.kind == 'fixed':
+                for output in extra.outputs:
+                    land_colors.update(color for color in output if color in 'WUBRG')
+            else:
+                info.land_any = True
+            continue
+        match = _CHOOSE_COLOR.match(bare)
+        if match:
+            info.chooses_color = True
+            info.enters_tapped = info.enters_tapped or bool(match.group(1))
+            info.not_color = _COLOR_WORDS.get((match.group(2) or '').lower(), '')
+            continue
         if _IGNORABLE.match(bare) or _OPTIONAL_LINE.match(line):
             continue
         if _SHOCK.match(line) or _ENTERS_TAPPED.match(bare):
@@ -728,9 +821,11 @@ def _read_permanent(info, lines, keywords, roles):
                 continue
         match = _SAC_FETCH.match(bare)
         if match:
-            effect = parse_effect(match.group(1))
+            effect = parse_effect(match.group(2))
             if effect is not None and effect.kind == 'fetch':
                 info.sac_fetch = effect
+                info.sac_fetch_life = int(match.group(1) or 0)
+                info.land_any = True
                 continue
         match = _ETB_RE.match(line)
         if match:
@@ -742,11 +837,16 @@ def _read_permanent(info, lines, keywords, roles):
                 continue
         info.unread.append(line)
     info.mana_amount = mana_options
-    if 'land' in info.types and not info.is_mana_source:
-        # Terreno basico (a mana vem do tipo, sem texto) ou terreno que o Auto-Pay le pelo tipo
-        if any(word in info.subtypes for word in BASIC_LAND_NAMES[:5]):
-            info.is_mana_source = True
-            info.mana_amount = 1
+    if 'land' in info.types:
+        for word, color in _BASIC_COLORS.items():
+            if word in info.subtypes:
+                land_colors.add(color)
+        if not info.is_mana_source:
+            # Terreno basico (a mana vem do tipo, sem texto) ou terreno que o Auto-Pay le pelo tipo
+            if any(word in info.subtypes for word in BASIC_LAND_NAMES[:5]):
+                info.is_mana_source = True
+                info.mana_amount = 1
+        info.land_colors = frozenset(land_colors)
 
 
 def read_card(card, back=False):

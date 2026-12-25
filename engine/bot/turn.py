@@ -21,7 +21,8 @@ from . import fight
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
-from .mana import Wallet, cast, pay_cost, plan_taps
+from .cards import COLOR_NAMES
+from .mana import Wallet, cast, empty_pool, pay_cost, plan_taps
 from .view import bot_state
 
 log = logging.getLogger('engine.bot')
@@ -247,8 +248,32 @@ class Turn:
         if card.info.enters_tapped:
             self.actor.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})
         self.save(land=True)
-        self.say('%s jogou o terreno %s%s' % (self.actor.nick, card.name, ' (entra virado)' if card.info.enters_tapped else ''),
+        note = ' (entra virado)' if card.info.enters_tapped else ''
+        if card.info.chooses_color:
+            color = self.choose_color(card)
+            if color:
+                chosen = dict(self.me.get('chosen') or {})
+                chosen[card.id] = color
+                self.save(chosen=chosen)
+                note += ' (cor escolhida: %s)' % COLOR_NAMES[color]
+        self.say('%s jogou o terreno %s%s' % (self.actor.nick, card.name, note),
                  card=card.name, image=card.image, card_id=card.id, land=True)
+
+    def choose_color(self, card):
+        """Cor para "escolha uma cor ao entrar": a que mais falta para as cartas da mao e o comandante."""
+        from engine.assist.table import commander_identity
+        view = self.view()
+        identity = [color for color in commander_identity(self.gp) if color != card.info.not_color]
+        if not identity:
+            return ''
+        have = set()
+        for perm in view.lands(self.seat):
+            have |= perm.info.land_colors
+        want = {color: 0.0 for color in identity}
+        for other in view.hand + view.command:
+            for color in want:
+                want[color] += (other.info.mana_cost or '').count(color)
+        return max(identity, key=lambda color: (color not in have, want[color], -identity.index(color)))
 
     def crack_land(self, view):
         """Terreno do tipo Evolving Wilds: sacrifica e busca o basico (o unico jeito de ele dar mana)."""
@@ -257,6 +282,10 @@ class Turn:
             effect = perm.info.sac_fetch
             if effect is None or perm.tapped or perm.face_down:
                 continue
+            if perm.info.sac_fetch_life:
+                if view.seats[self.seat].life - perm.info.sac_fetch_life < self.keep_life:
+                    continue
+                self.actor.ok('change_life', {'target_seat': self.seat, 'delta': -perm.info.sac_fetch_life})
             self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'graveyard'})
             names = fetch_lands(self.game.id, self.actor, effect)
             self.say('%s sacrificou %s e %s' % (self.actor.nick, perm.name,
@@ -287,7 +316,8 @@ class Turn:
                 if preview is None:
                     continue
                 taps = plan_taps(preview)
-                plays.append(Play('cast', card, cost=info.cmc + (card.tax if card.zone == 'command' else 0), taps=taps))
+                plays.append(Play('cast', card, cost=info.cmc + (card.tax if card.zone == 'command' else 0), taps=taps,
+                                  prep=tuple(preview.get('bot_prep') or ())))
             if view.creatures(self.seat):
                 for perm in view.of(self.seat):
                     info = perm.info
@@ -305,7 +335,7 @@ class Turn:
             return self.equip(view, play)
         card = play.perm
         info = card.info
-        paid = cast(self.actor, card.id, self.keep_life)
+        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep)
         if paid is None:
             self.skip(card.id)
             return None
@@ -413,6 +443,7 @@ class Turn:
             if gone:
                 self.say('%s descartou %d carta%s (limite de 7 na mão): %s' % (
                     self.actor.nick, len(gone), '' if len(gone) == 1 else 's', ', '.join(card.name for card in gone)))
+        empty_pool(self.game.id, self.seat)
         self.actor.ok('next_turn', {})
         return 'acted'
 
@@ -428,9 +459,14 @@ def mulligans(game_id, seat, rng=None):
     actor = Actor(game_id, gp)
     brain = brain_for(gp.player.bot_level or 'medio', rng or random.Random())
     done = 0
+    try:
+        from realtime.consumers import mulligan_free
+        free = int(mulligan_free(game.players.count()) or 0)
+    except Exception:
+        free = 0
     for _ in range(3):
         view = fresh(game_id, seat)
-        if not brain.wants_mulligan(view.hand, done):
+        if not brain.wants_mulligan(view.hand, done, free=done < free):
             break
         result = actor.act('mulligan', {})
         if not (isinstance(result, dict) and result.get('success')):

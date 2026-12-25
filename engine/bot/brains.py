@@ -21,6 +21,7 @@ Nenhum nivel olha a mao nem a biblioteca de ninguem (view.py so entrega a propri
 """
 import itertools
 import random
+import re
 from dataclasses import dataclass, field, replace
 
 from .combat import can_block, resolve
@@ -285,6 +286,7 @@ class Play:
     value: float = 0.0
     target: object = None     # criatura que recebe o equipamento
     mode: int = None          # modo escolhido de uma magica modal
+    prep: tuple = ()          # mana que o bot ativa a mao antes de pagar (mana.Wallet.with_extras)
 
     @property
     def key(self):
@@ -300,6 +302,51 @@ class Context:
     notes: dict = field(default_factory=dict)
 
 
+# ---------------------------------------------------------------- a mao inicial
+def hand_colors(hand):
+    """Cores que os terrenos da mao geram ('*' = algum gera qualquer cor)."""
+    colors = set()
+    for card in hand:
+        if card.info.is_land:
+            colors |= card.info.land_colors
+            if card.info.land_any:
+                colors.add('*')
+    return colors
+
+
+def color_ok(card, colors):
+    """Da para pagar as cores desta carta com os terrenos da mao?"""
+    if '*' in colors:
+        return True
+    for symbol in re.findall(r'\{([^}]+)\}', card.info.mana_cost or ''):
+        wanted = set(symbol) & set('WUBRG')
+        if wanted and not (wanted & colors) and 'P' not in symbol and '2' not in symbol:
+            return False
+    return True
+
+
+def hand_score(hand):
+    """Nota da mao inicial: terrenos, cores que os terrenos pagam e curva. Quanto maior, melhor."""
+    lands = sum(1 for card in hand if card.info.is_land)
+    size = len(hand)
+    colors = hand_colors(hand)
+    spells = [card for card in hand if not card.info.is_land and card.info.playable]
+    paid = [card for card in spells if color_ok(card, colors)]
+    early = [card for card in paid if card.info.cmc <= lands + 1]
+    ramp = [card for card in paid if 'ramp' in card.info.roles and card.info.cmc <= 3]
+    if lands == 0 or lands == size:
+        return -5.0
+    share = lands / float(size)
+    score = 3.0 if 0.36 <= share <= 0.6 else (1.5 if 0.28 <= share <= 0.72 else -2.0)
+    if spells:
+        score += 2.0 * len(paid) / len(spells)
+    score += 0.75 * min(2, len(early))
+    score += 0.75 * min(1, len(ramp))
+    if lands <= 2 and not early:
+        score -= 1.0
+    return score
+
+
 class Brain:
     level = 'medio'
     hold_value = 0.0          # alvo de remocao precisa valer pelo menos isto
@@ -309,8 +356,8 @@ class Brain:
         self.rng = rng or random.Random()
 
     # ------------------------------------------------------------ mulligan
-    def wants_mulligan(self, hand, done):
-        """hand: lista de Perm (a propria mao). done: mulligans ja feitos."""
+    def wants_mulligan(self, hand, done, free=False):
+        """hand: lista de Perm (a propria mao). done: mulligans ja feitos. free: este nao custa carta."""
         lands = sum(1 for card in hand if card.info.is_land)
         if done >= 2:
             return False
@@ -694,7 +741,7 @@ def legal_targets_all(view, flt, how):
 class Noob(Brain):
     level = 'noob'
 
-    def wants_mulligan(self, hand, done):
+    def wants_mulligan(self, hand, done, free=False):
         lands = sum(1 for card in hand if card.info.is_land)
         return done == 0 and lands == 0 and self.rng.random() < 0.5
 
@@ -792,12 +839,14 @@ class Bom(Brain):
     hold_value = 3.8
     wipe_margin = 3.0
 
-    def wants_mulligan(self, hand, done):
+    def wants_mulligan(self, hand, done, free=False):
+        # Conta terrenos, jogadas baratas e se os terrenos da mao pagam as cores dessas jogadas
         lands = sum(1 for card in hand if card.info.is_land)
         size = len(hand)
+        colors = hand_colors(hand)
         spells = [card for card in hand if not card.info.is_land and card.info.playable]
-        cheap = [card for card in spells if card.info.cmc <= 3]
-        ramp = [card for card in spells if 'ramp' in card.info.roles and card.info.cmc <= 3]
+        cheap = [card for card in spells if card.info.cmc <= 3 and color_ok(card, colors)]
+        ramp = [card for card in cheap if 'ramp' in card.info.roles]
         if done >= 2:
             return lands == 0 or lands == size
         if lands < 2 or lands > 5:
@@ -998,6 +1047,17 @@ class Hard(Bom):
     hold_value = 3.8
     wipe_margin = 3.0
     MAX_SUBSET = 7          # atacantes na busca completa (2^7 conjuntos por oponente)
+
+    def wants_mulligan(self, hand, done, free=False):
+        """Nota da mao (terrenos, cores, curva) contra o preco do mulligan: de graca ele exige mais,
+        e cada carta a menos faz aceitar uma mao pior."""
+        lands = sum(1 for card in hand if card.info.is_land)
+        if lands == 0 or lands == len(hand):
+            return done < 3
+        if done >= 2:
+            return False
+        need = 5.0 if free else (4.0 if done == 0 else 3.0)
+        return hand_score(hand) < need
 
     def target_value(self, view, perm):
         """Valor do alvo pesado pela ameaca do dono (em mesa de 3 ou mais)."""
