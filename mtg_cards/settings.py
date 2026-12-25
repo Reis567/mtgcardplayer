@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     'combos',  # PAGINAS: combos conhecidos (comando import_combos)
     'torneio',  # TORNEIO: mini torneio suico depois do draft
     'draft',   # DRAFT
+    'laboratorio',  # LABORATORIO: fila de trabalho pesado (manage.py trabalhador) e Laboratorio de decks
 ]
 
 # Channels
