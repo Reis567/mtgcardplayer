@@ -11,6 +11,7 @@ urlpatterns = [
     path('game/', include('game.urls')),
     path('ajuda/', include('ajuda.urls')),   # PAGINAS
     path('combos/', include('combos.urls')),   # PAGINAS
+    path('medico/', include('medico.urls')),   # MEDICO
     path('', include('accounts.urls')),
 ]
 
