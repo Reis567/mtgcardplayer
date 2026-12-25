@@ -248,7 +248,7 @@ GAME_ACTIONS = frozenset([
     'face_down', 'commander_damage', 'poison', 'set_title', 'close_game',
     'attach', 'card_note', 'set_daynight', 'undo',
     'named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack',  # CONFORTO
-    'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm',  # AUTOPAY
+    'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm', 'mana_color',  # AUTOPAY
     'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury',  # BOT
 ])
 
@@ -918,9 +918,11 @@ def conforto_state(game, table, on_field, players):
 #   mana_pool        ajuste a mao da propria reserva (somar, tirar, esvaziar)
 #   autopay_preview  calcula o plano de pagamento a partir do estado gravado; nao muda nada
 #   autopay_confirm  recalcula, confere e aplica tudo de uma vez (ou nada)
+#   mana_color       guarda a cor escolhida de uma permanente minha ("mana da cor escolhida")
 # A reserva mora em Game.table_state: mana {assento: {W, U, B, R, G, C}}. Como o desfazer
-# guarda a linha inteira da partida, ela volta junto com as cartas e a vida.
-AUTOPAY_ACTIONS = frozenset(['assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm'])
+# guarda a linha inteira da partida, ela volta junto com as cartas e a vida. A cor escolhida
+# mora em Game.table_state: mana_colors {id da permanente: cor}.
+AUTOPAY_ACTIONS = frozenset(['assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm', 'mana_color'])
 AUTOPAY_KEYS_KEPT = 24
 # Jogadas iguais em sequencia viram uma entrada so no desfazer (virar dez cartas). Dois pagamentos
 # seguidos nao: desfazer devolve um pagamento, nunca dois.
@@ -1009,6 +1011,26 @@ def bot_kick(game_id):
 
 class AutopayAbort(Exception):
     """AUTOPAY: uma das jogadas do pagamento falhou; tudo o que ja tinha sido feito e desfeito."""
+
+
+def autopay_apply_taps(step, plan, seat):
+    """AUTOPAY: executa as fontes de um plano (plan['taps']) pelas acoes de sempre da mesa.
+
+    step(nome, dados) roda uma acao e levanta AutopayAbort se ela falhar. Cada linha do plano diz o
+    que a fonte pede alem de virar: `no_tap` (nao vira), `after` ('sacrifice' vai para o cemiterio,
+    'exile' para o exilio), `gain` (vida ganha). Quem monta o plano sem steps=True so recebe viradas.
+    """
+    for tap in plan['taps']:
+        if not tap.get('no_tap'):
+            if step('tap_card', {'object_id': tap['id']}).get('is_tapped') is not True:
+                raise AutopayAbort('tap_card')
+    if plan['life_loss']:
+        step('change_life', {'target_seat': seat, 'delta': -plan['life_loss']})
+    if plan.get('life_gain'):
+        step('change_life', {'target_seat': seat, 'delta': plan['life_gain']})
+    for tap in plan['taps']:
+        if tap.get('after') in ('sacrifice', 'exile'):
+            step('move_card', {'object_id': tap['id'], 'zone': 'graveyard' if tap['after'] == 'sacrifice' else 'exile'})
 
 
 def autopay_state(game, table, players):
@@ -1814,10 +1836,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             saved_notes = table_now.get('notes') or {}
             attachments = {child: host for child, host in saved_links.items() if child in on_field and host in on_field}
             notes = {card_id: text for card_id, text in saved_notes.items() if card_id in on_field}
-            if len(attachments) != len(saved_links) or len(notes) != len(saved_notes):
+            # AUTOPAY: a cor escolhida tambem so vale enquanto a carta esta no campo (ao voltar, escolhe-se de novo)
+            saved_colors = _as_dict(table_now.get('mana_colors'))
+            colors_gone = any(card_id not in on_field for card_id in saved_colors)
+            if len(attachments) != len(saved_links) or len(notes) != len(saved_notes) or colors_gone:
                 def prune(table):
                     table['attach'] = {c: h for c, h in (table.get('attach') or {}).items() if c in on_field and h in on_field}
                     table['notes'] = {c: t for c, t in (table.get('notes') or {}).items() if c in on_field}
+                    if table.get('mana_colors'):
+                        table['mana_colors'] = {c: m for c, m in _as_dict(table['mana_colors']).items() if c in on_field}
                 update_table(game.id, prune)
             # PENDENCIAS: arte de ficha que ja nao existe sai do que e guardado
             saved_art = table_now.get('token_art') or {}
@@ -3973,6 +4000,37 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 log('manual', f"{nick} ajustou a reserva de mana: {shown}", {'mana_pool': after})
             return {'success': True, 'seat': seat, 'pool': after}
 
+        if action == 'mana_color':
+            # A cor que o jogador escolheu quando a permanente entrou (Coldsteel Heart, Utopia Sprawl):
+            # a mesa nao tem como saber, entao o dono diz. Vazio apaga.
+            from engine.assist.costs import COLORS
+            target_id = data.get('object_id')
+            color = data.get('color') if data.get('color') in COLORS else ''
+            target = GameObject.objects.select_related('card').filter(
+                id=target_id, game=game, zone='battlefield').first() if isinstance(target_id, str) and _ID_RE.fullmatch(target_id) else None
+            if target is None or target.is_face_down or target.controller_id != game_player.id:
+                return refuse('gone', 'Essa carta não está no seu campo.')
+            target_key = str(target.id)
+
+            def change_color(table):
+                saved = {key: value for key, value in _as_dict(table.get('mana_colors')).items() if value in COLORS}
+                before = saved.get(target_key, '')
+                if color:
+                    saved[target_key] = color
+                else:
+                    saved.pop(target_key, None)
+                if len(saved) > 400:
+                    saved = dict(list(saved.items())[-400:])
+                table['mana_colors'] = saved
+                return before
+            before = update_table(self.game_id, change_color)
+            if before != color:
+                names = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
+                shown = public_name(target)
+                log('manual', f"{nick} marcou a cor escolhida de {shown}: {names[color]}" if color
+                    else f"{nick} apagou a cor escolhida de {shown}", {'mana_color': target_key, 'color': color})
+            return {'success': True, 'object_id': target_key, 'color': color}
+
         # ---- previa e confirmacao do pagamento
         object_id = data.get('object_id')
         if not isinstance(object_id, str) or not _ID_RE.fullmatch(object_id):
@@ -3992,18 +4050,19 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             obj = GameObject.objects.select_related('card').filter(id=object_id, game=game).first()
             if obj is None or assist_table.spell_of(obj, game_player) is None:
                 return None, None, None
-            found = assist_table.gather(game, game_player, obj)
+            found = assist_table.gather(game, game_player, obj, amounts=request['amounts'], steps=True)
             preview = build_preview(found['spell'], request, found['pool'], found['sources'],
                                     rules=found['rules'], life=found['life'], identity=found['identity'],
-                                    blockers=found['blockers'], no_life=found['no_life'])
+                                    blockers=found['blockers'], no_life=found['no_life'], steps=True, needs=found['needs'])
             preview.update(rev=found['rev'], warnings=found['warnings'], unrecognized=found['unrecognized'],
                            cost_warnings=found['cost_warnings'], partial=found['partial'],
-                           alt_costs=found['alt_costs'], held=found['held'], zone=obj.zone, req=req)
+                           alt_costs=found['alt_costs'], held=found['held'], zone=obj.zone, req=req,
+                           boosters=found['boosters'], ask_color=found['ask_color'])
             return obj, found, preview
 
         obj, found, preview = read_preview()
         if preview is None:
-            return refuse('gone', 'Essa carta não está mais na sua mão nem na zona de comando.', req=req)
+            return refuse('gone', 'Essa carta não está mais num lugar de onde você possa conjurá-la.', req=req)
 
         if action == 'autopay_preview':
             return {'success': True, 'private': True, 'preview': preview, 'req': req}
@@ -4034,11 +4093,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         try:
             with transaction.atomic():
-                for tap in plan['taps']:
-                    if step('tap_card', {'object_id': tap['id']}).get('is_tapped') is not True:
-                        raise AutopayAbort('tap_card')
-                if plan['life_loss']:
-                    step('change_life', {'target_seat': seat, 'delta': -plan['life_loss']})
+                autopay_apply_taps(step, plan, seat)
                 pool_after = clean_pool(plan['pool_after'])
 
                 def change_pool(table):
@@ -4050,18 +4105,40 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if row:
                     move['row'] = row
                 step('move_card', move)
-                if face.is_back:
+                cost = preview['cost']
+                if face.is_back or cost['alt'] == 'disturb':
                     step('flip_card', {'object_id': object_id})
                 names = [tap['name'] for tap in plan['taps']]
                 text = f"{nick} pagou {plan['mana_used']} por {face.name} com o Auto-Pay"
-                if names:
+                how = list(cost['chosen']) + ([f"Delve {cost['delve']['value']}"] if cost['delve'] and cost['delve']['value'] else [])
+                if obj.zone == 'graveyard':
+                    how.insert(0, 'do cemitério')
+                if how:
+                    text += f" ({', '.join(how)})"
+
+                def listed(taps):
                     # Fontes iguais juntas ("3 Island"): a linha diz tudo sem ser cortada
                     counted = {}
-                    for name in names:
-                        counted[name] = counted.get(name, 0) + 1
+                    for tap in taps:
+                        counted[tap['name']] = counted.get(tap['name'], 0) + 1
                     parts = [name if amount == 1 else f'{amount} {name}' for name, amount in counted.items()]
                     rest = sum(list(counted.values())[12:])
-                    text += ': virou ' + ', '.join(parts[:12]) + (f' e mais {rest}' if rest else '')
+                    return ', '.join(parts[:12]) + (f' e mais {rest}' if rest else '')
+                turned = [tap for tap in plan['taps'] if not tap.get('after') and not tap.get('helper')]
+                helped = [tap for tap in plan['taps'] if tap.get('helper')]
+                gone = [tap for tap in plan['taps'] if tap.get('after') == 'sacrifice']
+                exiled = [tap for tap in plan['taps'] if tap.get('after') == 'exile']
+                done_parts = []
+                if turned:
+                    done_parts.append('virou ' + listed(turned))
+                if helped:
+                    done_parts.append(('convocou com ' if helped[0]['helper'] == 'convoke' else 'improvisou com ') + listed(helped))
+                if gone:
+                    done_parts.append('sacrificou ' + listed(gone))
+                if exiled:
+                    done_parts.append('exilou da mão ' + listed(exiled))
+                if done_parts:
+                    text += ': ' + '; '.join(done_parts)
                 if plan['pool_used']:
                     text += f" (usou {pool_text(plan['pool_used'])} da reserva)"
                 if plan['life_loss']:

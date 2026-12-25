@@ -163,7 +163,8 @@ def shown(text, name):
 
 def ability_context(game, game_player, obj, ability):
     """O que a previa de uma habilidade precisa, lido do banco agora. Devolve (perm, found, blocked, rev)."""
-    found = gather(game, game_player)
+    # paid: Signet e terreno de filtro tambem pagam habilidade (build_preview conta o custo de ativacao deles)
+    found = gather(game, game_player, paid=True)
     info = face(obj)
     types = front_types(info['type_line'])
     blocked = ''

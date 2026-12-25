@@ -375,6 +375,10 @@ CARDS = {
         'If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background (You can have a Background as a second commander.)', ''),
     'Archfiend of Ifnir': ('Creature \u2014 Demon',
         'Flying\nWhenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control.\nCycling {2} ({2}, Discard this card: Draw a card.)', ''),
+    'Gruul Signet': ('Artifact',
+        '{1}, {T}: Add {R}{G}.', ''),
+    'Fire-Lit Thicket': ('Land',
+        '{T}: Add {C}.\n{R/G}, {T}: Add {R}{R}, {R}{G}, or {G}{G}.', ''),
 }
 
 

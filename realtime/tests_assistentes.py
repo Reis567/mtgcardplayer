@@ -1666,6 +1666,37 @@ class ManaEffectTests(AssistentesBase):
         self.assertEqual(self.pool(), {'U': 1})
 
 
+class PaidSourceTests(AssistentesBase):
+    """Fonte com custo de ativacao (Signet, terreno de filtro) paga habilidade: a mesa vira as duas."""
+
+    def pay(self, source):
+        witness = self.permanent(self.a, 'Evolution Witness')          # {1}{G}: Adapt 2
+        extra = self.permanent(self.a, source)
+        (land,) = self.lands(self.a, 'Mountain', 1)
+        before = self.snapshot()
+        preview = self.ability(self.a, witness)
+        self.assertTrue(preview['payable'], preview)
+        result = self.activate(self.a, witness, preview)
+        self.assertTrue(result['success'], result)
+        self.assertEqual((self.fresh(extra).is_tapped, self.fresh(land).is_tapped), (True, True))
+        self.assertEqual(self.counters(witness), {'+1/+1': 2})
+        pool = ((Game.objects.get(id=self.game.id).table_state or {}).get('mana') or {}).get(str(self.a.seat_position)) or {}
+        self.assertEqual(sum(pool.values()), 0)                       # {1} entrou, {R}{G} pagou tudo
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.snapshot()[0], before[0])
+
+    def test_gruul_signet(self):
+        self.pay('Gruul Signet')
+
+    def test_terreno_de_filtro(self):
+        self.pay('Fire-Lit Thicket')
+
+    def test_signet_sem_o_um_nao_paga(self):
+        witness = self.permanent(self.a, 'Evolution Witness')
+        self.permanent(self.a, 'Gruul Signet')
+        self.assertFalse(self.ability(self.a, witness)['payable'])
+
+
 class BoostedCounterTests(AssistentesBase):
     """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
 

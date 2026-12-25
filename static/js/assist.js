@@ -55,6 +55,25 @@ const AP = (function () {
         return null;
     }
 
+    // Conjurar do cemiterio: so a carta minha com um custo que permita, e so quando o jogador pede (menu ou
+    // janela da carta). Arrastar do cemiterio para o campo continua sendo reanimar, sem painel nenhum.
+    const GRAVE_WORDS = /^(?:Flashback|Escape|Disturb|Jump-start|Retrace|Harmonize|Mayhem)(?:[ \u2014]|$)/m;
+
+    function graveCard(id) {
+        const zones = gameState && gameState.zones_data && gameState.zones_data[mySeat];
+        const card = ((zones && zones.graveyard) || []).find(item => item.id === id);
+        return card && GRAVE_WORDS.test(card.oracle_text || '') ? { card, zone: 'graveyard' } : null;
+    }
+
+    function castable(id) {
+        return myCard(id) || graveCard(id);
+    }
+
+    function openFromGrave(id) {
+        closeZoneViewer();
+        open(id, {});
+    }
+
     function isLand(card) {
         return /\bland\b/i.test(String(card.type_line || '').split(' // ')[0]);
     }
@@ -74,6 +93,15 @@ const AP = (function () {
     function poolSymbols(pool) {
         return TYPES.filter(mana => pool[mana] > 0).map(mana =>
             `<span class="ap-m">${symbols([mana])}${pool[mana] > 1 ? `<b>${Number(pool[mana])}</b>` : ''}</span>`).join('');
+    }
+
+    // Mana de uma fonte: ate quatro simbolos por extenso; mais do que isso, um de cada tipo com a quantidade
+    function manaList(list) {
+        list = list || [];
+        if (list.length <= 4) return symbols(list);
+        const count = {};
+        list.forEach(mana => { count[mana] = (count[mana] || 0) + 1; });
+        return poolSymbols(count);
     }
 
     function plural(count, one, many) {
@@ -149,9 +177,9 @@ const AP = (function () {
 
     function open(id, opts) {
         if (IS_SPECTATOR || !gameState) return;
-        const found = myCard(id);
+        const found = castable(id);
         if (!found) {
-            showToast('Essa carta não está na sua mão nem na zona de comando.');
+            showToast('Essa carta não está num lugar de onde você possa conjurá-la.');
             return;
         }
         if (!online()) {
@@ -175,7 +203,7 @@ const AP = (function () {
         pay = {
             id, card: found.card, zone: found.zone, row: (opts && opts.row) || null, move: (opts && opts.move) || null,
             key: newKey(), root, shade,
-            request: { face: 0, x: 0, adjust: 0, phyrexian: [], sources: null, choices: {}, prefer: 'safe' },
+            request: { face: 0, x: 0, adjust: 0, phyrexian: [], sources: null, choices: {}, amounts: {}, extras: {}, delve: 0, prefer: 'safe' },
             preview: null, req: 0, confirmReq: 0, loading: true, busy: false, edit: false, note: '', error: '', timer: null,
         };
         document.body.appendChild(shade);
@@ -215,7 +243,7 @@ const AP = (function () {
         pay.request = {
             face: preview.face || 0, x: asked.x || 0, adjust: asked.adjust || 0, phyrexian: asked.phyrexian || [],
             sources: Array.isArray(asked.sources) ? asked.sources : null, choices: asked.choices || {},
-            prefer: asked.prefer === 'few' ? 'few' : 'safe',
+            amounts: asked.amounts || {}, extras: asked.extras || {}, delve: asked.delve || 0, prefer: asked.prefer === 'few' ? 'few' : 'safe',
         };
         pay.loading = false;
     }
@@ -236,7 +264,9 @@ const AP = (function () {
         const before = pay.preview && pay.preview.sig;
         takePreview(result.preview);
         pay.error = '';
-        if (pay.quiet && before && before !== result.preview.sig) pay.note = 'A mesa mudou: o pagamento foi recalculado.';
+        // (a cor escolhida que eu mesmo acabei de marcar tambem muda a mesa: ai nao e novidade)
+        if (pay.quiet && !pay.mine && before && before !== result.preview.sig) pay.note = 'A mesa mudou: o pagamento foi recalculado.';
+        pay.mine = false;
         paint();
     }
 
@@ -344,7 +374,51 @@ const AP = (function () {
         else if (act === 'confirm') confirmPay();
         else if (act === 'manual') payByHand();
         else if (act === 'edit') { pay.edit = !pay.edit; paint(); }
-        else if (act === 'face') change({ face: Number(el.dataset.face) || 0, x: 0, adjust: 0, phyrexian: [], sources: null, choices: {}, prefer: 'safe' });
+        else if (act === 'face') change({ face: Number(el.dataset.face) || 0, x: 0, adjust: 0, phyrexian: [], sources: null, choices: {}, extras: {}, delve: 0, prefer: 'safe' });
+        else if (act === 'extra') {
+            // custo que o jogador escolhe: um alternativo por vez (Overload) e os opcionais a mais (Kicker)
+            const options = (pay.preview && pay.preview.cost && pay.preview.cost.options) || [];
+            const option = options.find(item => item.key === el.dataset.key);
+            if (!option) return;
+            const extras = Object.assign({}, pay.request.extras);
+            const now = Number(extras[option.key]) || 0;
+            const next = option.repeat ? Math.max(0, Math.min(20, now + Number(el.dataset.step))) : (now ? 0 : 1);
+            if (option.kind === 'alt') options.forEach(item => { if (item.kind === 'alt') delete extras[item.key]; });
+            if (next) extras[option.key] = next;
+            else delete extras[option.key];
+            const patch = { extras, phyrexian: [], sources: null, choices: {} };
+            if (option.kind === 'alt') patch.x = 0;
+            change(patch);
+        }
+        else if (act === 'delve') {
+            const cost = (pay.preview && pay.preview.cost && pay.preview.cost.delve) || { max: 0 };
+            const now = pay.request.delve || 0;
+            change({ delve: el.dataset.step === 'max' ? cost.max : Math.max(0, Math.min(40, now + Number(el.dataset.step))), sources: null, choices: {} });
+        }
+        else if (act === 'offer') {
+            // as fontes que ficaram esperando (ficha de sacrificar, criatura que acabou de entrar, carta da mao) fecham a conta
+            const offer = pay.preview && pay.preview.offer;
+            if (offer) change({ sources: offer.sources.slice(), choices: Object.assign({}, offer.choices) });
+        }
+        else if (act === 'amount') {
+            // quantidade de uma fonte que conta coisas da mesa (Gaea's Cradle): o jogador corrige a contagem
+            const amounts = Object.assign({}, pay.request.amounts);
+            if (el.dataset.step === 'reset') delete amounts[el.dataset.id];
+            else amounts[el.dataset.id] = Math.max(0, Math.min(60, (Number(el.dataset.now) || 0) + Number(el.dataset.step)));
+            change({ amounts });
+        }
+        else if (act === 'color') {
+            // "mana da cor escolhida": a mesa nao sabe a cor, o dono diz (fica guardada na carta, para todos)
+            const color = el.dataset.on === '1' ? '' : el.dataset.color;
+            if (sendActionBase('mana_color', { object_id: el.dataset.id, color })) {
+                pay.mine = true;
+                pay.loading = true;
+                paint();
+                // a mesa responde com o estado novo, e o painel refaz a conta; se nao vier, refaz assim mesmo
+                clearTimeout(pay.timer);
+                pay.timer = setTimeout(() => { if (pay && !pay.busy) ask(true); }, 900);
+            }
+        }
         // (sobre o pedido, nao sobre a previa: dois cliques seguidos somam dois)
         else if (act === 'x') change({ x: Math.max(0, Math.min(99, (pay.request.x || 0) + Number(el.dataset.step))) });
         else if (act === 'adjust') change({ adjust: Math.max(-30, Math.min(30, (pay.request.adjust || 0) + Number(el.dataset.step))) });
@@ -393,9 +467,38 @@ const AP = (function () {
         return `${sign} ${UI.mana(`{${Math.abs(amount)}}`)}`;
     }
 
+    // Custos que o jogador escolhe: Kicker, Overload, "em vez de pagar"... Do cemiterio, por qual custo sai.
+    function optionRows(cost) {
+        const list = cost.options || [];
+        const lastAlt = cost.zone === 'graveyard' && list.filter(option => option.kind === 'alt' && !option.off).length < 2;
+        return list.map(option => {
+            const price = option.cost ? UI.mana(option.cost) : (option.kind === 'alt' ? 'sem mana' : '');
+            const small = option.off || option.note;
+            const text = `<span>${esc(option.label)} <b class="ap-price">${option.kind === 'add' ? '+ ' : ''}${price}</b>${small ? `<small>${esc(small)}</small>` : ''}</span>`;
+            const key = esc(option.key);
+            if (option.repeat) {
+                return `<div class="ap-line">${text}<span class="ap-step">
+                    <button type="button" class="ap-mini" data-act="extra" data-key="${key}" data-step="-1" ${option.count > 0 ? '' : 'disabled'} aria-label="${esc(option.label)}: menos 1">${UI.icon('minus')}</button>
+                    <b>${Number(option.count)}</b>
+                    <button type="button" class="ap-mini" data-act="extra" data-key="${key}" data-step="1" ${option.count < 20 && !option.off ? '' : 'disabled'} aria-label="${esc(option.label)}: mais 1">${UI.icon('plus')}</button></span></div>`;
+            }
+            const fixed = option.off || (lastAlt && option.kind === 'alt' && option.count);
+            return `<div class="ap-line${option.off ? ' is-off' : ''}">${text}
+                <button type="button" class="ap-check${option.count ? ' is-on' : ''}" data-act="extra" data-key="${key}" ${fixed ? 'disabled' : ''}
+                    aria-pressed="${!!option.count}" aria-label="${option.count ? 'Não pagar' : 'Pagar'} ${esc(option.label)}">${UI.icon('check')}</button></div>`;
+        });
+    }
+
+    // O que a opcao escolhida pede e a mesa nao faz
+    function todoNote(cost) {
+        const list = (cost && cost.todo) || [];
+        if (!list.length) return '';
+        return note(`<b>Fica com você:</b> ${list.map(item => `${esc(item.label)}: ${esc(item.text)}`).join('. ')}.`, false, 'hand-palm');
+    }
+
     function costRows(preview) {
         const cost = preview.cost;
-        const rows = [];
+        const rows = optionRows(cost);
         if (cost.x_count) {
             const max = cost.x_max;
             const hint = max === undefined ? '' : `<small>com as fontes sugeridas, até ${Number(max)}</small>`;
@@ -415,6 +518,19 @@ const AP = (function () {
         (cost.rules || []).forEach(rule => {
             rows.push(`<div class="ap-line"><span>${esc(rule.name)}</span><span class="ap-amount">${generic(rule.amount)}</span></div>`);
         });
+        (cost.reducers || []).forEach(item => {
+            rows.push(`<div class="ap-line"><span>${esc(item.name)}</span><span class="ap-amount">${generic(item.amount)}</span></div>`);
+        });
+        if (cost.delve) {
+            const { value, max } = cost.delve;
+            rows.push(`<div class="ap-line"><span>Delve<small>cada carta exilada do seu cemitério paga ${UI.mana('{1}')}; dá para usar até ${Number(max)}</small></span>
+                <span class="ap-step">
+                    <button type="button" class="ap-mini" data-act="delve" data-step="-1" ${value > 0 ? '' : 'disabled'} aria-label="Delve: menos 1">${UI.icon('minus')}</button>
+                    <b>${Number(value)}</b>
+                    <button type="button" class="ap-mini" data-act="delve" data-step="1" ${value < max ? '' : 'disabled'} aria-label="Delve: mais 1">${UI.icon('plus')}</button>
+                    <button type="button" class="ap-mini" data-act="delve" data-step="max" ${value < max ? '' : 'disabled'} aria-label="Delve: usar o máximo">máx.</button>
+                </span></div>`);
+        }
         const adjust = Number(cost.adjust) || 0;
         const shown = adjust > 0 ? `+${adjust}` : (adjust < 0 ? `−${Math.abs(adjust)}` : '0');
         rows.push(`<div class="ap-line"><span>Ajuste do genérico<small>para custo a mais ou a menos que a mesa não calcula</small></span>${stepper('adjust', shown, adjust > -30, adjust < 30, 'Ajuste do genérico')}</div>`);
@@ -426,6 +542,29 @@ const AP = (function () {
         if (item.damage) parts.push(`causa ${Number(item.damage)} de dano a você`);
         if (item.life) parts.push(`custa ${Number(item.life)} de vida`);
         return parts.length ? `<span class="ap-hurt">${parts.join(' e ')}</span>` : '';
+    }
+
+    // O que acontece com a fonte: virar, pagar o custo de ativacao, sacrificar, exilar da mao.
+    // Perder a carta aparece com destaque (vermelho quando e coisa de valor, que so entra por escolha).
+    function tapLine(tap) {
+        if (tap.helper) {
+            const share = tap.mana[0] === 'C' ? UI.mana('{1}') : symbols(tap.mana);
+            return `<span>${tap.helper === 'convoke' ? 'virar para convocar' : 'virar para improvisar'}: paga ${share}</span>`;
+        }
+        const mana = manaList(tap.mana);
+        const paid = tap.cost ? `pagar ${UI.mana(tap.cost)} e ` : '';
+        if (tap.after === 'exile') return `<span class="${tap.explicit ? 'ap-hurt' : 'ap-warn'}">${paid}exilar da sua mão para gerar ${mana}</span>`;
+        if (tap.after === 'sacrifice') {
+            return `<span class="${tap.explicit ? 'ap-hurt' : 'ap-warn'}">${paid}${tap.no_tap ? 'sacrificar' : 'virar e sacrificar'} para gerar ${mana}</span>`;
+        }
+        if (tap.no_tap) return `<span>${paid}gerar ${mana}, sem virar</span>`;
+        return `<span>${paid}virar para gerar ${mana}</span>`;
+    }
+
+    function afterText(option) {
+        if (option.after === 'sacrifice') return 'sacrifica a carta';
+        if (option.after === 'exile') return 'exila a carta da mão';
+        return '';
     }
 
     function pic(image) {
@@ -442,10 +581,13 @@ const AP = (function () {
                 <div class="ap-tap-text"><b>Reserva de mana</b><span>usar ${poolSymbols(plan.pool_used)}</span></div></li>`);
         }
         plan.taps.forEach(tap => {
-            const extra = (tap.notes || []).map(text => `<span class="ap-dim">${esc(text)}</span>`).join('');
+            // (o custo de ativar e o sacrificio ja estao na frase de cima)
+            const extra = (tap.notes || []).filter(text => !(tap.cost && /^custa .* para ativar$/.test(text)) && !(tap.after && text === 'a própria carta é sacrificada'))
+                .map(text => `<span class="ap-dim">${esc(text)}</span>`).join('');
+            const gain = tap.gain ? `<span class="ap-dim">você ganha ${Number(tap.gain)} de vida</span>` : '';
             rows.push(`<li class="ap-tap">${pic(tap.image)}
-                <div class="ap-tap-text"><b>${esc(tap.name)}</b><span>virar para gerar ${symbols(tap.mana)}</span>
-                ${hurtText(tap)}${tap.warn ? `<span class="ap-warn">${esc(tap.warn)}</span>` : ''}${extra}</div></li>`);
+                <div class="ap-tap-text"><b>${esc(tap.name)}</b>${tapLine(tap)}
+                ${hurtText(tap)}${tap.warn ? `<span class="ap-warn">${esc(tap.warn)}</span>` : ''}${gain}${extra}</div></li>`);
         });
         (plan.life_parts || []).filter(part => part.kind === 'phyrexian').forEach(part => {
             rows.push(`<li class="ap-tap"><span class="ap-pic is-life">${UI.icon('heart')}</span>
@@ -454,15 +596,31 @@ const AP = (function () {
         if (!rows.length && plan.payable) rows.push('<li class="ap-tap"><div class="ap-tap-text"><span>Nada a pagar: o custo é zero.</span></div></li>');
         const title = preview.mode === 'custom' ? 'Sua escolha' : (preview.mode === 'few' ? 'Com menos permanentes' : 'Pagamento sugerido');
         let html = rows.length ? `<div><p class="ap-label">${title}</p><div class="ap-box"><ul class="ap-taps">${rows.join('')}</ul></div></div>` : '';
-        if (!plan.payable) html += missingNote(preview);
+        if (!plan.payable) html += missingNote(preview) + offerHtml(preview);
         else if (plan.exhaustive === false) {
             html += note('Há fontes diferentes demais na mesa e o Auto-Pay parou de procurar: este pagamento vale, mas pode haver um melhor. Confira antes de confirmar.');
         }
         return html;
     }
 
+    // A conta nao fecha com o que entra sozinho, mas fecha com fontes que esperam o jogador
+    function offerHtml(preview) {
+        const offer = preview.offer;
+        if (!offer || !(offer.extra || []).length) return '';
+        const names = offer.extra.map(item => {
+            const how = item.after === 'sacrifice' ? 'sacrificar' : (item.after === 'exile' ? 'exilar da mão' : (item.warn || ''));
+            return `${esc(item.name)}${how ? ` <i>(${esc(how)})</i>` : ''}`;
+        }).join(', ');
+        const life = offer.life_loss ? ` · <i class="is-bad">−${Number(offer.life_loss)} de vida</i>` : '';
+        return `<button type="button" class="ap-alt is-offer" data-act="offer">${UI.icon('plus')}
+            <span>Fecha usando também: ${names}<small>toque para ver esse pagamento; nada acontece antes de confirmar${life}</small></span></button>`;
+    }
+
     function missingNote(preview) {
         const plan = preview.plan;
+        if (preview.cost.needs_mode && !(plan.missing || []).length) {
+            return note('<b>Escolha pelo menos um modo.</b> Esta carta não pode ser conjurada sem nenhum: marque em “Custo”.', true);
+        }
         if (plan.exhaustive === false && !plan.life_short) {
             return note(`<b>O Auto-Pay não conseguiu calcular este pagamento: há fontes diferentes demais na mesa.</b>
                 Ele não sabe dizer se falta mana. ${preview.mode === 'custom' ? 'Marque só as fontes que você vai usar' : 'Escolha as fontes em “Alterar pagamento”'} ou pague à mão.`, true);
@@ -505,28 +663,72 @@ const AP = (function () {
             let state = '';
             if (source.tapped) state = '<span class="ap-dim">já virada</span>';
             else if (!source.options.length) state = `<span class="ap-dim">${esc(source.blocked || 'não paga esta carta')}</span>`;
+            else if (source.zone === 'hand') state = '<span class="ap-dim">na sua mão</span>';
             const options = usable ? source.options.map(option => {
                 const active = on && used[source.id] === option.i;
                 const hurt = option.damage || option.life;
-                const title = [hurt ? `perde ${Number(option.damage) + Number(option.life)} de vida` : '', option.spend || ''].filter(Boolean).join(' · ');
-                return `<button type="button" class="ap-mini${active ? ' is-on' : ''}${hurt ? ' is-hurt' : ''}" data-act="opt" data-id="${esc(source.id)}" data-option="${Number(option.i)}"
-                    aria-pressed="${active}" title="${esc(title || 'gerar esta mana')}">${symbols(option.mana)}</button>`;
+                const lost = afterText(option);
+                const title = [option.cost ? `paga ${option.cost} para ativar` : '', lost,
+                    hurt ? `perde ${Number(option.damage) + Number(option.life)} de vida` : '', option.spend || ''].filter(Boolean).join(' · ');
+                const paid = option.cost ? `${UI.mana(option.cost)}${UI.icon('arrow-right')}` : (option.helper ? (option.helper === 'convoke' ? 'convocar ' : 'improvisar ') : '');
+                return `<button type="button" class="ap-mini${active ? ' is-on' : ''}${hurt || (lost && option.explicit) ? ' is-hurt' : ''}" data-act="opt" data-id="${esc(source.id)}" data-option="${Number(option.i)}"
+                    aria-pressed="${active}" title="${esc(title || 'gerar esta mana')}">${paid}${option.helper && option.mana[0] === 'C' ? UI.mana('{1}') : manaList(option.mana)}</button>`;
             }).join('') : '';
+            // o que a fonte pede alem de virar, por escrito (no celular nao ha a dica do mouse)
+            const asks = [];
+            if (usable) {
+                const costly = source.options.filter(option => option.cost);
+                if (costly.length) asks.push(`<span class="ap-dim">${costly.length === source.options.length ? 'tem custo para ativar' : 'a opção com seta tem custo para ativar'}: a mana dele sai das outras fontes</span>`);
+                const lost = source.options.find(option => option.after);
+                if (lost) asks.push(`<span class="${lost.explicit ? 'ap-hurt' : 'ap-warn'}">usar ${afterText(lost)}</span>`);
+                const gain = source.options.find(option => option.gain);
+                if (gain) asks.push(`<span class="ap-dim">você ganha ${Number(gain.gain)} de vida</span>`);
+                const spend = source.options.find(option => option.spend && !option.helper);
+                if (spend) asks.push(`<span class="ap-dim">${esc(spend.spend)}</span>`);
+            }
+            // a mesa contou (Gaea's Cradle, Cabal Coffers): o jogador confere e corrige
+            let count = '';
+            if (source.count && !source.tapped) {
+                const now = Number(source.count.amount) || 0;
+                count = `<div class="ap-count"><span class="ap-dim">${esc(source.count.note || 'quantidade')}</span>
+                    <span class="ap-step">
+                        <button type="button" class="ap-mini" data-act="amount" data-id="${esc(source.id)}" data-now="${now}" data-step="-1" ${now > 0 ? '' : 'disabled'} aria-label="${esc(source.name)}: menos 1">${UI.icon('minus')}</button>
+                        <b>${now}</b>
+                        <button type="button" class="ap-mini" data-act="amount" data-id="${esc(source.id)}" data-now="${now}" data-step="1" ${now < 60 ? '' : 'disabled'} aria-label="${esc(source.name)}: mais 1">${UI.icon('plus')}</button>
+                    </span>
+                    ${source.count.by_hand ? `<button type="button" class="ap-mini" data-act="amount" data-id="${esc(source.id)}" data-step="reset">contar pela mesa</button>` : ''}</div>`;
+            }
+            // "mana da cor escolhida": a mesa pergunta a cor e guarda na carta
+            let colors = '';
+            if ((source.needs_color || source.chosen) && source.zone !== 'hand') {
+                colors = `<div class="ap-count"><span class="${source.chosen ? 'ap-dim' : 'ap-warn'}">${source.chosen ? 'cor escolhida' : 'qual é a cor escolhida?'}</span>
+                    <span class="ap-seg">${TYPES.slice(0, 5).map(color =>
+                        `<button type="button" class="ap-mini${source.chosen === color ? ' is-on' : ''}" data-act="color" data-id="${esc(source.id)}" data-color="${color}" data-on="${source.chosen === color ? 1 : 0}"
+                            aria-pressed="${source.chosen === color}" aria-label="${MANA_NAMES[color]}">${symbols([color])}</button>`).join('')}</span></div>`;
+            }
             const hurts = usable && source.options.every(option => option.damage || option.life)
                 ? `<span class="ap-hurt">virar custa vida</span>` : (usable && source.options.some(option => option.damage || option.life) ? '<span class="ap-dim">contorno vermelho: essa mana custa vida</span>' : '');
             const notes = (source.notes || []).map(text => `<span class="ap-dim">${esc(text)}</span>`).join('')
                 + (source.partial ? '<span class="ap-dim">tem outra habilidade de mana que o Auto-Pay não lê</span>' : '');
             const pin = on && pinned[source.id] !== undefined ? '<span class="ap-dim">mana escolhida por você</span>' : '';
-            return `<li class="ap-tap${usable ? '' : ' is-off'}">
+            return `<li class="ap-tap${usable || count || colors ? '' : ' is-off'}">
                 <button type="button" class="ap-check${on ? ' is-on' : ''}" data-act="src" data-id="${esc(source.id)}" ${usable ? '' : 'disabled'}
                     aria-pressed="${on}" aria-label="${on ? 'Tirar' : 'Usar'} ${esc(source.name)}">${UI.icon('check')}</button>
                 ${pic(source.image)}
-                <div class="ap-tap-text"><b>${esc(source.name)}</b>${state}${options ? `<div class="ap-opts">${options}</div>` : ''}
-                ${hurts}${source.warn ? `<span class="ap-warn">${esc(source.warn)}</span>` : ''}${invalid.has(source.id) ? '<span class="ap-hurt">não pode ser usada agora</span>' : ''}${notes}${pin}</div></li>`;
+                <div class="ap-tap-text"><b>${esc(source.name)}</b>${state}${options ? `<div class="ap-opts">${options}</div>` : ''}${count}${colors}
+                ${asks.join('')}${hurts}${source.warn ? `<span class="ap-warn">${esc(source.warn)}</span>` : ''}${invalid.has(source.id) ? '<span class="ap-hurt">não pode ser usada agora</span>' : ''}${notes}${pin}</div></li>`;
         }).join('');
-        let html = `<div><p class="ap-label">Suas fontes de mana: marque as que vai virar</p><div class="ap-box"><ul class="ap-taps">${rows}</ul></div></div>`;
-        if (preview.plan && !preview.plan.payable) html += missingNote(preview);
+        let html = `<div><p class="ap-label">Suas fontes de mana: marque as que vai usar</p><div class="ap-box"><ul class="ap-taps">${rows}</ul></div></div>`;
+        if (preview.plan && !preview.plan.payable) html += missingNote(preview) + offerHtml(preview);
         return html;
+    }
+
+    // Cartas que o pagamento tira da mesa (ou da mao): ficam no resumo, com nome
+    function lostRow(plan, after, label) {
+        const gone = plan.taps.filter(tap => tap.after === after);
+        if (!gone.length) return '';
+        const bad = gone.some(tap => tap.explicit);
+        return `<span class="ap-k">${label}</span><span class="ap-v${bad ? ' is-bad' : ''}">${esc(gone.map(tap => tap.name).join(', '))}${after === 'exile' ? ' <small>(da mão)</small>' : ''}</span>`;
     }
 
     function summary(preview) {
@@ -538,7 +740,8 @@ const AP = (function () {
         const lethal = plan.lethal ? '<li><b>Você fica sem vida e sai da partida.</b></li>' : '';
         return `<div class="ap-sum">
             <span class="ap-k">Mana</span><span class="ap-v">${UI.mana(plan.mana_used)}</span>
-            <span class="ap-k">Viradas</span><span class="ap-v">${plural(plan.taps.length, 'permanente', 'permanentes')}</span>
+            <span class="ap-k">Viradas</span><span class="ap-v">${plural(plan.taps.filter(tap => !tap.no_tap).length, 'permanente', 'permanentes')}</span>
+            ${lostRow(plan, 'sacrifice', 'Sacrifício')}${lostRow(plan, 'exile', 'Exílio')}
             <span class="ap-k">Vida</span>${life}
             ${effects || lethal ? `<ul class="ap-effects">${lethal}${effects}</ul>` : ''}
         </div>`;
@@ -581,6 +784,12 @@ const AP = (function () {
             const many = preview.held.length > 1;
             html += note(`<b>${esc(preview.held.join(', '))}</b> no campo pode${many ? 'm' : ''} desligar ou trocar a mana de uma permanente, e a mesa não sabe de qual.
                 O Auto-Pay deixou de fora da sugestão as suas fontes que podem ter sido atingidas: em “Alterar pagamento”, marque as que não foram.`, true);
+        }
+        if ((preview.ask_color || []).length) {
+            html += note(`<b>${esc(preview.ask_color.join(', '))}</b> gera${preview.ask_color.length > 1 ? 'm' : ''} mana da cor escolhida e a mesa não sabe qual é. Em “Alterar pagamento”, diga a cor: ela fica guardada na carta.`);
+        }
+        if ((preview.boosters || []).length) {
+            html += note(`Mana a mais já está na conta: <b>${esc(preview.boosters.join(', '))}</b>.`);
         }
         if ((preview.warnings || []).length) {
             html += note(`O Auto-Pay não calcula o efeito de <b>${esc(preview.warnings.join(', '))}</b> na mana. Se ele muda as suas fontes (mana a mais, efeito de uma habilidade já usada), altere o pagamento ou pague à mão.`);
@@ -631,6 +840,7 @@ const AP = (function () {
         html += costRows(preview);
         html += pay.edit ? sourceRows(preview) : planRows(preview);
         if (preview.plan.payable) html += summary(preview);
+        html += todoNote(preview.cost);
         html += alternatives(preview);
         html += warnings(preview);
         return html;
@@ -722,9 +932,9 @@ const AP = (function () {
         if (!pay) return;
         const plan = pay.preview && pay.preview.plan;
         ((plan && plan.taps) || []).forEach(tap => {
-            document.querySelectorAll(`.player-battlefield .card[data-id="${tap.id}"]`).forEach(el => {
+            document.querySelectorAll(`.player-battlefield .card[data-id="${tap.id}"], #myHand .card[data-id="${tap.id}"]`).forEach(el => {
                 el.classList.add('ap-src');
-                if (tap.damage || tap.life) el.classList.add('ap-src-hurt');
+                if (tap.damage || tap.life || (tap.after && tap.explicit)) el.classList.add('ap-src-hurt');
             });
         });
         document.querySelectorAll(`#myHand .card[data-id="${pay.id}"], #commanderCards .card[data-id="${pay.id}"]`).forEach(el => el.classList.add('ap-casting'));
@@ -733,10 +943,10 @@ const AP = (function () {
     // A mesa mudou com o painel aberto: refaz a conta (ou fecha, se a carta saiu da mao)
     function onState() {
         if (!pay) return;
-        if (!myCard(pay.id)) {
+        if (!castable(pay.id)) {
             const waiting = pay.busy;
             close();
-            if (!waiting) showToast('A carta saiu da mão: o pagamento foi fechado.', false);
+            if (!waiting) showToast('A carta saiu de onde estava: o pagamento foi fechado.', false);
             return;
         }
         if (pay.busy || pay.loading) return;
@@ -1028,5 +1238,5 @@ const AP = (function () {
         drawRows();   // MESA: a etiqueta muda de lugar entre a tela larga e a de celular
     });
 
-    return { open, close, toggle, openSettings, openPool, enabled };
+    return { open, close, toggle, openSettings, openPool, enabled, openFromGrave, inGrave: id => !!graveCard(id) };
 })();

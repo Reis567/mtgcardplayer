@@ -310,14 +310,17 @@ class AutopayPaymentTests(AutopayBase):
         self.assertTrue(self.fresh(tapped).is_tapped)       # nao foi "desvirada" pelo pagamento
         self.assertEqual(self.fresh(spell).zone, 'hand')
 
-    def test_12_fetch_e_pedra_com_custo_nao_sao_fonte(self):
+    def test_12_fetch_nao_e_fonte_e_pedra_com_custo_nao_se_paga_sozinha(self):
         self.permanent(self.a, 'Evolving Wilds')
-        self.permanent(self.a, 'Dimir Signet')
+        signet = self.permanent(self.a, 'Dimir Signet')
         spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
         preview = self.preview(self.a, spell)
-        self.assertEqual(preview['sources'], [])
+        # (rodada 4) o Signet e lido, com o custo de ativacao; sem outra mana para ativa-lo, nao ha plano
+        self.assertEqual([(source['id'], [option['cost'] for option in source['options']]) for source in preview['sources']],
+                         [(str(signet.id), ['{1}'])])
         self.assertFalse(preview['plan']['payable'])
-        self.assertEqual(preview['unrecognized'], ['Dimir Signet'])   # o jogador fica sabendo
+        self.assertEqual(preview['plan']['taps'], [])
+        self.assertEqual(preview['unrecognized'], [])
 
     def test_12_fonte_lida_pela_metade_e_fonte_nao_lida_sao_avisadas(self):
         # Achados do testador: a Bloom Tender sumia; o terreno de filtro virava {C} sem aviso nenhum
@@ -327,11 +330,15 @@ class AutopayPaymentTests(AutopayBase):
         spell = self.in_hand(self.a, 'Counterspell', '{U}{U}', 'Instant', colors='U')
         preview = self.preview(self.a, spell)
         self.assertEqual(preview['unrecognized'], ['Bloom Tender'])
-        self.assertEqual(preview['partial'], ['Mystic Gate'])
-        self.assertFalse(preview['plan']['payable'])       # o filtro nao e adivinhado: fica para o jogador
+        # (rodada 4) o terreno de filtro e lido por inteiro: a Ilha paga {W/U} e ele gera {U}{U}
+        self.assertEqual(preview['partial'], [])
+        self.assertTrue(preview['plan']['payable'])
         entry = [source for source in preview['sources'] if source['id'] == str(gate.id)][0]
-        self.assertTrue(entry['partial'])
-        self.assertEqual([option['mana'] for option in entry['options']], [['C']])
+        self.assertFalse(entry['partial'])
+        self.assertEqual([(option['mana'], option['cost']) for option in entry['options']],
+                         [(['C'], ''), (['W', 'W'], '{W/U}'), (['W', 'U'], '{W/U}'), (['U', 'U'], '{W/U}')])
+        self.assertEqual([(tap['name'], tap['mana']) for tap in preview['plan']['taps']],
+                         [('Island', ['U']), ('Mystic Gate', ['U', 'U'])])
 
     def test_genericos_gastam_primeiro_a_cor_de_fora_do_deck(self):
         # Comandante azul e vermelho: a Forest so paga generico, entao sai antes das Island
@@ -464,6 +471,7 @@ class AutopayPaymentTests(AutopayBase):
         entry = preview['sources'][0]
         self.assertEqual((entry['kind'], entry['auto']), ('creature', False))
         self.assertIn('enjoo', entry['warn'])
+        self.assertNotIn('offer', preview)      # fonte em duvida nao e oferecida: so o jogador sabe se ela pode virar
         # O jogador pode escolher usar assim mesmo (pressa dada por outra carta, por exemplo)
         chosen = self.preview(self.a, spell, sources=[str(elves.id)])
         self.assertTrue(chosen['plan']['payable'])
@@ -651,14 +659,24 @@ class AutopayTableEffectTests(AutopayBase):
             self.assertEqual(self.snapshot(), before)
             effect.delete()
 
-    def test_mana_a_mais_so_avisa(self):
+    def test_mana_a_mais_entra_na_conta_e_o_que_nao_e_lido_so_avisa(self):
         self.permanent(self.a, 'Island')
         spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
         self.permanent(self.a, "Mirari's Wake")
         preview = self.preview(self.a, spell)
         self.assertIsNone(preview['manual'])
         self.assertTrue(preview['plan']['payable'])
-        self.assertEqual((preview['warnings'], preview['held']), (["Mirari's Wake"], []))
+        # (rodada 4) a frase exata do Mirari's Wake e somada: a Ilha gera {U}{U} e a sobra vai para a reserva
+        self.assertEqual((preview['warnings'], preview['held'], preview['boosters']), ([], [], ["Mirari's Wake"]))
+        self.assertEqual(preview['plan']['taps'][0]['mana'], ['U', 'U'])
+        self.assertEqual(preview['plan']['leftover'], {'U': 1})
+        other = GameObject.objects.create(
+            game=self.game, owner=self.a, controller=self.a, zone='battlefield',
+            card=card('Caged Sun', 'Artifact', text='As this artifact enters, choose a color.\nCreatures you control of the '
+                      'chosen color get +1/+1.\nWhenever a land\'s ability causes you to add one or more mana of the '
+                      'chosen color, add an additional one mana of that color.'))
+        self.assertEqual(self.preview(self.a, spell)['warnings'], ['Caged Sun'])
+        other.delete()
 
     def test_aura_que_pode_estar_numa_fonte_minha_a_tira_da_sugestao(self):
         # AUTOPAY-15: a mesa nao guarda em que permanente a aura esta. O que ela pode ter atingido fica

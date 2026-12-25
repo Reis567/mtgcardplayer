@@ -207,11 +207,195 @@ def _starts_with_keyword(line, keywords):
     return None
 
 
-def cost_notes(oracle_text):
+# ---------------------------------------------------------------- custos que o jogador escolhe
+# Custo opcional a mais (Kicker) e custo alternativo (Overload, Flashback) escritos na carta com um
+# valor de mana: viram OPCOES que o jogador liga no painel. So a linha inteira, no formato da
+# palavra-chave; o que nao e mana (sacrificar, exilar, descartar) fica dito em `note`, para o jogador
+# fazer a mao. O que nao casa aqui continua so como aviso (cost_notes).
+_MANA = r'((?:\{[^{}]+\})+)'
+
+
+@dataclass(frozen=True)
+class CostOption:
+    key: str            # identifica a opcao no pedido da tela ('kicker', 'overload', 'spree1'...)
+    kind: str           # 'add': soma ao custo | 'alt': entra no lugar do custo de mana
+    label: str          # nome na tela
+    cost: str = ''      # mana, em simbolos ('' = nenhuma mana)
+    repeat: bool = False    # pode ser pago varias vezes (Multikicker, Replicate, Squad)
+    zone: str = ''      # '' = da mao ou da zona de comando; 'graveyard' = so do cemiterio
+    note: str = ''      # o que a opcao pede ou causa e a mesa NAO faz: o jogador resolve a mao
+    keyword: str = ''   # a palavra da carta (o aviso generico dela deixa de aparecer)
+    needs: str = ''     # condicao que a mesa confere: 'commander' (controlar um comandante)
+
+
+def _plain(line):
+    """A linha sem o texto de lembrete."""
+    return re.sub(r'\s*\([^()]*\)', '', line).strip()
+
+
+# (palavra, repete, o que a mesa nao faz)
+_ADD_KEYWORDS = (
+    ('Kicker', False, ''),
+    ('Multikicker', True, ''),
+    ('Buyback', False, 'a carta volta para a sua mão ao resolver'),
+    ('Entwine', False, ''),
+    ('Offspring', False, 'ao entrar, crie a ficha 1/1 cópia dela'),
+    ('Squad', True, 'ao entrar, crie uma ficha cópia para cada vez paga'),
+    ('Replicate', True, 'copie a mágica uma vez para cada vez paga'),
+    ('Escalate', True, 'uma vez para cada modo além do primeiro'),
+)
+_ALT_KEYWORDS = (
+    ('Overload', ''),
+    ('Evoke', 'ela é sacrificada ao entrar'),
+    ('Dash', 'volta para a sua mão no fim do turno'),
+    ('Blitz', 'é sacrificada no fim do turno'),
+    ('Bestow', 'entra como Aura encantando uma criatura'),
+    ('Cleave', ''),
+    ('Mutate', 'vai para cima ou para baixo de uma criatura sua'),
+    ('Warp', 'é exilada no fim do turno'),
+    ('Miracle', 'só ao comprá-la, se for a primeira carta comprada no turno'),
+    ('Spectacle', 'só se um oponente perdeu vida neste turno'),
+    ('Prowl', 'só se a condição de Prowl valeu neste turno'),
+    ('Surge', 'só se você ou um companheiro já conjurou outra mágica neste turno'),
+    ('Freerunning', 'só se a condição de Freerunning valeu neste turno'),
+    ('Emerge', 'sacrifique uma criatura e desconte o valor de mana dela no ajuste do genérico'),
+    ('Web-slinging', 'devolva uma criatura virada sua para a mão'),
+    ('Sneak', 'devolva um atacante não bloqueado para a mão'),
+)
+_GRAVE_KEYWORDS = (
+    ('Flashback', 'exile a carta depois de resolver'),
+    ('Disturb', 'entra transformada; se fosse para o cemitério, exile-a'),
+    ('Harmonize', 'exile a carta depois de resolver; virar uma criatura reduz o custo (use o ajuste do genérico)'),
+    ('Mayhem', 'só se você a descartou neste turno'),
+)
+_KICKER_TWO = re.compile(r'^Kicker %s and/or %s$' % (_MANA, _MANA))
+_PROTOTYPE = re.compile(r'^Prototype %s \u2014 \S+$' % _MANA)
+_IMPENDING = re.compile(r'^Impending (\d+)\u2014%s$' % _MANA)
+_STRIVE = re.compile(r'^Strive \u2014 This spell costs %s more to cast for each target beyond the first\.$' % _MANA)
+_MORE_PER_TARGET = re.compile(r'^This spell costs %s more to cast for each target beyond the first\.$' % _MANA)
+_SPREE = re.compile(r'^\+ %s \u2014 (.+)$' % _MANA)
+_ESCAPE = re.compile(r'^Escape\u2014%s, (Exile \w+ other cards from your graveyard)\.$' % _MANA)
+_DASHED = re.compile(r'^(Flashback|Evoke)\u2014(?:%s, )?([^{}]+)\.$' % _MANA)
+_RATHER = re.compile(r"^(?:If [^.]+, )?[Yy]ou may (?:pay %s|(?!cast\b)([^{}.]+?)) rather than pay this spell's mana cost(?: if [^.]+)?\.$" % _MANA)
+_FREE_COMMANDER = re.compile(r'^If you control a commander, you may cast this spell without paying its mana cost\.$')
+
+
+def cost_options(oracle_text, mana_cost=''):
+    """Custos que o jogador escolhe pagar: lista de CostOption, na ordem do texto.
+
+    mana_cost: o custo impresso (Jump-start e Retrace conjuram do cemiterio pelo custo normal).
+    Custo com {X} numa opcao a mais nao e oferecido (seriam dois X diferentes): continua aviso.
+    """
+    found = []
+    spree = 0
+
+    def add(option):
+        cost = parse_cost(option.cost)
+        if cost.unsupported or (option.kind == 'add' and cost.x_count):
+            return
+        if all(option.key != other.key for other in found):
+            found.append(option)
+
+    for raw in (oracle_text or '').split('\n'):
+        line = _plain(raw)
+        if not line:
+            continue
+        match = _KICKER_TWO.match(line)
+        if match:
+            add(CostOption('kicker', 'add', 'Kicker %s' % match.group(1), match.group(1), keyword='Kicker'))
+            add(CostOption('kicker2', 'add', 'Kicker %s' % match.group(2), match.group(2), keyword='Kicker'))
+            continue
+        done = False
+        for word, repeat, note in _ADD_KEYWORDS:
+            match = re.match(r'^%s %s$' % (word, _MANA), line)
+            if match:
+                add(CostOption(word.lower(), 'add', word, match.group(1), repeat=repeat, note=note, keyword=word))
+                done = True
+                break
+        if done:
+            continue
+        match = _STRIVE.match(line) or _MORE_PER_TARGET.match(line)
+        if match:
+            add(CostOption('strive', 'add', 'Alvo além do primeiro', match.group(1), repeat=True,
+                           note='uma vez para cada alvo além do primeiro', keyword='Strive'))
+            continue
+        match = _SPREE.match(line)
+        if match:
+            spree += 1
+            text = match.group(2)
+            add(CostOption('spree%d' % spree, 'add', 'Modo %d: %s' % (spree, text if len(text) <= 60 else text[:57] + '...'),
+                           match.group(1), keyword='Spree'))
+            continue
+        for word, note in _ALT_KEYWORDS:
+            match = re.match(r'^%s %s$' % (word, _MANA), line)
+            if match:
+                add(CostOption(word.lower(), 'alt', word, match.group(1), note=note, keyword=word))
+                done = True
+                break
+        if done:
+            continue
+        match = _PROTOTYPE.match(line)
+        if match:
+            add(CostOption('prototype', 'alt', 'Prototype', match.group(1), keyword='Prototype',
+                           note='entra com a cor e o tamanho do protótipo'))
+            continue
+        match = _IMPENDING.match(line)
+        if match:
+            add(CostOption('impending', 'alt', 'Impending', match.group(2), keyword='Impending',
+                           note='entra com %s marcadores de tempo e não é criatura até o último sair' % match.group(1)))
+            continue
+        for word, note in _GRAVE_KEYWORDS:
+            match = re.match(r'^%s %s$' % (word, _MANA), line)
+            if match:
+                add(CostOption(word.lower(), 'alt', word, match.group(1), zone='graveyard', note=note, keyword=word))
+                done = True
+                break
+        if done:
+            continue
+        match = _ESCAPE.match(line)
+        if match:
+            add(CostOption('escape', 'alt', 'Escape', match.group(1), zone='graveyard', keyword='Escape',
+                           note='à mão: %s' % match.group(2)))
+            continue
+        match = _DASHED.match(line)
+        if match:
+            word = match.group(1)
+            add(CostOption(word.lower(), 'alt', word, match.group(2) or '', keyword=word,
+                           zone='graveyard' if word == 'Flashback' else '',
+                           note='à mão: %s%s' % (match.group(3), '; exile a carta depois de resolver' if word == 'Flashback'
+                                                 else '; ela é sacrificada ao entrar')))
+            continue
+        if line in ('Jump-start', 'Retrace') and mana_cost:
+            add(CostOption(line.lower(), 'alt', line, mana_cost, zone='graveyard', keyword=line,
+                           note='à mão: descarte uma carta; exile esta depois de resolver' if line == 'Jump-start'
+                           else 'à mão: descarte um terreno'))
+            continue
+        if _FREE_COMMANDER.match(line):
+            add(CostOption('free', 'alt', 'Sem pagar o custo de mana', '', needs='commander', keyword='rather',
+                           note='só se você controla um comandante'))
+            continue
+        match = _RATHER.match(line)
+        if match:
+            condition = re.match(r'^If ([^.]+?), you may', line)
+            tail = re.search(r"mana cost if ([^.]+)\.$", line)
+            why = condition.group(1) if condition else (tail.group(1) if tail else '')
+            parts = []
+            if match.group(2):
+                parts.append('à mão: %s' % match.group(2))
+            if why:
+                parts.append('só se: %s' % why)
+            add(CostOption('rather', 'alt', 'Custo alternativo da carta', match.group(1) or '', keyword='rather',
+                           note='; '.join(parts)))
+    return found
+
+
+def cost_notes(oracle_text, skip=()):
     """Avisos sobre custos que nao estao em `mana_cost`: [{'kind', 'text'}].
 
     kind: 'additional' (custo a mais, obrigatorio ou opcional), 'alternative' (outro custo
     no lugar do de mana) ou 'modifier' (a propria carta muda quanto custa).
+    skip: palavras que ja viraram opcao do painel (cost_options) ou que a mesa ja calcula; 'rather'
+    cobre o custo alternativo escrito por extenso.
     """
     notes = []
     seen = set()
@@ -231,19 +415,27 @@ def cost_notes(oracle_text):
             continue
         keyword = _starts_with_keyword(line, _OPTIONAL_KEYWORDS)
         if keyword:
-            add('additional', '%s: custo opcional a mais.' % keyword)
+            if keyword not in skip:
+                add('additional', '%s: custo opcional a mais.' % keyword)
             continue
         keyword = _starts_with_keyword(line, _ALTERNATIVE_KEYWORDS)
         if keyword:
-            add('alternative', '%s: custo alternativo.' % keyword)
+            if keyword not in skip:
+                add('alternative', '%s: custo alternativo.' % keyword)
             continue
         keyword = _starts_with_keyword(line, _MODIFIER_KEYWORDS)
         if keyword:
-            add('modifier', '%s: a carta pode custar menos.' % keyword)
+            if keyword not in skip:
+                add('modifier', '%s: a carta pode custar menos.' % keyword)
+            continue
+        if _SPREE.match(_plain(line)) and 'Spree' in skip:
             continue
         plain = re.sub(r'\([^()]*\)', '', line)
-        if _ALTERNATIVE_TEXT.search(plain) and 'you may' in plain.lower():
-            add('alternative', 'A carta tem um custo alternativo no texto.')
+        if _ALTERNATIVE_TEXT.search(plain) and 'you may' in plain.lower() and 'this spell' in plain.lower():
+            # (sem "this spell" a linha fala de OUTRAS magicas: Rishkar's Expertise, Bolas's Citadel)
+            if 'rather' not in skip:
+                add('alternative', 'A carta tem um custo alternativo no texto.')
         elif _SELF_MODIFIER.search(plain) and plain.lower().startswith('this spell costs'):
-            add('modifier', 'O texto da carta muda o custo dela.')
+            if 'self' not in skip and not ('Strive' in skip and _MORE_PER_TARGET.match(_plain(line))):
+                add('modifier', 'O texto da carta muda o custo dela.')
     return notes
