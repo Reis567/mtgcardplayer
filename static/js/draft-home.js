@@ -5,6 +5,16 @@
     const form = document.getElementById('draft-new');
     if (!form) return;
     const options = JSON.parse(document.getElementById('draft-options').textContent);
+    if (!(options.kinds || []).length || options.ready === false) {
+        // Primeira vez no servidor: o catalogo (colecoes, anos, tribos) ainda esta sendo montado
+        const waiting = document.getElementById('draft-preparing');
+        const look = () => fetch('/draft/api/options/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => r.json())
+            .then(data => { if (data.ready !== false && (data.kinds || []).length) location.reload(); else setTimeout(look, 5000); }).catch(() => setTimeout(look, 8000));
+        form.hidden = true;
+        waiting.hidden = false;
+        setTimeout(look, 4000);
+        return;
+    }
     const $ = selector => form.querySelector(selector);
     const sets = options.sets || [], years = (options.years || []).slice().sort((a, b) => a.year - b.year), tribes = options.tribes || [];
 
@@ -99,6 +109,8 @@
         const k = kind();
         if (k === 'set' && !pick.sets[0]) return 'Escolha uma coleção.';
         if (k === 'tribal' && pick.tribes.length === 1) return 'Escolha pelo menos duas tribos.';
+        const most = options.cube && options.cube.max_seats;
+        if (k === 'cube' && most && Number(form.elements.seats.value) > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
         return '';
     }
     function summary() {
