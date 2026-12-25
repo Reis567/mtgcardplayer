@@ -1,0 +1,8 @@
+<a href="{% url 'pasta' folder.id %}" class="pt-folder" data-folder-card="{{ folder.id }}">
+    <span class="pt-cover{% if not folder.images %} is-empty{% endif %}">{% for image in folder.images %}<img src="{{ image }}" alt="" loading="lazy">{% empty %}{% icon 'folder' %}{% endfor %}</span>
+    <span class="pt-folder-text">
+        <b class="truncate">{{ folder.name }}</b>
+        <span class="pt-sub"><span>{{ folder.count }} carta{{ folder.count|pluralize }}</span>{% if folder.colors %}<span class="mana-row">{{ folder.colors|pips }}</span>{% endif %}{% if owner %}<span class="pt-owner">{% avatar folder.owner 'xs' %} {{ folder.owner.nickname }}</span>{% elif folder.shared %}<span>{% icon 'users' 'icon-sm' %} O grupo vê</span>{% endif %}</span>
+        {% if folder.deck %}<span class="pt-sub truncate">{% icon 'stack' 'icon-sm' %} {{ folder.deck.name }}</span>{% elif folder.commander %}<span class="pt-sub truncate">{% icon 'crown' 'icon-sm' %} {{ folder.commander.name }}</span>{% endif %}
+    </span>
+</a>

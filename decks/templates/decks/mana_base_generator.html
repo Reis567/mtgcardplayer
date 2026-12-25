@@ -263,6 +263,7 @@
                 <span class="card-art">
                     {% if card.image_normal %}<img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy">
                     {% else %}<span class="card-blank">{% icon 'mountains' %}<span>{{ card.name }}</span></span>{% endif %}
+                    <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
                 </span>
                 <div class="card-tile-name truncate">{{ card.name }}</div>
                 <div class="card-tile-meta truncate">{{ card.type_line }}</div>
@@ -281,6 +282,7 @@
                 <span class="card-art">
                     {% if card.image_normal %}<img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy">
                     {% else %}<span class="card-blank">{% icon 'mountains' %}<span>{{ card.name }}</span></span>{% endif %}
+                    <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
                 </span>
                 <div class="card-tile-name truncate">{{ card.name }}</div>
                 <div class="card-tile-meta truncate">{{ card.type_line }}</div>
