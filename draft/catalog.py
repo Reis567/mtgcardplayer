@@ -35,13 +35,13 @@ BANNED = {
     'Jihad', 'Imprison', 'Crusade',
 }
 BAD_LAYOUTS = {'token', 'double_faced_token', 'emblem', 'art_series', 'planar', 'scheme', 'vanguard', 'front_card', 'host', 'augment'}
-_BAD_TYPE = re.compile(r'\b(Conspiracy|Dungeon|Stickers|Attraction|Contraption|Token|Emblem|Plane|Phenomenon|Scheme|Vanguard|Hero|Card)\b')
+_BAD_TYPE = re.compile(r'\b(Conspiracy|Dungeon|Stickers|Attraction|Contraption|Token|Emblem|Plane|Phenomenon|Scheme|Vanguard|Card)\b|^Hero$')
 
 
 def fits_pack(row):
     """A impressao e uma carta de verdade de pacote? row: dict com name, layout, type_line e mana_cost."""
     front = (row['type_line'] or '').split(' // ')[0]
-    if row['name'] in BANNED or row['layout'] in BAD_LAYOUTS or _BAD_TYPE.search(front) or not front:
+    if row['name'] in BANNED or row['layout'] in BAD_LAYOUTS or _BAD_TYPE.search(front.split('\u2014')[0].strip()) or not front:
         return False
     if row['layout'] == 'meld' and not row['mana_cost'] and 'Land' not in front:
         return False              # o resultado da fusao nao e carta: e o verso das duas partes
@@ -171,7 +171,7 @@ def _bars(names, limit):
 
 
 # ---------------------------------------------------------------- anos e tribos
-FLOOR = 34.0              # abaixo disto a carta nao entra em pacote montado por nos (se houver outras)
+FLOOR = 36.0              # abaixo disto a carta nao entra em pacote montado por nos (se houver outras)
 
 
 def year_counts():

@@ -26,8 +26,8 @@ _HARD = re.compile(
     r'|target (player|opponent) sacrifices a creature|each opponent sacrifices a creature'
     r'|(enchanted creature|target creature) can\'t attack or block|enchanted creature can\'t attack'
     r'|gain control of (up to one )?target (?:[a-z\-]+ )?(creature|permanent)|enchanted creature doesn\'t untap|you control enchanted creature'
-    r'|exile target (creature|nonland permanent)|fights? (up to one )?(another )?target creature'
-    r'|deals damage equal to its power to (up to one )?target creature|when enchanted creature|put target creature (?!card).{0,30}(library|graveyard)')
+    r'|exile target (creature(?! card)|nonland permanent)|fights? (up to one )?(another )?target creature'
+    r'|deals damage equal to its power to (up to one )?target creature|put target creature (?!card).{0,30}(library|graveyard)')
 _RESTRICTED = re.compile(r'target (attacking|blocking|tapped|nonblack|non[a-z]+|artifact|legendary|white|blue|black|red|green|creature with)|power \d or (less|greater)|if ')
 _HATE = re.compile(          # so pega uma cor ou uma tribo: metade das partidas nao serve para nada
     r'(destroy|exile|damage to|counter) (all |target |each )(white|blue|black|red|green|[a-z]+walk|wall|artifact creature|legendary)s? ?(creature|permanent|spell|[a-z]+)?'
@@ -156,6 +156,8 @@ def _removal(low):
             value -= 7
         if 'sacrifices' in found or 'doesn\'t untap' in found or 'fight' in found or 'power to' in found:
             value -= 5
+        if 'gain control' in found and 'until end of turn' in low:
+            value = 42
         if 'can\'t attack' in found and 'block' not in found:
             value -= 10
         best = max(best or 0, value)
@@ -174,11 +176,11 @@ def _creature_score(card, low, keywords, cmc):
     body = power * 1.15 + toughness * 0.85
     if star:
         body = max(body, 2 * cmc - 1)
-    score = 42 + 5.0 * max(-3.2, min(3.0, body - (1.9 * cmc + 0.4)))
+    score = 43 + 5.0 * max(-3.2, min(3.0, body - (1.55 * cmc + 0.8))) - (4 if cmc <= 1 else 0)
     for word, value in _KEYWORDS.items():
         if word in keywords:
             if word in ('flying', 'shadow', 'fear', 'intimidate', 'horsemanship', 'unblockable', 'menace', 'double strike'):
-                value = value * (0.4 if power < 1 else 0.8 if power == 1 else 1 if power < 4 else 1.25)
+                value = value * (0.4 if power < 1 else 0.8 if power == 1 else 1 if power < 4 else 1.5)
             score += value
     if "can't be blocked" in low and 'except' not in low:
         score += 6
@@ -225,7 +227,7 @@ def _creature_score(card, low, keywords, cmc):
     if not low.strip():
         score -= 2
     if cmc > 5:
-        score -= (cmc - 5) * 4
+        score -= (cmc - 5) * 3
     if power == 0 and 'defender' not in keywords and not star:
         score -= 4
     return score
@@ -253,24 +255,24 @@ def _spell_score(card, low, cmc, front):
         return kill, REMOVAL
     makes = mana_made(front, card.oracle_text)
     if makes and cmc <= 4 and ('add ' in low or 'land' in low):
-        return (43 if len(makes) > 1 else 35) - (max(0, cmc - 3) * 4) + (4 if cmc <= 2 else 0), FIXER
+        return (39 if len(makes) > 1 else 33) - (max(0, cmc - 3) * 4) + (3 if cmc <= 2 else 0), FIXER
     if pump and 'aura' not in front and 'equipment' not in front:
         return 40 - max(0, cmc - 2) * 4 + (4 if 'draw a card' in low else 0) + (5 if 'creatures you control get' in low else 0), TRICK
     if 'equipment' in front:
         return 41 + (5 if re.search(r'gets \+[2-9]', low) else 0) - max(0, cmc - 2) * 3, OTHER
     if 'aura' in front:
-        return (37 if re.search(r'enchanted creature (gets \+|has)', low) else 27) - max(0, cmc - 2) * 3, OTHER
+        return (33 if re.search(r'enchanted creature (gets \+|has)', low) else 27) - max(0, cmc - 2) * 3, OTHER
     if re.search(r'create[s]? (a|an|two|three|four|five|x|\d+)[^.]*creature token', low):
         return 50 - max(0, cmc - 4) * 3, OTHER
     draw = re.search(r'draw (two|three|four|five|x|\d) cards', low)
     if draw:
-        return 49 - max(0, cmc - 4) * 3 - (12 if 'each player' in low else 0), OTHER
+        return 45 - max(0, cmc - 4) * 3 - (12 if 'each player' in low else 0), OTHER
     if 'counter target' in low:
         return 45 - max(0, cmc - 3) * 3 - (8 if re.search(r'counter target (?!spell)', low) else 0), OTHER
     if re.search(r'return (up to one |up to two |two )?target (?:nonland |attacking )?(creature|permanent)s? to', low):
         return 44 - max(0, cmc - 2) * 3, OTHER
     if re.search(r'return (up to one |up to two |up to three |two )?target creature cards?', low):
-        return 42 - max(0, cmc - 3) * 2, OTHER
+        return (42 if 'battlefield' in low else 36) - max(0, cmc - 3) * 2, OTHER
     if re.search(r'(target (player|opponent)|each opponent) discards', low):
         return 42 - max(0, cmc - 3) * 3, OTHER
     if re.search(r'tap (up to )?(two|three|x|all)|can\'t block this turn', low):
