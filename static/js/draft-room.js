@@ -269,7 +269,7 @@
         const enough = people + bots >= 2;
 
         put(part('art'), e.art ? '<img src="' + esc(e.art) + '" alt="" onerror="this.remove()">' : icon(D.KIND_ICONS[e.kind] || 'cards-three'));
-        put(part('what'), '<p class="d-kind">' + icon(D.KIND_ICONS[e.kind] || 'cards-three') + '<span>' + esc(e.kind_label || 'Draft') + '</span></p><h1>' + esc(e.label || e.name) + '</h1>' +
+        put(part('what'), '<p class="d-kind">' + icon(D.KIND_ICONS[e.kind] || 'cards-three') + '<span>' + esc(e.kind_label || 'Draft') + '</span>' + (e.test ? '<span class="chip chip-kind">' + icon('flask') + ' Teste</span>' : '') + '</p><h1>' + esc(e.label || e.name) + '</h1>' +
             (e.label && e.label !== e.name ? '<p class="dw-name">' + esc(e.name) + '</p>' : ''));
 
         let action;
@@ -316,7 +316,8 @@
             (bots ? choice('Nível dos bots', 'bot_level', e.bot_level, Object.keys(LEVEL_NAMES).map(k => [k, LEVEL_NAMES[k]])) : '') +
             (sealed ? choice('Tempo para montar', 'build_seconds', e.build_seconds, [[900, '15 min'], [1500, '25 min'], [2400, '40 min'], [0, 'Livre']])
                 : choice('Tempo por carta', 'pick_seconds', e.pick_seconds, [[30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Livre']])) +
-            choice('Cada confronto', 'best_of', e.best_of, [[1, 'Uma partida'], [3, 'Melhor de 3']]) + '</section>' : '');
+            choice('Cada confronto', 'best_of', e.best_of, [[1, 'Uma partida'], [3, 'Melhor de 3']]) +
+            choice('Histórico', 'test', e.test ? 1 : 0, [[0, 'Guardar'], [1, 'Só teste']]) + '</section>' : '');
         if (changed && focus) { const again = root.querySelector('[data-set="' + focus.set + '"]' + (focus.side ? '[data-side="' + focus.side + '"]' : '[aria-pressed="true"]')); if (again) again.focus({ preventScroll: true }); }
 
         // Sozinho, levantar da mesa ja cancela o draft: fica um botao so

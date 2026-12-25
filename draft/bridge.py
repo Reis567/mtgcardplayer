@@ -47,6 +47,10 @@ def start_tournament(event):
     return service.create_from_draft(event)
 
 
+def tournament_of(event):
+    return _tournament(event)
+
+
 def _tournament(event):
     models = _module('torneio.models')
     return models.Tournament.objects.filter(draft_id=event.id).first() if models else None

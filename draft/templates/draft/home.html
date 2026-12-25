@@ -50,6 +50,7 @@
                 <div data-r="pack"></div>
                 <div class="field"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
                 <div class="field"><b>Tempo para escolher</b><div class="seg" role="radiogroup" aria-label="Tempo para escolher">{% for t in time_choices %}<label title="{{ t.hint }}"><input type="radio" name="pick_seconds" value="{{ t.value }}"{% if t.value == 60 %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}</div><small class="muted" data-r="time"></small></div>
+                <label class="switch"><input type="checkbox" name="test"><span class="switch-track"></span><span class="switch-text">Só teste<small>Não entra no histórico nem aparece para os outros. É apagado um dia depois de terminar.</small></span></label>
                 <div data-r="problem"></div>
                 <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'cards-three' %} Criar draft</button>
                 <details>

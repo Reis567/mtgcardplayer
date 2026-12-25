@@ -21,6 +21,7 @@ NEWS = (
         (NOVO, 'Selado: cada um abre seis pacotes só seus e monta o deck. Bom para duas pessoas e para quem nunca fez draft.', '/draft/'),
         (NOVO, 'No draft dá para pausar, sair e voltar, chamar quem está demorando e pedir uma dica.', '/draft/'),
         (MELHOR, 'Sala do draft nova: mude lugares, nível dos bots, tempo e tamanho do confronto sem criar outro draft.', '/draft/'),
+        (NOVO, 'Draft ou selado [[Só teste]]: não entra no histórico e some um dia depois. Draft só contra bots também dá para apagar.', '/draft/'),
         (NOVO, 'Na montagem do deck, marque as suas cores e veja só o que dá para jogar com elas. Também filtra por tipo e por nome.', '/draft/'),
         (NOVO, 'Montar ficou guiado: combinações de cores da sua pilha, terrenos automáticos, conferência do deck e [[Completar com as melhores]], que mantém as suas cartas.', '/draft/'),
         (NOVO, 'Meus decks de draft: guarde a lista, copie e jogue um amistoso contra um bot com ela.', '/draft/decks/'),

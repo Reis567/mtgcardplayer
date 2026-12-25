@@ -10,4 +10,5 @@ urlpatterns = [
     path('decks/jogar/', views.DraftDeckPlayView.as_view(), name='draft_deck_play'),
     path('<uuid:event_id>/', views.DraftRoomView.as_view(), name='draft_room'),
     path('<uuid:event_id>/historico/', views.DraftRecordView.as_view(), name='draft_record'),
+    path('<uuid:event_id>/apagar/', views.DraftEraseView.as_view(), name='draft_erase'),
 ]

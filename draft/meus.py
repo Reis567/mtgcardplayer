@@ -35,7 +35,7 @@ def text_list(deck):
 
 def decks_of(player):
     """Os decks de draft deste jogador, do mais novo para o mais velho."""
-    seats = DraftSeat.objects.filter(player=player, deck__isnull=False).exclude(event__status=DraftEvent.CANCELLED) \
+    seats = DraftSeat.objects.filter(player=player, deck__isnull=False, event__test=False).exclude(event__status=DraftEvent.CANCELLED) \
         .select_related('event', 'deck').order_by('-event__created_at')[:LIMIT]
     result = []
     for seat in seats:

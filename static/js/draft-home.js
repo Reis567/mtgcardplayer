@@ -206,7 +206,7 @@
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({
                 name: f.name.value, kind: kind(), config: config(), seats: Number(f.seats.value), packs: packs(),
-                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: f.mode.value, bot_level: f.bot_level.value,
+                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: f.mode.value, bot_level: f.bot_level.value, test: f.test.checked,
             }),
         }).then(r => r.json().catch(() => ({}))).then(data => {
             if (data.url) { location.href = data.url; return; }

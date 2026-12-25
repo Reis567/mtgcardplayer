@@ -19,7 +19,11 @@ def _find(tournament_id):
 @require_GET
 def tournament_list(request):
     player = get_current_player(request)
-    rows = list(Tournament.objects.select_related('host').prefetch_related(
+    from draft.models import DraftEvent
+    # Torneio de draft de teste: so para quem joga nele, e so enquanto dura
+    tests = Tournament.objects.filter(draft_id__in=DraftEvent.objects.filter(test=True).values('id'))
+    hidden = tests.exclude(status='active', entrants__player=player)
+    rows = list(Tournament.objects.exclude(id__in=hidden.values('id')).select_related('host').prefetch_related(
         Prefetch('entrants', Entrant.objects.select_related('player')))[:60])
     for t in rows:
         t.people = list(t.entrants.all())

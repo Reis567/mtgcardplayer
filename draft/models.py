@@ -56,6 +56,8 @@ class DraftEvent(models.Model):
     paused_by = models.CharField(max_length=80, blank=True, default='')
     # 'draft' passa pacotes; 'sealed' abre seis e vai direto para a montagem
     mode = models.CharField(max_length=10, default='draft')
+    # De teste: fora das listas dos outros e do historico; apagado com tudo depois de service.TEST_HOURS
+    test = models.BooleanField(default=False)
     next = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='previous')   # "de novo com o mesmo grupo"
 
     created_at = models.DateTimeField(auto_now_add=True)

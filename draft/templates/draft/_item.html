@@ -1,7 +1,7 @@
 <a class="dn-item" href="{{ item.url }}">
     <span class="dn-item-art">{% if item.art %}<img src="{{ item.art }}" alt="" loading="lazy">{% else %}{% icon item.icon %}{% endif %}</span>
     <span class="dn-item-text">
-        <b>{{ item.name }}</b>
+        <b>{{ item.name }}{% if item.test %} <span class="chip chip-kind">{% icon 'flask' %} Teste</span>{% endif %}</b>
         <span>{{ item.kind_line }}</span>
         <span class="dn-item-when">{{ item.when }}{% if item.people %}, {{ item.people }}{% endif %}{% if item.winner %}. Venceu: {{ item.winner }}{% endif %}</span>
         <span class="dn-item-foot"><span class="avatar-stack">{% for seat in item.seats %}{% avatar seat.player 'xs' %}{% endfor %}</span><em>{{ item.line }}</em></span>

@@ -7,6 +7,7 @@ import json
 import logging
 import uuid
 
+from django.contrib import messages
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -79,7 +80,7 @@ def _items(queryset, player):
             'url': url, 'name': event.name, 'seats': seats, 'line': line, 'icon': KIND_ICONS.get(event.kind, 'cards-three'),
             'art': face.get('art') or '', 'kind_line': _line(event, face), 'mine': mine,
             'when': f'{day}, {when:%H:%M}' if day in ('hoje', 'ontem') else day,
-            'people': f'{len(seats)} de {event.seats} na mesa' if event.status == DraftEvent.WAITING else '', 'winner': winner,
+            'test': event.test, 'people': f'{len(seats)} de {event.seats} na mesa' if event.status == DraftEvent.WAITING else '', 'winner': winner,
         })
     return items
 
@@ -87,7 +88,9 @@ def _items(queryset, player):
 class DraftHomeView(View):
     def get(self, request):
         player = get_current_player(request)
+        service.purge_tests()
         events = DraftEvent.objects.all()
+        shown = events.filter(test=False)          # o de teste so aparece para quem esta nele, enquanto dura
         seated = Q(places__player=player)
         going = events.filter(status__in=DraftEvent.OPEN)
         mine_ids = list(going.filter(seated).values_list('id', flat=True))
@@ -98,12 +101,12 @@ class DraftHomeView(View):
             'active_page': 'draft', 'options': options, 'kinds': kinds,
             'first_kind': 'general' if 'general' in names else names[0] if names else '',
             'seat_choices': SEAT_CHOICES, 'pack_choices': PACK_CHOICES, 'time_choices': TIME_CHOICES,
-            'decks_count': DraftSeat.objects.filter(player=player, deck__isnull=False).count(),
+            'decks_count': DraftSeat.objects.filter(player=player, deck__isnull=False, event__test=False).count(),
             'invites': _items(events.filter(status=DraftEvent.WAITING, previous__places__player=player).exclude(id__in=mine_ids).distinct(), player),
             'mine': _items(going.filter(id__in=mine_ids), player),
-            'open_drafts': _items(events.filter(status=DraftEvent.WAITING).exclude(id__in=mine_ids), player),
-            'running': _items(going.exclude(status=DraftEvent.WAITING).exclude(id__in=mine_ids), player),
-            'finished': _items(events.filter(status=DraftEvent.FINISHED).order_by('-finished_at'), player),
+            'open_drafts': _items(shown.filter(status=DraftEvent.WAITING).exclude(id__in=mine_ids), player),
+            'running': _items(going.filter(test=False).exclude(status=DraftEvent.WAITING).exclude(id__in=mine_ids), player),
+            'finished': _items(shown.filter(status=DraftEvent.FINISHED).order_by('-finished_at'), player),
         })
 
 
@@ -132,7 +135,7 @@ class DraftCreateView(View):
             event = service.create_event(
                 player, name=name, kind=str(data.get('kind') or ''), config=config if isinstance(config, dict) else {},
                 fill_bots=data.get('fill_bots', True) is not False, bot_level=str(data.get('bot_level') or 'bom'),
-                mode=str(data.get('mode') or 'draft'), **numbers)
+                mode=str(data.get('mode') or 'draft'), test=data.get('test') is True, **numbers)
         except ValueError as error:
             return JsonResponse({'error': str(error)}, status=400)
         return JsonResponse({'url': reverse('draft_room', args=[event.id])})
@@ -163,10 +166,23 @@ class DraftRecordView(View):
         record['mine'] = next((seat['position'] for seat in record['seats'] if str(seat['player_id']) == str(player.id)), None)
         response = render(request, 'draft/record.html', {
             'active_page': 'draft', 'event': event, 'record': record, 'head': record['event'], 'kind_line': _line(event, record['event']),
-            'icon_name': KIND_ICONS.get(event.kind, 'cards-three'),
+            'icon_name': KIND_ICONS.get(event.kind, 'cards-three'), 'can_erase': service.can_erase(event, player), 'test_hours': service.TEST_HOURS,
         })
         response['Cache-Control'] = 'no-store'
         return response
+
+
+class DraftEraseView(View):
+    def post(self, request, event_id):
+        event = DraftEvent.objects.filter(id=event_id).first()
+        if event is not None:             # segundo toque: ja apagou, so volta para a lista
+            try:
+                service.erase(event, get_current_player(request))
+                messages.success(request, 'Draft apagado.')
+            except service.DraftError as problem:
+                messages.error(request, str(problem))
+                return redirect('draft_record', event_id=event_id)
+        return redirect('draft_home')
 
 
 class DraftDecksView(View):

@@ -49,6 +49,7 @@ HOST_GRACE = 120
 CLOCK_EVERY = 4          # de quanto em quanto o relogio e gravado
 WAITING_HOURS = 24       # mesa que nunca comecou some da lista
 STUCK_DAYS = 14
+TEST_HOURS = 24          # draft de teste terminado fica esse tempo antes de ser apagado
 MIN_DECK = 40
 MIN_PACK = 12
 LEVELS = ('noob', 'medio', 'bom', 'hard')
@@ -82,7 +83,7 @@ def _time_to_build(mode, pick_seconds):
 
 
 def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pick_seconds=60, best_of=3, fill_bots=True,
-                 bot_level='bom', build_seconds=None, mode='draft'):
+                 bot_level='bom', build_seconds=None, mode='draft', test=False):
     """Cria o draft e senta quem criou. DraftError (ValueError) com texto em portugues se algo nao valer."""
     if host is None or not host.listed:
         raise DraftError('Entre com o seu perfil para criar um draft.')
@@ -110,7 +111,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     with transaction.atomic():
         event = DraftEvent.objects.create(
             name=name, host=host, kind=kind, config=config, seats=seats, packs=packs, pick_seconds=pick_seconds,
-            build_seconds=build_seconds, best_of=best_of, fill_bots=bool(fill_bots), bot_level=bot_level, mode=mode)
+            build_seconds=build_seconds, best_of=best_of, fill_bots=bool(fill_bots), bot_level=bot_level, mode=mode, test=bool(test))
         DraftSeat.objects.create(event=event, player=host, position=0)
     return event
 
@@ -276,7 +277,7 @@ def again(event, player):
             name = re.sub(r' \(de novo\)$', '', event.name)[:70] + ' (de novo)'
             found = create_event(player, name=name, kind=event.kind, config=event.config, seats=seats, packs=event.packs,
                                  pick_seconds=event.pick_seconds, best_of=event.best_of, fill_bots=event.fill_bots,
-                                 bot_level=event.bot_level, build_seconds=event.build_seconds, mode=event.mode)
+                                 bot_level=event.bot_level, build_seconds=event.build_seconds, mode=event.mode, test=event.test)
             event.next = found
             _touch(event, 'next')
         else:
@@ -383,6 +384,9 @@ def configure(event, player, data):
                 raise DraftError('Melhor de: escolha 1 ou 3.')
             event.best_of = data['best_of']
             changed.append('best_of')
+        if data.get('test') is not None:
+            event.test = bool(data['test'])
+            changed.append('test')
         if data.get('pick_seconds') is not None and event.mode != 'sealed':
             if data['pick_seconds'] not in PICK_SECONDS.values():
                 raise DraftError('Tempo por escolha desconhecido.')
@@ -1045,6 +1049,53 @@ def sweep(now=None):
     for found, note in ((waiting, 'Ninguém começou este draft a tempo.'), (stuck, 'Ninguém voltou para terminar este draft.')):
         if found.exists():
             total += found.update(status=DraftEvent.CANCELLED, note=note, finished_at=now)
+    purge_tests(now)
+    return total
+
+
+# ---------------------------------------------------------------- apagar
+def can_erase(event, player):
+    """Apaga quem comanda um draft de teste, ou quem jogou sozinho contra bots. So depois de terminado."""
+    if player is None or event.status not in (DraftEvent.FINISHED, DraftEvent.CANCELLED):
+        return False
+    people = {seat.player_id for seat in event.places.select_related('player') if not seat.player.is_bot}
+    return people == {player.pk} or event.test and event.host_id == player.pk
+
+
+def erase(event, player):
+    with transaction.atomic():
+        event = _locked(event)
+        if not can_erase(event, player):
+            raise DraftError('Este draft não pode ser apagado por você.', 'forbidden')
+        _erase(event)
+
+
+def _erase(event):
+    """Some de vez: escolhas, torneio, partidas (e amistosos) e os decks que nasceram dele."""
+    from decks.models import Deck
+    from game.limited import DRAFT_KIND
+    from game.models import Game
+    decks = [pk for pk in event.places.values_list('deck_id', flat=True) if pk]
+    tournament = bridge.tournament_of(event)
+    if tournament is not None:
+        tournament.delete()          # antes das partidas: torneio que perde a mesa abre outra
+    Game.objects.filter(pk__in=list(Game.objects.filter(kind=DRAFT_KIND, players__deck__in=decks).values_list('pk', flat=True))).delete()
+    event.delete()
+    Deck.objects.filter(pk__in=decks, format=Deck.LIMITED).delete()
+
+
+def purge_tests(now=None):
+    """Drafts de teste que acabaram ha mais de TEST_HOURS. Um que nao der para apagar nao segura os outros."""
+    old = DraftEvent.objects.filter(test=True, status__in=(DraftEvent.FINISHED, DraftEvent.CANCELLED),
+                                    finished_at__lt=(now or timezone.now()) - timedelta(hours=TEST_HOURS))
+    total = 0
+    for event in list(old[:20]):
+        try:
+            with transaction.atomic():
+                _erase(event)
+            total += 1
+        except Exception:   # noqa: BLE001
+            log.exception('apagar o draft de teste %s', event.pk)
     return total
 
 
@@ -1076,7 +1127,7 @@ def event_dict(event):
         'status': event.status, 'status_label': event.get_status_display(), 'seats': event.seats, 'packs': event.packs,
         'pick_seconds': event.pick_seconds, 'build_seconds': event.build_seconds, 'best_of': event.best_of,
         'fill_bots': event.fill_bots, 'bot_level': event.bot_level, 'note': event.note, 'host_id': str(event.host_id),
-        'mode': event.mode, 'paused_by': event.paused_by if event.paused_at else '', 'paused_at': _millis(event.paused_at),
+        'mode': event.mode, 'test': event.test, 'paused_by': event.paused_by if event.paused_at else '', 'paused_at': _millis(event.paused_at),
     }
 
 

@@ -461,6 +461,8 @@ def dynamic_sections():
                 'No menu [[Jogar mais]], em Draft, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
                 'Enquanto espera, quem criou pode mudar em [[Ajustes]] os lugares, o nível dos bots, o tempo e o tamanho de cada confronto.',
+                'Para experimentar, ligue [[Só teste]]: o draft não entra no histórico, só aparece para quem está nele e é apagado um dia depois de terminar.',
+                'Terminou um draft só contra bots? Na página dele, [[Apagar]] some com tudo na hora.',
                 'Em [[Selado]] ninguém passa pacote: cada um abre seis, só seus, e monta o deck.',
                 'Quando todos sentarem, quem criou usa [[Começar o draft]].',
             )),

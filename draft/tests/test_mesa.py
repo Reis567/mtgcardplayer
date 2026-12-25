@@ -350,6 +350,35 @@ class TableSettingsTests(Mesa):
         self.refused('started', service.configure, event, ana, {'seats': 5})
 
 
+class TestDraftTests(Mesa):
+    def test_de_teste_fica_fora_das_listas_e_some_depois_de_um_dia(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        event, (ana, beto) = table(seats=4, start=False)
+        service.configure(event, ana, {'test': 1})
+        event.refresh_from_db()
+        self.assertTrue(event.test)
+        self.assertTrue(service.state_for(event, ana)['event']['test'])
+        now = timezone.now()
+        type(event).objects.filter(pk=event.pk).update(status='finished', finished_at=now)
+        self.assertEqual(service.purge_tests(now + timedelta(hours=23)), 0)
+        self.assertEqual(service.purge_tests(now + timedelta(hours=25)), 1)
+        self.assertFalse(type(event).objects.filter(pk=event.pk).exists())
+
+    def test_o_que_vale_nunca_some_sozinho_e_so_quem_pode_apaga(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        event, (ana, beto) = table(seats=4, start=False)
+        self.refused('forbidden', service.erase, event, ana)               # ainda aberto
+        type(event).objects.filter(pk=event.pk).update(status='finished', finished_at=timezone.now())
+        self.assertEqual(service.purge_tests(timezone.now() + timedelta(days=90)), 0)
+        self.refused('forbidden', service.erase, event, ana)               # vale, e Beto tambem jogou
+        type(event).objects.filter(pk=event.pk).update(test=True)
+        self.refused('forbidden', service.erase, event, beto)
+        service.erase(event, ana)
+        self.assertFalse(type(event).objects.filter(pk=event.pk).exists())
+
+
 class CompleteBuildTests(Mesa):
     def test_completa_sem_tirar_o_que_a_pessoa_separou(self):
         event, (ana, beto) = table(seats=2)
