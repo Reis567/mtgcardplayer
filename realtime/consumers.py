@@ -1265,6 +1265,11 @@ GAME_ACTIONS = GAME_ACTIONS | ASSISTENTES_ACTIONS
 UNDOABLE.update(ASSISTENTES_UNDO)
 # Cada confirmacao do assistente e uma entrada do desfazer, nunca junta com a anterior
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(ASSISTENTES_UNDO)
+# PEDIDOS: pedir algo na carta do outro (realtime/pedidos.py). So quem controla a carta aplica
+from . import pedidos   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | frozenset(pedidos.ACTIONS)
+UNDOABLE.update(pedidos.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(pedidos.UNDO)
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -1499,7 +1504,7 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         from lobby.models import LobbyPlayer
         now = time.time()
         removed, pending = 0, False
-        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting'):
+        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting', reserved=False):   # NOITE: lugar guardado espera
             key = _lobby_key(lobby_id, seat.player_id)
             if _lobby_online.get(key, 0) > 0:
                 continue
@@ -2143,6 +2148,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **autopay_state(game, table_now, players),  # AUTOPAY
                 **bonus_deaths(assistentes_state(game, table_now, objects, cards, seat_of), pt),  # ASSISTENTES, BONUS
                 'pt': pt,  # BONUS
+                **pedidos.state(game, table_now, players, objects, cards, seat_of, on_field),  # PEDIDOS
                 **bot_public_state(game, table_now, players),  # BOT
                 **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
                 **spells_state(table_now, objects, cards, seat_of),  # MAGICA
@@ -2309,6 +2315,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 game.table_state = table
                 game.save(update_fields=['table_state'])
             assistentes_after_undo(game, current)   # ASSISTENTES: lembrete ja fechado continua fechado
+            pedidos.after_undo(game, current)   # PEDIDOS: pedido ja respondido continua respondido
             # BOT: pausa, ritmo e "comecar" tambem ficam como estao agora
             bot_now = current.get('bot') if isinstance(current.get('bot'), dict) else None
             bot_old = (game.table_state or {}).get('bot')
@@ -2337,6 +2344,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         return {'success': True}
 
+    @pedidos.watch   # PEDIDOS: a jogada pode gerar "voce paga?" (Rhystic Study, Smothering Tithe...)
     def _execute_game_action(self, action, data):
         from game.models import Game, GamePlayer, GameObject, GameAction, CommanderDamage
         from accounts.models import PlayerProfile
@@ -2380,6 +2388,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return self._assistentes_action(action, data, game, game_player)
             if action in ('pt_adjust', 'pt_choice'):   # BONUS
                 return self._bonus_action(action, data, game, game_player)
+            if action in pedidos.ACTIONS:   # PEDIDOS
+                return pedidos.handle(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from game import gente
@@ -4658,6 +4668,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 fresh = board.event_reminders(game, events, held['flags'])
                 if turned:
                     fresh = board.phase_reminders(game, held['flags']) + fresh
+                fresh = pedidos.without_settled(self.game_id, fresh)   # PEDIDOS: o bot ja respondeu esta pergunta
                 if not fresh and not turned:
                     return
                 turn = game.turn_number

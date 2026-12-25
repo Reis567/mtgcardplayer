@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{# LABORATORIO: mao e ritmo, sem oponente. A conta e feita no navegador (static/js/laboratorio-ritmo.js) #}
+{% block title %}Mão e ritmo - Laboratório - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='lab' %}{% endblock %}
+{% block extra_css %}{% include 'laboratorio/_styles.html' %}{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <a class="eyebrow" href="{% url 'lab' %}">Laboratório de decks</a>
+        <h1>Como o deck anda sozinho?</h1>
+        <p>O deck joga 10.000 partidas sem oponente, aqui no seu aparelho, em segundos.</p>
+    </div></header>
+    {% if deck %}
+    <form method="get" class="lb-pickdeck" id="labRhythmForm">
+        <select class="select" name="deck" id="labRhythmDeck" aria-label="Deck" onchange="this.form.submit()">
+            {% if my_decks %}<optgroup label="Seus decks">{% for row in my_decks %}<option value="{{ row.id }}"{% if row.id == deck.id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}</optgroup>{% endif %}
+            {% if group_decks %}<optgroup label="Decks do grupo">{% for row in group_decks %}<option value="{{ row.id }}"{% if row.id == deck.id %} selected{% endif %}>{{ row.name }} ({{ row.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
+        </select><noscript><button class="btn btn-primary">Ver</button></noscript></form>
+    <div id="labRhythm" data-src="{% asset 'js/laboratorio-ritmo.js' %}">
+        <div class="notice notice-error" id="ritmoFail" hidden>{% icon 'warning-circle' %}<span>Não deu para fazer a conta neste navegador.</span></div>
+        <section class="panel lb-head"><p class="muted" data-wait="main">Jogando...</p><p class="lb-hero-say" id="ritmoSay" data-main hidden></p></section>
+        <div class="lb-grid" style="margin-top: 18px" data-main hidden>
+            <section class="panel lb-card"><h3>Mão inicial</h3><p class="lb-note">Em amarelo, as mãos que valem guardar.</p><div id="ritmoHand"></div></section>
+            <section class="panel lb-card"><h3>Quando sai o comandante</h3><p class="lb-note" id="ritmoBossSay"></p><div id="ritmoBoss"></div></section>
+        </div>
+        <section class="panel lb-card" style="margin-top: 18px" data-sweep="lands"><h3>Quantos terrenos?</h3>
+            <p class="muted" data-wait>Testando de 5 a menos até 5 a mais...</p>
+            <div data-body hidden><p class="lb-hero-say" id="ritmoLandsSay"></p><p class="lb-note" style="margin-bottom: 14px">Mana usada em cartas até o turno 7, em média. Em amarelo, as quantidades praticamente iguais à melhor (até 2% de diferença). Terreno a mais também tira uma carta do deck, e isso esta conta não vê.</p><div id="ritmoLands"></div></div></section>
+        <section class="panel lb-card" style="margin-top: 18px" data-sweep="ramp"><h3>Quanta aceleração?</h3>
+            <p class="muted" data-wait>Na sequência...</p>
+            <div data-body hidden><p class="lb-hero-say" id="ritmoRampSay"></p><p class="lb-note" style="margin-bottom: 14px">Cada aceleração a mais entra como uma pedra de custo 2. A mana gasta com a própria aceleração não conta.</p><div id="ritmoRamp"></div></div></section>
+        <div class="lb-grid" style="margin-top: 18px" data-main hidden>
+            <section class="panel lb-card"><h3>Mana por turno</h3><p class="lb-note">Média das partidas. Sem faltar: baixou terreno em todos os turnos até ali.</p><div id="ritmoMana"></div></section>
+            <section class="panel lb-card"><h3>Cartas que mais ficam presas</h3><p class="lb-note">Chance de terminar o turno 10 com a carta na mão, depois de três turnos ou mais sem conseguir pagar.</p><div id="ritmoStuck"></div></section>
+        </div>
+    </div>
+    {{ data|json_script:'labRhythmData' }}
+    <p class="lb-note" style="margin-top: 18px">Conta só mana: compra extra, terreno extra por turno e desconto de custo ficam de fora. A primeira troca de mão é grátis e guarda com 2 a 5 terrenos. Para ver o deck contra os outros, <a href="{% url 'lab_new' 'quantidade' %}?deck={{ deck.id }}">teste a quantidade em partidas</a> ou <a href="{% url 'hand_test' %}?deck={{ deck.id }}">compre mãos uma a uma</a>.</p>
+    {% else %}<div class="panel empty">{% icon 'stack' %}<p>Nenhum deck válido ainda. <a href="/decks/import/">Importe um deck</a> para começar.</p></div>{% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/laboratorio.js' %}"></script><script src="{% asset 'js/laboratorio-ritmo.js' %}"></script>{% endblock %}

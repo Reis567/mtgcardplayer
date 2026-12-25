@@ -42,6 +42,10 @@ _SWEEP = re.compile(r'(destroy|exile) all (other )?(?:[a-z\-]+ )?(creatures|perm
 _PUMP = re.compile(r'(target creature|target creature you control|creatures you control|each creature you control)( gets?| get) \+(\d+|x)/\+(\d+|x)')
 _ADD = re.compile(r'add (?P<what>[^.]*)', re.I)
 _ENTERS = re.compile(r'when(ever)? [^.,]{0,40}?(enters|comes into play)[^.]*?, (?P<what>[^.]*)')
+_TOKENS = re.compile(r'create (?P<n>a|an|two|three|four|five|six|x|\d+) (?:tapped )?(?P<p>\d+)/(?P<t>\d+)(?P<rest>[^.]*?)creature tokens?(?P<tail>[^.]*)')
+_GRANTS = ('flying', 'trample', 'lifelink', 'first strike', 'double strike', 'menace', 'vigilance', 'fear', 'intimidate', 'deathtouch', 'indestructible')
+_TAPPER = re.compile(r'\{t\}[^:.]*: tap target (?!land)[^.]*(creature|permanent)|tap target (artifact, creature|creature)[^.]*\. (it|that creature) doesn\'t untap')
+_NEUTRAL = re.compile(r'enchanted creature (loses all abilities|becomes|has base power and toughness)|tap target [^.]*creature[^.]*\. (it|that creature) doesn\'t untap')
 _PING = re.compile(r'\{t\}[^:.]*: [^.]*deals (\d+|x) damage to (any target|target creature|target attacking)')
 
 
@@ -145,13 +149,13 @@ def _removal(low):
     amount = _damage(low)
     best = None
     if amount:
-        best = {1: 46, 2: 56, 3: 62}.get(amount, 66)
+        best = {1: 42, 2: 55, 3: 62}.get(amount, 66)
     match = _MINUS.search(low)
     if match:
         size = match.group('n')
         size = int(size) if size.isdigit() else 4
         if size >= 1:
-            best = max(best or 0, {1: 44, 2: 56, 3: 61}.get(size, 65))
+            best = max(best or 0, {1: 38, 2: 55, 3: 61}.get(size, 65))
     match = _HARD.search(low)
     if match:
         found = match.group(0)
@@ -161,35 +165,67 @@ def _removal(low):
         if 'sacrifices' in found or 'doesn\'t untap' in found or 'fight' in found or 'power to' in found:
             value -= 5
         if 'gain control' in found and 'until end of turn' in low:
-            value = 42
+            value = 34
         if 'can\'t attack' in found and 'block' not in found:
             value -= 10
         best = max(best or 0, value)
     if best:
         if _HATE.search(low):
             best -= 24
+        elif re.search(r'target creature with flying|to target creature with|creatures? with flying\.$', low) and not re.search(r'any target|without flying', low):
+            best -= 31
         elif re.search(r'(creature|creatures) with flying|unless (its|that) (controller|player) pays|can\'t attack unless', low):
             best -= 15
     return best
 
 
+def _token_body(low):
+    """Corpo das fichas criadas, na mesma conta do corpo de uma criatura. Fichas condicionais valem menos."""
+    total = 0.0
+    for match in _TOKENS.finditer(low):
+        count = NUM.get(match.group('n')) or (3 if match.group('n') == 'x' else int(match.group('n')) if match.group('n').isdigit() else 1)
+        size = int(match.group('p')) * 1.15 + int(match.group('t')) * 0.85
+        if 'flying' in match.group('rest') + match.group('tail'):
+            size *= 1.5
+        line = low[low.rfind('\n', 0, match.start()) + 1:match.start()]
+        sentence = line[line.rfind('.') + 1:]
+        if 'kicked' in sentence or ':' in sentence or 'if ' in sentence:
+            count *= 0.35
+        total += min(count, 5) * size
+    return min(total, 14.0)
+
+
+def _real_cost(low, cmc):
+    """Custo que se paga de verdade quando a carta tem um caminho mais barato."""
+    if re.search(r'(^|\n)delve', low):
+        return max(2.0, cmc - 4)
+    ninja = re.search(r'ninjutsu ((?:\{[^}]+\})+)', low)
+    if ninja:
+        symbols = re.findall(r'\{([^}]+)\}', ninja.group(1))
+        return min(cmc, sum(int(symbol) if symbol.isdigit() else 1 for symbol in symbols))
+    return cmc
+
+
 def _creature_score(card, low, keywords, cmc):
     power, toughness = _int(card.power), _int(card.toughness)
-    star = power is None or toughness is None or '*' in f'{card.power}{card.toughness}'
+    star = power is None or toughness is None or '*' in f'{card.power}{card.toughness}' \
+        or bool(re.search(r'(~|this creature) gets \+1/\+[01] for each', low))
     power, toughness = power or 0, toughness or 0
-    body = power * 1.15 + toughness * 0.85
+    cmc = _real_cost(low, cmc)
     if star:
-        body = max(body, 2 * cmc - 1)
-    score = 43 + 5.0 * max(-3.2, min(3.0, body - (1.55 * cmc + 0.8))) - (4 if cmc <= 1 else 0)
+        power = max(power, min(4, round(cmc * 0.8)))
+        toughness = max(toughness, min(4, round(cmc * 0.8)))
+    body = power * 1.15 + toughness * 0.85 + _token_body(low)
+    score = 43 + 5.0 * max(-3.2, min(4.5, body - (1.42 * cmc + 1.0))) - (4 if cmc <= 1 else 0)
     for word, value in _KEYWORDS.items():
         if word in keywords:
             if word in ('flying', 'shadow', 'fear', 'intimidate', 'horsemanship', 'unblockable', 'menace', 'double strike'):
-                value = value * (0.4 if power < 1 else 0.8 if power == 1 else 1 if power < 4 else 1.5)
+                value = value * (0.4 if power < 1 else 0.8 if power == 1 else 1.1 if power == 2 else 1.4 if power == 3 else 1.8)
             score += value
     if "can't be blocked" in low and 'except' not in low:
         score += 6
     if _PING.search(low):
-        score += 14
+        score += 21
     for match in _ENTERS.finditer(low):
         what = match.group('what')
         kill = _removal(what)
@@ -197,10 +233,14 @@ def _creature_score(card, low, keywords, cmc):
             score += 4 + (kill - 40) * 0.5
         if 'draw' in what:
             score += 7
-        if 'create' in what:
-            score += 8
-        if 'return target' in what:
-            score += 5
+        if re.search(r'return (up to one |up to two )?target [^.]*creature card', what):
+            score += 12
+        elif 'return target' in what:
+            score += 10
+        if 'loses' in what and 'life' in what:
+            score += 6
+        if 'scry' in what or 'surveil' in what:
+            score += 3
         if 'counter on' in what:
             score += 4
         if 'gain' in what and 'life' in what:
@@ -210,8 +250,19 @@ def _creature_score(card, low, keywords, cmc):
         if 'discard' in what:
             score += 5
         break
-    if re.search(r'whenever [^.]* deals combat damage to a player', low):
+    hits = re.search(r'whenever [^.]* deals (combat )?damage to (a player|an opponent)[^.,]*, (?P<what>[^.]*)', low)
+    if hits:
+        score += 10 if re.search(r'draw|discard|destroy|exile|create', hits.group('what')) else 4
+    if re.search(r'\{t\}[^:.]*: (target player )?draws? a card', low):
+        score += 17
+    if _TAPPER.search(low):
+        score += 14
+    if re.search(r'(?:land|plains|island|swamp|mountain|forest)cycling|(^|\n)cycling \{', low):
         score += 4
+    if re.search(r'exile all cards from your library|you lose the game|skip your draw step', low):
+        score -= 45
+    if re.search(r"doesn't untap during your untap step", low):
+        score -= 12
     if re.search(r'at the beginning of your upkeep, (sacrifice|you lose|~ deals|pay)|cumulative upkeep|echo \{|skip your|unless you pay', low):
         score -= 9
     if re.search(r"~ can't block|this creature can't block", low):
@@ -226,15 +277,29 @@ def _creature_score(card, low, keywords, cmc):
         score += 11
     if re.search(r'\{[^}]+\}[^:.]*: (~|this creature) gets \+', low):
         score += 3
-    if re.search(r'create (a|two|three|\d+) ', low):
-        score += 4
     if not low.strip():
         score -= 2
     if cmc > 5:
-        score -= (cmc - 5) * 3
+        score -= (cmc - 5) * 3 + max(0, cmc - 7) * 6
     if power == 0 and 'defender' not in keywords and not star:
         score -= 4
     return score
+
+
+def _worn_score(low, cmc, equipment):
+    """Equipamento e aura que melhora a propria criatura: o que da, quanto custa mover, se volta para a mao."""
+    gives = re.search(r'creature [^.]*?gets \+(\d+|x)/\+(\d+|x)', low)
+    power, toughness = ((3 if value == 'x' else int(value)) for value in gives.groups()) if gives else (0, 0)
+    words = sum(1 for word in _GRANTS if re.search(r'(enchanted|equipped) creature [^.]*\b(gets|has|gains)[^.]*\b' + word, low))
+    if equipment:
+        move = re.search(r'equip (?:[a-z ]*)\{(\d+)\}', low)
+        move = int(move.group(1)) if move else 3
+        value = 30 + (13 * power if power > 1 else 4 * power) + 5 * toughness + 7 * words - 5 * max(0, move - 1) - 2 * cmc
+        return max(20, min(72, value))
+    value = 16 + 6 * power + 3 * toughness + 7 * words - 3 * max(0, cmc - 2)
+    if re.search(r'return (~|this card|it) to its owner\'s hand|draw a card|totem armor|umbra armor', low):
+        value += 12
+    return max(12, min(58, value))
 
 
 def _spell_score(card, low, cmc, front):
@@ -244,6 +309,13 @@ def _spell_score(card, low, cmc, front):
     if _SWEEP.search(low):
         return 58 - max(0, cmc - 5) * 3 - (24 if _HATE.search(low) else 0), REMOVAL
     kill = _removal(low)
+    if 'land' not in front and re.search(r'x damage (divided|to )', low):
+        kill = max(kill or 0, 66)
+    if re.search(r'deals damage to (any target|target creature)[^.]* equal to', low):
+        kill = max(kill or 0, 64)
+    if not kill and ('aura' in front or 'enchantment' in front or 'instant' in front) and _NEUTRAL.search(low) \
+            and not re.search(r'enchanted creature (becomes|has)[^.]*(flying|[4-9]/[4-9])', low):
+        kill = 57
     pump = _PUMP.search(low)
     instantish = 'instant' in front or 'sorcery' in front or 'aura' in front
     if kill and not (pump and 'fight' not in low and 'aura' in front):
@@ -258,25 +330,33 @@ def _spell_score(card, low, cmc, front):
             kill -= 6
         return kill, REMOVAL
     makes = mana_made(front, card.oracle_text)
+    if 'artifact' in front and re.search(r'\{t\}: add \{c\}', low):
+        return (76 if '{c}{c}' in low and cmc <= 2 else 45 - max(0, cmc - 2) * 5), FIXER if makes else OTHER
+    if 'equipment' not in front and _TAPPER.search(low):
+        return 56 - max(0, cmc - 4) * 3, OTHER
     if makes and cmc <= 4 and ('add ' in low or 'land' in low):
         return (39 if len(makes) > 1 else 33) - (max(0, cmc - 3) * 4) + (3 if cmc <= 2 else 0), FIXER
     if _BLINK.search(low):
         return 33 + (3 if 'draw a card' in low else 0), TRICK
     if pump and 'aura' not in front and 'equipment' not in front:
-        return 40 - max(0, cmc - 2) * 4 + (4 if 'draw a card' in low else 0) + (5 if 'creatures you control get' in low else 0), TRICK
-    if 'equipment' in front:
-        return 41 + (5 if re.search(r'gets \+[2-9]', low) else 0) - max(0, cmc - 2) * 3, OTHER
-    if 'aura' in front:
-        return (33 if re.search(r'enchanted creature (gets \+|has)', low) else 27) - max(0, cmc - 2) * 3, OTHER
+        everyone = re.search(r'creatures you control get \+(\d+|x)', low)
+        if everyone and (everyone.group(1) == 'x' or int(everyone.group(1)) >= 3):
+            return 60, TRICK
+        return 40 - max(0, cmc - 2) * 4 + (4 if 'draw a card' in low else 0) + (3 if everyone else 0), TRICK
+    if 'equipment' in front or 'aura' in front:
+        return _worn_score(low, cmc, 'equipment' in front), OTHER
+    tokens = _token_body(low)
+    if tokens:
+        return 46 + 4.5 * max(-3.5, min(4.0, tokens - (1.42 * cmc + 1.0))), OTHER
     if re.search(r'create[s]? (a|an|two|three|four|five|x|\d+)[^.]*creature token', low):
-        return 50 - max(0, cmc - 4) * 3, OTHER
+        return 46 - max(0, cmc - 4) * 3, OTHER
     draw = re.search(r'draw (two|three|four|five|x|\d) cards', low)
     if draw:
-        return 45 - max(0, cmc - 4) * 3 - (12 if 'each player' in low else 0), OTHER
+        return 43 - max(0, cmc - 4) * 3 - (12 if 'each player' in low else 0), OTHER
     if 'counter target' in low:
-        return 45 - max(0, cmc - 3) * 3 - (8 if re.search(r'counter target (?!spell)', low) else 0), OTHER
+        return 39 - max(0, cmc - 3) * 3 - (8 if re.search(r'counter target (?!spell)', low) else 0), OTHER
     if re.search(r'return (up to one |up to two |two )?target (?:nonland |attacking )?(creature|permanent)s? to', low):
-        return 44 - max(0, cmc - 2) * 3, OTHER
+        return 36 - max(0, cmc - 2) * 2 + (9 if 'draw a card' in low else 0), OTHER
     if re.search(r'return (up to one |up to two |up to three |two )?target creature cards?', low):
         return (42 if 'battlefield' in low else 36) - max(0, cmc - 3) * 2, OTHER
     if re.search(r'(target (player|opponent)|each opponent) discards', low):

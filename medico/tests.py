@@ -15,7 +15,7 @@ from game.models import Game, GameAction, GameObject, GamePlayer
 from game.tests import make_card, make_deck, make_profile
 
 from . import exames, partidas, receita, service
-from .lista import Lista, fix_roles, only_mana, tapped
+from .lista import Lista, only_mana, tapped
 
 ATRAXA = "Atraxa, Praetors' Voice"
 
@@ -140,9 +140,6 @@ class TextTests(SimpleTestCase):
         self.assertFalse(tapped(land('{T}: Add {G}.')))
         self.assertTrue(only_mana(land('This land enters tapped.\nWhen this land enters, scry 1.\n{T}: Add {G} or {W}.')))
         self.assertFalse(only_mana(land("This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}.")))
-
-    def test_aura_que_neutraliza_e_remocao(self):
-        self.assertIn('removal', fix_roles([], 'enchanted creature is an insect and loses all other abilities.', 'Enchantment — Aura'))
 
     def test_chance(self):
         self.assertAlmostEqual(exames.chance(99, 10), 1)

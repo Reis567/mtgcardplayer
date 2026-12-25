@@ -16,8 +16,10 @@ import unicodedata
 from pathlib import Path
 
 from django.conf import settings
+from django.db import connection
 from django.db.models import Count, Max, Q
 
+from . import portugues, typo
 from .commander_archetypes import ARCHETYPES, BY_ID, score
 from .models import Card
 
@@ -239,6 +241,7 @@ _ANY_TRIBE = re.compile(
     r'\bchangeling\b|creature type of your choice|is every creature type|are every creature type'
 )
 
+_TESTING = bool(getattr(settings, 'TESTING', False))
 _lock = threading.Lock()
 _cache = {'signature': None, 'checked': 0.0, 'index': None}
 
@@ -624,17 +627,23 @@ def _cache_file():
 
 def _load_saved():
     """(assinatura, indice) gravados pela ultima montagem com este mesmo codigo, ou None."""
+    if _TESTING:
+        return None  # nos testes o catalogo e o do teste, nunca o do disco
     try:
         with open(_cache_file(), 'rb') as handle:
             saved = pickle.load(handle)
     except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError):
         return None
-    if saved.get('code') == _code_version():
+    # Indice vazio nunca vale: e resto de um banco sem cartas (os testes gravavam um aqui), e quem
+    # abrisse o site com ele veria "0 comandantes" ate a remontagem terminar
+    if saved.get('code') == _code_version() and saved['index'].get('entries'):
         return saved['signature'], saved['index']
     return None
 
 
 def _save(signature, index):
+    if _TESTING or not index['entries']:
+        return
     try:
         path = _cache_file()
         path.parent.mkdir(exist_ok=True)
@@ -659,6 +668,7 @@ def _refresh_in_background():
     if _cache.get('building'):
         return
     _cache['building'] = True
+    done = _cache['done'] = threading.Event()
 
     def run():
         try:
@@ -667,8 +677,28 @@ def _refresh_in_background():
             pass  # fica com o indice anterior e tenta de novo na proxima checagem
         finally:
             _cache['building'] = False
+            done.set()
+            connection.close()
 
     threading.Thread(target=run, name='commander-index', daemon=True).start()
+
+
+def ready():
+    """Ha indice para usar agora? Se nao ha, comeca a montar em segundo plano e devolve False.
+
+    Para as telas que preferem dizer "preparando" a segurar a pagina os segundos da primeira
+    montagem. Quem precisa do indice de qualquer jeito chama get_index, que espera.
+    """
+    if _cache['index'] is not None or _TESTING:
+        return True
+    with _lock:
+        if _cache['index'] is None and not _cache.get('building'):
+            saved = _load_saved()
+            if saved:
+                _cache.update(signature=saved[0], index=saved[1], built=0.0)
+            else:
+                _refresh_in_background()
+        return _cache['index'] is not None
 
 
 CHECK_EVERY = 120        # segundos entre conferencias do catalogo
@@ -691,6 +721,8 @@ def get_index(force=False):
         if force:
             _cache['checked'] = time.time()
             return _build_and_store()
+        if _cache['index'] is None and _cache.get('building'):
+            _cache['done'].wait(120)  # ja esta sendo montado: esperar custa menos que montar dois
         if _cache['index'] is None:
             saved = _load_saved()
             if saved:
@@ -770,7 +802,7 @@ def _base_match(entry, f, tokens, text_terms, tribe):
         return False
     if not f['show_all'] and entry['legal'] in ('banned', 'not_legal'):
         return False
-    if tokens and not all(token in entry['search'] for token in tokens):
+    if tokens and not all(token in entry['search'] for token in tokens) and entry['name'] not in f.get('pt_names', ()):
         return False
 
     colors = entry['colors']
@@ -842,7 +874,8 @@ def _base_match(entry, f, tokens, text_terms, tribe):
         return False
     if f['game_changer'] == 'only' and not entry['game_changer']:
         return False
-    if text_terms and not all(term in entry['text'] for term in text_terms):
+    # PORTUGUES: cada trecho vale no texto em ingles ou no texto traduzido
+    if text_terms and not all(term in entry['text'] or entry['name'] in f.get('pt_texts', {}).get(term, ()) for term in text_terms):
         return False
     return True
 
@@ -959,6 +992,10 @@ def search(f):
     tokens = fold(f['q']).split()
     f['fuzzy'] = False
     text_terms = [t.strip().lower() for t in re.split(r'[;,]', f['text']) if t.strip()]
+    # PORTUGUES: comandantes que batem pelo nome ou pelo texto em portugues (nomes em ingles)
+    close = {name: place for place, name in portugues.names_en(f['q'])} if tokens else {}
+    f['pt_names'] = set(close)
+    f['pt_texts'] = {term: set(portugues.text_rows(term).values_list('name_en', flat=True)) for term in text_terms}
     tribe = resolve_tribe(f['tribe'], index)
     f['tribe_key'] = tribe
     f['tribe_unknown'] = bool(f['tribe']) and not tribe
@@ -972,7 +1009,7 @@ def search(f):
     fuzzy_order = None
     if tokens and not base:
         candidates = [e for e in index['entries'] if _base_match(e, f, [], text_terms, tribe)]
-        base = fuzzy_names(candidates, f['q'])
+        base = near_names(candidates, f['q'], 60)       # PORTUGUES
         if base:
             f['fuzzy'] = True
             fuzzy_order = {id(e): position for position, e in enumerate(base)}
@@ -1029,7 +1066,7 @@ def search(f):
             order = lambda e: (relevance(e), e['name'])                      # noqa: E731
         elif tokens:
             first = tokens[0]
-            order = lambda e: (not fold(e['name']).startswith(first), popularity(e), e['name'])  # noqa: E731
+            order = lambda e: (close.get(e['name'], 9) != 0, not fold(e['name']).startswith(first) and close.get(e['name'], 9) > 1, popularity(e), e['name'])  # noqa: E731
         elif index['has_rank']:
             order = lambda e: (popularity(e), e['name'])                     # noqa: E731
         else:
@@ -1103,19 +1140,54 @@ def suggest(query, limit=12):
         return []
     usable = [e for e in index['entries'] if e['kind'] != 'background' and e['legal'] != 'not_legal']
     tokens = folded.split()
+    close = {name: place for place, name in portugues.names_en(query)}      # PORTUGUES
     starts, contains = [], []
     for entry in usable:
         name = fold(entry['name'])
-        if name.startswith(folded):
+        if name.startswith(folded) or close.get(entry['name'], 9) <= 1:
             starts.append(entry)
-        elif all(token in name for token in tokens):
+        elif all(token in name for token in tokens) or entry['name'] in close:
             contains.append(entry)
     by_popularity = lambda e: (e['rank'] or 10 ** 9, e['name'])  # noqa: E731
     found = sorted(starts, key=by_popularity) + sorted(contains, key=by_popularity)
     if len(found) < 3:
         seen = {id(e) for e in found}
-        found += [e for e in fuzzy_names(usable, query, limit) if id(e) not in seen]
+        near = fuzzy_names if found else near_names     # PORTUGUES
+        found += [e for e in near(usable, query, limit) if id(e) not in seen]
     return found[:limit]
+
+
+_PT_WORDS = {fold(form): key for key, pt in TRIBE_PT.items() for form in (pt, pt_plural(pt))}
+
+
+def token_word(folded):
+    """PORTUGUES: 'dragao' -> 'dragon', para buscar ficha oficial. '' se nao e tipo de criatura."""
+    return _PT_WORDS.get(folded, '')
+
+
+def token_words():
+    """PORTUGUES: {tipo de criatura em portugues, sem acento: em ingles}."""
+    return _PT_WORDS
+
+
+def name_hits(entry, query):
+    """PORTUGUES: o que foi digitado esta no nome do comandante, em uma das linguas?
+    Senao ele veio por ter nome parecido."""
+    shown = portugues.fold(entry['name']) + ' ' + portugues.fold(name_pt(entry))
+    return all(word in shown for word in portugues.fold(query).split()) or entry['name'] in {
+        name for _place, name in portugues.names_en(query)}
+
+
+def near_names(entries, query, limit):
+    """PORTUGUES: comandantes de nome parecido nas duas linguas; na falta, os do metodo antigo."""
+    by_name = {entry['name']: entry for entry in entries}
+    close = [by_name[name] for name in typo.closest(query, limit, by_name)]
+    return close or fuzzy_names(entries, query, limit)
+
+
+def name_pt(entry):
+    """PORTUGUES: nome oficial em portugues do comandante, ou ''."""
+    return portugues.name_by_english(entry['name'])
 
 
 def tribe_label(key):
@@ -1143,7 +1215,7 @@ def present(entry, selected=(), tribe=''):
     tags = [{'id': a, 'name': BY_ID[a]['name'], 'icon': BY_ID[a]['icon'], 'on': a in selected} for a in ids[:3]]
     price = entry['price']
     return dict(
-        entry, tags=tags, more_tags=max(len(ids) - 3, 0),
+        entry, name_pt=name_pt(entry), tags=tags, more_tags=max(len(ids) - 3, 0),
         price_text=('US$ %.2f' % price).replace('.', ',') if price else '',
         tribe_text=', '.join(t.title() for t in entry['tribes'][:3]),
         tribe_note=tribe_note, section=section,

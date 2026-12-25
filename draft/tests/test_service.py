@@ -439,6 +439,8 @@ class BuildTests(Base):
         with mock.patch.object(bridge, 'start_tournament', side_effect=ValueError('x')), self.assertLogs('draft', 'ERROR'):
             self.ready_all()
         self.assertEqual((self.event.status, self.event.note), ('building', service.TOURNAMENT_NOTE))
+        # maquina lenta: sem isto, o relogio acha que ficou parado e so devolve o tempo
+        DraftEvent.objects.filter(pk=self.event.pk).update(clock_at=timezone.now())
         with mock.patch.object(bridge, 'start_tournament') as start:
             self.assertTrue(service.tick(self.event, online=[self.ana.pk]))
         self.event.refresh_from_db()
@@ -448,7 +450,7 @@ class BuildTests(Base):
         own = [item for item in self.state(self.event, self.ana)['pool'] if 'Land' not in item['type_line']]
         main = [item['token'] for item in own[:22]]
         service.save_build(self.seat(self.event, self.ana), main, {})
-        DraftEvent.objects.filter(pk=self.event.pk).update(build_deadline=timezone.now() - timedelta(seconds=5))
+        DraftEvent.objects.filter(pk=self.event.pk).update(build_deadline=timezone.now() - timedelta(seconds=5), clock_at=timezone.now())
         service.tick(self.event, online=[self.beto.pk], away=lambda pk: 0)
         seat = self.seat(self.event, self.ana)
         self.assertEqual(set(seat.build['main']), set(main))
@@ -529,7 +531,7 @@ class SecretTests(Base):
                     self.assertNotIn(word, text)
         # e o que se ve dos outros lugares e so isto
         allowed = {'position', 'player_id', 'nickname', 'slug', 'photo_url', 'avatar_color', 'initials', 'is_bot', 'is_host', 'online', 'queue',
-                   'picks', 'deck_ready', 'away', 'left'}
+                   'picks', 'deck_ready', 'away', 'left', 'deadline', 'instead_of'}
         for row in service.state_for(event, people[0])['seats']:
             self.assertEqual(set(row), allowed)
             self.assertIsInstance(row['picks'], int)

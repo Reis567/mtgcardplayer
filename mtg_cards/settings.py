@@ -68,10 +68,12 @@ INSTALLED_APPS = [
     'realtime',
     'ajuda',   # PAGINAS: guia do app, regras rapidas e novidades (sem modelos)
     'combos',  # PAGINAS: combos conhecidos (comando import_combos)
-    'medico',  # MEDICO: Medico do deck (sem modelos)
+    'medico',  # MEDICO: Medico do deck e o prontuario dele
     'torneio',  # TORNEIO: mini torneio suico depois do draft
     'draft',   # DRAFT
+    'noite',  # NOITE: noites combinadas, com a resposta e o deck de cada um
     'laboratorio',  # LABORATORIO: fila de trabalho pesado (manage.py trabalhador) e Laboratorio de decks
+    'pastas',  # PASTAS: cartas guardadas pelo jogador
 ]
 
 # Channels
@@ -174,7 +176,7 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = os.environ.get('DJANGO_STATIC_ROOT', BASE_DIR / 'staticfiles')
 
 # Muda a cada alteracao de CSS/JS/icones para furar o cache do navegador
-ASSET_VERSION = '20261225k-lote15'
+ASSET_VERSION = '20261225q-lote19'
 
 # Fotos de perfil (fora do repositorio)
 MEDIA_URL = '/media/'

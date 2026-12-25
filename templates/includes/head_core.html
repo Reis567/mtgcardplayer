@@ -26,3 +26,6 @@
 {% endif %}
 <script>window.ICON_SPRITE = "{% asset 'img/icons.svg' %}";</script>
 <script src="{% asset 'js/app.js' %}"></script>
+{# PASTAS: botao de guardar carta (data-pasta-card), em todas as telas #}
+<link rel="stylesheet" href="{% asset 'css/pastas.css' %}">
+<script defer src="{% asset 'js/pastas.js' %}" data-token="{{ csrf_token }}"></script>

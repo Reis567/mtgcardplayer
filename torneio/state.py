@@ -30,6 +30,10 @@ def _match_row(t, match, online, now, live_round):
         'game': str(open_game.game_id) if open_game else '',
         'number': open_game.number if open_game else match.stage.get('next') or (games[-1].number if games else 1),
     }
+    if live_round and open_game:
+        # Vida e turno sao publicos na mesa: quem espera a rodada acompanha sem precisar entrar em cada uma
+        life = {gp.player_id: gp.life for gp in open_game.game.players.all()}
+        row['now'] = {'turn': open_game.game.turn_number, 'a': life.get(match.a.player_id), 'b': life.get(match.b.player_id) if match.b else None}
     if live_round and match.status != 'done':
         row['absence'] = {'seats': match.absence['seats'], 'by': match.absence.get('by', ''),
                           'until': _ms(datetime.fromisoformat(match.absence['until']))} if match.absence else None
@@ -52,7 +56,7 @@ def state_for(t, player):
     me = next((e for e in entrants if e.player_id == player.id and not e.player.is_bot), None)
     rounds, mine = [], None
     matches = Match.objects.filter(round__tournament=t).select_related('a__player', 'b__player').prefetch_related(
-        Prefetch('games', MatchGame.objects.select_related('game')))
+        Prefetch('games', MatchGame.objects.select_related('game').prefetch_related('game__players')))
     grouped = {}
     for match in matches:
         grouped.setdefault(match.round_id, []).append(match)
@@ -82,7 +86,7 @@ def state_for(t, player):
         'wins_needed': t.wins_needed, 'round': t.current_round, 'rounds_total': t.rounds_total, 'next_at': _ms(t.next_at),
         'ended_early': t.ended_early, 'created': _ms(t.created_at), 'finished': _ms(t.finished_at),
         'url': t.get_absolute_url(), 'draft_url': '/draft/%s/%s' % (t.draft_id, 'historico/' if t.status == 'finished' else '') if draft else '',
-        'draft_name': draft.name if draft else '',
+        'draft_name': draft.name if draft else '', 'draft_id': str(draft.pk) if draft else '',
         'host': t.host.nickname if t.host else '', 'is_host': t.host_id == player.id,
         'can_take_host': bool(me) and t.status == 'active' and t.host_id != player.id and service.host_away(t, now),
         'me': me.id if me else None, 'dropped': bool(me and me.dropped), 'mine': mine,

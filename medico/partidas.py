@@ -23,6 +23,8 @@ from collections import Counter
 from game import replay_steps
 from game.models import GameAction, GameObject, GamePlayer
 
+from . import contas
+
 MIN_TURNS = 4           # turnos do assento para a partida servir de amostra
 STUCK_TURNS = 3         # turnos parada na mao, ate o fim, para dizer "ficou presa"
 MAX_GAMES = 20          # as partidas mais recentes que a pagina le
@@ -267,7 +269,7 @@ def diagnose(deck, viewer, names):
         'total': len(every), 'games': len(good), 'short': len(every) - len(good),
         'mine': len(mine), 'others': len(good) - len(mine), 'few': len(good) < FEW_GAMES,
         'capped': len(every) == MAX_GAMES, 'min_turns': MIN_TURNS, 'stuck_turns': STUCK_TURNS,
-        'stuck': [], 'idle': [], 'unseen': 0, 'evidence': {}, 'commander': None, 'lands': None,
+        'stuck': [], 'idle': [], 'unseen': 0, 'evidence': {}, 'commander': None, 'lands': None, 'wins': None,
     }
     if not good:
         return result
@@ -302,6 +304,8 @@ def diagnose(deck, viewer, names):
     result['idle'].sort(key=lambda fact: (-fact['seen'], -fact['games'], fact['name']))
     result['unseen'] = unseen
 
+    result['wins'] = victories(good, names)
+
     # ----- comandante: turno do dono do assento em que desceu pela primeira vez
     casts = [exam['first_cast'] for _seat, exam in good if exam['first_cast']]
     result['commander'] = {'cast': len(casts), 'games': len(good), 'average': average(casts),
@@ -327,3 +331,37 @@ def diagnose(deck, viewer, names):
             'by_turn': [{'turn': number, 'average': average(values), 'games': len(values)}
                         for number, values in sorted(by_turn.items())]}
     return result
+
+
+def victories(good, names):
+    """Vitorias do deck, com a faixa de erro, e as cartas que passaram pela mesa nelas. None sem partida decidida."""
+    ids = [seat.game_id for seat, _exam in good]
+    table, decided = {}, set()
+    for game_id, won in GamePlayer.objects.filter(game_id__in=ids).values_list('game_id', 'has_won'):
+        table[game_id] = table.get(game_id, 0) + 1
+        if won:
+            decided.add(game_id)
+    rows = [(seat, exam) for seat, exam in good if seat.game_id in decided]
+    if not rows:
+        return None
+    won = sum(seat.has_won for seat, _exam in rows)
+    low, high = contas.wilson(won, len(rows))
+    fair = sum(1 / table[seat.game_id] for seat, _exam in rows) / len(rows)
+    cards = []
+    for name, type_line in names.items():
+        if is_land_type(type_line):
+            continue
+        # [vitorias, derrotas] com a carta na mesa e sem ela, nas partidas em que ela estava no deck
+        used, missed = [0, 0], [0, 0]
+        for seat, exam in rows:
+            if name in exam['cards']:
+                (used if exam['cards'][name]['table'] else missed)[0 if seat.has_won else 1] += 1
+        if used[0]:
+            cards.append({'name': name, 'wins': used[0], 'games': sum(used), 'missed_wins': missed[0], 'missed': sum(missed),
+                          'luck': contas.fisher(used[0], used[1], missed[0], missed[1])})
+    cards.sort(key=lambda row: (-row['wins'], row['games'], row['name']))
+    # Com muitas cartas testadas ao mesmo tempo, alguma sempre parece boa por sorte: o corte e dividido por elas
+    for row in cards:
+        row['sure'] = row['luck'] < 0.05 / len(cards) and row['wins'] * max(row['missed'], 1) > row['missed_wins'] * row['games']
+    return {'won': won, 'games': len(rows), 'low': round(100 * low), 'high': round(100 * high), 'fair': round(100 * fair),
+            'verdict': 'acima' if low > fair else 'abaixo' if high < fair else '', 'cards': cards[:6], 'sure': [row for row in cards if row['sure']]}

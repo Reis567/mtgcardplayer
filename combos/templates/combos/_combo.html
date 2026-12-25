@@ -8,7 +8,7 @@
         {% for piece in combo.pieces %}
         <li class="{% if piece.is_missing %}is-missing{% endif %}">
             <a href="{% if piece.card %}{% url 'card_detail' card_id=piece.card.id %}{% else %}{% url 'card_catalog' %}?q={{ piece.name|urlencode }}{% endif %}">
-                <span class="card-art">{% if piece.card.image_normal %}<img src="{{ piece.card.image_small|default:piece.card.image_normal }}" alt="" loading="lazy">{% else %}<span class="cb-noimg">{{ piece.name }}</span>{% endif %}</span>
+                <span class="card-art">{% if piece.card.image_normal %}<img src="{{ piece.card.image_small|default:piece.card.image_normal }}" alt="" loading="lazy">{% else %}<span class="cb-noimg">{{ piece.name }}</span>{% endif %}{% if piece.card %}<button type="button" data-pasta-card="{{ piece.card.id }}" data-pasta-modo="capa"></button>{% endif %}</span>
                 {% if piece.quantity > 1 %}{{ piece.quantity }}x {% endif %}{{ piece.name }}
                 {% if piece.is_missing %}<small>Falta no deck</small>{% elif piece.as_commander %}<small>Como comandante</small>{% endif %}
             </a>

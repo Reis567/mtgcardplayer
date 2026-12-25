@@ -137,7 +137,7 @@
                         <label class="label" for="searchInput">Nome ou texto da carta</label>
                         <div class="input-icon">
                             {% icon 'magnifying-glass' %}
-                            <input class="input" type="text" name="q" id="searchInput" placeholder="ex.: proliferate, treasure" value="{{ filters.search }}" autocomplete="off">
+                            <input class="input" type="text" name="q" id="searchInput" placeholder="ex.: proliferate, tesouro" value="{{ filters.search }}" autocomplete="off">
                         </div>
                     </div>
                     <div class="field">
@@ -214,9 +214,11 @@
                 <div class="tile-art">
                     <span class="card-art">
                         {% if card.image_normal %}<img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ card.name }}</span>{% endif %}
+                        <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
                     </span>
                 </div>
                 <span class="card-tile-name" title="{{ card.name }}">{{ card.name }}</span>
+                {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}
                 <span class="card-tile-meta">{{ card.type_line }}</span>
             </a>
             {% endfor %}
@@ -228,6 +230,7 @@
         <div class="panel empty">
             {% icon 'target' %}
             <h3>Nenhuma carta para esse plano</h3>
+            {% include 'includes/did_you_mean.html' %}
             <p>Escolha pelo menos um tema ou busque por texto. Com muitos temas juntos a exigência sobe: tire um deles ou libere mais cores.</p>
         </div>
         {% endif %}

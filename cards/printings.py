@@ -285,18 +285,21 @@ def primaries(cards=None):
 
 def find_by_name(text):
     """A carta com esse nome, pela impressao principal. Aceita o nome sem maiusculas ou
-    so um pedaco dele (a mais usada entre as que casam; as digitais "A-..." por ultimo)."""
+    so um pedaco dele, em ingles ou em portugues (a mais usada entre as que casam; as digitais "A-..." por ultimo)."""
     text = (text or '').strip()
     if not text:
         return None
     exact = Card.objects.filter(name=text).order_by('-is_primary', 'id').first()
     if exact:
         return exact
+    from . import portugues
     pool = primaries().order_by(*POPULAR).values_list('id', flat=True)
     found = (
         pool.filter(name__iexact=text).first()
+        or pool.filter(oracle_id__in=[row[1] for row in portugues.names().exact(text)]).first()
         or pool.filter(name__icontains=text).exclude(name__startswith='A-').first()
         or pool.filter(name__icontains=text).first()
+        or pool.filter(portugues.name_q(text)).first()
     )
     return Card.objects.filter(id=found).first() if found else None
 

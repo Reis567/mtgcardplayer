@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% block title %}{{ night.title }}: {{ night.when_full }} - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/noite.css' %}">{% endblock %}
+
+{% block content %}
+<main class="page page-narrow">
+    <div id="nightLive" {% if night.can_answer %}data-noite-live="{% url 'night' night.id %}" data-noite-part="nightLive"{% endif %} data-opens-in="{{ night.opens_in }}">
+    <div class="page-head">
+        <div>
+            <a href="/lobby/" class="eyebrow">{% icon 'arrow-left' %} Mesas</a>
+            <h1>{{ night.when }}</h1>
+            <p>{{ night.title }}, marcada por {{ night.host.nickname }}. Horário de Brasília.{% if night.label %} {{ night.label }}.{% endif %}</p>
+        </div>
+    </div>
+
+    {% if night.phase == 'cancelada' %}
+    <p class="panel night-gone">{% icon 'x-circle' %} <strong>Esta noite foi cancelada.</strong></p>
+    {% elif night.phase == 'passou' %}
+    <p class="panel night-gone">{% icon 'clock' %} <strong>Esta noite já passou e a sala não foi aberta.</strong></p>
+    {% elif night.phase == 'comecou' %}
+    <div class="panel night-open"><span class="grow"><strong>A noite já começou.</strong></span>
+        <form method="post" action="{% url 'night_enter' night.id %}">{% csrf_token %}<button type="submit" class="btn btn-primary">{% icon 'play' %} {% if night.kind == 'draft' %}Ver o draft{% else %}Ver a partida{% endif %}</button></form></div>
+    {% endif %}
+
+    {% if night.note and night.phase != 'cancelada' %}<p class="panel night-note">{% icon 'note' %} <span>{{ night.note }}</span></p>{% endif %}
+
+    {% if night.phase == 'aberta' %}
+    <div class="panel night-open"><span class="grow"><strong>A sala está aberta.</strong></span>
+        <form method="post" action="{% url 'night_enter' night.id %}">{% csrf_token %}<button type="submit" class="btn btn-primary btn-lg">{% icon 'armchair' %} Entrar na sala</button></form></div>
+    {% elif night.can_open %}
+    <div class="panel night-open"><span class="grow"><strong>Está na hora.</strong> <span class="muted">{% if night.kind == 'draft' %}Cada um senta quando chegar.{% else %}Quem confirmou já fica com o lugar guardado. Quem faltar não segura a mesa.{% endif %}</span></span>
+        <form method="post" action="{% url 'night_enter' night.id %}">{% csrf_token %}<button type="submit" class="btn btn-primary btn-lg">{% icon 'door-open' %} Abrir a sala</button></form></div>
+    {% endif %}
+
+    {% if night.can_answer %}
+    <section class="panel night-mine">
+        <div class="section-title"><h2>Você vai?</h2>{% include 'noite/_answer.html' with from='night' %}</div>
+        {% if night.must_confirm %}<p class="night-hint">O horário mudou: era {{ night.when_before|lower }}. Responda de novo.</p>{% endif %}
+        {% if night.in_queue %}<p class="night-hint">A mesa encheu antes da sua resposta. Se alguém desistir, o lugar é seu.</p>{% endif %}
+        {% if night.kind == 'commander' and night.my_choice and night.my_choice != 'no' %}
+        <form method="post" action="{% url 'night_answer' night.id %}" class="field night-deck" id="deck">
+            {% csrf_token %}
+            <input type="hidden" name="choice" value="{{ night.my_choice }}">
+            <label class="label" for="nightDeck">Seu deck</label>
+            <div class="night-deck-row">
+                {% if night.my_deck.commander.image_normal %}<img src="{{ night.my_deck.commander.image_normal|art }}" alt="">{% endif %}
+                <select class="select" id="nightDeck" name="deck_id" data-autosubmit>
+                    <option value="">Escolher depois</option>
+                    {% if my_decks %}<optgroup label="Seus decks">{% for deck in my_decks %}<option value="{{ deck.id }}" {% if deck.id == night.my_deck.id %}selected{% endif %}>{{ deck.name }}</option>{% endfor %}</optgroup>{% endif %}
+                    {% if group_decks %}<optgroup label="Decks do grupo">{% for deck in group_decks %}<option value="{{ deck.id }}" {% if deck.id == night.my_deck.id %}selected{% endif %}>{{ deck.name }}, de {{ deck.owner.nickname }}</option>{% endfor %}</optgroup>{% endif %}
+                </select>
+                <noscript><button type="submit" class="btn btn-ghost">Guardar</button></noscript>
+            </div>
+        </form>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    {% if night.phase != 'cancelada' %}
+    <section class="panel panel-flush night-people">
+        <div class="panel-head"><h2>{% icon 'users' %} {% if night.going|length == 1 %}Vai{% else %}Vão{% endif %} {{ night.going|length }} de {{ night.seats }}</h2>{% if night.can_answer and night.free %}<span class="small muted">{{ night.free }} lugar{{ night.free|pluralize:"es" }} livre{{ night.free|pluralize }}</span>{% endif %}</div>
+        <div class="list">
+            {% for row in night.going %}
+            <div class="list-item">{% avatar row.player 'sm' %}<span class="grow truncate">{{ row.player.nickname }}</span>{% if night.kind == 'commander' and night.can_answer %}<span class="small {% if row.deck %}night-ok{% else %}dim{% endif %}">{% if row.deck %}{% icon 'check' %} Deck escolhido{% else %}Falta o deck{% endif %}</span>{% endif %}</div>
+            {% endfor %}
+            {% for row in night.queue %}
+            <div class="list-item">{% avatar row.player 'sm' %}<span class="grow truncate">{{ row.player.nickname }}</span><span class="small dim">Na espera</span></div>
+            {% endfor %}
+            {% for row in night.maybe %}
+            <div class="list-item">{% avatar row.player 'sm' %}<span class="grow truncate">{{ row.player.nickname }}</span><span class="small dim">Talvez</span></div>
+            {% endfor %}
+        </div>
+        {% if night.out %}<p class="night-line"><b>Não {% if night.out|length == 1 %}vai{% else %}vão{% endif %}:</b> {% for row in night.out %}{{ row.player.nickname }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if night.can_answer and night.missing %}<div class="night-line"><span class="grow"><b>Falta{% if night.missing|length > 1 %}m{% endif %} responder:</b> {{ night.missing_names }}</span>
+            {% if night.is_host %}<button type="button" class="btn btn-ghost btn-sm" data-copy="#reminderText" data-copied="Lembrete copiado. Cole na conversa do grupo.">{% icon 'bell' %} Copiar lembrete</button>{% endif %}</div>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if night.can_answer or night.phase == 'cancelada' %}
+    <section class="night-share">
+        <button type="button" class="btn {% if night.is_host %}btn-primary{% else %}btn-ghost{% endif %}" data-copy="#inviteText" data-copied="{% if night.phase == 'cancelada' %}Aviso copiado{% else %}Convite copiado. Cole na conversa do grupo.{% endif %}">{% icon 'copy' %} {% if night.phase == 'cancelada' %}Copiar aviso{% else %}Copiar convite{% endif %}</button>
+        {% if night.can_answer %}<a class="btn btn-ghost" href="{% url 'night_calendar' night.id %}">{% icon 'calendar' %} Pôr no calendário</a>{% endif %}
+        <textarea id="inviteText" hidden readonly>{{ invite }}</textarea>
+        <textarea id="reminderText" hidden readonly>{{ reminder }}</textarea>
+    </section>
+    {% endif %}
+    </div>
+
+    {% if night.is_host and night.can_answer %}
+    <details class="panel night-edit">
+        <summary>{% icon 'pencil-simple' %} Mudar ou cancelar</summary>
+        <form method="post" action="{% url 'night_update' night.id %}" class="night-form">
+            {% csrf_token %}
+            <div class="night-row">
+                <div class="field"><label class="label" for="editDay">Dia</label><input class="input" type="date" id="editDay" name="day" value="{{ day }}" required></div>
+                <div class="field"><label class="label" for="editHour">Hora de Brasília</label><input class="input" type="time" id="editHour" name="hour" value="{{ hour }}" required></div>
+                <div class="field"><label class="label" for="editSeats">Lugares</label><select class="select" id="editSeats" name="seats">{% for n in seat_choices %}<option value="{{ n }}" {% if n == night.seats %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+            </div>
+            <div class="field"><label class="label" for="editNote">Recado</label><input class="input" type="text" id="editNote" name="note" maxlength="160" value="{{ night.note }}" placeholder="Opcional"></div>
+            <p class="hint">Se mudar o dia ou a hora, todos precisam responder de novo.</p>
+            <button type="submit" class="btn btn-ghost">{% icon 'floppy-disk' %} Guardar</button>
+        </form>
+        <form method="post" action="{% url 'night_cancel' night.id %}" class="night-cancel" data-confirm="Quem disse que ia vê o aviso ao abrir o app. Mande também no grupo." data-confirm-title="Cancelar esta noite?" data-confirm-ok="Cancelar a noite" data-confirm-danger>
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">{% icon 'x' %} Cancelar a noite</button>
+        </form>
+    </details>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/noite.js' %}"></script>{% endblock %}

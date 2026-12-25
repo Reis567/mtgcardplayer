@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+{# LABORATORIO: o formulario de cada tipo de teste (views.NewView) #}
+{% block title %}{{ test.4 }} - Laboratório - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='lab' %}{% endblock %}
+{% block extra_css %}{% include 'laboratorio/_styles.html' %}{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <a class="eyebrow" href="{% url 'lab' %}">Laboratório de decks</a>
+        <h1>{{ test.1 }}</h1>
+        <p>{{ test.3 }}</p>
+    </div></header>
+    {% if not worker_alive %}<div class="notice" style="margin-bottom: 18px">{% icon 'pause' %}<span>O computador que joga as partidas está parado agora. Dá para pedir o teste mesmo assim: ele fica na fila e começa sozinho.</span></div>{% endif %}
+    <div class="notice notice-error" style="margin-bottom: 18px" role="alert" id="labProblem"{% if not problem %} hidden{% endif %}>{% icon 'warning-circle' %}<span>{{ problem }}</span></div>
+
+    {% if decks|length > 1 %}
+    <form method="post" class="panel lb-form" id="labForm" action="{% url 'lab_new' slug %}">
+        {% csrf_token %}
+        {% if slug != 'todos' %}
+        <div class="field"><label class="label" for="labDeck">Deck testado</label>
+            <select class="select" name="deck" id="labDeck" required>
+                {% if my_decks %}<optgroup label="Seus decks">{% for deck in my_decks %}<option value="{{ deck.id }}"{% if deck.id == current %} selected{% endif %}>{{ deck.name }}</option>{% endfor %}</optgroup>{% endif %}
+                {% if group_decks %}<optgroup label="Decks do grupo">{% for deck in group_decks %}<option value="{{ deck.id }}"{% if deck.id == current %} selected{% endif %}>{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
+            </select></div>
+        {% endif %}
+
+        {% if slug == 'troca' %}
+        <div class="lb-row">
+            <div class="lb-pick" data-pick="deck" data-name="out"><span class="label">Sai do deck</span></div>
+            <div id="labOptions"><span class="label">Entra no lugar</span><div id="labOptionList"></div>
+                <div class="lb-actions"><button type="button" class="btn btn-ghost btn-sm" id="labAddOption">{% icon 'plus' %} Outra opção para comparar</button><button type="button" class="btn btn-ghost btn-sm" id="labWithout">{% icon 'minus' %} Comparar com jogar sem</button></div></div>
+        </div>
+        {% elif slug == 'combinacoes' %}
+        <div class="lb-row">
+            <div class="lb-pick" data-pick="deck" data-name="out"><span class="label">Podem sair</span></div>
+            <div class="lb-pick" data-pick="any" data-name="into"><span class="label">Candidatas a entrar</span></div>
+        </div>
+        <p class="lb-note" id="labCombos"></p>
+        {% elif slug == 'dupla' %}
+        <div class="lb-row">
+            <div class="lb-pick" data-pick="any" data-name="pair"><span class="label">As duas cartas</span></div>
+            <div class="lb-pick" data-pick="deck" data-name="out" id="labPairOut" hidden><span class="label">Sai no lugar da que ainda não está no deck</span></div>
+        </div>
+        {% elif slug == 'quantidade' %}
+        <div class="lb-row">
+            <div class="field"><label class="label" for="labWhat">O que variar</label><select class="select" name="what" id="labWhat">{% for key, name in groups %}<option value="{{ key }}"{% if key == what %} selected{% endif %}>{{ name }}</option>{% endfor %}</select><p class="lb-note" id="labWhatNote"></p></div>
+            <div class="field"><label class="label" for="labSpread">Quanto</label><select class="select" name="spread" id="labSpread">{% for key, name in spreads %}<option value="{{ key }}"{% if key == spread %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+        </div>
+        {% elif slug == 'versao' %}
+        <div class="field"><label class="label" for="labBefore">Lista antiga</label>
+            <select class="select" name="before" id="labBefore" required>
+                <option value="">Escolha</option>
+                {% for old in olds %}<option value="{{ old.x.id }}" data-deck="{{ old.x.deck_id }}"{% if old.x.id|stringformat:'s' == before %} selected{% endif %}>{{ old.x.deck_name }}, {{ old.name|lower }}</option>{% endfor %}
+                <optgroup label="Outro deck com o mesmo comandante">{% for deck in decks %}<option value="{{ deck.id }}" data-boss="{{ deck.commander_id }}">{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endfor %}</optgroup>
+            </select>
+            <p class="lb-note">Todo teste guarda a lista daquele dia. Para comparar com uma mais antiga ainda, importe-a como outro deck.</p></div>
+        {% endif %}
+
+        <div>
+            <div class="lb-foes-head"><span class="label" style="margin: 0">{% if slug == 'todos' %}Decks{% else %}Adversários{% endif %} <span id="labCount"></span></span>
+                <span class="row"><button type="button" class="btn btn-ghost btn-sm" id="labAll">Todos</button><button type="button" class="btn btn-ghost btn-sm" id="labNone">Nenhum</button></span></div>
+            <div class="lb-foes" role="group" aria-label="{% if slug == 'todos' %}Decks{% else %}Adversários{% endif %}">
+                {% for deck in decks %}<label class="lb-foe" data-deck="{{ deck.id }}"><input type="checkbox" name="foes" value="{{ deck.id }}"{% if deck.is_picked %} checked{% endif %}><span>{{ deck.name }}<small>{{ deck.owner.nickname }}</small></span></label>{% endfor %}
+            </div>
+        </div>
+        {% if slug != 'todos' %}
+        <div class="lb-row">
+            <div class="field"><span class="label" id="labModeLabel">Tipo de mesa</span>
+                <div class="seg" role="radiogroup" aria-labelledby="labModeLabel">
+                    <label><input type="radio" name="mode" value="duel"{% if mode == 'duel' %} checked{% endif %}><span>Um contra um</span></label>
+                    <label><input type="radio" name="mode" value="trio"{% if mode == 'trio' %} checked{% endif %}><span>Três</span></label>
+                    <label><input type="radio" name="mode" value="table"{% if mode == 'table' %} checked{% endif %}><span>Quatro</span></label>
+                </div></div>
+            <div class="field"><span class="label" id="labFirstLabel">Quem começa</span>
+                <div class="seg" role="radiogroup" aria-labelledby="labFirstLabel">
+                    <label><input type="radio" name="first" value="any"{% if first == 'any' %} checked{% endif %}><span>Reveza</span></label>
+                    <label><input type="radio" name="first" value="deck"{% if first == 'deck' %} checked{% endif %}><span>Este deck</span></label>
+                    <label><input type="radio" name="first" value="foe"{% if first == 'foe' %} checked{% endif %}><span>Adversário</span></label>
+                </div></div>
+        </div>
+        {% endif %}
+        <div class="lb-row">
+            <div class="field"><span class="label" id="labLevelLabel">Nível dos bots</span>
+                <div class="seg" role="radiogroup" aria-labelledby="labLevelLabel">{% for key, name, note in levels %}<label><input type="radio" name="level" value="{{ key }}" data-note="{{ note }}"{% if key == level %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div>
+                <p class="lb-note" id="labLevelNote"></p></div>
+            <div class="field"><span class="label" id="labGamesLabel">{% if slug == 'confronto' %}Partidas{% elif slug == 'todos' %}Partidas por dupla de decks{% elif slug == 'combinacoes' %}Partidas da triagem{% else %}Partidas com cada lista{% endif %}</span>
+                <div class="seg" role="radiogroup" aria-labelledby="labGamesLabel">{% for size in sizes %}<label><input type="radio" name="games" value="{{ size }}"{% if size == games %} checked{% endif %}><span>{{ size }}</span></label>{% endfor %}</div>
+                <p class="lb-note" id="labGamesNote"></p></div>
+        </div>
+        <div class="lb-go"><button type="submit" class="btn btn-primary btn-lg">{% icon 'flask' %} Começar o teste</button><p id="labTime"></p></div>
+    </form>
+    {{ data|json_script:'labFormData' }}
+    {% else %}
+    <div class="panel empty">{% icon 'stack' %}<p>O laboratório precisa de pelo menos dois decks válidos no grupo. <a href="/decks/import/">Importe um deck</a> para começar.</p></div>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/laboratorio.js' %}"></script>{% endblock %}

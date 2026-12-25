@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {# LABORATORIO: um teste e o que ele mostrou #}
-{% block title %}{{ x.deck_name }} no laboratório - New XMagé{% endblock %}
+{% block title %}{{ title|default:x.deck_name }} no laboratório - New XMagé{% endblock %}
 {% block navbar %}{% include 'includes/navbar.html' with active_page='lab' %}{% endblock %}
 {% block extra_css %}{% include 'laboratorio/_styles.html' %}{% endblock %}
 {% block content %}
@@ -8,33 +8,32 @@
     <header class="page-head">
         <div>
             <a class="eyebrow" href="{% url 'lab' %}">Laboratório de decks</a>
-            <h1>{{ x.deck_name }}</h1>
-            <p>{{ x.get_mode_display }}, bots no nível {{ level_text }}, {{ x.games_total }} partidas. Pedido por {{ x.owner.nickname }} em {{ x.created_at|date:"d/m H:i" }}, com a lista daquele momento.</p>
+            <h1>{{ title|default:x.deck_name }}</h1>
+            <p>{% if title and x.kind != 'matrix' %}{{ x.deck_name }}. {% endif %}{{ x.get_mode_display }}, bots no nível {{ level_text }}{% if x.first == 'deck' %}, este deck sempre começa{% elif x.first == 'foe' %}, um adversário sempre começa{% endif %}. Pedido por {{ x.owner.nickname }} em {{ x.created_at|date:"d/m H:i" }}, com as listas daquele momento.</p>
+            {% if foe_names and x.kind != 'match' %}<p>Contra {{ foe_names|join:", " }}.</p>{% endif %}
         </div>
         {% if is_mine %}
         <div class="lb-actions">
             <form method="post" action="{% url 'lab_action' x.id 'parar' %}" data-when="open"{% if not x.is_open %} hidden{% endif %}>{% csrf_token %}<button class="btn btn-ghost">{% icon 'pause' %} Parar</button></form>
             {% if x.status == 'cancelled' or x.status == 'failed' %}<form method="post" action="{% url 'lab_action' x.id 'continuar' %}">{% csrf_token %}<button class="btn btn-primary">{% icon 'play' %} Continuar</button></form>{% endif %}
+            {% if can_extend %}<form method="post" action="{% url 'lab_action' x.id 'mais' %}">{% csrf_token %}<button class="btn btn-primary" id="labMore">{% icon 'plus' %} Dobrar as partidas</button></form>{% endif %}
             <form method="post" action="{% url 'lab_action' x.id 'apagar' %}" id="labDelete" data-confirm="As partidas e os números dele somem para todo mundo." data-confirm-title="Apagar este teste?" data-confirm-ok="Apagar" data-confirm-danger="1">{% csrf_token %}<button class="btn btn-ghost">{% icon 'trash' %} Apagar</button></form>
         </div>
         {% endif %}
     </header>
-    <div class="lb-live" id="labLive" data-url="{% url 'lab_live' x.id %}" data-rev="{{ rev }}" data-open="{{ x.is_open|yesno:'1,0' }}" aria-live="off">{% include 'laboratorio/_result.html' %}</div>
+    <div class="lb-live" id="labLive" data-url="{% url 'lab_live' x.id %}" data-rev="{{ rev }}" data-open="{{ x.is_open|yesno:'1,0' }}" aria-live="off">{% include 'laboratorio/_live.html' %}</div>
 
-    <section class="panel lb-card" style="margin-top: 18px" id="labAgain" data-when="closed"{% if x.status != 'done' %} hidden{% endif %}>
-        <h3>Testar outra versão</h3>
-        <p class="lb-note">Mude o deck e jogue de novo contra exatamente os mesmos adversários. No fim, a página compara as duas.</p>
-        <form method="post" action="{% url 'lab_action' x.id 'versao' %}" class="lb-again">
-            {% csrf_token %}
-            <div class="field"><label class="label" for="labNewDeck">Deck</label>
-                <select class="select" name="deck" id="labNewDeck">
-                    {% if my_decks %}<optgroup label="Seus decks">{% for deck in my_decks %}<option value="{{ deck.id }}"{% if deck.id == x.deck_id %} selected{% endif %}>{{ deck.name }}</option>{% endfor %}</optgroup>{% endif %}
-                    {% if group_decks %}<optgroup label="Decks do grupo">{% for deck in group_decks %}<option value="{{ deck.id }}"{% if deck.id == x.deck_id %} selected{% endif %}>{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
-                </select></div>
-            <button class="btn btn-primary">{% icon 'flask' %} Testar com a lista de agora</button>
-        </form>
-        {% if retests %}<div class="lb-more"><b>Versões já testadas</b><ul>{% for other in retests %}<li><a href="{% url 'lab_experiment' other.id %}">{{ other.deck_name }}, {{ other.created_at|date:"d/m H:i" }}</a> ({{ other.get_status_display }})</li>{% endfor %}</ul></div>{% endif %}
+    {% if usable and x.kind != 'matrix' %}
+    <section class="lb-again" id="labAgain">
+        <h2>Próximo passo com este deck</h2>
+        <div class="lb-actions">
+            <a class="btn btn-ghost" href="{% url 'lab_new' 'versao' %}?deck={{ x.deck_id }}&amp;before={{ x.id }}">{% icon 'clock-counter-clockwise' %} Comparar a lista de agora com a deste teste</a>
+            <a class="btn btn-ghost" href="{% url 'lab_new' 'troca' %}?deck={{ x.deck_id }}">{% icon 'swap' %} Testar uma troca</a>
+            <a class="btn btn-ghost" href="{% url 'lab_new' 'quantidade' %}?deck={{ x.deck_id }}">{% icon 'mountains' %} Testar quantidades</a>
+            <a class="btn btn-ghost" href="{% url 'lab' %}?deck={{ x.deck_id }}">Ver todos os testes</a>
+        </div>
     </section>
+    {% endif %}
     <p class="lb-note" style="margin-top: 22px">Estas partidas são simulações entre bots. Não entram no histórico, no placar nem nas estatísticas de ninguém.</p>
 </main>
 {% endblock %}

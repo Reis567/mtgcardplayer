@@ -1,20 +1,13 @@
-{# LABORATORIO: tudo o que muda enquanto as partidas chegam (servido na pagina e por lab_live) #}
+{# LABORATORIO: resultado do Confronto (report.py) #}
 <section class="panel lb-head" id="labStatus">
-    {% if x.is_open %}
-    <div class="lb-progress"><span>{{ p.done }} de {{ p.total }} partidas</span><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ p.total }}" aria-valuenow="{{ p.done }}" aria-label="Partidas jogadas"><span style="width: {{ p.width }}%"></span></div>{% if p.eta %}<span class="muted">Falta {{ p.eta }}</span>{% endif %}</div>
-    {% if p.waiting %}<div class="notice">{% if p.idle %}{% icon 'pause' %}{% else %}{% icon 'hourglass' %}{% endif %}<span>{{ p.waiting }}</span></div>{% elif not p.done %}<p class="lb-note">A primeira partida está sendo jogada. Pode fechar a página: o teste continua sozinho.</p>{% endif %}
-    {% elif x.status == 'cancelled' %}
-    <div class="notice">{% icon 'pause' %}<span>Teste parado com {{ p.done }} de {{ p.total }} partidas. Os números abaixo são parciais, sem conclusão. Dá para continuar de onde parou.</span></div>
-    {% elif x.status == 'failed' %}
-    <div class="notice notice-error">{% icon 'warning-circle' %}<span>O teste parou por um erro, com {{ p.done }} de {{ p.total }} partidas jogadas. Dá para continuar de onde parou.</span></div>
-    {% endif %}
+    {% include 'laboratorio/_status.html' %}
 
     {% if r.decided %}
     <div class="lb-hero">
         {% if r.early %}<div><div class="lb-hero-number is-early">{{ r.overall.wins }} de {{ r.overall.games }}</div><span class="muted small">vitória{{ r.overall.games|pluralize }}{% if x.is_open %} até agora{% endif %}</span></div>{% else %}<div><div class="lb-hero-number">{{ r.overall.rate_text }}</div><span class="muted small">{{ r.overall.wins }} vitórias em {{ r.overall.games }} partidas</span></div>{% endif %}
         <div>
             <p class="lb-hero-say">
-            {% if r.early and r.final %}É pouco para concluir: com {{ r.decided }} partida{{ r.decided|pluralize }} com vencedor o resultado muda muito por sorte. Peça um teste maior.
+            {% if r.early and r.final %}É pouco para concluir: com {{ r.decided }} partida{{ r.decided|pluralize }} com vencedor o resultado muda muito por sorte. Peça mais partidas.
             {% elif r.early %}Ainda é cedo: com {{ r.decided }} partida{{ r.decided|pluralize }} o resultado muda muito por sorte.{% if x.is_open %} A página começa a dizer algo a partir de {{ r.early_limit }}.{% endif %}
             {% elif not r.final %}Resultado parcial. A conclusão sai quando todas as partidas terminarem.
             {% elif r.overall.verdict == 'above' %}Nas mãos dos bots, este deck {% if r.duel %}ganha mais do que perde contra estes adversários{% else %}ganha mais mesas do que o esperado contra estes adversários{% endif %}.
@@ -23,7 +16,7 @@
             </p>
             <div style="margin-top: 14px">{% include 'laboratorio/_band.html' with b=r.overall base=r.base_css %}</div>
             <div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div>
-            <p class="lb-note">A chance real deve estar entre <b>{{ r.overall.low_text }}</b> e <b>{{ r.overall.high_text }}</b> (faixa de 95%). O tracejado marca {{ r.base_text }}, o que se espera de um deck {% if r.duel %}igual ao adversário{% else %}igual aos outros três da mesa{% endif %}.</p>
+            <p class="lb-note">A chance real deve estar entre <b>{{ r.overall.low_text }}</b> e <b>{{ r.overall.high_text }}</b> (faixa de 95%). O tracejado marca {{ r.base_text }}, o que se espera de um deck {% if r.duel %}igual ao adversário{% else %}igual aos outros da mesa{% endif %}.</p>
         </div>
     </div>
     {% elif p.done %}<p class="lb-hero-say">Nenhuma partida teve vencedor{% if x.is_open %} até agora{% endif %}.</p>{% endif %}
@@ -108,7 +101,7 @@
     {% if r.how %}
     <section class="panel lb-card" id="labHow">
         <h3>Como ganha e como perde</h3>
-        <p class="lb-note">{% if r.duel %}O que tirou o adversário, e o que tirou este deck.{% else %}O que eliminou cada adversário nas vitórias (três por partida), e o que tirou este deck.{% endif %}</p>
+        <p class="lb-note">{% if r.duel %}O que tirou o adversário, e o que tirou este deck.{% else %}O que eliminou cada adversário nas vitórias, e o que tirou este deck.{% endif %}</p>
         {% if r.how.won %}<div class="lb-bars"><b>Nas vitórias</b>{% for row in r.how.won %}<div class="lb-bar"><span>{{ row.name }}</span><i style="width: {{ row.width }}%"></i><b>{{ row.count }}</b></div>{% endfor %}</div>{% endif %}
         {% if r.how.lost %}<div class="lb-bars is-loss"><b>Nas derrotas</b>{% for row in r.how.lost %}<div class="lb-bar"><span>{{ row.name }}</span><i style="width: {{ row.width }}%"></i><b>{{ row.count }}</b></div>{% endfor %}</div>{% endif %}
     </section>
@@ -161,10 +154,11 @@
     {% if r.stuck.rows %}
     <div class="lb-legend"><span><i class="lb-key-dot"></i> O que saiu</span><span><i class="lb-key-range"></i> Onde a chance real pode estar</span><span><i class="lb-key-base"></i> {{ r.stuck.usual_text }}: o normal deste deck</span></div>
     <div class="lb-rows">
-        {% for row in r.stuck.rows %}<div class="lb-line"><div class="lb-name">{{ row.name }}</div>{% include 'laboratorio/_band.html' with b=row base=r.stuck.usual_css %}<div class="lb-value">{{ row.wins }} de {{ row.games }}<small>{% if row.verdict %}Mais que o normal{% else %}Sem conclusão{% endif %}</small></div></div>{% endfor %}
+        {% for row in r.stuck.rows %}<div class="lb-line"><div class="lb-name">{{ row.name }}{% if x.deck_id and row.pk %} <a class="lb-next" href="{% url 'lab_new' 'troca' %}?deck={{ x.deck_id }}&amp;out={{ row.pk }}">Testar troca</a>{% endif %}</div>{% include 'laboratorio/_band.html' with b=row base=r.stuck.usual_css %}<div class="lb-value">{{ row.wins }} de {{ row.games }}<small>{% if row.verdict %}Mais que o normal{% else %}Sem conclusão{% endif %}</small></div></div>{% endfor %}
         <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div><span></span></div>
     </div>
     {% elif r.stuck.known %}<p class="lb-hero-say">Nenhuma carta ficou presa.</p>{% else %}<p class="lb-hero-say">Ainda sem partidas suficientes.</p>{% endif %}
 </section>
 {% endif %}
 {% endif %}
+{% include 'laboratorio/_stories.html' %}

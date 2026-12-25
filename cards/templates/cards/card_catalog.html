@@ -92,7 +92,10 @@
        resistencia (ou lealdade), identidade de cor, raridade e colecao. A lista tem largura
        maxima de leitura: nada de vao entre o nome e o resto. */
     .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; max-width: 760px; border: var(--bw) solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
-    .is-list .cat-card { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 16px; padding: 10px 18px 10px 14px; border-bottom: 2px solid var(--line-soft); transition: background .12s; }
+    .is-list .cat-card { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 10px 18px 10px 14px; border-bottom: 2px solid var(--line-soft); transition: background .12s; }
+    /* PASTAS: na grade o botao fica na carta; na lista, na ponta da linha */
+    .card-grid:not(.is-list) .cat-card > .pasta-btn, .is-list .card-art .pasta-btn { display: none; }
+    .is-list .cat-card > .pasta-btn { grid-column: 3; grid-row: 1; }
     .is-list .cat-card:nth-child(even) { background: rgba(255, 255, 255, .022); }
     .is-list .cat-card:last-child { border-bottom: 0; }
     .is-list .cat-card:hover, .is-list .cat-card:focus-visible { background: var(--ink-3); outline: 0; box-shadow: inset 4px 0 0 var(--brass); }
@@ -149,7 +152,7 @@
         .cat-tools .select { order: 2; flex: 1 1 40%; min-width: 0; }
         /* PAGINAS: no celular a linha vira um cartao compacto de duas linhas:
            nome + custo em cima; tipo + forca/resistencia e raridade embaixo */
-        .is-list .cat-card { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 8px 12px 8px 10px; }
+        .is-list .cat-card { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; padding: 8px 12px 8px 10px; }
         .is-list .card-art { width: 44px; }
         .is-list .cat-info { grid-template-areas: "head head" "type side"; gap: 4px 10px; align-items: center; }
         .is-list .cl-head { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
@@ -361,6 +364,7 @@
                         {% else %}
                         <span class="cat-noimg">{% icon 'cards' %}{{ card.name }}</span>
                         {% endif %}
+                        <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
                     </span>
                     <span class="cat-info">
                         <span class="cl-head">
@@ -368,6 +372,7 @@
                             <span class="cat-mana cl-cost">{{ card.mana_cost|cost_faces }}</span>
                             {% if card.back_face_image_normal %}<span class="cl-faces" title="Carta de duas faces">{% icon 'swap' %} 2 faces</span>{% endif %}
                         </span>
+                        {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}
                         <span class="card-tile-meta cat-type cl-type"><span class="gem rarity-{{ card.rarity }}" title="{{ card.get_rarity_display }}"></span><span class="truncate">{{ card.type_line }}</span></span>
                         <span class="cl-text">{{ card|rules_line }}</span>
                         <span class="cl-side">
@@ -376,6 +381,7 @@
                             <span class="cl-set" title="{{ card.get_rarity_display }} &middot; {{ card.set_name }}"><span class="gem rarity-{{ card.rarity }}"></span><b>{{ card.set_code|upper }}</b></span>
                         </span>
                     </span>
+                    <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="linha"></button>
                 </a>
                 {% endwith %}
                 {% endfor %}
@@ -407,7 +413,8 @@
             <div class="panel empty">
                 {% icon 'cards' %}
                 <h3>Nenhuma carta encontrada</h3>
-                <p>Tente tirar algum filtro ou buscar por outro termo. Nomes e textos estão em inglês, como nas cartas.</p>
+                {% include 'includes/did_you_mean.html' %}
+                <p>Tente tirar algum filtro ou buscar por outro termo. A busca vale em português e em inglês, mas nem toda carta saiu em português.</p>
                 <a href="{% url 'card_catalog' %}" class="btn btn-ghost btn-sm">{% icon 'arrow-counter-clockwise' %} Limpar filtros</a>
             </div>
             {% endif %}
@@ -608,11 +615,11 @@
     function renderSuggest(results) {
         results = uniqueByName(results);
         if (!results.length) { closeSuggest(); return; }
-        list.innerHTML = results.map(function (card) {
+        list.innerHTML = UI.maybe(results) + results.map(function (card) {
             return '<a class="suggest-item" href="/cards/card/' + encodeURIComponent(card.id) + '/">' +
                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                 '<span class="grow truncate">' + UI.escapeHtml(card.name) +
-                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                '<small class="truncate">' + UI.escapeHtml((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span>' +
                 '<span class="mana-row">' + UI.mana((card.mana_cost || '').replace(/[^{}A-Za-z0-9\/]/g, '')) + '</span></a>';
         }).join('');
         activeIndex = -1;

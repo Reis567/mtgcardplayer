@@ -32,16 +32,16 @@
     .an-verdict ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
     .an-verdict ul b { font-weight: 600; }
 
-    .an-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+    .an-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; margin-top: 18px; grid-template-rows: auto 1fr; }
     .an-grid > .an-roles { grid-column: 1 / span 7; grid-row: span 2; }
-    .an-grid > .an-curve, .an-grid > .an-colors { grid-column: 8 / -1; }
+    .an-grid > .an-curve, .an-grid > .an-colors { grid-column: 8 / -1; align-self: start; }
     .an-grid > .an-full { grid-column: 1 / -1; }
     .an-grid .bars { height: 170px; }
 
     .cat + .cat { margin-top: 20px; }
-    .cat { --state: var(--moss); }
-    .cat-low { --state: var(--blood); }
-    .cat-ok { --state: var(--brass); }
+    .cat { --state: var(--bone-2); }
+    .cat.is-ruim { --state: var(--blood); }
+    .cat.is-atencao { --state: var(--brass); }
     .cat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
     .cat-name { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; }
     .cat-name .icon { color: var(--state); }
@@ -49,9 +49,16 @@
     .cat-value b { color: var(--bone); font-size: 1.15rem; font-weight: 600; }
     .cat-track { position: relative; height: 8px; border-radius: 8px; background: var(--ink-0); }
     .cat-fill { display: block; height: 100%; max-width: 100%; border-radius: 8px; background: var(--state); transition: width .6s var(--ease); }
-    .cat-min { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--bone-3); }
+    .cat-min { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--bone); }
     .cat-note { margin-top: 6px; font-size: .78rem; color: var(--bone-3); }
-    .cat-low .cat-note { color: var(--blood); }
+    .cat.is-ruim .cat-note { color: var(--blood); }
+    .cat-more { margin-top: 6px; font-size: .84rem; }
+    .cat-more summary { display: inline-flex; align-items: center; min-height: 32px; color: var(--bone-2); cursor: pointer; }
+    .cat-more ul { margin: 4px 0 0; padding: 0; list-style: none; }
+    .cat-more li { padding: 7px 0; border-top: var(--bw) solid var(--line); }
+    .cat-more li b { display: block; font-weight: 600; }
+    .cat-more li span { color: var(--bone-3); overflow-wrap: anywhere; }
+    .an-from { margin: 18px 0 0; }
 
     .color-meter { display: grid; grid-template-columns: 24px minmax(0, 1fr) 34px; align-items: center; gap: 12px; }
     .color-meter + .color-meter { margin-top: 13px; }
@@ -110,58 +117,41 @@
             <div class="an-numbers">
                 <div class="stat"><span class="stat-value">{{ analysis.total_cards }}</span><span class="stat-label">Cartas</span></div>
                 <div class="stat"><span class="stat-value">{{ analysis.avg_cmc|floatformat:2 }}</span><span class="stat-label">Custo médio</span></div>
-                <div class="stat"><span class="stat-value">{{ analysis.category_counts.lands }}</span><span class="stat-label">Terrenos</span></div>
+                <div class="stat"><span class="stat-value">{{ exam.rows.0.count }}</span><span class="stat-label">Terrenos</span></div>
             </div>
         </div>
     </section>
 
-    <!-- Veredito -->
+    <!-- Veredito: os mesmos avisos do Médico -->
     <div class="an-verdict">
-        {% if alerts %}
+        {% if exam.missing %}
+        <div class="notice reveal">{% icon 'warning' %}<span>Deck incompleto: {{ exam.whole }} de 100 cartas.</span></div>
+        {% endif %}
+        {% if exam.pending %}
+        <div class="notice reveal">{% icon 'warning' %}<span>Os números dos decks deste comandante ainda estão chegando. Abra de novo em um minuto.</span></div>
+        {% endif %}
+        {% if exam.bad %}
         <div class="notice notice-error reveal" style="--i: 1">
             {% icon 'warning-circle' %}
-            <div>
-                <b>Precisa de atenção</b>
-                <ul>
-                    {% include 'decks/_category_verdict.html' with mode='alert' label='terrenos' count=analysis.category_counts.lands rec=recommendations.lands %}
-                    {% include 'decks/_category_verdict.html' with mode='alert' label='aceleração de mana' count=analysis.category_counts.ramp rec=recommendations.ramp %}
-                    {% include 'decks/_category_verdict.html' with mode='alert' label='compra de cartas' count=analysis.category_counts.draw rec=recommendations.draw %}
-                    {% include 'decks/_category_verdict.html' with mode='alert' label='remoções' count=analysis.category_counts.removal rec=recommendations.removal %}
-                    {% include 'decks/_category_verdict.html' with mode='alert' label='limpezas de mesa' count=analysis.category_counts.board_wipe rec=recommendations.board_wipe %}
-                    {% if analysis.avg_cmc > 3.5 %}<li><b>Custo médio</b> muito alto: {{ analysis.avg_cmc|floatformat:2 }}.</li>{% endif %}
-                    {% if analysis.total_cards < 100 %}<li><b>Deck incompleto</b>: {{ analysis.total_cards }} de 100 cartas.</li>{% endif %}
-                </ul>
-            </div>
+            <div><b>Precisa de atenção</b><ul>{% for row in exam.bad %}<li><b>{{ row.title }}.</b> {{ row.math }}</li>{% endfor %}</ul></div>
         </div>
         {% endif %}
-        {% if warnings %}
+        {% if exam.warn %}
         <div class="notice reveal" style="--i: 2">
             {% icon 'warning' %}
-            <div>
-                <b>Dá para melhorar</b>
-                <ul>
-                    {% include 'decks/_category_verdict.html' with mode='warning' label='Terrenos' count=analysis.category_counts.lands rec=recommendations.lands %}
-                    {% include 'decks/_category_verdict.html' with mode='warning' label='Aceleração de mana' count=analysis.category_counts.ramp rec=recommendations.ramp %}
-                    {% include 'decks/_category_verdict.html' with mode='warning' label='Compra de cartas' count=analysis.category_counts.draw rec=recommendations.draw %}
-                    {% include 'decks/_category_verdict.html' with mode='warning' label='Remoções' count=analysis.category_counts.removal rec=recommendations.removal %}
-                    {% include 'decks/_category_verdict.html' with mode='warning' label='Limpezas de mesa' count=analysis.category_counts.board_wipe rec=recommendations.board_wipe %}
-                </ul>
-            </div>
+            <div><b>Dá para melhorar</b><ul>{% for row in exam.warn %}<li><b>{{ row.title }}.</b> {{ row.math }}</li>{% endfor %}</ul></div>
         </div>
         {% endif %}
-        {% if not alerts and not warnings %}
-        <div class="notice notice-ok reveal">{% icon 'seal-check' %}<span>Nenhum problema encontrado: as proporções do deck estão dentro do recomendado.</span></div>
+        {% if not exam.bad and not exam.warn and not exam.missing and not exam.pending %}
+        <div class="notice notice-ok reveal">{% icon 'seal-check' %}<span>Funções, terrenos e curva dentro do que os decks parecidos levam.</span></div>
         {% endif %}
     </div>
 
     <div class="an-grid">
         <section class="panel an-roles">
-            <div class="section-title"><h2>{% icon 'target' %} Funções do deck</h2><span class="tiny dim">o traço marca o mínimo</span></div>
-            {% include 'decks/_category_meter.html' with label='Terrenos' icon_name='mountains' count=analysis.category_counts.lands rec=recommendations.lands %}
-            {% include 'decks/_category_meter.html' with label='Aceleração de mana' icon_name='trend-up' count=analysis.category_counts.ramp rec=recommendations.ramp %}
-            {% include 'decks/_category_meter.html' with label='Compra de cartas' icon_name='cards' count=analysis.category_counts.draw rec=recommendations.draw %}
-            {% include 'decks/_category_meter.html' with label='Remoções' icon_name='crosshair' count=analysis.category_counts.removal rec=recommendations.removal %}
-            {% include 'decks/_category_meter.html' with label='Limpezas de mesa' icon_name='broom' count=analysis.category_counts.board_wipe rec=recommendations.board_wipe %}
+            <div class="section-title"><h2>{% icon 'target' %} Funções do deck</h2><span class="tiny dim">o traço marca a média</span></div>
+            {% for row in exam.rows %}{% include 'decks/_category_meter.html' %}{% endfor %}
+            <p class="hint an-from">{{ exam.from }} As funções são lidas do texto de cada carta.</p>
         </section>
 
         <section class="panel an-curve">
@@ -175,7 +165,7 @@
                 </div>
                 {% endfor %}
             </div>
-            <p class="hint" style="margin: 14px 0 0">Custo médio de {{ analysis.avg_cmc|floatformat:2 }}. Acima de {{ 3.5|floatformat:1 }} o deck costuma demorar a entrar no jogo.</p>
+            <p class="hint" style="margin: 14px 0 0">Custo médio de {{ analysis.avg_cmc|floatformat:2 }}{% if exam.usual_cmc %}, contra {{ exam.usual_cmc }} nos decks do comandante{% endif %}.</p>
         </section>
 
         <section class="panel an-colors">
@@ -211,16 +201,16 @@
             </div>
         </section>
 
-        {% if found_combos %}
+        {% if exam.combos %}
         <section class="panel an-full">
-            <div class="section-title"><h2>{% icon 'infinity' %} Combos detectados</h2></div>
-            {% for combo in found_combos %}
+            <div class="section-title"><h2>{% icon 'infinity' %} Combos inteiros na lista</h2><a class="tiny" href="{% url 'combo_deck' %}?deck={{ deck.id }}">Ver todos</a></div>
+            {% for combo in exam.combos %}
             <div class="combo">
                 {% icon 'lightning' %}
                 <div>
-                    <h4>{{ combo.name }}</h4>
-                    <div class="small muted">{{ combo.cards|join:" + " }}</div>
-                    <div class="small" style="margin-top: 4px">{{ combo.description }}</div>
+                    <h4>{% for piece in combo.pieces %}{{ piece.name }}{% if not forloop.last %} + {% endif %}{% endfor %}</h4>
+                    {# PASTAS #}<div class="row row-wrap" style="gap: 6px 14px; margin-top: 4px">{% for piece in combo.pieces %}{% if piece.card %}<span class="small"><a href="{% url 'card_detail' card_id=piece.card.id %}">{{ piece.name }}</a> <button type="button" data-pasta-card="{{ piece.card.id }}" data-pasta-modo="linha"></button></span>{% endif %}{% endfor %}</div>
+                    <div class="small" style="margin-top: 4px">{{ combo.result_list|slice:":3"|join:", " }}</div>
                 </div>
             </div>
             {% endfor %}
@@ -229,6 +219,7 @@
     </div>
 
     <div class="page-actions" style="margin-top: 26px">
+        {% if not deck.is_archived %}<a href="{% url 'medico_deck' deck.id %}" class="btn btn-primary">{% icon 'heartbeat' %} Explicação e trocas no Médico</a>{% endif %}
         <a href="{% url 'deck_detail' deck.id %}" class="btn btn-ghost">{% icon 'arrow-left' %} Voltar ao deck</a>
         <a href="{% url 'mana_base_generator' %}" class="btn btn-quiet">{% icon 'mountains' %} Gerar base de mana</a>
     </div>

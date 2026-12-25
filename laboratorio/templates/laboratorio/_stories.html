@@ -1,0 +1,7 @@
+{% if r.stories %}
+<section class="panel lb-card" style="margin-top: 18px" id="labStories">
+    <h3>Partidas para rever</h3>
+    <p class="lb-note">{% if x.kind == 'match' %}As vitórias e derrotas mais rápidas e mais longas, lance a lance.{% elif x.kind == 'matrix' %}Uma de cada confronto, lance a lance.{% else %}A mesma partida com cada lista, lado a lado: só as em que trocar as cartas mudou quem venceu.{% endif %}</p>
+    <div class="lb-reviews">{% for story in r.stories %}<a href="{% url 'lab_review' x.id story.number %}"><b>{{ story.text }}</b><small>{{ story.result }}</small>{% icon 'caret-right' %}</a>{% endfor %}</div>
+</section>
+{% endif %}

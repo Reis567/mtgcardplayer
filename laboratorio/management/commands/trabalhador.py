@@ -12,9 +12,11 @@ Medido em 25/12 (maquina de desenvolvimento, ocupada; meio nucleo no servidor no
   Commander        1x1 no bom 17 s em media (ate 38), mesa de quatro no medio 27 s (ate 57)
   torneio chegando com o Laboratorio jogando: comeca quando a partida em curso acaba (17 s na medida)
 """
+import gc
 import logging
 import os
 import signal
+import subprocess
 import sys
 
 from django.conf import settings
@@ -31,9 +33,18 @@ class Command(BaseCommand):
         parser.add_argument('--once', action='store_true', help='esvazia a fila e sai')
         parser.add_argument('--nice', type=int, default=15, help='prioridade do processo (0 a 19)')
         parser.add_argument('--max-rss', type=int, default=300, help='reinicia ao passar destes MB (0 = sem limite)')
+        parser.add_argument('--here', action='store_true', help='nao reinicia o processo para fixar a ordem dos conjuntos')
         parser.add_argument('--rest', type=float, default=0.2, help='descanso entre duas partes, em segundos')
 
     def handle(self, *args, **options):
+        # Python embaralha a ordem dos conjuntos de texto a cada processo, e o bot percorre alguns deles: com a ordem
+        # fixa, a mesma semente da a mesma partida hoje e amanha (a comparacao do Laboratorio depende disso)
+        if os.environ.get('PYTHONHASHSEED') != '0' and not options['here']:
+            os.environ['PYTHONHASHSEED'] = '0'
+            again = [sys.executable] + sys.argv
+            if sys.platform == 'win32':
+                sys.exit(subprocess.call(again))
+            os.execv(sys.executable, again)          # o mesmo processo (e o mesmo numero) para o systemd
         logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
         lock = single_instance(settings.DATABASES['default']['NAME'])
         if lock is None:
@@ -55,6 +66,9 @@ class Command(BaseCommand):
         from laboratorio.worker import patient
         patient(worker.start, tries=40)      # logo apos uma publicacao a migracao pode estar rodando
         worker.watch()
+        gc.collect()
+        gc.freeze()                         # o codigo carregado nao precisa ser revisitado a cada faxina de memoria
+        gc.set_threshold(20000, 20, 20)
         self.stdout.write('Trabalhador de pé (processo %d).' % os.getpid())
         code = worker.loop(once=options['once'])
         lock.close()

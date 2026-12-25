@@ -44,6 +44,9 @@
 .tn-p.is-lost { color: var(--bone-3); }
 .tn-p.is-lost .avatar { opacity: .6; }
 .tn-p b { font-size: 1.12rem; }
+.tn-life { flex: none !important; display: inline-flex; align-items: center; gap: 5px; color: var(--bone-2); font-weight: 600; font-size: .92rem; }
+.tn-life .icon { width: 14px; height: 14px; color: var(--bone-3); }
+.tn-p .tn-life + b { min-width: 1.4ch; text-align: right; }
 .tn-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; color: var(--bone-2); font-size: .86rem; }
 .tn-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 

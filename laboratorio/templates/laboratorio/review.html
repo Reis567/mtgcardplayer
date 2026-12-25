@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{# LABORATORIO: rever uma partida (rever.py) #}
+{% block title %}Rever partida - Laboratório - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='lab' %}{% endblock %}
+{% block extra_css %}{% include 'laboratorio/_styles.html' %}{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <a class="eyebrow" href="{% url 'lab_experiment' x.id %}">{% icon 'arrow-left' %} Voltar ao teste</a>
+        <h1>{{ v.names|join:' contra ' }}</h1>
+        <p>{% if v.columns|length > 1 %}A mesma partida com duas listas. Os lances de {{ x.deck_name }} estão em destaque.{% else %}Os lances {% if title %}do primeiro deck{% else %}de {{ x.deck_name }}{% endif %} estão em destaque.{% endif %}</p>
+    </div></header>
+    {% if v.columns|length > 1 and v.shared %}
+    <details class="panel lb-story"><summary>Igual nas duas: {{ v.shared_count }} lances, até o turno {% with last=v.shared|last %}{{ last.turn }}{% endwith %}</summary>
+        {% include 'laboratorio/_turns.html' with turns=v.shared %}
+    </details>
+    {% endif %}
+    <div class="lb-versions{% if v.columns|length > 1 %} is-two{% endif %}">
+        {% for column in v.columns %}
+        <section class="panel lb-story">
+            <h2>{% if column.title %}{{ column.title }}{% else %}Lance a lance{% endif %}</h2>
+            <p class="lb-note" style="margin: 0 0 12px"><b class="{% if column.won %}lb-won{% endif %}">{{ column.result }}</b> no turno {{ column.turn }} do deck</p>
+            {% include 'laboratorio/_turns.html' with turns=column.turns %}
+        </section>
+        {% endfor %}
+    </div>
+</main>
+{% endblock %}
