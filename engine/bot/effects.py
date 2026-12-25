@@ -147,7 +147,7 @@ class Applier(D.Deeds):
         handler = getattr(self, 'do_' + effect.kind, None)
         if handler is None:
             self.skipped.append(effect)
-        elif effect.about == 'last' and effect.kind != 'later':
+        elif effect.about == 'last' and effect.kind not in ('later', 'attach'):
             mine = self.self_id
             for item in list(self.last)[:20]:
                 self.self_id = item
@@ -485,7 +485,8 @@ class Applier(D.Deeds):
             self.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': card.id, 'type': 'loyalty', 'value': info.loyalty}})
         if info.aura:
             view = self.view()
-            target = self.brain.lock_target(view) if info.attach_lock else self.brain.buff_target(view)
+            target = (D.land_to_enchant(view, info) if info.enchants else self.brain.lock_target(view) if info.attach_lock
+                      else self.brain.buff_target(view))
             if target is None:
                 self.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
                 self.parts.append('%s sem criatura para encantar: foi para o cemitério' % info.name)
@@ -1127,6 +1128,15 @@ class Applier(D.Deeds):
     def do_modal(self, effect, spell):
         view = self.view()
         view.source_id = self.self_id
+        if effect.take > 1:
+            ranked = sorted(range(len(effect.modes)), key=lambda index: mode_value(self.brain, view, effect.modes[index]), reverse=True)
+            chosen = ranked[:effect.take]
+            if effect.how != 'exact':           # "um ou mais": so os que ajudam (pelo menos um)
+                chosen = [index for index in chosen if mode_value(self.brain, view, effect.modes[index]) > 0] or ranked[:1]
+            for index in sorted(chosen):
+                for inner in effect.modes[index]:
+                    self.one(inner, spell)
+            return
         for inner in max(effect.modes, key=lambda mode: mode_value(self.brain, view, mode)):
             self.one(inner, spell)
 
@@ -1349,6 +1359,14 @@ def cost_objects(brain, view, effect, self_id=''):
         chosen = [card for card in ranked if card_matches(effect.target, card.info)][:effect.amount]
     elif effect.kind == 'tap_own':
         options = [perm for perm in own_matching(view, effect.target, exclude=self_id) if not perm.tapped]
+        if effect.how == 'power':              # tripular: quem nao vai atacar primeiro, ate somar o poder
+            chosen, total = [], 0
+            for perm in sorted((perm for perm in options if perm.power > 0), key=lambda perm: (perm.can_attack, perm_value(perm))):
+                if total >= effect.amount:
+                    break
+                chosen.append(perm)
+                total += perm.power
+            return chosen if total >= effect.amount else None
         chosen = sorted(options, key=perm_value)[:effect.amount]
     else:
         return None
@@ -1372,6 +1390,8 @@ def cost_value(brain, view, effect, self_id=''):
     if effect.kind == 'discard':
         return sum(0.9 if card.info.playable and not card.info.is_land else 0.4 for card in chosen)
     if effect.kind == 'tap_own':
+        if effect.how == 'power':
+            return sum(0.35 * perm.power if perm.can_attack else 0.15 for perm in chosen)
         return 0.2 * len(chosen)
     lands = len(view.lands(view.me))
     return sum(max(perm_value(perm), 3.0 if lands <= 6 else 1.5) if perm.is_land else perm_value(perm) for perm in chosen)

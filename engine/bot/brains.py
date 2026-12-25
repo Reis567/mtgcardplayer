@@ -713,6 +713,8 @@ class Brain:
         elif 'planeswalker' in info.types:
             usable = sum(1 for ability in info.abilities if ability.kind == 'loyalty')
             value = 1.0 + 0.5 * info.cmc + 0.25 * info.loyalty + 1.2 * usable
+        elif info.enchants:        # bot-cartas: aura de terreno que da mana
+            value = self.ramp_value(view) + 1.0 if view.lands(view.me) else NEG
         elif info.aura:
             mine = view.creatures(view.me)
             if info.attach_lock:

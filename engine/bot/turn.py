@@ -25,6 +25,7 @@ from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
+from .deeds import land_to_enchant
 from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit,
                       open_jails, playable_lands, static_land_drops)      # bot-cartas
 from .cards import COLOR_NAMES, X_MARK, with_x
@@ -518,10 +519,11 @@ class Turn:
         if info.land_drops:             # bot-cartas: o terreno a mais vale ja neste turno
             self.save(extra_land=int(self.me.get('extra_land') or 0) + info.land_drops)
         if info.aura:
-            target = self.brain.lock_target(view) if info.attach_lock else self.brain.buff_target(view)
+            target = (land_to_enchant(view, info) if info.enchants else self.brain.lock_target(view) if info.attach_lock
+                      else self.brain.buff_target(view))
             if target is None:
                 self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
-                parts.append('sem criatura para encantar: foi para o cemitério')
+                parts.append('sem %s para encantar: foi para o cemitério' % ('terreno' if info.enchants else 'criatura'))
             else:
                 self.actor.ok('attach', {'object_id': card.id, 'target_id': target.id})
                 owner = '' if target.seat == self.seat else ' (de %s)' % view.seats[target.seat].nickname
@@ -592,8 +594,8 @@ class Turn:
                         if wallet is None:
                             wallet = Wallet(self.game, self.gp, used=frozenset(self.me.get('reserved') or ()))
                         busy = [item.id for cost in ability.costs for item in cost_objects(self.brain, view, cost, perm.id)]
-                        if ability.tap or ability.sac or ability.exile:
-                            busy.append(perm.id)
+                        if ability.tap or ability.sac or ability.exile or any(effect.kind == 'animate' for effect in ability.effects):
+                            busy.append(perm.id)      # bot-cartas: o terreno que vai virar criatura nao paga a propria mana
                         purse = wallet.spend(busy) if busy else wallet
                         if purse.payable_cost(ability.mana, perm.name, keep_life=self.keep_life) is None:
                             continue
@@ -617,7 +619,7 @@ class Turn:
             if any(items is None for _, items in given):
                 return None
             busy = [item.id for _, items in given for item in items]
-            if ability.tap or ability.sac or ability.exile:
+            if ability.tap or ability.sac or ability.exile or any(effect.kind == 'animate' for effect in ability.effects):
                 busy.append(perm.id)
             if ability.mana and not pay_cost(self.actor, self.game, ability.mana, perm.name, self.keep_life, exclude=busy):
                 return None

@@ -430,9 +430,8 @@ def _boost(text):
         where = {'on': 'group', 'target': flt}
     words, extra = match.group('w') or match.group('only'), []
     if words:
-        words = words.replace('protection from the color of your choice', 'protection')
         parts = [part.strip() for part in re.split(r', and |, | and ', words) if part.strip()]
-        if not parts or any(part not in C.COMBAT_KEYWORDS and part != 'protection' for part in parts):
+        if not parts or any(part not in C.COMBAT_KEYWORDS for part in parts):
             return None
         extra = parts
     if match.group('cb') or match.group('un'):
@@ -999,7 +998,39 @@ def _divided(text):
     return C.Effect('divide', amount=C.number(match.group(1)), to='creature', target=flt)
 
 
-_READERS = _READERS[:1] + (_divided,) + _READERS[1:]
+# ---------------------------------------------------------------- vira criatura, prende-se
+_BECOMES = re.compile(
+    r"^(?P<until>until end of turn, )?~ becomes an? (?P<p>\d+)/(?P<t>\d+) (?P<words>(?:[A-Za-z-]+ )*?)creature(?: with (?P<kw>[a-z][a-z ,]*?))?"
+    r"(?: that's still a land)?(?P<end> until end of turn)?$")
+_ATTACH = re.compile(r'^attach ~ to (?P<what>it|target .+)$', re.I)
+STILL = re.compile(r"^(?:it's|~'s|~ is) still an? (?:land|artifact|enchantment|planeswalker)$", re.I)
+
+
+def _becomes(text):
+    match = _BECOMES.match(text[:1].lower() + text[1:] if text[:5] == 'Until' else text)
+    if not match or bool(match.group('until')) == bool(match.group('end')):
+        return None
+    words = match.group('kw') or ''
+    words = re.sub(r'(?:,? and |^)all creature types$', '', words)
+    found = C._keyword_list(words) if words else ()
+    if found is None:
+        return None
+    return C.Effect('animate', power=int(match.group('p')), toughness=int(match.group('t')), keywords=tuple(found), on='self')
+
+
+def _attach(text):
+    match = _ATTACH.match(text)
+    if not match:
+        return None
+    if match.group('what').lower() == 'it':
+        return C.Effect('attach', about='last')
+    flt = group(match.group('what')[7:])
+    if flt is None or flt.controller != 'you' or 'creature' not in flt.types:
+        return None
+    return C.Effect('attach', target=flt)
+
+
+_READERS = _READERS[:1] + (_divided, _becomes, _attach) + _READERS[1:]
 
 
 # ---------------------------------------------------------------- nomes de modo e palavras de habilidade
@@ -1011,6 +1042,93 @@ _RULED_WORDS = frozenset(['Strive', 'Equip', 'Ward', 'Companion', 'Boast', 'Fore
                           'Chapter', 'Specialize', 'Reinforce', 'Multikicker', 'Replicate', 'Emerge', 'Bestow', 'Awaken', 'Overload', 'Suspend',
                           'Casualty', 'Prototype', 'Plot', 'Saddle', 'Visit', 'Boost', 'Station', 'Gift', 'Sneak', 'Web-slinging'])
 _ABILITY_WORD = re.compile(r"^([A-Z][A-Za-z' -]{2,40}) — (?=[A-Z~{])")
+
+
+def _many(n, thing):
+    return 'a %s' % thing if n == 1 else '%d %ss' % (n, thing)
+
+
+# Palavras-chave que sao um gatilho ou um efeito escrito por extenso so no lembrete: valem pelo texto inteiro
+_SPELLED = (
+    (re.compile(r'^Afterlife (\d+)$', re.I), lambda n: 'When ~ dies, create %s with flying.' % _many(n, '1/1 white and black Spirit creature token')),
+    (re.compile(r'^Fabricate (\d+)$', re.I), lambda n: 'When ~ enters, choose one \u2014\n\u2022 Put %s on ~.\n\u2022 Create %s.' % (
+        _many(n, '+1/+1 counter'), _many(n, '1/1 colorless Servo artifact creature token'))),
+    (re.compile(r'^Support (\d+)$', re.I), lambda n: 'When ~ enters, put a +1/+1 counter on each of up to %s other target creatures.' % (
+        {1: 'one', 2: 'two', 3: 'three', 4: 'four'}.get(n, str(n)))),
+    (re.compile(r'^Prowess$', re.I), lambda n: 'Whenever you cast a noncreature spell, ~ gets +1/+1 until end of turn.'),
+    (re.compile(r'^Annihilator (\d+)$', re.I), lambda n: 'Whenever ~ attacks, defending player sacrifices %s of their choice.' % _many(n, 'permanent')),
+    (re.compile(r'^(?:Riot|Unleash)$', re.I), lambda n: '~ enters with a +1/+1 counter on it.'),        # das duas opcoes, a que sempre vale
+    (re.compile(r'^Modular (\d+)$', re.I), lambda n: '~ enters with %s on it.' % _many(n, '+1/+1 counter')),
+    (re.compile(r'^Living weapon$', re.I), lambda n: 'When ~ enters, create a 0/0 black Phyrexian Germ creature token, then attach ~ to it.'),
+    (re.compile(r'^For Mirrodin!$', re.I), lambda n: 'When ~ enters, create a 2/2 red Rebel creature token, then attach ~ to it.'),
+    (re.compile(r'^Job select$', re.I), lambda n: 'When ~ enters, create a 1/1 colorless Hero creature token, then attach ~ to it.'),
+    (re.compile(r'^Extort$', re.I), lambda n: 'Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life. '
+                                              'You gain life equal to the life lost this way.'),
+)
+_ENTER_TAPPED = re.compile(r'^(?P<what>(?:nonbasic )?[a-z]+(?:(?:, |,? and )(?:nonbasic )?[a-z]+)*) your opponents control enter tapped\.?$', re.I)
+_WORTH_SPELLING = re.compile(r'\b(?:afterlife|fabricate|support|prowess|annihilator|riot|unleash|modular|living weapon|for mirrodin|job select|extort)\b'
+                             r'|opponents control enter tapped', re.I)
+
+
+def spell_out(text):
+    """O texto da carta com as palavras-chave de _SPELLED trocadas pela frase que elas querem dizer."""
+    if not text or not _WORTH_SPELLING.search(text):
+        return text
+    out = []
+    for raw in text.split('\n'):
+        line = re.sub(r'\s*\([^()]*\)', '', raw).strip()
+        entered = _ENTER_TAPPED.match(line)
+        if entered:
+            words = re.split(r', and |, | and ', entered.group('what').lower())
+            single = [re.sub(r's$', '', word) for word in words]
+            single[0] = ('an ' if single[0][0] in 'aeiou' else 'a ') + single[0]
+            if len(single) == 2 and 'nonbasic' not in single[1]:
+                single = [' or '.join(single)]
+            out.extend('Whenever %s an opponent controls enters, tap it.' % (word if word[:2] == 'a ' or word[:3] == 'an ' else 'a ' + word)
+                       for word in single)
+            continue
+        kept, extra = [], []
+        parts = [part.strip() for part in line.split(',')]
+        for part in parts:
+            for pattern, write in _SPELLED:
+                match = pattern.match(part)
+                if match:
+                    extra.append(write(int(match.group(1)) if match.groups() else 0))
+                    break
+            else:
+                kept.append(part)
+        if not extra:
+            out.append(raw)
+            continue
+        if kept:
+            out.append(', '.join(kept))
+        out.extend(extra)
+    return '\n'.join(out)
+
+
+_SHARED = re.compile(r"^(?P<who>each opponent|each other player|each player|that player|defending player|you|any number of target (?:players|opponents) each) "
+                     r"(?P<first>.+?),? and (?P<second>(?:loses?|gains?|discards?|sacrifices?|mills?|draws?|creates?|adds?) .+)$", re.I)
+
+
+def shared(sentence):
+    """"Each opponent discards two cards and loses 2 life": o mesmo jogador nas duas metades -> [Effect], ou None."""
+    match = _SHARED.match(sentence)
+    if not match:
+        return None
+    who, halves = match.group('who'), [match.group('first'), match.group('second')]
+    if who.lower().startswith('any number'):
+        who = 'each opponent'                 # escolher todos os oponentes e sempre permitido
+        halves = [re.sub(r'^(lose|gain|discard|sacrifice|mill|draw|create)\b', r'\1s', half) for half in halves]
+    heads = ['', ''] if who.lower() == 'you' else [who + ' ', who + ' ']
+    found = []
+    for head, half in zip(heads, halves):
+        effect = C.parse_effect(head + half)
+        if effect is None and not head:
+            effect = C.parse_effect('you ' + half)
+        if effect is None or effect.cost:
+            return None
+        found.append(effect)
+    return found
 
 
 def plain_line(line):
@@ -1030,7 +1148,7 @@ def plain_mode(line):
 
 # ---------------------------------------------------------------- o texto de um gatilho
 _ONCE = re.compile(r'^(?:This ability triggers|Do this) only once (?:each|per) turn$', re.I)
-_SUBJECT = re.compile(r"^(?P<then>then )?(?P<head>(?:tap|untap|exile|sacrifice|destroy|transform|put .+? counters? on|return|you may (?:tap|untap|exile|sacrifice|put .+? counters? on|return|have)|have) )?"
+_SUBJECT = re.compile(r"^(?P<then>then )?(?P<head>(?:attach|tap|untap|exile|sacrifice|destroy|transform|put .+? counters? on|return|you may (?:tap|untap|exile|sacrifice|put .+? counters? on|return|have)|have) )?"
                       r"(?P<it>it|that creature|that permanent|that artifact|that enchantment|that card|that land|that token)(?P<rest>(?:'s)?\b.*)$", re.I)
 
 
@@ -1072,6 +1190,18 @@ def tell(text, modes=(), subject='', **known):
             if told.effects and not told.uses:
                 read.append(told.effects)
         return Told([C.Effect('modal', modes=read)] if read else ())
+    match = re.match(r'^choose (two|one or more|one or both|up to (one|two|three|four)) \u2014$', text.strip(), re.I)
+    if match:
+        read = []
+        for mode in modes:
+            told = tell(plain_mode(mode), subject=subject, **known)
+            if told.effects and not told.uses:
+                read.append(told.effects)
+        exact = match.group(1).lower() == 'two'
+        if not read or exact and len(read) < 2:
+            return Told()
+        many = 2 if exact else C.number(match.group(2)) if match.group(2) else 9
+        return Told([C.Effect('modal', modes=read, take=many, how='exact' if exact else 'some')])
     sentences = C._sentences(text)
     known['controller'] = bool(known.get('controller')) and 'target' not in text      # "its controller" seria o do alvo
     limit = 0

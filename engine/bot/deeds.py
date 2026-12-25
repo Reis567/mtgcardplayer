@@ -420,6 +420,38 @@ class Deeds:
         if effect.until:
             self.schedule({'when': 'end', 'what': 'give_back', 'ids': [target.id], 'seat': target.seat})
 
+    def do_animate(self, effect, spell):
+        """Terreno, artefato ou veiculo que vira criatura ate o fim do turno (a mesa ja sabe mostrar: assist_eot)."""
+        from engine.assist.board import add_end_of_turn
+        from realtime.consumers import update_table
+        view = self.view()
+        perm = view.perm(self.self_id) if self.self_id else None
+        if perm is None or perm.is_creature:
+            return
+        update_table(self.game_id, lambda table: add_end_of_turn(
+            table, view.turn, perm.id, power=effect.power, toughness=effect.toughness, keywords=('creature',) + tuple(effect.keywords)) and None)
+        self.last = [perm.id]
+        size = '%d/%d' % (effect.power, effect.toughness) if effect.power or effect.toughness else '%d/%d' % (perm.info.power or 0, perm.info.toughness or 0)
+        self.parts.append('%s virou criatura %s até o fim do turno' % (perm.name, size))
+
+    def do_attach(self, effect, spell):
+        view = self.view()
+        gear = view.perm(self.self_id) if self.self_id else None
+        if gear is None:
+            return
+        if effect.about == 'last':
+            who = self.last[0] if self.last else (self.event or {}).get('subject')      # "attach ~ to it": a ficha, ou a carta do gatilho
+            target = view.perm(who) if who else None
+        else:
+            options = [perm for perm in view.creatures(view.me) if filter_match(effect.target, perm, view.me)]
+            target = max(options, key=perm_value) if options else None
+        if target is None or target.id == gear.id:
+            return
+        self.ok('attach', {'object_id': gear.id, 'target_id': target.id})
+        self.show(target)
+        self.last = [target.id]
+        self.parts.append('prendeu %s em %s' % (gear.name, target.name))
+
     # ---- fichas
     def do_amass(self, effect, spell):
         view = self.view()
@@ -601,6 +633,12 @@ def _counters(amount, kind):
     return '%d marcador%s %s' % (amount, '' if amount == 1 else 'es', name)
 
 
+def land_to_enchant(view, info):
+    """Em que terreno meu vai a aura de mana: basico sem aura, desvirado primeiro; ou None."""
+    options = [perm for perm in view.lands(view.me) if info.enchants == 'land' or info.enchants in perm.info.subtypes]
+    return min(options, key=lambda perm: (bool(perm.attachments), 'basic' not in perm.types, perm.tapped), default=None)
+
+
 def clone_options(view, effect, self_id=''):
     if effect.on == 'self':
         perm = view.perm(self_id) if self_id else None
@@ -727,6 +765,23 @@ def value(brain, view, effect, spell=True):
             else:
                 total += brain.face_value(view, effect.amount, seat)
         return total if seats else nothing
+    if kind == 'animate':
+        perm = view.perm(own) if own else None
+        if perm is None or perm.is_creature or perm.tapped or perm.sick or not mine_turn:
+            return NEG
+        power = effect.power or _whole(perm.info.power)
+        tough = effect.toughness or _whole(perm.info.toughness)
+        # So vale se houver um oponente que nao tenha quem bloqueie bem: virar criatura e nao atacar e mana jogada fora
+        for seat in view.seats.values():
+            if not seat.alive or seat.seat == view.me:
+                continue
+            guards = [other for other in view.creatures(seat.seat) if other.can_block and (
+                'flying' not in effect.keywords and not perm.has('flying') or other.has('flying') or other.has('reach'))]
+            if not any(guard.power >= tough or guard.toughness >= power for guard in guards):
+                return 0.45 * power
+        return NEG
+    if kind == 'attach':
+        return 1.0 if effect.about == 'last' or view.creatures(view.me) else 0.0
     if kind == 'sweep':
         dead = sweep_dead(view, effect)
         total = sum(perm_value(perm) if perm.seat != me else -1.2 * perm_value(perm) for perm in dead)

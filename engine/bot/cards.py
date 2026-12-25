@@ -325,7 +325,7 @@ ROLES = {
     'nofight': 'other', 'gift': 'other', 'amass': 'tokens', 'clone': 'tokens', 'leave_self': 'other', 'pick_up': 'other',
     'steal': 'removal', 'blink': 'other', 'raise': 'recursion', 'wheel': 'draw', 'monarch': 'draw', 'transform': 'other',
     'return_self': 'recursion', 'mana': 'ramp', 'named': 'other', 'explore': 'draw', 'connive': 'draw', 'later': 'other', 'pluck': 'other', 'seek': 'draw',
-    'divide': 'burn', 'pay': 'cost',
+    'divide': 'burn', 'pay': 'cost', 'animate': 'other', 'attach': 'other',
 }
 # Magicas que so servem em resposta a algo. Enquanto o cerebro nao souber usar um destes tipos, a carta e lida
 # (info.effects, info.reactive) mas fica de fora (playable = False). bot-cerebro: acrescente o tipo aqui.
@@ -1177,13 +1177,18 @@ def read_modal(lines):
 
 def join_modal_etb(lines):
     """Tira de `lines` a "When ~ enters, choose one —" com os modos dela -> (linhas que sobram, [Effect])."""
+    from . import phrases
     left, found, position = [], [], 0
     while position < len(lines):
-        match = re.match(r'^When ~ enters(?: the battlefield)?, (choose one —)$', lines[position])
+        match = re.match(r'^When ~ enters(?: the battlefield)?, (choose (?:one|two|one or more|one or both|up to (?:one|two|three|four)) —)$', lines[position])
         end = position + 1
         while match and end < len(lines) and lines[end].startswith('•'):
             end += 1
-        modal = read_modal([match.group(1)] + list(lines[position + 1:end])) if match else None
+        modal = None
+        if match and match.group(1) == 'choose one —':
+            modal = read_modal([match.group(1)] + list(lines[position + 1:end]))
+        elif match:
+            modal = next(iter(phrases.tell(match.group(1), modes=lines[position + 1:end], subject='self').effects), None)
         if modal is not None:
             found.append(modal)
             position = end
@@ -1510,12 +1515,15 @@ def parse_sentences(sentences):
         if effect is not None:
             effects.append(effect)
             continue
-        parts = _split_compound(sentence)
+        parts = _split_compound(sentence) or phrases.shared(sentence)
         if parts:
             effects.extend(parts)
             continue
-        if effects and effects[-1].kind in ('drains', 'drain') and _GAIN_LOST.match(sentence):
-            effects[-1].how = 'same'
+        if effects and effects[-1].kind == 'animate' and phrases.STILL.match(sentence):
+            continue
+        lost = effects[-1].riders[-1] if effects and effects[-1].kind == 'trade' and effects[-1].riders else effects[-1] if effects else None
+        if lost is not None and lost.kind in ('drains', 'drain') and _GAIN_LOST.match(sentence):
+            lost.how = 'same'
             continue
         if effects and effects[-1].kind == 'wipe':
             match = _RIDER_WIPE_GAIN.match(sentence)
@@ -1614,7 +1622,7 @@ class BotAbility:
 
 
 _PAYABLE_PARTS = frozenset([A.MANA, A.TAP, A.LIFE, A.SAC_SELF, A.LOYALTY, A.EXILE_SELF, A.REMOVE_COUNTER])
-_EARLY_KINDS = frozenset(['pump', 'boost', 'tap', 'protect'])
+_EARLY_KINDS = frozenset(['animate', 'pump', 'boost', 'tap', 'protect'])
 _ONLY_IF = re.compile(r'^Activate only if (.+?)(?: and only as a sorcery)?$')
 _NEED_CONTROL = re.compile(r'^you control (?:an?|' + _NUM + r' or more) (.+)$', re.I)
 _NEED_GRAVE = re.compile(r'^there are ' + _NUM + r' or more cards in your graveyard$', re.I)
@@ -1649,8 +1657,16 @@ def _read_need(text):
     return None
 
 
+_CREW = re.compile(r'^Crew (\d+)$')
+
+
 def usable_ability(ability):
     """BotAbility de uma engine.assist.abilities.Ability, ou None se o bot nao sabe pagar ou aplicar."""
+    crew = _CREW.match(ability.cost_text or '')
+    if crew:
+        cost = Effect('tap_own', amount=int(crew.group(1)), how='power', target=Filter(types=('creature',), controller='you', tapped=False), cost=True)
+        return BotAbility(index=ability.index, kind='activated', cost_text=ability.cost_text, effects=(Effect('animate', on='self'),),
+                          text='Crew', costs=(cost,), early=True)
     if ability.simple_mana or ability.kind not in (A.ACTIVATED, A.LOYALTY_ABILITY):
         return None
     if ability.has_x or ability.gate:
@@ -1710,7 +1726,11 @@ def bot_abilities(name, type_line, oracle_text):
         found = A.read_abilities(name or '', type_line or '', oracle_text or '')
     except Exception:
         return ()
-    return tuple(made for made in (usable_ability(ability) for ability in found) if made is not None)
+    made = [ability for ability in (usable_ability(ability) for ability in found) if ability is not None]
+    if 'creature' in (type_line or '').split(' // ')[0].lower():
+        # "becomes a 5/5" numa criatura troca o tamanho dela, nao soma: isso o bot nao faz
+        made = [ability for ability in made if not any(effect.kind == 'animate' for effect in ability.effects)]
+    return tuple(made)
 
 
 _FILTER_NUMBERS = ('mv_max', 'mv_min', 'power_max', 'power_min', 'toughness_max', 'toughness_min')
@@ -1788,6 +1808,7 @@ class CardInfo:
     attach_base: tuple = ()              # aura que troca o poder/resistencia base: (poder, resistencia)
     attach_strip: bool = False           # ...e a criatura perde todas as habilidades
     aura: bool = False
+    enchants: str = ''                  # aura de terreno: 'land' ou o tipo basico (Wild Growth, Utopia Sprawl)
     anthem_power: int = 0                # "Creatures you control get +X/+Y"
     anthem_toughness: int = 0
     anthem_others: bool = False          # "Other creatures you control..."
@@ -1941,7 +1962,9 @@ def read_star(info, lines, power, toughness):
 
 def clean_text(oracle_text, name):
     """Texto sem lembretes entre parenteses e com o nome da carta trocado por ~, linha a linha."""
+    from .phrases import spell_out
     lines = []
+    oracle_text = spell_out(oracle_text)         # "Prowess", "Fabricate 2": o texto inteiro no lugar da palavra
     short = (name or '').split(' // ')[0]
     labels = [label for label in (short, short.split(',')[0]) if label and len(label) > 2]
     nick = nickname(short, oracle_text)          # "Karlov of the Ghost Council" se chama de "Karlov" no texto
@@ -1974,6 +1997,9 @@ def _keyword_line(line):
     return found or None
 
 
+_LAND_BONUS = re.compile(r'^Whenever enchanted (?:land|Forest|Plains|Island|Swamp|Mountain) is tapped for mana, its controller adds an additional '
+                         r'(?:(?:\{[WUBRGC]\})+|one mana of (?:any|the chosen) color|two mana in any combination of colors)$'
+                         r'|^Enchanted land has "\{T\}: Add (?:one|two) mana of any (?:one )?color\."$')
 _ETB_RE = re.compile(r'^When ~ enters(?: the battlefield)?, (you may )?(.+)$')
 _ENTERS_COUNTERS = re.compile(r'^~ enters(?: the battlefield)? with ' + _NUM + r' \+1/\+1 counters? on it$', re.I)
 _ENTERS_TAPPED = re.compile(r'^~ enters(?: the battlefield)? tapped(?: unless .+)?$', re.I)
@@ -2142,7 +2168,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         info.playable = False
         info.why_not = 'anulação (o bot não anula)' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
-                            or info.attach_each or info.attach_return or info.attach_base
+                            or info.attach_each or info.attach_return or info.attach_base or info.enchants and not info.unread
                             or _counted_aura(info, raw_text)):   # BONUS
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
     elif 'land' not in types and not mana_cost and not is_spell:
@@ -2319,6 +2345,11 @@ def _read_permanent(info, lines, keywords, roles):
         if re.match(r'^Enchant creature(?: you control)?$', bare):
             info.aura = True
             continue
+        if re.match(r'^Enchant (?:land|Forest|Plains|Island|Swamp|Mountain)(?: you control)?$', bare):
+            info.aura, info.enchants = True, bare[8:].replace(' you control', '')
+            continue
+        if info.enchants and _LAND_BONUS.match(bare):
+            continue                      # quem soma a mana e o Auto-Pay
         match = _ATTACH_GETS.match(bare)
         if match:
             extra = _keyword_list(match.group(3)) if match.group(3) else []

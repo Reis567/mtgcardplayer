@@ -75,9 +75,10 @@ LIMITS = (
     'descarta: se for você, a escolha é sua e aparece no registro.',
     'Também faz (rodada 6): efeito que depende de uma conta na mesa (criaturas, artefatos, cartas no cemitério), rodas de descarte, '
     'monarca, piscar, ficha que copia criatura, tomar o controle até o fim do turno, explorar, bônus em grupo e o que fica marcado '
-    'para o fim do turno.',
+    'para o fim do turno, tripular veículo, terreno que vira criatura, equipamento que já entra equipado, aura de terreno que dá mana '
+    'e escolher mais de um modo na mesma mágica.',
     'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), copiar mágica, turnos extras, névoas, '
-    'entrar como cópia, tripular veículo, níveis de classe, provocar, infectar e habilidade ativada com modos.',
+    'entrar como cópia, níveis de classe, provocar, infectar e habilidade ativada com modos.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '

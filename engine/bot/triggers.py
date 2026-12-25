@@ -159,7 +159,7 @@ def _read_effect(trigger):
     effects = told.effects
     if not effects:
         return (), told.optional, '', 'efeito que o bot não lê inteiro', 0, ()
-    if any(getattr(Applier, 'do_' + effect.kind, None) is None for effect in _flat(effects)):
+    if any(getattr(Applier, 'do_' + effect.kind, None) is None and not effect.cost for effect in _flat(effects)):
         return (), told.optional, '', 'efeito que o bot lê, mas não aplica num gatilho', 0, ()
     it = subject if told.uses else ''
     if it == 'other':
@@ -184,9 +184,20 @@ def _flat(effects):
             yield from _flat(mode)
 
 
+def _modes_below(rows, line):
+    """Os modos ("• ...") que vem logo abaixo da linha do gatilho, no formato de Trigger.modes."""
+    found = []
+    for raw in rows[line + 1:]:
+        if not raw.strip().startswith('\u2022'):
+            break
+        found.append((re.sub(r'\s*\([^()]*\)', '', raw).strip(),))
+    return tuple(found)
+
+
 @lru_cache(maxsize=4096)
 def read(name, type_line, text):
     """Os gatilhos de uma face que o bot acompanha: tupla de Ready."""
+    text = phrases.spell_out(text)
     try:
         known = [trigger for trigger in T.read_triggers(name, type_line, text) if trigger.event in _KNOWN_EVENTS]
     except Exception:
@@ -196,7 +207,10 @@ def read(name, type_line, text):
     taken = {trigger.line for trigger in own}
     known = [trigger for trigger in known if trigger.line not in taken]
     found = []
+    rows = (text or '').split('\n')
     for trigger in known + own:
+        if trigger.effect_text.endswith('\u2014') and not trigger.modes:
+            trigger = replace(trigger, modes=_modes_below(rows, trigger.line))
         effects, optional, it, why, turn_limit, qualifier = _read_effect(trigger)
         cleaned = C.clean_text(trigger.text, name)
         plain = trigger.event == T.ENTERS_SELF and bool(cleaned and _PLAIN_ETB.match(cleaned[0]))
@@ -703,11 +717,17 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
                 break
             actor = Actor(game_id, gp)
             brain = brain_for(level, rng)
-            if ready.optional and not brain.wants_may(fresh(game_id, perm['seat']), ready.effects):
-                break
+            told_by = {'player': _player_of(event, perm), 'amount': event.get('amount') or 0,
+                       'subject': str(event.get('id') or '') if ready.trigger.event in _IT_SUBJECT else ''}
+            if ready.optional:
+                view = fresh(game_id, perm['seat'])
+                view.source_id = view.own_id = str(event.get('id')) if ready.it == 'subject' else perm['id']
+                view.event = told_by
+                if not brain.wants_may(view, ready.effects):
+                    break
             applier = Applier(game_id, actor, brain, info['name'], inner=inner)
             applier.self_id = str(event.get('id')) if ready.it == 'subject' else perm['id']
-            applier.event = {'player': _player_of(event, perm), 'amount': event.get('amount') or 0}
+            applier.event = told_by
             if event['kind'] == 'cast' and ready.it == 'subject':
                 applier.self_id = perm['id']
             applier.run(ready.effects, spell=False)
