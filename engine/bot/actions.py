@@ -47,6 +47,15 @@ def handle(consumer, action, data, game, game_player):
         ids = [str(item) for item in (data.get('object_ids') or [])][:200]
         if ids:
             GameObject.objects.filter(game=game, id__in=ids, zone='battlefield').update(is_tapped=bool(data.get('tapped')))
+        if data.get('lose') is not None:
+            # 21 de dano de um mesmo comandante: o jogador sai da partida (a mesma regra vale para o bot)
+            from game.models import GamePlayer
+            loser = GamePlayer.objects.filter(game=game, seat_position=data.get('lose'), is_alive=True).first()
+            if loser is not None:
+                loser.is_alive = False
+                loser.has_lost = True
+                loser.save(update_fields=['is_alive', 'has_lost'])
+                consumer._check_winner(game)
         counter = data.get('counter')
         if isinstance(counter, dict):
             # Marcador posto de uma vez so (lealdade de planeswalker, X marcadores ao entrar)

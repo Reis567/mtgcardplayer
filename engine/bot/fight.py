@@ -129,10 +129,36 @@ def summarize(view, attacker_seat, defender_seat, attackers, assign, outcome):
 
 
 # ---------------------------------------------------------------- aplicar o resultado
+class Flags:
+    """O que o humano fez fora da conta normal num combate: mexeu em poder/resistencia (`adjusted`, e o
+    valor de verdade do objeto) ou confirmou um bloqueio que a regra nao aceita (`forced`: os motivos)."""
+
+    def __init__(self, adjusted=False, forced=()):
+        self.adjusted = bool(adjusted)
+        self.forced = tuple(forced)
+
+    def __bool__(self):
+        return self.adjusted
+
+
+def commander_loss(game_id, seat):
+    """(nome do comandante, dano) se o assento ja recebeu 21 ou mais de um mesmo comandante; senao None."""
+    from game.models import Game, GameObject
+    game = Game.objects.get(id=game_id)
+    taken = ((game.table_state or {}).get('cmd_damage') or {}).get(str(seat)) or {}
+    worst = max(taken.items(), key=lambda item: int(item[1] or 0), default=None)
+    if worst is None or int(worst[1] or 0) < 21:
+        return None
+    commander = GameObject.objects.filter(id=worst[0], game=game).select_related('card').first()
+    name = commander.card.name if commander is not None and commander.card is not None else 'um comandante'
+    return name, int(worst[1])
+
+
 def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inner=False, adjusted=False):
     """Faz a conta e aplica na mesa. `mover` e o Actor de um bot (pode mexer em qualquer carta).
 
     Devolve o resumo do combate (o mesmo que fica em table_state['bot']['last'])."""
+    forced = tuple(getattr(adjusted, 'forced', ()))
     from game.models import Game
     game = Game.objects.get(id=game_id)
     view = read_table(game)
@@ -174,7 +200,13 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
     summary = summarize(view, attacker_seat, defender_seat, attackers, assign, outcome)
     rows = summary['rows']
     summary.update(id='r' + uuid.uuid4().hex[:10], turn=game.turn_number, dead_bot=dead_bot, dead_human=dead_human,
-                   adjusted=bool(adjusted))
+                   adjusted=bool(adjusted), forced=bool(forced))
+    # Regra do Commander, igual para todo mundo: 21 de dano de um mesmo comandante e derrota. O bot sai
+    # no passo seguinte (turn.settle_losses); o humano sai aqui, e o desfazer devolve.
+    lost = None
+    if not defender.is_bot and defender.alive and outcome.commander_damage:
+        lost = commander_loss(game_id, defender_seat)
+    summary['commander_loss'] = bool(lost)
 
     # ---- registro, em portugues claro
     parts = ['%s bloqueada por %s' % (row['name'], ' e '.join(blocker['name'] for blocker in row['blockers']))
@@ -198,6 +230,10 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
         text += ' Morrem: %s.' % short_list(dead_names, 8)
     if adjusted:
         text += ' (poder/resistência ajustados à mão)'
+    if forced:
+        text += ' (bloqueio confirmado fora da regra: %s)' % '; '.join(forced[:3])
+    if lost:
+        text += ' %s chegou a %d de dano do comandante %s: pela regra, perdeu.' % (defender.nickname, lost[1], lost[0])
     mover.say(text, 'damage', {'bot': True, 'seat': mover.seat, 'combat': summary['id'],
                                'marks': [{'id': row['id'], 'name': row['name'], 'image': row['image'], 'seat': row['seat']}
                                          for row in rows][:6]}, inner=inner)
@@ -208,6 +244,8 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
         if human_involved:
             state['last'] = summary
     S.change(game_id, store)
+    if lost:
+        mover.ok('bot_tap', {'object_ids': [], 'lose': defender_seat}, inner=inner)
     return summary
 
 
@@ -261,6 +299,7 @@ def read_blocks(game, game_player, data):
     raw = data.get('blocks') if isinstance(data.get('blocks'), dict) else {}
     by_id = {unit.id: unit for unit in attackers}
     used, assign = set(), {}
+    forced = []
     for attacker_id, blocker_ids in list(raw.items())[:60]:
         attacker = by_id.get(str(attacker_id))
         if attacker is None or not isinstance(blocker_ids, list):
@@ -276,13 +315,14 @@ def read_blocks(game, game_player, data):
             group.append(unit_of(perm, overrides))
         if not group:
             continue
-        if data.get('force') is not True:
-            problem = block_problem(attacker, group)
-            if problem:
+        problem = block_problem(attacker, group)
+        if problem:
+            if data.get('force') is not True:
                 return refuse(problem + '.', 'illegal'), None
+            forced.append(problem)
         assign[attacker.id] = group
     adjusted = any(getattr(unit, 'adjusted', False) for unit in list(by_id.values()) + [b for g in assign.values() for b in g])
-    return None, (combat, view, attackers, assign, adjusted or data.get('force') is True)
+    return None, (combat, view, attackers, assign, Flags(adjusted, tuple(forced)))
 
 
 def human_blocks(consumer, game, game_player, data):
@@ -338,7 +378,8 @@ def preview(game, game_player, data):
         combat, view, attackers, assign, adjusted = found
         outcome = resolve(attackers, assign)
         summary = summarize(view, combat['attacker_seat'], game_player.seat_position, attackers, assign, outcome)
-        return {'success': True, 'private': True, 'preview': {**summary, 'problem': '', 'adjusted': adjusted}}
+        return {'success': True, 'private': True, 'preview': {**summary, 'problem': '', 'adjusted': bool(adjusted),
+                                                              'forced': bool(adjusted.forced)}}
     refused, found = read_attack(game, game_player, data)
     if refused:
         return refused

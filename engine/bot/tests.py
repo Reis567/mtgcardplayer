@@ -1116,6 +1116,13 @@ class CombatProtocolTests(BotTableBase):
         forced = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': blocks, 'force': True})
         self.assertTrue(forced['success'], forced)
         self.assertEqual(self.life(self.me), 40)
+        # O registro diz o que o humano fez (confirmou fora da regra), nao que mexeu em poder/resistencia
+        last = self.state()['last']
+        self.assertTrue(last['forced'])
+        self.assertFalse(last['adjusted'])
+        line = self.texts(action_type='damage')[-1]
+        self.assertIn('bloqueio confirmado fora da regra', line)
+        self.assertNotIn('ajustados', line)
 
     def test_poder_ajustado_pelo_humano_entra_na_conta(self):
         attacker, = self.bot_swings('Hill Giant')
@@ -1158,6 +1165,33 @@ class CombatProtocolTests(BotTableBase):
         self.assertEqual(table['cmd_damage']['0'][str(commander.id)], 3)
         self.assertEqual(self.life(self.me), 37)
         self.assertEqual(self.state()['last']['commander_damage'], 3)
+        self.assertFalse(self.state()['last']['commander_loss'])
+
+    def test_humano_com_21_de_dano_de_comandante_perde_como_o_bot(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        commander = GameObject.objects.get(game=self.game, owner=self.bot, is_commander=True)
+        commander.zone = 'battlefield'
+        commander.save()
+        self.act(self.me, 'commander_damage', {'target_seat': 0, 'commander_id': str(commander.id), 'delta': 18,
+                                               'affect_life': False})
+        self.turn_of(self.bot)
+        self.run_bot()
+        combat = self.state()['combat']
+        self.assertTrue(self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']['lethal'])
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+        me = GamePlayer.objects.get(id=self.me.id)
+        self.assertEqual(me.life, 37)
+        self.assertFalse(me.is_alive)
+        game = self.fresh_game()
+        self.assertEqual(game.status, 'finished')
+        self.assertEqual(game.winner_id, self.bot.id)
+        self.assertTrue(self.state()['last']['commander_loss'])
+        self.assertIn('chegou a 21 de dano do comandante', self.texts(action_type='damage')[-1])
+        # Desfazer o bloqueio devolve o humano a partida
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assertTrue(GamePlayer.objects.get(id=self.me.id).is_alive)
+        self.assertEqual(self.fresh_game().status, 'active')
 
     def test_desfazer_o_bloqueio_volta_o_ataque_pendente(self):
         self.bot_swings('Craw Wurm')
