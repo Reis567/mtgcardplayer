@@ -79,6 +79,19 @@ def setup_game(game):
     )
 
 
+# PAGINAS: partida contra a maquina so abre para quem joga nela (mesa, resumo e replay)
+SOLO_STRANGER = 'Essa partida contra a máquina é de outro jogador.'
+
+
+def solo_stranger(request, game, seat):
+    """Resposta para quem tenta abrir a partida solo de outro jogador, ou None se pode abrir."""
+    from .history import closed_to
+    if not closed_to(game, seat):
+        return None
+    messages.error(request, SOLO_STRANGER)
+    return redirect('lobby_list')
+
+
 class GameView(View):
     """View principal do jogo"""
 
@@ -90,6 +103,10 @@ class GameView(View):
 
         game = get_object_or_404(Game, id=game_id)
         game_player = GamePlayer.objects.filter(game=game, player=player).first()
+
+        refused = solo_stranger(request, game, game_player)   # PAGINAS: solo nao tem plateia
+        if refused:
+            return refused
 
         if not game_player:
             # PENDENCIAS: quem nao esta sentado assiste. A pagina vai sem carta nenhuma: o que
@@ -622,6 +639,9 @@ class GameSummaryView(View):
         game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
         seats = list(game.players.select_related(
             'player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
+        refused = solo_stranger(request, game, next((seat for seat in seats if seat.player_id == player.id), None))
+        if refused:   # PAGINAS: resumo de partida contra a maquina so para quem jogou
+            return refused
         rows = action_rows(game)
         summary = build_summary(game, seats, rows)
         story = match_story(game, seats, rows, summary['commander_owners'])
@@ -784,6 +804,9 @@ class GameReplayView(View):
 
         game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
         seats = list(game.players.select_related('player', 'deck__commander'))
+        refused = solo_stranger(request, game, next((seat for seat in seats if seat.player_id == player.id), None))
+        if refused:   # PAGINAS: replay de partida contra a maquina so para quem jogou
+            return refused
         data = replay_data(game, seats, action_rows(game))
         finished = game.status == 'finished'
         winner = game.winner if finished and game.winner_id else None

@@ -1318,6 +1318,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             profile = PlayerProfile.objects.filter(id=self.player_id, active=True).first()
             if profile is None or not Game.objects.filter(id=self.game_id).exists():
                 return None
+            # PAGINAS: partida contra a maquina nao tem plateia: so quem joga nela conecta
+            if Game.objects.filter(id=self.game_id, kind='solo').exists():
+                return None
         except Exception:
             return None
         return {'id': str(profile.id), 'name': profile.nickname}

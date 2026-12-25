@@ -34,13 +34,15 @@ def watchable_games(player, now=None):
     sem mao de ninguem. A partida em que o jogador esta sentado fica de fora: ela ja aparece
     no alto do inicio, com "Voltar para a partida".
     """
+    from game.history import SOLO_KIND
     from game.models import Game
     from game.stats import format_duration, last_plays
 
     now = now or timezone.now()
+    # PAGINAS: partida contra a maquina nao tem plateia: nunca entra nesta lista
     games = list(Game.objects.filter(
         status__in=('active', 'mulligans', 'paused'), created_at__gte=now - timedelta(days=LIVE_GAME_DAYS),
-    ).exclude(players__player=player).select_related('lobby').prefetch_related(
+    ).exclude(kind=SOLO_KIND).exclude(players__player=player).select_related('lobby').prefetch_related(
         'players__player', 'players__deck__commander').order_by('-created_at')[:40])
     plays = last_plays(games)
     recent = []
@@ -96,7 +98,7 @@ class LobbyListView(View):
     """Home: abrir ou entrar em uma mesa, decks do jogador, atalhos e placar."""
 
     def get(self, request):
-        from game.history import counted_q, purge_finished_tests
+        from game.history import SOLO_KIND, counted_q, purge_finished_tests
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
@@ -140,6 +142,13 @@ class LobbyListView(View):
         # Clique duplo ou mesa esquecida deixam partidas abertas: todas precisam ter como encerrar
         more_live = len(my_seats) > HOME_LIVE_GAMES
         my_seats = my_seats[:HOME_LIVE_GAMES]
+        # PAGINAS: as contra a maquina vem a parte, como "Continuar contra a maquina", com os
+        # bots no lugar do nome da mesa. So as do proprio jogador chegam aqui (consulta acima).
+        for seat in my_seats:
+            seat.is_solo = seat.game.kind == SOLO_KIND
+            seat.bots = [gp.player for gp in seat.game.players.all() if gp.player.is_bot] if seat.is_solo else []
+        table_seats = [seat for seat in my_seats if not seat.is_solo]
+        solo_seats = [seat for seat in my_seats if seat.is_solo]
         watch_games = watchable_games(player, now)   # REPLAY: partidas dos outros, para assistir
 
         own = Deck.visible().filter(owner=player)
@@ -179,6 +188,8 @@ class LobbyListView(View):
             'player': player,
             'has_decks': has_decks,
             'my_seats': my_seats,
+            'table_seats': table_seats,
+            'solo_seats': solo_seats,
             'more_live': more_live,
             'watch_games': watch_games,   # REPLAY
             'my_decks': my_decks,
