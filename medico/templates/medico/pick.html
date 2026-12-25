@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{# MEDICO: escolher o deck que vai ao medico #}
+{% block title %}Médico do deck - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='deck_doctor' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/medico.css' %}">{% endblock %}
+
+{% block content %}
+<main class="page md">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Decks</div>
+            <h1>Médico do deck</h1>
+            <p>Examina a lista, lê as partidas que o deck já jogou e receita trocas concretas: a carta que sai, a que entra e o motivo.</p>
+        </div>
+    </header>
+
+    {% if gone %}<div class="notice notice-error" id="mdGone">{% icon 'warning-circle' %}<span>Esse deck não existe mais, foi arquivado ou não é de Commander. Escolha outro.</span></div>{% endif %}
+
+    {% if not my_decks and not group_decks %}
+    <section class="panel empty">{% icon 'stack' %}<h3>Nenhum deck salvo ainda</h3><p>Importe uma lista ou monte um deck para trazer ao médico.</p><a href="/decks/import/" class="btn btn-primary">Importar um deck</a></section>
+    {% endif %}
+
+    {% if my_decks %}
+    <h2 class="md-title">Seus decks</h2>
+    <div class="md-decks">{% for deck in my_decks %}{% include 'medico/_deck.html' %}{% endfor %}</div>
+    {% endif %}
+    {% if group_decks %}
+    <h2 class="md-title">Decks do grupo</h2>
+    <p class="md-note">Nos decks dos outros você vê o diagnóstico e a receita; só o dono troca as cartas.</p>
+    <div class="md-decks">{% for deck in group_decks %}{% include 'medico/_deck.html' with owner=True %}{% endfor %}</div>
+    {% endif %}
+</main>
+{% endblock %}
