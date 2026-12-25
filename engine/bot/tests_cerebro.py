@@ -567,6 +567,18 @@ class CounterTableTests(BotTableBase):
         self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='hand').count(), hand)   # -1 +1
         self.assertIn('a carta foi para a mão do dono; comprou 1 carta', self.countered()[1].display_text)
 
+    def test_a_anulacao_e_a_ultima_linha_e_a_carta_anulada_nao_entrou(self):
+        self.give(self.bot, counter_card('Counterspell'))
+        self.lands(self.bot, 3)
+        self.give(self.bot, real('Soul Warden'), 'battlefield')
+        self.give(self.bot, real('Rhystic Study'), 'battlefield')
+        wurm = self.give(self.me, real('Craw Wurm'))
+        self.assertEqual(self.cast(wurm), 'graveyard')
+        feed = self.public()['bot']['feed']
+        self.assertTrue(feed[0]['counter'], feed[:3])
+        self.assertEqual((feed[1]['card'], feed[1]['trigger']), ('Rhystic Study', {'applied': False}))
+        self.assertEqual(self.life(self.bot), 40)       # Soul Warden: a carta anulada nao chegou a entrar
+
     def test_medio_e_noob_nao_anulam(self):
         from .brains import brain_for
         for level in ('noob', 'medio'):

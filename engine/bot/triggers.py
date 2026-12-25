@@ -370,6 +370,16 @@ def flush(game_id, events=(), rng=None, inner=False, cast_ids=()):
         return 0
 
 
+def cast_now(game_id, event):
+    """Resolve so os gatilhos de uma magica que o humano acabou de conjurar, sem olhar o que mais mudou na mesa
+    (a carta que "entrou" ainda pode ser anulada): o resto e do flush que vem depois."""
+    try:
+        return resolve(str(game_id), [event], inner=True)
+    except Exception:
+        log.exception('gatilhos: falha na partida %s', game_id)
+        return 0
+
+
 def _flush(key, pending, rng, inner, cast_ids):
     watch = _open().get(key)
     if watch is None:

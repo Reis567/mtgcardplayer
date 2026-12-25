@@ -704,7 +704,7 @@ def human_after(held, result):
     """Depois da jogada do humano que deu certo. Devolve o que respond_to_cast devolveu (ou None)."""
     if held is None or not (isinstance(result, dict) and result.get('success')):
         return None
-    events, countered = [], None
+    countered = None
     try:
         if held['cast']:
             from game.models import GameObject
@@ -718,13 +718,15 @@ def human_after(held, result):
                 if 'land' not in [item.lower() for item in thing['types']]:
                     # A mesma convencao dos lembretes: carta propria, nao terreno, da mao ou da zona de comando
                     # para o campo e uma magica conjurada (da mao para o cemiterio a mesa chama de descartar)
-                    events.append({'kind': 'cast', 'seat': held['seat'], 'id': object_id, 'name': face['name'],
-                                   'thing': thing})
+                    # O "whenever an opponent casts" resolve antes da anulacao, que assim e a ultima linha do
+                    # registro: na tela o aviso mais novo e o que fica
+                    triggers.cast_now(held['game_id'], {'kind': 'cast', 'seat': held['seat'], 'id': object_id,
+                                                        'name': face['name'], 'thing': thing})
                     countered = respond_to_cast(held['game_id'], held['seat'], object_id, from_zone, x=held['x'],
                                                 inner=True)
     except Exception:
         log.exception('bot da partida %s: erro ao olhar a jogada do assento %s', held['game_id'], held['seat'])
-    triggers.flush(held['game_id'], events, inner=True)
+    triggers.flush(held['game_id'], inner=True)
     return countered
 
 
