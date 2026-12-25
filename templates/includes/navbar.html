@@ -11,11 +11,12 @@
             <a href="/grupo/" class="nav-link {% if active_page == 'group' %}is-active{% endif %}">{% icon 'ranking' %} Grupo</a>
 
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'assistant' or active_page == 'commanders' or active_page == 'archetypes' %}is-active{% endif %}">{% icon 'compass' %} Descobrir {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'assistant' or active_page == 'commanders' or active_page == 'archetypes' or active_page == 'sets' %}is-active{% endif %}">{% icon 'compass' %} Descobrir {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
                     <a href="/cards/commanders/" class="menu-item {% if active_page == 'commanders' %}is-active{% endif %}">{% icon 'crown' %}<span>Comandantes<small>Explore comandantes por arquétipo</small></span></a>
                     <a href="/cards/archetypes/" class="menu-item {% if active_page == 'archetypes' %}is-active{% endif %}">{% icon 'target' %}<span>Arquétipos<small>Cartas por tema e sinergia</small></span></a>
                     <a href="/cards/assistant/" class="menu-item {% if active_page == 'assistant' %}is-active{% endif %}">{% icon 'magnifying-glass' %}<span>Cartas parecidas<small>Encontre substitutas para uma carta</small></span></a>
+                    <a href="/cards/colecoes/" class="menu-item {% if active_page == 'sets' %}is-active{% endif %}">{% icon 'archive' %}<span>Coleções<small>Das mais novas às antigas, com as mais usadas</small></span></a>
                 </div>
             </details>
 

@@ -205,7 +205,7 @@
 
         <!-- Os dados -->
         <div class="cd-main reveal" style="--i: 1">
-            <div class="eyebrow">{{ card.set_name }} &middot; {{ card.set_code|upper }}</div>
+            <a class="eyebrow" {% if card.set_code %}href="{% url 'set_detail' card.set_code %}"{% endif %} title="Ver a coleção">{{ card.set_name }} &middot; {{ card.set_code|upper }}</a>
             <div class="cd-title">
                 <h1>{{ card.name }}</h1>
                 {% if card.mana_cost %}<span class="cd-cost" data-mana="{{ card.mana_cost }}">{{ card.mana_cost|mana }}</span>{% endif %}

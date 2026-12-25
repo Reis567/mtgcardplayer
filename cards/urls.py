@@ -2,7 +2,7 @@ from django.urls import path
 from .views import (
     CardListView, CardCatalogView, CardDetailView, CardRelatedView,
     CardAutocompleteView, RandomCardView, CardAssistantView,
-    CommanderIdeasView, ArchetypeFinderView
+    CommanderIdeasView, ArchetypeFinderView, SetListView, SetDetailView
 )
 
 urlpatterns = [
@@ -17,6 +17,10 @@ urlpatterns = [
 
     # Buscador de arquetipos
     path('archetypes/', ArchetypeFinderView.as_view(), name='archetype_finder'),
+
+    # PAGINAS: colecoes
+    path('colecoes/', SetListView.as_view(), name='set_list'),
+    path('colecoes/<str:code>/', SetDetailView.as_view(), name='set_detail'),
 
     # Listagem simples (legado)
     path('list/', CardListView.as_view(), name='card_list'),

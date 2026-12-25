@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{# PAGINAS: uma colecao, com as cartas mais usadas primeiro. #}
+{% block title %}{{ set.name }} - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='sets' %}{% endblock %}
+{% block extra_css %}{% include 'cards/includes/sets_css.html' %}{% endblock %}
+
+{% block content %}
+<main class="page">
+    <header class="st-head">
+        <div>
+            <a href="{% url 'set_list' %}?grupo={{ set.kind }}" class="eyebrow">Coleções · {{ kind_label }}</a>
+            <h1>{{ set.name }}</h1>
+            <div class="st-facts">
+                <div class="stat"><span class="stat-value">{{ set.cards }}</span><span class="stat-label">cartas</span></div>
+                {% if set.new %}<div class="stat"><span class="stat-value">{{ set.new }}</span><span class="stat-label">novas</span></div>{% endif %}
+                {% if set.date %}<div class="stat"><span class="stat-value">{{ set.date|date:"d/m/Y" }}</span><span class="stat-label">{% if set.soon %}lançamento{% else %}lançada{% endif %}</span></div>{% endif %}
+                <div class="stat"><span class="stat-value">{{ set.code|upper }}</span><span class="stat-label">sigla</span></div>
+            </div>
+            {% if set.soon %}<p class="muted">Ainda vai sair: aqui estão só as cartas já reveladas na última importação do catálogo.</p>{% endif %}
+        </div>
+        <div class="st-art">{% if set.image %}<img src="{{ set.image|art }}" alt="" title="{{ set.cover_name }}">{% endif %}</div>
+    </header>
+
+    <div class="st-tools">
+        <nav class="st-kinds" aria-label="Quais cartas">
+            {% if set.new %}
+            <a href="?ordem={{ order }}" class="chip {% if not new_only %}is-on{% endif %}">Todas <b>{{ set.cards }}</b></a>
+            <a href="?ordem={{ order }}&novas=1" class="chip {% if new_only %}is-on{% endif %}" title="Cartas impressas pela primeira vez nesta coleção">Só as novas <b>{{ set.new }}</b></a>
+            {% endif %}
+            <a href="{% url 'card_catalog' %}?set={{ set.code|urlencode }}" class="chip">{% icon 'funnel' 'icon-sm' %} Mais filtros no catálogo</a>
+        </nav>
+        <form method="get">
+            {% if new_only %}<input type="hidden" name="novas" value="1">{% endif %}
+            <select class="select" name="ordem" aria-label="Ordem das cartas" onchange="this.form.submit()">
+                {% for key, label in orders %}<option value="{{ key }}"{% if key == order %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+
+    <div class="card-grid st-cards">
+        {% for card in cards %}
+        <a href="{% url 'card_detail' card_id=card.id %}" class="card-tile st-tile-card" title="{{ card.name }}">
+            <span class="card-art">{% if card.image_normal %}<img src="{{ card.image_normal }}" {% if card.image_small %}srcset="{{ card.image_small }} 146w, {{ card.image_normal }} 488w" sizes="(max-width: 720px) 46vw, 230px"{% endif %} alt="" loading="lazy">{% else %}<span class="st-noimg">{{ card.name }}</span>{% endif %}</span>
+            <span class="st-info">
+                <span class="card-tile-name truncate">{{ card.name }}</span>
+                <span class="card-tile-meta"><span class="gem rarity-{{ card.rarity }}" title="{{ card.get_rarity_display }}"></span>{% if card.edhrec_rank %}<span title="Posição entre as cartas mais usadas no Commander">{{ card.edhrec_rank }}ª mais usada</span>{% else %}<span>sem dados de uso</span>{% endif %}</span>
+            </span>
+        </a>
+        {% endfor %}
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="pager" aria-label="Páginas">
+        {% if page_obj.has_previous %}<a href="?{{ current_params.urlencode }}&page={{ page_obj.previous_page_number }}" aria-label="Página anterior">{% icon 'caret-left' %}</a>{% endif %}
+        {% for num in page_obj.paginator.page_range %}{% if num == page_obj.number %}<span class="is-current" aria-current="page">{{ num }}</span>{% elif num == 1 or num == page_obj.paginator.num_pages or num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}<a href="?{{ current_params.urlencode }}&page={{ num }}">{{ num }}</a>{% elif num == page_obj.number|add:'-3' or num == page_obj.number|add:'3' %}<span class="is-gap">&hellip;</span>{% endif %}{% endfor %}
+        {% if page_obj.has_next %}<a href="?{{ current_params.urlencode }}&page={{ page_obj.next_page_number }}" aria-label="Próxima página">{% icon 'caret-right' %}</a>{% endif %}
+    </nav>
+    {% endif %}
+
+    <nav class="st-walk" aria-label="Outras coleções">
+        {% if older %}<a class="btn btn-ghost" href="{% url 'set_detail' older.code %}">{% icon 'caret-left' %} {{ older.name }}</a>{% else %}<span></span>{% endif %}
+        {% if newer %}<a class="btn btn-ghost" href="{% url 'set_detail' newer.code %}">{{ newer.name }} {% icon 'caret-right' %}</a>{% endif %}
+    </nav>
+</main>
+{% endblock %}

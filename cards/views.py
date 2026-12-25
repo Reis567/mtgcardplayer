@@ -4,10 +4,10 @@ from django.views.generic import ListView, DetailView
 from django.views import View
 from django.db.models import Case, Count, F, FloatField, IntegerField, Q, When
 from django.db.models.functions import Cast, Lower
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
-from . import printings
+from . import printings, sets
 from .models import Card
 
 
@@ -327,6 +327,71 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
             'Wizard', 'Warrior', 'Knight', 'Equipment', 'Aura', 'Vehicle'
         ]
 
+        return context
+
+
+# ---- PAGINAS: colecoes ----
+
+class SetListView(View):
+    """Cartas por colecao, da mais recente para a mais antiga, em grupos (cards.sets.KINDS)."""
+
+    def get(self, request):
+        found = sets.all_sets()
+        kinds = [{'key': key, 'label': label, 'count': sum(row['kind'] == key for row in found)} for key, label in sets.KINDS]
+        kind = request.GET.get('grupo', '')
+        if kind not in dict(sets.KINDS):
+            kind = sets.MAIN
+        q = request.GET.get('q', '').strip()[:80]
+        if q:
+            # A busca olha todos os grupos: quem procura um nome nao sabe em qual ele esta
+            words = q.lower().split()
+            shown = [row for row in found if all(word in f"{row['name']} {row['code']}".lower() for word in words)]
+        else:
+            shown = [row for row in found if row['kind'] == kind]
+        years = []
+        for row in shown:
+            year = row['date'].year if row['date'] else None
+            if not years or years[-1]['year'] != year:
+                years.append({'year': year, 'sets': []})
+            years[-1]['sets'].append(row)
+        return render(request, 'cards/set_list.html', {
+            'years': years, 'kinds': [row for row in kinds if row['count']], 'kind': kind, 'q': q, 'shown': len(shown)})
+
+
+class SetDetailView(ForgivingPagesMixin, ListView):
+    """As cartas de uma colecao, as mais usadas no Commander primeiro."""
+    template_name = 'cards/set_detail.html'
+    context_object_name = 'cards'
+    paginate_by = 48
+    ORDERS = {
+        'uso': ('Mais usadas no Commander', ()),
+        'nome': ('Nome', (Lower('name').asc(),)),
+        'mana': ('Valor de mana', (F('cmc').asc(),)),
+        'raridade': ('Raridade', (RARITY_SCALE.desc(),)),
+    }
+
+    def get_queryset(self):
+        code = self.kwargs['code'].strip().lower()
+        self.set = sets.find_set(code)
+        if not self.set:
+            raise Http404('Colecao nao encontrada')
+        self.order = self.request.GET.get('ordem', '')
+        if self.order not in self.ORDERS:
+            self.order = 'uso'
+        self.new_only = self.request.GET.get('novas') == '1' and self.set['new'] > 0
+        return sets.cards_of(code, (*self.ORDERS[self.order][1], *printings.POPULAR), self.new_only)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        same = [row for row in sets.all_sets() if row['kind'] == self.set['kind']]
+        at = same.index(self.set) if self.set in same else 0
+        params = self.request.GET.copy()
+        params.pop('page', None)
+        context.update({
+            'set': self.set, 'order': self.order, 'orders': [(key, label) for key, (label, _) in self.ORDERS.items()],
+            'new_only': self.new_only, 'current_params': params, 'kind_label': dict(sets.KINDS)[self.set['kind']],
+            'newer': same[at - 1] if at > 0 else None, 'older': same[at + 1] if at + 1 < len(same) else None,
+        })
         return context
 
 
