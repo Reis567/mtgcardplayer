@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{# PAGINAS: combos de um deck #}
+{% block title %}Combos do deck - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='combos' %}{% endblock %}
+{% block extra_css %}{% include 'combos/_styles.html' %}{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head">
+        <div>
+            <a class="eyebrow" href="{% url 'combo_list' %}">Combos</a>
+            <h1>{% if deck %}Combos em {{ deck.name }}{% else %}Combos do meu deck{% endif %}</h1>
+            <p>Os combos que o deck já tem e os que ficam completos com mais uma carta das cores dele.</p>
+        </div>
+    </header>
+
+    {% if my_decks or group_decks %}
+    <form method="get" class="cb-form" id="comboDeckForm">
+        <div class="field is-wide">
+            <label class="label" for="comboDeck">Deck</label>
+            <select class="select" name="deck" id="comboDeck" required>
+                {% if not deck %}<option value="" selected disabled>Escolha um deck</option>{% endif %}
+                {% if my_decks %}<optgroup label="Seus decks">{% for saved in my_decks %}<option value="{{ saved.id }}"{% if deck.id == saved.id %} selected{% endif %}>{{ saved.name }}</option>{% endfor %}</optgroup>{% endif %}
+                {% if group_decks %}<optgroup label="Decks do grupo">{% for saved in group_decks %}<option value="{{ saved.id }}"{% if deck.id == saved.id %} selected{% endif %}>{{ saved.name }} ({{ saved.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">{% icon 'infinity' %} Ver os combos</button>
+    </form>
+    {% else %}
+    <div class="panel empty">{% icon 'stack' %}<p>Nenhum deck salvo ainda. <a href="/decks/import/">Importe um deck</a> para procurar os combos dele.</p></div>
+    {% endif %}
+    {% if deck_missing %}<div class="notice notice-error">{% icon 'warning-circle' %}<span>Esse deck não existe mais ou foi arquivado. Escolha outro na lista.</span></div>{% endif %}
+
+    {% if deck %}
+    <section id="comboWhole">
+        <div class="cb-title"><h2>No deck</h2><span class="chip chip-brass">{{ whole_total }}</span>{% if whole_total > limit %}<p>Os {{ limit }} mais jogados.</p>{% endif %}</div>
+        <div class="cb-list">
+            {% for combo in whole %}{% include 'combos/_combo.html' %}{% empty %}<div class="panel empty"><p>Nenhum combo conhecido está completo neste deck.</p></div>{% endfor %}
+        </div>
+    </section>
+    <section id="comboMissing">
+        <div class="cb-title"><h2>Falta uma carta</h2><span class="chip">{{ missing_total }}</span>{% if missing_total > limit %}<p>Os {{ limit }} mais jogados.</p>{% endif %}</div>
+        <div class="cb-list">
+            {% for combo in missing %}{% include 'combos/_combo.html' %}{% empty %}<div class="panel empty"><p>Nenhum combo conhecido a uma carta de distância nas cores do deck.</p></div>{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    {% include 'combos/_source.html' %}
+</main>
+{% endblock %}

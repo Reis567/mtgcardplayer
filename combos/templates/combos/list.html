@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{# PAGINAS: Descobrir > Combos #}
+{% block title %}Combos - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='combos' %}{% endblock %}
+{% block extra_css %}{% include 'combos/_styles.html' %}{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Descobrir</div>
+            <h1>Combos</h1>
+            <p>Combos conhecidos de Commander, os mais jogados primeiro.</p>
+        </div>
+        <a href="{% url 'combo_deck' %}" class="btn btn-primary">{% icon 'stack' %} Combos do meu deck</a>
+    </header>
+
+    <form method="get" class="cb-form" id="comboForm">
+        <div class="field is-wide">
+            <label class="label" for="comboSearch">Carta</label>
+            <div class="input-icon">{% icon 'magnifying-glass' %}<input class="input" type="search" id="comboSearch" name="q" value="{{ q }}" maxlength="200" placeholder="Nome em inglês; use + para duas cartas"></div>
+        </div>
+        <div class="field">
+            <span class="label">Cabe nas cores</span>
+            <div class="cb-pips">
+                {% for code in 'WUBRG' %}<label class="pip-toggle"><input type="checkbox" name="cor" value="{{ code }}"{% if code in colors %} checked{% endif %}><img class="mana" src="https://svgs.scryfall.io/card-symbols/{{ code }}.svg" alt="{{ code }}"></label>{% endfor %}
+            </div>
+        </div>
+        <div class="field">
+            <label class="label" for="comboSize">Cartas</label>
+            <select class="select" id="comboSize" name="cartas">
+                <option value="">Qualquer número</option>
+                <option value="2"{% if size == '2' %} selected{% endif %}>2 cartas</option>
+                <option value="3"{% if size == '3' %} selected{% endif %}>3 cartas</option>
+                <option value="4"{% if size == '4' %} selected{% endif %}>4 ou mais</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-ghost">{% icon 'funnel' %} Filtrar</button>
+    </form>
+
+    {% if filtered %}<p class="muted" id="comboCount">{{ page_obj.paginator.count }} combo{{ page_obj.paginator.count|pluralize }}. <a href="{% url 'combo_list' %}">Limpar</a></p>{% endif %}
+    <div class="cb-list">
+        {% for combo in combos %}{% include 'combos/_combo.html' %}{% empty %}
+        <div class="panel empty">{% icon 'infinity' %}<h3>Nenhum combo com esses filtros</h3><p>Confira o nome da carta, em inglês, ou tire algum filtro.</p></div>
+        {% endfor %}
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="pager" aria-label="Páginas">
+        {% if page_obj.has_previous %}<a href="?{{ current_params.urlencode }}&page={{ page_obj.previous_page_number }}" aria-label="Página anterior">{% icon 'caret-left' %}</a>{% endif %}
+        <span class="is-current" aria-current="page">{{ page_obj.number }}</span><span class="is-gap">de {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?{{ current_params.urlencode }}&page={{ page_obj.next_page_number }}" aria-label="Próxima página">{% icon 'caret-right' %}</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% include 'combos/_source.html' %}
+</main>
+{% endblock %}

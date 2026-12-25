@@ -255,6 +255,7 @@
                 <a href="/cards/assistant/?similar_to={{ card.name|urlencode }}" class="btn btn-ghost">{% icon 'magic-wand' %} Cartas parecidas</a>
                 <a href="{% url 'card_catalog' %}?q={{ card.name|urlencode }}" class="btn btn-ghost">{% icon 'magnifying-glass' %} Buscar no catálogo</a>
                 <a href="#related" class="btn btn-ghost">{% icon 'sparkle' %} Cartas relacionadas</a>
+                {# PAGINAS #}{% load combo_tags %}{% combo_count card as combos_here %}{% if combos_here %}<a href="{% url 'combo_list' %}?q={{ card.name|urlencode }}" class="btn btn-ghost" id="cardCombos">{% icon 'infinity' %} Combos com esta carta</a>{% endif %}
             </div>
 
             <div class="cd-meta">

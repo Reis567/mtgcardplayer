@@ -20,6 +20,7 @@ NEWS = (
         (NOVO, 'Regras rápidas: o Commander em uma tela, 87 palavras-chave explicadas, cartas banidas e Game Changers.', '/ajuda/regras/'),
         (NOVO, 'Teste de mão: compre mãos iniciais de qualquer deck do grupo, faça mulligan e veja as chances de cada mão.', '/decks/teste-de-mao/'),
         (NOVO, 'Coleções: as cartas de cada coleção, da mais usada no Commander para a menos usada, e só as novas se você quiser.', '/cards/colecoes/'),
+        (NOVO, 'Combos: os mais jogados do Commander, os que o seu deck já tem e os que ficam completos com mais uma carta.', '/combos/'),
         (NOVO, 'Apagar partida, no início: some com uma partida em andamento sem guardar no histórico.', '/lobby/'),
     )),
     ('2026-12-24', 'Partida contra a máquina, assistentes e replay', (

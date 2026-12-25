@@ -1,4 +1,4 @@
-<nav class="nav" id="mainNav">
+{% load combo_tags %}<nav class="nav" id="mainNav">
     <div class="nav-inner">
         <a href="/lobby/" class="brand" aria-label="New XMagé - início">
             <img class="brand-logo" src="{% asset 'img/brand/horizontal-nav.webp' %}" width="316" height="132" alt="New XMagé">
@@ -11,12 +11,13 @@
             <a href="/grupo/" class="nav-link {% if active_page == 'group' %}is-active{% endif %}">{% icon 'ranking' %} Grupo</a>
 
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'assistant' or active_page == 'commanders' or active_page == 'archetypes' or active_page == 'sets' %}is-active{% endif %}">{% icon 'compass' %} Descobrir {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'assistant' or active_page == 'commanders' or active_page == 'archetypes' or active_page == 'sets' or active_page == 'combos' %}is-active{% endif %}">{% icon 'compass' %} Descobrir {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
                     <a href="/cards/commanders/" class="menu-item {% if active_page == 'commanders' %}is-active{% endif %}">{% icon 'crown' %}<span>Comandantes<small>Explore comandantes por arquétipo</small></span></a>
                     <a href="/cards/archetypes/" class="menu-item {% if active_page == 'archetypes' %}is-active{% endif %}">{% icon 'target' %}<span>Arquétipos<small>Cartas por tema e sinergia</small></span></a>
                     <a href="/cards/assistant/" class="menu-item {% if active_page == 'assistant' %}is-active{% endif %}">{% icon 'magnifying-glass' %}<span>Cartas parecidas<small>Encontre substitutas para uma carta</small></span></a>
                     <a href="/cards/colecoes/" class="menu-item {% if active_page == 'sets' %}is-active{% endif %}">{% icon 'archive' %}<span>Coleções<small>Das mais novas às antigas, com as mais usadas</small></span></a>
+                    {% has_combos as combos_ready %}{% if combos_ready %}<a href="/combos/" class="menu-item {% if active_page == 'combos' %}is-active{% endif %}">{% icon 'infinity' %}<span>Combos<small>Os do seu deck e os mais jogados</small></span></a>{% endif %}
                 </div>
             </details>
 
