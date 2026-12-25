@@ -404,9 +404,10 @@
         .cmd-main > .cmd-top { min-width: 0; }
         .cmd-swap { grid-column: 1 / -1; margin-top: 0; }
         .pick-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 20px 14px; }
-        .trail { flex-wrap: nowrap; }
-        .trail li + li::before { width: 4px; margin: 0 3px; }
-        .trail-step { padding-right: 9px; gap: 6px; font-size: .76rem; white-space: nowrap; }
+        .trail, .trail li { gap: 4px; }
+        .trail li + li::before { width: 4px; }
+        .trail-step { padding: 4px 8px 4px 4px; gap: 5px; font-size: .74rem; white-space: nowrap; }
+        .trail-n { width: 21px; height: 21px; }
         [data-mode="ask"] .cmd-oracle { display: none; }
         .step-head .btn { width: 100%; }
         .sum-body { grid-template-columns: minmax(0, 1fr); }
@@ -1991,7 +1992,7 @@
             if (!here) { put(card, 1); added += 1; }
             st.locks[here || id] = true;
         });
-        if (added) { changed(); UI.toast(plural(added, 'carta sua já entrou, travada.', 'cartas suas já entraram, travadas.'), 'success'); }
+        if (added) { changed(); UI.toast(plural(added, 'carta sua já entrou, travada.', 'cartas suas já entraram, travadas.'), 'ok'); }
     }
     function choose(way) {
         if (way === 'sugestoes' || way === 'guiada') { placeMust(); show(way === 'guiada' ? 'montar' : way, way, true); return; }
