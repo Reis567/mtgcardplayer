@@ -1314,6 +1314,9 @@
             box-shadow: 0 18px 50px rgba(0, 0, 0, .6), 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent), 0 0 60px color-mix(in srgb, var(--c) 35%, transparent);
             transform: translateX(-50%); animation: cf-banner-in .34s var(--ease); transition: opacity .3s, transform .3s; }
         .cf-banner.is-leaving { opacity: 0; transform: translate(-50%, -10px); }
+        /* MESA: o cartao "Sua vez" fica por cima da mesa (mao, zonas, setas) e ATRAS de qualquer janela aberta:
+           painel lateral (700), janelas e folhas (1480 em diante), confirmacao. Nao tapa mais o texto delas. */
+        .cf-banner.is-turn { z-index: 690; }
         .cf-banner > .icon { flex: none; width: 30px; height: 30px; color: var(--c); }
         .cf-banner div { min-width: 0; }
         .cf-banner b { display: block; font-family: var(--font-display); font-size: 1.5rem; line-height: 1.1; overflow-wrap: anywhere; }
