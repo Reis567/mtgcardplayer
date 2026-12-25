@@ -1789,6 +1789,45 @@ const BT = (function () {
             soloClose();
         };
     }
+    // BOT-11: desfazer contra a maquina. A mesa decide na tela de quem foi a ultima jogada e barra o
+    // desfazer quando nao foi minha; com bot isso e quase sempre (ele segue jogando logo depois do
+    // combate). O servidor sabe voltar o meu combate por cima das jogadas dos bots: aqui a tela so manda
+    // a acao e mostra a resposta dele. Vale para o botao do alto, Ctrl+Z, o menu do celular, o resumo do
+    // combate, o cartao de eliminado e a tela de fim de jogo (todos passam por canUndo/undoLast).
+    if (typeof canUndo === 'function') {
+        const canUndoBase = canUndo;
+        canUndo = function () {
+            if (!soloTable()) return canUndoBase.apply(this, arguments);
+            return !!(gameState && gameState.undo);
+        };
+    }
+    if (typeof undoLast === 'function') {
+        const undoLastBase = undoLast;
+        undoLast = function () {
+            if (!soloTable()) return undoLastBase.apply(this, arguments);
+            if (!gameState || !gameState.undo) { showToast('Não há jogada para desfazer.'); return; }
+            sendAction('undo');
+        };
+    }
+
+    // A ultima jogada da pilha e de um bot: o que volta e o meu combate com ele e o que ele jogou depois
+    function undoOverBot() {
+        return soloTable() && !!gameState && !!gameState.undo && Number(gameState.undo.seat) !== mySeat;
+    }
+
+    function undoTip() {
+        if (!gameState || !gameState.undo) return 'Desfazer a última jogada';
+        return undoOverBot() ? 'Desfazer o seu combate com o bot e tudo o que ele jogou depois' : 'Desfazer: ' + (gameState.undo.label || 'a última jogada');
+    }
+
+    function soloUndoLabels() {
+        if (!soloTable() || !undoOverBot()) return;
+        const top = document.getElementById('undoBtn');
+        if (top) top.title = undoTip() + ' (Ctrl+Z)';
+        const end = document.getElementById('winnerUndoBtn');
+        if (end && !end.hidden) end.title = undoTip();
+    }
+
     if (typeof showClosedNotice === 'function') {
         const showClosedNoticeBase = showClosedNotice;
         showClosedNotice = function (by) {
@@ -1866,7 +1905,7 @@ const BT = (function () {
                 <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Encerre a partida para jogar outra${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
             </div>
             <div class="bt-start-acts">
-                ${canUndo() ? `<button type="button" class="bt-btn" data-out="undo" title="${esc('Desfazer: ' + (gameState.undo.label || 'a última jogada'))}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>` : ''}
+                ${canUndo() ? `<button type="button" class="bt-btn" data-out="undo" title="${esc(undoTip())}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>` : ''}
                 <button type="button" class="bt-btn is-main" data-out="close">${UI.icon('flag')}<span>Encerrar a partida</span></button>
             </div>`;
         if (box.dataset.sig !== html) {
@@ -1934,6 +1973,7 @@ const BT = (function () {
         paintEnd();
         paintOut();
         soloLabels();
+        soloUndoLabels();
         seatClasses();
         paintWho();
         if (fight && !minimized) paintFight();
