@@ -9,16 +9,18 @@ Terreno basico nunca ocupa lugar de carta: na montagem ele e gratis. So o basico
 em que ele faz falta (no lugar em que o pacote trazia o terreno).
 """
 import datetime
+import math
 import random
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
-from django.utils import timezone
+from django.db.models import Count, Q
 
 from cards.models import Card
 
 from . import catalog
-from .ratings import COLORS, ordered
+from .models import DraftCard
+from .ratings import COLORS, mana_made, ordered
 
 COMMON, UNCOMMON, RARE, MYTHIC = 'common', 'uncommon', 'rare', 'mythic'
 
@@ -229,6 +231,300 @@ def balanced(sheet, count, rng):
     return chosen
 
 
+# ---------------------------------------------------------------- pacotes montados por nos
+PACK = 15
+FLOOR = catalog.FLOOR
+WANT_CREATURES, WANT_REMOVAL, WANT_CHEAP, MAX_LANDS, MAX_HEAVY, MAX_COLOR = 7, 1, 7, 2, 3, 5
+ROW_FIELDS = ('card_id', 'first_id', 'oracle_id', 'rarity', 'colors', 'cmc', 'role', 'score', 'tribes', 'cares')
+
+
+@dataclass
+class Mixed(Row):
+    tribes: frozenset = frozenset()
+    cares: frozenset = frozenset()
+    letters: str = ''          # todas as cores do custo
+
+    @property
+    def land(self):
+        return self.role == 'land'
+
+
+def read_mixed(query, first=False, flat=False):
+    """Fichas de DraftCard como linhas de sorteio. first: mostra a primeira impressao. flat: ignora a raridade."""
+    rows = []
+    for card, original, oracle, rarity, colors, cmc, role, score, names, cares in query.order_by('oracle_id').values_list(*ROW_FIELDS):
+        rows.append(Mixed(
+            original if first and original else card, str(oracle), COMMON if flat else rarity, bucket_of(colors), '', cmc=cmc, role=role,
+            score=score, weight=math.exp(max(-1.2, min(1.2, (score - 46) / 14))),
+            tribes=frozenset(names.strip('|').split('|')) if names else frozenset(),
+            cares=frozenset(cares.strip('|').split('|')) if cares else frozenset(), letters=colors))
+    return rows
+
+
+def sampled(query, rng, most):
+    """Uma amostra de `query` com ate most[raridade] cartas de cada: base enorme nao precisa ser lida inteira."""
+    ids = defaultdict(list)
+    for pk, rarity in query.order_by('oracle_id').values_list('pk', 'rarity'):
+        ids[rarity].append(pk)
+    chosen = [pk for rarity, found in ids.items() for pk in (rng.sample(found, most[rarity]) if len(found) > most[rarity] else found)]
+    return DraftCard.objects.filter(pk__in=chosen)
+
+
+MANY = {COMMON: 900, UNCOMMON: 420, RARE: 220, MYTHIC: 60}
+FEW = {COMMON: 260, UNCOMMON: 180, RARE: 60, MYTHIC: 20}
+
+
+def quality_floor(rows, needed):
+    """Tira o fundo do barril: tudo abaixo de FLOOR, desde que sobrem cartas para nao repetir demais."""
+    good = [row for row in rows if row.score >= FLOOR]
+    if len(good) >= needed:
+        return good
+    return sorted(rows, key=lambda row: -row.score)[:max(needed, len(good))]
+
+
+class MixBox:
+    """Pacote de 15: 10 comuns, 3 incomuns, 1 rara ou mitica e 1 livre, montado para ser jogavel.
+
+    A cada carta sorteada olha o que ainda falta no pacote (cor ausente, criatura, remocao, custo baixo) e
+    restringe o sorteio enquanto falta. `out` conta as copias que ja sairam na mesa inteira.
+    """
+    slots = (RARE, UNCOMMON, UNCOMMON, UNCOMMON, 'free') + (COMMON,) * 10
+
+    def __init__(self, rows, tables):
+        """tables: quantos pacotes a mesa vai abrir (para calcular quantas copias sao toleraveis)."""
+        self.sheets = defaultdict(list)
+        for row in rows:
+            self.sheets[row.rarity].append(row)
+        for rarity, share in ((COMMON, 10), (UNCOMMON, 3.5), (RARE, 1), (MYTHIC, 0.2)):
+            self.sheets[rarity] = quality_floor(self.sheets[rarity], int(share * tables * 0.7) + 5)
+        self.out = Counter()
+        self.colors = [color for color in COLORS if any(row.bucket == color for row in rows)]
+        self.limit = {rarity: max(1, math.ceil(share * tables / max(1, len(self.sheets[rarity])) * 1.6))
+                      for rarity, share in ((COMMON, 11), (UNCOMMON, 4), (RARE, 1.2), (MYTHIC, 0.3))}
+
+    def pools(self, slot, rng):
+        """Folhas em que este lugar pode sortear, na ordem de preferencia."""
+        if slot == 'free':
+            slot = roll(((COMMON, 0.45), (UNCOMMON, 0.40), (RARE, 0.13), (MYTHIC, 0.02)), rng)
+        if slot == RARE and rng.random() < 0.125:
+            slot = MYTHIC
+        nearest = {MYTHIC: (MYTHIC, RARE, UNCOMMON, COMMON), RARE: (RARE, MYTHIC, UNCOMMON, COMMON),
+                   UNCOMMON: (UNCOMMON, COMMON, RARE, MYTHIC), COMMON: (COMMON, UNCOMMON, RARE, MYTHIC)}[slot]
+        return [self.sheets[name] for name in nearest]
+
+    def allowed(self, row, pack, used):
+        """O que nunca pode: repetir no pacote, passar do limite da mesa, terreno e custo alto demais, cor demais."""
+        if row.key in used or self.out[row.key] >= self.limit[row.rarity]:
+            return False
+        if row.land and sum(other.land for other in pack) >= MAX_LANDS:
+            return False
+        if row.cmc >= 6 and sum(other.cmc >= 6 for other in pack) >= MAX_HEAVY:
+            return False
+        return row.bucket == 'C' or sum(other.bucket == row.bucket for other in pack) < MAX_COLOR
+
+    def needs(self, pack, left, rng):
+        """Condicoes que a proxima carta precisa cumprir, da mais urgente para a menos."""
+        wants = []
+        creatures = sum(row.role == 'creature' for row in pack)
+        removal = sum(row.role == 'removal' for row in pack)
+        cheap = sum(not row.land and row.cmc <= 3 for row in pack)
+        missing = [color for color in self.colors if not any(row.bucket == color for row in pack)]
+        if missing and left <= len(missing) + 4:
+            wants.append(lambda row: row.bucket in missing)
+        if creatures < WANT_CREATURES and left <= WANT_CREATURES - creatures + 3:
+            wants.append(lambda row: row.role == 'creature')
+        if removal < WANT_REMOVAL and left <= 6:
+            wants.append(lambda row: row.role == 'removal')
+        if cheap < WANT_CHEAP and left <= WANT_CHEAP - cheap + 2:
+            wants.append(lambda row: not row.land and row.cmc <= 3)
+        return wants
+
+    def weigh(self, row):
+        return row.weight * 0.3 ** self.out[row.key] * (0.35 if row.role in ('other', 'fixer') else 0.5 if row.role in ('land', 'trick') else 1)
+
+    def draw(self, sheets, pack, used, wants, rng):
+        """Uma carta: tenta cumprir todas as condicoes, depois larga as menos urgentes."""
+        for count in range(len(wants), -1, -1):
+            for sheet in sheets:
+                options = [row for row in sheet if self.allowed(row, pack, used) and all(want(row) for want in wants[:count])]
+                if options:
+                    return self.by_color(options, rng)
+        for sheet in sheets:         # mesa grande, base pequena: melhor repetir na mesa do que faltar carta
+            options = [row for row in sheet if row.key not in used]
+            if options:
+                return self.by_color(options, rng)
+        return None
+
+    def by_color(self, options, rng):
+        """Sorteia a cor antes da carta: cor com mais cartas na base nao toma conta do draft."""
+        groups = defaultdict(list)
+        for row in options:
+            groups[row.bucket].append(row)
+        names = sorted(groups)
+        name = rng.choices(names, [{'M': 0.55, 'C': 0.5}.get(name, 1.0) for name in names])[0]
+        rows = groups[name]
+        return rng.choices(rows, [self.weigh(row) for row in rows])[0]
+
+    def open(self, rng):
+        pack, used = [], set()
+        for index, slot in enumerate(self.slots):
+            wants = self.needs(pack, len(self.slots) - index, rng)
+            row = self.draw(self.pools(slot, rng), pack, used, wants, rng)
+            if row is None:
+                break
+            used.add(row.key)
+            self.out[row.key] += 1
+            pack.append(row)
+        order = {MYTHIC: 0, RARE: 0, UNCOMMON: 1, COMMON: 2}
+        return sorted(pack, key=lambda row: order[row.rarity])
+
+
+class CubeBox:
+    """Cubo: uma copia de cada carta. As cartas da mesa sao separadas antes e distribuidas como quem reparte um baralho
+    arrumado por cor e tipo, entao todo pacote recebe a mesma mistura de cores, criaturas e custos."""
+
+    def __init__(self, rows, tables):
+        self.rows, self.tables, self.piles = rows, tables, []
+
+    def open(self, rng):
+        if not self.piles:
+            rows = rng.sample(self.rows, min(len(self.rows), self.tables * PACK))
+            rows.sort(key=lambda row: (row.bucket, row.role == 'creature', row.role, row.cmc))
+            count = max(1, len(rows) // PACK)
+            self.piles = [rows[index::count][:PACK] for index in range(count)]
+            rng.shuffle(self.piles)
+        return self.piles.pop()
+
+
+class TribalBox(MixBox):
+    """Pacote de 15 das tribos escolhidas: gente delas, cartas que falam delas e uma base neutra nas mesmas cores."""
+    MEMBERS, NEUTRAL = 8, 5
+
+    def __init__(self, tribe_rows, neutral, tables):
+        """tribe_rows: {tribo: [criaturas]}; neutral: remocao, truques, correcao de mana e cartas que falam das tribos."""
+        self.names = sorted(tribe_rows)
+        everyone = {row.key: row for rows in tribe_rows.values() for row in rows}
+        super().__init__(list(everyone.values()) + [row for row in neutral if row.key not in everyone], tables)
+        # Raridade aqui e so tempero: a tribo pequena usa a gente que tem
+        self.members = {}
+        for name, rows in tribe_rows.items():
+            self.members[name] = quality_floor(rows, int(self.MEMBERS / len(tribe_rows) * tables * 0.45))
+        self.cards = {'cares': [row for row in neutral if row.cares & set(self.names) and row.role != 'creature' and row.key not in everyone]}
+        for role in ('removal', 'trick', 'land', 'fixer', 'other'):
+            self.cards[role] = [row for row in neutral if row.role == role and row.score >= FLOOR]
+        self.turn = 0
+
+    def _pick(self, rows, pack, used, rng, cap):
+        """Sorteio com raridade pesando: comum sai mais que rara. cap: copias na mesa."""
+        shares = {COMMON: 10, UNCOMMON: 6, RARE: 2, MYTHIC: 0.9}
+        options = [row for row in rows if row.key not in used and self.out[row.key] < cap] or [row for row in rows if row.key not in used]
+        if not options:
+            return None
+        rares = sum(row.rarity in (RARE, MYTHIC) for row in pack)
+        heavy = sum(row.cmc >= 6 for row in pack)
+        weights = [shares[row.rarity] * row.weight * 0.3 ** self.out[row.key] * (0.05 if rares >= 2 and row.rarity in (RARE, MYTHIC) else 1)
+                   * (0.05 if heavy >= MAX_HEAVY and row.cmc >= 6 else 1) * (1.5 if row.cmc <= 3 else 1) for row in options]
+        return rng.choices(options, weights)[0]
+
+    def open(self, rng):
+        pack, used = [], set()
+
+        def add(row):
+            if row is None:
+                return False
+            used.add(row.key)
+            self.out[row.key] += 1
+            pack.append(row)
+            return True
+        total = len(self.names)
+        for _ in range(self.MEMBERS):                 # em rodizio: todas as tribos aparecem igual na mesa
+            for shift in range(total):
+                name = self.names[(self.turn + shift) % total]
+                if add(self._pick(self.members[name], pack, used, rng, 4)):
+                    self.turn += shift + 1
+                    break
+        have = Counter(row.bucket for row in pack)
+
+        def lean(rows):
+            """Remocao e truque puxam para as cores que o pacote ainda nao tem."""
+            least = [row for row in rows if row.bucket == 'C' or have[row.bucket] <= min((have[color] for color in self.colors), default=0) + 1]
+            return least or rows
+        plan = ['removal', 'removal', 'cares', 'trick' if rng.random() < 0.6 else 'other', 'land' if rng.random() < 0.7 else 'fixer',
+                'removal' if rng.random() < 0.4 else 'cares']
+        for kind in plan:
+            rows = self.cards.get(kind) or self.cards['removal']
+            if add(self._pick(lean(rows) if kind in ('removal', 'trick') else rows, pack, used, rng, 3)):
+                have[pack[-1].bucket] += 1
+        while len(pack) < PACK:
+            if not add(self._pick([row for rows in self.members.values() for row in rows], pack, used, rng, 5)):
+                if not add(self._pick([row for rows in self.cards.values() for row in rows], pack, used, rng, 9)):
+                    break
+        order = {MYTHIC: 0, RARE: 0, UNCOMMON: 1, COMMON: 2}
+        return sorted(pack, key=lambda row: order[row.rarity])
+
+
+# ---------------------------------------------------------------- bases de cada tipo
+def group_cube():
+    """Fichas das cartas que estao nos decks do grupo (sem terreno basico e sem carta so de mesa cheia)."""
+    from decks.models import Deck, DeckCard
+    decks = Deck.visible().filter(owner__active=True, owner__is_bot=False, commander__isnull=False)
+    ids = decks.order_by().values('pk')
+    oracles = DeckCard.objects.filter(deck__in=ids).order_by().values('card__oracle_id')
+    leaders = decks.order_by().values('commander__oracle_id')
+    return DraftCard.objects.filter(usable=True, score__gte=26).filter(Q(oracle_id__in=oracles) | Q(oracle_id__in=leaders))
+
+
+def cube_rows():
+    """Lista do cubo: terrenos e artefatos de mana entram em dose, senao tomam conta (sao o que mais ha em deck de Commander)."""
+    rows = read_mixed(group_cube(), flat=True)
+    rest = [row for row in rows if row.role not in ('land', 'fixer')]
+    lands = sorted((row for row in rows if row.role == 'land'), key=lambda row: -row.score)[:len(rest) // 14]
+    fixers = sorted((row for row in rows if row.role == 'fixer'), key=lambda row: -row.score)[:len(rest) // 14]
+    return rest + lands + fixers
+
+
+def year_query(first, last):
+    return DraftCard.objects.filter(usable=True, year__gte=first, year__lte=last)
+
+
+def tribal_rows(names, rng):
+    """({tribo: criaturas nas cores dela}, neutras nas cores da mesa)."""
+    info = {row['key']: row for row in catalog.payload()['tribes']}
+    colors = set(''.join(info[name]['colors'] for name in names))
+    members = {}
+    for name in names:
+        own = set(info[name]['colors'])
+        rows = read_mixed(sampled(DraftCard.objects.filter(usable=True, role='creature', tribes__contains=f'|{name}|'), rng, FEW))
+        rows = [row for row in rows if _fits(row, own)]
+        members[name] = rows
+    neutral = []
+    for role in ('removal', 'trick', 'fixer', 'land'):
+        base = DraftCard.objects.filter(usable=True, score__gte=FLOOR, role=role, rarity__in=(COMMON, UNCOMMON))
+        for color in set(COLORS) - colors:
+            base = base.exclude(colors__contains=color)
+        neutral += read_mixed(sampled(base, rng, FEW))
+    cares = Q()
+    for name in names:
+        cares |= Q(cares__contains=f'|{name}|')
+    about = read_mixed(DraftCard.objects.filter(cares, usable=True, score__gte=26).exclude(role='creature'))
+    known = {row.key for row in neutral}
+    neutral += [row for row in about if row.key not in known and _fits(row, colors)]
+    # terreno neutro so serve se corrigir as cores da mesa
+    makes = _land_colors([row for row in neutral if row.land])
+    neutral = [row for row in neutral if not row.land or len(makes.get(row.key, set()) & colors) >= min(2, len(colors))]
+    return members, neutral
+
+
+def _fits(row, colors):
+    return set(row.letters) <= colors
+
+
+def _land_colors(rows):
+    lands = Card.objects.filter(pk__in=[row.id for row in rows]).only('id', 'type_line', 'oracle_text')
+    by_id = {card.pk: set(mana_made(card.type_line, card.oracle_text)) for card in lands}
+    return {row.key: by_id.get(row.id, set()) for row in rows}
+
+
 # ---------------------------------------------------------------- porta de entrada
 class Opener:
     """Abre os pacotes de um draft. Um por mesa: sabe o que ja saiu e controla a repeticao."""
@@ -238,65 +534,188 @@ class Opener:
         self.rng = rng or random.SystemRandom()
         self.boxes = {}
 
-    def rows(self, pack_number):
-        if self.event.kind == 'set':
-            codes = self.event.config['sets']
-            code = codes[(pack_number - 1) % len(codes)]
+    def box(self, pack_number):
+        event, config = self.event, self.event.config
+        if event.kind == 'set':
+            code = config['sets'][(pack_number - 1) % len(config['sets'])]
             if code not in self.boxes:
                 self.boxes[code] = SetBox(code)
-            return self.boxes[code].open(self.rng)
-        raise NotReady('Este tipo de draft ainda não está disponível.')
+            return self.boxes[code]
+        if 'mixed' not in self.boxes:
+            tables = event.seats * event.packs
+            if event.kind == 'tribal':
+                self.boxes['mixed'] = TribalBox(*tribal_rows(config['tribes'], self.rng), tables)
+            else:
+                if event.kind == 'year':
+                    rows = read_mixed(sampled(year_query(config['from'], config['to']), self.rng, MANY), first=True)
+                elif event.kind == 'general':
+                    rows = read_mixed(sampled(DraftCard.objects.filter(usable=True, score__gte=FLOOR + 4), self.rng, MANY))
+                elif event.kind == 'pauper':
+                    rows = read_mixed(sampled(DraftCard.objects.filter(usable=True, pauper=True, score__gte=FLOOR + 2), self.rng, MANY), flat=True)
+                elif event.kind == 'cube':
+                    rows = cube_rows()
+                else:
+                    raise NotReady('Tipo de draft desconhecido.')
+                if len(rows) < PACK * 3:
+                    raise NotReady('O catálogo do draft ainda está sendo montado. Tente de novo em um minuto.')
+                self.boxes['mixed'] = (CubeBox if event.kind == 'cube' else MixBox)(rows, tables)
+        return self.boxes['mixed']
 
     def open(self, pack_number):
-        rows = self.rows(pack_number)
+        rows = self.box(pack_number).open(self.rng)
         cards = Card.objects.in_bulk([row.id for row in rows])
-        return [cards[row.id] for row in rows]
+        return [cards[row.id] for row in rows if row.id in cards]
 
 
 def open_booster(event, rng, pack_number=1):
+    """Um pacote avulso (sem controle de repeticao na mesa: para uma mesa use Opener)."""
     return Opener(event, rng).open(pack_number)
 
 
 def available_sets():
-    return options()['sets']
+    return catalog.payload()['sets']
+
+
+KINDS = (
+    ('set', 'Por coleção', 'Pacotes como os da época. Uma coleção só, ou uma diferente a cada pacote.'),
+    ('year', 'Por ano', 'Só cartas lançadas no ano (ou nos anos) que você escolher, com a arte da primeira vez.'),
+    ('general', 'Geral', 'Cartas de toda a história do jogo, misturadas.'),
+    ('tribal', 'Tribal', 'De 2 a 8 tribos: as criaturas delas, as cartas que falam delas e remoção para todo mundo.'),
+    ('cube', 'Cubo do grupo', 'As cartas que estão nos decks de vocês, uma cópia de cada.'),
+    ('pauper', 'Só comuns', 'Só cartas que já saíram como comuns. Barato, simples e disputado.'),
+)
+MIN_TRIBES, MAX_TRIBES = 2, 8
+
+
+def cube_size():
+    return len(cube_rows())
 
 
 def options():
     """O que a tela de criar draft oferece."""
     data = catalog.payload()
-    kinds = [{'kind': 'set', 'label': 'Por coleção', 'hint': 'Pacotes como os da época, de uma coleção só ou de uma por pacote.'}]
+    size = cube_size() if data['years'] else 0
+    seats = min(8, size // (PACK * 3))
+    kinds = [{'kind': kind, 'label': label, 'hint': hint} for kind, label, hint in KINDS if kind != 'cube' or seats >= 2]
     return {'ready': bool(data['sets']), 'kinds': kinds, 'sets': data['sets'], 'years': data['years'], 'tribes': data['tribes'],
-            'cube': {'cards': 0, 'max_seats': 0}}
+            'cube': {'cards': size, 'max_seats': seats if seats >= 2 else 0}}
 
 
 def check_config(kind, config, seats=8, packs=3):
-    """Configuracao conferida e limpa, pronta para gravar. ValueError com texto para o jogador."""
+    """Configuracao conferida e limpa, pronta para gravar. ValueError com texto para o jogador.
+
+    Guarda tambem `label` e `art`, para as listas nao precisarem abrir o catalogo.
+    """
     if not isinstance(config, dict):
         raise ValueError('Configuração inválida.')
-    if kind == 'set':
-        codes = config.get('sets')
-        codes = [codes] if isinstance(codes, str) else codes
-        if not isinstance(codes, (list, tuple)) or not codes:
-            raise ValueError('Escolha a coleção.')
-        codes = [str(code).lower() for code in codes][:packs]
-        known = {row['code'] for row in available_sets()}
-        if not set(codes) <= known:
-            raise ValueError('Esta coleção não está disponível para draft.')
-        if len(set(codes)) == 1:
-            codes = codes[:1]
-        elif len(codes) != packs:
-            raise ValueError('Escolha uma coleção para cada pacote, ou uma só para todos.')
-        return {'sets': codes}
-    raise ValueError('Este tipo de draft ainda não está disponível.')
+    data = catalog.payload()
+    if kind not in {name for name, _, _ in KINDS}:
+        raise ValueError('Escolha o tipo de draft.')
+    if not data['sets'] and not data['years']:
+        raise ValueError('O catálogo do draft ainda está sendo montado. Tente de novo em um minuto.')
+    clean = _CHECKS[kind](config, data, seats, packs)
+    if kind != 'set':
+        clean.setdefault('art', '')
+    return clean
+
+
+def _check_set(config, data, seats, packs):
+    codes = config.get('sets')
+    codes = [codes] if isinstance(codes, str) else codes
+    if not isinstance(codes, (list, tuple)) or not codes:
+        raise ValueError('Escolha a coleção.')
+    codes = [str(code).lower() for code in codes][:packs]
+    known = {row['code']: row for row in data['sets']}
+    if not set(codes) <= set(known):
+        raise ValueError('Esta coleção não está disponível para draft.')
+    if len(set(codes)) == 1:
+        codes = codes[:1]
+    elif len(codes) != packs:
+        raise ValueError('Escolha uma coleção para cada pacote, ou uma só para todos.')
+    return {'sets': codes, 'label': ' + '.join(dict.fromkeys(known[code]['name'] for code in codes)), 'art': known[codes[0]]['art']}
+
+
+def _check_year(config, data, seats, packs):
+    years = [row['year'] for row in data['years']]
+    try:
+        first = int(config.get('from'))
+        last = int(config.get('to') or first)
+    except (TypeError, ValueError):
+        raise ValueError('Escolha o ano.') from None
+    if first > last:
+        first, last = last, first
+    if not years or first < years[0] or last > years[-1]:
+        raise ValueError(f'Escolha anos de {years[0]} a {years[-1]}.' if years else 'Escolha o ano.')
+    query = year_query(first, last).filter(score__gte=26)
+    counts = dict(query.order_by().values_list('rarity').annotate(total=Count('id')))
+    creatures = query.filter(role='creature').count()
+    # cada comum pode sair ate umas quatro vezes na mesa, como num pacote de verdade
+    if counts.get(COMMON, 0) * 4 < seats * packs * 10 or counts.get(UNCOMMON, 0) < 20 or counts.get(RARE, 0) < 20 or creatures < 70:
+        raise ValueError('Há poucas cartas nesse período para esta mesa. Aumente a faixa de anos ou diminua os lugares.')
+    best = query.exclude(card__edhrec_rank=None).order_by('card__edhrec_rank').select_related('first', 'card').first()
+    art = catalog.art_of(best.first or best.card) if best else ''
+    return {'from': first, 'to': last, 'label': str(first) if first == last else f'{first} a {last}', 'art': art}
+
+
+def _check_tribal(config, data, seats, packs):
+    known = {row['key']: row for row in data['tribes']}
+    names = config.get('tribes')
+    if not names and config.get('random'):
+        try:
+            count = int(config['random'])
+        except (TypeError, ValueError):
+            count = 0
+        if not MIN_TRIBES <= count <= MAX_TRIBES:
+            raise ValueError(f'Escolha de {MIN_TRIBES} a {MAX_TRIBES} tribos.')
+        names = random_tribes(count, data['tribes'])
+    if not isinstance(names, (list, tuple)):
+        raise ValueError('Escolha as tribos.')
+    names = list(dict.fromkeys(str(name) for name in names))
+    if not set(names) <= set(known):
+        raise ValueError('Uma dessas tribos não tem gente suficiente para um draft.')
+    if not MIN_TRIBES <= len(names) <= MAX_TRIBES:
+        raise ValueError(f'Escolha de {MIN_TRIBES} a {MAX_TRIBES} tribos.')
+    colors = set(''.join(known[name]['colors'] for name in names))
+    if len(colors) < 2 or (seats > 4 and len(colors) < 3):
+        raise ValueError('Essas tribos são quase todas da mesma cor e todo mundo disputaria as mesmas cartas. Escolha uma de outra cor.')
+    if sum(known[name]['cards'] for name in names) * 3 < seats * packs * TribalBox.MEMBERS:
+        raise ValueError('Essas tribos são pequenas para tanta gente. Escolha mais uma tribo ou diminua os lugares.')
+    labels = [known[name]['label'] for name in names]
+    return {'tribes': names, 'label': ' e '.join([', '.join(labels[:-1]), labels[-1]]), 'art': known[names[0]]['art']}
+
+
+def random_tribes(count, tribes, rng=None):
+    """Sorteia tribos que, juntas, espalhem bem as cores."""
+    rng = rng or random.SystemRandom()
+    best = None
+    for _ in range(60):
+        names = rng.sample(tribes, min(count, len(tribes)))
+        spread = Counter(color for row in names for color in row['colors'])
+        value = len(spread) * 3 - (max(spread.values()) - min(spread.values()) if len(spread) == 5 else 4)
+        if best is None or value > best[0]:
+            best = (value, names)
+    return [row['key'] for row in best[1]]
+
+
+def _check_cube(config, data, seats, packs):
+    size = cube_size()
+    if size < seats * packs * PACK:
+        fits = size // (packs * PACK)
+        raise ValueError(f'Os decks do grupo somam {size} cartas diferentes para o cubo. '
+                         + (f'Com {packs} pacotes, isso dá para {fits} lugares.' if fits >= 2 else 'Ainda é pouco para um draft.'))
+    return {'cards': size, 'label': f'Cubo do grupo, {size} cartas'}
+
+
+_CHECKS = {
+    'set': _check_set, 'year': _check_year, 'tribal': _check_tribal, 'cube': _check_cube,
+    'general': lambda config, data, seats, packs: {'label': 'Todas as épocas'},
+    'pauper': lambda config, data, seats, packs: {'label': 'Só cartas comuns'},
+}
 
 
 def config_label(kind, config):
-    if kind == 'set':
-        return ' + '.join(catalog.set_info(code)['name'] for code in config.get('sets', []))
-    return ''
+    return config.get('label') or ''
 
 
 def config_art(kind, config):
-    if kind == 'set' and config.get('sets'):
-        return catalog.set_info(config['sets'][0])['art']
-    return ''
+    return config.get('art') or ''

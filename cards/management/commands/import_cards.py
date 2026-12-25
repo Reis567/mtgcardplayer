@@ -224,6 +224,12 @@ class Command(BaseCommand):
         except Exception as error:  # noqa: BLE001
             self.stdout.write(self.style.WARNING(f'Indices nao remontados ({error}). Rode: manage.py build_card_index'))
 
+        # DRAFT: colecoes, anos, tribos e fichas de draft saem do catalogo novo
+        try:
+            call_command('build_draft_catalog', stdout=self.stdout)
+        except Exception as error:  # noqa: BLE001
+            self.stdout.write(self.style.WARNING(f'Catalogo do draft nao remontado ({error}). Rode: manage.py build_draft_catalog'))
+
     @staticmethod
     def _open(path, mode):
         """Abre o arquivo, descompactando se for gzip (detectado pelo conteudo)."""
@@ -356,6 +362,12 @@ class Command(BaseCommand):
             (CommanderDamage.objects, 'commander_card_id'),
         ):
             in_use.update(pk for pk in queryset.values_list(field, flat=True).distinct() if pk)
+
+        # DRAFT: cartas ja escolhidas e as que ainda estao dentro de pacote
+        from draft.models import DraftPack, DraftPick
+        in_use.update(DraftPick.objects.values_list('card_id', flat=True).distinct())
+        for cards in DraftPack.objects.exclude(cards=[]).values_list('cards', flat=True):
+            in_use.update(pk for _, pk in cards)
 
         removable = [pk for pk in missing if pk not in in_use]
         kept = len(missing) - len(removable)

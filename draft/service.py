@@ -45,6 +45,7 @@ HOST_GRACE = 120
 CLOCK_EVERY = 4          # de quanto em quanto o relogio e gravado
 WAITING_HOURS = 24       # mesa que nunca comecou some da lista
 MIN_DECK = 40
+MIN_PACK = 12
 LEVELS = ('noob', 'medio', 'bom', 'hard')
 BOT_NAMES = ('Lobo', 'Coruja', 'Raposa', 'Urso', 'Falcão', 'Lince', 'Tigre', 'Corvo')
 BOT_COLORS = ('#9aa3ad', '#b9a98a', '#8d9c8f')
@@ -254,6 +255,9 @@ def start(event, player, rng=None):
         rounds = [[[card.pk for card in opener.open(number)] for _ in range(count)] for number in range(1, event.packs + 1)]
     except boosters.NotReady as problem:
         raise DraftError(str(problem), 'not_ready') from None
+    if min(len(cards) for opened in rounds for cards in opened) < MIN_PACK:
+        log.error('draft %s: pacote curto', event.pk)
+        raise DraftError('Não há cartas suficientes para esta mesa. Crie outro draft com menos lugares ou outro tema.', 'not_ready')
     with transaction.atomic():
         event = _locked(event)
         if check(event) != count:
@@ -361,7 +365,7 @@ class Table:
         return bots.choose(
             [sheets[row[2]] for row in history], [sheets[pk] for _, pk in pack.cards], total=self.event.packs * max(pack.size, 1),
             seen=[(row[1], [sheets[pk] for pk in row[3]]) for row in late],
-            level=seat.player.bot_level if bot else 'hard', rng=random if bot else random.Random(0), for_bot=bot)
+            level=seat.player.bot_level if bot else '', for_bot=bot)
 
     def expire(self, now):
         """Escolhe por quem deixou o prazo passar."""
