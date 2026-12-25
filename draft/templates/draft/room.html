@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}{{ event.name }} - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/draft.css' %}">{% endblock %}
+{% block content %}
+<div id="draft" class="d-room"><div class="loading">{% icon 'circle-notch' %} Abrindo o draft</div></div>
+<div id="draft-net" class="draft-net" role="status" hidden></div>
+{% csrf_token %}
+{{ boot|json_script:'draft-boot' }}
+{% endblock %}
+{% block extra_js %}{% include 'draft/_scripts.html' %}<script src="{% asset 'js/draft-room.js' %}"></script>{% endblock %}

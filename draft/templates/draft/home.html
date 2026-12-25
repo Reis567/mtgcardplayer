@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% block title %}Draft - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/draft.css' %}">{% endblock %}
+
+{% block content %}
+<main class="page">
+    <div class="page-head"><h1>Draft</h1></div>
+    <ol class="dn-steps">
+        <li><b>Abra o pacote</b><span>Escolha uma carta e passe o resto. Todo mundo escolhe ao mesmo tempo, até os pacotes acabarem.</span></li>
+        <li><b>Monte o deck</b><span>Com as cartas que pegou, faça um deck de 40. Os terrenos básicos são grátis.</span></li>
+        <li><b>Jogue o torneio</b><span>Partidas de um contra um, com 20 de vida, sempre contra quem está com a mesma pontuação.</span></li>
+    </ol>
+
+    {% if mine %}
+    <section class="dn-row" style="margin:0 0 34px">
+        <h2>Seus drafts em andamento</h2>
+        <div class="dn-list">{% for item in mine %}{% include 'draft/_item.html' %}{% endfor %}</div>
+    </section>
+    {% endif %}
+    {% if open_drafts %}
+    <section class="dn-row" style="margin:0 0 34px">
+        <h2>Esperando jogadores</h2>
+        <div class="dn-list">{% for item in open_drafts %}{% include 'draft/_item.html' %}{% endfor %}</div>
+    </section>
+    {% endif %}
+
+    <form id="draft-new" action="{% url 'draft_create' %}" method="post">
+        {% csrf_token %}
+        <div class="dn">
+            <div>
+                <div class="dn-kinds" role="radiogroup" aria-label="Tipo de draft">
+                    {% for kind in kinds %}
+                    <label class="dn-kind"><input type="radio" name="kind" value="{{ kind.kind }}"{% if kind.kind == first_kind %} checked{% endif %}>{% icon kind.icon %}<b>{{ kind.label }}</b><small>{{ kind.hint }}</small></label>
+                    {% endfor %}
+                </div>
+                <section class="dn-choice" data-r="choice" aria-live="off"></section>
+            </div>
+            <aside class="panel dn-go">
+                <div data-r="pack"></div>
+                <div class="field"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                <div class="field"><b>Tempo para escolher</b><div class="seg" role="radiogroup" aria-label="Tempo para escolher">{% for t in time_choices %}<label title="{{ t.hint }}"><input type="radio" name="pick_seconds" value="{{ t.value }}"{% if t.value == 60 %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}</div></div>
+                <div data-r="problem"></div>
+                <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'cards-three' %} Criar draft</button>
+                <details>
+                    <summary>Mais opções</summary>
+                    <div class="stack">
+                        <label class="switch"><input type="checkbox" name="fill_bots" checked><span class="switch-track"></span><span class="switch-text">Completar com bots<small>Lugar vazio na hora de começar vira bot</small></span></label>
+                        <div class="field"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador">{% for n in pack_choices %}<label><input type="radio" name="packs" value="{{ n }}"{% if n == 3 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                        <div class="field"><b>Partidas</b><div class="seg" role="radiogroup" aria-label="Partidas"><label><input type="radio" name="best_of" value="1"><span>Uma só</span></label><label><input type="radio" name="best_of" value="3" checked><span>Melhor de 3</span></label></div></div>
+                        <label class="field"><b>Nome do draft</b><input class="input" name="name" maxlength="60" placeholder="Draft de {{ player.nickname }}"></label>
+                    </div>
+                </details>
+            </aside>
+        </div>
+    </form>
+
+    {% if running %}
+    <section class="dn-row">
+        <h2>Acontecendo agora</h2>
+        <div class="dn-list">{% for item in running %}{% include 'draft/_item.html' %}{% endfor %}</div>
+    </section>
+    {% endif %}
+    {% if finished %}
+    <section class="dn-row">
+        <h2>Já jogados</h2>
+        <div class="dn-list">{% for item in finished %}{% include 'draft/_item.html' %}{% endfor %}</div>
+    </section>
+    {% endif %}
+</main>
+{{ options|json_script:'draft-options' }}
+{% endblock %}
+{% block extra_js %}{% include 'draft/_scripts.html' %}<script src="{% asset 'js/draft-home.js' %}"></script>{% endblock %}

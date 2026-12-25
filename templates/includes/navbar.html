@@ -21,6 +21,14 @@
                 </div>
             </details>
 
+            {# DRAFT: cada item so entra aqui quando a pagina dele existe. #}
+            <details class="menu">
+                <summary class="nav-link {% if active_page == 'draft' or active_page == 'tournaments' %}is-active{% endif %}">{% icon 'cards-three' %} Jogar mais {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel">
+                    <a href="/draft/" class="menu-item {% if active_page == 'draft' %}is-active{% endif %}">{% icon 'cards-three' %}<span>Draft<small>Abra pacotes e monte o deck com o grupo</small></span></a>
+                </div>
+            </details>
+
             <details class="menu">
                 <summary class="nav-link {% if active_page == 'builder' or active_page == 'manabase' or active_page == 'compare' or active_page == 'handtest' %}is-active{% endif %}">{% icon 'wrench' %} Ferramentas {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">

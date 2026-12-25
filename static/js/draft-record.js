@@ -1,0 +1,55 @@
+/* DRAFT-TELA: pagina guardada do draft: as escolhas de cada um, de qual pacote saiu cada carta, e os decks. */
+(function () {
+    'use strict';
+    const D = window.Draft, esc = D.esc, icon = D.icon, put = D.put;
+    const root = document.getElementById('draft-record');
+    const record = JSON.parse(document.getElementById('draft-data').textContent);
+    const seats = record.seats.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || a.position - b.position);
+    let at = Math.max(0, seats.findIndex(seat => record.me && seat.position === record.me.position)), view = 'picks';
+    seats.forEach(seat => { D.remember(seat.picks); if (seat.deck) { D.remember(seat.deck.main); D.remember(seat.deck.side); } });
+
+    const place = seat => seat.place ? seat.place + 'º lugar' : 'Sem colocação';
+    const score = seat => seat.wins == null ? '' : ', ' + seat.wins + (seat.wins === 1 ? ' vitória' : ' vitórias') + (seat.losses ? ' e ' + seat.losses + (seat.losses === 1 ? ' derrota' : ' derrotas') : '');
+
+    function picks(seat) {
+        if (!seat.picks || !seat.picks.length) return '<div class="empty">' + icon('eye-slash') + '<h3>As escolhas de ' + esc(seat.nickname) + ' aparecem quando o torneio acabar</h3></div>';
+        const numbers = [...new Set(seat.picks.map(card => card.pack_number))].sort((a, b) => a - b);
+        return numbers.map(n => {
+            const list = seat.picks.filter(card => card.pack_number === n).sort((a, b) => a.pick_number - b.pick_number);
+            return '<section class="dr-pack"><h3>Pacote ' + n + '</h3><div class="dr-cards">' + list.map(card =>
+                '<figure><button type="button" class="dc" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card).replace('<img ', '<img loading="lazy" ') + '</button><figcaption><span class="num">' + card.pick_number + 'ª</span>' +
+                (card.auto ? '<span title="O tempo acabou e a carta foi escolhida sozinha">' + icon('timer') + ' pelo tempo</span>' : card.from ? '<span class="truncate">de ' + esc(card.from) + '</span>' : '') + '</figcaption></figure>').join('') + '</div></section>';
+        }).join('');
+    }
+    function lines(list) {
+        // Copias iguais numa linha so
+        const seen = new Map();
+        list.forEach(card => { const key = String(card.id || card.name); if (seen.has(key)) seen.get(key).qty++; else seen.set(key, { card: card, qty: 1 }); });
+        return [...seen.values()].map(({ card, qty }) => '<div class="d-row" data-card="' + esc(card.token) + '" tabindex="0" role="button"><span class="d-row-art">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="" loading="lazy">' : '') +
+            '</span><span class="d-row-name">' + (qty > 1 ? qty + 'x ' : '') + esc(card.name) + '</span><span class="d-row-cost">' + UI.mana(String(card.mana_cost || '').split('//')[0]) + '</span></div>').join('');
+    }
+    function deck(seat) {
+        if (!seat.deck) return '<div class="empty">' + icon('eye-slash') + '<h3>O deck de ' + esc(seat.nickname) + ' aparece quando o torneio acabar</h3></div>';
+        const main = seat.deck.main || [], side = seat.deck.side || [], basics = seat.deck.basics || {}, c = D.counts(main);
+        const lands = D.COLORS.reduce((sum, color) => sum + (basics[color] || 0), 0);
+        return '<div class="dr-deck"><div><h3>Deck, ' + (main.length + lands) + ' cartas</h3><div class="dr-list">' + D.group(main, 'type').filter(g => g.cards.length).map(g => '<section><h4>' + g.name + ' ' + g.cards.length + '</h4>' + lines(g.cards) + '</section>').join('') +
+            (lands ? '<section><h4>Básicos ' + lands + '</h4><p>' + D.COLORS.filter(color => basics[color]).map(color => basics[color] + ' ' + UI.mana('{' + color + '}')).join(' &nbsp; ') + '</p></section>' : '') + '</div></div>' +
+            '<aside class="stack">' + D.curve(main) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + (c.lands + lands) + '</b> terrenos</span></p>' +
+            (side.length ? '<details><summary><b>Ficaram fora: ' + side.length + '</b></summary><br>' + lines(side.slice().sort(D.byCost)) + '</details>' : '') + '</aside></div>';
+    }
+    function paint() {
+        const seat = seats[at];
+        put(root, '<div class="dr-who" role="group" aria-label="Jogador">' + seats.map((s, i) => '<button type="button" data-seat="' + i + '" class="' + (s.place === 1 ? 'is-first' : '') + '" aria-pressed="' + (i === at) + '">' + UI.avatar(s, 'sm') + '<span><b>' + esc(s.nickname) + '</b><small>' + place(s) + '</small></span></button>').join('') + '</div>' +
+            '<div class="row row-between row-wrap" style="margin-bottom:20px"><div><h2>' + esc(seat.nickname) + '</h2><span class="muted">' + place(seat) + score(seat) + '</span></div><div class="d-seg"><button type="button" data-view="picks" aria-pressed="' + (view === 'picks') + '">Escolhas</button><button type="button" data-view="deck" aria-pressed="' + (view === 'deck') + '">Deck</button></div></div>' +
+            (view === 'picks' ? picks(seat) : deck(seat)));
+    }
+    root.addEventListener('click', event => {
+        const el = event.target.closest('[data-seat],[data-view],[data-card]');
+        if (!el) return;
+        if (el.dataset.seat) { at = Number(el.dataset.seat); paint(); }
+        else if (el.dataset.view) { view = el.dataset.view; paint(); }
+        else D.zoom(D.cards.get(el.dataset.card), []);
+    });
+    root.addEventListener('keydown', event => { const el = event.target; if (event.key === 'Enter' && el.dataset.card && el.tagName === 'DIV') D.zoom(D.cards.get(el.dataset.card), []); });
+    paint();
+})();
