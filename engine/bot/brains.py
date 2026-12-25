@@ -385,8 +385,6 @@ class Brain:
     def ramp_value(self, view):
         return 3.0
 
-    fair_etb = False          # o efeito de entrada que prejudica o proprio bot desconta do valor da carta
-
     def escapes(self, view, perm, how):
         """Esta permanente de oponente escaparia da minha limpa-mesa? (Bom e Hard: ele mostrou uma protecao)"""
         return False
@@ -729,7 +727,7 @@ class Brain:
             value = 0.8 + 0.6 * info.cmc
         for effect in info.etb:
             worth = self.effect_value(view, effect, spell=False)
-            value += max(0.0, worth) if not self.fair_etb or effect.optional else max(-20.0, worth)
+            value += max(0.0, worth)
         return value
 
     @staticmethod
@@ -1049,9 +1047,6 @@ class Medio(Brain):
 # ---------------------------------------------------------------- Bom
 class Bom(Brain):
     level = 'bom'
-    waits = True              # instantanea que pode esperar fica para fora da vez (defers)
-    strict_two = False        # mao de sete com dois terrenos volta, a nao ser que acelere
-    face = 1.0                # peso do dano em jogador na conta do ataque
     hold_value = 3.8
     wipe_margin = 3.0
     reads = True              # usa a memoria do que e publico (memory.py) e a mana aberta dos outros
@@ -1211,7 +1206,7 @@ class Bom(Brain):
         um ataque ou no fim do turno de quem joga antes. Urgente (sai ja, na vez dele): alvo que vale muito,
         criatura que sozinha o mata, ou bloqueador no caminho do ataque dele."""
         info = card.info
-        if not self.waits or info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
+        if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
             return False
         first = info.effects[0]
         if first.kind == 'pump':
@@ -1249,8 +1244,6 @@ class Bom(Brain):
         if lands < 2 or lands > 5:
             return True
         if lands == 2:
-            if self.strict_two and size >= 7:
-                return not ramp                         # mao de sete com dois terrenos so fica se acelera
             return not (cheap and (ramp or len(cheap) >= 2))
         if lands == 5:
             return not spells
@@ -1362,7 +1355,7 @@ class Bom(Brain):
     def attack_score(self, attackers, blocks, outcome, target):
         if is_lethal(outcome, target.life, target.commander_damage):
             return 1000.0 + outcome.player_damage
-        score = outcome.player_damage * self.off_weight(target.life) * self.face
+        score = outcome.player_damage * self.off_weight(target.life)
         score += sum(0.3 * amount for amount in outcome.commander_damage.values())
         score += sum(0.25 * amount for seat, amount in outcome.lifelink.items() if attackers and seat == attackers[0].seat)
         for unit in attackers:
@@ -1664,8 +1657,6 @@ class Hard(Bom):
             return done < 3
         if done >= 2:
             return False
-        if self.strict_two and lands == 2 and len(hand) >= 7 and not any('ramp' in card.info.roles and card.info.cmc <= 2 for card in hand):
-            return True
         need = 5.0 if free else (4.0 if done == 0 else 3.0)
         return hand_score(hand) < need
 
