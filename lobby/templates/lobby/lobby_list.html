@@ -219,7 +219,7 @@
             <div class="live-actions">
                 <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
                 <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Continuar<span class="live-long"> contra a máquina</span></span></a>
-                {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}
+                {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' kind='solo' %}
             </div>
         </div>
         {% endfor %}

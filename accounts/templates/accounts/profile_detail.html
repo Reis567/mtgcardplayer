@@ -231,7 +231,7 @@
                             {% if seat.can_close %}
                             <span class="live-item-actions">
                                 <a href="{% url 'game_play' seat.game_id %}" class="btn btn-success btn-sm">{% icon 'play' %} Voltar</a>
-                                {% include 'game/_close_form.html' with game_id=seat.game_id next=request.path %}
+                                {% include 'game/_close_form.html' with game_id=seat.game_id next=request.path kind=seat.game.kind %}
                             </span>
                             {% elif player %}
                             {# REPLAY: quem nao esta nesta partida pode assistir (entra como espectador) #}

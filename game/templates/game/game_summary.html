@@ -266,7 +266,7 @@
                 <a href="{% url 'game_replay' game.id %}" class="btn btn-ghost">{% icon 'film-strip' %} Replay</a>
                 {% if my_seat and not finished %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'play' %} Voltar para a mesa</a>
-                {% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' %}
+                {% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' kind=game.kind %}
                 {% elif my_seat and winner_seat %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-ghost">{% icon 'eye' %} Ver a mesa como ficou</a>
                 {% endif %}

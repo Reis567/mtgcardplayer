@@ -12,7 +12,7 @@ from django.utils import timezone
 from accounts.models import PlayerProfile
 from engine.bot import seats as bot_seats
 from engine.bot import setup
-from engine.bot.tests import make_deck
+from engine.bot.tests import BotTableBase, make_deck
 from game import history, insights
 from game.models import Game, GamePlayer
 from game.stats import deck_history, player_history
@@ -382,3 +382,107 @@ class SoloSummaryTests(SoloBase):
         # e pelo endereco (GET) so volta para o resumo
         response = self.client.get(self.again)
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
+
+
+class SoloCloseTests(SoloBase):
+    """Item 4: o jogador encerra a partida contra a maquina sozinho, pelas paginas."""
+
+    def setUp(self):
+        super().setUp()
+        self.game = self.solo()
+        self.login(self.ana)
+
+    def test_um_envio_do_proprio_jogador_encerra_sem_depender_de_ninguem(self):
+        from engine.bot import turn
+        from game.models import GameAction
+        response = self.client.post(reverse('game_close', args=[self.game.id]), {'next': '/lobby/'})
+        self.assertRedirects(response, '/lobby/', fetch_redirect_response=False)
+        self.game.refresh_from_db()
+        self.assertEqual((self.game.status, self.game.winner_id), ('finished', None))
+        self.assertEqual(Lobby.objects.get(game=self.game).status, 'finished')
+        end = GameAction.objects.get(game=self.game, action_type='game_end')
+        self.assertEqual(end.display_text, 'Ana encerrou a partida')
+        self.assertEqual(turn.step(self.game.id), 'over')        # os bots param: nao ha mais partida
+        home = self.client.get(reverse('lobby_list'))
+        self.assertEqual(home.context['solo_seats'], [])
+        self.assertContains(home, 'Partida encerrada.')
+        # e o resumo ja oferece a proxima
+        summary = self.client.get(reverse('game_summary', args=[self.game.id]))
+        self.assertContains(summary, 'Encerrada sem vencedor')
+        self.assertContains(summary, 'id="soloAgain"')
+
+    def test_encerrar_duas_vezes_nao_quebra(self):
+        url = reverse('game_close', args=[self.game.id])
+        self.client.post(url)
+        response = self.client.post(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(response.json(), {'ok': True, 'closed_now': False})
+
+    def test_a_pergunta_fala_da_maquina_e_nao_de_todos_os_jogadores(self):
+        pages = (reverse('lobby_list'), reverse('game_summary', args=[self.game.id]),
+                 reverse('profile_detail', args=[self.ana.slug]))
+        for url in pages:
+            with self.subTest(pagina=url):
+                response = self.client.get(url)
+                self.assertContains(response, 'data-confirm-title="Encerrar esta partida contra a máquina?"')
+                self.assertNotContains(response, 'para todos os jogadores')
+
+    def test_partida_entre_jogadores_mantem_a_pergunta_para_todos(self):
+        Game.objects.filter(id=self.game.id).update(status='finished')
+        make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa de verdade')
+        response = self.client.get(reverse('lobby_list'))
+        self.assertContains(response, 'data-confirm-title="Encerrar esta partida para todos os jogadores?"')
+        self.assertNotContains(response, 'Encerrar esta partida contra a máquina?')
+
+    def test_abandono_nao_vale_para_partida_entre_jogadores(self):
+        from realtime.consumers import solo_abandoned
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b), (make_profile('Caio'), self.deck_b)])
+        GamePlayer.objects.filter(id=seats[0].id).update(is_alive=False, has_lost=True)
+        self.assertIsNone(solo_abandoned(real, GamePlayer.objects.select_related('player').get(id=seats[0].id)))
+        real.refresh_from_db()
+        self.assertEqual(real.status, 'active')
+
+
+class SoloCloseAtTableTests(BotTableBase):
+    """Item 4, pela mesa (acoes do WebSocket): encerrar e desistir valem na hora, sem mais ninguem."""
+    levels = ('medio', 'hard')
+
+    def test_encerrar_pela_mesa_fecha_a_partida_na_hora(self):
+        result = self.act(self.me, 'close_game')
+        self.assertTrue(result['success'])
+        self.assertTrue(result['broadcast_closed'])
+        game = self.fresh_game()
+        self.assertEqual((game.status, game.winner_id), ('finished', None))
+        self.assertEqual(Lobby.objects.get(game=game).status, 'finished')
+
+    def test_desistir_com_mais_de_um_bot_vivo_encerra_sem_vencedor(self):
+        result = self.act(self.me, 'concede')
+        self.assertTrue(result['success'])
+        self.assertTrue(result.get('broadcast_closed'))
+        self.assertEqual(result['by'], self.human.nickname)
+        game = self.fresh_game()
+        self.assertEqual((game.status, game.winner_id), ('finished', None))
+        self.assertEqual(Lobby.objects.get(game=game).status, 'finished')
+        self.assertIn('%s abandonou a partida contra a máquina' % self.human.nickname, self.texts(action_type='game_end'))
+        self.assertFalse(GamePlayer.objects.filter(game=game, has_won=True).exists())
+
+    def test_bot_que_sai_nao_encerra_a_partida_e_o_ultimo_de_pe_ganha(self):
+        first = self.act(self.seat(1), 'concede')
+        self.assertFalse(first.get('broadcast_closed'))
+        self.assertEqual(self.fresh_game().status, 'active')
+        self.act(self.seat(2), 'concede')
+        game = self.fresh_game()
+        self.assertEqual(game.status, 'finished')
+        self.assertEqual(game.winner_id, self.me.id)
+
+
+class SoloConcedeOneBotTests(BotTableBase):
+    levels = ('hard',)
+
+    def test_desistir_contra_um_bot_so_da_a_vitoria_ao_bot(self):
+        result = self.act(self.me, 'concede')
+        self.assertTrue(result['success'])
+        self.assertFalse(result.get('broadcast_closed'))
+        game = self.fresh_game()
+        self.assertEqual(game.status, 'finished')
+        self.assertEqual(game.winner_id, self.bot.id)
+        self.assertEqual(self.texts(action_type='game_end'), [])
