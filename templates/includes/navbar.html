@@ -28,6 +28,14 @@
                     <a href="/decks/teste-de-mao/" class="menu-item {% if active_page == 'handtest' %}is-active{% endif %}">{% icon 'hand' %}<span>Teste de mão<small>Mãos iniciais, mulligan e números do deck</small></span></a>
                 </div>
             </details>
+
+            {# PAGINAS: ajuda. Cada item so entra aqui quando a pagina dele existe. #}
+            <details class="menu">
+                <summary class="nav-link {% if active_page == 'help_guide' %}is-active{% endif %}">{% icon 'question' %} Ajuda {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel">
+                    <a href="/ajuda/" class="menu-item {% if active_page == 'help_guide' %}is-active{% endif %}">{% icon 'book-open' %}<span>Guia do app<small>Atalhos, gestos, assistentes e a mesa</small></span></a>
+                </div>
+            </details>
         </div>
 
         {% if player %}

@@ -392,6 +392,17 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
     .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* PAGINAS: sete itens no menu de cima. Em tela media eles ficam so com o texto e o perfil so com a
+   foto, para caber numa linha sem empurrar nada para fora da barra */
+@media (min-width: 901px) and (max-width: 1320px) {
+    .nav-inner { gap: 12px; }
+    .nav-links { gap: 2px; }
+    .nav .nav-link { padding-left: 10px; padding-right: 10px; }
+    .nav .nav-link > .icon:not(.caret) { display: none; }
+    .nav-user-name { display: none; }
+    .nav-user { padding: 4px; }
+}
+
 @media (max-width: 900px) {
     .nav-inner { gap: 12px; }
     .nav-toggle { display: inline-flex; }

@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+{# PAGINAS: Ajuda > Guia do app. O conteudo vem de ajuda/guide.py; a busca filtra os itens aqui na pagina. #}
+{% load ajuda_tags %}
+{% block title %}Guia do app - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='help_guide' %}{% endblock %}
+
+{% block extra_css %}
+{% include 'ajuda/_styles.html' %}
+{% endblock %}
+
+{% block content %}
+<main class="page hp">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Ajuda</div>
+            <h1>Guia do app</h1>
+            <p>Como usar a mesa: atalhos, gestos, menus, assistentes, partida contra a máquina, replay e o que fica guardado.</p>
+        </div>
+    </header>
+
+    <div class="hp-layout">
+        <nav class="hp-index" aria-label="Seções do guia">
+            <div class="hp-index-title">Nesta página</div>
+            {% for section in sections %}<a href="#{{ section.id }}" data-index="{{ section.id }}">{% icon section.icon %}<span>{{ section.title }}</span></a>{% endfor %}
+        </nav>
+
+        <div class="hp-main">
+            <div class="hp-search">
+                <div class="input-icon">
+                    {% icon 'magnifying-glass' %}
+                    <input class="input" type="search" id="guideSearch" placeholder="Buscar no guia: tecla, botão, assunto..." autocomplete="off" aria-label="Buscar no guia">
+                </div>
+                <span class="hp-search-count" id="guideCount" role="status" aria-live="polite"></span>
+            </div>
+            <div class="empty" id="guideEmpty" hidden>
+                {% icon 'magnifying-glass' %}
+                <h3>Nada no guia com esse termo</h3>
+                <p>Tente outra palavra, ou <button type="button" class="hp-link" id="guideClear">limpe a busca</button>.</p>
+            </div>
+
+            {% for section in sections %}
+            <section class="panel hp-section" id="{{ section.id }}" data-title="{{ section.title }}">
+                <h2><a href="#{{ section.id }}" class="hp-anchor" aria-label="Link para esta seção">{% icon section.icon %}</a>{{ section.title }}</h2>
+                <p class="hp-intro">{{ section.intro|rich }}</p>
+                {% for block in section.blocks %}
+                <div class="hp-block" data-title="{{ block.title }}">
+                    <h3>{{ block.title }}</h3>
+                    {% for part in block.parts %}
+                    {% if part.kind == 'keys' %}
+                    <dl class="hp-keys">
+                        {% for row in part.rows %}<div class="hp-item" data-search="{{ row.key }} {{ row.text|plain }}"><dt><kbd class="kbd">{{ row.key }}</kbd></dt><dd>{{ row.text|rich }}</dd></div>{% endfor %}
+                    </dl>
+                    {% elif part.kind == 'terms' %}
+                    <dl class="hp-terms">
+                        {% for row in part.rows %}<div class="hp-item" data-search="{{ row.term }} {{ row.text|plain }}"><dt>{{ row.term }}</dt><dd>{{ row.text|rich }}</dd></div>{% endfor %}
+                    </dl>
+                    {% elif part.kind == 'chips' %}
+                    <div class="hp-chips">
+                        {% for row in part.rows %}<span class="chip hp-item" data-search="{{ row }}">{{ row }}</span>{% endfor %}
+                    </div>
+                    {% else %}
+                    <ul class="hp-list">
+                        {% for row in part.rows %}<li class="hp-item" data-search="{{ row|plain }}">{{ row|rich }}</li>{% endfor %}
+                    </ul>
+                    {% endif %}
+                    {% endfor %}
+                    {% if block.note %}<p class="hp-note hp-item" data-search="{{ block.note|plain }}">{% icon 'info' 'icon-sm' %} {{ block.note|rich }}</p>{% endif %}
+                </div>
+                {% endfor %}
+            </section>
+            {% endfor %}
+        </div>
+    </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var input = document.getElementById('guideSearch');
+    var count = document.getElementById('guideCount');
+    var empty = document.getElementById('guideEmpty');
+    var sections = [].slice.call(document.querySelectorAll('.hp-section'));
+
+    // Sem acento e em minusculas: "videncia" acha "Vidência"
+    function fold(text) { return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+    var index = sections.map(function (section) {
+        return {
+            el: section, title: fold(section.dataset.title),
+            blocks: [].slice.call(section.querySelectorAll('.hp-block')).map(function (block) {
+                return {
+                    el: block, title: fold(block.dataset.title),
+                    items: [].slice.call(block.querySelectorAll('.hp-item')).map(function (item) {
+                        return { el: item, text: fold(item.dataset.search) };
+                    })
+                };
+            })
+        };
+    });
+
+    function apply() {
+        var words = fold(input.value).split(/\s+/).filter(Boolean);
+        var has = function (text) { return words.every(function (word) { return text.indexOf(word) !== -1; }); };
+        var shown = 0, anySection = false;
+        index.forEach(function (section) {
+            var wholeSection = words.length && has(section.title);
+            var sectionOn = false;
+            section.blocks.forEach(function (block) {
+                var wholeBlock = wholeSection || (words.length && has(block.title));
+                var blockOn = false;
+                block.items.forEach(function (item) {
+                    var on = !words.length || wholeBlock || has(item.text);
+                    item.el.hidden = !on;
+                    if (on) { blockOn = true; if (words.length) shown++; }
+                });
+                block.el.hidden = !blockOn;
+                if (blockOn) sectionOn = true;
+            });
+            section.el.hidden = !sectionOn;
+            var link = document.querySelector('.hp-index [data-index="' + section.el.id + '"]');
+            if (link) link.classList.toggle('is-off', !sectionOn);
+            if (sectionOn) anySection = true;
+        });
+        empty.hidden = anySection;
+        count.textContent = words.length ? (shown === 1 ? '1 item encontrado' : shown + ' itens encontrados') : '';
+    }
+
+    input.addEventListener('input', apply);
+    document.getElementById('guideClear').addEventListener('click', function () { input.value = ''; apply(); input.focus(); });
+    // "/" leva para a busca, como nos sites de documentacao
+    document.addEventListener('keydown', function (event) {
+        if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !/^(input|textarea|select)$/i.test(event.target.tagName)) {
+            event.preventDefault();
+            input.focus();
+        } else if (event.key === 'Escape' && document.activeElement === input && input.value) {
+            input.value = '';
+            apply();
+        }
+    });
+    // Quem chega por uma ancora escondida pela busca ve a secao
+    window.addEventListener('hashchange', function () {
+        var target = document.getElementById(location.hash.slice(1));
+        if (target && target.hidden) { input.value = ''; apply(); target.scrollIntoView(); }
+    });
+    var asked = new URLSearchParams(location.search).get('q');
+    if (asked) { input.value = asked; apply(); }
+})();
+</script>
+{% endblock %}
