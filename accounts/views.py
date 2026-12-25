@@ -310,9 +310,11 @@ class ProfileDetailView(View):
                 'active_page': 'lobby',
             })
         history = player_history(profile)
-        if not (current and current.pk == profile.pk):
-            # PAGINAS: partida contra a maquina em andamento so aparece no perfil de quem joga nela
-            history['live'] = [seat for seat in history['live'] if seat.game.kind != 'solo']
+        # PAGINAS: partida contra a maquina em aberto so aparece no perfil de quem joga nela, e
+        # num grupo a parte: nao entra na lista nem no numero de "em andamento" das mesas
+        solo_live = [seat for seat in history['live'] if seat.game.kind == 'solo']
+        history['live'] = [seat for seat in history['live'] if seat.game.kind != 'solo']
+        history['solo_live'] = solo_live if current and current.pk == profile.pk else []
         insights = player_insights(profile, history)
         self._card_links(insights.get('cards') or [], history['seats'])
         trend = insights.get('trend') or []

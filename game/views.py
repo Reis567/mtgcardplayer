@@ -817,7 +817,7 @@ class GameSummaryView(View):
         closing = summary['closing']
 
         # PAGINAS: o tipo da partida, quem a tirou do historico e o que este jogador pode fazer
-        from .history import KEEP_HOURS, can_remove, purge_time, removal_of, removed_at
+        from .history import KEEP_HOURS, PURGE_KINDS, SOLO_KEEP_DAYS, can_remove, purge_time, removal_of, removed_at
         removal = removal_of(game)
         solo = solo_details(game, seats, my_seat) if game.kind == 'solo' else None
         if request.session.get(HISTORY_NOTICE_KEY) == str(game.id):
@@ -829,8 +829,9 @@ class GameSummaryView(View):
             'removal': removal,
             'removal_at': removed_at(game) if removal else None,
             'can_restore': bool(removal and my_seat and game.kind == 'test'),
-            'purge_at': purge_time(game, summary['last_play']) if finished and game.kind == 'test' else None,
+            'purge_at': purge_time(game, summary['last_play']) if finished and game.kind in PURGE_KINDS else None,
             'keep_hours': KEEP_HOURS,
+            'solo_keep_days': SOLO_KEEP_DAYS,
             'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
             'seats': seats,
             'ranked': ranked,

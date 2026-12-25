@@ -8,7 +8,7 @@
     .live-head { display: flex; align-items: center; gap: 8px; padding: 11px 18px 0; font-size: .7rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--bone); font-weight: 800; }
     .live-row { display: flex; align-items: center; gap: 12px 16px; padding: 13px 18px; color: var(--bone); transition: background .16s; }
     .live-row + .live-row { border-top: 2px solid var(--line); }
-    .live-row + .live-head { border-top: 2px solid var(--line); padding-top: 13px; }   /* PAGINAS: bloco "contra a maquina" depois das mesas */
+    .live-row + .live-head, .live-more + .live-head { border-top: 2px solid var(--line); padding-top: 13px; }   /* PAGINAS: bloco "contra a maquina" depois das mesas */
     .live-row:hover { background: rgba(52, 214, 164, .2); }
     .live-main { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; color: var(--bone); }
     .live-main:hover { color: var(--bone); }
@@ -202,6 +202,9 @@
             </div>
         </div>
         {% endfor %}
+        {% if more_live %}
+        <a class="live-more" href="/perfis/{{ player.slug }}/#andamento">{% icon 'list-bullets' %} Há mais partidas em andamento. Ver todas no seu perfil {% icon 'arrow-right' 'icon-sm' %}</a>
+        {% endif %}
         {# PAGINAS: partidas contra a maquina do proprio jogador, para continuar de onde parou #}
         {% if solo_seats %}
         <div class="live-head" id="soloLive">{% icon 'robot' %} Continuar contra a máquina</div>
@@ -223,8 +226,8 @@
             </div>
         </div>
         {% endfor %}
-        {% if more_live %}
-        <a class="live-more" href="/perfis/{{ player.slug }}/#andamento">{% icon 'list-bullets' %} Há mais partidas em andamento. Ver todas no seu perfil {% icon 'arrow-right' 'icon-sm' %}</a>
+        {% if more_solo %}
+        <a class="live-more" id="soloMore" href="/perfis/{{ player.slug }}/#contra-a-maquina">{% icon 'list-bullets' %} Há mais partidas contra a máquina em aberto. Ver todas no seu perfil {% icon 'arrow-right' 'icon-sm' %}</a>
         {% endif %}
     </section>
     {% endif %}

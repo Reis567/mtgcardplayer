@@ -112,14 +112,11 @@ class SoloDoesNotCountTests(SoloBase):
         self.assertEqual(averages['games'], 1)
         self.assertEqual(list(insights.digests([self.real, self.game], {})), [self.real.id])
 
-    def test_solo_nao_tem_tirar_do_historico_nem_entra_na_faxina(self):
+    def test_solo_nao_tem_tirar_do_historico(self):
         self.assertFalse(history.can_remove(self.game, self.seat(self.game)))
         ok, _ = history.remove_from_history(self.game, self.ana)
         self.assertFalse(ok)
-        Game.objects.filter(id=self.game.id).update(created_at=timezone.now() - timedelta(days=9),
-                                                    finished_at=timezone.now() - timedelta(days=9))
-        history.purge_finished_tests()
-        self.assertTrue(Game.objects.filter(id=self.game.id, kind='solo').exists())
+        self.assertEqual(Game.objects.get(id=self.game.id).kind, 'solo')
 
 
 class SoloHomeTests(SoloBase):
@@ -171,12 +168,68 @@ class SoloHomeTests(SoloBase):
         url = reverse('profile_detail', args=[self.ana.slug])
         self.login(self.ana)
         mine = self.client.get(url)
-        self.assertEqual([seat.game_id for seat in mine.context['history']['live']], [game.id])
-        self.assertContains(mine, 'Contra a máquina')
+        self.assertEqual([seat.game_id for seat in mine.context['history']['solo_live']], [game.id])
+        self.assertContains(mine, 'id="contra-a-maquina"')
+        self.assertContains(mine, 'Contra Bot Médio e Bot Hard')
         self.login(self.bia)
         theirs = self.client.get(url)
         self.assertEqual(theirs.context['history']['live'], [])
+        self.assertEqual(theirs.context['history']['solo_live'], [])
         self.assertNotContains(theirs, str(game.id))
+        self.assertNotContains(theirs, 'id="contra-a-maquina"')
+
+    def test_no_perfil_a_solo_fica_em_grupo_proprio_fora_do_em_andamento_das_mesas(self):
+        # BOT-ENTORNO-2: a solo aberta nao entra na lista nem no numero de "em andamento"
+        real, _ = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa de verdade')
+        url = reverse('profile_detail', args=[self.ana.slug])
+        self.login(self.ana)
+        before = self.client.get(url)
+        game = self.solo()
+        after = self.client.get(url)
+        for response in (before, after):
+            self.assertEqual([seat.game_id for seat in response.context['history']['live']], [real.id])
+            self.assertEqual(response.context['totals']['live'], 1)
+        self.assertEqual(before.context['history']['solo_live'], [])
+        self.assertEqual([seat.game_id for seat in after.context['history']['solo_live']], [game.id])
+        self.assertContains(after, '<span class="chip chip-moss">1</span>')       # o numero das mesas nao mudou
+        self.assertContains(after, '1 em aberto')
+        self.assertContains(after, 'data-confirm-title="Encerrar esta partida contra a máquina?"')
+
+    def test_a_solo_nao_gasta_as_vagas_das_mesas_no_inicio_e_tem_limite_proprio(self):
+        # BOT-ENTORNO-2: quem tem quatro ou mais mesas de gente continua vendo as quatro
+        from lobby.views import HOME_LIVE_GAMES, HOME_SOLO_GAMES
+        reals = [make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa %d' % number)[0]
+                 for number in range(HOME_LIVE_GAMES)]
+        self.login(self.ana)
+        before = self.client.get(reverse('lobby_list'))
+        solos = [self.solo(levels=('noob',)) for _ in range(HOME_SOLO_GAMES + 1)]
+        after = self.client.get(reverse('lobby_list'))
+        shown = {seat.game_id for seat in after.context['table_seats']}
+        self.assertEqual(shown, {game.id for game in reals})
+        self.assertEqual(shown, {seat.game_id for seat in before.context['table_seats']})
+        self.assertFalse(after.context['more_live'])
+        self.assertNotContains(after, 'Há mais partidas em andamento')
+        # As duas mais recentes contra a maquina, e o caminho para as outras
+        self.assertEqual(len(after.context['solo_seats']), HOME_SOLO_GAMES)
+        self.assertTrue({seat.game_id for seat in after.context['solo_seats']} <= {game.id for game in solos})
+        self.assertTrue(after.context['more_solo'])
+        self.assertContains(after, 'id="soloMore"')
+        self.assertContains(after, '%s#contra-a-maquina' % reverse('profile_detail', args=[self.ana.slug]))
+        self.assertFalse(before.context['more_solo'])
+        self.assertNotContains(before, 'id="soloMore"')
+
+    def test_muitas_mesas_continuam_com_o_ver_todas_delas_sem_a_solo_na_conta(self):
+        from lobby.views import HOME_LIVE_GAMES
+        for number in range(HOME_LIVE_GAMES + 1):
+            make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa %d' % number)
+        game = self.solo(levels=('noob',))
+        self.login(self.ana)
+        response = self.client.get(reverse('lobby_list'))
+        self.assertEqual(len(response.context['table_seats']), HOME_LIVE_GAMES)
+        self.assertTrue(response.context['more_live'])
+        self.assertEqual([seat.game_id for seat in response.context['solo_seats']], [game.id])
+        self.assertFalse(response.context['more_solo'])
+        self.assertContains(response, 'Há mais partidas em andamento')
 
 
 class SoloIsPrivateTests(SoloBase):
@@ -489,3 +542,184 @@ class SoloConcedeOneBotTests(BotTableBase):
         self.assertEqual(game.status, 'finished')
         self.assertEqual(game.winner_id, self.bot.id)
         self.assertEqual(self.texts(action_type='game_end'), [])
+
+
+class SoloSummaryLogTests(SoloBase):
+    """BOT-ENTORNO-3: no registro do resumo, uma linha por jogada do bot (como na mesa)."""
+    levels = ('medio',)
+
+    def setUp(self):
+        from game.models import GameAction
+        super().setUp()
+        self.game = self.solo()
+        self.me, self.bot = self.seat(self.game, 0), self.seat(self.game, 1)
+        GameAction.objects.filter(game=self.game).delete()
+        lines = [
+            (self.me, 'zone_change', {'from': 'hand', 'to': 'battlefield'}, 'Ana moveu Forest de hand para battlefield'),
+            (self.me, 'phase_change', {}, 'Fase: Combate'),
+            (self.bot, 'tap', {}, 'Bot Médio virou Plains'),
+            (self.bot, 'zone_change', {'from': 'hand', 'to': 'battlefield'}, 'Bot Médio moveu Plains de hand para battlefield'),
+            (self.bot, 'manual', {'bot': True, 'seat': 1}, 'Bot Médio jogou o terreno Plains'),
+            (self.bot, 'phase_change', {}, 'Fase: Segunda Fase Principal'),
+            (self.bot, 'cast_spell', {'autopay': True}, 'Bot Médio pagou {1}{W} por Savannah Lions'),
+            (self.bot, 'cast_spell', {'bot': True, 'card': 'Savannah Lions'}, 'Bot Médio conjurou Savannah Lions por {1}{W}'),
+            (self.bot, 'life_change', {'target': 'Ana', 'old': 40, 'new': 38}, 'Ana: 40 -> 38'),
+        ]
+        start = timezone.now() - timedelta(minutes=10)
+        for number, (seat, kind, data, text) in enumerate(lines):
+            action = GameAction.objects.create(game=self.game, player=seat, action_type=kind, data=data,
+                                               display_text=text, turn_number=1, phase='main1')
+            GameAction.objects.filter(id=action.id).update(timestamp=start + timedelta(seconds=number))
+        self.kept = ['Ana moveu Forest de hand para battlefield', 'Fase: Combate', 'Bot Médio jogou o terreno Plains',
+                     'Bot Médio conjurou Savannah Lions por {1}{W}', 'Ana: 40 -> 38']
+        self.hidden = ['Bot Médio virou Plains', 'Bot Médio moveu Plains de hand para battlefield',
+                       'Fase: Segunda Fase Principal', 'Bot Médio pagou {1}{W} por Savannah Lions']
+
+    def seats(self):
+        return list(self.game.players.select_related('player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
+
+    def test_registro_do_resumo_esconde_as_linhas_mecanicas_do_bot_e_so_as_dele(self):
+        from game.stats import build_summary
+        summary = build_summary(self.game, self.seats())
+        self.assertEqual([entry[4] for entry in summary['log']], self.kept)
+        self.assertEqual(summary['log_total'], len(self.kept))
+
+    def test_os_numeros_da_partida_continuam_contando_o_que_o_bot_fez(self):
+        from game.stats import build_summary
+        summary = build_summary(self.game, self.seats())
+        self.assertEqual(summary['numbers'][self.bot.id]['onto_field'], 1)     # o terreno, da linha escondida
+        self.assertEqual(summary['numbers'][self.me.id]['onto_field'], 1)
+        self.assertEqual(summary['numbers'][self.me.id]['life_lost'], 2)
+        # "Jogadas registradas" acompanha o que o registro lista: terreno, magica e o dano
+        self.assertEqual(summary['numbers'][self.bot.id]['actions'], 3)
+        self.assertEqual(summary['numbers'][self.me.id]['actions'], 2)
+
+    def test_a_pagina_do_resumo_lista_uma_linha_por_jogada_do_bot(self):
+        self.login(self.ana)
+        response = self.client.get(reverse('game_summary', args=[self.game.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([entry[4] for entry in response.context['page_data']['log']], self.kept)
+        self.assertEqual(response.context['log_total'], len(self.kept))
+        for text in self.hidden:
+            self.assertNotContains(response, text)
+
+    def test_o_replay_nao_muda_continua_com_todas_as_linhas(self):
+        import json
+        from game.replay import replay_data
+        from game.stats import action_rows
+        rows = action_rows(self.game)
+        self.assertEqual(len(rows), len(self.kept) + len(self.hidden))       # nada foi apagado do banco
+        dumped = json.dumps(replay_data(self.game, self.seats(), rows), ensure_ascii=False, default=str)
+        for text in ('moveu Plains', 'virou Plains', 'jogou o terreno Plains', 'Segunda Fase Principal'):
+            self.assertIn(text, dumped)
+
+    def test_partida_entre_jogadores_nao_perde_linha_nenhuma(self):
+        from game.models import GameAction
+        from game.stats import bot_noise, build_summary
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)])
+        GameAction.objects.create(game=real, player=seats[1], action_type='zone_change',
+                                  data={'from': 'hand', 'to': 'battlefield'}, display_text='Bia moveu Plains de hand para battlefield',
+                                  turn_number=1, phase='main1')
+        GameAction.objects.create(game=real, player=seats[1], action_type='phase_change', data={},
+                                  display_text='Fase: Combate', turn_number=1, phase='combat')
+        loaded = list(real.players.select_related('player', 'deck__commander'))
+        self.assertIsNone(bot_noise(loaded))
+        texts = [entry[4] for entry in build_summary(real, loaded)['log']]
+        self.assertIn('Bia moveu Plains de hand para battlefield', texts)
+        self.assertIn('Fase: Combate', texts)
+        self.assertEqual(len(texts), GameAction.objects.filter(game=real).count())
+
+
+class SoloPurgeTests(SoloBase):
+    """Faxina: partida contra a maquina encerrada ha mais de 7 dias sai do banco, com o replay."""
+    levels = ('medio',)
+
+    def old(self, game, days, finished_at=True):
+        """Joga a partida (e o registro dela) para `days` dias atras."""
+        from game.models import GameAction
+        moment = timezone.now() - timedelta(days=days)
+        Game.objects.filter(id=game.id).update(created_at=moment - timedelta(hours=1),
+                                               finished_at=moment if finished_at else None)
+        GameAction.objects.filter(game=game).update(timestamp=moment)
+
+    def ended(self, days, winner=True, **how):
+        from game.replay import record_frame
+        game = self.solo()
+        record_frame(game, 'end')
+        finish(game, self.seat(game) if winner else None)
+        self.old(game, days, **how)
+        return game
+
+    def test_solo_encerrada_ha_mais_de_sete_dias_sai_com_replay_registro_e_sala(self):
+        from game.models import GameAction, GameObject, GameReplayFrame
+        game = self.ended(history.SOLO_KEEP_DAYS + 1)
+        self.assertTrue(GameReplayFrame.objects.filter(game_id=game.id).exists())
+        self.assertEqual(history.purge_finished_tests(), 1)
+        for model in (GameReplayFrame, GameAction, GameObject, GamePlayer):
+            self.assertFalse(model.objects.filter(game_id=game.id).exists(), model.__name__)
+        self.assertFalse(Game.objects.filter(id=game.id).exists())
+        self.assertFalse(Lobby.objects.filter(kind='solo').exists())
+        # O que nao e da partida fica: decks, o jogador e o perfil do bot
+        self.assertTrue(type(self.deck_a).objects.filter(id__in=[self.deck_a.id, self.deck_b.id]).count() == 2)
+        self.assertTrue(PlayerProfile.objects.filter(is_bot=True, bot_level='medio').exists())
+        self.assertEqual(history.purge_finished_tests(), 0)
+
+    def test_deck_que_so_o_bot_usou_volta_a_poder_ser_excluido_depois_da_faxina(self):
+        self.ended(history.SOLO_KEEP_DAYS + 1)
+        history.purge_finished_tests()
+        self.assertEqual(self.deck_b.remove(), 'deleted')
+
+    def test_solo_encerrada_ha_menos_de_sete_dias_fica(self):
+        game = self.ended(history.SOLO_KEEP_DAYS - 1)
+        self.assertEqual(history.purge_finished_tests(), 0)
+        self.assertTrue(Game.objects.filter(id=game.id).exists())
+        # e sai quando o prazo dela chega
+        later = timezone.now() + timedelta(days=1, minutes=5)
+        self.assertEqual(history.purge_finished_tests(now=later), 1)
+
+    def test_solo_em_andamento_nunca_sai_por_mais_antiga_que_seja(self):
+        game = self.solo()
+        self.old(game, 60, finished_at=False)
+        self.assertEqual(history.purge_finished_tests(), 0)
+        self.assertEqual(Game.objects.get(id=game.id).status, 'active')
+
+    def test_encerrada_sem_data_de_fim_vale_pela_ultima_jogada(self):
+        game = self.ended(history.SOLO_KEEP_DAYS + 2, finished_at=False)
+        self.assertEqual(history.purge_finished_tests(), 1)
+        recent = self.ended(1, finished_at=False)
+        self.assertEqual(history.purge_finished_tests(), 0)
+        self.assertTrue(Game.objects.filter(id=recent.id).exists())
+        self.assertFalse(Game.objects.filter(id=game.id).exists())
+
+    def test_partida_que_conta_e_prazo_da_de_teste_nao_mudam(self):
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa de verdade')
+        finish(real, seats[0])
+        self.old(real, 90)
+        test, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Ensaio', kind='test')
+        finish(test, seats[0])
+        Game.objects.filter(id=test.id).update(created_at=timezone.now() - timedelta(hours=30),
+                                               finished_at=timezone.now() - timedelta(hours=history.KEEP_HOURS - 2))
+        self.assertEqual(history.purge_finished_tests(), 0)
+        Game.objects.filter(id=test.id).update(finished_at=timezone.now() - timedelta(hours=history.KEEP_HOURS + 1))
+        self.assertEqual(history.purge_finished_tests(), 1)      # a de teste sai em 24 h, como antes
+        self.assertTrue(Game.objects.filter(id=real.id).exists())
+        self.assertFalse(Game.objects.filter(id=test.id).exists())
+
+    def test_abrir_o_inicio_faz_a_faxina(self):
+        game = self.ended(history.SOLO_KEEP_DAYS + 3)
+        keep = self.ended(2)
+        self.login(self.ana)
+        self.assertEqual(self.client.get(reverse('lobby_list')).status_code, 200)
+        self.assertFalse(Game.objects.filter(id=game.id).exists())
+        self.assertTrue(Game.objects.filter(id=keep.id).exists())
+
+    def test_resumo_avisa_ate_quando_a_partida_fica_guardada(self):
+        game = self.ended(2)
+        self.login(self.ana)
+        response = self.client.get(reverse('game_summary', args=[game.id]))
+        due = history.purge_time(Game.objects.get(id=game.id))
+        self.assertEqual(response.context['purge_at'], due)
+        self.assertAlmostEqual((due - timezone.now()).total_seconds(), 5 * 86400, delta=120)
+        self.assertContains(response, 'Fica guardada por 7 dias depois de encerrada')
+        live = self.solo()
+        self.assertNotContains(self.client.get(reverse('game_summary', args=[live.id])), 'Fica guardada')

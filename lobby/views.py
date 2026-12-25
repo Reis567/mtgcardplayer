@@ -18,6 +18,7 @@ from .state import build_lobby_state
 
 HOME_DECKS = 6        # decks do jogador mostrados na home
 HOME_LIVE_GAMES = 4   # partidas em andamento mostradas na home (as outras ficam no perfil)
+HOME_SOLO_GAMES = 2   # PAGINAS: partidas contra a maquina na home, com limite proprio (nao gastam as vagas acima)
 RANKING_TOP = 5       # posicoes do placar visiveis sem expandir
 LIVE_GAME_DAYS = 3    # partida aberta ha mais tempo que isso nao aparece mais como "em andamento"
 
@@ -137,18 +138,22 @@ class LobbyListView(View):
         since = timezone.now() - timedelta(days=LIVE_GAME_DAYS)
         live = GamePlayer.objects.filter(player=player, game__created_at__gte=since).exclude(
             game__status='finished')
-        my_seats = list(live.select_related('game__lobby', 'deck__commander').prefetch_related(
-            'game__players__player').order_by('-game__created_at')[:HOME_LIVE_GAMES + 1])
+        live = live.select_related('game__lobby', 'deck__commander').prefetch_related(
+            'game__players__player').order_by('-game__created_at')
+        # PAGINAS: as mesas de gente e as partidas contra a maquina tem cada uma o seu limite:
+        # a solo aberta nao tira mesa nenhuma da lista (e vice-versa)
+        table_seats = list(live.exclude(game__kind=SOLO_KIND)[:HOME_LIVE_GAMES + 1])
         # Clique duplo ou mesa esquecida deixam partidas abertas: todas precisam ter como encerrar
-        more_live = len(my_seats) > HOME_LIVE_GAMES
-        my_seats = my_seats[:HOME_LIVE_GAMES]
-        # PAGINAS: as contra a maquina vem a parte, como "Continuar contra a maquina", com os
-        # bots no lugar do nome da mesa. So as do proprio jogador chegam aqui (consulta acima).
-        for seat in my_seats:
-            seat.is_solo = seat.game.kind == SOLO_KIND
-            seat.bots = [gp.player for gp in seat.game.players.all() if gp.player.is_bot] if seat.is_solo else []
-        table_seats = [seat for seat in my_seats if not seat.is_solo]
-        solo_seats = [seat for seat in my_seats if seat.is_solo]
+        more_live = len(table_seats) > HOME_LIVE_GAMES
+        table_seats = table_seats[:HOME_LIVE_GAMES]
+        # As contra a maquina vem a parte, como "Continuar contra a maquina", com os bots no
+        # lugar do nome da mesa. So as do proprio jogador chegam aqui (consulta por player).
+        solo_seats = list(live.filter(game__kind=SOLO_KIND)[:HOME_SOLO_GAMES + 1])
+        more_solo = len(solo_seats) > HOME_SOLO_GAMES
+        solo_seats = solo_seats[:HOME_SOLO_GAMES]
+        for seat in solo_seats:
+            seat.bots = [gp.player for gp in seat.game.players.all() if gp.player.is_bot]
+        my_seats = table_seats + solo_seats
         watch_games = watchable_games(player, now)   # REPLAY: partidas dos outros, para assistir
 
         own = Deck.visible().filter(owner=player)
@@ -190,6 +195,7 @@ class LobbyListView(View):
             'my_seats': my_seats,
             'table_seats': table_seats,
             'solo_seats': solo_seats,
+            'more_solo': more_solo,
             'more_live': more_live,
             'watch_games': watch_games,   # REPLAY
             'my_decks': my_decks,
