@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     'medico',  # MEDICO: Medico do deck (sem modelos)
     'torneio',  # TORNEIO: mini torneio suico depois do draft
     'draft',   # DRAFT
+    'noite',  # NOITE: noites combinadas, com a resposta e o deck de cada um
     'laboratorio',  # LABORATORIO: fila de trabalho pesado (manage.py trabalhador) e Laboratorio de decks
     'pastas',  # PASTAS: cartas guardadas pelo jogador
 ]

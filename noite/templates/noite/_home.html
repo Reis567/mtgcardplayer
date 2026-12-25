@@ -1,0 +1,35 @@
+{% for gone in noite.cancelled %}
+<div class="panel night-gone">
+    {% icon 'x-circle' %}
+    <span><strong>{{ gone.title }} cancelada.</strong> Era {{ gone.when|lower }}, marcada por {{ gone.host.nickname }}.</span>
+    <form method="post" action="{% url 'night_seen' gone.id %}">{% csrf_token %}<input type="hidden" name="from" value="home"><button type="submit" class="btn btn-ghost btn-sm">Entendi</button></form>
+</div>
+{% endfor %}
+{% with night=noite.night %}{% if night %}
+<section class="panel night-card" aria-label="Próxima noite combinada" data-opens-in="{{ night.opens_in }}">
+    <a href="{% url 'night' night.id %}" class="night-main">
+        <span class="night-icon">{% icon 'calendar' %}</span>
+        <span class="night-text">
+            <span class="night-kind">{% if night.kind == 'draft' %}Noite de draft{% else %}Noite de Commander{% endif %}</span>
+            <strong>{{ night.when }}</strong>
+            <span class="night-who">
+                {% if night.going %}<span class="avatar-stack">{% for row in night.going %}{% avatar row.player 'xs' %}{% endfor %}</span>{% endif %}
+                <span>{% if night.going|length == 1 %}Vai{% else %}Vão{% endif %} {{ night.going|length }} de {{ night.seats }}{% if night.queue %}, {{ night.queue|length }} na espera{% endif %}{% if night.maybe %}, {{ night.maybe|length }} talvez{% endif %}</span>
+            </span>
+        </span>
+    </a>
+    <div class="night-side">
+        {% if night.phase == 'aberta' and night.my_choice != 'no' %}
+        <form method="post" action="{% url 'night_enter' night.id %}">{% csrf_token %}<input type="hidden" name="from" value="home"><button type="submit" class="btn btn-primary">{% icon 'armchair' %} Entrar na sala</button></form>
+        {% elif night.can_open %}
+        <form method="post" action="{% url 'night_enter' night.id %}">{% csrf_token %}<input type="hidden" name="from" value="home"><button type="submit" class="btn btn-primary">{% icon 'door-open' %} Abrir a sala</button></form>
+        {% else %}
+        {% include 'noite/_answer.html' with from='home' %}
+        {% endif %}
+        {% if night.must_confirm %}<span class="night-hint">Mudou o horário: era {{ night.when_before|lower }}. Confirme de novo.</span>
+        {% elif night.in_queue %}<span class="night-hint">Mesa cheia: você está na espera.</span>
+        {% elif night.my_choice == 'yes' and night.kind == 'commander' and not night.my_deck %}<a class="night-hint" href="{% url 'night' night.id %}#deck">Escolher o deck</a>
+        {% elif noite.more %}<a class="night-hint" href="{% url 'nights' %}">Mais {{ noite.more }} noite{{ noite.more|pluralize }} marcada{{ noite.more|pluralize }}</a>{% endif %}
+    </div>
+</section>
+{% endif %}{% endwith %}

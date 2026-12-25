@@ -1482,7 +1482,7 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         from lobby.models import LobbyPlayer
         now = time.time()
         removed, pending = 0, False
-        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting'):
+        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting', reserved=False):   # NOITE: lugar guardado espera
             key = _lobby_key(lobby_id, seat.player_id)
             if _lobby_online.get(key, 0) > 0:
                 continue
