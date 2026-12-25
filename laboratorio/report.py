@@ -238,6 +238,15 @@ def compare(before, after):
             'verdict': N.verdict(low, high, 0) if both else ''}
 
 
+def pace():
+    """Segundos por partida nas ultimas simulacoes, por tipo de mesa (0 = ainda nao se sabe)."""
+    out = {}
+    for mode, _ in Experiment.MODES:
+        times = list(ExperimentGame.objects.filter(experiment__mode=mode, seconds__gt=0).order_by('-id').values_list('seconds', flat=True)[:40])
+        out[mode] = round(sum(times) / len(times)) if len(times) >= 5 else 0
+    return out
+
+
 def progress(experiment):
     """Andamento: barra, tempo que falta e recado da fila."""
     from . import jobs

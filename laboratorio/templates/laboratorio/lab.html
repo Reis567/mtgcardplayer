@@ -13,7 +13,7 @@
     {% if problem %}<div class="notice notice-error" style="margin-bottom: 18px" role="alert">{% icon 'warning-circle' %}<span>{{ problem }}</span></div>{% endif %}
 
     {% if decks|length > 1 %}
-    <form method="post" class="panel lb-form" id="labForm" data-max="{{ max_foes }}">
+    <form method="post" class="panel lb-form" id="labForm" data-max="{{ max_foes }}" data-pace-duel="{{ pace.duel }}" data-pace-table="{{ pace.table }}">
         {% csrf_token %}
         <div class="lb-row">
             <div class="field"><label class="label" for="labDeck">Deck testado</label>
