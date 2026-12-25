@@ -27,6 +27,8 @@ NEWS = (
         (NOVO, 'Na sala, uma frase conta em que os decks se afastam, e um botão acha um deck seu mais perto dos outros.', '/lobby/'),
         (NOVO, 'O Médico do deck ganhou exames com a conta aberta, partidas simuladas e trocas que dá para testar juntas antes de aplicar.', '/medico/'),
         (MELHOR, 'A Análise e o Médico agora contam as cartas do mesmo jeito e mostram por que cada carta entrou na conta.', ''),
+        (NOVO, 'Construtor novo: ele pergunta o plano do deck, o nível da mesa e quanto gastar. Toque numa carta para ver por que ela entrou, trave as que gostou e refaça só uma parte.', '/decks/builder/'),
+        (NOVO, 'Abra uma pasta inteira no construtor: as cartas dela entram primeiro.', '/pastas/'),
         (NOVO, 'Laboratório de decks completo: teste trocas, combinações, duplas, quantidade de terrenos e todos contra todos, e veja em segundos como o deck anda sozinho.', '/laboratorio/'),
         (NOVO, 'Na mesa, instantânea e feitiço ficam marcados como resolvendo. Quem jogou toca em [[Resolver]] e a carta vai para o lugar certo.', ''),
         (CORRIGIDO, 'O resumo do combate não prende mais as teclas nem cobre a sua mão quando a vez volta.', ''),

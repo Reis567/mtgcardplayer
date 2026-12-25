@@ -120,6 +120,73 @@
     button.chip:hover { border-color: var(--line); color: var(--bone); }
     button.chip.is-on:hover { color: #17132b; border-color: var(--brass-hi); }
 
+    /* Com o comandante escolhido, o cabecalho encolhe: a pergunta do plano aparece sem rolar */
+    [data-mode="ask"] .page-head p, [data-mode="ask"] .page-head .eyebrow { display: none; }
+    [data-mode="ask"] .page-head { margin-bottom: 14px; }
+    [data-mode="ask"] .trail { margin-bottom: 16px; }
+    [data-mode="ask"] .cmd { padding: 16px 20px; }
+    [data-mode="ask"] .cmd:not(.has-partner) { grid-template-columns: 124px minmax(0, 1fr); }
+    [data-mode="ask"] .cmd .eyebrow { display: none; }
+    [data-mode="ask"] .cmd-oracle { margin-top: 10px; padding: 8px 12px; font-size: .86rem; max-width: 110ch; }
+    [data-mode="ask"] .cmd-swap { margin-top: 6px; }
+    [data-mode="ask"] .ask { margin-top: 22px; }
+    /* Perguntas antes de montar: plano, nivel, gasto, obrigatorias e proibidas */
+    [data-mode="ask"] .tune { margin-top: 20px; border: 0; background: none; }
+    [data-mode="ask"] .tune > summary { display: none; }
+    [data-mode="ask"] .tune-body { gap: 28px; padding: 0; }
+    .q h3 { display: flex; align-items: center; gap: 9px; font-size: 1.16rem; }
+    .q h3 .icon { color: var(--brass); }
+    .q > p { margin: 5px 0 0; color: var(--bone-2); font-size: .92rem; max-width: 74ch; }
+    .plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 12px; margin-top: 14px; }
+    .plan { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 13px; text-align: left; font: inherit; color: var(--bone); background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color .16s, background .16s; }
+    .plan:hover { background: var(--ink-3); }
+    .plan:focus-visible, .level:focus-visible { outline: 3px solid var(--w); outline-offset: 2px; }
+    .plan.is-on { border-color: var(--brass); background: var(--brass-wash); }
+    .plan-top { display: flex; align-items: center; gap: 9px; min-width: 0; font-weight: 700; }
+    .plan-top .icon { flex: none; color: var(--brass); }
+    .plan-top span { min-width: 0; }
+    .plan small { color: var(--bone-3); font-size: .78rem; font-weight: 500; }
+    .plan-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+    .plan-cards img, .plan-cards i { display: block; width: 100%; aspect-ratio: 488 / 680; border-radius: 5px; background: var(--ink-3); object-fit: cover; }
+    .levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+    .level { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; text-align: left; font: inherit; color: var(--bone); background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+    .level:hover { background: var(--ink-3); }
+    .level.is-on { border-color: var(--brass); background: var(--brass-wash); }
+    .level small { color: var(--bone-2); font-size: .8rem; line-height: 1.35; }
+    .more-q { border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); }
+    .more-q > summary { display: flex; align-items: center; gap: 10px; padding: 13px 16px; cursor: pointer; list-style: none; font-weight: 600; }
+    .more-q > summary::-webkit-details-marker { display: none; }
+    .more-q > summary > .icon:first-child { flex: none; color: var(--brass); }
+    .more-q > summary small { color: var(--bone-3); font-weight: 500; }
+    .more-q > summary .caret { margin-left: auto; color: var(--bone-3); transition: transform .2s; }
+    .more-q[open] > summary .caret { transform: rotate(180deg); }
+    .more-in { display: grid; gap: 22px; padding: 4px 16px 18px; }
+    .wish-list { display: grid; gap: 4px; margin-top: 8px; max-height: 330px; overflow-y: auto; }
+    .wish-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--ink-3); font-size: .9rem; }
+    .wish-row > span { flex: 1; min-width: 0; }
+    .wish-row .btn { flex: none; min-height: 34px; padding: 4px 10px; font-size: .8rem; }
+    .chip.is-must { color: var(--moss); background: var(--moss-wash); }
+    .chip.is-ban { color: var(--blood); background: var(--blood-wash); }
+    .folder-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); }
+    .folder-note > .icon { flex: none; color: var(--brass); }
+    .folder-note > span { flex: 1; min-width: 200px; }
+
+    /* Linha da lista: motivo, travar e trocar */
+    button.drow-name { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+    .drow-lock { flex: none; width: 13px; height: 13px; color: var(--brass); }
+    .drow-more { margin: 0 4px 8px 8px; padding: 9px 11px; border-radius: 8px; background: var(--ink-3); font-size: .82rem; line-height: 1.45; color: var(--bone-2); }
+    .drow-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .drow-acts .btn { min-height: 32px; padding: 3px 10px; font-size: .78rem; }
+    .swap-old { margin: 0 0 14px; color: var(--bone-2); }
+    .swap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 18px 14px; }
+    .swap-item { min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+    .swap-item:hover .card-art, .swap-item:focus-visible .card-art { box-shadow: 0 0 0 3px var(--brass); }
+    .swap-item b { display: block; margin-top: 8px; font-size: .84rem; }
+    .swap-item small { display: block; color: var(--bone-3); font-size: .76rem; }
+    .part-btn { white-space: nowrap; }
+    .sum-list { display: grid; gap: 7px; font-size: .85rem; color: var(--bone-2); }
+    .sum-list b { color: var(--bone); font-weight: 600; }
+
     /* Cartao de sugestao */
     .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 22px 16px; }
     .pick { min-width: 0; }
@@ -287,7 +354,7 @@
     .sum-key { display: inline-block; width: 12px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--w); vertical-align: baseline; }
     .sum-key.is-ref { height: 3px; margin-left: 10px; background: var(--bone); vertical-align: middle; }
     .sum-role, .sum-color { display: grid; grid-template-columns: 88px minmax(18px, 1fr) 22px 42px; gap: 8px; align-items: center; padding: 4px 0; font-size: .86rem; color: var(--bone-2); font-variant-numeric: tabular-nums; }
-    .sum-color { grid-template-columns: 20px minmax(34px, 1fr) 36px 66px; }
+    .sum-color { grid-template-columns: 20px minmax(34px, 1fr) 40px 74px; }
     .sum-role > span:first-child { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sum-role > span:first-child .icon { flex: none; width: 14px; height: 14px; color: var(--bone-3); }
     .sum-role b, .sum-color b { color: var(--bone); font-weight: 600; text-align: right; }
@@ -320,6 +387,10 @@
         .peek { display: none; }
     }
     @media (max-width: 720px) {
+        [data-mode="ask"] .cmd:not(.has-partner) { grid-template-columns: 92px minmax(0, 1fr); }
+        .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .plans { grid-template-columns: minmax(0, 1fr); }
+        .plan-cards { grid-template-columns: repeat(4, minmax(0, 74px)); }
         .seek-row { grid-template-columns: minmax(0, 1fr); }
         .seek-box { padding: 18px; }
         .popular { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
@@ -333,8 +404,11 @@
         .cmd-main > .cmd-top { min-width: 0; }
         .cmd-swap { grid-column: 1 / -1; margin-top: 0; }
         .pick-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 20px 14px; }
-        .trail li + li::before { width: 10px; }
-        .trail-step { padding-right: 11px; font-size: .8rem; }
+        .trail, .trail li { gap: 4px; }
+        .trail li + li::before { width: 4px; }
+        .trail-step { padding: 4px 8px 4px 4px; gap: 5px; font-size: .74rem; white-space: nowrap; }
+        .trail-n { width: 21px; height: 21px; }
+        [data-mode="ask"] .cmd-oracle { display: none; }
         .step-head .btn { width: 100%; }
         .sum-body { grid-template-columns: minmax(0, 1fr); }
         .sum > summary { padding: 11px 13px; }
@@ -378,7 +452,7 @@
                 <div class="suggest">
                     <div class="input-icon">
                         {% icon 'crown' %}
-                        <input class="input" type="text" name="commander" id="commanderInput" placeholder="Digite o nome do comandante" autocomplete="off" autofocus>
+                        <input class="input" type="text" name="commander" id="commanderInput" placeholder="Nome, tribo ou estilo: Sythis, elfos, cemitério" autocomplete="off" autofocus>
                     </div>
                     <div class="suggest-list" id="commanderList" role="listbox" hidden></div>
                 </div>
@@ -386,10 +460,35 @@
             <button type="submit" class="btn btn-primary btn-lg">Continuar {% icon 'arrow-right' %}</button>
         </form>
         <div class="seek-help">
-            <span>Depois de escolher, eu pergunto como você quer montar.</span>
+            <span>Depois eu pergunto o plano do deck, o nível da mesa e quanto gastar.</span>
             <a href="/cards/commanders/">{% icon 'compass' %} Ainda não sabe? Descubra um comandante</a>
         </div>
     </section>
+
+    <section id="drafts" style="margin-top: 26px" hidden>
+        <div class="section-title"><h3>{% icon 'floppy-disk' %} Continuar de onde parou</h3><span class="tiny dim">guardado neste aparelho</span></div>
+        <div id="draftRows" style="display: grid; gap: 10px; margin-top: 14px"></div>
+    </section>
+
+    {% if folder %}
+    <section style="margin-top: 34px">
+        <div class="section-title"><h3>{% icon 'folder' %} Da pasta {{ folder.name }}</h3><span class="tiny dim">{{ folder_total }} carta{{ folder_total|pluralize }}</span></div>
+        {% if folder_leaders %}
+        <p class="muted" style="margin: 8px 0 0">Estas podem comandar. Escolha uma, ou procure outro comandante acima: a pasta vai junto.</p>
+        <div class="popular">
+            {% for item in folder_leaders %}
+            <a class="card-tile" href="/decks/builder/?commander={{ item.id }}&amp;pasta={{ folder.id }}" title="Montar com {{ item.name }}">
+                <span class="card-art">{% if item.image %}<img src="{{ item.image }}" alt="{{ item.name }}" loading="lazy">{% endif %}</span>
+                <div class="card-tile-name truncate">{{ item.name }}</div>
+                <div class="card-tile-meta truncate">{{ item.color_name }}</div>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted" style="margin: 8px 0 0">Nenhuma carta da pasta pode comandar. Procure o comandante acima: a pasta vai junto.</p>
+        {% endif %}
+    </section>
+    {% endif %}
 
     {% if popular %}
     <section style="margin-top: 34px">
@@ -455,8 +554,8 @@
 
     <!-- Passo 2: a pergunta -->
     <section class="ask" id="askMode">
-        <h2 class="ask-title">Como você quer montar esse deck?</h2>
-        <p class="ask-sub">São três caminhos. Dá para trocar de caminho a qualquer momento sem perder a lista.</p>
+        <h2 class="ask-title">O que esse deck vai fazer?</h2>
+        <p class="ask-sub">Marque o plano e o nível da mesa. A lista e as sugestões seguem os decks que jogam assim.</p>
 
         <div class="notice draft-note" id="draftNote" hidden>
             {% icon 'floppy-disk' %}
@@ -465,7 +564,74 @@
             <button type="button" class="btn btn-quiet btn-sm" id="draftDrop">Descartar</button>
         </div>
 
+    </section>
+
+    <details class="tune" id="tune" open>
+        <summary>{% icon 'sliders' %}<span>Suas escolhas: <b id="tuneSummary"></b></span>{% icon 'caret-down' 'caret' %}</summary>
+        <div class="tune-body">
+            <div class="folder-note" id="folderNote" hidden>{% icon 'folder' %}<span id="folderText"></span><button type="button" class="btn btn-ghost btn-sm" id="folderBtn"></button></div>
+            <div class="q">
+                <h3>{% icon 'target' %} Plano do deck</h3>
+                <p id="plansNote"></p>
+                <div class="plans" id="plans" aria-live="polite"></div>
+            </div>
+            <div class="q">
+                <h3>{% icon 'gauge' %} Nível da mesa</h3>
+                <p>Limite de Game Changers da página oficial do Commander. O resto é sugestão do app.</p>
+                <div class="levels" id="levels"></div>
+            </div>
+            <details class="more-q" id="moreQ">
+                <summary>{% icon 'faders' %}<span>Preço, cartas certas e o que evitar <small id="moreNote"></small></span>{% icon 'caret-down' 'caret' %}</summary>
+                <div class="more-in">
+                    <div class="tune-row">
+                        <div class="field">
+                            <label class="label" for="totalBudget">Gasto total, em US$</label>
+                            <input class="input" type="number" inputmode="numeric" id="totalBudget" min="10" max="100000" step="10" placeholder="Sem limite">
+                        </div>
+                        <div class="field">
+                            <label class="label" for="budget">Preço por carta</label>
+                            <select class="select" id="budget">
+                                {% for value, label in budgets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="label" for="wishSearch">Cartas que precisam estar, ou que você não quer</label>
+                        <div class="input-icon">{% icon 'magnifying-glass' %}<input class="input" type="search" id="wishSearch" placeholder="Nome da carta" autocomplete="off"></div>
+                        <div class="wish-list" id="wishFound" hidden></div>
+                        <div class="tune-chips" id="wishChips"></div>
+                    </div>
+                    <div>
+                        <span class="label">O que evitar</span>
+                        <div class="tune-chips" id="avoidChips"></div>
+                    </div>
+                    <div>
+                        <span class="label">Estilos que contam como sinergia</span>
+                        <div class="tune-chips" id="themeChips"></div>
+                        <div class="field" style="margin-top: 10px; max-width: 300px">
+                            <label class="label" for="themeAdd">Acrescentar estilo</label>
+                            <select class="select" id="themeAdd"><option value="">Escolher…</option></select>
+                        </div>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </details>
+
+    <section class="ask" id="askWays">
+        <h2 class="ask-title" style="font-size: 1.4rem">E como você quer montar?</h2>
         <div class="ways">
+            <button type="button" class="way reveal" data-way="pronta" style="--i: 2">
+                <span class="way-tag">Mais rápido</span>
+                <span class="way-icon">{% icon 'magic-wand' %}</span>
+                <h3>Quero a lista pronta</h3>
+                <p>Um deck completo de {{ deck_size }} cartas em segundos, seguindo o plano e o nível que você marcou. Depois é só trocar o que quiser.</p>
+                <ul>
+                    <li>{% icon 'check' %}Cada carta diz por que entrou</li>
+                    <li>{% icon 'check' %}Trave as que gostou, troque uma ou refaça só uma parte</li>
+                </ul>
+                <span class="way-go" id="wayGo">Gerar a lista {% icon 'arrow-right' %}</span>
+            </button>
             <button type="button" class="way reveal" data-way="sugestoes" style="--i: 0">
                 <span class="way-tag">Só consulta</span>
                 <span class="way-icon">{% icon 'lightbulb' %}</span>
@@ -488,48 +654,8 @@
                 </ul>
                 <span class="way-go">Começar do zero {% icon 'arrow-right' %}</span>
             </button>
-            <button type="button" class="way reveal" data-way="pronta" style="--i: 2">
-                <span class="way-tag">Mais rápido</span>
-                <span class="way-icon">{% icon 'magic-wand' %}</span>
-                <h3>Quero a lista pronta</h3>
-                <p>Um deck completo de {{ deck_size }} cartas em segundos, com as cartas mais usadas com esse comandante. Depois é só trocar o que você quiser.</p>
-                <ul>
-                    <li>{% icon 'check' %}Já vem equilibrado: curva, terrenos das cores certas e respostas</li>
-                    <li>{% icon 'check' %}Adicione e remova cartas à vontade antes de salvar</li>
-                </ul>
-                <span class="way-go">Gerar a lista {% icon 'arrow-right' %}</span>
-            </button>
         </div>
     </section>
-
-    <details class="tune" id="tune">
-        <summary>{% icon 'sliders' %}<span>Tema e orçamento: <b id="tuneSummary"></b></span>{% icon 'caret-down' 'caret' %}</summary>
-        <div class="tune-body">
-            <div id="usageThemesBox" hidden>
-                <span class="label">Temas mais montados com ele</span>
-                <div class="tune-chips" id="usageThemes"></div>
-                <p class="hint" style="margin: 8px 0 0">Escolha um para ver só o que os decks desse tema jogam. Toque de novo para voltar a todos os decks.</p>
-            </div>
-            <div>
-                <span class="label">Temas do deck</span>
-                <div class="tune-chips" id="themeChips"></div>
-                <p class="hint" style="margin: 8px 0 0">Os temas marcados decidem o que conta como sinergia. Desmarque o que não interessa ou acrescente outro.</p>
-            </div>
-            <div class="tune-row">
-                <div class="field">
-                    <label class="label" for="themeAdd">Acrescentar tema</label>
-                    <select class="select" id="themeAdd"><option value="">Escolher…</option></select>
-                </div>
-                <div class="field">
-                    <label class="label" for="budget">Preço por carta</label>
-                    <select class="select" id="budget">
-                        {% for value, label in budgets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-                    </select>
-                </div>
-                <label class="check" style="min-height: 44px"><input type="checkbox" id="allowGc" checked> Permitir Game Changers</label>
-            </div>
-        </div>
-    </details>
 
     <!-- Modo: so sugestoes -->
     <section id="viewSuggest" hidden>
@@ -592,6 +718,14 @@
 
     <button type="button" class="deck-fab" id="deckFab">{% icon 'stack' %} <span id="deckFabText">Deck 0/{{ deck_size }}</span></button>
 
+    <div class="modal" id="swapModal" role="dialog" aria-modal="true" aria-labelledby="swapTitle">
+        <div class="modal-box modal-wide">
+            <div class="modal-head"><h3 id="swapTitle">Trocar carta</h3><button type="button" class="btn btn-quiet btn-icon" id="swapClose" title="Fechar">{% icon 'x' %}</button></div>
+            <div class="modal-body"><p class="swap-old" id="swapOld"></p><div id="swapBody"></div></div>
+            <div class="modal-foot"><button type="button" class="btn btn-quiet" id="swapBan">{% icon 'prohibit' %} <span>Tirar e não sugerir mais</span></button></div>
+        </div>
+    </div>
+
     <div class="modal" id="confirmModal" role="dialog" aria-modal="true">
         <div class="modal-box">
             <div class="modal-head"><h3 id="confirmTitle"></h3></div>
@@ -638,7 +772,43 @@
 
         var closeSeek = function () { seekList.hidden = true; seekIndex = -1; };
         var seekItems = function () { return seekList.querySelectorAll('.suggest-item'); };
-        var go = function (id) { location.href = '/decks/builder/?commander=' + encodeURIComponent(id); };
+        var go = function (id) { 
+            var pasta = new URLSearchParams(location.search).get('pasta');
+            location.href = '/decks/builder/?commander=' + encodeURIComponent(id) + (pasta ? '&pasta=' + encodeURIComponent(pasta) : '');
+        };
+
+        /* Rascunhos guardados neste aparelho: a chave leva o nome do comandante (ou dos dois) */
+        var showDrafts = function () {
+            var rows = [];
+            try {
+                Object.keys(localStorage).forEach(function (key) {
+                    if (key.indexOf('mtgBuilder:') !== 0 || key === 'mtgBuilder:resumo') return;
+                    var saved = JSON.parse(localStorage.getItem(key) || 'null');
+                    if (!saved || !saved.cards || !saved.cards.length) return;
+                    var who = key.slice('mtgBuilder:'.length);
+                    var names = saved.names || [who];
+                    if (!saved.names && who.indexOf('+') > 0) names = [who.slice(0, who.indexOf('+')), who.slice(who.indexOf('+') + 1)];
+                    rows.push({ key: key, names: names, at: saved.at || 0, name: saved.name || '',
+                        amount: saved.cards.reduce(function (sum, card) { return sum + (card.qty || 1); }, 0) });
+                });
+            } catch (error) { rows = []; }
+            rows.sort(function (a, b) { return b.at - a.at; });
+            $('drafts').hidden = !rows.length;
+            $('draftRows').innerHTML = rows.slice(0, 4).map(function (row) {
+                var url = '/decks/builder/?commander=' + encodeURIComponent(row.names[0]) + (row.names[1] ? '&partner=' + encodeURIComponent(row.names[1]) : '') + '&modo=guiada';
+                var title = row.names.map(function (name) { return name.split(' // ')[0]; }).join(' + ');
+                return '<div class="folder-note">' + UI.icon('crown') + '<span><b>' + E(title) + '</b><br><small class="dim">' + (row.name && row.name !== title ? E(row.name) + ' · ' : '') + row.amount + (row.amount === 1 ? ' carta' : ' cartas') + '</small></span>' +
+                    '<a class="btn btn-primary btn-sm" href="' + E(url) + '">Continuar</a><button type="button" class="btn btn-quiet btn-sm" data-drop-draft="' + E(row.key) + '">Descartar</button></div>';
+            }).join('');
+        };
+        $('draftRows').addEventListener('click', function (event) {
+            var drop = event.target.closest('[data-drop-draft]');
+            if (!drop) return;
+            if (!drop.dataset.sure) { drop.dataset.sure = '1'; drop.textContent = 'Descartar mesmo?'; return; }
+            try { localStorage.removeItem(drop.dataset.dropDraft); } catch (error) { /* nada a fazer */ }
+            showDrafts();
+        });
+        showDrafts();
 
         seekInput.addEventListener('input', function () {
             var query = seekInput.value.trim();
@@ -652,7 +822,7 @@
                         if (current !== seekRequest) return;
                         var results = (data.results || []).slice(0, 8);
                         if (!results.length) {
-                            seekList.innerHTML = '<div class="hint" style="padding: 12px">Nenhum comandante com esse nome.</div>';
+                            seekList.innerHTML = '<div class="hint" style="padding: 12px">Nada encontrado. Tente o nome, uma tribo ou um estilo.</div>';
                             seekList.hidden = false;
                             return;
                         }
@@ -660,7 +830,7 @@
                             return '<div class="suggest-item" role="option" data-id="' + E(card.id) + '">' +
                                 (card.image_small ? '<img src="' + E(card.image_small) + '" alt="">' : '') +
                                 '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + E(card.name) + '</span>' +
-                                '<small class="truncate">' + E((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span>' +
+                                '<small class="truncate">' + E([card.name_pt, card.note || card.type_line].filter(Boolean).join(' \u00b7 ')) + '</small></span>' +
                                 '<span class="mana-row">' + UI.pips(card.color_identity) + '</span></div>';
                         }).join('');
                         seekIndex = -1;
@@ -723,7 +893,14 @@
         waiting: false,
         themes: CFG.themes.map(function (t) { return { id: t.id, name: t.name, icon: t.icon, desc: t.desc, on: !!t.on }; }),
         budget: '',
-        gc: true,
+        total: '',                  // gasto total em dolares
+        level: CFG.deck ? 0 : 3,    // nivel da mesa; 0 = sem limite (deck salvo)
+        avoid: null,                // null = o que o nivel sugere
+        must: {}, ban: {},          // cartas pedidas e proibidas: id -> {id, name}
+        locks: {},                  // cartas travadas da lista: id -> true
+        plans: null, plansPending: false, plansSource: '', planTouched: !!CFG.theme,
+        check: null,                // raio-x da lista, vindo do servidor
+        open: '',                   // linha da lista aberta
         shown: {},
         theme: CFG.theme || '',     // tema da fonte de uso (um so)
         usage: CFG.usage || null,   // de onde vem as sugestoes
@@ -755,13 +932,27 @@
         if (EDITING) return;
         try {
             var list = cards();
-            if (list.length) localStorage.setItem(DRAFT_KEY, JSON.stringify({ name: $('deckName').value, cards: list }));
+            if (list.length) localStorage.setItem(DRAFT_KEY, JSON.stringify({ name: $('deckName').value, cards: list, wish: wishState(), at: Date.now(),
+                names: [CFG.commander.name].concat(CFG.partner ? [CFG.partner.name] : []) }));
             else localStorage.removeItem(DRAFT_KEY);
         } catch (error) { /* sem armazenamento: so nao guarda o rascunho */ }
     }
     function dropDraft() {
         try { localStorage.removeItem(DRAFT_KEY); } catch (error) { /* nada a fazer */ }
     }
+
+    function wishState() {
+        return { theme: st.theme, touched: st.planTouched, level: st.level, total: st.total, budget: st.budget, avoid: st.avoid, must: st.must, ban: st.ban, locks: st.locks };
+    }
+    function loadWish(wish) {
+        if (!wish) return;
+        if (!CFG.theme && wish.touched) { st.theme = wish.theme || ''; st.planTouched = true; }
+        if (wish.level != null) st.level = wish.level;
+        st.total = wish.total || ''; st.budget = wish.budget || ''; st.avoid = wish.avoid || null;
+        st.must = wish.must || {}; st.ban = wish.ban || {}; st.locks = wish.locks || {};
+        $('totalBudget').value = st.total; $('budget').value = st.budget;
+    }
+    function avoidList() { return st.avoid || CFG.levelAvoid[st.level] || []; }
 
     /* ------------------------------------------------------------ deck */
     function canon(card) {
@@ -789,6 +980,8 @@
     }
     function changed(id) {
         st.stale = true;
+        Object.keys(st.locks).forEach(function (key) { if (!deck[key]) delete st.locks[key]; });
+        askCheck();
         renderDeck();
         renderSteps();
         renderStepHead();
@@ -816,13 +1009,31 @@
         var on = st.themes.filter(function (t) { return t.on; }).map(function (t) { return t.id; });
         return 'commander=' + CFG.commander.id + (CFG.partner ? '&partner=' + CFG.partner.id : '') +
             '&themes=' + encodeURIComponent(on.join(',')) +
-            '&budget=' + encodeURIComponent(st.budget) + '&gc=' + (st.gc ? '1' : '0') +
+            '&budget=' + encodeURIComponent(st.budget) + (st.level ? '&level=' + st.level : '') +
+            '&avoid=' + avoidList().join(',') + (st.total ? '&total=' + encodeURIComponent(st.total) : '') +
+            (Object.keys(st.ban).length ? '&ban=' + Object.keys(st.ban).join(',') : '') +
             (st.theme ? '&theme=' + encodeURIComponent(st.theme) : '');
     }
     /* As cartas que ja estao no deck: as sugestoes dizem o que combina com elas */
     function haveParam() {
         var ids = cards().filter(function (card) { return !card.basic; }).map(function (card) { return card.id; }).slice(0, 150);
         return ids.length ? '&have=' + ids.join(',') : '';
+    }
+    function idList(list) { return list.map(function (card) { return card.id + (card.qty > 1 ? 'x' + card.qty : ''); }).join(','); }
+
+    /* Raio-X da lista: chance de cor, formas de vencer, combos e cartas sem apoio. Pedido um pouco depois da ultima mudanca */
+    var checkTimer = null, checkRequest = 0;
+    function askCheck() {
+        clearTimeout(checkTimer);
+        if (total() < 40) { st.check = null; return; }
+        checkTimer = setTimeout(function () {
+            var current = ++checkRequest;
+            api('check', '&have=' + idList(cards())).then(function (data) {
+                if (current !== checkRequest) return;
+                st.check = data.check;
+                renderDeck();
+            }).catch(function () { /* o resumo segue com a conta local */ });
+        }, 700);
     }
     function api(name, extra) {
         return fetch(CFG.urls[name] + '?' + query() + (extra || ''), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
@@ -858,11 +1069,12 @@
                 section.cards.forEach(function (card) { known[card.id] = card; });
             });
             // A fonte ainda nao tinha respondido: as sugestoes se completam sozinhas, e se nao vier fica o aviso
-            var pending = !!(data.usage && data.usage.pending && data.usage.source === 'local');
+            var pending = !!(data.usage && data.usage.pending);
+            var bare = pending && data.usage.source === 'local';
             if (pending && st.pendingTries < 2) {
                 st.pendingTries += 1;
                 setTimeout(function () { if (current === suggestRequest) loadSuggestions(true); }, 4000);
-            } else if (pending) {
+            } else if (bare) {
                 st.gaveUp = true;
             }
             setUsage(data.usage);
@@ -886,7 +1098,6 @@
         if (!usage) return;
         st.usage = usage;
         if (usage.source !== 'local') st.gaveUp = false;
-        if (usage.theme !== st.theme) st.theme = usage.theme || '';
         renderUsage();
         renderTune();
         if (st.mode === 'montar') { renderDeck(); renderSteps(); renderStepHead(); }
@@ -928,19 +1139,34 @@
         return (st.sections || []).filter(function (s) { return s.id === id; })[0] || null;
     }
 
-    /* Lista pronta: troca tudo (replace) ou so completa o que falta */
-    function autoBuild(replace) {
+    /* Em que parte da lista a carta esta: terreno, uma das funcoes, ou o plano (sem funcao de apoio) */
+    function inPart(card, part) {
+        if (part === 'land') return card.g === 'land';
+        if (card.g === 'land') return false;
+        var roles = (card.roles || []).filter(function (role) { return ROLES.indexOf(role) !== -1; });
+        return part === 'synergy' ? !roles.length : roles.indexOf(part) !== -1;
+    }
+    /* Pede a lista ao servidor. how: 'new' (ficam so as travadas e as pedidas), 'fill' (fica tudo, completa) ou
+       'part' (refaz so o passo aberto; o que sai so volta se nao houver outra) */
+    function autoBuild(how, part) {
         var button = $('autoBtn');
+        var list = cards();
+        var keep = list.filter(function (card) { return how === 'fill' || st.locks[card.id] || (how === 'part' && !inPart(card, part)); });
+        var have = {};
+        keep.forEach(function (card) { have[card.id] = true; });
+        var fresh = how === 'part' ? list.filter(function (card) { return !have[card.id] && !card.basic; }) : [];
+        if (how === 'new') Object.keys(st.must).forEach(function (id) { if (!have[id]) keep.push({ id: id, qty: 1 }); });
+        var extra = (keep.length ? '&keep=' + idList(keep) : '') + (part ? '&part=' + part : '') + (fresh.length ? '&fresh=' + idList(fresh) : '');
         button.disabled = $('fillBtn').disabled = true;
         $('pickGrid').classList.add('is-busy');
-        st.autoBusy = replace ? 'Montando a lista pronta…' : 'Completando o que falta…';
+        st.autoBusy = how === 'new' ? 'Montando a lista…' : how === 'part' ? 'Refazendo ' + CAT_BY_ID[part].name.toLowerCase() + '…' : 'Completando o que falta…';
         renderDeck();
         UI.toast(st.autoBusy, 'info', 2200);
-        /* A fonte de uso ainda nao respondeu: espera um pouco e pede de novo antes de aceitar a heuristica local */
+        /* Os decks do plano ainda nao chegaram da fonte: espera um pouco e pede de novo antes de aceitar o que ha */
         function ask(attempt) {
-            return api('auto').then(function (data) {
+            return api('auto', extra).then(function (data) {
                 var usage = data.usage || {};
-                if (!(usage.pending && usage.source === 'local') || attempt >= 2) return data;
+                if (!usage.pending || attempt >= 2) return data;
                 setUsage(usage);
                 st.autoBusy = 'Esperando os dados de uso de ' + WHO + '…';
                 renderDeck();
@@ -948,37 +1174,35 @@
             });
         }
         return ask(0).then(function (data) {
-            var list = data.cards || [];
+            var found = data.cards || [];
             var local = !data.usage || data.usage.source === 'local';
-            list.forEach(function (card) { known[card.id] = card; });
             if (local && data.usage && data.usage.pending) st.gaveUp = true;
             st.autoBusy = '';
             st.autoLocal = local;
             setUsage(data.usage);
-            if (replace) {
-                load(list);
-            } else {
-                var landTarget = list.reduce(function (sum, card) { return sum + (card.g === 'land' ? card.qty || 1 : 0); }, 0);
-                var landsNow = cards().reduce(function (sum, card) { return sum + (card.g === 'land' ? card.qty : 0); }, 0);
-                var landRoom = Math.max(landTarget - landsNow, 0);
-                var spellRoom = Math.max(SIZE - Math.max(landTarget, landsNow) - (total() - landsNow), 0);
-                list.forEach(function (card) {
-                    var isLand = card.g === 'land';
-                    var room = isLand ? landRoom : spellRoom;
-                    if (room <= 0) return;
-                    var fixed = canon(card);
-                    if (deck[fixed.id] && !fixed.basic) return;
-                    var quantity = Math.min(card.qty || 1, room);
-                    put(card, quantity);
-                    if (isLand) landRoom -= quantity; else spellRoom -= quantity;
-                });
-                var missing = SIZE - total();
-                if (missing > 0) addBasics(missing);
-            }
+            /* A carta que ja estava fica com a impressao que o jogador tinha */
+            var old = {}, wasIn = {};
+            list.forEach(function (card) { old[card.name] = card; wasIn[card.name] = true; });
+            var locked = {};
+            Object.keys(st.locks).forEach(function (id) { if (deck[id]) locked[deck[id].name] = true; });
+            found.forEach(function (card) {
+                if (old[card.name] && !card.basic) { card.id = old[card.name].id; card.img = old[card.name].img || card.img; }
+                known[card.id] = card;
+            });
+            load(found);
+            st.locks = {};
+            var pinned = {};
+            Object.keys(st.must).forEach(function (id) { pinned[st.must[id].name] = true; });
+            cards().forEach(function (card) { if (locked[card.name] || (how === 'new' && pinned[card.name])) st.locks[card.id] = true; });
             changed();
+            st.check = data.check || null;
+            clearTimeout(checkTimer);
+            renderDeck();
             renderUsage();
-            if (local) UI.toast((replace ? 'Lista pronta com ' : 'Deck completado: ') + total() + ' cartas, pela heurística local: os dados de uso não chegaram.', 'info', 8000);
-            else UI.toast(replace ? 'Lista pronta com ' + total() + ' cartas. Troque o que quiser.' : 'Deck completado: ' + total() + ' cartas.', 'ok', 4200);
+            var entered = cards().filter(function (card) { return !wasIn[card.name] && !card.basic; }).length;
+            if (local) UI.toast('Lista com ' + total() + ' cartas, pela heurística local: os dados de uso não chegaram.', 'info', 8000);
+            else UI.toast(how === 'new' ? 'Lista pronta com ' + total() + ' cartas. Toque em uma para ver o motivo.'
+                : entered ? plural(entered, 'carta nova entrou.', 'cartas novas entraram.') : 'Não achei opção melhor para essa parte.', 'ok', 4600);
         }).catch(function (error) {
             UI.toast(error.message || 'Não consegui montar a lista.', 'error', 6000);
         }).then(function () {
@@ -1163,8 +1387,10 @@
         var next = CATS[index + 1];
         head.innerHTML = '<div><h2>' + E(cat.name) + '</h2><p>' + E(cat.desc) + '</p>' +
             '<span class="step-left' + (m.done ? ' is-ok' : '') + '">' + E(stepLine(cat, m, s)) + '</span></div>' +
+            '<div style="display: flex; gap: 10px; flex-wrap: wrap">' + (cards().some(function (card) { return inPart(card, cat.id) && !st.locks[card.id]; })
+                ? '<button type="button" class="btn btn-ghost part-btn" data-act="part">' + UI.icon('arrows-clockwise') + ' Refazer só esta parte</button>' : '') +
             (next ? '<button type="button" class="btn ' + (go ? 'btn-primary' : 'btn-ghost') + '" data-step="' + next.id + '">Próximo: ' + E(next.name) + ' ' + UI.icon('arrow-right') + '</button>'
-                  : '<button type="button" class="btn ' + (total() >= SIZE ? 'btn-primary' : 'btn-ghost') + '" data-act="review">' + UI.icon('stack') + ' Revisar a lista</button>');
+                  : '<button type="button" class="btn ' + (total() >= SIZE ? 'btn-primary' : 'btn-ghost') + '" data-act="review">' + UI.icon('stack') + ' Revisar a lista</button>') + '</div>';
     }
     function renderExtra() {
         var extra = $('stepExtra');
@@ -1254,16 +1480,80 @@
             rows.sort(function (a, b) { return (a.cmc || 0) - (b.cmc || 0) || a.name.localeCompare(b.name); });
             var amount = rows.reduce(function (n, card) { return n + card.qty; }, 0);
             return '<div class="dgroup"><span>' + E(group[1]) + '</span><span>' + amount + '</span></div>' + rows.map(function (card) {
-                return '<div class="drow" data-id="' + card.id + '">' +
+                var opened = st.open === String(card.id);
+                return '<div data-id="' + card.id + '"><div class="drow">' +
                     (card.basic ? '<span class="qty"><button type="button" data-act="dec" title="Menos um">' + UI.icon('minus') + '</button><b>' + card.qty +
                                   '</b><button type="button" data-act="inc" title="Mais um">' + UI.icon('plus') + '</button></span>' : '') +
-                    '<a class="drow-name" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener" data-peek="' + E(card.img || '') + '">' + E(card.basic && basicByName[card.name] ? basicByName[card.name].label : card.name) + '</a>' +
+                    (st.locks[card.id] ? UI.icon('lock', 'drow-lock') : '') +
+                    '<button type="button" class="drow-name" data-act="open" aria-expanded="' + opened + '" data-peek="' + E(card.img || '') + '">' + E(card.basic && basicByName[card.name] ? basicByName[card.name].label : card.name) + '</button>' +
                     (card.use != null ? '<span class="drow-use" title="' + E(card.useTitle || '') + '">' + card.use + '%</span>' : '') +
                     '<span class="mana-row">' + UI.mana(card.mc) + '</span>' +
-                    '<button type="button" class="drow-x" data-act="remove" title="Tirar do deck">' + UI.icon('x') + '</button></div>';
+                    '<button type="button" class="drow-x" data-act="remove" title="Tirar do deck">' + UI.icon('x') + '</button></div>' +
+                    (opened ? '<div class="drow-more">' + E(reasonOf(card)) + '<div class="drow-acts">' +
+                        '<button type="button" class="btn btn-ghost btn-sm" data-act="lock">' + UI.icon(st.locks[card.id] ? 'lock-open' : 'lock') + (st.locks[card.id] ? ' Soltar' : ' Travar') + '</button>' +
+                        (card.basic ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-act="swap">' + UI.icon('swap') + ' Trocar</button>') +
+                        '<a class="btn btn-quiet btn-sm" href="' + cardUrl(card.id) + '" target="_blank" rel="noopener">' + UI.icon('arrow-square-out') + ' Abrir</a></div></div>' : '') + '</div>';
             }).join('');
         }).join('');
     }
+
+    function reasonOf(card) {
+        if (card.reason) return card.reason;
+        var used = (card.used || []).concat(card.why || []);
+        return used.length ? 'Você escolheu. ' + used.join(', ') + '.' : 'Você escolheu.';
+    }
+
+    /* Trocar uma carta por outra da mesma funcao */
+    var swapId = null, swapRequest = 0;
+    function openSwap(id) {
+        var card = deck[id];
+        if (!card) return;
+        swapId = id;
+        var current = ++swapRequest;
+        $('swapTitle').textContent = 'Trocar ' + card.name.split(' // ')[0];
+        $('swapOld').textContent = 'Mesma função e custo perto, das que mais combinam com a sua lista.';
+        $('swapBody').innerHTML = '<div class="loading">' + UI.icon('spinner') + '<span>Procurando opções…</span></div>';
+        $('swapModal').classList.add('is-open');
+        $('swapClose').focus();
+        api('swap', '&card=' + id + '&have=' + idList(cards())).then(function (data) {
+            if (current !== swapRequest) return;
+            var list = data.cards || [];
+            list.forEach(function (item) { known[item.id] = item; });
+            $('swapBody').innerHTML = list.length ? '<div class="swap-grid">' + list.map(function (item) {
+                var facts = [(item.used || [])[0] || (item.why || [])[0] || ''];
+                if (item.price != null) facts.push(money(item.price));
+                return '<button type="button" class="swap-item" data-swap="' + item.id + '"><span class="card-art">' +
+                    (item.img ? '<img src="' + E(item.img) + '" alt="' + E(item.name) + '" loading="lazy">' : blank(item.name)) + '</span><b class="truncate">' + E(item.name) + '</b><small>' + E(facts.filter(Boolean).join(' · ')) + '</small></button>';
+            }).join('') + '</div>' : '<p class="muted">Nada parecido com os limites atuais de preço, nível e o que evitar.</p>';
+        }).catch(function (error) {
+            if (current === swapRequest) $('swapBody').innerHTML = '<p class="muted">' + E(error.message || 'Não consegui procurar.') + '</p>';
+        });
+    }
+    function closeSwap() { $('swapModal').classList.remove('is-open'); swapRequest += 1; swapId = null; }
+    $('swapClose').addEventListener('click', closeSwap);
+    $('swapModal').addEventListener('click', function (event) {
+        if (event.target === this) { closeSwap(); return; }
+        var pick = event.target.closest('[data-swap]');
+        if (!pick || !swapId) return;
+        var card = known[pick.dataset.swap];
+        var name = deck[swapId] ? deck[swapId].name : '';
+        delete deck[swapId];
+        put(card, 1);
+        deck[card.id].reason = 'Você trocou ' + name + ' por esta. ' + (card.used || []).concat(card.why || []).join(', ') + '.';
+        st.open = String(card.id);
+        closeSwap();
+        changed();
+    });
+    $('swapBan').addEventListener('click', function () {
+        var card = swapId && deck[swapId];
+        if (!card) return;
+        st.ban[card.id] = { id: card.id, name: card.name };
+        delete deck[swapId];
+        closeSwap();
+        changed();
+        renderTune();
+        UI.toast(card.name + ' não aparece mais nesta montagem.', 'ok', 3200);
+    });
 
     /* ------------------------------------------------- resumo do deck */
     /* Minimo por funcao: o da lista pronta deste comandante (acompanha os decks dele), ou o padrao */
@@ -1381,6 +1671,19 @@
         if (s.creatures < 8 && (!ref || ref.creatures >= 16)) notes.push('Só ' + plural(s.creatures, 'criatura', 'criaturas') + '. ' + (ref ? 'Os decks de ' + ref.name + ' levam ' + ref.creatures + ' em média.' : 'A maioria dos decks leva de 20 a 30.'));
         if (ref && ref.avg && s.avg > ref.avg + .5) notes.push('Lista mais pesada que o normal: custo médio ' + dec(s.avg) + ', contra ' + dec(ref.avg) + ' nos decks de ' + ref.name + '.');
         else if (!ref && s.avg > 3.9) notes.push('Custo médio alto: ' + dec(s.avg) + '. Acima de 3,5 o deck demora para andar.');
+        var check = st.check;
+        if (check) {
+            if (check.gc.limit != null && check.gc.have > check.gc.limit) notes.push(check.gc.have + ' Game Changers. O limite dessa mesa é ' + check.gc.limit + ': ' + check.gc.names.join(', ') + '.');
+            else if (check.gc.fastLimit != null && check.gc.fast > check.gc.fastLimit) notes.push('Mana rápido demais para essa mesa: ' + check.gc.names.join(', ') + '.');
+            if (st.total && check.cost > Number(st.total) + 1) notes.push('Passou do gasto: ' + money(check.cost) + ' de ' + money(st.total) + '.');
+            if (check.orphans.length) notes.push('Sem apoio na lista: ' + check.orphans.slice(0, 4).map(function (card) { return card.name; }).join(', ') + '.');
+            if (check.against.length) notes.push('Você pediu para evitar: ' + check.against.slice(0, 4).map(function (card) { return card.name; }).join(', ') + '.');
+            if (avoidList().indexOf('combo') !== -1) {
+                var pair = check.combos.filter(function (combo) { return combo.size === 2 && !combo.more; })[0];
+                if (pair) notes.push('Combo de duas cartas: ' + pair.names.join(' + ') + '.');
+            }
+            if (s.total >= 90 && !check.wins.length) notes.push('Não achei carta que encerre a partida. O deck depende só do combate normal.');
+        }
         colorRows(s).forEach(function (row) {
             if (row.low) notes.push('Poucos terrenos para o ' + COLOR_NAMES[row.color] + ': ' + plural(row.have, 'fonte', 'fontes') + ' para ' + Math.round(row.share * 100) + '% dos símbolos de mana.');
         });
@@ -1445,15 +1748,17 @@
             '<p class="sum-foot">Uma carta que faz duas coisas conta nas duas.</p>';
 
         /* Cores: simbolos de mana das cartas contra os terrenos que dao cada cor */
+        var chances = {};
+        if (st.check) st.check.mana.colors.forEach(function (row) { if (row.chance != null) chances[row.color] = row; });
         var rows = colorRows(s);
         var widest = Math.max.apply(null, rows.map(function (item) { return item.share; }).concat([.01]));
         var colors = rows.length ? rows.map(function (item) {
             return '<div class="sum-color' + (item.low ? ' is-low' : '') + '" title="' + Math.round(item.share * 100) + '% dos símbolos de mana das cartas são dessa cor">' +
-                UI.mana('{' + item.color + '}') + meter(item.share, widest) + '<b>' + Math.round(item.share * 100) + '%</b>' +
+                UI.mana('{' + item.color + '}') + meter(item.share, widest) + '<b>' + (chances[item.color] ? chances[item.color].chance + '%' : '') + '</b>' +
                 '<em>' + (s.unknown ? 'ao menos ' : '') + plural(item.have, 'fonte', 'fontes') + '</em></div>';
         }).join('') +
             (s.colorless ? '<div class="sum-row no-ref"><span>Terrenos só de incolor</span><b>' + s.colorless + '</b></div>' : '') +
-            '<p class="sum-foot">A barra é a parte de cada cor nos símbolos de mana das cartas. Fonte é o terreno que faz ou busca a cor.</p>'
+            '<p class="sum-foot">Barra: peso da cor nos custos. Porcentagem: chance média de ter a cor quando já há terrenos para a mágica, só com terrenos.</p>'
             : '<p class="sum-foot" style="margin-top: 0">Deck incolor: qualquer terreno serve.</p>';
 
         $('sumBody').innerHTML =
@@ -1461,7 +1766,29 @@
             '<div class="sum-block"><h4>Composição</h4>' + build + '</div>' +
             '<div class="sum-block"><h4>Curva de mana</h4>' + curve + '</div>' +
             '<div class="sum-block"><h4>Funções</h4>' + roles + '</div>' +
-            '<div class="sum-block"><h4>Cores</h4>' + colors + '</div>';
+            '<div class="sum-block"><h4>Cores</h4>' + colors + '</div>' + checkBlocks();
+    }
+    /* Formas de vencer, combos e terrenos: so com o raio-x do servidor */
+    function checkBlocks() {
+        var check = st.check;
+        if (!check) return '';
+        var wins = check.wins.length ? '<div class="sum-list">' + check.wins.map(function (way) {
+            var names = way.cards.slice(0, 4).map(function (card) { return card.name; }).join(', ');
+            return '<span><b>' + E(way.name) + ':</b> ' + E(names) + (way.cards.length > 4 ? ' e mais ' + (way.cards.length - 4) : '') + '</span>';
+        }).join('') + '</div>' : '<p class="sum-foot" style="margin-top: 0">Nenhuma carta que encerre sozinha. O plano é o combate.</p>';
+        var combos = check.combos.length ? '<div class="sum-list">' + check.combos.slice(0, 4).map(function (combo) {
+            return '<span><b>' + E(combo.names.join(' + ')) + '</b>' + (combo.results.length ? ': ' + E(combo.results.slice(0, 2).join(', ')) : '') + '</span>';
+        }).join('') + (check.comboTotal > 4 ? '<span>' + check.comboTotal + ' combos completos no total.</span>' : '') + '</div><p class="sum-foot">Fonte: Commander Spellbook.</p>'
+            : '<p class="sum-foot" style="margin-top: 0">Nenhum combo conhecido completo na lista.</p>';
+        var mana = check.mana;
+        var lands = '<div class="sum-row no-ref"><span>Entram sempre virados</span><b>' + mana.tapped + '</b></div><div class="sum-row no-ref"><span>Só dão incolor</span><b>' + mana.plain + '</b></div>' +
+            (mana.reference ? '<div class="sum-row no-ref"><span>Total pela conta de custo</span><b>' + mana.reference + '</b></div><p class="sum-foot">Conta de apoio pelo custo médio e pela rampa barata. A lista segue a média dos decks.</p>' : '');
+        var level = '<div class="sum-row no-ref"><span>Game Changers' + (check.gc.limit != null && check.gc.limit < 99 ? '<small>limite ' + check.gc.limit + '</small>' : '') + '</span><b>' + check.gc.have + '</b></div>' +
+            (check.gc.names.length ? '<p class="sum-foot" style="margin: 0 0 6px">' + E(check.gc.names.join(', ')) + '</p>' : '') +
+            '<div class="sum-list"><span>Preço sem os básicos: <b>' + money(check.cost) + '</b></span></div>' +
+            (check.unpriced ? '<p class="sum-foot">' + plural(check.unpriced, 'carta sem preço conhecido', 'cartas sem preço conhecido') + '.</p>' : '');
+        return '<div class="sum-block"><h4>Como vence</h4>' + wins + '</div><div class="sum-block"><h4>Combos</h4>' + combos + '</div>' +
+            '<div class="sum-block"><h4>Terrenos</h4>' + lands + '</div><div class="sum-block"><h4>Mesa e preço</h4>' + level + '</div>';
     }
     (function () {
         var box = $('deckSum');
@@ -1500,28 +1827,135 @@
                 return '<option value="' + theme.id + '">' + E(theme.name) + '</option>';
             }).join('') + '</optgroup>';
         }).join('');
-        var on = st.themes.filter(function (theme) { return theme.on; }).map(function (theme) { return theme.name; });
-        var budget = $('budget');
-        /* Temas da fonte de uso: um por vez, com quantos decks cada um tem */
-        var real = (st.usage && st.usage.themes) || [];
-        $('usageThemesBox').hidden = !real.length;
-        $('usageThemes').innerHTML = real.map(function (theme) {
-            var active = theme.slug === st.theme;
-            return '<button type="button" class="chip' + (active ? ' is-on' : '') + '" data-usage-theme="' + E(theme.slug) + '" aria-pressed="' + active + '">' +
-                UI.icon('tag') + E(theme.name) + ' <span class="tiny" style="opacity: .75">' + Number(theme.decks).toLocaleString('pt-BR') + ' decks</span></button>';
+        renderPlans();
+        $('levels').innerHTML = CFG.levels.map(function (level) {
+            return '<button type="button" class="level' + (st.level === level.id ? ' is-on' : '') + '" data-level="' + level.id + '" aria-pressed="' + (st.level === level.id) + '"><b>' + E(level.name) + '</b><small>' + E(level.desc) + '</small></button>';
         }).join('');
-        var picked = real.filter(function (theme) { return theme.slug === st.theme; })[0];
-        if (picked) on.unshift('só decks de ' + picked.name);
-        $('tuneSummary').textContent = (on.length ? on.join(', ') : 'sem tema marcado') + ' · ' +
-            budget.options[budget.selectedIndex].textContent.toLowerCase() + (st.gc ? '' : ' · sem Game Changers');
+        var avoid = avoidList();
+        $('avoidChips').innerHTML = CFG.avoid.map(function (item) {
+            var on = avoid.indexOf(item.id) !== -1;
+            return '<button type="button" class="chip' + (on ? ' is-on' : '') + '" data-avoid="' + item.id + '" aria-pressed="' + on + '" title="' + E(item.desc) + '">' + UI.icon(item.icon) + E(item.name) + '</button>';
+        }).join('');
+        function chips(set, kind) {
+            return Object.keys(set).map(function (id) {
+                return '<button type="button" class="chip is-' + kind + '" data-unwish="' + id + '" title="Desfazer">' + UI.icon(kind === 'must' ? 'check' : 'prohibit') + E(set[id].name) + ' ' + UI.icon('x') + '</button>';
+            }).join('');
+        }
+        $('wishChips').innerHTML = chips(st.must, 'must') + chips(st.ban, 'ban');
+        var must = Object.keys(st.must).length, ban = Object.keys(st.ban).length;
+        var parts = [];
+        if (st.total) parts.push('até US$ ' + st.total);
+        if (st.budget) parts.push('US$ ' + st.budget + ' por carta');
+        if (must) parts.push(plural(must, 'obrigatória', 'obrigatórias'));
+        if (ban) parts.push(plural(ban, 'proibida', 'proibidas'));
+        $('moreNote').textContent = parts.length ? parts.join(' · ') : '(opcional)';
+        var plan = (st.plans || []).filter(function (item) { return item.slug === st.theme; })[0];
+        var level = CFG.levels.filter(function (item) { return item.id === st.level; })[0];
+        $('tuneSummary').textContent = [plan ? plan.name : st.theme ? st.theme : st.planTouched ? 'um pouco de tudo' : 'nenhum plano marcado', level ? 'mesa ' + level.name.toLowerCase() : 'sem limite de nível'].concat(parts).join(' · ');
+        /* O botao diz com o que a lista vai sair: nada e escolhido sem a pessoa saber */
+        $('wayGo').firstChild.nodeValue = needsPlan() ? 'Escolha o plano acima ' : 'Gerar: ' + (plan ? plan.name : st.theme || 'um pouco de tudo') + (level ? ', mesa ' + level.name.toLowerCase() : '') + ' ';
+        renderFolder();
     }
+    /* Leva a pessoa para a pergunta do plano quando ela pede a lista sem ter respondido */
+    function askPlan() {
+        if (!needsPlan()) return false;
+        if (st.mode !== 'ask') show('ask', '', null);
+        $('tune').open = true;
+        $('plans').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        UI.toast('Escolha antes o plano do deck. Sem preferência? Marque "Um pouco de tudo".', 'info');
+        return true;
+    }
+    function needsPlan() { return !EDITING && !st.planTouched && !st.theme && !!st.plans && st.plans.length > 0; }
+    /* Os planos que o comandante apoia, com as cartas que mais separam um do outro */
+    function renderPlans() {
+        var box = $('plans');
+        var note = $('plansNote');
+        if (st.plans === null) {
+            note.textContent = 'Vendo o que os decks de ' + WHO + ' fazem…';
+            box.innerHTML = new Array(4).join('<div class="plan skel" aria-hidden="true"><span class="skel-line"></span><span class="plan-cards"><i></i><i></i><i></i><i></i></span></div>');
+            return;
+        }
+        var real = st.plansSource === 'usage';
+        var anyPlan = st.planTouched && !st.theme;
+        note.textContent = !st.plans.length ? 'Não achei planos prontos para ' + WHO + '. A lista segue o texto dele e os estilos marcados abaixo.'
+            : real ? 'O que os decks de ' + WHO + ' fazem, do mais montado para o menos. As cartas são as que mais marcam cada plano. Fonte: EDHREC.'
+            : 'Ainda não há decks de ' + WHO + ' na fonte. Os planos vêm do texto dele e as cartas, de decks do mesmo tema nas mesmas cores.';
+        box.innerHTML = st.plans.map(function (plan) {
+            var on = plan.slug === st.theme;
+            return '<button type="button" class="plan' + (on ? ' is-on' : '') + '" data-plan="' + E(plan.slug) + '" aria-pressed="' + on + '">' +
+                '<span class="plan-top">' + UI.icon(plan.icon) + '<span>' + E(plan.name) + (plan.decks ? ' <small>' + plan.decks.toLocaleString('pt-BR') + ' decks</small>' : '') + '</span></span>' +
+                '<span class="plan-cards">' + [0, 1, 2, 3].map(function (n) {
+                    var card = plan.sample[n];
+                    return card && card.img ? '<img src="' + E(card.img.replace('/normal/', '/small/')) + '" alt="' + E(card.name) + '" title="' + E(card.name) + '" loading="lazy">' : '<i></i>';
+                }).join('') + '</span>' +
+                '<small>' + E(plan.sample.length ? plan.sample.slice(0, 2).map(function (card) { return card.name.split(' // ')[0]; }).join(', ') : st.plansPending ? 'Buscando as cartas…' : 'Sem cartas de exemplo') + '</small></button>';
+        }).join('') + (st.plans.length ? '<button type="button" class="plan' + (anyPlan ? ' is-on' : '') + '" data-plan="" aria-pressed="' + anyPlan + '"><span class="plan-top">' + UI.icon('shuffle') +
+            '<span>Um pouco de tudo</span></span><small>A média de todos os decks dele, sem escolher um plano. Costuma sair menos afiada.</small></button>' : '');
+    }
+    var planTries = 0;
+    function loadPlans() {
+        api('plans').then(function (data) {
+            st.plans = data.plans || [];
+            st.plansPending = !!data.pending;
+            st.plansSource = data.source;
+            renderTune();
+            if (data.pending && planTries < 8) { planTries += 1; setTimeout(loadPlans, 900); }
+            else if (data.pending) { st.plansPending = false; renderPlans(); }
+        }).catch(function () { if (st.plans === null) { st.plans = []; renderTune(); } });
+    }
+    /* Pasta aberta junto: as cartas dela viram obrigatorias com um toque */
+    function renderFolder() {
+        var folder = CFG.folder;
+        $('folderNote').hidden = !folder;
+        if (!folder) return;
+        var inside = folder.cards.filter(function (card) { return st.must[card.id]; }).length;
+        var left = [folder.outside ? folder.outside + ' fora das cores' : '', folder.banned ? plural(folder.banned, 'proibida no formato', 'proibidas no formato') : ''].filter(Boolean).join(', ');
+        $('folderText').textContent = 'Pasta ' + folder.name + ': ' + plural(folder.cards.length, 'carta cabe', 'cartas cabem') + ' neste deck' + (left ? ' (' + left + ')' : '') + '. ' +
+            (inside ? 'Entram na lista antes das outras.' : 'Não estão sendo usadas.');
+        $('folderBtn').textContent = inside ? 'Não usar' : 'Começar por elas';
+        $('folderBtn').hidden = !folder.cards.length;
+    }
+    function useFolder(on) {
+        CFG.folder.cards.slice(0, SIZE - 30).forEach(function (card) {
+            known[card.id] = known[card.id] || card;
+            if (on) st.must[card.id] = { id: card.id, name: card.name }; else delete st.must[card.id];
+        });
+    }
+    $('folderBtn').addEventListener('click', function () {
+        useFolder(!CFG.folder.cards.some(function (card) { return st.must[card.id]; }));
+        tuned();
+    });
+
+    /* Procurar carta para exigir ou proibir */
+    var wishTimer = null, wishRequest = 0;
+    $('wishSearch').addEventListener('input', function () {
+        var text = this.value.trim();
+        clearTimeout(wishTimer);
+        if (text.length < 2) { $('wishFound').hidden = true; return; }
+        wishTimer = setTimeout(function () {
+            var current = ++wishRequest;
+            api('search', '&q=' + encodeURIComponent(text)).then(function (data) {
+                if (current !== wishRequest) return;
+                var list = (data.results || []).slice(0, 8);
+                list.forEach(function (card) { known[card.id] = known[card.id] || card; });
+                $('wishFound').innerHTML = list.length ? list.map(function (card) {
+                    return '<div class="wish-row" data-id="' + card.id + '"><span class="truncate">' + E(card.name) + '</span>' +
+                        '<button type="button" class="btn btn-ghost btn-sm" data-wish="must">Precisa ter</button><button type="button" class="btn btn-quiet btn-sm" data-wish="ban">Não quero</button></div>';
+                }).join('') : '<p class="hint" style="margin: 0">Nenhuma carta com esse nome cabe nas cores do deck.</p>';
+                $('wishFound').hidden = false;
+            }).catch(function () { /* fica como estava */ });
+        }, 280);
+    });
     var tuneTimer = null;
     function tuned() {
         renderTune();
+        writeDraft();
+        askCheck();
         clearTimeout(tuneTimer);
         tuneTimer = setTimeout(function () {
             st.search = null;
             $('cardSearch').value = '';
+            st.pendingTries = 0;
             if (st.mode === 'ask') { suggestRequest = 0; st.sections = null; } else loadSuggestions();
         }, 350);
     }
@@ -1532,7 +1966,8 @@
         st.mode = mode;
         root.dataset.mode = mode;
         root.classList.remove('deck-open');
-        $('askMode').hidden = mode !== 'ask';
+        $('askMode').hidden = $('askWays').hidden = mode !== 'ask';
+        $('tune').open = mode === 'ask';
         $('viewSuggest').hidden = mode !== 'sugestoes';
         $('viewBuild').hidden = mode !== 'montar';
         $('trailAsk').className = 'trail-step ' + (mode === 'ask' ? 'is-now' : 'is-done');
@@ -1547,15 +1982,28 @@
         if (mode === 'montar') renderDeck();
         if (push) window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    function choose(way) {
-        if (way === 'sugestoes') { show('sugestoes', way, true); return; }
-        if (way === 'guiada') { show('montar', way, true); return; }
-        var amount = total();
-        if (!amount) { show('montar', way, true); autoBuild(true); return; }
-        confirmBox('Trocar a lista atual?', 'A lista tem ' + amount + ' carta(s). Gerar a lista pronta substitui tudo o que está nela.', 'Gerar lista nova', function () {
-            show('montar', way, true);
-            autoBuild(true);
+    /* Montando a mao, as obrigatorias (e as da pasta) ja entram na lista, travadas */
+    function placeMust() {
+        var names = {}, added = 0;
+        cards().forEach(function (card) { names[card.name] = card.id; });
+        Object.keys(st.must).forEach(function (id) {
+            var card = known[id], here = card && names[card.name];
+            if (!card || (!here && total() >= SIZE)) return;
+            if (!here) { put(card, 1); added += 1; }
+            st.locks[here || id] = true;
         });
+        if (added) { changed(); UI.toast(plural(added, 'carta sua já entrou, travada.', 'cartas suas já entraram, travadas.'), 'ok'); }
+    }
+    function choose(way) {
+        if (way === 'sugestoes' || way === 'guiada') { placeMust(); show(way === 'guiada' ? 'montar' : way, way, true); return; }
+        if (askPlan()) return;
+        var amount = total();
+        if (!amount) { show('montar', way, true); autoBuild('new'); return; }
+        confirmNew(function () { show('montar', way, true); autoBuild('new'); });
+    }
+    function confirmNew(action) {
+        var kept = Object.keys(st.locks).filter(function (id) { return deck[id]; }).length;
+        confirmBox('Montar outra lista?', 'A lista tem ' + plural(total(), 'carta', 'cartas') + '. ' + (kept ? 'Ficam as ' + kept + ' travadas; o resto é trocado.' : 'Nada está travado, então tudo é trocado. Para guardar uma carta, toque nela e trave.'), 'Montar outra', action);
     }
     function renderDraftNote() {
         var amount = total();
@@ -1603,13 +2051,34 @@
         var more = target.closest('[data-more]');
         if (more) { st.shown[more.dataset.more] = 999; renderSuggest(); return; }
 
-        var usageTheme = target.closest('[data-usage-theme]');
-        if (usageTheme) {
-            st.theme = st.theme === usageTheme.dataset.usageTheme ? '' : usageTheme.dataset.usageTheme;
-            st.pendingTries = 0;
+        var plan = target.closest('[data-plan]');
+        if (plan) { st.theme = plan.dataset.plan; st.planTouched = true; tuned(); return; }
+        var level = target.closest('[data-level]');
+        if (level) { st.level = Number(level.dataset.level); st.avoid = null; tuned(); return; }
+        var avoid = target.closest('[data-avoid]');
+        if (avoid) {
+            var now = avoidList().slice();
+            var at = now.indexOf(avoid.dataset.avoid);
+            if (at === -1) now.push(avoid.dataset.avoid); else now.splice(at, 1);
+            st.avoid = now;
             tuned();
             return;
         }
+        var wish = target.closest('[data-wish]');
+        if (wish) {
+            var wanted = known[wish.closest('[data-id]').dataset.id];
+            var here = wish.dataset.wish === 'must' ? st.must : st.ban;
+            delete st.must[wanted.id]; delete st.ban[wanted.id];
+            here[wanted.id] = { id: wanted.id, name: wanted.name };
+            if (here === st.must && total() && !deck[wanted.id]) { put(wanted, 1); st.locks[wanted.id] = true; changed(); }
+            if (here === st.ban && deck[wanted.id]) { delete deck[wanted.id]; changed(); }
+            $('wishFound').hidden = true;
+            $('wishSearch').value = '';
+            tuned();
+            return;
+        }
+        var unwish = target.closest('[data-unwish]');
+        if (unwish) { delete st.must[unwish.dataset.unwish]; delete st.ban[unwish.dataset.unwish]; tuned(); return; }
 
         var theme = target.closest('[data-theme]');
         if (theme) {
@@ -1624,6 +2093,10 @@
         var id = holder ? holder.dataset.id : null;
         switch (act.dataset.act) {
             case 'toggle': toggle(id); break;
+            case 'open': st.open = st.open === String(id) ? '' : String(id); renderDeck(); break;
+            case 'lock': if (st.locks[id]) delete st.locks[id]; else st.locks[id] = true; renderDeck(); renderStepHead(); writeDraft(); break;
+            case 'swap': openSwap(id); break;
+            case 'part': autoBuild('part', st.step); break;
             case 'remove': delete deck[id]; changed(id); renderExtra(); break;
             case 'inc': bump(id, 1); break;
             case 'dec': bump(id, -1); break;
@@ -1661,14 +2134,15 @@
         tuned();
     });
     $('budget').addEventListener('change', function () { st.budget = this.value; tuned(); });
-    $('allowGc').addEventListener('change', function () { st.gc = this.checked; tuned(); });
+    $('totalBudget').addEventListener('change', function () { var value = Math.round(Number(this.value)); st.total = value >= 10 ? String(value) : ''; this.value = st.total; tuned(); });
 
     $('autoBtn').addEventListener('click', function () {
+        if (askPlan()) return;
         var amount = total();
-        if (!amount) { autoBuild(true); return; }
-        confirmBox('Gerar outra lista?', 'A lista tem ' + amount + ' carta(s). A lista nova substitui tudo o que está nela.', 'Gerar lista nova', function () { autoBuild(true); });
+        if (!amount) { autoBuild('new'); return; }
+        confirmNew(function () { autoBuild('new'); });
     });
-    $('fillBtn').addEventListener('click', function () { autoBuild(false); });
+    $('fillBtn').addEventListener('click', function () { autoBuild('fill'); });
     $('clearBtn').addEventListener('click', function () {
         confirmBox('Esvaziar a lista?', 'Todas as ' + total() + ' cartas saem da lista. O comandante continua.', 'Esvaziar', function () {
             deck = {};
@@ -1768,6 +2242,7 @@
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape') return;
         if ($('confirmModal').classList.contains('is-open')) closeConfirm();
+        else if ($('swapModal').classList.contains('is-open')) closeSwap();
         else root.classList.remove('deck-open');
     });
     window.addEventListener('popstate', function () { start(null); });
@@ -1796,7 +2271,7 @@
             var why = (item.why || []).map(function (text, index) {
                 return '<span class="why' + (item.named && index === 0 ? ' is-gain' : ' is-use') + '">' + E(text) + '</span>';
             }).join('') + (mine ? '<span class="why is-gain">Escolhido</span>' : '');
-            return '<a class="duo-item' + (item.named ? ' is-named' : '') + '" href="/decks/builder/?commander=' + CFG.commander.id + '&partner=' + item.id + theme + '" title="Comandar junto com ' + E(item.name) + '">' +
+            return '<a class="duo-item' + (item.named ? ' is-named' : '') + '" href="/decks/builder/?commander=' + CFG.commander.id + '&partner=' + item.id + theme + (CFG.folder ? '&pasta=' + CFG.folder.id : '') + '" title="Comandar junto com ' + E(item.name) + '">' +
                 '<span class="card-art">' + (item.img ? '<img src="' + E(item.img) + '" alt="' + E(item.name) + '" loading="lazy">' : blank(item.name)) + '</span>' +
                 '<span class="duo-name truncate">' + E(item.name) + '</span>' +
                 '<span class="duo-colors"><span class="mana-row">' + UI.pips(item.identity) + '</span>' + E(item.color_name) + '</span>' +
@@ -1824,8 +2299,9 @@
     function start(push) {
         var way = new URL(location.href).searchParams.get('modo') || '';
         if (EDITING && !WAY_OF[way]) way = 'guiada';
+        if (way === 'pronta' && !total() && !st.planTouched) way = '';   /* sem plano escolhido, volta para a pergunta */
         show(WAY_OF[way] || 'ask', way, push);
-        if (way === 'pronta' && !total() && push !== null) autoBuild(true);
+        if (way === 'pronta' && !total() && push !== null) autoBuild('new');
     }
 
     if (EDITING) {
@@ -1833,12 +2309,15 @@
         $('deckName').value = CFG.deck.name;
     } else {
         var draft = readDraft();
-        if (draft) load(draft.cards);
+        if (draft) { load(draft.cards); loadWish(draft.wish); }
+        if (CFG.folder) useFolder(true);
         $('deckName').value = (draft && draft.name) || SHORT;
     }
     renderTune();
     renderUsage();
     renderDeck();
+    loadPlans();
+    if (total()) askCheck();
     start(false);
 })();
 </script>
