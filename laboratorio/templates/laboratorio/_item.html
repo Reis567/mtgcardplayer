@@ -1,4 +1,4 @@
 <a class="panel panel-tight lb-item" href="{% url 'lab_experiment' x.id %}">
     <span><b>{{ x.deck_name }}</b><small>{% if show_owner %}{{ x.owner.nickname }}, {% endif %}{{ x.created_at|date:"d/m H:i" }} · {{ x.get_mode_display }} · {{ x.level_text }} · {{ x.games_total }} partidas{% if x.baseline_id %} · nova versão{% endif %}</small></span>
-    <span class="lb-item-end">{% if x.summary %}{% if x.summary.games %}{{ x.summary.rate_text }} de vitórias<small>entre {{ x.summary.low_text }} e {{ x.summary.high_text }}</small>{% else %}Sem vencedores{% endif %}{% else %}{{ x.get_status_display }}<small>{{ x.done }} de {{ x.games_total }} partidas</small>{% endif %}</span>
+    <span class="lb-item-end">{% if x.summary %}{% if x.summary.games %}{% if x.summary.early %}{{ x.summary.wins }} de {{ x.summary.games }}, pouco para concluir{% else %}{{ x.summary.rate_text }} de vitórias{% endif %}<small>entre {{ x.summary.low_text }} e {{ x.summary.high_text }}</small>{% else %}Sem vencedores{% endif %}{% else %}{{ x.get_status_display }}<small>{{ x.done }} de {{ x.games_total }} partidas</small>{% endif %}</span>
 </a>

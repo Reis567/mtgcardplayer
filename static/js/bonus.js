@@ -85,27 +85,60 @@ const BN = (function () {
     // Outra janela aberta (lembretes, Auto-Pay, combate, confirmacao): a pergunta que abre sozinha espera a vez dela.
     // No celular todas usam o mesmo lugar; no computador so importa se uma cobrir a outra.
     const OTHERS = '.ap-panel, .cf-dialog, .bt-panel';
+    const boxes = () => [...document.querySelectorAll(OTHERS)].map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
+    const covers = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const onePlace = () => document.body.classList.contains('tq-one');
     function busy(root) {
-        const open = [...document.querySelectorAll(OTHERS)].map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
-        if (document.body.classList.contains('tq-one')) return open.length > 0;
-        if (!root) return false;
-        const mine = root.getBoundingClientRect();
-        return open.some(box => box.left < mine.right && box.right > mine.left && box.top < mine.bottom && box.bottom > mine.top);
+        const open = boxes();
+        if (onePlace()) return open.length > 0;
+        return !!root && open.some(box => covers(box, root.getBoundingClientRect()));
+    }
+
+    // Ceder e reabrir nunca viram um laco: quem cede guarda o lugar e o retrato das janelas abertas, e so tenta de
+    // novo quando esse retrato muda e o lugar fica livre: no maximo uma tentativa por mudanca de janela.
+    // Quem observa a pagina so fecha; reabrir e sempre depois, num temporizador unico.
+    let gave = null;         // { box, seen }
+    const picture = () => boxes().map(box => [box.left, box.top, box.width, box.height].map(Math.round).join()).join('|');
+    function yieldPlace(root) {
+        gave = { box: root.getBoundingClientRect(), seen: picture() };
+    }
+
+    function placeFree() {
+        if (gave) {
+            const now = picture();
+            if (now === gave.seen || (!onePlace() && boxes().some(box => covers(box, gave.box)))) return false;
+            gave = null;
+        }
+        return !busy();
+    }
+
+    let retry = 0;
+    function later(ms = 40) {
+        if (retry) return;
+        retry = setTimeout(() => {
+            retry = 0;
+            try { nextInQueue(); nextChoice(); } catch (err) { console.error(err); }
+            // alguem na fila: confere de vez em quando, porque uma janela pode fechar sem sair da pagina
+            if (!pick && !panel && (queue.length || asked.length)) later(400);
+        }, ms);
     }
 
     function giveWay() {
         if (pick && pick.auto && busy(pick.root)) {
+            yieldPlace(pick.root);
             queue.unshift(pick.id);
             closePick(false);
         }
         if (panel && panel.auto && busy(panel.root)) {
+            yieldPlace(panel.root);
             asked.unshift(panel.id);
             panel.root.remove();
             panel = null;
         }
+        if (!pick && !panel && (queue.length || asked.length)) later();
     }
     new MutationObserver(() => {
-        try { giveWay(); nextInQueue(); nextChoice(); } catch (err) { console.error(err); }
+        try { giveWay(); } catch (err) { console.error(err); }
     }).observe(document.body, { childList: true });
 
     function closePick(next = true) {
@@ -114,11 +147,11 @@ const BN = (function () {
         pick = null;
         document.body.classList.remove('bn-picking', 'attach-mode', 'as-aiming');
         document.querySelectorAll('.card.as-can, .card.bn-can').forEach(el => el.classList.remove('as-can', 'bn-can'));
-        if (next) setTimeout(() => { nextInQueue(); nextChoice(); }, 0);
+        if (next) later(0);
     }
 
     function nextInQueue() {
-        while (!pick && !panel && queue.length && !busy()) {
+        while (!pick && !panel && queue.length && placeFree()) {
             const card = myCard(queue.shift());
             if (!card || !attaches(card) || hostOf(card.id) || !hostsFor(card).length) continue;
             openPick(card.id, true);
@@ -295,6 +328,7 @@ const BN = (function () {
         if (before) fieldOf(mySeat).forEach(card => { if (!before.has(card.id) && (ptOf(card.id) || {}).ask && !ptOf(card.id).pick && !asked.includes(card.id)) asked.push(card.id); });
         if (panel) paintPanel();
         nextChoice();
+        if (!pick && !panel && (queue.length || asked.length)) later(400);
     }
 
     // Aura sem ninguem: marca discreta; a minha abre a escolha com um toque
@@ -513,7 +547,7 @@ const BN = (function () {
         if (!panel) return;
         panel.root.remove();
         panel = null;
-        setTimeout(() => { nextInQueue(); nextChoice(); }, 0);
+        later(0);
     }
 
     function openPanel(kind, id, extra) {
@@ -632,7 +666,7 @@ const BN = (function () {
     window.addEventListener('keydown', e => { if (e.key === 'Escape' && panel) { e.stopPropagation(); closePanel(); } }, true);
 
     function nextChoice() {
-        while (!panel && !pick && asked.length && !busy()) {
+        while (!panel && !pick && asked.length && placeFree()) {
             const id = asked.shift(), now = ptOf(id);
             if (myCard(id) && now && now.ask && !now.pick) { openPanel('choice', id, { auto: true }); return giveWay(); }
         }

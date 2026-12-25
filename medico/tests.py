@@ -340,6 +340,13 @@ class PageTests(DoctorCase):
         self.assertRedirects(self.page(), reverse('medico') + '?sumiu=1')
         self.assertContains(self.client.get(reverse('medico') + '?sumiu=1'), 'id="mdGone"')
 
+    def test_deck_de_draft_fica_de_fora(self):
+        deck = Deck.objects.create(owner=self.profile, name='Meu draft', format='limited', color_identity='G')
+        self.assertRedirects(self.page(deck), reverse('medico') + '?sumiu=1')
+        self.assertNotContains(self.client.get(reverse('medico')), 'Meu draft')
+        self.assertEqual(self.post('medico_copiar', {}, deck).status_code, 404)
+        self.assertEqual(self.post('medico_trocar', {'in': '1'}, deck).status_code, 404)
+
     def test_sem_indice_a_pagina_abre(self):
         from unittest import mock
         with mock.patch('medico.lista.S.get_index', return_value=None):

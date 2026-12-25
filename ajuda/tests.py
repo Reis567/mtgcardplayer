@@ -26,7 +26,7 @@ ROOT = Path(settings.BASE_DIR)
 SOURCES = (
     'game/templates/game/*.html', 'static/js/*.js', 'lobby/templates/lobby/*.html', 'decks/templates/decks/*.html',
     'accounts/templates/accounts/*.html', 'engine/assist/__init__.py', 'engine/bot/__init__.py', 'lobby/solo.py',
-    'realtime/consumers.py', 'game/history.py',
+    'realtime/consumers.py', 'game/history.py', 'draft/templates/draft/*.html', 'templates/includes/navbar.html',
 )
 LETTER = 'A-Za-zÀ-ÿ0-9'
 

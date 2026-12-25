@@ -35,6 +35,9 @@ BANNED = {
     'Jihad', 'Imprison', 'Crusade',
 }
 BAD_LAYOUTS = {'token', 'double_faced_token', 'emblem', 'art_series', 'planar', 'scheme', 'vanguard', 'front_card', 'host', 'augment'}
+JOKE_SETS = {'ugl', 'unh', 'ust', 'unf', 'und'}
+# So funcionam com o draft de Conspiracy na mao, com adesivos, ingressos ou atracoes: nada disso existe na mesa
+_NO_TABLE = re.compile(r'\bdraft(ed|ing|s)?\b|\bstickers?\b|\btickets?\b|\battractions?\b|\{tk\}|\bcontraptions?\b', re.I)
 _BAD_TYPE = re.compile(r'\b(Conspiracy|Dungeon|Stickers|Attraction|Contraption|Token|Emblem|Plane|Phenomenon|Scheme|Vanguard|Card)\b|^Hero$')
 
 
@@ -117,18 +120,20 @@ def build_cards(today=None, reads=True, progress=None):
     groups = defaultdict(list)
     skipped = set()
     rows = Card.objects.filter(digital=False).exclude(oracle_id=None).order_by().values_list(
-        'id', 'oracle_id', 'released_at', 'rarity', 'is_variant', 'is_primary', 'commander_legal', 'name', 'layout', 'type_line', 'mana_cost')
-    for pk, oracle, released, rarity, variant, primary, legal, name, layout, type_line, cost in rows.iterator(chunk_size=5000):
+        'id', 'oracle_id', 'released_at', 'rarity', 'is_variant', 'is_primary', 'commander_legal', 'name', 'layout', 'type_line', 'mana_cost', 'set_code')
+    for pk, oracle, released, rarity, variant, primary, legal, name, layout, type_line, cost, code in rows.iterator(chunk_size=5000):
         if released is None or released > today or oracle in skipped:
             continue
         if legal == 'not_legal' or not fits_pack({'name': name, 'layout': layout, 'type_line': type_line, 'mana_cost': cost}) \
                 or (type_line or '').startswith('Basic'):
             skipped.add(oracle)
             continue
-        groups[oracle].append((pk, oracle, released, rarity, variant, primary))
+        groups[oracle].append((pk, oracle, released, rarity, variant, primary, code))
     chosen = {}
     for oracle, prints in groups.items():
         first = min(prints, key=lambda row: (row[2], row[4], row[0]))
+        if first[6] in JOKE_SETS:
+            continue
         plain = [row for row in prints if not row[4]] or prints
         original = min(plain, key=lambda row: (row[2], row[0]))
         rarity = original[3] if original[3] in RARITIES else 'rare'
@@ -155,7 +160,8 @@ def build_cards(today=None, reads=True, progress=None):
             made.append(DraftCard(
                 oracle_id=oracle, card_id=card.pk, first_id=original, name=card.name, year=released.year, released=released, rarity=rarity,
                 pauper=pauper, colors=sheet.colors, identity=sheet.identity, cmc=sheet.cmc, role=sheet.role, score=sheet.score,
-                usable=not sheet.basic, bot_ok=sheet.bot_ok, tribes=_bars(own, 200), cares=_bars(cares, 300)))
+                usable=not sheet.basic and not _NO_TABLE.search((card.oracle_text or '').replace(card.name, '')), bot_ok=sheet.bot_ok,
+                tribes=_bars(own, 200), cares=_bars(cares, 300)))
         if progress:
             progress(min(start + 400, len(ids)), len(ids))
     # Em pedacos pequenos, cada um na sua transacao: a mesa de quem esta jogando nunca espera por isto mais que um instante.

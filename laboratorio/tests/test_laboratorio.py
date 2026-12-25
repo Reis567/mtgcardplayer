@@ -45,6 +45,13 @@ class LabBase(FilaBase):
             experiment=experiment, number=start + n, result=result, seconds=5,
             data={**base, 'foes': lists.seating(experiment, start + n)[1], **data}) for n, result in enumerate(results)])
 
+    def finished(self, results, **kwargs):
+        made = self.ask()
+        self.fake(made, results, **kwargs)
+        Experiment.objects.filter(pk=made.pk).update(status='done')
+        made.refresh_from_db()
+        return made
+
 
 class SimularTests(LabBase):
     def test_partida_de_verdade_de_ponta_a_ponta(self):
@@ -238,15 +245,8 @@ class PedirTests(LabBase):
 
 
 class RelatorioTests(LabBase):
-    def finished(self, results, **kwargs):
-        made = self.ask()
-        self.fake(made, results, **kwargs)
-        Experiment.objects.filter(pk=made.pk).update(status='done')
-        made.refresh_from_db()
-        return made
-
     def test_poucas_partidas_nunca_concluem(self):
-        out = report.build(self.finished(['win'] * 19))
+        out = report.build(self.finished(['win'] * 14))
         self.assertTrue(out['early'])
         self.assertEqual(out['overall']['verdict'], '')
 
@@ -336,6 +336,17 @@ class PaginasTests(LabBase):
             answer = self.client.post(reverse('lab'), self.form(**wrong))
             self.assertContains(answer, text, status_code=400)
         self.assertFalse(Experiment.objects.exists())
+
+    def test_teste_que_terminou_com_poucas_partidas_nao_promete_mais(self):
+        """Acabou com 14 vencedores: nem percentual solto, nem 'ate agora'. Com 19 (uma sem vencedor) ja conclui."""
+        few = self.finished(['win'] * 14 + ['none'] * 6)
+        page = self.client.get(reverse('lab_experiment', args=[few.pk]))
+        self.assertContains(page, 'É pouco para concluir')
+        self.assertNotContains(page, 'até agora')
+        self.assertNotContains(page, 'Leva vantagem')
+        self.assertContains(self.client.get(reverse('lab')), '14 de 14, pouco para concluir')
+        most = self.finished(['win'] * 18 + ['loss'] + ['none'])
+        self.assertContains(self.client.get(reverse('lab_experiment', args=[most.pk])), 'ganha mais do que perde')
 
     def test_ao_vivo_so_manda_o_que_mudou(self):
         made = self.ask()

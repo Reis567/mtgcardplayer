@@ -80,6 +80,8 @@ def create_match_game(entries, *, best_of, game_number, first_seat=None, source=
         MATCH_KEY: match,
         # Quem comeca ja vem decidido (sorteio do servidor ou escolha de quem perdeu): a mesa nao sorteia de novo
         'start': {'seat': first, 'roll': None, 'rolls': {}, 'by': None, 'count': 0},
+        # Ninguem controlava nada antes do primeiro turno (enjoo de invocacao: engine/bot/view.newcomers)
+        'steady': {'turn': 1, 'ids': []},
     }
     bots = {str(seat): {'level': profile.bot_level or 'medio'}
             for seat, (profile, _deck) in enumerate(entries) if profile.is_bot}
