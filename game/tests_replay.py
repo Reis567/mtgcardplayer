@@ -305,7 +305,7 @@ class ReplayPageTests(ReplayBase):
         data = self.data(self.client.get(reverse('game_replay', args=[self.game.id])))
         texts = [play[1] for turn in data['turns'] for play in turn['plays']]
         nick = self.a.player.nickname
-        self.assertIn(f'{nick} moveu {card.card.name} da mão para o campo', texts)
+        self.assertIn(f'{nick} conjurou {card.card.name}', texts)
         self.assertIn(f'{nick} moveu {card.card.name} do campo para o cemitério', texts)
         self.assertFalse([text for text in texts if re.search(r'\b(hand|battlefield|graveyard|library|exile)\b', text)], texts)
         # O texto que nao e de mudanca de zona passa como esta

@@ -566,14 +566,14 @@ class CardAutocompleteView(View):
 
         if request.GET.get('commander'):
             from . import commanders
-            found = commanders.suggest(q)
-            maybe = bool(found) and not commanders.name_hits(found[0], q)
+            found = commanders.suggest_why(q)
+            maybe = bool(found) and found[0][1] == 'Nome parecido'
             return JsonResponse({'results': [{
                 'id': entry['id'], 'name': entry['name'], 'mana_cost': entry['mana_cost'],
                 'type_line': entry['type_line'], 'image_small': (entry['image'] or '').replace('/normal/', '/small/'),
-                'color_identity': entry['identity'], 'name_pt': commanders.name_pt(entry),
+                'color_identity': entry['identity'], 'name_pt': commanders.name_pt(entry), 'note': note,
                 **({'maybe': True} if maybe else {}),
-            } for entry in found]})
+            } for entry, note in found]})
 
         # Uma linha por carta (so as impressoes principais): o nome exato, os nomes que abrem
         # com o texto e os que o contem, em ingles ou em portugues; dentro de cada grupo, as

@@ -165,7 +165,7 @@ class ReportTests(DoctorCase):
         for piece in ('id="mdTop"', 'id="mdTiles"', 'data-exam="ritmo"', 'data-exam="funcoes"', 'data-exam="respostas"', 'data-exam="plano"',
                       'data-exam="comandante"', 'data-exam="vitoria"', 'data-exam="forca"', 'id="mdModel"', 'id="mdNoLab"'):
             self.assertContains(page, piece)
-        self.assertNotContains(page, 'data-pasta-card')
+        self.assertContains(page, 'data-pasta-card')
         self.assertEqual(sum(row[1] for row in page.context['model']['cards']), 99)
 
     def test_dois_comandantes_entram_no_modelo(self):

@@ -24,7 +24,7 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Count, Max
 
-from . import funcoes
+from . import deckfit, funcoes
 from .commander_archetypes import ARCHETYPES, BY_ID, score
 from .commanders import rules_text
 from .models import Card
@@ -436,6 +436,7 @@ def build_index(progress=None):
     cards = []
     basics = {}
     traits = {}
+    fit = {}
     empty = ()
     interned = {}
     done = 0
@@ -484,6 +485,15 @@ def build_index(progress=None):
             found = card_traits(flags, roles, role_text, front_type)
             if found:
                 traits[row['id']] = found
+            what = (
+                deckfit.needs(role_text, False, flags & F_ARTIFACT, flags & F_ENCHANTMENT, flags & F_EQUIPMENT, flags & F_AURA, flags & F_VEHICLE),
+                deckfit.gives(role_text, flags & F_INSTANT, flags & F_SORCERY, flags & F_ARTIFACT, flags & F_ENCHANTMENT,
+                              flags & F_EQUIPMENT, flags & F_AURA, flags & F_PLANESWALKER, flags & F_VEHICLE),
+                deckfit.avoided(role_text, roles & ROLE_TUTOR),
+                deckfit.wins(role_text, int(row['cmc'] or 0)),
+            )
+            if any(what):
+                fit[row['id']] = what
 
         types = empty
         if flags & F_LAND:
@@ -508,6 +518,7 @@ def build_index(progress=None):
         'cards': cards,
         'basics': basics,
         'traits': traits,
+        'fit': fit,
         'has_rank': any(r[R_RANK] for r in cards),
         'built': time.time(),
     }
@@ -520,7 +531,7 @@ def _signature():
 
 def _code_version():
     digest = hashlib.sha1()
-    for name in ('synergy.py', 'commander_archetypes.py', 'funcoes.py', 'leitura.py'):
+    for name in ('synergy.py', 'commander_archetypes.py', 'deckfit.py', 'funcoes.py', 'leitura.py'):
         digest.update((Path(__file__).parent / name).read_bytes())
     return digest.hexdigest()[:16]
 

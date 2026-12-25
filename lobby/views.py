@@ -102,6 +102,7 @@ class LobbyListView(View):
 
     def get(self, request):
         from game.history import SOLO_KIND, counted_q, delete_mode, purge_finished_tests
+        from game.insights import standing_key
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
@@ -178,7 +179,8 @@ class LobbyListView(View):
         ranking = list(PlayerProfile.people().annotate(
             played=Count('gameplayer', filter=decided),
             won=Count('gameplayer', filter=decided & Q(gameplayer__has_won=True)),
-        ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
+        ).filter(played__gt=0))
+        ranking.sort(key=lambda row: standing_key(row.won, row.played, row.nickname))   # a mesma regra do Grupo
         me = next((row for row in ranking if row.id == player.id), None)
 
         recent_games = list(Game.objects.counted().filter(

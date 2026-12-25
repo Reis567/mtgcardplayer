@@ -248,6 +248,8 @@ def _acts(item):
                 return (action,)
         if data.get('resolve') == 'stay':   # MAGICA
             return ('resolve_spell',)
+        if data.get('by_hand'):   # DUELO
+            return ('bot_block',)
         return ('mana_pool',) if 'mana_pool' in data and 'emptied' not in data else None
     if kind == 'zone_change' and data.get('resolve'):   # MAGICA
         return ('resolve_spell',)
@@ -272,6 +274,7 @@ def _acts(item):
     return {
         'tap': ('tap_card',), 'untap': ('tap_card',), 'untap_all': ('untap_all',),
         'turn_change': ('next_turn', 'next_phase'), 'put_top': ('put_top',), 'put_bottom': ('put_bottom',),
+        'damage': ('bot_block',) if 'attacker' in data else None,   # DUELO
         'attack': ('declare_attack',), 'cast_spell': ('autopay_confirm',) if data.get('autopay') else None,
     }.get(kind)
 
@@ -309,6 +312,8 @@ def undo_plan(items):
             start = max(0, index - span)
             while start < index and items[start]['by'] != who:
                 start += 1
+        elif acts == ('bot_block',):     # DUELO: a vida que mudou antes da linha do combate
+            alone, start = True, max(0, index - int(data.get('lines') or 0))
         elif acts == ('declare_attack',) and index and items[index - 1]['by'] == who and \
                 items[index - 1]['type'] == 'phase_change' and items[index - 1]['data'].get('to') == 'combat_attackers':
             start = index - 1

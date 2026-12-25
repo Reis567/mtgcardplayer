@@ -212,7 +212,7 @@ class AutopayPaymentTests(AutopayBase):
         texts = self.log_texts()
         nick = self.a.player.nickname
         self.assertEqual(sum(1 for text in texts if text == f'{nick} virou Forest'), 3)
-        self.assertIn(f'{nick} moveu Cultivate de hand para battlefield', texts)
+        self.assertIn(f'{nick} conjurou Cultivate', texts)
         summary = [text for text in texts if 'com o Auto-Pay' in text]
         self.assertEqual(len(summary), 1)
         self.assertIn('pagou {2}{G} por Cultivate', summary[0])

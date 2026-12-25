@@ -2231,6 +2231,8 @@
     <link rel="stylesheet" href="{% asset 'css/portugues.css' %}">
     <script src="{% asset 'js/portugues.js' %}"></script>
     <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
 </head>
@@ -6293,8 +6295,8 @@
             // Store current selection before modifying (for double-click)
             preClickSelection = new Set(selectedCards);
 
-            // Shift+click for multi-select
-            if (e.shiftKey && isMe) {
+            // Shift+click for multi-select. No combate da minha vez o clique ja soma, para montar o ataque
+            if ((e.shiftKey || (isMyTurn() && /^combat/.test(gameState.current_phase || ''))) && isMe) {
                 if (selectedCards.has(cardId)) {
                     selectedCards.delete(cardId);
                 } else {
@@ -6603,8 +6605,8 @@
                 { divider: true },
                 { label: 'Ver toda biblioteca', action: "sendAction('view_library'); hideContextMenu();" },
                 { label: 'Embaralhar', action: "sendAction('shuffle_library'); animateShuffle(); hideContextMenu();" },
-                { divider: true },
-                { label: mulliganLabel, action: "performMulligan(); hideContextMenu();" },
+                // depois da primeira rodada nao ha mao inicial para trocar
+                ...(Number(gameState.turn_number) <= gameState.players.length ? [{ divider: true }, { label: mulliganLabel, action: "performMulligan(); hideContextMenu();" }] : []),
             ]);
         }
 
@@ -13871,6 +13873,10 @@
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
+    {# FIM: resumo e "Jogar de novo com a turma" na tela de fim da partida entre pessoas #}
+    <script src="{% asset 'js/fim.js' %}"></script>
+    {# CAMPO: cartas do tamanho que a fileira permite e o campo de um jogador em tamanho grande #}
+    <script src="{% asset 'js/campo.js' %}"></script>
     {# MESA-LIMITADA: tela da partida de draft; ajusta o que os scripts acima desenharam, por isso vem por ultimo #}
     {% if game.kind == 'draft' %}<script src="{% asset 'js/mesa_limitada.js' %}"></script>{% endif %}
 </body>

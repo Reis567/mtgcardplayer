@@ -1132,28 +1132,163 @@ def section_head(section, tribe, count, index=None):
             'text': 'Não são %s: servem para qualquer tribo, porque deixam você escolher o tipo ou contam como todos.' % plural}
 
 
+# Palavras que o jogador digita -> estilo de cards.commander_archetypes (alem dos nomes dos proprios planos)
+STYLE_WORDS = {
+    'encantamento': 'enchantress', 'enchantment': 'enchantress', 'cemiterio': 'graveyard', 'graveyard': 'graveyard', 'reanimator': 'reanimator',
+    'reanimar': 'reanimator', 'sacrificio': 'aristocrats', 'aristocrats': 'aristocrats', 'ficha': 'tokens', 'token': 'tokens',
+    'marcador': 'counters', 'marcadore': 'counters', 'counter': 'counters', 'artefato': 'artifacts', 'artifact': 'artifacts',
+    'equipamento': 'equipment', 'equipment': 'equipment', 'voltron': 'voltron', 'magica': 'spellslinger', 'magia': 'spellslinger',
+    'spellslinger': 'spellslinger', 'terreno': 'lands', 'land': 'lands', 'landfall': 'lands', 'vida': 'lifegain', 'lifegain': 'lifegain',
+    'mill': 'mill', 'triturar': 'mill', 'descarte': 'discard', 'discard': 'discard', 'roubar': 'theft', 'roubo': 'theft', 'theft': 'theft',
+    'veneno': 'infect', 'infect': 'infect', 'poison': 'infect', 'blink': 'blink', 'stax': 'stax', 'prisao': 'pillowfort', 'pillowfort': 'pillowfort',
+    'caos': 'chaos', 'chaos': 'chaos', 'tesouro': 'treasure', 'treasure': 'treasure', 'planeswalker': 'superfriends', 'superfriend': 'superfriends',
+    'veiculo': 'vehicles', 'vehicle': 'vehicles', 'tribal': 'tribal', 'ramp': 'ramp', 'rampa': 'ramp', 'compra': 'draw', 'draw': 'draw',
+    'clone': 'clones', 'copia': 'clones', 'voadore': 'flyers', 'voador': 'flyers', 'storm': 'storm', 'combo': 'combo', 'politica': 'politics',
+    'monarca': 'monarch', 'saga': 'sagas', 'aura': 'auras', 'wheel': 'wheels', 'burn': 'burn', 'controle': 'control', 'control': 'control',
+    'energia': 'energy', 'energy': 'energy', 'proliferar': 'proliferate', 'proliferate': 'proliferate', 'aggro': 'aggro', 'lendaria': 'legends',
+    'cascata': 'cascade', 'cascade': 'cascade', 'masmorra': 'dungeon', 'dungeon': 'dungeon', 'goad': 'goad', 'ninjutsu': 'saboteur',
+}
+_names_ready = {'built': None, 'rows': [], 'words': {}}
+
+
+def _name_rows(index):
+    """[(comandante, nome sem acento, palavras)] e {palavra: posicoes}, prontos uma vez por indice."""
+    if _names_ready['built'] is not index['entries']:
+        rows, words = [], {}
+        for entry in index['entries']:
+            if entry['kind'] == 'background' or entry['legal'] == 'not_legal':
+                continue
+            name = fold(entry['name'])
+            parts = re.findall(r'[a-z0-9]+', name.replace("'", ''))
+            for part in parts:
+                words.setdefault(part, []).append(len(rows))
+            rows.append((entry, name, parts, ''.join(parts)))
+        _names_ready.update(built=index['entries'], rows=rows, words=words)
+    return _names_ready['rows'], _names_ready['words']
+
+
+def _similar_words(token, words, cutoff=0.72):
+    """{palavra dos nomes: semelhanca} para um termo digitado errado."""
+    matcher = difflib.SequenceMatcher(None, '', token)   # o segundo texto fica pronto: comparar varios e rapido
+    found = {}
+    for word in words:
+        best = 0.0
+        for candidate, cut in ((word, 0.0), (word[:len(token) + 1], 0.06)):
+            if cut and candidate == word:
+                continue
+            if 2.0 * min(len(candidate), len(token)) / (len(candidate) + len(token)) < cutoff:
+                continue
+            matcher.set_seq1(candidate)
+            if matcher.quick_ratio() >= cutoff:
+                best = max(best, matcher.ratio() - cut)
+        if best >= cutoff:
+            found[word] = best
+    return found
+
+
+def _word_means(token, index):
+    """(tribo, estilo, cores) que uma palavra digitada quer dizer; vazio no que nao for."""
+    forms = index['tribe_forms']
+    singular = token[:-1] if token.endswith('s') and len(token) > 3 else token
+    tribe = resolve_tribe(token, index) if token in forms or singular in forms or len(token) >= 5 else ''
+    if tribe and token not in forms and singular not in forms:
+        # Palavra parecida com tribo so vale quando muda o fim (plural em portugues), nao por erro de digitacao
+        tribe = tribe if any(form[:4] == token[:4] for form in forms if forms[form] == tribe) else ''
+    style = STYLE_WORDS.get(token) or STYLE_WORDS.get(singular) or ''
+    colors = next((key for key, name in IDENTITY_NAMES.items() if fold(name) == token), None)
+    return tribe, style, colors
+
+
+def _by_portuguese(query, index, limit):
+    """Comandantes pelo nome em portugues, quando o app tem esses nomes (cards.portugues)."""
+    try:
+        from . import portugues
+        ids = portugues.match_names(query, 900)       # os comandantes podem vir depois de muitas cartas
+    except Exception:  # noqa: BLE001 - sem os nomes em portugues a busca segue pelos em ingles
+        return []
+    order = {str(oracle): place for place, oracle in enumerate(ids)}
+    found = {}
+    for card_id, oracle in Card.objects.filter(oracle_id__in=ids).values_list('id', 'oracle_id'):
+        entry = index['by_id'].get(card_id)
+        if entry is not None:
+            found.setdefault(id(entry), (order[str(oracle)], entry))
+    return [entry for _, entry in sorted(found.values(), key=lambda pair: pair[0])]
+
+
 def suggest(query, limit=12):
-    """Autocompletar de comandantes: comeca com o texto, depois contem, depois parecido."""
+    """Comandantes para o que foi digitado: nome, nome em portugues, tribo ("elfos"), estilo ("cemiterio"), cor
+    ("golgari"), e misturas ("yuriko ninja", "elfos verde"). Erro de digitacao no nome por ultimo.
+    """
+    return [entry for entry, _ in suggest_why(query, limit)]
+
+
+def suggest_why(query, limit=12):
+    """[(comandante, por que apareceu)]; o motivo e vazio quando foi pelo nome."""
     index = get_index()
-    folded = fold(query).strip()
+    folded = ' '.join(fold(query).split())
     if len(folded) < 2:
         return []
-    usable = [e for e in index['entries'] if e['kind'] != 'background' and e['legal'] != 'not_legal']
-    tokens = folded.split()
-    close = {name: place for place, name in portugues.names_en(query)}      # PORTUGUES
-    starts, contains = [], []
-    for entry in usable:
-        name = fold(entry['name'])
-        if name.startswith(folded) or close.get(entry['name'], 9) <= 1:
-            starts.append(entry)
-        elif all(token in name for token in tokens) or entry['name'] in close:
-            contains.append(entry)
-    by_popularity = lambda e: (e['rank'] or 10 ** 9, e['name'])  # noqa: E731
-    found = sorted(starts, key=by_popularity) + sorted(contains, key=by_popularity)
-    if len(found) < 3:
-        seen = {id(e) for e in found}
-        near = fuzzy_names if found else near_names     # PORTUGUES
-        found += [e for e in near(usable, query, limit) if id(e) not in seen]
+    rows, words = _name_rows(index)
+    tokens = re.findall(r'[a-z0-9]+', folded.replace("'", ''))
+    if not tokens:
+        return []
+    glued = ''.join(tokens)
+    means = {token: _word_means(token, index) if len(token) >= 3 else ('', '', None) for token in tokens}
+    groups = []
+    for entry, name, parts, joined in rows:
+        if name.startswith(folded):
+            groups.append((0, entry, ''))
+            continue
+        kind = means[tokens[0]] if len(tokens) == 1 else ('', '', None)
+        if all(any(part.startswith(token) for part in parts) for token in tokens) and (
+                not kind[0] or tribe_section(entry, kind[0]) == 'lead'):
+            groups.append((1, entry, ''))
+            continue
+        if len(glued) >= 4 and glued in joined:
+            groups.append((1, entry, ''))
+            continue
+        why, named = [], 0
+        for token in tokens:
+            tribe, style, colors = means[token]
+            if len(token) >= 3 and any(part.startswith(token) for part in parts):
+                named += 1
+            elif tribe and tribe_section(entry, tribe) in ('lead', 'is'):
+                why.append((0 if tribe_section(entry, tribe) == 'lead' else 1, 'Tribo: ' + tribe_names(tribe, index)[1]))
+            elif style and entry['scores'].get(style, 0) >= 3:
+                why.append((0, 'Estilo: ' + BY_ID[style]['name']))
+            elif colors is not None and entry['colors'] == colors:
+                why.append((0, IDENTITY_NAMES[colors]))
+            else:
+                break
+        else:
+            groups.append((4 if kind[0] and named else 2 if named else 3 + max(place for place, _ in why), entry, ', '.join(text for _, text in why)))
+            continue
+        if all(token in name for token in tokens):
+            groups.append((5, entry, ''))
+    best = min((group for group, _, _ in groups), default=9)
+    groups.sort(key=lambda row: (row[0], row[1]['rank'] or 10 ** 9, row[1]['name']))
+    found = [(entry, why) for _, entry, why in groups]
+    seen = {id(entry) for entry, _ in found}
+    if best > 1:
+        extra = [(entry, '') for entry in _by_portuguese(query, index, limit) if id(entry) not in seen]
+        seen |= {id(entry) for entry, _ in extra}
+        found = extra + found if best > 2 else found + extra
+    # Nome digitado errado: so quando nada bateu de verdade
+    if best >= 5 or not found:
+        # PORTUGUES: as duas linguas, a letra trocada e o espaco esquecido (cards.typo)
+        close = {entry['name']: entry for entry, _, _, _ in rows}
+        extra = [(close[name], 'Nome parecido') for name in typo.closest(query, limit, close) if id(close[name]) not in seen]
+        seen |= {id(entry) for entry, _ in extra}
+        found = extra + found
+        scored = {}
+        long = [token for token in tokens if len(token) >= 3]
+        for token in long:
+            for word, value in _similar_words(token, words).items():
+                for place in words[word]:
+                    scored.setdefault(place, {})[token] = max(value, scored.get(place, {}).get(token, 0))
+        close = [(-sum(hits.values()), rows[place][0]) for place, hits in scored.items() if len(hits) == len(long)]
+        close.sort(key=lambda pair: (pair[0], pair[1]['rank'] or 10 ** 9, pair[1]['name']))
+        found += [(entry, 'Nome parecido') for _, entry in close[:limit] if id(entry) not in seen]
     return found[:limit]
 
 
@@ -1168,14 +1303,6 @@ def token_word(folded):
 def token_words():
     """PORTUGUES: {tipo de criatura em portugues, sem acento: em ingles}."""
     return _PT_WORDS
-
-
-def name_hits(entry, query):
-    """PORTUGUES: o que foi digitado esta no nome do comandante, em uma das linguas?
-    Senao ele veio por ter nome parecido."""
-    shown = portugues.fold(entry['name']) + ' ' + portugues.fold(name_pt(entry))
-    return all(word in shown for word in portugues.fold(query).split()) or entry['name'] in {
-        name for _place, name in portugues.names_en(query)}
 
 
 def near_names(entries, query, limit):
