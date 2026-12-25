@@ -14,6 +14,7 @@
     let state = null, phase = '', skew = 0;
     let selected = null;          // token da carta marcada no pacote
     let packKey = '';             // pacote na tela ("numero-escolha")
+    let wanted = null;            // escolha confirmada pela pessoa: se a rede cair no envio, vai de novo na volta
     let sent = null;              // escolha enviada e ainda nao confirmada
     let opening = null;           // pacote fechado esperando ser aberto (numero)
     let poolBy = load('poolBy', 'cost'), buildBy = load('buildBy', 'cost');
@@ -66,6 +67,7 @@
             clearInterval(polling); polling = 0;
             if (back && Date.now() - downSince > 1500) UI.toast('Conexão de volta. Está tudo como você deixou.', 'ok');
             downSince = 0;
+            if (wanted) { wanted.again = true; clearSent(); }
             if (build.dirty) pushBuild(true);
         } else {
             downSince = Date.now();
@@ -113,7 +115,7 @@
             if (data.ok === false || data.error) refused({ message: data.error || data.message, code: data.code });
         }).catch(() => {
             if (message.type === 'select' || message.type === 'build') return;     // vai de novo sozinho
-            refused({ message: 'Sem conexão agora. Tente de novo em instantes.' });
+            refused({ message: message.type === 'pick' ? 'Sem conexão. Sua escolha vai sozinha quando ela voltar.' : 'Sem conexão agora. Tente de novo em instantes.' });
         }));
     }
 
@@ -121,6 +123,7 @@
         if (data.code === 'gone') { gone = true; showGone(); return; }
         if (data.code === 'login') { gone = true; UI.toast('Sua sessão expirou. Entre de novo para continuar.', 'error', 4000); setTimeout(() => location.reload(), 1800); return; }
         const wasPick = !!sent;
+        if (data.code) wanted = null;      // o servidor respondeu que nao; sem codigo foi so a rede
         if (data.action === 'hint' || data.action === 'advice') { if (data.code !== 'phase') UI.toast(data.message, 'error', 4000); return; }
         if (data.code === 'wait' || data.code === 'away') { UI.toast(data.message, 'info', 4000); return; }
         clearSent();
@@ -174,6 +177,7 @@
         if (prev) news(prev);
         drawPaused();
         tick();
+        if (wanted && wanted.again && phase === 'drafting') pick(wanted.token);      // a rede caiu no envio
     }
 
     /* O que mudou na mesa e ninguem veria: quem comanda, quem saiu, quem voltou */
@@ -299,6 +303,7 @@
 
         const key = pack ? pack.number + '-' + pack.pick : '';
         if (sent && key !== sent.key) clearSent();
+        if (wanted && key !== wanted.key) wanted = null;
         if (key !== packKey || !part('pack')._drawn) {
             packKey = key;
             part('pack')._drawn = true;
@@ -485,6 +490,7 @@
 
     function select(token) {
         if (sent || !state.pack || selected === token) return;
+        wanted = null;
         selected = token;
         markSelected();
         drawConfirm();
@@ -496,6 +502,7 @@
         if (!pack || sent || !token || !pack.cards.some(card => card.token === token)) return;
         selected = token;
         markSelected();
+        wanted = { key: pack.number + '-' + pack.pick, token: token };
         sent = { key: pack.number + '-' + pack.pick, token: token, timer: setTimeout(() => { clearSent(); fetchState(); drawConfirm(); }, 6000) };
         const grid = $('.d-grid');
         if (grid) grid.classList.add('is-gone');
@@ -526,7 +533,7 @@
         const scroll = part('pool').querySelector('.d-pool-list'), top = scroll ? scroll.scrollTop : 0;
         const changed = put(part('pool'), '<div class="d-pool-head"><div class="d-pool-kind">' + D.kindLine(state.event) + '</div><div class="row row-between"><h2>Sua pilha <span class="num dim">' + pool.length + '</span></h2>' +
             '<button type="button" class="btn btn-quiet btn-icon btn-sm d-sheet-x" data-do="sheet-close" aria-label="Fechar">' + icon('x') + '</button></div>' +
-            D.colorBar(pool) + D.curve(pool) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + c.lands + '</b> terrenos</span></p>' +
+            D.colorBar(pool) + D.curve(pool) + D.split(c, c.lands) +
             '<div class="d-seg" role="group" aria-label="Agrupar por">' + [['cost', 'Custo'], ['color', 'Cor'], ['order', 'Ordem']].map(o => '<button type="button" data-poolby="' + o[0] + '" aria-pressed="' + (poolBy === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
             '<div class="d-pool-list">' + (pool.length ? groups.map(g => '<h3>' + esc(g.name) + ' <span class="num">' + g.cards.length + '</span></h3>' + g.cards.map(card => row(card)).join('')).join('')
                 : '<p class="d-pool-empty">As cartas que você escolher aparecem aqui.</p>') + '</div>');
@@ -652,7 +659,7 @@
         const same = D.COLORS.every(color => sugg[color] === build.basics[color]);
         const suggestion = D.COLORS.filter(color => sugg[color]).map(color => sugg[color] + ' ' + UI.mana('{' + color + '}')).join(' ');
         put(part('panel'), '<div class="db-count ' + (missing > 0 ? '' : 'is-ok') + '"><b class="num">' + total + '</b><span>de 40 cartas<small>' + (missing > 0 ? (missing === 1 ? 'Falta 1' : 'Faltam ' + missing) : total > MIN ? 'Dá para jogar. Com 40, as boas aparecem mais.' : 'No ponto') + '</small></span></div>' +
-            '<div class="db-block">' + D.curve(main) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + (c.lands + lands) + '</b> terrenos</span></p></div>' +
+            '<div class="db-block">' + D.curve(main) + D.split(c, c.lands + lands) + '</div>' +
             '<div class="db-block"><h3>Terrenos básicos</h3><div class="db-basics">' + D.COLORS.map(color => '<div class="db-basic"><span>' + UI.mana('{' + color + '}', 'mana-lg') + D.BASICS[color] + '</span><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="-1" aria-label="Menos ' + D.BASICS[color] + '"' + (build.basics[color] && !ready ? '' : ' disabled') + '>' + icon('minus') + '</button><b class="num">' + build.basics[color] + '</b><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="1" aria-label="Mais ' + D.BASICS[color] + '"' + (ready ? ' disabled' : '') + '>' + icon('plus') + '</button></div>').join('') + '</div>' +
             (suggestion && !ready && !(total === MIN && server && server.auto && !build.dirty) ? (same ? '<p class="small muted m0">Do jeito que as suas cores pedem.</p>' : '<button type="button" class="btn btn-sm btn-block" data-do="basics">Completar com ' + suggestion + '</button>' + (need > 19 ? '<p class="small muted m0">São muitos terrenos: o comum é 17. Ponha mais mágicas.</p>' : need < 15 && need > 0 ? '<p class="small muted m0">São poucos terrenos: o comum é 17. Tire algumas mágicas.</p>' : '')) : '') + '</div>' +
             '<div class="db-block"><h3>Na mesa</h3><div class="db-people">' + state.seats.map(seat => '<div>' + UI.avatar(seat, 'xs') + '<span>' + (seat === mine ? 'Você' : nick(seat)) + '</span>' + (seat.deck_ready ? '<em class="is-done">' + icon('check-circle') + ' Pronto</em>' : '<em>Montando</em>') + '</div>').join('') + '</div></div>');
@@ -791,7 +798,7 @@
         if (!pairs.length || phase !== 'building') return;
         D.dialog('Montar o deck para mim', '<p class="muted m0">Estas são as combinações que rendem os melhores decks com as suas cartas. O que você já separou pode ser desfeito depois.</p><div class="d-pairs">' + pairs.map(p =>
             '<button type="button" class="d-pair" data-act="use" data-colors="' + p.colors + '"><span class="d-pair-head">' + p.colors.split('').map(c => UI.mana('{' + c + '}', 'mana-lg')).join('') + '<b>' + p.colors.split('').map(c => NAMES[c]).join(' e ') + '</b>' + (p.first ? '<em>Sugestão</em>' : '') + '</span>' +
-            '<small>' + p.creatures + ' criaturas, ' + p.removal + (p.removal === 1 ? ' remoção' : ' remoções') + (p.missing ? '. ' + (p.missing === 1 ? 'Falta 1 carta' : 'Faltam ' + p.missing + ' cartas') + ' para fechar o deck' : ', ' + p.playables + ' cartas para escolher') + '</small>' +
+            '<small>' + p.creatures + (p.creatures === 1 ? ' criatura, ' : ' criaturas, ') + p.removal + (p.removal === 1 ? ' remoção' : ' remoções') + (p.missing ? '. ' + (p.missing === 1 ? 'Falta 1 carta' : 'Faltam ' + p.missing + ' cartas') + ' para fechar o deck' : ', ' + p.playables + ' cartas para escolher') + '</small>' +
             '<span class="d-pair-best">' + p.best.map(token => { const card = D.cards.get(token); return card ? '<span>' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + esc(D.short(card)) + '</span>' : ''; }).join('') + '</span></button>').join('') + '</div>', {
             use: button => useAuto(button.dataset.colors),
         });

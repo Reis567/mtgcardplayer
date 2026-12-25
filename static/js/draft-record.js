@@ -58,7 +58,7 @@
         const lands = D.COLORS.reduce((sum, color) => sum + (basics[color] || 0), 0);
         return '<div class="dr-deck"><div><h3>Deck, ' + (main.length + lands) + ' cartas</h3><div class="dr-list">' + D.group(main, 'type').filter(g => g.cards.length).map(g => '<section><h4>' + g.name + ' ' + g.cards.length + '</h4>' + lines(g.cards) + '</section>').join('') +
             (lands ? '<section><h4>Básicos ' + lands + '</h4><p>' + D.COLORS.filter(color => basics[color]).map(color => basics[color] + ' ' + UI.mana('{' + color + '}')).join(' &nbsp; ') + '</p></section>' : '') + '</div></div>' +
-            '<aside class="stack">' + D.curve(main) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + (c.lands + lands) + '</b> terrenos</span></p>' +
+            '<aside class="stack">' + D.curve(main) + D.split(c, c.lands + lands) +
             (side.length ? '<details><summary><b>Ficaram fora: ' + side.length + '</b></summary><br>' + lines(side.slice().sort(D.byCost)) + '</details>' : '') + '</aside></div>';
     }
     function paint() {

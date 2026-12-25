@@ -16,7 +16,7 @@
             <div class="dk-text">
                 <h2 class="truncate">{{ deck.name }}</h2>
                 <p class="dk-line"><span data-pips="{{ deck.colors }}"></span><span>{{ deck.when|date:"d/m/Y" }}{% if deck.place %}, {{ deck.place }}º lugar{% endif %}{% if deck.wins is not None %}, {{ deck.wins }} vitória{{ deck.wins|pluralize }} e {{ deck.losses|default:0 }} derrota{{ deck.losses|default:0|pluralize }}{% endif %}</span></p>
-                <p class="dk-line">{{ deck.creatures }} criaturas, {{ deck.spells }} mágicas, {{ deck.lands }} terrenos</p>
+                <p class="dk-line">{{ deck.creatures }} criatura{{ deck.creatures|pluralize }}, {{ deck.spells }} mágica{{ deck.spells|pluralize }}, {{ deck.lands }} terreno{{ deck.lands|pluralize }}</p>
                 <div class="dk-acts">
                     {% if deck.open %}<a class="btn btn-sm btn-primary" href="{% url 'draft_room' deck.event.id %}">Torneio em andamento</a>
                     {% elif deck.ready %}<button type="button" class="btn btn-sm btn-primary" data-play-deck="{{ deck.id }}">{% icon 'robot' %} Jogar contra um bot</button>{% endif %}
