@@ -118,6 +118,8 @@ def start_game(lobby_id):
         game_instance.turn_number = 1
         game_instance.current_phase = 'main1'
         game_instance.status = 'active'
+        # Ninguem controlava nada antes do primeiro turno (enjoo de invocacao: engine/bot/view.newcomers)
+        game_instance.table_state = {**(game_instance.table_state or {}), 'steady': {'turn': 1, 'ids': []}}
         game_instance.save()
 
         # Log de inicio

@@ -245,9 +245,10 @@ class Table:
         if key not in self._devotion:
             total = 0
             for perm in self.perms:
-                if perm.seat != seat or perm.face_down or perm.is_token:
+                if perm.seat != seat or perm.face_down:
                     continue
-                cost = (perm.info.mana_cost or '').split(' // ')[0]
+                # Ficha de copia tem o custo da carta copiada; as outras nao tem custo (bot-tela)
+                cost = perm.copied_cost if perm.is_token else (perm.info.mana_cost or '').split(' // ')[0]
                 total += sum(1 for symbol in _SYMBOL.findall(cost) if set(symbol.split('/')) & set(letters))
             self._devotion[key] = total
         return self._devotion[key]
@@ -313,18 +314,26 @@ def apply(perms, ctx):
     """Preenche power, toughness, keywords, unknown, not_creature, parts, notes e printed de cada Perm."""
     table = Table(perms, ctx)
     for perm in perms:
+        # Veiculo tripulado (ou outra permanente que o assistente fez virar criatura ate o fim do turno) (bot-tela)
+        if not perm.face_down and not perm.info.is_creature:
+            perm.crewed = 'creature' in ((ctx.eot.get(perm.id) or {}).get('kw') or ())
+    for perm in perms:
         read = table.reads[perm.id]
         for rule in read.not_creature:
             if rule[0] == 'devotion':
-                perm.not_creature = table.devotion(perm.seat, rule[1]) < rule[2]
+                have = table.devotion(perm.seat, rule[1])
+                perm.not_creature = have < rule[2]
+                perm.asleep = 'devoção %d de %d: ainda não é criatura' % (have, rule[2])
             elif rule[0] == 'attached':
                 perm.not_creature = bool(perm.attached_to)
+                perm.asleep = 'anexada: agora não é criatura'
             elif rule[0] == 'counter':
                 perm.not_creature = _int((perm.counters or {}).get(rule[1])) > 0
+                perm.asleep = 'com marcador de %s: ainda não é criatura' % {'time': 'tempo'}.get(rule[1], rule[1])
             else:
                 perm.notes.append((perm.name, 'pode não ser criatura agora: leia o texto'))
         if any(table.reads[extra.id].land for extra in perm.attachments):
-            perm.not_creature = True
+            perm.not_creature, perm.asleep = True, 'virou terreno'
     # Quem perdeu as habilidades nao da bonus nem se define pelo texto
     mute = {perm.id for perm in perms for extra in perm.attachments
             if any(grant.lose for grant in table.reads[extra.id].attach) or table.reads[extra.id].land}

@@ -56,13 +56,19 @@ def describe(unit, perm=None):
         'keywords': [KEYWORD_NAMES[word] for word in shown], 'kw': shown,
         'image': unit.image, 'is_commander': unit.is_commander, 'is_token': unit.is_token, 'seat': unit.seat,
         'tapped': unit.tapped, 'can_attack': unit.can_attack, 'can_block': unit.can_block,
+        # bot-tela: por que nao pode atacar agora ('' = pode); idle = nem criatura e (deus sem devocao, veiculo parado)
+        'why': perm.why_not if perm else '', 'idle': bool(perm and perm.idle),
     }
 
 
 def all_units(game):
-    """Todas as criaturas do campo, por id (vai no estado da mesa para os paineis de combate)."""
+    """(criaturas, paradas), por id: vao no estado da mesa para os paineis de combate.
+
+    As paradas sao as que ainda nao sao criatura (deus sem devocao, veiculo sem tripulacao): nao atacam nem
+    bloqueiam, e a tela diz por que."""
     view = read_table(game)
-    return {perm.id: describe(unit_of(perm)) for perm in view.field if perm.is_creature}
+    return ({perm.id: describe(unit_of(perm), perm) for perm in view.field if perm.is_creature},
+            {perm.id: describe(unit_of(perm), perm) for perm in view.field if perm.idle})
 
 
 def short_list(names, limit):
@@ -446,8 +452,13 @@ def read_attack(game, game_player, data):
            if isinstance(item, str)]
     ids = list(dict.fromkeys(ids))
     perms = [view.perm(item) for item in ids]
-    if not ids or any(perm is None or perm.seat != seat or not perm.is_creature for perm in perms):
+    if not ids or any(perm is None or perm.seat != seat or not (perm.is_creature or perm.idle) for perm in perms):
         return refuse('Escolha criaturas suas que estão no campo.', 'illegal'), None
+    # bot-tela: quem ainda nao e criatura so ataca com "atacar mesmo assim" (tripulei a mao, um efeito mudou a carta).
+    # O enjoo de invocacao quem avisa e a tela: aqui o ataque de quem joga vale.
+    asleep = next((perm for perm in perms if perm.idle), None)
+    if asleep is not None and data.get('force') is not True:
+        return refuse('%s: %s.' % (asleep.name, asleep.idle), 'illegal'), None
     return None, (view, target, perms, [unit_of(perm, overrides) for perm in perms], overrides)
 
 

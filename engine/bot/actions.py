@@ -205,11 +205,11 @@ def public_state(game, table, players):
         }
     try:
         from .fight import all_units
-        units = all_units(game)
+        units, idle = all_units(game)
     except Exception:
         import logging
         logging.getLogger('engine.bot').exception('falha ao montar as criaturas da partida %s', game.id)
-        units = {}
+        units, idle = {}, {}
     feed = []
     rows = GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE + 20]
     rows = [row for row in rows if not (isinstance(row.data, dict) and row.data.get('undone'))][:FEED_SIZE]     # CEREBRO
@@ -237,6 +237,7 @@ def public_state(game, table, players):
         'last': last,
         'feed': feed,
         'units': units,
+        'idle': idle,        # bot-tela: ainda nao sao criatura (com o motivo em `why`)
         'stopped': not humans_alive,
         'levels': LEVEL_NAMES,
         'limits': list(LIMITS),
