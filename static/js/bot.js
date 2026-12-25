@@ -773,15 +773,28 @@ const BT = (function () {
         [...feedBox.children].forEach(node => {
             if (extra > 0) { node.remove(); extra -= 1; }
         });
+        placeTicker(null);
     }
 
     // Os avisos aparecem no assento do bot que jogou (canto de baixo, sobre o fim da fileira de
     // terrenos), e nao por cima do cabecalho de ninguem. No celular ficam no alto, em largura inteira.
+    // O assento e a altura livre nele, do cabecalho para baixo (os avisos nao podem subir alem disso)
+    function seatRoom(seat) {
+        const area = seat !== undefined && seat !== null ? document.getElementById(`playerArea-${seat}`) : null;
+        if (!area || !area.getClientRects().length) return null;
+        const rect = area.getBoundingClientRect();
+        const head = area.querySelector('.player-header');
+        const floor = head && head.getClientRects().length ? head.getBoundingClientRect().bottom : rect.top;
+        return { rect, room: rect.bottom - 10 - floor - 6 };
+    }
+
     function placeTicker(seat) {
         if (!feedBox) return;
         if (seat !== null && seat !== undefined) feedBox.dataset.seat = String(seat);
-        const area = !sheetMode() && feedBox.dataset.seat !== undefined ? document.getElementById(`playerArea-${feedBox.dataset.seat}`) : null;
-        const rect = area && area.getClientRects().length ? area.getBoundingClientRect() : null;
+        let spot = !sheetMode() ? seatRoom(feedBox.dataset.seat) : null;
+        // Assento sem altura para um aviso (bot eliminado, assento recolhido): vai para o meu campo
+        if (!sheetMode() && (!spot || spot.room < 130) && !IS_SPECTATOR) spot = seatRoom(mySeat) || spot;
+        const rect = spot ? spot.rect : null;
         feedBox.classList.toggle('is-seat', !!rect);
         if (!rect) {
             feedBox.style.right = '';
@@ -805,6 +818,11 @@ const BT = (function () {
         }
         feedBox.style.right = right + 'px';
         feedBox.style.bottom = bottom + 'px';
+        // Medido, e nao presumido: se a pilha de avisos alcanca o cabecalho do assento, os mais antigos saem
+        while (feedBox.children.length > 1 && feedBox.offsetHeight > spot.room) {
+            const nodes = [...feedBox.children];
+            (nodes.find(node => !node.classList.contains('is-sticky')) || nodes[0]).remove();
+        }
     }
 
     function dropTick(node) {
