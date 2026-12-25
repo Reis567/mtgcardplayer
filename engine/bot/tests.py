@@ -45,7 +45,8 @@ class CardReadingTests(SimpleTestCase):
         temple = read('Temple of Plenty', 'Land', 'Temple of Plenty enters tapped.\nWhen Temple of Plenty enters, '
                       'scry 1.\n{T}: Add {G} or {W}.')
         self.assertTrue(temple.enters_tapped)
-        self.assertEqual(temple.unread, ['When ~ enters, scry 1.'])
+        self.assertEqual(temple.unread, [])                 # bot-cartas: scry ao entrar agora e lido e aplicado
+        self.assertEqual([(effect.kind, effect.amount) for effect in temple.etb], [('scry', 1)])
 
     def test_terreno_que_se_sacrifica_para_buscar_basico(self):
         wilds = read('Evolving Wilds', 'Land', '{T}, Sacrifice this land: Search your library for a basic land card, '
@@ -121,7 +122,8 @@ class CardReadingTests(SimpleTestCase):
                          '\u22124: Each player sacrifices two creatures of their choice.', '{4}{B}{B}', 6, loyalty='6')
         self.assertTrue(liliana.playable)
         self.assertEqual(liliana.loyalty, 6)
-        self.assertEqual([(a.kind, a.loyalty, a.effects[0].kind) for a in liliana.abilities], [('loyalty', 1, 'tokens')])
+        self.assertEqual([(a.kind, a.loyalty, a.effects[0].kind) for a in liliana.abilities],
+                         [('loyalty', 1, 'tokens'), ('loyalty', -4, 'edict')])     # bot-cartas: o -4 agora e lido
         castle = read('Castle Ardenvale', 'Land', '{T}: Add {W}.\n{2}{W}{W}, {T}: Create a 1/1 white Human creature token.')
         self.assertEqual([(a.kind, a.mana, a.tap, a.sac) for a in castle.abilities], [('activated', '{2}{W}{W}', True, False)])
         self.assertEqual(castle.unread, [])
@@ -256,7 +258,7 @@ class CardReadingTests(SimpleTestCase):
         tutor = read('Demonic Tutor', 'Sorcery', 'Search your library for a card, put that card into your hand, then '
                      'shuffle.', '{1}{B}', 2)
         self.assertIn('tutor', tutor.roles)
-        self.assertFalse(tutor.playable)
+        self.assertTrue(tutor.playable)                     # bot-cartas: tutor agora e lido (tests_cartas.py)
         fireball = read('Fireball', 'Sorcery', 'Fireball deals X damage divided evenly, rounded down, among any number '
                         'of targets.', '{X}{R}', 1)
         self.assertFalse(fireball.playable)
@@ -270,7 +272,7 @@ class CardReadingTests(SimpleTestCase):
         self.assertEqual([(e.kind, e.on, e.keywords) for e in overrun.effects], [('pump', 'team', ('trample',))])
         shrink = read('Disfigure', 'Instant', 'Target creature gets -2/-2 until end of turn.', '{B}', 1)
         self.assertEqual([(e.kind, e.to, e.amount, e.how) for e in shrink.effects], [('damage', 'creature', 2, 'shrink')])
-        self.assertTrue(all(reason for reason in (counter.why_not, tutor.why_not, fireball.why_not, walker.why_not)))
+        self.assertTrue(all(reason for reason in (counter.why_not, fireball.why_not, walker.why_not)))     # bot-cartas: tutor saiu
 
     def test_permanente_com_texto_nao_lido_e_jogada_e_o_texto_fica_guardado(self):
         sage = read('Primordial Sage', 'Creature — Spirit', 'Whenever you cast a creature spell, you may draw a card.',
@@ -1259,12 +1261,15 @@ class BotTurnTests(BotTableBase):
     def test_permanente_com_texto_que_o_bot_nao_aplica_vai_para_o_registro(self):
         self.clear(self.bot)
         self.lands(self.bot, 6)
-        self.put(self.bot, 'Primordial Sage', 'hand')
+        # bot-cerebro: era a Primordial Sage; o gatilho dela agora o bot aplica (tests_cerebro.EtbOnceTests)
+        text = 'Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.'
+        GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand',
+                                  card=make_card('Rhystic Study', 'Enchantment', '{2}{G}', text))
         self.turn_of(self.bot)
         self.run_bot()
-        row = GameAction.objects.filter(game=self.game, data__bot=True, data__card='Primordial Sage').first()
+        row = GameAction.objects.filter(game=self.game, data__bot=True, data__card='Rhystic Study').first()
         self.assertIsNotNone(row)
-        self.assertEqual(row.data['unread'], ['Whenever you cast a creature spell, you may draw a card.'])
+        self.assertEqual(row.data['unread'], [text])
         feed = self.public()['bot']['feed']
         self.assertTrue(any(item['unread'] for item in feed))
 

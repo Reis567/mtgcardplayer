@@ -201,7 +201,7 @@ class Turn:
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
             self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None,
-                      held=[], reserved=[], did=False)
+                      held=[], reserved=[], did=False, extra_land=0)     # bot-cartas: extra_land (Explore)
             self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
         acts = int(self.me.get('acts') or 0) + 1
         self.save(acts=acts)
@@ -249,7 +249,7 @@ class Turn:
         self.sweep_auras(view)
         if self.crack_land(view):
             return 'acted'
-        if not self.me.get('land'):
+        if not self.me.get('land') or int(self.me.get('extra_land') or 0) > 0:     # bot-cartas: terreno a mais (Explore)
             lands = [card for card in view.hand if card.info.is_land]
             if lands:
                 mana_now = len(view.lands(self.seat)) + 1
@@ -281,6 +281,8 @@ class Turn:
         self.actor.ok('move_card', {'object_id': card.id, 'zone': 'battlefield'})
         if card.info.enters_tapped:
             self.actor.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})
+        if self.me.get('land'):
+            self.save(extra_land=max(0, int(self.me.get('extra_land') or 0) - 1))     # bot-cartas: gastou o terreno a mais
         self.save(land=True)
         note = ' (entra virado)' if card.info.enters_tapped else ''
         if card.info.chooses_color:
@@ -290,8 +292,18 @@ class Turn:
                 chosen[card.id] = color
                 self.save(chosen=chosen)
                 note += ' (cor escolhida: %s)' % COLOR_NAMES[color]
+        extra = {}
+        if card.info.etb:
+            # bot-cartas: terreno com efeito ao entrar ("When ~ enters, scry 1")
+            triggers.etb_done(self.game.id, card.id)       # CEREBRO: aplicado aqui, o gatilho nao repete
+            applier = Applier(self.game.id, self.actor, self.brain, card.name)
+            applier.self_id = card.id
+            applier.run(card.info.etb, spell=False)
+            if applier.parts:
+                note += ': ' + '; '.join(applier.parts)
+            extra = {'marks': applier.marks, 'todo': applier.todo}
         self.say('%s jogou o terreno %s%s' % (self.actor.nick, card.name, note),
-                 card=card.name, image=card.image, card_id=card.id, land=True)
+                 card=card.name, image=card.image, card_id=card.id, land=True, **extra)
 
     def choose_color(self, card):
         """Cor para "escolha uma cor ao entrar": a que mais falta para as cartas da mao e o comandante."""
@@ -419,7 +431,9 @@ class Turn:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
             effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
-            done = Applier(self.game.id, self.actor, self.brain, info.name).run(effects)
+            applier = Applier(self.game.id, self.actor, self.brain, info.name)
+            applier.self_id = card.id          # bot-cartas: "Exile ~" / "Shuffle ~ into its owner's library"
+            done = applier.run(effects)
             text = '%s conjurou %s%s%s' % (self.actor.nick, info.name, paid_text(paid), x_text(play.x))
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
@@ -467,7 +481,8 @@ class Turn:
                                          paid_text({'cost': data.get('paid')}), x_text(data.get('x')))
         if parts:
             text += ': ' + '; '.join(parts)
-        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line for line in info.unread if line]
+        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line
+                  for line in triggers.still_unread(info) if line]      # CEREBRO: sem os gatilhos que ele aplica
         if unread and not info.is_land:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)

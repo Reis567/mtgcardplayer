@@ -115,7 +115,9 @@ def play(game_id, actor, brain, card, preview, lead, inner):
     if paid is None:
         return False
     actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'}, inner=inner)
-    done = Applier(game_id, actor, brain, info.name, inner=inner).run(info.effects)
+    done = Applier(game_id, actor, brain, info.name, inner=inner)
+    done.self_id = card.id                # "Exile ~" no fim da magica
+    done.run(info.effects)
     text = '%s%s conjurou %s%s' % (lead, actor.nick, info.name, paid_text(paid))
     if done.parts:
         text += ': ' + '; '.join(done.parts)

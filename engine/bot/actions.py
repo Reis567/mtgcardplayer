@@ -20,7 +20,7 @@ BOT_ONLY = frozenset(['bot_say', 'bot_tap'])
 HUMAN = frozenset(['bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 ACTIONS = BOT_ONLY | HUMAN
 LOG_KINDS = frozenset(['manual', 'cast_spell', 'attack', 'block', 'damage', 'concede'])
-FEED_SIZE = 14
+FEED_SIZE = 40          # pedido da bot-tela: quem recarrega no meio da rodada ve a rodada inteira
 
 
 def refuse(error, code='bot'):
@@ -213,7 +213,7 @@ def public_state(game, table, players):
         data = row.data if isinstance(row.data, dict) else {}
         feed.append({
             'id': str(row.id), 'text': row.display_text, 'turn': row.turn_number, 'seat': data.get('seat'),
-            'card': data.get('card') or '', 'image': data.get('image') or '',
+            'card': data.get('card') or '', 'image': data.get('image') or '', 'card_id': data.get('card_id') or '',
             'marks': data.get('marks') or [], 'todo': data.get('todo') or [], 'unread': data.get('unread') or [],
             'problem': bool(data.get('problem')), 'control': data.get('control') or '',
             # CEREBRO: anulacao ({by, with, spell, spell_id, spell_image, spell_seat, to}), gatilho de permanente
