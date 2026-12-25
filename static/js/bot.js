@@ -1750,6 +1750,47 @@ const BT = (function () {
             </section>`;
     }
 
+    // BOT-19: por que este jogador saiu pela regra (21 de dano de um mesmo comandante, 10 de veneno). A
+    // mesa avisa isso num aviso vermelho que, no fim de jogo, cai em cima do avatar de quem venceu; na
+    // tela de fim da partida solo o motivo vira uma frase comum, sobre quem perdeu, junto do resultado.
+    function lossReason(player) {
+        const seat = player.seat_position;
+        const taken = typeof commanderDamageOn === 'function' ? commanderDamageOn(seat) : {};
+        let worst = 0;
+        let from = '';
+        Object.keys(taken || {}).forEach(key => { if (Number(taken[key]) > worst) { worst = Number(taken[key]); from = key; } });
+        if (worst >= 21) {
+            const last = (bot() || {}).last;
+            let name = last && Number(last.defender_seat) === seat && last.lethal_commander ? String(last.lethal_commander.name || '') : '';
+            if (!name) {
+                const card = cardById(from) || gameState.players.reduce((found, other) => found || (((gameState.zones_data || {})[other.seat_position] || {}).command || []).find(item => String(item.id) === String(from)), null);
+                name = card ? String(card.name || '') : '';
+            }
+            return { short: 'dano de comandante', text: `recebeu ${worst} de dano de comandante${name ? ' de ' + esc(name) : ''}` };
+        }
+        const poison = Number(player.poison_counters) || 0;
+        if (poison >= 10) return { short: 'veneno', text: `chegou a ${poison} marcadores de veneno` };
+        // biblioteca vazia: so o registro diz ("Fulano não tem mais cartas na biblioteca e perdeu")
+        const line = `${player.nickname} não tem mais cartas na biblioteca e perdeu`;
+        if ((gameState.recent_actions || []).some(item => String(item.display_text || '').indexOf(line) >= 0)) return { short: 'sem biblioteca', text: 'não tinha mais cartas na biblioteca' };
+        return null;
+    }
+
+    function endWhyHtml(winner) {
+        const state = bot();
+        const last = state && state.last;
+        const out = gameState.players.filter(player => !player.is_alive && (!winner || player.id !== winner.id));
+        // quem levou o golpe final vem primeiro; senao, qualquer um que tenha saido pela regra
+        out.sort((a, b) => (last && Number(last.defender_seat) === b.seat_position ? 1 : 0) - (last && Number(last.defender_seat) === a.seat_position ? 1 : 0));
+        for (const player of out) {
+            const why = lossReason(player);
+            if (!why) continue;
+            const mine = !IS_SPECTATOR && player.seat_position === mySeat;
+            return `<span class="bt-end-why">${mine ? 'Você ' + why.text : esc(player.nickname) + ' ' + why.text}.</span>`;
+        }
+        return '';
+    }
+
     function endHtml() {
         const winner = gameState.players.find(player => player.id === gameState.winner_id);
         const iWon = !!winner && !IS_SPECTATOR && winner.seat_position === mySeat;
@@ -1767,7 +1808,10 @@ const BT = (function () {
         }
         const status = player => {
             if (winner && player.id === winner.id) return `<span class="bt-end-st is-won">${UI.icon('crown')}venceu · ${Number(player.life)} de vida</span>`;
-            if (!player.is_alive) return `<span class="bt-end-st is-out">${UI.icon('skull')}eliminado</span>`;
+            if (!player.is_alive) {
+                const why = lossReason(player);
+                return `<span class="bt-end-st is-out">${UI.icon('skull')}eliminado${why ? `<i class="bt-end-st-why"> · ${why.short}</i>` : ''}</span>`;
+            }
             return `<span class="bt-end-st">${Number(player.life)} de vida</span>`;
         };
         const rows = gameState.players.slice().sort((a, b) => a.seat_position - b.seat_position).map(player => {
@@ -1781,7 +1825,7 @@ const BT = (function () {
             </li>`;
         }).join('');
         return `
-            ${lead ? `<p class="bt-end-lead">${lead}</p>` : ''}
+            ${lead ? `<p class="bt-end-lead">${lead}${endWhyHtml(winner)}</p>` : ''}
             ${endFightHtml()}
             <ul class="bt-end-seats${gameState.players.length > 2 ? ' is-many' : ''}">${rows}</ul>
             <div class="bt-end-acts">${soloActionsHtml()}</div>`;
@@ -1835,6 +1879,9 @@ const BT = (function () {
             return;
         }
         if (!box) {
+            // A tela de fim acabou de abrir: aviso que ficou da mesa (o "pela regra, e derrota", ou um
+            // desfazer de instantes atras) nao fica por cima do titulo e do avatar
+            document.querySelectorAll('.g-toast').forEach(node => node.remove());
             box = document.createElement('div');
             box.id = 'btEnd';
             box.className = 'bt-end';
