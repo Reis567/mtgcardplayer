@@ -117,9 +117,9 @@ def safe_pass(game_id, actor, reason):
 def settle_losses(game, seat_states):
     """Quem ja perdeu pela regra (21 de dano de um mesmo comandante, 10 de veneno) sai da partida.
 
-    Vale igual para bot e para humano, com a mesma linha no registro. O humano sai pelo mesmo caminho
-    da vida a zero (fora da partida, fim de jogo se so sobrou um); isso e feito sem entrada propria no
-    desfazer, para o "desfazer" dele voltar a jogada que o levou ali (e nao so a derrota).
+    Vale igual para bot e para humano, pelo mesmo caminho (fight.rule_out): a mesma linha no registro e a
+    saida como eliminado, nunca como quem concedeu. Isso e feito sem entrada propria no desfazer e sem
+    limpar a pilha, para o "desfazer" do humano voltar a jogada que levou ali (e nao so a derrota).
     """
     damage = (game.table_state or {}).get('cmd_damage') or {}
     players = list(game.players.select_related('player').all())
@@ -127,26 +127,22 @@ def settle_losses(game, seat_states):
         if not gp.is_alive:
             continue
         taken = damage.get(str(gp.seat_position)) or {}
-        why = kind = ''
+        kind = commander = ''
         if any(int(value or 0) >= COMMANDER_LETHAL for value in taken.values()):
-            why, kind = 'recebeu 21 de dano de um comandante', 'commander'
+            kind = 'commander'
+            commander = (fight.commander_loss(game.id, gp.seat_position) or ('',))[0]
         elif gp.poison_counters >= POISON_LETHAL:
-            why, kind = 'chegou a 10 marcadores de veneno', 'poison'
-        if not why:
+            kind = 'poison'
+        if not kind:
             continue
-        if str(gp.seat_position) in seat_states:
-            actor = Actor(game.id, gp)
-            actor.say('%s %s e perdeu' % (actor.nick, why), data={'bot': True, 'seat': actor.seat})
-            actor.act('concede', {})
-            return True
-        judge = next((other for other in players if str(other.seat_position) in seat_states), None)
+        # Quem escreve a linha: o proprio bot que perdeu; para o humano, um dos bots da mesa
+        judge = gp if str(gp.seat_position) in seat_states else next(
+            (other for other in players if str(other.seat_position) in seat_states), None)
         if judge is None:
             continue
-        actor = Actor(game.id, judge)
-        actor.say('%s %s e perdeu' % (gp.player.nickname, why), data={
-            'bot': True, 'seat': actor.seat, 'loser': gp.seat_position, 'rule_loss': kind}, inner=True)
-        actor.inner('bot_tap', {'object_ids': [], 'lose': gp.seat_position})
-        return True
+        if fight.rule_out(Actor(game.id, judge), game.id, gp.seat_position, gp.player.nickname, kind, inner=True,
+                          commander=commander):
+            return True
     return False
 
 
@@ -221,8 +217,8 @@ class Turn:
         if not (first_turn_of_game and players == 2):       # em mesa de dois, quem comeca nao compra
             result = self.actor.act('draw_card', {})
             if not (isinstance(result, dict) and result.get('success')):
-                self.say('%s não tem mais cartas na biblioteca e perdeu' % self.actor.nick)
-                self.actor.act('concede', {})
+                # Comprar com a biblioteca vazia: eliminado pela regra (nao "concedeu")
+                fight.rule_out(self.actor, self.game.id, self.seat, self.actor.nick, 'library', inner=True)
                 return 'acted'
             acted = True
         if self.game.current_phase != 'main1':

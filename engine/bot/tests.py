@@ -1710,6 +1710,88 @@ class CombatProtocolTests(BotTableBase):
         self.assertEqual(last['rows'][0]['pt_unknown'], ['power', 'toughness'])
         self.assertEqual(self.zone(goyf), 'battlefield')
 
+    # ---- BOT-19: o bot que perde pela regra sai eliminado, com o motivo; ninguem "concede"
+    def exits(self):
+        from game import stats
+        seats_now = list(GamePlayer.objects.filter(game=self.game).select_related('player', 'deck').order_by('seat_position'))
+        return {seat.seat_position: info for seat in seats_now
+                for info in [stats.build_summary(self.fresh_game(), seats_now)['exits'].get(seat.id)] if info}
+
+    def assert_ruled_out(self, line):
+        bot = GamePlayer.objects.get(id=self.bot.id)
+        self.assertFalse(bot.is_alive)
+        self.assertTrue(bot.has_lost)
+        game = self.fresh_game()
+        self.assertEqual((game.status, game.winner_id), ('finished', self.me.id))
+        self.assertIn('%s %s e perdeu' % (self.bot.player.nickname, line), self.texts())
+        self.assertFalse(GameAction.objects.filter(game=self.game, action_type='concede').exists())
+        self.assertFalse(any('concedeu' in text for text in self.texts()), self.texts())
+
+    def assert_back_in_game(self):
+        self.assertTrue(GamePlayer.objects.get(id=self.bot.id).is_alive)
+        game = self.fresh_game()
+        self.assertEqual((game.status, game.winner_id), ('active', None))
+
+    def test_bot_com_21_de_dano_de_comandante_no_meu_ataque_sai_eliminado_e_o_desfazer_devolve(self):
+        self.clear(self.bot)
+        self.clear(self.me, commander=True)
+        commander = GameObject.objects.get(game=self.game, owner=self.me, is_commander=True)
+        commander.zone = 'battlefield'
+        commander.save()
+        self.turn_of(self.me)
+        self.act(self.me, 'commander_damage', {'target_seat': 1, 'commander_id': str(commander.id), 'delta': 18,
+                                               'affect_life': False})
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(commander.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.life(self.bot), 37)                     # a vida sobra: quem mata e o comandante
+        self.assert_ruled_out('recebeu 21 de dano de um comandante')
+        last = self.state()['last']
+        self.assertTrue(last['commander_loss'])
+        self.assertEqual(last['lethal_by'], 'commander')
+        # O resumo da partida le o motivo: eliminado por dano de comandante, com o nome dele
+        self.assertEqual(self.exits()[1]['cause'], 'commander')
+        self.assertEqual(self.exits()[1]['commander'], commander.card.name)
+        # O golpe que elimina e UMA entrada do desfazer do humano, como a vitoria por vida zerada
+        self.assertEqual(consumers.undo_info(self.game.id)['seat'], 0)
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assert_back_in_game()
+        self.assertEqual(self.life(self.bot), 40)
+        taken = (self.fresh_game().table_state.get('cmd_damage') or {}).get('1') or {}
+        self.assertEqual(taken.get(str(commander.id)), 18)
+        self.assertEqual(self.exits(), {})
+
+    def test_bot_com_21_de_comandante_ou_10_de_veneno_postos_a_mao_sai_eliminado(self):
+        commander = GameObject.objects.get(game=self.game, owner=self.me, is_commander=True)
+        seats.change(self.game.id, lambda state: state.update(started=True))
+        # Veneno marcado a mao no bot: no passo seguinte ele sai, sem conceder
+        self.assertTrue(self.act(self.me, 'poison', {'target_seat': 1, 'delta': 10})['success'])
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assert_ruled_out('chegou a 10 marcadores de veneno')
+        self.assertEqual(self.exits()[1]['cause'], 'poison')
+        self.assertTrue(self.act(self.me, 'undo')['success'])          # volta o veneno, e a derrota com ele
+        self.assert_back_in_game()
+        self.assertEqual(GamePlayer.objects.get(id=self.bot.id).poison_counters, 0)
+        # Dano de comandante posto a mao, sem mexer na vida
+        self.act(self.me, 'commander_damage', {'target_seat': 1, 'commander_id': str(commander.id), 'delta': 21,
+                                               'affect_life': False})
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assert_ruled_out('recebeu 21 de dano de um comandante')
+        self.assertEqual(self.exits()[1], {'order': 1, 'cause': 'commander', 'commander': commander.card.name})
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assert_back_in_game()
+
+    def test_bot_que_compra_com_a_biblioteca_vazia_sai_eliminado(self):
+        from game.views import EXIT_CAUSES
+        GameObject.objects.filter(game=self.game, owner=self.bot, zone='library').delete()
+        Game.objects.filter(id=self.game.id).update(active_player_seat=1, turn_number=4, current_phase='main1')
+        seats.change(self.game.id, lambda state: state.update(started=True))
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assert_ruled_out('não tem mais cartas na biblioteca')
+        self.assertEqual(self.exits()[1]['cause'], 'library')
+        # A pagina de resumo tem rotulo para cada motivo que o registro pode trazer
+        for cause in ('life', 'commander', 'poison', 'library'):
+            self.assertIn(cause, EXIT_CAUSES)
+
     def test_desfazer_o_bloqueio_volta_o_ataque_pendente(self):
         self.bot_swings('Craw Wurm')
         self.run_bot()

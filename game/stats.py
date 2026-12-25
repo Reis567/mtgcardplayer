@@ -228,6 +228,13 @@ def build_summary(game, seats, rows=None):
             elif action_type == 'concede':
                 out[seat.id] = {'at': index, 'cause': 'concede', 'commander': None}
 
+        # BOT: derrota pela regra anotada na partida contra a maquina (21 de dano de um comandante, veneno,
+        # biblioteca vazia): o jogador saiu eliminado, com o motivo, e nao por ter concedido
+        if data.get('rule_loss') and data.get('loser') is not None:
+            fallen = next((s for s in seats if s.seat_position == data.get('loser')), None)
+            if fallen is not None:
+                out[fallen.id] = {'at': index, 'cause': str(data['rule_loss']), 'commander': data.get('commander')}
+
         if action_type == 'turn_change':
             active = next((s for name, s in by_name.items() if (text or '').endswith(f' - {name}')), None)
             turn_starts[turn] = (timestamp, active.id if active else None)
