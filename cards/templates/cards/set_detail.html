@@ -40,7 +40,7 @@
     <div class="card-grid st-cards">
         {% for card in cards %}
         <a href="{% url 'card_detail' card_id=card.id %}" class="card-tile st-tile-card" title="{{ card.name }}">
-            <span class="card-art">{% if card.image_normal %}<img src="{{ card.image_normal }}" {% if card.image_small %}srcset="{{ card.image_small }} 146w, {{ card.image_normal }} 488w" sizes="(max-width: 720px) 46vw, 230px"{% endif %} alt="" loading="lazy">{% else %}<span class="st-noimg">{{ card.name }}</span>{% endif %}</span>
+            <span class="card-art">{% if card.image_normal %}<img src="{{ card.image_normal }}" {% if card.image_small %}srcset="{{ card.image_small }} 146w, {{ card.image_normal }} 488w" sizes="(max-width: 720px) 46vw, 230px"{% endif %} alt="" loading="lazy">{% else %}<span class="st-noimg">{{ card.name }}</span>{% endif %}<button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button></span>
             <span class="st-info">
                 <span class="card-tile-name truncate">{{ card.name }}</span>
                 <span class="card-tile-meta"><span class="gem rarity-{{ card.rarity }}" title="{{ card.get_rarity_display }}"></span>{% if card.edhrec_rank %}<span title="Posição entre as cartas mais usadas no Commander">{{ card.edhrec_rank }}ª mais usada</span>{% else %}<span>sem dados de uso</span>{% endif %}</span>

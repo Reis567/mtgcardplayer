@@ -146,7 +146,7 @@
     .pair .progress > span { background: var(--blood); }
     .pair-amount { text-align: right; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
     .pair-amount small { color: var(--bone-3); font-size: .7rem; font-weight: 500; }
-    .used { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 20px; border-bottom: 2px solid var(--line-soft); color: inherit; }
+    .used { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 9px 20px; border-bottom: 2px solid var(--line-soft); color: inherit; }
     .used:last-child { border-bottom: 0; }
     a.used:hover { background: var(--line-soft); color: inherit; }
     .used-thumb { width: 56px; height: 40px; border-radius: 7px; overflow: hidden; background: var(--ink-3); }
@@ -519,6 +519,7 @@
                     {% if card.seat %}<small>{% avatar card.seat.player 'xs' %}<span class="truncate">{{ card.seat.player.nickname }}</span></small>{% endif %}
                 </span>
                 <span class="used-count">{{ card.uses }}<small>jogada{{ card.uses|pluralize }}</small></span>
+                {% if card.id %}<button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="linha"></button>{% endif %}
             {% if card.id %}</a>{% else %}</div>{% endif %}
             {% endfor %}
             <div class="foot-note">Vezes em que a carta foi virada, desvirada, movida ou recebeu marcador.</div>

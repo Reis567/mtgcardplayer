@@ -1,0 +1,106 @@
+/* PASTAS: botao de guardar, seletor de pasta e aviso. Vale em todas as telas, inclusive a mesa,
+   que nao carrega app.css: por isso nada aqui depende dele. */
+.pasta-host { position: relative; }
+
+.pasta-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+    margin: 0; padding: 0 8px; min-width: 34px; height: 34px;
+    font: 700 .84rem/1 var(--font-body); color: var(--bone); background: var(--ink-3);
+    border: 2px solid #4a4f5c; border-radius: 9px; cursor: pointer; user-select: none;
+    -webkit-touch-callout: none; -webkit-user-select: none; touch-action: manipulation;
+    transition: background .12s, color .12s, opacity .12s;
+}
+.pasta-btn > .icon { width: 17px; height: 17px; margin: 0; color: inherit; }
+.pasta-btn:hover { background: var(--ink-4); }
+.pasta-btn:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.pasta-btn.is-guardada { color: #111216; background: var(--brass); border-color: var(--tinta); }
+.pasta-seta { display: inline-grid; place-items: center; align-self: stretch; width: 20px; margin-right: -6px; border-left: 2px solid rgba(255, 255, 255, .14); opacity: .8; }
+.pasta-seta .icon { width: 10px; height: 10px; margin: 0; color: inherit; }
+.pasta-seta:hover { opacity: 1; }
+.is-guardada .pasta-seta { border-left-color: rgba(0, 0, 0, .25); }
+
+/* No canto da carta: aparece com o mouse em cima, no foco e quando ja esta guardada */
+.pasta-btn.is-capa { position: absolute; right: 6px; bottom: 6px; z-index: 3; background: #0a0b0d; border-color: rgba(255, 255, 255, .5); }
+.pasta-btn.is-capa.is-guardada { background: var(--brass); border-color: var(--tinta); }
+.pasta-btn.is-linha { background: transparent; border-color: transparent; color: var(--bone-3); }
+.pasta-btn.is-linha:hover { background: var(--ink-4); color: var(--bone); }
+.pasta-btn.is-linha.is-guardada { color: var(--brass); }
+.pasta-btn.is-linha .pasta-seta { border-left-color: transparent; }
+.pasta-btn.is-texto { height: 44px; padding: 0 14px; gap: 8px; border-radius: 11px; font-size: .92rem; box-shadow: 3px 3px 0 var(--tinta); }
+.pasta-btn.is-texto .pasta-seta { width: 28px; margin-right: -10px; margin-left: 2px; }
+@media (hover: hover) and (pointer: fine) {
+    .pasta-btn.is-capa:not(.is-guardada) { opacity: 0; }
+    :hover > .pasta-btn.is-capa, .card-tile:hover .pasta-btn.is-capa, .pasta-btn.is-capa:focus-visible { opacity: 1; }
+    .pasta-btn.is-capa.is-guardada .pasta-seta { display: none; }
+}
+@media (hover: none), (pointer: coarse) {
+    /* No toque a setinha sai: segurar escolhe a pasta, e o aviso depois de guardar tambem oferece */
+    .pasta-btn { min-width: 40px; height: 40px; }
+    .pasta-btn.is-capa .pasta-seta, .pasta-btn.is-linha .pasta-seta { display: none; }
+}
+
+/* ---------- escolher a pasta ---------- */
+.pasta-escolha { position: fixed; inset: 0; z-index: 100000; font-family: var(--font-body); color: var(--bone); }
+.pasta-painel {
+    position: absolute; display: flex; flex-direction: column; width: 300px; max-height: min(460px, calc(100vh - 20px)); padding: 10px;
+    background: var(--ink-2); border: 2px solid #4a4f5c; border-radius: 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, .6);
+}
+.pasta-escolha.is-sheet, .pasta-escolha.is-center { display: flex; justify-content: center; background: rgba(0, 0, 0, .6); }
+.pasta-escolha.is-sheet { align-items: flex-end; }
+.pasta-escolha.is-center { align-items: center; }
+.is-sheet .pasta-painel, .is-center .pasta-painel { position: static; }
+.is-sheet .pasta-painel { width: 100%; max-height: 74vh; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; border-width: 2px 0 0; }
+.pasta-topo { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 6px 8px; font-size: 1rem; }
+.pasta-x { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; color: var(--bone-2); background: none; border: 0; border-radius: 9px; cursor: pointer; }
+.pasta-x:hover { background: var(--ink-4); color: var(--bone); }
+.pasta-lista { flex: 1 1 auto; min-height: 44px; overflow-y: auto; overscroll-behavior: contain; }
+.pasta-linha { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px 6px 8px; font: 600 .95rem/1.25 var(--font-body); text-align: left; color: var(--bone); background: none; border: 0; border-radius: 9px; cursor: pointer; }
+.pasta-linha:hover { background: var(--ink-4); }
+.pasta-marca { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 2px solid #5b6170; border-radius: 6px; }
+.pasta-linha.is-on .pasta-marca { background: var(--brass); border-color: var(--brass); color: #111216; }
+.pasta-marca .icon { width: 13px; height: 13px; }
+.pasta-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pasta-conta { color: var(--bone-3); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.pasta-vazio { margin: 0; padding: 10px; color: var(--bone-2); font-size: .9rem; }
+.pasta-busca, .pasta-nova input { width: 100%; min-width: 0; height: 44px; padding: 0 12px; font: 500 16px var(--font-body); color: var(--bone); background: var(--ink-0); border: 2px solid #4a4f5c; border-radius: 10px; }
+.pasta-busca { margin-bottom: 6px; }
+.pasta-busca:focus, .pasta-nova input:focus { outline: none; border-color: var(--brass); }
+.pasta-nova { display: flex; gap: 8px; margin: 8px 0 0; padding-top: 10px; border-top: 2px solid var(--line-soft); }
+.pasta-nova button { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 44px; padding: 0 14px; font: 700 .9rem var(--font-body); color: #111216; background: var(--brass); border: 0; border-radius: 10px; cursor: pointer; }
+.pasta-todas { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 11px 10px 5px; color: var(--bone-2); font-size: .88rem; font-weight: 600; text-decoration: none; }
+.pasta-todas:hover { color: var(--bone); }
+.pasta-escolha :focus-visible { outline: 3px solid var(--brass); outline-offset: -2px; }
+
+/* ---------- aviso com Trocar pasta e Desfazer ---------- */
+.pasta-aviso {
+    position: fixed; left: 50%; bottom: 24px; z-index: 99999; display: flex; align-items: center; gap: 10px;
+    width: max-content; max-width: calc(100vw - 24px); padding: 7px 8px 7px 14px; transform: translate(-50%, 20px); opacity: 0; visibility: hidden;
+    font: 600 .92rem/1.3 var(--font-body); color: var(--bone); background: var(--ink-3); border: 2px solid #5b6170; border-radius: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+    transition: opacity .16s, transform .16s, visibility .16s;
+}
+.pasta-aviso.is-on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.pasta-aviso > .icon { color: var(--brass); }
+.pasta-aviso.is-error { border-color: var(--blood); }
+.pasta-aviso.is-error > .icon { color: var(--blood); }
+.pasta-aviso > span { min-width: 0; padding: 6px 4px 6px 0; overflow-wrap: anywhere; }
+.pasta-aviso button { flex: none; min-height: 40px; padding: 0 10px; font: 700 .88rem var(--font-body); color: var(--brass); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.pasta-aviso button:hover { background: var(--ink-4); }
+/* Na mesa o rodape e da mao do jogador: o aviso sai por cima */
+.pasta-aviso.na-mesa { top: 64px; bottom: auto; transform: translate(-50%, -20px); }
+.pasta-aviso.na-mesa.is-on { transform: translate(-50%, 0); }
+@media (max-width: 520px) { .pasta-aviso { font-size: .86rem; gap: 6px; bottom: 14px; } }
+@media (prefers-reduced-motion: reduce) { .pasta-aviso, .pasta-btn { transition: none; } }
+
+/* ---------- ajustes por tela ---------- */
+[data-pasta-card].is-guardada:not(.pasta-btn) .icon { color: var(--brass); }
+.card-row .pasta-btn { height: 28px; margin: -3px 0; }
+.erow .pasta-btn { min-width: 32px; height: 32px; padding: 0; }
+.erow .pasta-btn .pasta-seta, .card-row .pasta-btn .pasta-seta { display: none; }
+@media (hover: hover) and (pointer: fine) {
+    .card-row .pasta-btn:not(.is-guardada) { opacity: 0; }
+    .card-row:hover .pasta-btn, .card-row .pasta-btn:focus-visible { opacity: 1; }
+}
+.tq-sheet-head .pasta-btn { min-width: 40px; height: 40px; }
+.tq-sheet-head .pasta-btn .pasta-seta { display: none; }
+/* No celular a linha do editor ja tem quatro botoes: a carta se guarda pela pagina do deck */
+@media (max-width: 640px) { .erow .pasta-btn { display: none; } }
