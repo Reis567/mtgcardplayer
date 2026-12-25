@@ -186,6 +186,9 @@ class LobbyListView(View):
             game.when = game.finished_at or game.created_at
             game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.listed]
 
+        from .solo import quick_deck   # NOITE: o deck do "Jogar agora", dito na propria tela
+        quick = quick_deck(player) if has_decks else None
+
         hero_art = next((deck.commander.image_normal for deck in my_decks
                          if deck.commander and deck.commander.image_normal), '')
 
@@ -194,6 +197,7 @@ class LobbyListView(View):
             'open_seats': sum(lobby.free for lobby in lobbies),
             'player': player,
             'has_decks': has_decks,
+            'quick': quick,
             'my_seats': my_seats,
             'table_seats': table_seats,
             'solo_seats': solo_seats,
