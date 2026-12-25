@@ -333,7 +333,7 @@ def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False):
     return {'cost': plan['mana_used'], 'taps': prepared + [tap['name'] for tap in plan['taps']], 'face': preview['face']}
 
 
-def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=()):
+def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=(), inner=False):
     """Paga um custo de mana solto (equipar, ativar) virando as fontes do plano. True se pagou.
 
     exclude: fontes que nao podem entrar no plano (a permanente que vai virar como parte do custo)."""
@@ -345,9 +345,9 @@ def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=()):
     plan = preview['plan']
     ids = [tap['id'] for tap in plan['taps']]
     if ids:
-        actor.ok('bot_tap', {'object_ids': ids, 'tapped': True})
+        actor.ok('bot_tap', {'object_ids': ids, 'tapped': True}, inner=inner)
     if plan['life_loss']:
-        actor.ok('change_life', {'target_seat': actor.seat, 'delta': -plan['life_loss']})
+        actor.ok('change_life', {'target_seat': actor.seat, 'delta': -plan['life_loss']}, inner=inner)
     pool_after = plan['pool_after']
     seat_key = str(actor.seat)
 

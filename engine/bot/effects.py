@@ -12,10 +12,14 @@ from .actor import BotActionFailed, actor_for_seat
 from .brains import (HOLD, NEG, creature_value, creature_value_of_card, legal_targets, legal_targets_all, life_weight,
                      perm_value)
 from .cards import COLOR_NAMES, KEYWORD_NAMES, Filter, card_matches
+from . import deeds as D
 from .view import count_value, filter_match, library_cards, read_table
 
-ZONE_AFTER = {'destroy': 'graveyard', 'exile': 'exile', 'bounce': 'hand', 'damage': 'graveyard'}
-VERB = {'destroy': 'destruiu', 'exile': 'exilou', 'bounce': 'devolveu para a mão', 'damage': 'matou'}
+ZONE_AFTER = {'destroy': 'graveyard', 'exile': 'exile', 'bounce': 'hand', 'damage': 'graveyard',
+              'top': 'library', 'bottom': 'library', 'shuffle': 'library'}
+VERB = {'destroy': 'destruiu', 'exile': 'exilou', 'bounce': 'devolveu para a mão', 'damage': 'matou',
+        'top': 'pôs no topo da biblioteca do dono', 'bottom': 'pôs no fundo da biblioteca do dono', 'shuffle': 'embaralhou na biblioteca do dono'}
+TO_LIBRARY = {'top': 'put_top', 'bottom': 'put_bottom', 'shuffle': 'shuffle_into'}
 BASIC_NAMES = ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes')
 
 
@@ -39,8 +43,11 @@ def remove_perm(actor, perm, how, inner=False):
     Criatura que morre com uma aura do tipo Unhallowed Pact volta ao campo na hora (a aura vai para o
     cemiterio, ou volta presa nela no caso de Gift of Immortality)."""
     zone = ZONE_AFTER[how]
-    if perm.is_commander and zone in ('graveyard', 'exile'):
+    if perm.is_commander and zone in ('graveyard', 'exile', 'library'):
         zone = 'command'
+    if zone == 'library' and not perm.is_token:
+        actor.ok(TO_LIBRARY[how], {'object_id': perm.id}, inner=inner)
+        return zone
     guard = None
     if zone == 'graveyard' and how in ('destroy', 'damage') and not perm.is_token:
         guard = next((extra for extra in perm.attachments if extra.info.attach_return), None)
@@ -83,7 +90,7 @@ def change_life(actor, seat, delta, inner=False):
         actor.ok('change_life', {'target_seat': seat, 'delta': int(delta)}, inner=inner)
 
 
-class Applier:
+class Applier(D.Deeds):
     """Aplica os efeitos de UMA carta do bot."""
 
     def __init__(self, game_id, actor, brain, source_name, inner=False):
@@ -100,9 +107,22 @@ class Applier:
         self.failed = False   # um custo adicional nao pode ser pago: nada mais foi aplicado
         self.choices = Choices(brain)
         self.self_id = ''     # a carta ou permanente dona dos efeitos (quem chama preenche)
+        self.last = []        # o que o efeito anterior mexeu: o "it" da frase seguinte
+        self.sent = []        # cartas exiladas que voltam depois ("return that card ...")
+        self.event = {}       # gatilho: {'player': assento, 'amount': quanto}
+        self.paid = None      # a permanente sacrificada para pagar
+        self.that = None      # a permanente que o efeito anterior tirou do campo, como estava
 
     def view(self):
-        return fresh(self.game_id, self.seat)
+        view = fresh(self.game_id, self.seat)
+        view.own_id, view.event, view.paid, view.that = str(self.self_id or ''), self.event, self.paid, self.that
+        return view
+
+    def life(self, seat, delta):
+        change_life(self.actor, seat, delta, self.inner)
+
+    def show(self, card):
+        mark(self.marks, card)
 
     def ok(self, action, data=None):
         return self.actor.ok(action, data, inner=self.inner)
@@ -127,8 +147,14 @@ class Applier:
         handler = getattr(self, 'do_' + effect.kind, None)
         if handler is None:
             self.skipped.append(effect)
+        elif effect.about == 'last' and effect.kind != 'later':
+            mine = self.self_id
+            for item in list(self.last)[:20]:
+                self.self_id = item
+                handler(replace(effect, about=''), spell)
+            self.self_id = mine
         else:
-            handler(effect, spell)
+            handler(D.bind(effect, self.self_id), spell)
 
     def pay(self, effect, spell):
         """Paga um custo adicional. False se nao deu (nada foi mexido)."""
@@ -136,8 +162,24 @@ class Applier:
             options = sorted(effect.riders, key=lambda option: value_of(self.brain, self.view(), option, spell), reverse=True)
             return any(self.pay(option, spell) for option in options)
         view = self.view()
+        effect = D.bind(effect, self.self_id)
         if effect.kind == 'sacrifice':
             return self.do_sacrifice(effect, spell)
+        if effect.kind == 'sac_self':
+            return self.view().perm(self.self_id) is not None and bool(self.do_sac_self(effect, spell))
+        if effect.kind == 'pay':
+            from .mana import pay_cost
+            if not pay_cost(self.actor, view.game, effect.how, self.source, inner=self.inner):
+                return False
+            self.parts.append('pagou %s' % effect.how)
+            return True
+        if effect.kind == 'tap_own':
+            chosen = cost_objects(self.brain, view, effect, self.self_id)
+            if chosen is None:
+                return False
+            self.ok('bot_tap', {'object_ids': [perm.id for perm in chosen], 'tapped': True})
+            self.parts.append('virou %s' % some_names(chosen))
+            return True
         if effect.kind == 'discard':
             if effect.target is not None:
                 chosen = cost_objects(self.brain, view, effect, self.self_id)
@@ -169,7 +211,10 @@ class Applier:
             target = self.brain.own_removal_target(view, effect)
             if target is None:
                 return
+        self.that = target
         zone = remove_perm(self.actor, target, effect.how, self.inner)
+        if effect.to == 'back' and zone == 'exile' and not target.is_token:
+            self.sent.append(target.id)
         text = '%s %s%s' % (VERB[effect.how], target.name, whose(view, target, self.seat))
         if effect.until and zone == 'exile' and not target.is_token and self.self_id:
             jail(self.game_id, self.seat, self.self_id, target.id)
@@ -273,11 +318,17 @@ class Applier:
                 self.parts.append('ganhou %d de vida' % effect.gain)
             return
         mark(self.marks, target)
-        if target.dies_to(amount) and not target.has('indestructible'):
+        self.that = target
+        if target.dies_to(amount) and (effect.how == 'shrink' or not target.has('indestructible')):
             zone = remove_perm(self.actor, target, 'damage', self.inner)
             self.parts.append('causou %d de dano a %s%s: morreu%s' % (
                 amount, target.name, whose(view, target, self.seat), ' (volta para a zona de comando)' if zone == 'command' else ''))
         else:
+            if effect.how == 'shrink':          # -N/-N que nao mata continua valendo ate o fim do turno
+                pump_perm(self.game_id, target.id, view.turn, effect.power or -amount, -amount)
+                self.parts.append('%s%s fica com %+d/%+d até o fim do turno' % (
+                    target.name, whose(view, target, self.seat), effect.power or -amount, -amount))
+                return
             self.parts.append('causou %d de dano a %s%s: sobreviveu' % (amount, target.name, whose(view, target, self.seat)))
 
     def do_drain(self, effect, spell):
@@ -312,7 +363,9 @@ class Applier:
         self.drop(self.brain.discards(view, min(effect.amount, len(view.hand))))
 
     def drop(self, gone):
+        from . import triggers
         for card in gone:
+            triggers.discarded(self.game_id, self.seat, card)
             self.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
             mark(self.marks, card)
         if gone:
@@ -341,9 +394,14 @@ class Applier:
         return ids
 
     def do_tokens(self, effect, spell):
-        ids = self.make_tokens(effect.token)
+        ids = []
+        left = min(effect.token['count'], MAX_SWARM)
+        while left > 0:                      # a mesa cria ate 50 por vez
+            ids.extend(self.make_tokens({**effect.token, 'count': min(left, 50)}))
+            left -= 50
         S.mark_fresh(self.game_id, self.seat, ids)
-        self.parts.append('criou %s' % token_text(effect.token))
+        self.last = ids
+        self.parts.append('criou %s' % token_text({**effect.token, 'count': max(1, len(ids))}))
 
     def do_fetch(self, effect, spell):
         names = fetch_lands(self.game_id, self.actor, effect, self.inner)
@@ -362,6 +420,7 @@ class Applier:
             else:
                 self.ok('move_card', {'object_id': card.id, 'zone': effect.to})
             mark(self.marks, card)
+        self.last = [card.id for card in chosen]
         if chosen:
             where = 'para o campo' if effect.to == 'battlefield' else 'para a mão'
             self.parts.append('devolveu do cemitério %s: %s' % (where, ', '.join(card.name for card in chosen)))
@@ -372,9 +431,9 @@ class Applier:
     def do_pump(self, effect, spell):
         view = self.view()
         turn = view.turn
-        bonus = '+%d/+%d' % (effect.power, effect.toughness)
-        if effect.keywords:
-            bonus += ' e ' + ', '.join(KEYWORD_NAMES.get(word, word) for word in effect.keywords)
+        words = ', '.join(KEYWORD_NAMES.get(word, word) for word in effect.keywords)
+        stats = '+%d/+%d' % (effect.power, effect.toughness) if effect.power or effect.toughness or not words else ''
+        bonus = ' e '.join(part for part in (stats, words) if part)
         if effect.on == 'team':
             def apply(mine):
                 old = mine.get('temp') if isinstance(mine.get('temp'), dict) and mine['temp'].get('turn') == turn else {}
@@ -389,6 +448,7 @@ class Applier:
             if spell:
                 self.parts.append('não havia criatura para receber o bônus')
             return
+        self.last = [target.id]
         pump_perm(self.game_id, target.id, turn, effect.power, effect.toughness, effect.keywords)
         mark(self.marks, target)
         self.parts.append('%s ganha %s até o fim do turno' % (target.name, bonus))
@@ -402,8 +462,9 @@ class Applier:
         else:
             best = self.brain.buff_target(view)
             targets = [best] if best is not None else []
+        self.last = [perm.id for perm in targets]
         for perm in targets:
-            for _ in range(effect.amount):
+            for _ in range(min(effect.amount, MAX_SWARM)):
                 self.ok('add_counter', {'object_id': perm.id, 'counter_type': '+1/+1'})
         if targets:
             self.parts.append('pôs %d marcador%s +1/+1 em %s' % (
@@ -458,6 +519,8 @@ class Applier:
 
     def bury(self, perm):
         """Sacrificio: vai para o cemiterio do dono (comandante volta para a zona de comando)."""
+        from . import triggers
+        triggers.sacrificed(self.game_id, perm.id)
         self.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'graveyard'})
         mark(self.marks, perm)
 
@@ -470,6 +533,7 @@ class Applier:
         chosen = pick(self.choices.ask('sacrifice_choice', view, effect, options), options, effect.amount)
         if len(chosen) < effect.amount:
             chosen = sorted(options, key=perm_value)[:effect.amount]
+        self.paid = chosen[0] if chosen else None
         for perm in chosen:
             self.bury(perm)
         self.parts.append('sacrificou %s' % ', '.join(perm.name for perm in chosen))
@@ -494,9 +558,8 @@ class Applier:
                     self.parts.append('não havia alvo')
                 return
         else:
-            victims = [other for other in view.seats.values() if other.alive
-                       and (effect.who == 'each_player' or other.seat != self.seat)]
-        what = effect.target.describe()
+            victims = [view.seats[seat] for seat in self.seats_for(view, effect.who)]
+        what = effect.target.describe(effect.amount > 1)
         for victim in victims:
             options = [perm for perm in view.of(victim.seat) if filter_match(effect.target, perm, None)]
             if not options:
@@ -599,6 +662,7 @@ class Applier:
             else:
                 self.ok('move_card', {'object_id': card.id, 'zone': 'hand'})
             mark(self.marks, card)
+        self.last = [card.id for card in chosen]
         self.parts.append('devolveu do cemitério %s: %s' % (
             {'battlefield': 'para o campo', 'top': 'para o topo da biblioteca'}.get(effect.to, 'para a mão'),
             ', '.join(card.name for card in chosen)))
@@ -653,8 +717,7 @@ class Applier:
             seat = self.brain.player_target(view, 0)
             seats = [seat] if seat is not None else []
         else:
-            seats = [other.seat for other in view.seats.values() if other.alive
-                     and (effect.who == 'each_player' or other.seat != self.seat)]
+            seats = self.seats_for(view, effect.who)
         names = []
         for seat in seats:
             actor = self.actor if seat == self.seat else actor_for_seat(view.game, seat)
@@ -713,6 +776,7 @@ class Applier:
             if spell:
                 self.parts.append('não havia alvo')
             return
+        self.last = [target.id]
         pump_perm(self.game_id, target.id, view.turn, 0, 0, effect.keywords)
         mark(self.marks, target)
         self.parts.append('%s ganha %s até o fim do turno' % (target.name, words))
@@ -745,10 +809,12 @@ class Applier:
         self.parts.append('devolveu o terreno %s para a mão' % chosen.name)
 
     def do_sac_self(self, effect, spell):
-        if not self.self_id:
-            return False
-        self.ok('move_card', {'object_id': self.self_id, 'zone': 'graveyard'})
-        self.parts.append('sacrificou %s' % self.source)
+        perm = self.me_perm(self.view())
+        if perm is None or perm.seat != self.seat:
+            return False              # ja saiu do campo
+        self.paid = perm
+        self.bury(perm)
+        self.parts.append('sacrificou %s' % perm.name)
         return True
 
     def do_shuffle_self(self, effect, spell):
@@ -769,6 +835,7 @@ class Applier:
             if spell and effect.on == 'target':
                 self.parts.append('não havia o que desvirar')
             return
+        self.last = [perm.id for perm in chosen]
         self.ok('bot_tap', {'object_ids': [perm.id for perm in chosen], 'tapped': False})
         self.parts.append('desvirou %s' % some_names(chosen))
         if effect.on == 'target':
@@ -777,11 +844,21 @@ class Applier:
 
     def do_tap(self, effect, spell):
         view = self.view()
+        if effect.on == 'self' or effect.on == 'all' or effect.amount > 1:
+            hit = tap_many(self.brain, view, effect, self.self_id)
+            if hit:
+                self.last = [perm.id for perm in hit]
+                self.ok('bot_tap', {'object_ids': self.last, 'tapped': True})
+                self.parts.append('virou %s' % some_names(hit))
+            elif spell:
+                self.parts.append('não havia o que virar')
+            return
         target = tap_target(self.brain, view, effect)
         if target is None:
             if spell:
                 self.parts.append('não havia alvo')
             return
+        self.last = [target.id]
         self.ok('bot_tap', {'object_ids': [target.id], 'tapped': True})
         mark(self.marks, target)
         self.parts.append('virou %s%s' % (target.name, whose(view, target, self.seat)))
@@ -793,6 +870,7 @@ class Applier:
             if spell:
                 self.parts.append('não havia criatura para receber o bônus')
             return
+        self.last = [perm.id for perm in targets]
         times = max(0, count_value(view, self.seat, effect.count)) if effect.count else 1
         power, toughness = effect.power * times, effect.toughness * times
         pump_many(self.game_id, [perm.id for perm in targets], view.turn, power, toughness, effect.keywords)
@@ -810,8 +888,9 @@ class Applier:
     def do_grow(self, effect, spell):
         view = self.view()
         targets = grow_targets(view, effect, self.self_id)
+        self.last = [perm.id for perm in targets]
         for perm in targets:
-            self.add_counters(perm, '+1/+1', effect.amount)
+            self.stack(perm, '+1/+1', min(effect.amount, MAX_SWARM))
             if effect.on == 'target':
                 mark(self.marks, perm)
         if targets:
@@ -878,7 +957,7 @@ class Applier:
             seat = strip_seat(view)
             victims = [view.seats[seat]] if seat is not None else []
         else:
-            victims = [other for other in view.opponents() if other.hand_count]
+            victims = [view.seats[seat] for seat in self.seats_for(view, effect.who) if view.seats[seat].hand_count]
         if not victims:
             if spell:
                 self.parts.append('ninguém tinha carta na mão')
@@ -888,6 +967,11 @@ class Applier:
             count = min(effect.amount, victim.hand_count)
             if count <= 0:
                 continue
+            if effect.how == 'random' and victim.seat != self.seat:
+                other = actor_for_seat(view.game, victim.seat)
+                (other.inner if self.inner else other.act)('discard_random', {'count': count})
+                self.parts.append('%s descartou %d carta%s ao acaso' % (victim.nickname, count, '' if count == 1 else 's'))
+                continue
             if not victim.is_bot:
                 self.todo.append('%s descarta %d carta%s (a escolha é dele)' % (victim.nickname, count, '' if count == 1 else 's'))
                 self.parts.append('%s precisa descartar %d carta%s' % (victim.nickname, count, '' if count == 1 else 's'))
@@ -895,7 +979,9 @@ class Applier:
             other = actor_for_seat(view.game, victim.seat)
             theirs = fresh(self.game_id, victim.seat)
             gone = brain_for(victim.level or 'medio').discards(theirs, count)
+            from . import triggers
             for card in gone:
+                triggers.discarded(self.game_id, victim.seat, card)
                 other.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'}, inner=self.inner)
             if gone:
                 self.parts.append('%s descartou %s' % (victim.nickname, ', '.join(card.name for card in gone)))
@@ -954,6 +1040,7 @@ class Applier:
             ids.extend(self.make_tokens(token))
             left -= token['count']
         S.mark_fresh(self.game_id, self.seat, ids)
+        self.last = ids
         self.parts.append('criou %s' % token_text({**effect.token, 'count': len(ids)}))
         if amount > MAX_SWARM:
             self.todo.append('a conta dava %d fichas; a mesa recebeu %d' % (amount, len(ids)))
@@ -1019,6 +1106,7 @@ class Applier:
                 self.parts.append('não tinha carta na mão para pôr em campo')
             return
         self.arrive(chosen[0], tapped=effect.tapped)
+        self.last = [chosen[0].id]
         mark(self.marks, chosen[0])
         self.parts.append('pôs %s da mão em campo' % chosen[0].name)
 
@@ -1086,6 +1174,11 @@ def need_met(view, need):
     """A condicao lida por cards.read_need vale agora?"""
     if not need:
         return True
+    if need[0] == 'turn':
+        return (view.active_seat == view.me) == (need[1] == 'mine')
+    if need[0] in ('at least', 'at most'):
+        have = count_value(view, view.me, need[1])
+        return have >= need[2] if need[0] == 'at least' else have <= need[2]
     what, least = need
     if what == 'graveyard':
         return len(view.graveyard) >= least
@@ -1109,8 +1202,8 @@ def untap_worth(view, perm):
 
 
 def untap_targets(view, effect, self_id=''):
-    if effect.on == 'self':
-        perm = view.perm(self_id) if self_id else None
+    if effect.on in ('self', 'host'):
+        perm = D.host_of(view, self_id) if effect.on == 'host' else view.perm(self_id) if self_id else None
         return [perm] if perm is not None and perm.tapped else []
     if effect.on == 'all':
         options = [perm for perm in own_matching(view, effect.target) if perm.tapped]
@@ -1127,15 +1220,28 @@ def tap_target(brain, view, effect):
     return max(options, key=lambda perm: (perm.is_creature and perm.can_block, brain.target_value(view, perm))) if options else None
 
 
-def boost_targets(brain, view, effect, self_id=''):
+def tap_many(brain, view, effect, self_id=''):
     if effect.on == 'self':
         perm = view.perm(self_id) if self_id else None
+        return [perm] if perm is not None and not perm.tapped else []
+    if effect.on == 'all':
+        return [perm for perm in view.field if perm.seat != view.me and not perm.tapped and filter_match(effect.target, perm, view.me)]
+    options = [perm for perm in legal_targets(view, effect.target, view.me) if perm.seat != view.me and not perm.tapped]
+    options.sort(key=lambda perm: (perm.is_creature and perm.can_block, brain.target_value(view, perm)), reverse=True)
+    return options[:effect.amount]
+
+
+def boost_targets(brain, view, effect, self_id=''):
+    if effect.on in ('self', 'host'):
+        perm = D.host_of(view, self_id) if effect.on == 'host' else view.perm(self_id) if self_id else None
         return [perm] if perm is not None and perm.is_creature else []
     if effect.on == 'group':
         return [perm for perm in own_matching(view, effect.target) if perm.is_creature
                 and not (effect.how == 'other' and perm.id == str(self_id))]
     options = [perm for perm in legal_targets(view, effect.target, view.me) if perm.seat == view.me and perm.is_creature]
     ready = [perm for perm in options if perm.can_attack and not perm.has('unblockable')]
+    if effect.take > 1:
+        return sorted(ready or options, key=lambda perm: (perm.power, creature_value(perm)), reverse=True)[:effect.take]
     return [max(ready or options, key=lambda perm: (perm.power, creature_value(perm)))] if options else []
 
 
@@ -1251,6 +1357,13 @@ def cost_objects(brain, view, effect, self_id=''):
 
 def cost_value(brain, view, effect, self_id=''):
     """Quanto custa ao bot pagar esta parte (>= 0), ou None se ele nao tem como."""
+    if effect.kind == 'pay':
+        from .mana import Wallet
+        able = Wallet(view.game, view.seats[view.me].gp).payable_cost(effect.how, '')
+        return None if able is None else -D.value(brain, view, effect)
+    if effect.kind == 'sac_self':
+        perm = view.perm(self_id) if self_id else None
+        return perm_value(perm) if perm is not None else None
     if effect.kind == 'lose':
         return None if effect.amount >= view.my.life else effect.amount * life_weight(view.my.life) * 0.6
     chosen = cost_objects(brain, view, effect, self_id)
@@ -1575,6 +1688,9 @@ def base_value(brain, view, effect, spell=True):
     """Valor padrao de um efeito da rodada 4, na escala de Brain.effect_value (NEG = impossivel, HOLD = guardar).
 
     O cerebro cai aqui para o tipo que ele nao trata; se quiser avaliar melhor, trata o tipo antes."""
+    found = D.value(brain, view, effect, spell)
+    if found is not None:
+        return found
     kind = effect.kind
     me = view.me
     choices = Choices(brain)
@@ -1711,6 +1827,12 @@ def base_value(brain, view, effect, spell=True):
                 return 0.0                                                # gasta mais mana do que desvira
         return value
     if kind == 'tap':
+        if effect.on == 'self':
+            return 0.0
+        if effect.on == 'all' or effect.amount > 1:
+            hit = [perm for perm in tap_many(brain, view, effect, view.source_id) if perm.is_creature and perm.can_block]
+            able = [perm for perm in view.creatures(me) if perm.can_attack]
+            return 0.25 * len(able) * min(4, len(hit)) if mine_turn and able and hit else (HOLD if spell else 0.0)
         target = tap_target(brain, view, effect)
         ready = [perm for perm in view.creatures(me) if perm.can_attack]
         if target is None:

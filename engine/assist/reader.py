@@ -48,17 +48,27 @@ def short_names(name):
     return [item for item in names if len(item) > 2]
 
 
-_NICK = r'\bWhen(?:ever)? (%s) (?:enters|attacks|dies|deals|leaves|becomes)\b'
+# A carta falando de si pelo primeiro nome: com o verbo ("Karlov gets") ou como quem recebe ("counters on Karlov")
+_NICK = (r"(?<![A-Za-z~])%s(?:'s (?:power|toughness)| (?:enters|attacks|dies|deals|leaves|becomes|gets|gains|has|have|can't|fights|connives|"
+         r"explores|transforms|is|isn't|and (?:another|at least|up to|one or more|each)|or (?:another|equipped)))\b"
+         r"|\b(?:counters? on|counters? from|[Ss]acrifice|[Uu]ntap|[Ee]xile|[Rr]eturn|[Tt]ransform|[Aa]ttach) %s(?![A-Za-z'])")
+_NICK_AS_TYPE = r"\b(?:an?|another|other|each|target|all|that|named) %s\b|\b%s (?:[A-Z]|card|creature|spell|token|you control)"
 
 
 def nickname(name, text):
-    """"Loran of the Third Path" -> 'Loran', so quando um gatilho da carta a chama assim ("When Loran enters").
-    Em "Angel of Mercy" ninguem escreve "When Angel enters": a palavra continua sendo o tipo."""
-    full = (name or '').split(' // ')[0].strip()
-    head = re.split(r' of | the ', full)[0].strip()
-    if len(head) < 3 or head == full or not re.search(_NICK % re.escape(head), text or ''):
+    """"Loran of the Third Path" -> 'Loran', so quando o texto da carta a chama assim ("When Loran enters", "counters on
+    Karlov"). Em "Angel of Mercy" ninguem escreve "Angel enters", e em "Goblin Wizard" a palavra e o tipo ("target Goblin")."""
+    full = (name or '').split(' // ')[0].split(',')[0].strip()
+    if ' ' not in full:
         return ''
-    return head
+    text = _REMINDER.sub('', text or '').replace(full, '~')
+    for head in dict.fromkeys((re.split(r' of | the ', full)[0].strip(), full.split(' ')[0])):
+        if len(head) < 3 or head == full or head not in text or not head[-1].isalnum() or head in ('The', 'This'):
+            continue
+        word = re.escape(head)
+        if re.search(_NICK % (word, word), text) and not re.search(_NICK_AS_TYPE % (word, word), text):
+            return head
+    return ''
 
 
 def clean(raw, name=''):

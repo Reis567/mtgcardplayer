@@ -539,7 +539,7 @@ class Turn:
         if parts:
             text += ': ' + '; '.join(parts)
         unread = [line.replace(str(X_MARK), 'X') if info.x_count else line
-                  for line in triggers.still_unread(info) if line]      # CEREBRO: sem os gatilhos que ele aplica
+                  for line in triggers.for_person(info) if line]      # so o que alguem precisa aplicar a mao
         if unread and not info.is_land:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)
@@ -626,6 +626,7 @@ class Turn:
             if ability.life:
                 self.actor.ok('change_life', {'target_seat': self.seat, 'delta': -ability.life})
             if ability.sac:
+                triggers.sacrificed(self.game.id, perm.id)       # bot-cartas
                 self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'graveyard'})
                 gone = True
             if ability.exile:            # bot-cartas
@@ -643,6 +644,10 @@ class Turn:
                     self.actor.ok('bot_tap', {'object_ids': [item.id for item in items], 'tapped': True})
                 else:
                     for item in items:
+                        if part.kind == 'sacrifice':
+                            triggers.sacrificed(self.game.id, item.id)
+                        else:
+                            triggers.discarded(self.game.id, self.seat, item)
                         back = 'command' if part.kind == 'sacrifice' and item.is_commander else 'graveyard'
                         self.actor.ok('move_card', {'object_id': item.id, 'zone': back})
                 spent.extend(items)
@@ -651,6 +656,7 @@ class Turn:
                 cost += ': ' + ', '.join(item.name for item in spent)
         applier = Applier(self.game.id, self.actor, self.brain, perm.name)
         applier.self_id = '' if gone else perm.id
+        applier.paid = next((item for item in spent if item.zone == 'battlefield'), perm if ability.sac else None)      # bot-cartas
         applier.run(ability.effects)
         text = '%s ativou %s (%s)' % (self.actor.nick, perm.name, cost)
         text += ': ' + ('; '.join(applier.parts) if applier.parts else ability.text.replace('~', perm.name))
