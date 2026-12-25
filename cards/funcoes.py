@@ -188,7 +188,7 @@ _PROTECT = _re(
     r'\btarget [^.\n]{0,30}you control\b[^\n]{0,60}\. (?:it|that creature|that permanent) (?:also )?gains? [^.\n]{0,40}%s' % _SAFE,
     r'(?:equipped|enchanted) (?:creature|permanent|artifact|land)[^.\n]{0,90}\b(?:has|have|gains?)\b[^.\n]{0,60}%s' % _SAFE,
     r'(?:indestructible|hexproof|shield) counters? on (?:another |up to \w+ )?(?:other )?(?:target|each|enchanted)',
-    r'(?:target|any number of target|each|all|other)?[^.\n]{0,40}\byou control(?: of your choice)? phases? out',
+    r'\byou control(?: of your choice)? phases? out',
     r'\byou (?:and [^.\n]{0,40} )?(?:gain|have) (?:hexproof|shroud|protection from)',
     r'\byour (?:commanders?|permanents)[^.\n]{0,40}%s' % _SAFE,
     r'^(?:umbra|totem) armor',
@@ -204,7 +204,12 @@ _PROTECT = _re(
 _SELF_SPELL = re.compile(r"^(?:this spell|~) can't be countered")
 
 
+_SAFE_WORDS = re.compile(r"hexproof|shroud|indestructible|protection from|\bward\b|shield counter|phase|umbra|totem|regenerate|can't|prevent all|\btargets? (?:of|for)|\bspell\b")
+
+
 def _protection(text):
+    if not _SAFE_WORDS.search(text):
+        return None
     for pattern in _PROTECT:
         for match in pattern.finditer(text):
             sentence, line = _clause(text, match.start())
@@ -225,7 +230,7 @@ _RECURSION = _re(
     r'\b(?:return|put)s? (?P<what>[^.\n]{0,150}?)\b(?:from|in) (?:your|a|any|all|each|their|target player\'s|that player\'s|an opponent\'s) graveyards?[^.\n]{0,60}(?:to|into|onto|on top of) (?:your hand|the battlefield|your library|their hand|its owner\'s hand)',
     r'\breturn (?P<what>[^.\n]{0,60}cards?[^.\n]{0,40}) from your graveyard',
     r'you may (?:play|cast) (?P<what>[^.\n]{0,90}) from (?:your|a) graveyard',
-    r'(?P<what>[^.\n]{0,60}cards?) in your graveyard[^.\n]{0,40} (?:gains?|has|have) (?:flashback|escape|unearth|encore|retrace|embalm|disturb|blitz|jump-start)',
+    r'\bcards? in your graveyard[^.\n]{0,40} (?:gains?|has|have) (?:flashback|escape|unearth|encore|retrace|embalm|disturb|blitz|jump-start)',
     r'target (?P<what>[^.\n]{0,60}card) in your graveyard gains (?:flashback|escape)',
     r'(?:enchant (?P<what>creature card in a graveyard))',
     r'choose (?P<what>[^.\n]{0,60}cards?) (?:in|from) your graveyard[^\n]{0,80}\. (?:return|put) ',
@@ -234,6 +239,8 @@ _ITSELF = re.compile(r'^(?:~|(?:it|this card|this creature|that card)\b)')
 
 
 def _tutor(text):
+    if 'search' not in text:
+        return None
     for match in _SEARCH.finditer(text):
         what = match.group('what')
         if _LAND_ONLY.search(what) and not _OTHER_KIND.search(what.replace('basic land', '')):
@@ -246,9 +253,11 @@ def _tutor(text):
 
 
 def _recursion(text):
+    if 'graveyard' not in text:
+        return None
     for pattern in _RECURSION:
         for match in pattern.finditer(text):
-            if not _ITSELF.search((match.group('what') or '').strip()):
+            if not _ITSELF.search((match.groupdict().get('what') or '').strip()):
                 return match
     return None
 
