@@ -28,3 +28,7 @@ application = ProtocolTypeRouter({
         )
     ),
 })
+
+# TORNEIO: o relogio dos torneios sobe com o servidor (e so com ele)
+from torneio import clock as torneio_clock
+torneio_clock.start()
