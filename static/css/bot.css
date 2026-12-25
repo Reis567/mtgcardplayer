@@ -6,7 +6,11 @@
    flutuam sobre a doca (celular), e os paineis abrem por cima. */
 
 /* ---------- etiqueta no assento do bot ---------- */
-.cf-mark.bt-mark { gap: 4px; color: var(--bone); background: #2a2d36; border: 1.5px solid #050506; }
+/* text-shadow: none: o nome do jogador tem sombra dura e a etiqueta herdava, saindo com a letra dobrada */
+.cf-mark.bt-mark { gap: 4px; color: var(--bone); background: #2a2d36; border: 1.5px solid #050506; text-shadow: none; }
+/* "Vez de Bot Hard" no alto: quando nao cabe, reticencias em vez de letra cortada ao meio */
+body.bt-on .turn-info .active > .avatar { flex: none; }
+body.bt-on .turn-info .active > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cf-mark.bt-mark .icon { width: 11px; height: 11px; color: var(--bone-2); }
 .cf-mark.bt-mark.is-live { color: #111216; background: var(--w); }
 .cf-mark.bt-mark.is-live .icon { color: #111216; }
@@ -137,7 +141,7 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-pt.is-adjusted { color: var(--w); }
 .bt-kws { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
 .bt-kw { padding: 1px 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: var(--bone); background: #2a2d36; border: 1.5px solid #050506; border-radius: 6px; white-space: nowrap; }
-.bt-kw.is-none { color: var(--bone-3); background: none; border-color: transparent; padding-left: 0; font-weight: 600; }
+.bt-kw.is-none { color: var(--bone-3); background: none; border-color: transparent; padding-left: 0; font-weight: 600; white-space: normal; }
 
 /* ---------- lista de atacantes (bloqueio e ataque) ---------- */
 .bt-atks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
@@ -351,7 +355,9 @@ body:has(.mulligan-modal.show) .bt-start, body:has(.cf-dialog) .bt-start { displ
 .bt-panel.is-sheet .bt-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 2px; font-size: .82rem; }
 body.tq .cf-mark.bt-mark { height: 20px; font-size: .66rem; }
 @media (max-width: 700px) {
-    .bt-ticker { top: 58px; right: 8px; left: 8px; width: auto; max-width: none; }
+    /* celular: os avisos ficam embaixo, acima das zonas (e da doca do bot), nunca sobre a vida e os jogadores */
+    .bt-ticker { top: auto; right: 8px; left: 8px; bottom: calc(var(--tq-zones-h, 76px) + 76px); width: auto; max-width: none; justify-content: flex-end; }
+    .bt-tick { padding: 6px 8px; font-size: .78rem; }
     .bt-start { left: 50%; bottom: calc(var(--tq-zones-h, 76px) + var(--hand-h, 110px) + 16px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; gap: 10px 12px; padding: 12px; }
     .bt-start-ico { width: 40px; height: 40px; }
     .bt-start-acts { flex: 1 1 100%; }

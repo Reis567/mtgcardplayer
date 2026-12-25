@@ -46,10 +46,15 @@ class SoloEntryTests(TableTestCase):
         self.assertEqual(self.client.get(self.url).context['setup']['deck'], str(self.deck.id))
         chosen = self.client.get(self.url + '?deck=%s' % self.other.id).context['setup']['deck']
         self.assertEqual(chosen, str(self.other.id))
-        # deck que nao existe ou invalido: volta para o meu
+        self.assertFalse(self.client.get(self.url).context['notice'])
+        # deck que nao existe ou invalido: volta para o meu, avisando (ninguem comeca com outro deck sem notar)
         Deck.objects.filter(id=self.other.id).update(is_valid=False)
-        chosen = self.client.get(self.url + '?deck=%s' % self.other.id).context['setup']['deck']
-        self.assertEqual(chosen, str(self.deck.id))
+        for asked in (str(self.other.id), 'lixo'):
+            response = self.client.get(self.url + '?deck=%s' % asked)
+            self.assertEqual(response.context['setup']['deck'], str(self.deck.id))
+            self.assertIn('não pode ser usado', response.context['notice'])
+            self.assertIn('Deck da Ana', response.context['notice'])
+            self.assertContains(response, 'id="soloNotice"')
 
     def test_criar_abre_a_mesa_direto_com_os_bots_nos_niveis_pedidos(self):
         response = self.post(deck=str(self.deck.id), speed='fast', bot_level=['noob', 'hard'], bot_deck=['', str(self.other.id)])
@@ -63,12 +68,14 @@ class SoloEntryTests(TableTestCase):
         self.assertEqual([seat.player.bot_level for seat in players[1:]], ['noob', 'hard'])
         self.assertEqual(players[2].deck_id, self.other.id)
         self.assertEqual(game.table_state['bot']['speed'], 'fast')
-        # a mao inicial ja foi comprada: a mesa abre pronta para o mulligan
-        for seat in players:
-            self.assertEqual(GameObject.objects.filter(game=game, owner=seat, zone='hand').count(), 7)
+        # a mao inicial ja foi comprada: a minha com 7, pronta para o mulligan; os bots ja decidiram a deles
+        hands = [GameObject.objects.filter(game=game, owner=seat, zone='hand').count() for seat in players]
+        self.assertEqual(hands[0], 7)
+        for size in hands[1:]:
+            self.assertTrue(4 <= size <= 7, hands)
 
-    def test_mais_de_tres_oponentes_ficam_em_tres(self):
-        self.post(deck=str(self.deck.id), bot_level=['noob', 'medio', 'bom', 'hard'], bot_deck=['', '', '', ''])
+    def test_tres_oponentes_cabem(self):
+        self.post(deck=str(self.deck.id), bot_level=['noob', 'medio', 'hard'], bot_deck=['', '', ''])
         game = Game.objects.get()
         self.assertEqual(game.players.count(), 1 + MAX_BOTS)
 
@@ -77,6 +84,10 @@ class SoloEntryTests(TableTestCase):
             (dict(bot_level=['medio']), 'Escolha o deck'),
             (dict(deck=str(self.deck.id)), 'pelo menos um oponente'),
             (dict(deck=str(self.deck.id), bot_level=['impossivel']), 'desconhecido'),
+            # pedido torto nao vira outra coisa calado: quatro bots, ritmo inventado, deck de bot que nao e um deck
+            (dict(deck=str(self.deck.id), bot_level=['noob', 'medio', 'bom', 'hard']), 'de 1 a 3 oponentes'),
+            (dict(deck=str(self.deck.id), bot_level=['medio'], speed='warp'), 'Ritmo desconhecido'),
+            (dict(deck=str(self.deck.id), bot_level=['medio'], bot_deck=['lixo']), 'não está mais disponível'),
         ]
         for data, message in cases:
             response = self.post(**data)
