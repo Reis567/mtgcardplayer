@@ -10,16 +10,17 @@ from math import comb
 
 from decks.views import cost_pips
 
+from cards import metas
 from .lista import WINS, wins_of
 
 BAD, WARN, GOOD, INFO = 'ruim', 'atencao', 'bom', 'neutro'
 COLOR_NAMES = {'W': 'Branco', 'U': 'Azul', 'B': 'Preto', 'R': 'Vermelho', 'G': 'Verde'}
 ROLE_INFO = {
-    'ramp': ('Aceleração', 'leaf', 'fontes de aceleração de mana', 10),
-    'draw': ('Compra', 'book-open', 'cartas que compram ou dão vantagem', 9),
-    'removal': ('Remoção', 'crosshair', 'respostas pontuais', 7),
-    'wipe': ('Limpa-mesa', 'broom', 'limpezas de mesa', 2),
-    'protection': ('Proteção', 'shield', 'proteções e anulações', 3),
+    'ramp': ('Aceleração', 'leaf', 'fontes de aceleração de mana'),
+    'draw': ('Compra', 'book-open', 'cartas que compram ou dão vantagem'),
+    'removal': ('Remoção', 'crosshair', 'respostas pontuais'),
+    'wipe': ('Limpa-mesa', 'broom', 'limpezas de mesa'),
+    'protection': ('Proteção', 'shield', 'proteções e anulações'),
 }
 CURVE_TOP = 7
 
@@ -41,8 +42,8 @@ def chance(sources, draws, wanted=1, size=99):
 
 
 def lands_goal(lista):
-    """Quantos terrenos a comparacao usa: a media dos decks do comandante, ou 36."""
-    return lista.plan.lands() if lista.plan and lista.plan.data else 36
+    """Quantos terrenos a comparacao usa: a media dos decks do comandante, ou a referencia geral."""
+    return lista.goals()['land']['usual']
 
 
 def exam_mana(lista):
@@ -164,24 +165,19 @@ def exam_curve(lista):
 
 def role_goal(lista, role):
     """(alvo, vem dos decks do comandante?)."""
-    if lista.trusted and lista.usual_roles():
-        return lista.usual_roles().get(role, 0), True
-    return ROLE_INFO[role][3], False
+    goal = lista.goals()[role]
+    return goal['usual'], goal['fonte'] == metas.COMANDANTE
 
 
 def exam_role(lista, role):
-    name, icon, what, _default = ROLE_INFO[role]
+    name, icon, what = ROLE_INFO[role]
     count = lista.role_count(role)
     goal, known = role_goal(lista, role)
     cards = sorted(lista.with_role(role), key=lambda item: (item.cmc, item.short))
     state, points = GOOD, []
     if lista.count >= lista.size - 10:
-        missing = goal - count
-        # O numero dos decks do comandante e uma media: so vira problema quando a distancia e clara
-        if missing >= 3 and count < goal * 0.5 or goal >= 2 and count == 0:
-            state = BAD
-        elif missing >= 3 and count < goal * 0.7 or missing == 2 and goal <= 4:
-            state = WARN
+        # Enquanto os decks do comandante nao chegam, a referencia geral nao acusa nada: a media dele pode ser outra
+        state = {'ruim': BAD, 'atencao': WARN}.get('' if lista.pending and not known else metas.alarme(count, goal), GOOD)
         if state != GOOD:
             points.append((f'Os decks de {lista.short} levam perto de {goal}; o seu tem {count}.' if known else
                            f'O seu tem {count}; um deck comum leva perto de {goal}.'))

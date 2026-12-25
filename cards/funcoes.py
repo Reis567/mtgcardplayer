@@ -371,7 +371,15 @@ def funcoes(card):
     if found is None:
         if len(_lidas) >= _GUARDADAS:
             _lidas.clear()
-        found = _lidas[key] = do_texto(texto_de(card), front, int(card.cmc or 0))
+        text = texto_de(card)
+        found = do_texto(text, front, int(card.cmc or 0))
+        # A justificativa aparece como esta escrita na carta, sem o lembrete entre parenteses
+        back = card.back_face_oracle_text if card.layout not in FRENTE_SO else ''
+        plain, printed = text.split('\n'), '\n'.join(part for part in (card.oracle_text, back) if part).split('\n')
+        if len(plain) == len(printed):
+            said = {line.strip('\u2022 '): re.sub(r'\s*\([^)]*\)', '', real).strip('\u2022 ') for line, real in zip(plain, printed)}
+            found = {role: said.get(line) or line for role, line in found.items()}
+        _lidas[key] = found
     return dict(found)
 
 

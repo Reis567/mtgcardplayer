@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from cards import played, similar
+from cards import funcoes, played, similar
 from cards.deckplan import MANA_STYLE_LABELS
 from cards import synergy as S
 from cards.models import Card
@@ -23,7 +23,7 @@ from decks.service import legal_status
 from engine.assist.sources import read_card
 
 from .exames import BAD, WARN, lands_goal, plural, role_goal
-from .lista import mana_made, only_mana, tapped, wins_of
+from .lista import mana_made, named, only_mana, tapped, wins_of
 
 LIMIT = 10                  # trocas da mesma funcao mostradas
 ADJUST_LIMIT = 6            # ajustes de quantidade
@@ -127,7 +127,7 @@ class Receita:
         else:
             source = []
             for role in ('synergy', 'ramp', 'draw', 'removal', 'wipe', 'protection', 'land'):
-                source += [(item[0], None, None, self.plan.roles_of(item[0])) for item in S.ranked(self.plan.scorer, role)[:40]
+                source += [(item[0], None, None, ()) for item in S.ranked(self.plan.scorer, role)[:40]
                            if item[0][S.R_RANK] and item[0][S.R_RANK] <= 2500]
         seen = set()
         for record, use, gain, roles in source:
@@ -151,7 +151,8 @@ class Receita:
             option.card = cards.get(option.id)
             if option.card is None or status.get(option.id) in ('banned', 'not_legal'):
                 continue
-            if 'ramp' in option.roles and not option.land:
+            option.roles = [] if option.land else named(funcoes.funcoes(option.card))
+            if 'ramp' in option.roles:
                 option.makes = mana_made(read_card(option.card.name, option.card.type_line or '', option.card.oracle_text or '',
                                                    {'identity': lista.identity}), lista.identity)
             kept.append(option)
