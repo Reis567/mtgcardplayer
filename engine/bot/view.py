@@ -199,6 +199,9 @@ def read_table(game, me=None, cards=None):
 
     links = table_state.get('attach') or {}
     fresh = {str(seat): set(saved.get('fresh') or ()) for seat, saved in seat_states.items() if isinstance(saved, dict)}
+    # Bonus de uma criatura so ate o fim do turno (Giant Growth do bot): {id: {turn, power, toughness, keywords}}
+    pumped = {str(key): value for key, value in (state.get('pump') or {}).items()
+              if isinstance(value, dict) and value.get('turn') == game.turn_number}
     temp = {str(seat): saved.get('temp') for seat, saved in seat_states.items()
             if isinstance(saved, dict) and isinstance(saved.get('temp'), dict)
             and saved['temp'].get('turn') == game.turn_number}
@@ -260,6 +263,11 @@ def read_table(game, me=None, cards=None):
             toughness += source.info.anthem_toughness
             keywords.update(source.info.anthem_keywords)
         bonus = temp.get(str(perm.seat))
+        if bonus:
+            power += int(bonus.get('power') or 0)
+            toughness += int(bonus.get('toughness') or 0)
+            keywords.update(bonus.get('keywords') or ())
+        bonus = pumped.get(perm.id)
         if bonus:
             power += int(bonus.get('power') or 0)
             toughness += int(bonus.get('toughness') or 0)

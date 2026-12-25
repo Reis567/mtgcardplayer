@@ -177,9 +177,13 @@ class Effect:
       fetch       busca terreno(s) basico(s) na biblioteca           (amount, to: 'battlefield' | 'hand' | 'split', tapped, land_types)
       recur       devolve criatura do proprio cemiterio              (amount, to: 'hand' | 'battlefield')
       counters    poe N marcadores +1/+1                             (amount, on: 'target' | 'each' | 'self')
+      pump        +P/+T (e palavras-chave) ate o fim do turno        (power, toughness, keywords, on: 'target' | 'team')
     """
     kind: str
     amount: int = 0
+    power: int = 0
+    toughness: int = 0
+    keywords: tuple = ()
     how: str = ''
     to: str = ''
     target: Filter = None
@@ -315,6 +319,18 @@ def parse_effect(sentence):
         group = _WIPE_GROUPS.get(match.group(2).lower())
         if group is not None:
             return Effect('wipe', how=match.group(1).lower(), target=group)
+        return None
+    match = re.match(r'^target creature(?: you control)? gets \+(\d+)/\+(\d+)(?: and gains (.+?))? until end of turn$', text, re.I)
+    if match:
+        extra = _keyword_list(match.group(3)) if match.group(3) else []
+        if extra is not None:
+            return Effect('pump', on='target', power=int(match.group(1)), toughness=int(match.group(2)), keywords=tuple(extra))
+        return None
+    match = re.match(r'^creatures you control get \+(\d+)/\+(\d+)(?: and gain (.+?))? until end of turn$', text, re.I)
+    if match:
+        extra = _keyword_list(match.group(3)) if match.group(3) else []
+        if extra is not None:
+            return Effect('pump', on='team', power=int(match.group(1)), toughness=int(match.group(2)), keywords=tuple(extra))
         return None
     match = re.match(r'^each creature gets -(\d+)/-(\d+) until end of turn$', text, re.I)
     if match and match.group(1) == match.group(2) and int(match.group(1)):
@@ -652,6 +668,11 @@ class CardInfo:
         return not (self.types & {'instant', 'sorcery'})
 
     @property
+    def instant_speed(self):
+        """Da para jogar fora da propria vez (instantanea ou lampejo)."""
+        return 'instant' in self.types or 'flash' in self.keywords
+
+    @property
     def vanilla(self):
         """Criatura 'seca': sem texto alem de palavras-chave."""
         return self.is_creature and not self.unread and not self.etb
@@ -793,7 +814,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
     for effect in list(info.effects) + list(info.etb) + [e for mode in info.modes for e in mode]:
         roles.add({'remove': 'removal', 'wipe': 'wipe', 'damage': 'burn', 'draw': 'draw', 'gain': 'lifegain',
                    'drain': 'burn', 'tokens': 'tokens', 'fetch': 'ramp', 'recur': 'recursion',
-                   'counters': 'pump', 'lose': 'other', 'discard': 'other'}.get(effect.kind, 'other'))
+                   'counters': 'pump', 'pump': 'pump', 'lose': 'other', 'discard': 'other'}.get(effect.kind, 'other'))
         if effect.kind == 'damage' and effect.to in ('each_creature', 'each_opp_creature', 'each_creature_player'):
             roles.add('wipe')
     for role, pattern in _ROLE_HINTS:

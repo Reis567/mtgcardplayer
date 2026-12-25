@@ -857,6 +857,19 @@ def bot_recent_actions(game, table, rows):
         return rows
 
 
+def bot_end_of_turn(game):
+    """BOT: o turno de alguem vai acabar: o bot que joga em seguida pode usar uma instantanea (so Bom e Hard)."""
+    try:
+        if not (game.table_state or {}).get('bot'):
+            return
+        from engine.bot import instant
+        if instant.end_of_turn(game.id, game.active_player_seat, inner=True):
+            # A partida carregada no inicio da acao nao pode regravar a mesa antiga
+            game.refresh_from_db()
+    except Exception:
+        log.exception('falha no fim de turno dos bots da partida %s', game.id)
+
+
 def bot_kick(game_id):
     """BOT: acorda o bot da partida (se houver) depois de uma conexao ou de uma jogada."""
     try:
@@ -2306,6 +2319,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             turn_number=game.turn_number,
                             phase=game.current_phase
                         )
+                bot_end_of_turn(game)   # BOT: instantanea no fim do turno de quem joga antes do bot
                 return self._advance_turn(game, game_player)
 
             elif action == 'untap_all':

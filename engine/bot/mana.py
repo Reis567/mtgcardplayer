@@ -304,27 +304,28 @@ def empty_pool(game_id, seat):
     return update_table(game_id, change_pool)
 
 
-def prepare(actor, steps):
+def prepare(actor, steps, inner=False):
     """Ativa as habilidades de mana que so o bot usa: vira as cartas e poe a mana na reserva dele."""
     names = []
     for step in steps or ():
-        actor.ok('bot_tap', {'object_ids': [step['id']] + list(step['payers']), 'tapped': True})
+        actor.ok('bot_tap', {'object_ids': [step['id']] + list(step['payers']), 'tapped': True}, inner=inner)
         add_to_pool(actor.game_id, actor.seat, step['mana'])
         names.append(step['name'])
     return names
 
 
-def cast(actor, object_id, keep_life=1, prep=None, x=0):
+def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False):
     """Paga e joga a carta pelas acoes do Auto-Pay. Devolve o resumo do pagamento ou None se nao deu.
 
     prep: ativacoes do plano (`bot_prep`) a fazer antes; a mana delas vai para a reserva e o Auto-Pay a gasta.
-    x: o valor do X do custo.
+    x: o valor do X do custo. inner: dentro de uma acao que ja esta em curso (resposta a um ataque).
     """
-    prepared = prepare(actor, prep)
+    act = actor.inner if inner else actor.act
+    prepared = prepare(actor, prep, inner)
     asked = {'object_id': str(object_id)}
     if x:
         asked['x'] = int(x)
-    result = actor.act('autopay_preview', asked)
+    result = act('autopay_preview', asked)
     if not (isinstance(result, dict) and result.get('success')):
         return None
     preview = result['preview']
@@ -333,7 +334,7 @@ def cast(actor, object_id, keep_life=1, prep=None, x=0):
         return None
     if plan['life_loss'] and plan['life_after'] < keep_life:
         return None
-    done = actor.act('autopay_confirm', {
+    done = act('autopay_confirm', {
         'object_id': str(object_id), 'rev': preview['rev'], 'sig': preview['sig'],
         'key': 'bot-' + uuid.uuid4().hex[:20], **preview['request'],
     })

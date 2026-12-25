@@ -18,6 +18,7 @@ O humano pode ajustar poder e resistencia de qualquer criatura do combate antes 
 """
 import uuid
 
+from . import instant
 from . import seats as S
 from .actor import Actor
 from .brains import brain_for, creature_value
@@ -227,7 +228,7 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
     free = [row['name'] for row in rows if not row['blockers']]
     if free:
         parts.append('sem bloqueio: ' + short_list(free, 6))
-    detail = '; '.join(parts[:7])
+    detail = '; '.join(parts[:7]) or 'nenhum atacante sobrou'
     text = 'Combate: %s atacou %s. %s.' % (attacker_name, defender.nickname, detail[:1].upper() + detail[1:])
     if outcome.player_damage:
         text += ' %s levou %d de dano (%d -> %d)' % (defender.nickname, outcome.player_damage, life_before,
@@ -273,10 +274,15 @@ def bot_attacks(turn, view, target, attackers):
         actor.ok('bot_tap', {'object_ids': tapping, 'tapped': True})
     units = [unit_of(perm) for perm in attackers]
     if target.is_bot:
+        # O defensor pode responder ao ataque antes de bloquear (Bom e Hard)
+        removed = instant.answer_attack(turn.game.id, target.seat, units)
+        units = [unit for unit in units if unit.id not in removed]
         defender_view = read_table(type(view.game).objects.get(id=view.game.id), me=target.seat)
         blockers = [unit_of(perm) for perm in defender_view.creatures(target.seat) if perm.can_block]
         brain = brain_for(target.level, turn.rng)
         assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
+        instant.combat_trick(turn.game.id, turn.seat, units, assign, True, target.life, target.commander_damage)
+        instant.combat_trick(turn.game.id, target.seat, units, assign, False, target.life, target.commander_damage)
         settle(turn.game.id, actor, turn.seat, target.seat, units, assign)
         turn.save(stage='main2')
         return 'acted'
@@ -351,6 +357,9 @@ def human_blocks(consumer, game, game_player, data):
         S.change(game.id, lambda saved: saved.pop('combat', None))
         return refuse('Esse ataque já foi resolvido.', 'gone')
     mover = Actor(game.id, attacker_gp)
+    # Com os bloqueios na mesa, o bot atacante pode usar um truque de combate (Bom e Hard)
+    me = view.seats[seat]
+    instant.combat_trick(game.id, combat['attacker_seat'], attackers, assign, True, me.life, me.commander_damage, inner=True)
     summary = settle(game.id, mover, combat['attacker_seat'], seat, attackers, assign, inner=True, adjusted=adjusted)
     return {'success': True, 'combat': summary['id']}
 
@@ -438,10 +447,14 @@ def human_attacks(consumer, game, game_player, data):
     tapping = [perm.id for perm in perms if not perm.has('vigilance') and not perm.tapped]
     if tapping:
         GameObject.objects.filter(game=game, id__in=tapping, zone='battlefield').update(is_tapped=True)
+    # O bot atacado pode responder antes de bloquear (Bom e Hard): o atacante removido sai da conta
+    removed = instant.answer_attack(game.id, target_seat, units, inner=True)
+    units = [unit for unit in units if unit.id not in removed]
     defender_view = read_table(type(game).objects.get(id=game.id), me=target_seat)
     blockers = [unit_of(perm, overrides) for perm in defender_view.creatures(target_seat) if perm.can_block]
     brain = brain_for(target.level)
     assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
+    instant.combat_trick(game.id, target_seat, units, assign, False, target.life, target.commander_damage, inner=True)
     mover = Actor(game.id, target.gp)
     adjusted = any(getattr(unit, 'adjusted', False) for unit in units + blockers)
     summary = settle(game.id, mover, seat, target_seat, units, assign, inner=True, adjusted=adjusted)

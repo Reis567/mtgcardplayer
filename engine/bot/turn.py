@@ -197,7 +197,8 @@ class Turn:
 
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
-            self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None)
+            self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None,
+                      held=[], reserved=[])
             self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
         acts = int(self.me.get('acts') or 0) + 1
         self.save(acts=acts)
@@ -321,9 +322,12 @@ class Turn:
     # ---- jogadas
     def pick(self, view):
         from game.models import GameObject
-        wallet = Wallet(self.game, self.gp)
+        # Instantanea que o nivel deixou para fora da vez: fica na mao e as fontes dela ficam guardadas
+        held = set(self.me.get('held') or ())
+        reserved = frozenset(self.me.get('reserved') or ())
+        wallet = Wallet(self.game, self.gp, used=reserved)
         capacity = wallet.capacity
-        skipped = set(self.me.get('skip') or ())
+        skipped = set(self.me.get('skip') or ()) | held
         plays = []
         if capacity > 0:
             objects = {str(obj.id): obj for obj in GameObject.objects.filter(
@@ -370,7 +374,11 @@ class Turn:
                         plays.append(Play('equip', perm, cost=len(plan_taps(preview)), taps=plan_taps(preview)))
         if not plays:
             return None
-        return self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity))
+        play = self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity))
+        if play is not None and play.kind == 'cast' and len(held) < 3 and self.brain.defers(view, play.perm):
+            self.save(held=sorted(held | {play.perm.id}), reserved=sorted(reserved | set(play.taps)))
+            return self.pick(view)
+        return play
 
     def execute(self, view, play):
         if play.kind == 'equip':

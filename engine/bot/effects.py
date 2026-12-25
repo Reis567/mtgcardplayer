@@ -8,6 +8,7 @@ pode ajustar a mao depois: a mesa continua manual.
 from . import seats as S
 from .actor import BotActionFailed, actor_for_seat
 from .brains import legal_targets_all
+from .cards import KEYWORD_NAMES
 from .view import read_table
 
 ZONE_AFTER = {'destroy': 'graveyard', 'exile': 'exile', 'bounce': 'hand', 'damage': 'graveyard'}
@@ -59,6 +60,19 @@ def remove_perm(actor, perm, how, inner=False):
         actor.say('%s morreu e voltou ao campo (%s)' % (perm.name, guard.name), 'manual',
                   {'bot': True, 'seat': actor.seat, 'card': perm.name, 'image': perm.image}, inner=inner)
     return zone
+
+
+def pump_perm(game_id, perm_id, turn, power, toughness, keywords=()):
+    """Anota o bonus de uma criatura ate o fim do turno (a leitura da mesa soma enquanto o turno for o mesmo)."""
+    def apply(state):
+        pumped = {key: value for key, value in (state.get('pump') or {}).items()
+                  if isinstance(value, dict) and value.get('turn') == turn}
+        old = pumped.get(str(perm_id)) or {}
+        pumped[str(perm_id)] = {'turn': turn, 'power': int(old.get('power') or 0) + power,
+                                'toughness': int(old.get('toughness') or 0) + toughness,
+                                'keywords': sorted(set(old.get('keywords') or ()) | set(keywords))}
+        state['pump'] = pumped
+    S.change(game_id, apply)
 
 
 def change_life(actor, seat, delta, inner=False):
@@ -281,6 +295,31 @@ class Applier:
             self.parts.append('devolveu do cemitério %s: %s' % (where, ', '.join(card.name for card in chosen)))
         elif spell:
             self.parts.append('não havia criatura no cemitério')
+
+    # ---- bonus ate o fim do turno
+    def do_pump(self, effect, spell):
+        view = self.view()
+        turn = view.turn
+        bonus = '+%d/+%d' % (effect.power, effect.toughness)
+        if effect.keywords:
+            bonus += ' e ' + ', '.join(KEYWORD_NAMES.get(word, word) for word in effect.keywords)
+        if effect.on == 'team':
+            def apply(mine):
+                old = mine.get('temp') if isinstance(mine.get('temp'), dict) and mine['temp'].get('turn') == turn else {}
+                mine['temp'] = {'turn': turn, 'power': int(old.get('power') or 0) + effect.power,
+                                'toughness': int(old.get('toughness') or 0) + effect.toughness,
+                                'keywords': sorted(set(old.get('keywords') or ()) | set(effect.keywords))}
+            S.change_seat(self.game_id, self.seat, apply)
+            self.parts.append('as criaturas dele ganham %s até o fim do turno' % bonus)
+            return
+        target = self.brain.pump_target(view, effect)
+        if target is None:
+            if spell:
+                self.parts.append('não havia criatura para receber o bônus')
+            return
+        pump_perm(self.game_id, target.id, turn, effect.power, effect.toughness, effect.keywords)
+        mark(self.marks, target)
+        self.parts.append('%s ganha %s até o fim do turno' % (target.name, bonus))
 
     def do_counters(self, effect, spell, own_id=None):
         view = self.view()

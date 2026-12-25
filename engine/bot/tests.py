@@ -229,7 +229,13 @@ class CardReadingTests(SimpleTestCase):
         walker = read('Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card.', '{1}{U}{U}', 3)
         self.assertFalse(walker.playable)                 # nenhuma habilidade de lealdade que ele entenda
         growth = read('Giant Growth', 'Instant', 'Target creature gets +3/+3 until end of turn.', '{G}', 1)
-        self.assertFalse(growth.playable)
+        self.assertTrue(growth.playable)                  # truque de combate: agora ele joga
+        self.assertEqual([(e.kind, e.on, e.power, e.toughness) for e in growth.effects], [('pump', 'target', 3, 3)])
+        overrun = read('Overrun', 'Sorcery', 'Creatures you control get +3/+3 and gain trample until end of turn.',
+                       '{2}{G}{G}{G}', 5)
+        self.assertEqual([(e.kind, e.on, e.keywords) for e in overrun.effects], [('pump', 'team', ('trample',))])
+        shrink = read('Disfigure', 'Instant', 'Target creature gets -2/-2 until end of turn.', '{B}', 1)
+        self.assertEqual([(e.kind, e.to, e.amount, e.how) for e in shrink.effects], [('damage', 'creature', 2, 'shrink')])
         self.assertTrue(all(reason for reason in (counter.why_not, tutor.why_not, fireball.why_not, walker.why_not)))
 
     def test_permanente_com_texto_nao_lido_e_jogada_e_o_texto_fica_guardado(self):
@@ -858,6 +864,26 @@ class BotTurnTests(BotTableBase):
         self.assertTrue(any('Grizzly Bears morreu e voltou ao campo (Unhallowed Pact)' in text
                             for text in self.texts(data__bot=True)))
 
+    def test_bonus_para_todas_as_criaturas_antes_do_combate(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 5)
+        first = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        overrun = self.new_card(self.bot, 'Atropelo', 'Sorcery', '{2}{G}{G}{G}',
+                                'Creatures you control get +3/+3 and gain trample until end of turn.')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.assertEqual(self.zone(overrun), 'graveyard')
+        combat = self.state()['combat']
+        self.assertEqual(len(combat['attackers']), 2)
+        self.assertEqual((combat['attackers'][0]['power'], combat['attackers'][0]['toughness']), (5, 5))
+        self.assertEqual(combat['attackers'][0]['kw'], ['trample'])
+        # No turno seguinte o bonus acabou
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+        Game.objects.filter(id=self.game.id).update(turn_number=9)
+        self.assertEqual(read_table(self.fresh_game(), me=1).perm(str(first.id)).power, 2)
+
     def test_so_joga_um_terreno_por_turno(self):
         self.clear(self.bot)
         for _ in range(3):
@@ -1435,6 +1461,171 @@ class CombatProtocolTests(BotTableBase):
         self.turn_of(self.me)
         self.act(self.me, 'bot_attack', {'attackers': [str(mine.id)], 'target_seat': 1, 'pt': {str(mine.id): [9, 9]}})
         self.assertEqual(self.life(self.bot), 31)
+
+
+class OutOfTurnTests(BotTableBase):
+    """Bom e Hard jogam fora da propria vez: resposta a ataque, truque de combate, fim do turno de quem joga antes."""
+    levels = ('bom',)
+
+    def card(self, gp, name, type_line, cost, text='', zone='hand', power=None, toughness=None):
+        return GameObject.objects.create(game=self.game, owner=gp, controller=gp, zone=zone,
+                                         card=make_card(name, type_line, cost, text, power, toughness))
+
+    def human_turn(self, number=4):
+        Game.objects.filter(id=self.game.id).update(active_player_seat=0, turn_number=number, current_phase='main1')
+        seats.change(self.game.id, lambda state: state.update(started=True))
+
+    def armed_bot(self, text='Destroy target creature.', name='Golpe'):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 1)
+        return self.card(self.bot, name, 'Instant', '{G}', text)
+
+    def test_responde_ao_ataque_removendo_o_atacante_antes_de_bloquear(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(wurm.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.zone(wurm), 'graveyard')
+        self.assertEqual(self.zone(spell), 'graveyard')
+        self.assertEqual(self.life(self.bot), 40)
+        said = self.texts(data__bot=True)
+        self.assertTrue(any(text.startswith('Em resposta ao ataque, Bot Bom conjurou Golpe por {G}: destruiu Craw Wurm')
+                            for text in said), said)
+        self.assertTrue(any('Nenhum atacante sobrou' in text for text in self.texts(action_type='damage')))
+        # Desfazer o ataque devolve tudo: a criatura, a carta do bot e a mana dele
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assertEqual(self.zone(wurm), 'battlefield')
+        self.assertEqual(self.zone(spell), 'hand')
+
+    def test_nao_gasta_a_remocao_num_ataque_que_nao_pesa(self):
+        spell = self.armed_bot()
+        self.put(self.bot, 'Craw Wurm', 'battlefield')          # o bloqueio resolve sozinho
+        bears = self.put(self.me, 'Grizzly Bears', 'battlefield')
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'bot_attack', {'attackers': [str(bears.id)], 'target_seat': 1})['success'])
+        self.assertEqual(self.zone(spell), 'hand')
+
+    def test_truque_de_combate_vira_a_conta_depois_dos_bloqueios(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        bears = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        self.lands(self.bot, 1)
+        growth = self.card(self.bot, 'Crescer', 'Instant', '{G}', 'Target creature gets +3/+3 until end of turn.')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.assertEqual(self.zone(growth), 'hand')              # guardou o truque para o combate
+        giant = self.put(self.me, 'Hill Giant', 'battlefield')
+        combat = self.state()['combat']
+        done = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {str(bears.id): [str(giant.id)]}})
+        self.assertTrue(done['success'], done)
+        self.assertEqual(self.zone(growth), 'graveyard')
+        self.assertEqual(self.zone(bears), 'battlefield')
+        last = self.state()['last']
+        self.assertEqual([entry['id'] for entry in last['dead_human']], [str(giant.id)])
+        self.assertEqual((last['rows'][0]['power'], last['rows'][0]['toughness']), (5, 5))
+        said = self.texts(data__bot=True)
+        self.assertTrue(any(text.startswith('No combate, Bot Bom conjurou Crescer por {G}: Grizzly Bears ganha +3/+3')
+                            for text in said), said)
+
+    def test_remocao_instantanea_no_fim_do_turno_de_quem_joga_antes(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        passed = self.act(self.me, 'next_turn', {})
+        self.assertTrue(passed['success'], passed)
+        self.assertEqual(self.zone(wurm), 'graveyard')
+        self.assertEqual(self.zone(spell), 'graveyard')
+        game = self.fresh_game()
+        self.assertEqual((game.active_player_seat, game.turn_number), (1, 5))
+        said = self.texts(data__bot=True)
+        self.assertTrue(any(text.startswith('No fim do turno de %s, Bot Bom conjurou Golpe' % self.me.player.nickname)
+                            for text in said), said)
+
+    def test_no_fim_do_turno_nao_gasta_em_alvo_pequeno_nem_sem_mana(self):
+        spell = self.armed_bot()
+        bears = self.put(self.me, 'Grizzly Bears', 'battlefield')     # nao vale a carta
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual((self.zone(bears), self.zone(spell)), ('battlefield', 'hand'))
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield').update(is_tapped=True)
+        self.human_turn(number=6)
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual((self.zone(wurm), self.zone(spell)), ('battlefield', 'hand'))
+
+    def test_na_vez_dele_guarda_a_remocao_e_a_mana_dela_quando_nao_e_urgente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        spell = self.card(self.bot, 'Golpe', 'Instant', '{G}', 'Destroy target creature.')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        giant = self.put(self.me, 'Hill Giant', 'battlefield', tapped=True)
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(bears), 'battlefield')
+        self.assertEqual(self.zone(spell), 'hand')                   # nao tinha atacante: guardou
+        self.assertEqual(self.zone(giant), 'battlefield')
+        open_lands = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield',
+                                               card__name='Forest', is_tapped=False).count()
+        self.assertEqual(open_lands, 1)                              # e deixou a mana dela aberta
+        # O humano ataca com o gigante no turno dele: a resposta sai com a mana guardada
+        GameObject.objects.filter(id=giant.id).update(is_tapped=False)
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(giant.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.zone(giant), 'graveyard')
+        self.assertEqual(self.zone(spell), 'graveyard')
+
+
+class OutOfTurnMedioTests(OutOfTurnTests):
+    """O Medio nao joga fora da vez dele: nada disso acontece."""
+    levels = ('medio',)
+
+    def test_responde_ao_ataque_removendo_o_atacante_antes_de_bloquear(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'bot_attack', {'attackers': [str(wurm.id)], 'target_seat': 1})['success'])
+        self.assertEqual((self.zone(wurm), self.zone(spell)), ('battlefield', 'hand'))
+        self.assertEqual(self.life(self.bot), 34)
+
+    def test_remocao_instantanea_no_fim_do_turno_de_quem_joga_antes(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual((self.zone(wurm), self.zone(spell)), ('battlefield', 'hand'))
+
+    def test_truque_de_combate_vira_a_conta_depois_dos_bloqueios(self):
+        # O Medio usa o truque antes do combate, na criatura que vai atacar
+        self.clear(self.bot)
+        self.clear(self.me)
+        bears = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        self.lands(self.bot, 1)
+        growth = self.card(self.bot, 'Crescer', 'Instant', '{G}', 'Target creature gets +3/+3 until end of turn.')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.assertEqual(self.zone(growth), 'graveyard')
+        combat = self.state()['combat']
+        self.assertEqual((combat['attackers'][0]['power'], combat['attackers'][0]['toughness']), (5, 5))
+        self.assertEqual(combat['attackers'][0]['id'], str(bears.id))
+
+    def test_na_vez_dele_guarda_a_remocao_e_a_mana_dela_quando_nao_e_urgente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        spell = self.card(self.bot, 'Golpe', 'Instant', '{G}', 'Destroy target creature.')
+        giant = self.put(self.me, 'Hill Giant', 'battlefield', tapped=True)
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual((self.zone(spell), self.zone(giant)), ('graveyard', 'graveyard'))   # usa assim que tem
+
+    def test_nao_gasta_a_remocao_num_ataque_que_nao_pesa(self):
+        pass
+
+    def test_no_fim_do_turno_nao_gasta_em_alvo_pequeno_nem_sem_mana(self):
+        pass
 
 
 class BotControlTests(BotTableBase):

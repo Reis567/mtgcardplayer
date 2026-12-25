@@ -475,6 +475,23 @@ class Brain:
             if not options:
                 return NEG if spell else 0.0
             return sum(options[:effect.amount]) * (1.0 if effect.to == 'battlefield' else 0.6)
+        if kind == 'pump':
+            mine = view.creatures(me)
+            if not mine:
+                return NEG if spell else 0.0
+            ready = [perm for perm in mine if perm.can_attack]
+            if view.active_seat != me or view.phase != 'main1' or not ready:
+                return HOLD if spell else 0.0     # bonus ate o fim do turno so serve antes do combate
+            if effect.on == 'team':
+                if len(ready) < 2:
+                    return HOLD
+                reach = sum(perm.power + effect.power for perm in ready)
+                for other in view.opponents():
+                    walls = sum(1 for perm in view.creatures(other.seat) if perm.can_block)
+                    if walls == 0 and reach >= other.life:
+                        return 500.0                  # ninguem bloqueia e o ataque mata
+                return 0.45 * effect.power * len(ready) + 0.3 * len(effect.keywords)
+            return self.trick_value(view, effect, ready)
         if kind == 'counters':
             mine = view.creatures(me)
             if effect.on == 'self':
@@ -545,6 +562,20 @@ class Brain:
             if value > best_value:
                 best, best_value = play, value
         return best
+
+    # ------------------------------------------------------------ bonus e jogadas fora da vez
+    def trick_value(self, view, effect, ready):
+        """Medio: usa o truque antes do combate, na criatura que vai atacar."""
+        return 0.5 + 0.4 * effect.power + 0.3 * len(effect.keywords)
+
+    def pump_target(self, view, effect):
+        mine = view.creatures(view.me)
+        ready = [perm for perm in mine if perm.can_attack]
+        return max(ready or mine, key=creature_value) if mine else None
+
+    def defers(self, view, card):
+        """Esta instantanea fica para fora da vez (resposta a ataque, fim do turno do oponente)? So Bom e Hard."""
+        return False
 
     def burn_candidates(self, view, effect):
         flt = effect.target
@@ -828,6 +859,13 @@ class Noob(Brain):
         most = min(int(most), 30)
         return self.rng.randint(1, most) if most >= 1 else 0
 
+    def trick_value(self, view, effect, ready):
+        return 1.0
+
+    def pump_target(self, view, effect):
+        mine = view.creatures(view.me)
+        return self.rng.choice(mine) if mine else None
+
     def pick_ability(self, view, plays):
         # Usa habilidade sem fazer conta, mas nem sempre lembra que tem
         plays = [play for play in plays if not play.ability.sac]
@@ -922,6 +960,39 @@ class Bom(Brain):
     level = 'bom'
     hold_value = 3.8
     wipe_margin = 3.0
+
+    def trick_value(self, view, effect, ready):
+        return HOLD                 # truque de combate fica para o combate (instant.combat_trick)
+
+    def defers(self, view, card):
+        """Remocao instantanea que nao e urgente fica na mao, com a mana dela guardada: sai em resposta a
+        um ataque ou no fim do turno de quem joga antes. Urgente (sai ja, na vez dele): alvo que vale muito,
+        criatura que sozinha o mata, ou bloqueador no caminho do ataque dele."""
+        info = card.info
+        if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
+            return False
+        first = info.effects[0]
+        if first.kind == 'pump':
+            return first.on == 'target'
+        if first.kind == 'remove':
+            options = self.removal_candidates(view, first)
+        elif first.kind == 'damage' and first.to in ('creature', 'any'):
+            options = self.burn_candidates(view, first)
+            if first.to == 'any' and self.face_value(view, first.amount) >= 1000.0:
+                return False                         # o dano mata um oponente agora
+        else:
+            return False
+        if not options:
+            return True
+        best = max(options, key=lambda perm: self.target_value(view, perm))
+        if self.target_value(view, best) >= self.hold_value + 3.0:
+            return False
+        if best.is_creature and best.power >= view.my.life:
+            return False
+        if view.phase == 'main1' and best.is_creature and not best.tapped \
+                and any(perm.can_attack for perm in view.creatures(view.me)):
+            return False
+        return True
 
     def wants_mulligan(self, hand, done, free=False):
         # Conta terrenos, jogadas baratas e se os terrenos da mao pagam as cores dessas jogadas
