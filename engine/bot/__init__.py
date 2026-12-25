@@ -9,6 +9,7 @@ Arquivos:
     cards.py    le a carta por padroes estritos do texto Oracle (sem Django): tipo, papel, efeitos claros
     combat.py   conta de combate com palavras-chave (sem Django)
     view.py     le a mesa do banco: o que o bot pode ver (a propria mao e o que e publico)
+    memory.py   o que e publico sobre cada jogador (carta mostrada, mana aberta) e o risco disso, para o Bom e o Hard
     actor.py    executa as acoes de mesa em nome do assento do bot
     effects.py  aplica na mesa os efeitos que cards.py reconheceu
     brains.py   os quatro niveis (Noob, Medio, Bom, Hard): decisoes diferentes de verdade
@@ -29,10 +30,12 @@ LEVEL_NOTES = {
     'noob': 'Joga quase ao acaso, esquece de atacar e bloqueia mal, mas sempre faz alguma coisa no turno.',
     'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
     'bom': 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave e responde '
-           'fora da vez dele (remoção no seu ataque, truque de combate).',
+           'fora da vez dele (remoção no seu ataque, truque de combate, anulação). Lembra das cartas que você mostrou e olha '
+           'a sua mana aberta.',
     'hard': 'Tudo do Bom, mais: melhor sequência do turno pensando na mana do turno seguinte, combates simulados, '
             'letal em dois ataques e relógio da corrida. Em mesa cheia mira em quem pode matá-lo, guarda a remoção '
-            'única para o comandante e segura a limpa-mesa quando está na frente.',
+            'única para o comandante e segura a limpa-mesa quando está na frente. Refaz o plano quando você mostra uma carta, '
+            'desconfia da mana aberta e decide entre jogar mais uma carta e deixar a anulação de pé.',
 }
 MAX_BOTS = 3
 
@@ -71,6 +74,10 @@ LIMITS = (
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '
     'criatura por morta por dano e espera o número que você puser no lápis.',
+    # bot-cerebro (rodada 4): memoria do que e publico
+    'Só o Bom e o Hard lembram do que foi mostrado (mão ou topo revelados, carta que voltou para a mão, busca com a carta à '
+    'vista), e só até a carta sair de lá. O que você mostra pela conversa, sem usar o botão de revelar, eles não veem. Da carta '
+    'mostrada eles entendem anulação, truque de combate, proteção, limpa-mesa, lampejo, ímpeto e o tamanho da ameaça.',
     'Não adivinha a sua mão nem o que você ainda vai jogar: mede a ameaça de cada jogador só pelo que está na mesa '
     '(criaturas, mana, dano de comandante) e pelo número de cartas na mão. O plano do Hard olha um turno à frente, não mais.',
 )

@@ -1002,8 +1002,8 @@ def bot_before_action(consumer, action, data):
     """BOT cerebro: antes de uma jogada de humano numa partida com bots. Guarda o retrato da mesa (para os
     gatilhos das permanentes dos bots) e de onde a carta sai (para a anulacao). None se nao ha o que olhar."""
     try:
-        from engine.bot import instant, runner
-        if action not in instant.HUMAN_WATCHED or consumer.seat is None or getattr(consumer, 'is_bot_actor', False):
+        from engine.bot import instant, memory, runner
+        if (action not in instant.HUMAN_WATCHED and action not in memory.ACTIONS) or consumer.seat is None or getattr(consumer, 'is_bot_actor', False):
             return None
         if str(consumer.game_id) in runner._no_bots:
             return None

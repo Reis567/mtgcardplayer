@@ -546,6 +546,9 @@ class Applier:
         if shown:
             for card in chosen:
                 mark(self.marks, card)
+            if effect.to in ('hand', 'top'):
+                from . import memory
+                memory.learn(self.game_id, self.seat, [card.id for card in chosen], effect.to)     # CEREBRO: todos viram
 
     def do_regrow(self, effect, spell):
         view = self.view()

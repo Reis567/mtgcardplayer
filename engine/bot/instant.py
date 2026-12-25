@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from . import cards as C
+from . import memory
 from . import triggers
 from .actor import Actor
 from .brains import block_score, brain_for, creature_value
@@ -610,13 +611,14 @@ def _counter(game_id, gp, brain, option, spell, face, caster, inner):
         zone = 'command'
     actor.ok('move_card', {'object_id': str(spell.id), 'zone': zone}, inner=True)
     applier = Applier(game_id, actor, brain, card.name, inner=True)
+    from . import seats as S
+    S.change_seat(game_id, gp.seat_position, lambda mine: mine.update(waited=0))      # a espera rendeu
     caster_seat, caster_nick = caster.seat_position, caster.player.nickname
     parts = ['a carta foi para %s' % ZONE_TEXT[zone]]
     for kind, what in counter.gifts:
         if kind == 'tokens':
             ids = applier.make_tokens(what, for_seat=caster_seat)
             if caster.player.is_bot:
-                from . import seats as S
                 S.mark_fresh(game_id, caster_seat, ids)
             parts.append('%s criou %s' % (caster_nick, token_text(what)))
         elif kind == 'lose':
@@ -640,11 +642,14 @@ def _counter(game_id, gp, brain, option, spell, face, caster, inner):
 def reserve_counter(turn, view, reserved):
     """Na vez do bot (turn.Turn.pick): as fontes que ficam de pe para a anulacao que ele tem na mao.
 
-    Decide uma vez por turno, antes da primeira jogada; devolve o conjunto de fontes guardadas."""
+    Decide antes da primeira jogada do turno e de novo quando a mesa muda por fora do plano (turn.Turn.replan);
+    devolve o conjunto de fontes guardadas."""
     try:
         if turn.level not in LEVELS or not counters_on(view.state) or turn.me.get('guard') == turn.game.turn_number:
             return reserved
         turn.save(guard=turn.game.turn_number)
+        first = turn.me.get('waited_turn') != turn.game.turn_number
+        waited = int(turn.me.get('waited') or 0)
         from game.models import GameObject
         wallet = Wallet(turn.game, turn.gp, used=reserved)
         best = None
@@ -659,9 +664,13 @@ def reserve_counter(turn, view, reserved):
             if preview is not None and (best is None or plan_cost(preview) < best[0]):
                 best = (plan_cost(preview), counter, plan_taps(preview))
         if best is None or not turn.brain.holds_counter(view, best[1], best[0], wallet.capacity):
+            if first:
+                turn.save(waited=0)
             return reserved
         reserved = frozenset(reserved) | frozenset(best[2])
         turn.save(reserved=sorted(reserved))
+        if first:
+            turn.save(waited=waited + 1, waited_turn=turn.game.turn_number)     # turnos seguidos guardando a mana
         return reserved
     except Exception:
         log.exception('bot da partida %s, assento %s: erro ao guardar mana para anular', turn.game.id, turn.seat)
@@ -681,9 +690,13 @@ def human_before(game_id, seat, action, data):
     table = Game.objects.filter(id=game_id).values_list('table_state', flat=True).first()
     state = bot_state(table)
     seats = state.get('seats') or {}
-    if not seats or str(seat) in seats or state.get('paused'):
+    if not seats or str(seat) in seats:
         return None
-    held = {'game_id': str(game_id), 'seat': seat, 'cast': None, 'x': None, 'watch': None}
+    watched = action in HUMAN_WATCHED and not state.get('paused')      # pausado nao age, mas ve o que se mostra
+    held = {'game_id': str(game_id), 'seat': seat, 'cast': None, 'x': None, 'watch': None, 'watched': watched,
+            'memory': memory.before(game_id, action, data)}
+    if not watched:
+        return held                       # so ensina (ou esconde) alguma coisa: mao mostrada, topo, embaralhar
     if action in ('move_card', 'autopay_confirm') and isinstance(data, dict):
         object_id = data.get('object_id')
         if isinstance(object_id, str) and object_id != 'library_top':
@@ -703,6 +716,9 @@ def human_before(game_id, seat, action, data):
 def human_after(held, result):
     """Depois da jogada do humano que deu certo. Devolve o que respond_to_cast devolveu (ou None)."""
     if held is None or not (isinstance(result, dict) and result.get('success')):
+        return None
+    memory.after(held['memory'], held['seat'], result)      # antes da anulacao: a carta conjurada ja saiu da mao
+    if not held['watched']:
         return None
     countered = None
     try:
@@ -731,5 +747,5 @@ def human_after(held, result):
 
 
 def human_close(held):
-    if held is not None:
+    if held is not None and held['watch'] is not None:
         triggers.close_watch(held['watch'])
