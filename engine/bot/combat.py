@@ -27,6 +27,7 @@ class Unit:
     can_attack: bool = True
     can_block: bool = True
     image: str = ''
+    unknown: frozenset = frozenset()     # 'power' / 'toughness' que o texto da carta define e a mesa nao sabe calcular
 
     def has(self, keyword):
         return keyword in self.keywords
@@ -123,9 +124,11 @@ def resolve(attackers, blocks, defender_seat=None):
 
     def sweep():
         for unit in list(alive.values()):
-            dead = unit.toughness <= 0
+            # Resistencia que so o texto da carta define: a conta nao da a criatura por morta (so toque mortifero)
+            guess = 'toughness' in unit.unknown
+            dead = unit.toughness <= 0 and not guess
             if not dead and not unit.has('indestructible'):
-                dead = marked.get(unit.id, 0) >= unit.toughness or unit.id in touched
+                dead = (marked.get(unit.id, 0) >= unit.toughness and not guess) or unit.id in touched
             if dead:
                 out.dead.add(unit.id)
                 del alive[unit.id]

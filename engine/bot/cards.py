@@ -617,7 +617,10 @@ class CardInfo:
     has_x: bool = False
     power: int = 0
     toughness: int = 0
-    variable_pt: bool = False            # poder ou resistencia com * (o bot conta 0)
+    variable_pt: bool = False            # poder ou resistencia com * (ou X): o valor vem do texto
+    star: tuple = ()                     # o que o bot sabe contar: ((stat, kind, arg, plus), ...), ver read_star
+    star_unknown: tuple = ()             # 'power' / 'toughness' que o texto define e o bot NAO sabe calcular
+    star_fixed: tuple = (0, 0)           # parte fixa impressa (o 1 de "1+*")
     keywords: frozenset = frozenset()
     colors: str = ''
     roles: frozenset = frozenset()       # para avaliar: 'land', 'ramp', 'draw', 'removal', 'wipe', 'counter', 'burn', 'tutor', 'tokens', ...
@@ -676,6 +679,99 @@ class CardInfo:
     def vanilla(self):
         """Criatura 'seca': sem texto alem de palavras-chave."""
         return self.is_creature and not self.unread and not self.etb
+
+
+# ---------------------------------------------------------------- poder / resistencia com asterisco
+def _is_number(value):
+    return bool(re.fullmatch(r'-?\d+', str(value).strip()))
+
+
+_STAR_BOTH = re.compile(r"^~'s power and toughness are each equal to (.+)$", re.I)
+_STAR_SPLIT = re.compile(r"^~'s power is equal to (.+) and its toughness is equal to that number plus (\d+)$", re.I)
+_STAR_ONE = re.compile(r"^~'s (power|toughness) is equal to (.+)$", re.I)
+_COUNT_GRAVE = re.compile(r'^the number of (creature |land |artifact |enchantment |instant |sorcery )?cards in '
+                          r'(your graveyard|all graveyards)$', re.I)
+_COUNT_FIELD = re.compile(r'^the number of ([A-Za-z]+) (you control|on the battlefield)$')
+_COUNT_DEVOTION = re.compile(r'^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?$', re.I)
+_PLURAL_TYPES = {'lands': 'land', 'creatures': 'creature', 'artifacts': 'artifact', 'enchantments': 'enchantment',
+                 'planeswalkers': 'planeswalker', 'permanents': 'permanent'}
+_ODD_PLURALS = {'Elves': 'Elf', 'Wolves': 'Wolf', 'Dwarves': 'Dwarf', 'Mice': 'Mouse', 'Fungi': 'Fungus',
+                'Merfolk': 'Merfolk', 'Sheep': 'Sheep'}
+_COLOR_LETTER = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
+
+
+def count_spec(text):
+    """Uma contagem que o bot faz com certeza -> (kind, arg, plus), ou None.
+
+    kind: 'hand' (cartas na mao de quem controla), 'control' / 'field' (permanentes de um tipo que ele
+    controla / no campo todo), 'grave' / 'graves' (cartas no cemiterio dele / em todos), 'devotion'."""
+    text = text.strip().rstrip('.')
+    plus = 0
+    match = re.match(r'^(\d+) plus (.+)$', text, re.I)
+    if match:
+        plus, text = int(match.group(1)), match.group(2)
+    else:
+        match = re.match(r'^(.+) plus (\d+)$', text, re.I)
+        if match:
+            text, plus = match.group(1), int(match.group(2))
+    if text.lower() == 'the number of cards in your hand':
+        return ('hand', '', plus)
+    match = _COUNT_GRAVE.match(text)
+    if match:
+        return ('grave' if match.group(2).lower().startswith('your') else 'graves', (match.group(1) or '').strip().lower(), plus)
+    match = _COUNT_FIELD.match(text)
+    if match:
+        word = match.group(1)
+        if word.lower() in _PLURAL_TYPES:
+            what = _PLURAL_TYPES[word.lower()]
+        elif word[:1].isupper():
+            what = _ODD_PLURALS.get(word) or (word[:-1] if word.endswith('s') else word)
+        else:
+            return None
+        return ('control' if match.group(2) == 'you control' else 'field', what, plus)
+    match = _COUNT_DEVOTION.match(text)
+    if match:
+        return ('devotion', ''.join(_COLOR_LETTER[name.lower()] for name in match.groups() if name), plus)
+    return None
+
+
+def read_star(info, lines, power, toughness):
+    """Poder/resistencia que o texto define ("igual ao numero de..."). O que o bot conta com certeza vai
+    para info.star; o que ele nao sabe vai para info.star_unknown (NUNCA e tratado como zero)."""
+    stars = {'power': not _is_number(power), 'toughness': not _is_number(toughness)}
+    fixed = {}
+    for stat, raw in (('power', power), ('toughness', toughness)):
+        fixed[stat] = sum(int(part) for part in re.findall(r'\d+', raw)) if stars[stat] else 0
+    found, used = {}, []
+    for line in lines:
+        bare = line.strip().rstrip('.')
+        match = _STAR_SPLIT.match(bare)
+        if match:
+            spec = count_spec(match.group(1))
+            if spec:
+                found.setdefault('power', spec)
+                found.setdefault('toughness', (spec[0], spec[1], spec[2] + int(match.group(2))))
+                used.append(line)
+            continue
+        match = _STAR_BOTH.match(bare)
+        if match:
+            spec = count_spec(match.group(1))
+            if spec:
+                found.setdefault('power', spec)
+                found.setdefault('toughness', spec)
+                used.append(line)
+            continue
+        match = _STAR_ONE.match(bare)
+        if match:
+            spec = count_spec(match.group(2))
+            if spec:
+                found.setdefault(match.group(1).lower(), spec)
+                used.append(line)
+    info.star = tuple((stat,) + found[stat] for stat in ('power', 'toughness') if stars[stat] and stat in found)
+    info.star_unknown = tuple(stat for stat in ('power', 'toughness') if stars[stat] and stat not in found)
+    info.star_fixed = (fixed['power'], fixed['toughness'])
+    if used:
+        info.unread = [line for line in info.unread if line not in used]
 
 
 def clean_text(oracle_text, name):
@@ -782,7 +878,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
                     mana_cost=mana_cost, cmc=int(float(cmc or 0)), has_x='{X}' in front_cost,
                     x_count=front_cost.count('{X}'), colors=colors)
     if power is not None and toughness is not None and str(power) != '' and 'creature' in types:
-        info.variable_pt = '*' in str(power) or '*' in str(toughness)
+        info.variable_pt = not (_is_number(power) and _is_number(toughness))
         info.power = to_int(power, 0)
         info.toughness = to_int(toughness, 0)
     oracle_lines = clean_text(oracle_text, name)
@@ -805,6 +901,8 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
             info.unread = [line for line in info.unread if not any(line.rstrip('.').endswith(text) for text in texts)]
 
     info.keywords = frozenset(keywords)
+    if info.variable_pt:
+        read_star(info, oracle_lines, str(power), str(toughness))
     # ---- papeis: dos efeitos lidos e, para o que nao foi lido, de pistas soltas do texto
     full = ' '.join(oracle_lines)
     if 'land' in types:

@@ -516,7 +516,7 @@ class Brain:
                 if effect.to == 'creature':
                     # so criatura: o X que mata a melhor que da para matar
                     targets = [perm for perm in view.field if perm.is_creature and perm.seat != view.me
-                               and perm.toughness <= most and not perm.has('indestructible')]
+                               and perm.dies_to(most) and not perm.has('indestructible')]
                     if not targets:
                         return 0
                     cap = min(cap, max(targets, key=lambda perm: self.target_value(view, perm)).toughness)
@@ -532,7 +532,7 @@ class Brain:
         for amount in range(1, most + 1):
             mine = theirs = 0.0
             for perm in view.field:
-                if perm.is_creature and perm.toughness <= amount:
+                if perm.is_creature and perm.dies_to(amount):
                     if perm.seat == view.me:
                         mine += 0.0 if only_opp else perm_value(perm)
                     else:
@@ -583,13 +583,13 @@ class Brain:
             from .cards import Filter
             flt = Filter(types=('creature',))
         return [perm for perm in legal_targets(view, flt, view.me) if perm.seat != view.me and perm.is_creature
-                and perm.toughness <= effect.amount and not perm.has('indestructible')]
+                and perm.dies_to(effect.amount) and not perm.has('indestructible')]
 
     def wipe_value(self, view, flt, how, damage, only_opp=False):
         mine, theirs = 0.0, 0.0
         for perm in view.field:
             if damage is not None:
-                hit = perm.is_creature and perm.toughness <= damage and not perm.has('indestructible')
+                hit = perm.is_creature and perm.dies_to(damage) and not perm.has('indestructible')
             else:
                 hit = perm in legal_targets_all(view, flt, how)
             if not hit:
@@ -1327,7 +1327,7 @@ class Hard(Bom):
         mine, theirs = 0.0, 0.0
         for perm in view.field:
             if damage is not None:
-                hit = perm.is_creature and perm.toughness <= damage and not perm.has('indestructible')
+                hit = perm.is_creature and perm.dies_to(damage) and not perm.has('indestructible')
             else:
                 hit = perm in legal_targets_all(view, flt, how)
             if not hit:

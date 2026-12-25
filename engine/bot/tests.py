@@ -215,6 +215,40 @@ class CardReadingTests(SimpleTestCase):
         anthem = read('Glorious Anthem', 'Enchantment', 'Creatures you control get +1/+1.', '{1}{W}{W}', 3)
         self.assertEqual((anthem.anthem_power, anthem.anthem_toughness), (1, 1))
 
+    def test_poder_e_resistencia_com_asterisco(self):
+        def star(name, text, power, toughness, cost='{2}{G}', kind='Creature — Teste'):
+            info = C.read(name, kind, text, cost, 3, power, toughness)
+            self.assertTrue(info.variable_pt, name)
+            return info.star, info.star_unknown, info.star_fixed
+        # O que o bot conta com certeza
+        self.assertEqual(star('Daxos, Blessed by the Sun', "Daxos's toughness is equal to your devotion to white.", '2', '*',
+                              '{W}{W}', 'Legendary Enchantment Creature — Demigod'),
+                         ((('toughness', 'devotion', 'W', 0),), (), (0, 0)))
+        self.assertEqual(star('Maro', "Maro's power and toughness are each equal to the number of cards in your hand.", '*', '*'),
+                         ((('power', 'hand', '', 0), ('toughness', 'hand', '', 0)), (), (0, 0)))
+        self.assertEqual(star('Dungrove Elder', "Hexproof\nDungrove Elder's power and toughness are each equal to the number "
+                              "of Forests you control.", '*', '*')[0],
+                         (('power', 'control', 'Forest', 0), ('toughness', 'control', 'Forest', 0)))
+        self.assertEqual(star('Crusader of Odric', "Crusader of Odric's power and toughness are each equal to the number of "
+                              "creatures you control.", '*', '*')[0][0], ('power', 'control', 'creature', 0))
+        self.assertEqual(star('Boneyard Wurm', "Boneyard Wurm's power and toughness are each equal to the number of creature "
+                              "cards in your graveyard.", '*', '*')[0][1], ('toughness', 'grave', 'creature', 0))
+        self.assertEqual(star('Contador', "Contador's power is equal to the number of lands you control and its toughness is "
+                              "equal to that number plus 1.", '*', '1+*')[0],
+                         (('power', 'control', 'land', 0), ('toughness', 'control', 'land', 1)))
+        # O que ele NAO sabe calcular fica marcado (nunca vira zero calado)
+        self.assertEqual(star('Tarmogoyf', "Tarmogoyf's power is equal to the number of card types among cards in all "
+                              "graveyards and its toughness is equal to that number plus 1.", '*', '1+*'),
+                         ((), ('power', 'toughness'), (0, 1)))
+        self.assertEqual(star("Gaea's Avenger", "Gaea's Avenger's power and toughness are each equal to 1 plus the number of "
+                              "artifacts your opponents control.", '1+*', '1+*'), ((), ('power', 'toughness'), (1, 1)))
+        self.assertEqual(star('Ficha X', '', 'X', 'X'), ((), ('power', 'toughness'), (0, 0)))
+        # Criatura de numeros fixos nao entra nisso, e a linha lida sai do "texto nao lido"
+        self.assertFalse(C.read('Urso', 'Creature — Bear', '', '{1}{G}', 2, '2', '2').variable_pt)
+        maro = C.read('Maro', 'Creature — Elemental', "Maro's power and toughness are each equal to the number of cards in "
+                      "your hand.", '{2}{G}{G}', 4, '*', '*')
+        self.assertEqual(maro.unread, [])
+
     def test_o_que_o_bot_nao_joga(self):
         counter = read('Counterspell', 'Instant', 'Counter target spell.', '{U}{U}', 2)
         self.assertIn('counter', counter.roles)
@@ -312,6 +346,23 @@ class CombatTests(SimpleTestCase):
         outcome = resolve([unit('c', 4, 4, commander=True), unit('b', 2, 2)], {})
         self.assertEqual(outcome.player_damage, 6)
         self.assertEqual(outcome.commander_damage, {'c': 4})
+
+    def test_resistencia_desconhecida_nao_morre_por_dano_na_conta(self):
+        unsure = unit('a', 2, 1, seat=0)
+        unsure.unknown = frozenset(['toughness'])
+        # Bloqueada por uma 5/5: a conta nao da por morta uma resistencia que ela nao sabe
+        outcome = resolve([unsure], {'a': [unit('x', 5, 5, seat=1)]})
+        self.assertEqual(outcome.dead, set())
+        self.assertEqual(outcome.damage.get('a'), 5)
+        # Sem bloqueio, nem dano: viva (o achado BOT-17 era a criatura 2/0 "morrer" assim)
+        zero = unit('z', 2, 0, seat=0)
+        zero.unknown = frozenset(['toughness'])
+        self.assertEqual(resolve([zero], {}).dead, set())
+        # Toque mortifero mata qualquer resistencia
+        outcome = resolve([unsure], {'a': [unit('x', 1, 1, 'deathtouch', seat=1)]})
+        self.assertIn('a', outcome.dead)
+        # Resistencia conhecida e zero continua morrendo
+        self.assertEqual(resolve([unit('k', 2, 0)], {}).dead, {'k'})
 
     def test_dois_bloqueadores_no_mesmo_atacante(self):
         outcome = resolve([unit('a', 4, 4)], {'a': [unit('x', 2, 2, seat=1), unit('y', 2, 2, seat=1)]})
@@ -1026,8 +1077,20 @@ class BotTurnTests(BotTableBase):
         self.assertEqual(GameObject.objects.get(id=hydra.id).counters.get('+1/+1'), 4)
         self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield',
                                                    card__name='Forest', is_tapped=True).count(), 5)
-        self.assertTrue(any('conjurou Hidra por {4}{G} com X = 4' in text for text in self.texts(data__bot=True)),
-                        self.texts(data__bot=True))
+        self.assertTrue(any('conjurou Hidra por {4}{G} com X = 4: entrou com 4 marcadores +1/+1' in text
+                            for text in self.texts(data__bot=True)), self.texts(data__bot=True))
+
+    def test_um_marcador_sai_no_singular(self):
+        # BOT-14: "entrou com 1 marcadores"
+        self.clear(self.bot)
+        self.lands(self.bot, 2)
+        self.new_card(self.bot, 'Hidra', 'Creature — Hydra', '{X}{G}', 'This creature enters with X +1/+1 counters on it.',
+                      power='0', toughness='0')
+        self.turn_of(self.bot)
+        self.run_bot()
+        texts = self.texts(data__bot=True)
+        self.assertTrue(any('com X = 1: entrou com 1 marcador +1/+1' in text for text in texts), texts)
+        self.assertFalse(any('1 marcadores' in text for text in texts), texts)
 
     def test_magica_de_dano_x_mata_a_criatura_sem_pagar_a_mais(self):
         self.clear(self.bot)
@@ -1528,6 +1591,124 @@ class CombatProtocolTests(BotTableBase):
         self.assertFalse(GamePlayer.objects.get(id=self.me.id).is_alive)
         self.assertIn('%s recebeu 21 de dano de um comandante e perdeu' % name, self.texts(data__bot=True))
         self.assertEqual(self.fresh_game().winner_id, self.bot.id)
+
+    def star_card(self, gp, name, type_line, cost, text, power, toughness, zone='battlefield'):
+        return GameObject.objects.create(game=self.game, owner=gp, controller=gp, zone=zone,
+                                         card=make_card(name, type_line, cost, text, power, toughness))
+
+    def test_daxos_ataca_sem_bloqueio_e_continua_vivo(self):
+        # BOT-17: Daxos e 2/*, resistencia igual a devocao ao branco. Era lido como 2/0 e "morria" sem bloqueio
+        self.clear(self.bot)
+        self.clear(self.me)
+        daxos = self.star_card(self.me, 'Daxos, Blessed by the Sun', 'Legendary Enchantment Creature — Demigod', '{W}{W}', "Daxos's toughness is equal to your devotion to white.\nWhenever another creature you control enters or dies, you gain 1 life.", '2', '*')
+        self.turn_of(self.me)
+        units = self.public()['bot']['units']
+        self.assertEqual((units[str(daxos.id)]['power'], units[str(daxos.id)]['toughness']), (2, 2))   # {W}{W} dele mesmo
+        self.assertEqual(units[str(daxos.id)]['pt_unknown'], [])
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(daxos.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        last = self.state()['last']
+        self.assertEqual((last['rows'][0]['toughness'], last['rows'][0]['died'], last['dead_human']), (2, False, []))
+        self.assertEqual(self.life(self.bot), 38)
+        self.assertEqual(self.zone(daxos), 'battlefield')
+        self.assertFalse(any('Morrem' in text for text in self.texts(data__bot=True)))
+
+    def test_valor_calculado_soma_devocao_marcador_e_equipamento(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        daxos = self.star_card(self.me, 'Daxos, Blessed by the Sun', 'Legendary Enchantment Creature — Demigod', '{W}{W}', "Daxos's toughness is equal to your devotion to white.\nWhenever another creature you control enters or dies, you gain 1 life.", '2', '*')
+        self.star_card(self.me, 'Soldado Branco', 'Creature — Soldier', '{1}{W}', '', '1', '1')
+        maro = self.star_card(self.me, 'Maro', 'Creature — Elemental', '{2}{G}{G}',
+                              "Maro's power and toughness are each equal to the number of cards in your hand.", '*', '*')
+        for _ in range(3):
+            self.put(self.me, 'Forest', 'hand')
+        GameObject.objects.filter(id=maro.id).update(counters={'+1/+1': 1})
+        axe = self.put(self.me, 'Bonesplitter', 'battlefield')
+        self.assertTrue(self.act(self.me, 'attach', {'object_id': str(axe.id), 'target_id': str(maro.id)})['success'])
+        elder = self.star_card(self.me, 'Dungrove Elder', 'Creature — Treefolk', '{2}{G}',
+                               "Dungrove Elder's power and toughness are each equal to the number of Forests you control.",
+                               '*', '*')
+        self.lands(self.me, 4)
+        wurm = self.star_card(self.me, 'Boneyard Wurm', 'Creature — Wurm', '{1}{G}',
+                              "Boneyard Wurm's power and toughness are each equal to the number of creature cards in your "
+                              "graveyard.", '*', '*')
+        self.put(self.me, 'Grizzly Bears', 'graveyard')
+        self.put(self.me, 'Hill Giant', 'graveyard')
+        self.put(self.me, 'Rampant Growth', 'graveyard')
+        self.turn_of(self.me)
+        units = self.public()['bot']['units']
+
+        def stats(obj):
+            return units[str(obj.id)]['power'], units[str(obj.id)]['toughness'], units[str(obj.id)]['pt_unknown']
+        self.assertEqual(stats(daxos), (2, 3, []))      # devocao: {W}{W} dele + {W} do soldado
+        self.assertEqual(stats(maro), (6, 4, []))       # 3 cartas na mao, +1/+1 do marcador, +2/+0 do equipamento
+        self.assertEqual(stats(elder), (4, 4, []))      # 4 Forests
+        self.assertEqual(stats(wurm), (2, 2, []))       # 2 criaturas no cemiterio (a magica nao conta)
+
+    def test_resistencia_que_o_bot_nao_sabe_calcular_pede_o_lapis_e_nao_morre(self):
+        attacker, = self.bot_swings('Craw Wurm')
+        self.run_bot()
+        # (a criatura entra depois do ataque declarado: com ela na mesa o Bom nem atacaria, ver o teste seguinte)
+        goyf = self.star_card(self.me, 'Tarmogoyf', 'Creature — Lhurgoyf', '{1}{G}',
+                              "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and "
+                              "its toughness is equal to that number plus 1.", '*', '1+*')
+        combat = self.state()['combat']
+        blocks = {str(attacker.id): [str(goyf.id)]}
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': blocks})['preview']
+        blocker = seen['rows'][0]['blockers'][0]
+        # Palpite pelo custo no lugar do zero (2 de mana: 2 / 1+2), marcado como desconhecido
+        self.assertEqual((blocker['power'], blocker['toughness']), (2, 3))
+        self.assertEqual(blocker['pt_unknown'], ['power', 'toughness'])
+        self.assertEqual(blocker['pt_note'], 'poder e resistência dependem do texto: ajuste no lápis')
+        self.assertEqual(seen['rows'][0]['blockers_died'], [])
+        self.assertEqual(seen['rows'][0]['pt_note'], '')          # o atacante do bot tem numeros fixos
+        # Confirmado sem lapis: 6 de dano nao matam uma resistencia que a mesa nao sabe
+        self.assertTrue(self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': blocks})['success'])
+        last = self.state()['last']
+        self.assertEqual((last['dead_human'], last['adjusted']), ([], False))
+        self.assertTrue(any('Tarmogoyf: poder e resistência dependem do texto: ajuste no lápis' in text
+                            for text in self.texts(data__bot=True)), self.texts(data__bot=True))
+        # Com o numero posto no lapis vale o do humano: 4/5 mata nao, 6 de dano em resistencia 5 mata
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        fixed = {'combat_id': combat['id'], 'blocks': blocks, 'pt': {str(goyf.id): [4, 5]}}
+        seen = self.act(self.me, 'bot_preview', fixed)['preview']
+        blocker = seen['rows'][0]['blockers'][0]
+        self.assertEqual((blocker['power'], blocker['toughness'], blocker['pt_unknown'], blocker['pt_note']), (4, 5, [], ''))
+        self.assertEqual(seen['rows'][0]['blockers_died'], [str(goyf.id)])
+        self.assertTrue(self.act(self.me, 'bot_block', fixed)['success'])
+        last = self.state()['last']
+        self.assertEqual([entry['name'] for entry in last['dead_human']], ['Tarmogoyf'])
+        self.assertTrue(last['adjusted'])
+
+    def test_bot_nao_conta_com_a_morte_de_resistencia_desconhecida(self):
+        # Criatura do humano com resistencia desconhecida: a magica de dano do Bom nao a escolhe como alvo
+        # que morre, o bot nao ataca em cima dela contando que ela morre, e bloqueada ela nao morre
+        self.clear(self.bot)
+        self.clear(self.me)
+        goyf = self.star_card(self.me, 'Tarmogoyf', 'Creature — Lhurgoyf', '{1}{G}',
+                              "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and "
+                              "its toughness is equal to that number plus 1.", '*', '1+*')
+        self.put(self.bot, 'Craw Wurm', 'battlefield')
+        view = read_table(self.fresh_game(), me=1)
+        perm = view.perm(str(goyf.id))
+        self.assertEqual((perm.power, perm.toughness, perm.unknown), (2, 3, frozenset(['power', 'toughness'])))
+        self.assertFalse(perm.dies_to(99))
+        bolt = C.read('Lightning Bolt', 'Instant', 'Lightning Bolt deals 3 damage to any target.', '{R}', 1)
+        self.assertEqual(brains.brain_for('bom').burn_candidates(view, bolt.effects[0]), [])
+        # Na vez do bot: a 6/4 dele nao ataca em cima de um bloqueador que a conta nao sabe matar
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertIsNone(self.state().get('combat'))
+        self.assertFalse(any('atacou' in text for text in self.texts(data__bot=True)), self.texts(data__bot=True))
+        # Na minha vez: ele pode bloquear para segurar o dano, mas a conta nao mata a minha criatura
+        self.turn_of(self.me)
+        GameObject.objects.filter(game=self.game, owner=self.bot, zone='battlefield').update(is_tapped=False)
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(goyf.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        last = self.state()['last']
+        self.assertEqual((last['rows'][0]['died'], last['dead_human']), (False, []))
+        self.assertEqual(last['rows'][0]['pt_unknown'], ['power', 'toughness'])
+        self.assertEqual(self.zone(goyf), 'battlefield')
 
     def test_desfazer_o_bloqueio_volta_o_ataque_pendente(self):
         self.bot_swings('Craw Wurm')

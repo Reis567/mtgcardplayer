@@ -31,11 +31,26 @@ SHOWN_KEYWORDS = ('flying', 'reach', 'first strike', 'double strike', 'deathtouc
                   'vigilance', 'haste', 'menace', 'defender', 'indestructible', 'unblockable', 'cant_block')
 
 
+PT_NOTES = {
+    ('power',): 'poder depende do texto: ajuste no lápis',
+    ('toughness',): 'resistência depende do texto: ajuste no lápis',
+    ('power', 'toughness'): 'poder e resistência dependem do texto: ajuste no lápis',
+}
+
+
+def pt_note(unit):
+    """Aviso da linha quando o poder ou a resistencia da criatura vem do texto e a mesa nao sabe calcular."""
+    return PT_NOTES.get(tuple(stat for stat in ('power', 'toughness') if stat in unit.unknown), '')
+
+
 def describe(unit, perm=None):
     """Uma criatura como o servidor a ve (e o formato que a tela recebe em units, attackers e rows)."""
     shown = [word for word in SHOWN_KEYWORDS if word in unit.keywords]
     return {
         'id': unit.id, 'name': unit.name, 'power': unit.power, 'toughness': unit.toughness,
+        # P/R que o texto define e a mesa nao sabe: os numeros acima sao palpite e a criatura nao morre
+        # por dano na conta automatica, ate o humano por o valor no lapis
+        'pt_unknown': [stat for stat in ('power', 'toughness') if stat in unit.unknown], 'pt_note': pt_note(unit),
         'keywords': [KEYWORD_NAMES[word] for word in shown], 'kw': shown,
         'image': unit.image, 'is_commander': unit.is_commander, 'is_token': unit.is_token, 'seat': unit.seat,
         'tapped': unit.tapped, 'can_attack': unit.can_attack, 'can_block': unit.can_block,
@@ -72,7 +87,13 @@ def clean_pt(raw):
 def unit_of(perm, overrides=None):
     unit = perm.unit(creature_value(perm))
     changed = (overrides or {}).get(perm.id)
-    if changed and (changed[0], changed[1]) != (unit.power, unit.toughness):
+    if changed and unit.unknown:
+        # O humano pos o numero no lapis: vale o dele, e a criatura volta para a conta normal
+        unit.power, unit.toughness = changed
+        unit.unknown = frozenset()
+        unit.value = creature_value_of(unit)
+        unit.adjusted = True
+    elif changed and (changed[0], changed[1]) != (unit.power, unit.toughness):
         unit.power, unit.toughness = changed
         unit.value = creature_value_of(unit)
         unit.adjusted = True
@@ -244,6 +265,9 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
         text += ' Morrem: %s.' % short_list(dead_names, 8)
     if adjusted:
         text += ' (poder/resistência ajustados à mão)'
+    unsure = ['%s: %s' % (unit.name, pt_note(unit)) for unit in units.values() if unit.unknown]
+    if unsure:
+        text += ' (%s)' % '; '.join(unsure[:4])
     if forced:
         text += ' (bloqueio confirmado fora da regra: %s)' % '; '.join(forced[:3])
     mover.say(text, 'damage', {'bot': True, 'seat': mover.seat, 'combat': summary['id'],

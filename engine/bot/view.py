@@ -10,6 +10,7 @@ from . import cards as C
 from .combat import Unit
 
 BOT_KEY = 'bot'            # onde o estado dos bots mora em Game.table_state
+_SYMBOL = __import__('re').compile(r'\{([^}]+)\}')
 _PLUS, _MINUS = '+1/+1', '-1/-1'
 
 
@@ -38,6 +39,11 @@ class Perm:
     tax: int = 0              # imposto de comandante (na zona de comando)
     card_id: object = None
     colors: str = ''
+    unknown: frozenset = frozenset()   # 'power' / 'toughness' que o texto define e o bot nao sabe calcular (valor = palpite)
+
+    def dies_to(self, amount):
+        """Este dano mata a criatura pela conta? Resistencia desconhecida nunca e dada por morta."""
+        return 'toughness' not in self.unknown and self.toughness <= amount
 
     @property
     def is_creature(self):
@@ -69,7 +75,8 @@ class Perm:
     def unit(self, value=0.0):
         return Unit(id=self.id, name=self.name, power=self.power, toughness=self.toughness, keywords=self.keywords,
                     seat=self.seat, tapped=self.tapped, is_commander=self.is_commander, is_token=self.is_token,
-                    value=value, can_attack=self.can_attack, can_block=self.can_block, image=self.image)
+                    value=value, can_attack=self.can_attack, can_block=self.can_block, image=self.image,
+                    unknown=self.unknown)
 
 
 @dataclass
@@ -237,9 +244,47 @@ def read_table(game, me=None, cards=None):
         if perm.face_down or not (info.anthem_power or info.anthem_toughness or info.anthem_keywords):
             continue
         anthems.setdefault(perm.seat, []).append(perm)
+    graves = []
+
+    def graveyards():
+        """(assento do dono, linha de tipo) de cada carta nos cemiterios; lido so se alguma carta contar isso."""
+        if not graves:
+            graves.append([(seat_of.get(owner), (type_line or '').lower()) for owner, type_line in
+                           GameObject.objects.filter(game=game, zone='graveyard').values_list('owner_id', 'card__type_line')])
+        return graves[0]
+
+    def star_value(perm, kind, arg, plus):
+        seat = perm.seat
+        if kind == 'hand':
+            total = seats[seat].hand_count if seat in seats else 0
+        elif kind in ('control', 'field'):
+            total = sum(1 for other in field_perms if not other.face_down and (kind == 'field' or other.seat == seat)
+                        and (arg == 'permanent' or arg in other.info.types or arg in other.info.subtypes))
+        elif kind in ('grave', 'graves'):
+            total = sum(1 for owner, type_line in graveyards() if (kind == 'graves' or owner == seat) and arg in type_line)
+        else:   # devocao: simbolos de mana das cores nos custos das permanentes que ele controla
+            total = 0
+            for other in field_perms:
+                if other.seat != seat or other.face_down or other.is_token:
+                    continue
+                cost = (other.info.mana_cost or '').split(' // ')[0]
+                total += sum(1 for symbol in _SYMBOL.findall(cost) if set(symbol.split('/')) & set(arg))
+        return total + plus
+
     for perm in field_perms:
         if not perm.is_creature:
             continue
+        info = perm.info
+        if info.variable_pt and not perm.face_down:
+            # Poder/resistencia com asterisco: o que da para contar e contado; o resto fica marcado como
+            # desconhecido, com um palpite pelo custo no lugar do zero (a conta de combate nao mata por ele)
+            for stat, kind, arg, plus in info.star:
+                setattr(perm, stat, star_value(perm, kind, arg, plus))
+            guess = max(1, min(int(info.cmc or 0), 6))
+            for index, stat in enumerate(('power', 'toughness')):
+                if stat in info.star_unknown:
+                    setattr(perm, stat, info.star_fixed[index] + guess)
+            perm.unknown = frozenset(info.star_unknown)
         power, toughness = perm.power, perm.toughness
         keywords = set(perm.keywords)
         plus = _count(perm.counters.get(_PLUS)) - _count(perm.counters.get(_MINUS))

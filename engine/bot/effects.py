@@ -172,7 +172,7 @@ class Applier:
         amount = effect.amount
         if effect.to in ('each_creature', 'each_opp_creature', 'each_creature_player'):
             shrink = effect.how == 'shrink'       # -N/-N: indestrutivel nao salva
-            dead = [perm for perm in view.field if perm.is_creature and perm.toughness <= amount
+            dead = [perm for perm in view.field if perm.is_creature and perm.dies_to(amount)
                     and (shrink or not perm.has('indestructible'))
                     and (effect.to != 'each_opp_creature' or perm.seat != self.seat)]
             for perm in dead:
@@ -205,7 +205,7 @@ class Applier:
                 self.parts.append('ganhou %d de vida' % effect.gain)
             return
         mark(self.marks, target)
-        if target.toughness <= amount and not target.has('indestructible'):
+        if target.dies_to(amount) and not target.has('indestructible'):
             zone = remove_perm(self.actor, target, 'damage', self.inner)
             self.parts.append('causou %d de dano a %s%s: morreu%s' % (
                 amount, target.name, whose(view, target, self.seat), ' (volta para a zona de comando)' if zone == 'command' else ''))
