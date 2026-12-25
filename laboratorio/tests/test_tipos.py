@@ -176,7 +176,7 @@ class OutrosTests(TiposBase):
     def test_combinacoes_sem_candidata_boa_nao_troca(self):
         made = service.create_combo(*self.common, 120, [self.bears[0].pk], [card.pk for card in self.new[:3]])
         made = self.run_with(made, lambda arm, block: arm == 0)
-        self.assertIn('nenhuma candidata passou', report.build(made)['say']['text'])
+        self.assertIn('nenhuma candidata se mostrou melhor', report.build(made)['say']['text'])
         self.assertFalse(made.games.filter(arm__gte=FINAL).exists())
 
     def test_todos_contra_todos(self):

@@ -8,6 +8,7 @@ de memoria: todo o codigo do bot roda sem saber da diferenca e nada chega ao ban
 So pode ser usado no trabalhador (um processo, uma linha de execucao). A troca vale para a linha
 de execucao atual; dentro do Daphne ninguem chama isto.
 """
+import gc
 import random
 import uuid
 from contextlib import contextmanager
@@ -75,6 +76,8 @@ class Sandbox:
         raw, self.box.connection = self.box.connection, None
         if raw is not None:
             raw.close()
+        # A conexao se prende a si mesma por um circulo de referencias: sem isto a memoria sobe uns 10 MB por partida
+        gc.collect()
 
 
 def rows_for(decks=(), profiles=()):
