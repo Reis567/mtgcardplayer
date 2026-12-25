@@ -1770,6 +1770,9 @@ const BT = (function () {
         }
         const poison = Number(player.poison_counters) || 0;
         if (poison >= 10) return { short: 'veneno', text: `chegou a ${poison} marcadores de veneno` };
+        // biblioteca vazia: so o registro diz ("Fulano não tem mais cartas na biblioteca e perdeu")
+        const line = `${player.nickname} não tem mais cartas na biblioteca e perdeu`;
+        if ((gameState.recent_actions || []).some(item => String(item.display_text || '').indexOf(line) >= 0)) return { short: 'sem biblioteca', text: 'não tinha mais cartas na biblioteca' };
         return null;
     }
 
@@ -1876,6 +1879,9 @@ const BT = (function () {
             return;
         }
         if (!box) {
+            // A tela de fim acabou de abrir: aviso que ficou da mesa (o "pela regra, e derrota", ou um
+            // desfazer de instantes atras) nao fica por cima do titulo e do avatar
+            document.querySelectorAll('.g-toast').forEach(node => node.remove());
             box = document.createElement('div');
             box.id = 'btEnd';
             box.className = 'bt-end';

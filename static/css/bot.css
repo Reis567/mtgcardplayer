@@ -478,6 +478,8 @@ body.bt-ended .winner-more { margin-top: 12px; }
     body.bt-ended .winner-avatar .avatar { --size: 68px; }
     .bt-end-acts form { flex-basis: 100%; }
     .bt-end-seats.is-many { grid-template-columns: minmax(0, 1fr); }
+    .bt-end-fight .bt-sum { flex-wrap: wrap; gap: 4px 12px; }
+    .bt-end-fight .bt-sum-tx { flex-basis: 100%; }   /* celular: a frase do golpe final vai por baixo da vida, na largura toda */
     .bt-end-st-why { display: none; }   /* celular: o motivo ja esta na frase de cima; aqui ele espremia o nome */
     .bt-end-fight .bt-res { max-height: 128px; }
     body.bt-ended .winner-more { gap: 8px; margin-top: 10px; padding: 0; }
