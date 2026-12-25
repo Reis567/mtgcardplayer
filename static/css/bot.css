@@ -322,6 +322,12 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-limits li + li { margin-top: 4px; }
 .bt-limits p { margin: 8px 0 0; color: var(--bone-3); }
 
+/* mana aberta do bot, junto dos contadores de zona do assento */
+.mini-zone.bt-mana i { font-style: normal; font-weight: 600; color: var(--bone-3); }
+.mini-zone.bt-mana.is-open { color: var(--bone); border-color: #6b5a22; }
+.mini-zone.bt-mana.is-open .icon { color: var(--w); }
+.player-zones-mini .mini-zone.bt-mana .icon { display: inline-block; }
+
 /* ---------- jogadas dos bots, turno a turno (painel "Jogadas") ---------- */
 .bt-panel.is-plays { width: 500px; max-height: min(720px, calc(100dvh - 110px)); }
 .bt-btn.is-todo { color: #111216; background: var(--w); }

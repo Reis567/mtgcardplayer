@@ -350,6 +350,66 @@ const BT = (function () {
         return plain;
     });
 
+    // Mana aberta do bot: fontes desviradas em campo (terrenos e permanentes com "{T}: Add"). Importa para
+    // saber se o Bom ou o Hard podem responder fora da vez. A tela nao sabe do enjoo de invocacao.
+    function openMana(seat) {
+        let open = 0, total = 0;
+        fieldOf(seat).forEach(card => {
+            const text = String(card.oracle_text || '');
+            const land = /\bLand\b/.test(card.type_line || '');
+            const source = land ? (!text || /\bBasic\b/.test(card.type_line || '') || /\bAdd\b/.test(text)) : /\{T\}[^.:]*: Add\b/.test(text);
+            if (!source) return;
+            total += 1;
+            if (!card.is_tapped) open += 1;
+        });
+        return { open, total };
+    }
+
+    // No cabecalho do assento do bot, junto dos contadores de zona (biblioteca, mao, cemiterio, exilio)
+    function seatMana() {
+        gameState.players.forEach(player => {
+            if (!isBotSeat(player.seat_position)) return;
+            const area = document.getElementById(`playerArea-${player.seat_position}`);
+            const row = area && area.querySelector('.player-zones-mini');
+            if (!row) return;
+            let el = row.querySelector('.bt-mana');
+            if (!player.is_alive || !playing()) { if (el) el.remove(); return; }
+            if (!el) {
+                // depois dos quatro contadores da mesa (ela os atualiza pela ordem) e antes do relogio
+                el = document.createElement('span');
+                el.className = 'mini-zone bt-mana';
+                row.insertBefore(el, row.querySelector('.mini-clock'));
+            }
+            const mana = openMana(player.seat_position);
+            const sig = mana.open + '/' + mana.total;
+            if (el.dataset.sig === sig) return;
+            el.dataset.sig = sig;
+            el.classList.toggle('is-open', mana.open > 0);
+            el.title = `Mana aberta de ${player.nickname}: ${plural(mana.open, 'fonte desvirada', 'fontes desviradas')} de ${mana.total} (terrenos e permanentes que geram mana)`;
+            el.innerHTML = `${UI.icon('drop')}<b>${mana.open}</b><i>/${mana.total}</i>`;
+        });
+    }
+
+    // Celular: na faixa de jogadores cabem poucas letras e "Bot Médio 2" virava "Bot …". O que distingue
+    // um bot do outro e o nivel: a faixa mostra "Médio 2", com o robo do avatar dizendo que e bot.
+    function stripNames() {
+        const strip = document.getElementById('tqStrip');
+        if (!strip || !bot()) return;
+        strip.querySelectorAll('.tq-chip[data-seat]').forEach(chip => {
+            const seat = Number(chip.dataset.seat);
+            const player = isBotSeat(seat) ? findPlayerBySeat(seat) : null;
+            const name = chip.querySelector('.tq-chip-name');
+            if (!player || !name) return;
+            const short = String(player.nickname || '').replace(/^Bot\s+/i, '') || player.nickname;
+            if (name.textContent !== short) name.textContent = short;
+        });
+    }
+    (function watchStrip() {
+        const strip = document.getElementById('tqStrip');
+        if (!strip || typeof MutationObserver === 'undefined') return;
+        new MutationObserver(() => { try { stripNames(); } catch (err) { console.error(err); } }).observe(strip, { childList: true });
+    })();
+
     // Classes no assento do bot: o nome nao encolhe (bt-seat) e o "Na vez" da mesa sai quando a etiqueta do bot ja diz (bt-turn)
     function seatClasses() {
         if (!gameState || !gameState.players) return;
@@ -2496,6 +2556,8 @@ const BT = (function () {
         soloLabels();
         soloUndoLabels();
         seatClasses();
+        seatMana();
+        stripNames();
         paintWho();
         if (fight && !minimized) paintFight();
         markField();
@@ -2595,5 +2657,5 @@ const BT = (function () {
         };
     }
 
-    return { glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { openMana, glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();
