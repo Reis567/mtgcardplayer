@@ -1778,3 +1778,31 @@ class AbilityTableTests(BotTableBase):
         perm = next(perm for perm in view.field if perm.name == 'Vampiric Rites')
         play = brains.Play('ability', perm, ability=perm.info.abilities[0], mark='x')
         self.assertTrue(all(noob.pick_ability(view, [play]) is None for _ in range(20)))
+
+
+class ExtraManaTests(BotTableBase):
+    start = NewEffectTests.start
+
+    def test_cor_escolhida_vale_mesmo_quando_o_autopay_so_avisa(self):
+        """Fonte da cor escolhida que o Auto-Pay reconhece mas deixa de fora (nao sabe a cor): o bot anotou a cor e usa.
+        E a mesma permanente nunca conta duas vezes, quando os dois a reconhecem."""
+        from dataclasses import replace
+        from engine.assist import table as T
+        from . import mana
+        self.start(1)
+        heart = make_card('Coldsteel Heart', 'Snow Artifact', '{2}',
+                          'This artifact enters tapped.\nAs this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.')
+        obj = GameObject.objects.create(game=self.game, card=heart, owner=self.bot, controller=self.bot, zone='battlefield')
+        E.note_choice(self.game.id, self.bot.seat_position, obj.id, 'G')
+        spell = GameObject.objects.create(game=self.game, card=make_card('Dois', 'Creature — Elf', '{G}{G}', '', '1', '1'),
+                                          owner=self.bot, controller=self.bot, zone='hand')
+        game = self.fresh_game()
+        found = T.gather(game, self.bot, None)
+        forest = next(source for source in found['sources'] if source.name == 'Forest')
+        others = [source for source in found['sources'] if source.id != str(obj.id)]
+        for auto, options in ((False, ()), (True, forest.options)):
+            with self.subTest(auto=auto):
+                known = {**found, 'sources': others + [replace(forest, id=str(obj.id), name='Coldsteel Heart', auto=auto, options=options)]}
+                wallet = mana.Wallet(game, self.bot, found=known)
+                self.assertEqual(wallet.capacity, 2)
+                self.assertIsNotNone(wallet.payable(spell))

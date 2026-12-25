@@ -85,9 +85,11 @@ def extra_sources(game, game_player, found):
         if not info.extra_mana or info.is_creature:
             continue
         source = known.get(str(obj.id))
-        if source is not None and (source.blocked or not source.auto):
+        if source is not None and source.blocked:
             continue
         for ability in info.extra_mana:
+            if source is not None and not source.auto and ability.kind != 'chosen':
+                continue          # so a cor escolhida: o Auto-Pay a deixa de fora por nao saber a cor, e o bot anotou qual e
             if ability.kind == 'fixed':
                 outputs = ability.outputs
             elif ability.kind == 'any':
@@ -115,12 +117,12 @@ def extra_sources(game, game_player, found):
                 tribe = chosen.get(str(obj.id)) or ''
                 if tribe and tribe not in C.COLORS:
                     extras.append(Extra(str(obj.id), info.name, ability.cost, tuple((color,) for color in C.COLORS),
-                                        source is not None, only=tribe))
+                                        source is not None and source.auto, only=tribe))
                 continue
             else:
                 outputs = ()
             if outputs:
-                extras.append(Extra(str(obj.id), info.name, ability.cost, tuple(outputs), source is not None))
+                extras.append(Extra(str(obj.id), info.name, ability.cost, tuple(outputs), source is not None and source.auto))
     return extras
 
 
