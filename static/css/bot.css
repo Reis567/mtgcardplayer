@@ -405,6 +405,15 @@ body.bt-ended .winner-overlay h1 { margin-bottom: 6px; font-size: clamp(1.9rem, 
 :root body .winner-overlay .bt-end a.bt-btn { min-height: 0; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506; font-weight: 700; text-decoration: none; animation: none; }
 :root body .winner-overlay .bt-end a.bt-btn:hover { background: #3a3e4a; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 #050506; }
 :root body .winner-overlay .bt-end a.bt-btn .icon { color: inherit; }
+/* o aviso de partida encerrada (sem vencedor) leva os mesmos caminhos */
+.closed-overlay .bt-end-acts { width: min(520px, 100%); margin: 0 0 2px; }
+:root body .closed-overlay .bt-end-acts .bt-btn { min-height: 0; height: 46px; padding: 0 14px; font-family: inherit; font-size: .9rem; font-weight: 700; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506; text-decoration: none; }
+:root body .closed-overlay .bt-end-acts .bt-btn:hover { background: #3a3e4a; }
+:root body .closed-overlay .bt-end-acts .bt-btn.is-main { font-size: .98rem; color: #111216; background: var(--w); box-shadow: 3px 3px 0 #050506; }
+:root body .closed-overlay .bt-end-acts .bt-btn.is-main:hover { background: #ffd669; }
+:root body .closed-overlay .bt-end-acts .bt-btn .icon { width: 15px; height: 15px; color: inherit; }
+.closed-overlay.bt-closed { background: rgba(10, 11, 14, .96); }
+.closed-overlay.bt-closed p { max-width: 520px; }
 /* "Voltar ao lobby" vai para a fila de baixo, igual aos vizinhos (desfazer, replay) */
 :root body.bt-ended .winner-overlay .winner-more #lobbyLink { min-height: 44px; padding: 0 18px; font-size: .9rem; font-weight: 600; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px; box-shadow: none; transform: none; animation: none; }
 :root body.bt-ended .winner-overlay .winner-more #lobbyLink:hover { background: var(--ink-4); }
@@ -415,6 +424,9 @@ body.bt-ended .winner-more { margin-top: 12px; }
     body.bt-ended .winner-avatar .avatar { --size: 68px; }
     .bt-end-acts form { flex-basis: 100%; }
     .bt-end-fight .bt-res { max-height: 128px; }
+    body.bt-ended .winner-more { gap: 8px; margin-top: 10px; padding: 0; }
+    :root body.bt-ended .winner-overlay .winner-more button, :root body.bt-ended .winner-overlay .winner-more #lobbyLink { min-height: 42px; padding: 0 12px; font-size: .84rem; }
+    body.bt-ended .winner-more #winnerUndoBtn { order: -1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

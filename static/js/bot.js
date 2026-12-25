@@ -1544,6 +1544,97 @@ const BT = (function () {
         }
     }
 
+    // ---------------------------------------------------------------- encerrar e conceder na partida solo
+    // As perguntas da mesa falam em "todos os jogadores" e em "os outros continuam jogando". Contra a
+    // maquina nao ha outros: encerrar e so meu, e conceder com mais de um bot vivo encerra a partida.
+    let conceded = false;   // fui eu que desisti (o aviso de partida encerrada diz isso)
+
+    function soloTable() {
+        return isSolo() && !!bot() && !IS_SPECTATOR;
+    }
+
+    function soloConcede() {
+        const alive = gameState.players.filter(player => isBotSeat(player.seat_position) && player.is_alive);
+        const again = 'Depois dá para jogar de novo com o mesmo deck e os mesmos bots.';
+        const many = alive.length > 1;
+        const title = many ? 'Conceder e encerrar a partida?' : 'Conceder a partida?';
+        const text = many
+            ? `Ainda há ${alive.length} bots vivos: se você sair, ninguém vence e a partida contra a máquina termina aqui, sem vencedor. ${again}`
+            : `${alive.length ? alive[0].nickname : 'O bot'} vence e a partida contra a máquina termina. ${again}`;
+        return askConfirm(title, text, many ? 'Conceder e encerrar' : 'Conceder', true).then(ok => {
+            if (!ok) return false;
+            conceded = true;
+            sendAction('concede');
+            return true;
+        });
+    }
+
+    function soloClose() {
+        return askConfirm('Encerrar esta partida contra a máquina?',
+            `Ela termina sem vencedor e sai do início. Não dá para reabrir, mas dá para jogar de novo com o mesmo deck e os mesmos bots.`,
+            'Encerrar partida', true).then(ok => {
+            if (!ok) return false;
+            if (typeof closeSettingsModal === 'function') closeSettingsModal();
+            sendAction('close_game');
+            return true;
+        });
+    }
+
+    if (typeof confirmConcede === 'function') {
+        const confirmConcedeBase = confirmConcede;
+        confirmConcede = function () {
+            if (!soloTable()) return confirmConcedeBase.apply(this, arguments);
+            soloConcede();
+        };
+    }
+    if (typeof closeGameForAll === 'function') {
+        const closeGameForAllBase = closeGameForAll;
+        closeGameForAll = function () {
+            if (!soloTable()) return closeGameForAllBase.apply(this, arguments);
+            soloClose();
+        };
+    }
+    if (typeof showClosedNotice === 'function') {
+        const showClosedNoticeBase = showClosedNotice;
+        showClosedNotice = function (by) {
+            showClosedNoticeBase.apply(this, arguments);
+            try { soloClosedNotice(by); } catch (err) { console.error(err); }
+        };
+    }
+
+    // O aviso de partida encerrada, na partida solo: sem "para todos", e com os caminhos para a proxima
+    function soloClosedNotice(by) {
+        if (!isSolo() || IS_SPECTATOR) return;
+        const box = document.querySelector('.closed-overlay');
+        if (!box || box.dataset.bt) return;
+        box.dataset.bt = '1';
+        box.classList.add('bt-closed');
+        const text = box.querySelector('p');
+        if (text) {
+            text.textContent = conceded ? 'Você desistiu com mais de um bot vivo: a partida contra a máquina terminou sem vencedor.'
+                : by ? 'Você encerrou a partida contra a máquina: ela terminou sem vencedor.'
+                    : 'Esta partida contra a máquina foi encerrada sem vencedor.';
+        }
+        const acts = box.querySelector('.co-actions');
+        if (!acts) return;
+        const old = acts.querySelector('a[href*="/resumo/"]');
+        if (old) old.remove();
+        const mine = document.createElement('div');
+        mine.className = 'bt-end-acts';
+        mine.innerHTML = soloActionsHtml();
+        acts.parentNode.insertBefore(mine, acts);
+    }
+
+    // O botao da janela de configuracoes: "Encerrar a partida para todos" vira "Encerrar a partida"
+    function soloLabels() {
+        const button = document.getElementById('closeGameBtn');
+        if (!button || button.dataset.bt || !soloTable()) return;
+        button.dataset.bt = '1';
+        [...button.childNodes].filter(node => node.nodeType === 3 && /para todos/i.test(node.textContent))
+            .forEach(node => { node.textContent = node.textContent.replace(/\s*para todos/i, ''); });
+        button.title = 'Termina a partida contra a máquina sem vencedor';
+    }
+
     // ---------------------------------------------------------------- a mesa mudou
     function onState() {
         const state = bot();
@@ -1600,6 +1691,7 @@ const BT = (function () {
         paintStart();
         paintBots();
         paintEnd();
+        soloLabels();
         if (fight && !minimized) paintFight();
         markField();
         showFeed();
@@ -1674,6 +1766,9 @@ const BT = (function () {
             if (!bot()) return;
             const grid = document.querySelector('.tq-sheet[data-kind="menu"] .tq-grid') || document.querySelector('.tq-sheet .tq-grid');
             if (!grid || grid.querySelector('.is-bots')) return;
+            // Conceder contra a maquina: a pergunta diz o que acontece (o bot vence, ou a partida encerra)
+            const concede = grid.querySelector('.tq-tile.is-danger');
+            if (concede && soloTable()) concede.onclick = () => { TQ.closeSheet(); soloConcede(); };
             const tile = document.createElement('button');
             tile.type = 'button';
             tile.className = 'tq-tile is-bots';
