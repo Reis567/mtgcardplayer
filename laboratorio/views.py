@@ -38,8 +38,8 @@ class LabView(View):
         wanted = as_uuids([chosen.get('deck') or request.GET.get('deck') or ''])
         current = wanted[0] if wanted else None
         mine = [deck for deck in decks if deck.owner_id == player.id]
-        if current is None and mine:
-            current = mine[0].pk
+        if current is None and decks:
+            current = (mine or decks)[0].pk
         picked = set(chosen['foes']) if 'foes' in chosen else {deck.pk for deck in decks if deck.pk != current}
         if 'foes' not in chosen and len(picked) > service.MAX_OPPONENTS:
             picked = {deck.pk for deck in _spread(decks, current)[:service.MAX_OPPONENTS]}
@@ -53,7 +53,7 @@ class LabView(View):
         return render(request, 'laboratorio/lab.html', {
             'player': player, 'my_decks': mine, 'group_decks': [deck for deck in decks if deck.owner_id != player.id], 'decks': decks,
             'current': current, 'levels': [(key, LEVEL_NAMES[key], LEVEL_NOTES[key]) for key in LEVELS], 'sizes': service.SIZES,
-            'max_foes': service.MAX_OPPONENTS, 'mode': chosen.get('mode') or 'duel', 'level': chosen.get('level') or 'bom',
+            'pace': report.pace(), 'max_foes': service.MAX_OPPONENTS, 'mode': chosen.get('mode') or 'duel', 'level': chosen.get('level') or 'bom',
             'games': chosen.get('games') or 40, 'problem': problem, 'worker_alive': jobs.worker_alive(),
             'mine': [e for e in experiments if e.owner_id == player.id], 'group': [e for e in experiments if e.owner_id != player.id][:12],
         }, status=status)

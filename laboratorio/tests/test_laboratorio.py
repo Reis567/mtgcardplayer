@@ -113,6 +113,52 @@ class SimularTests(LabBase):
         self.assertEqual((game.result, game.data['end']), ('none', 'tempo'))
 
 
+class ConfrontoTests(LabBase):
+    def match(self, results, best_of=3, first=0):
+        """Roda o tratador com jogos combinados; devolve (resultado, quem comecou cada jogo)."""
+        from engine.bot import sim
+        left = list(results)
+
+        def play(levels, decks, **options):
+            options['on_step'](None)
+            return {'winner': left.pop(0), 'turns': 9, 'ended': 'vitoria', 'error': ''}
+        job = jobs.enqueue('limited_match', {'best_of': best_of, 'first': first, 'levels': ['bom', 'bom'], 'seed': 7,
+                                             'decks': [str(deck.pk) for deck in self.decks[:2]]}, priority=10)
+        with mock.patch.object(sim, 'play_limited', side_effect=play, create=True):
+            self.drain()
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'done', job.error)
+        self.assertFalse(left)
+        return [game['winner'] for game in job.result['games']], [game['first'] for game in job.result['games']]
+
+    def test_melhor_de_tres(self):
+        self.assertEqual(self.match([0, 0]), ([0, 0], [0, 1]))                  # quem perdeu comeca
+        self.assertEqual(self.match([0, 1, 1]), ([0, 1, 1], [0, 1, 0]))
+        self.assertEqual(self.match([None, 1, None, 1], first=1), ([None, 1, None, 1], [1, 1, 0, 0]))
+        self.assertEqual(self.match([None] * 5), ([None] * 5, [0] * 5))         # nunca passa de best_of + 2
+
+    def test_jogo_unico(self):
+        self.assertEqual(self.match([1], best_of=1), ([1], [0]))
+
+    def test_de_verdade(self):
+        """So roda com a frente mesa-limitada juntada."""
+        from engine.bot import sim
+        if not hasattr(sim, 'play_limited'):
+            self.skipTest('sem a mesa-limitada')
+        from decks.limited import save_limited_deck
+        cards = [(self.forest, 17)] + [(bear, 1) for bear in self.bears[:23]]
+        made = [save_limited_deck(owner, 'Draft', cards, []) for owner in (self.ana, self.beto)]
+        job = jobs.enqueue('limited_match', {'best_of': 3, 'first': 1, 'levels': ['medio', 'medio'], 'seed': 7,
+                                             'decks': [str(deck.pk) for deck in made]})
+        self.drain()
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'done', job.error)
+        won = [game['winner'] for game in job.result['games']]
+        self.assertEqual(max(won.count(0), won.count(1)), 2)
+        self.assertEqual(job.result['games'][0]['first'], 1)
+        self.assertFalse(Game.objects.exists())
+
+
 class PedirTests(LabBase):
     def test_dois_cliques_fazem_um_teste_so(self):
         self.assertEqual(self.ask().pk, self.ask().pk)

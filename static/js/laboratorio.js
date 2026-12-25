@@ -21,6 +21,8 @@
             var note = '';
             if (table && count < 3) note = 'A mesa de quatro precisa de pelo menos três adversários.';
             else if (each) note = 'Cerca de ' + each + ' contra cada adversário.' + (each < 15 ? ' É pouco para concluir algo de cada um; o total diz mais.' : '');
+            var pace = Number(table ? form.dataset.paceTable : form.dataset.paceDuel), minutes = games ? Number(games.value) * pace / 60 : 0;
+            if (minutes) note += (note ? ' ' : '') + 'Costuma levar cerca de ' + (minutes < 90 ? Math.max(1, Math.round(minutes)) + ' min' : String(Math.round(minutes / 30) / 2).replace('.', ',') + ' h') + ', mais a fila.';
             document.getElementById('labGamesNote').textContent = note;
         };
         form.addEventListener('change', refresh);

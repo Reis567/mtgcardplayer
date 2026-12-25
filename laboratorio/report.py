@@ -178,12 +178,13 @@ def _by_name(game, cards):
 
 
 def _cards(decided, cards, bot, final):
-    unplayed = {name for name, _ in bot['cannot']}
+    # Terreno fica de fora: tem quadro proprio, e cada pergunta a mais diminui o que da para concluir das outras
+    skip = {name for name, _ in bot['cannot']} | {card.name for card in cards.values() if 'Land' in (card.type_line or '')}
     partly = set(bot['partly'])
     image = {card.name: card.image_normal or card.image_small or '' for card in cards.values()}
     rows, few = N.card_effects([{
         'won': game.result == ExperimentGame.WIN,
-        'seen': set(_by_name(game, cards)) - unplayed,
+        'seen': set(_by_name(game, cards)) - skip,
         'depth': sum(row[0] for row in game.data.get('cards', {}).values()),
     } for game in decided])
     for row in rows:
@@ -237,6 +238,15 @@ def compare(before, after):
             'verdict': N.verdict(low, high, 0) if both else ''}
 
 
+def pace():
+    """Segundos por partida nas ultimas simulacoes, por tipo de mesa (0 = ainda nao se sabe)."""
+    out = {}
+    for mode, _ in Experiment.MODES:
+        times = list(ExperimentGame.objects.filter(experiment__mode=mode, seconds__gt=0).order_by('-id').values_list('seconds', flat=True)[:40])
+        out[mode] = round(sum(times) / len(times)) if len(times) >= 5 else 0
+    return out
+
+
 def progress(experiment):
     """Andamento: barra, tempo que falta e recado da fila."""
     from . import jobs
@@ -258,7 +268,7 @@ def progress(experiment):
             out['waiting'] = 'Na fila: há outro trabalho na frente. A vez passa de um para o outro a cada partida.'
     times = list(experiment.games.filter(seconds__gt=0).values_list('seconds', flat=True))
     if len(times) >= 3:
-        turns = 1 + others.values('owner').distinct().count()
+        turns = 1 + others.order_by().values('owner').distinct().count()
         minutes = (experiment.games_total - done) * (sum(times) / len(times)) * turns / 60
         out['eta'] = 'menos de 1 minuto' if minutes < 1 else 'cerca de %d min' % round(minutes) if minutes < 90 else \
             'cerca de %s h' % number(round(minutes / 30) / 2)
