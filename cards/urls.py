@@ -1,7 +1,7 @@
 from django.urls import path
 from .views import (
     CardListView, CardCatalogView, CardDetailView, CardRelatedView,
-    CardAutocompleteView, RandomCardView, CardAssistantView,
+    CardAutocompleteView, CardTextView, TokenWordView, RandomCardView, CardAssistantView,
     CommanderIdeasView, ArchetypeFinderView, SetListView, SetDetailView
 )
 
@@ -32,5 +32,7 @@ urlpatterns = [
 
     # API endpoints
     path('api/autocomplete/', CardAutocompleteView.as_view(), name='card_autocomplete'),
+    path('api/texto/', CardTextView.as_view(), name='card_text'),
+    path('api/ficha/', TokenWordView.as_view(), name='token_word'),
     path('random/', RandomCardView.as_view(), name='card_random'),
 ]

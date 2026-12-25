@@ -11,13 +11,14 @@ import json
 import uuid
 from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
+from cards import portugues, typo
 from cards.models import Card
 from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
 from .service import (
     BOARD_LABELS, SIDE_BOARDS, TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards,
-    legal_status, move_card, name_index, deck_text, printings, read_list, revalidate, rows_from_payload, search_cards,
-    side_from_payload, side_marks, store_deck,
+    legal_status, move_card, deck_text, printings, read_list, revalidate, rows_from_payload, search_cards,
+    side_from_payload, side_marks, store_deck, suggest_names,
 )
 
 # Uma lista de deck não passa disso nem com comentários e edição em cada linha
@@ -77,10 +78,9 @@ class ParseDecklistView(View):
         cards = listed(reading.entries)
 
         # O que não casou exatamente: nada entra sozinho, o jogador escolhe entre as sugestões
-        index = name_index()
         missing = []
         for position, line in enumerate(reading.missing):
-            names = index.suggest(line.name) if position < self.SUGGEST_FOR else []
+            names = suggest_names(line.name) if position < self.SUGGEST_FOR else []
             options = [card for card in find_cards([(name, '') for name in names]) if card]
             option_status = legal_status(options)
             missing.append({
@@ -291,6 +291,7 @@ class DeckDetailView(View):
         deck = get_object_or_404(Deck.commanders(), id=deck_id)
         # BOARDS: as três listas vêm numa consulta só; daqui em diante `deck_cards` é só a principal
         every_card = list(deck.all_cards.select_related('card').order_by('card__name'))
+        portugues.dress([dc.card for dc in every_card])
         deck_cards = [dc for dc in every_card if dc.board == DeckCard.MAIN]
 
         # Regras e lista de banidas de hoje: marca as cartas com problema
@@ -929,6 +930,7 @@ class ManaBaseGeneratorView(View):
             'deck_stats': deck_stats,
             'commander': commander,
             'commander_name': commander_name,
+            'maybe': typo.links(request, 'commander') if commander_name and not commander else [],
             'colors': colors,
             'color_pips': color_pips,
             'suggestions': suggestions,
@@ -1184,15 +1186,18 @@ class CardComparatorView(View):
         card_names = request.GET.getlist('card')
         cards = []
         analyzed_cards = []
+        missing = []
 
         for name in card_names[:4]:
             if name.strip():
                 card = Card.objects.filter(
                     Q(name__iexact=name.strip()) | Q(name__istartswith=name.strip() + ' //')
-                ).first()
+                ).first() or find_cards([(name, '')])[0]       # ou o nome em português
                 if card:
                     cards.append(card)
                     analyzed_cards.append(self.analyze_card(card))
+                else:
+                    missing.append({'typed': name.strip(), 'maybe': typo.links(request, 'card', name)})
 
         # Generate comparison table data
         comparison_table = []
@@ -1285,6 +1290,7 @@ class CardComparatorView(View):
             'cards': cards,
             'analyzed_cards': analyzed_cards,
             'card_names': card_names,
+            'missing': missing,
             'comparison_table': comparison_table,
             'insights': insights,
             'overall_winner': overall_winner,

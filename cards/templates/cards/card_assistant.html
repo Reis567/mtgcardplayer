@@ -204,6 +204,7 @@
                     {% if item.rank %}<span class="tile-badge tile-badge-tr tile-badge-use" title="Posição entre as cartas mais usadas no Commander (EDHREC)">#{{ item.rank }}</span>{% endif %}
                 </div>
                 <span class="card-tile-name" title="{{ item.card.name }}">{{ item.card.name }}</span>
+                {% if item.card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ item.card.name_pt }}</span>{% endif %}
                 <span class="card-tile-meta">{{ item.card.type_line }}</span>
                 <span class="tile-tags">
                     {% if item.pick %}<span class="tile-tag is-pick" title="O EDHREC lista esta carta como parecida com {{ selected_card.name }}">{% icon 'seal-check' %}<span>Indicada pelo EDHREC</span></span>{% endif %}
@@ -226,6 +227,7 @@
                 </div>
                 <div class="score-bar"><span style="width: {% if item.score > 100 %}100{% else %}{{ item.score|floatformat:0 }}{% endif %}%"></span></div>
                 <span class="card-tile-name" title="{{ item.card.name }}">{{ item.card.name }}</span>
+                {% if item.card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ item.card.name_pt }}</span>{% endif %}
                 <span class="card-tile-meta">{{ item.card.type_line }}</span>
                 {% if item.reasons %}
                 <span class="tile-tags">
@@ -245,7 +247,8 @@
     </section>
     {% else %}
     {% if similar_to %}
-    <div class="notice notice-error" style="margin-top: 24px">{% icon 'warning-circle' %}<span>Não encontrei nenhuma carta chamada &ldquo;{{ similar_to }}&rdquo;. Confira a grafia (os nomes estão em inglês) ou escolha uma das sugestões enquanto digita.</span></div>
+    <div class="notice notice-error" style="margin-top: 24px">{% icon 'warning-circle' %}<span>Não encontrei nenhuma carta chamada &ldquo;{{ similar_to }}&rdquo;. Confira a grafia, em português ou em inglês, ou escolha uma das sugestões enquanto digita.</span></div>
+    {% include 'includes/did_you_mean.html' %}
     {% endif %}
 
     <section class="how grid grid-3">
@@ -288,11 +291,11 @@
     }
 
     function renderDropdown() {
-        dropdown.innerHTML = results.map(function (card, index) {
+        dropdown.innerHTML = UI.maybe(results) + results.map(function (card, index) {
             return '<div class="suggest-item' + (index === activeIndex ? ' is-active' : '') + '" role="option" data-index="' + index + '">' +
                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                 '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
-                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                '<small class="truncate">' + UI.escapeHtml((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span>' +
                 '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
         }).join('');
         dropdown.hidden = !results.length;

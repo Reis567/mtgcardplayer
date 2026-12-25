@@ -22,7 +22,7 @@ proporcional as cores.
 import math
 import time
 
-from . import commanders, deckfit, deckthemes, played, usage
+from . import commanders, deckfit, deckthemes, played, portugues, typo, usage
 from . import synergy as S
 from .commander_archetypes import BY_ID
 from .models import Card, CardUsage
@@ -773,6 +773,24 @@ def suggestions(plan, have_ids=()):
 def search(plan, query, limit=12):
     """Busca por nome dentro das cores do deck, com o numero de uso de quem tem."""
     found = S.search_cards(plan.scorer, query, limit)
+    # PORTUGUES: as cartas com esse nome em portugues entram junto; o nome exato, na frente
+    close = {name: place for place, name in portugues.names_en(query)}
+    if close:
+        have = {card['name'] for card in found}
+        extra = [item for item in plan.scorer.pool() if item[0][S.R_NAME] in close and item[0][S.R_NAME] not in have]
+        extra.sort(key=lambda item: (close[item[0][S.R_NAME]], -item[3]))
+        typed = query.strip().lower()
+        found += S.present(extra[:limit])
+        found.sort(key=lambda card: 0 if card['name'].lower() == typed or close.get(card['name']) == 0
+                   else 2 if card['name'] not in have and close[card['name']] > 1 else 1)
+        found = found[:limit]
+    if not found:       # "Voce quis dizer": so cartas que cabem no deck
+        names = {item[0][S.R_NAME]: item for item in plan.scorer.pool()}
+        found = S.present([names[name] for name in typo.closest(query, 6, names)])
+        for card in found:
+            card['maybe'] = True
+    for card in found:
+        card['pt'] = portugues.name_by_english(card['name'])
     by_id = {record[S.R_ID]: (record, use, gain, decks, tag) for record, use, gain, decks, tag in plan.pool()}
     for card in found:
         hit = by_id.get(card['id'])

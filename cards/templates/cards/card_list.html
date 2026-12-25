@@ -90,6 +90,7 @@
                 <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
             </span>
             <span class="card-tile-name truncate" style="display: block">{{ card.name }}</span>
+            {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}
             <span class="card-tile-meta cl-meta">
                 <span class="rarity-{{ card.rarity }}">{% if card.rarity == 'common' %}Comum{% elif card.rarity == 'uncommon' %}Incomum{% elif card.rarity == 'rare' %}Rara{% elif card.rarity == 'mythic' %}Mítica{% else %}{{ card.rarity|title }}{% endif %} &middot; {{ card.set_code|upper }}</span>
                 <span>{{ card.mana_cost|mana }}</span>
@@ -121,6 +122,7 @@
         <p>Rode <span class="kbd">python manage.py import_cards</span> no servidor para baixar as cartas da Scryfall.</p>
         {% else %}
         <h3>Nenhuma carta encontrada</h3>
+        {% include 'includes/did_you_mean.html' %}
         <p>Tente outro termo ou tire algum filtro.</p>
         {% endif %}
     </div>

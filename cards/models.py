@@ -148,3 +148,31 @@ class CardUsage(models.Model):
 
     def __str__(self):
         return f'{self.kind}:{self.key} ({self.status})'
+
+
+class CardPt(models.Model):
+    """Nome, tipo e texto oficiais em portugues de uma carta (uma linha por oracle_id),
+    trazidos do Scryfall pelo comando import_portugues. Sem linha = nunca saiu em portugues.
+
+    O texto e o IMPRESSO na colecao `set_code`: pode ser de uma regra antiga. Quem mostra
+    compara com o texto atual em ingles (cards.portugues.notice).
+    """
+    oracle_id = models.UUIDField(unique=True)
+    name_en = models.CharField(max_length=255, db_index=True)       # como em Card.name ("Frente // Verso")
+    name = models.CharField(max_length=255)
+    type_line = models.CharField(max_length=255, blank=True, default='')
+    text = models.TextField(blank=True, default='')
+    back_name = models.CharField(max_length=255, blank=True, default='')
+    back_type_line = models.CharField(max_length=255, blank=True, default='')
+    back_text = models.TextField(blank=True, default='')
+    # Outros nomes que a carta ja teve em portugues, um por linha: servem para a busca
+    other_names = models.TextField(blank=True, default='')
+    set_code = models.CharField(max_length=10, blank=True, default='')
+    released_at = models.DateField(null=True, blank=True)
+    # Nome sem acento nem pontuacao, para a busca por pedaco
+    name_key = models.TextField(blank=True, default='')
+    # Texto das duas faces sem acento nem pontuacao, com espaco nas pontas (portugues.search_key)
+    search_text = models.TextField(blank=True, default='')
+
+    def __str__(self):
+        return f'{self.name} ({self.name_en})'

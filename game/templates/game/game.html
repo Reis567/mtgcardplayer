@@ -2225,6 +2225,9 @@
     <link rel="stylesheet" href="{% asset 'css/bonus.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
+    {# PORTUGUES #}
+    <link rel="stylesheet" href="{% asset 'css/portugues.css' %}">
+    <script src="{% asset 'js/portugues.js' %}"></script>
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
 </head>
@@ -2712,6 +2715,7 @@
             <div class="modal-token-pt" id="modalTokenPT"></div>
             <div class="modal-token-abilities" id="modalTokenAbilities"></div>
         </div>
+        <aside class="ct-panel" id="modalRules" hidden></aside>{# PORTUGUES #}
         <div class="actions" id="modalActions"></div>
     </div>
 
@@ -7759,6 +7763,7 @@
             // Show card modal with library-specific actions
             selectedCard = { id: cardId, zone: 'library', name: cardName };
             document.getElementById('modalImage').src = imageUrl;
+            CardText.panel(document.getElementById('modalRules'), libraryViewerCards.find(c => c.id === cardId), imageUrl);   // PORTUGUES
             document.getElementById('modalActions').innerHTML = `
                 <button class="close" onclick="closeModal()">Fechar</button>
                 <button class="action-btn" onclick="moveFromLibrary('${cardId}', 'hand')">Colocar na Mão</button>
@@ -7879,6 +7884,7 @@
             // Carta de outro jogador: so da para olhar. (A janela aberta por "Ver carta"
             // mostrava os botoes de mover para qualquer um.)
             const known = cardData || findCardById(objId);
+            CardText.panel(document.getElementById('modalRules'), isToken ? null : known || { name: cardName }, imageUrl);   // PORTUGUES
             if (known && known.owner_seat !== undefined && known.owner_seat !== mySeat && known.controller_seat !== mySeat) {
                 isMe = false;
             }
@@ -8184,13 +8190,16 @@
             return total;
         }
 
+        const viewerRefresh = { zone: () => refreshViewer('zone'), library: () => refreshViewer('library') };   // PORTUGUES
+
         function organizeForViewer(cards, kind) {
             const view = viewerView[kind];
             const query = view.q.trim().toLowerCase();
             let list = cards.map((card, index) => ({ card, index }));
             if (query) {
                 list = list.filter(({ card }) =>
-                    [card.name, card.type_line, card.oracle_text].some(text => String(text || '').toLowerCase().includes(query)));
+                    [card.name, card.type_line, card.oracle_text].some(text => String(text || '').toLowerCase().includes(query)) || CardText.finds(card, query));
+                CardText.load(cards, viewerRefresh[kind]);   // PORTUGUES: os textos traduzidos chegam e o filtro roda de novo
             }
             if (view.type !== 'all') {
                 list = list.filter(({ card }) => view.type === 'other'
@@ -8212,7 +8221,7 @@
             if (shown) shown.textContent = list.length === cards.length ? `${cards.length} no total` : `Mostrando ${list.length} de ${cards.length}`;
 
             if (!list.length) {
-                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' : 'Nenhuma carta aqui.'}</div>` }];
+                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' + CardText.maybe(kind, cards, view.q) : 'Nenhuma carta aqui.'}</div>` }];
             }
             if (!view.group) return list.map(item => item.card);
 
@@ -11617,7 +11626,7 @@
         // Busca de fichas direto no Scryfall (o banco daqui nao tem fichas). Vai so o termo
         // digitado: sem cookie, sem endereco de origem e nada do jogador ou da partida.
         const OFFICIAL_TOKEN_API = 'https://api.scryfall.com/cards/search';
-        const officialTokens = { timer: null, abort: null, cache: new Map(), shown: [], art: null, term: '' };
+        const officialTokens = { timer: null, abort: null, cache: new Map(), words: new Map(), shown: [], art: null, term: '' };
 
         (function buildOfficialTokenSearch() {
             const presets = document.querySelector('#tokenModal .token-presets');
@@ -11628,7 +11637,7 @@
             box.innerHTML = `
                 <label class="to-search" title="Busca fichas oficiais no Scryfall, com a arte">${UI.icon('magnifying-glass')}
                     <input type="search" id="tokenOfficialInput" maxlength="40" autocomplete="off" spellcheck="false"
-                           placeholder="Buscar ficha oficial com imagem (em inglês): goblin, treasure..."></label>
+                           placeholder="Buscar ficha oficial com imagem: tesouro, goblin..."></label>
                 <div class="to-status" id="tokenOfficialStatus" role="status" aria-live="polite"></div>
                 <div class="to-results" id="tokenOfficialResults"></div>`;
             presets.insertAdjacentElement('afterend', box);
@@ -11689,12 +11698,23 @@
                     <span class="to-type">${escapeHtml(token.type.replace(/^Token\s+/i, ''))}</span>
                     ${token.power !== '' ? `<span class="to-pt">${escapeHtml(token.power)}/${escapeHtml(token.toughness)}</span>` : ''}
                 </button>`).join('');
+            if (term && !list.length) CardText.maybeToken(box, '#tokenOfficialInput', officialTokens.typed);   // PORTUGUES
             if (term) officialTokenStatus(list.length ? `${list.length} ${list.length === 1 ? 'ficha encontrada' : 'fichas encontradas'}. Clique em uma para usar.` : `Nenhuma ficha oficial com "${term}". O nome é em inglês; ou crie à mão abaixo.`);
         }
 
         async function searchOfficialTokens(value) {
             clearTimeout(officialTokens.timer);
-            const term = String(value || '').replace(/[^A-Za-z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+            // PORTUGUES: "tesouro" vira "treasure" aqui no servidor; o Scryfall so conhece as fichas em ingles
+            const typed = String(value || '').trim().toLowerCase();
+            officialTokens.typed = typed;
+            if (typed.length > 2 && !officialTokens.words.has(typed)) {
+                try {
+                    const answer = await fetch('/cards/api/ficha/?q=' + encodeURIComponent(typed));
+                    if (answer.ok) officialTokens.words.set(typed, (await answer.json()).word || '');
+                } catch (error) { /* sem resposta: busca o que foi digitado */ }
+                if (officialTokens.typed !== typed) return;
+            }
+            const term = String(officialTokens.words.get(typed) || value || '').replace(/[^A-Za-z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
             officialTokens.term = term;
             if (officialTokens.abort) officialTokens.abort.abort();
             if (term.length < 2) {
@@ -12874,7 +12894,7 @@
                 return `
                     <div class="tq-sheet-head">
                         <h3>${escapeHtml(card.name || 'Carta')}</h3>
-                        <span class="tq-cost">${UI.mana(card.mana_cost || '')}</span>
+                        <span class="tq-cost">${UI.mana(card.mana_cost || '')}</span>${CardText.keyOf(card) ? CardText.button() : ''}
                         ${window.Pastas ? Pastas.button(card.card_id, 'linha') : ''}<!-- PASTAS -->
                         <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
                     </div>
@@ -12884,7 +12904,7 @@
                             <div class="tq-card-info">
                                 ${card.type_line ? `<div class="tq-card-type">${escapeHtml(card.type_line)}${pt ? `<b>${escapeHtml(pt)}</b>` : ''}</div>` : (pt ? `<div class="tq-card-type"><b>${escapeHtml(pt)}</b></div>` : '')}
                                 ${flags.length ? `<div class="tq-card-flags">${flags.join('')}</div>` : ''}
-                                <div class="tq-card-text">${text || '<p class="tq-muted">Sem texto.</p>'}</div>
+                                <div class="tq-card-text">${CardText.slot(card, text || '<p class="tq-muted">Sem texto.</p>')}</div>
                             </div>
                         </div>
                         ${picking ? '<p class="tq-acts-title">Mover para a fileira</p>' : ''}

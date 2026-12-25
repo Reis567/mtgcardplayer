@@ -303,7 +303,8 @@
     <section class="panel empty" style="margin-top: 22px">
         {% icon 'magnifying-glass' %}
         <h3>{% if commander_name %}Comandante não encontrado{% else %}Nenhuma carta reconhecida{% endif %}</h3>
-        <p>{% if commander_name %}Não achei "{{ commander_name }}". Comece a digitar e escolha um nome da lista.{% else %}Confira se cada linha está no formato "1 Nome da Carta", com os nomes em inglês.{% endif %}</p>
+        {% include 'includes/did_you_mean.html' %}
+        <p>{% if commander_name %}Não achei "{{ commander_name }}". Comece a digitar e escolha um nome da lista.{% else %}Confira se cada linha está no formato "1 Nome da Carta", com os nomes em inglês ou em português.{% endif %}</p>
     </section>
     {% else %}
     <section class="panel empty" style="margin-top: 22px">
@@ -383,11 +384,11 @@
                             return true;
                         });
                         if (!results.length) { close(); return; }
-                        list.innerHTML = results.slice(0, 8).map(function (card) {
+                        list.innerHTML = UI.maybe(results) + results.slice(0, 8).map(function (card) {
                             return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
                                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                                 '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
-                                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                                '<small class="truncate">' + UI.escapeHtml((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span>' +
                                 '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
                         }).join('');
                         index = -1;

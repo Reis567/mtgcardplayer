@@ -4,6 +4,8 @@
 
 {% block extra_css %}
 {% include 'cards/includes/discover_css.html' %}
+<link rel="stylesheet" href="{% asset 'css/portugues.css' %}">
+<script src="{% asset 'js/portugues.js' %}"></script>
 <style>
     /* A ilustracao da carta, desfocada, da o clima da pagina */
     .cd-backdrop { position: absolute; top: var(--nav-h); left: 0; right: 0; height: 520px; z-index: 0; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(180deg, black 20%, transparent); mask-image: linear-gradient(180deg, black 20%, transparent); }
@@ -207,7 +209,7 @@
         <div class="cd-main reveal" style="--i: 1">
             <a class="eyebrow" {% if card.set_code %}href="{% url 'set_detail' card.set_code %}"{% endif %} title="Ver a coleção">{{ card.set_name }} &middot; {{ card.set_code|upper }}</a>
             <div class="cd-title">
-                <h1>{{ card.name }}</h1>
+                <div><h1>{{ card.name }}</h1>{% if name_pt %}<p class="cd-pt-name" lang="pt-BR">{{ name_pt }}</p>{% endif %}</div>
                 {% if card.mana_cost %}<span class="cd-cost" data-mana="{{ card.mana_cost }}">{{ card.mana_cost|mana }}</span>{% endif %}
             </div>
             <div class="cd-type">{{ card.type_line }}</div>
@@ -215,9 +217,33 @@
             <div class="cd-banned" role="note">{% icon 'prohibit' %}<span><strong>Banida no Commander.</strong> Esta carta está na lista de banidas do formato.</span></div>
             {% endif %}
 
+            {# PORTUGUES: os dois textos vem prontos; o botao so troca qual aparece #}
+            {% if card.oracle_text %}
+            <div class="cd-lang">
+                {% if texts.pt.text or texts.pt.back.text %}
+                <span>Texto da carta</span>
+                <button type="button" class="ct-switch" aria-pressed="false" aria-label="Ler o texto em português" title="Trocar entre inglês e português"><span>EN</span><span>PT</span></button>
+                {% else %}<span>{% if name_pt %}Só o nome desta carta saiu em português. O texto está em inglês.{% else %}Esta carta não saiu em português. O texto está em inglês.{% endif %}</span>{% endif %}
+            </div>
+            {% endif %}
             {% if card.oracle_text or card.power or card.loyalty %}
             <div class="panel cd-text">
-                {% if card.oracle_text %}<div class="oracle" data-oracle>{{ card.oracle_text }}</div>{% endif %}
+                {% if card.oracle_text %}
+                <div class="ct{% if texts.pt.text or texts.pt.back.text %} ct-has{% endif %}">
+                    <div class="ct-en">
+                        <div class="oracle" data-oracle>{{ card.oracle_text }}</div>
+                        {% if texts.en.back and not texts.flips %}<p class="ct-name">{{ texts.en.back.name }}<small>{{ texts.en.back.type_line }}</small></p><div class="oracle" data-oracle>{{ texts.en.back.text }}</div>{% endif %}
+                    </div>
+                    {% if texts.pt.text or texts.pt.back.text %}
+                    <div class="ct-pt" lang="pt-BR">
+                        <p class="ct-name">{{ texts.pt.name }}<small>{{ texts.pt.type_line }}</small></p>
+                        <div class="oracle" data-oracle>{{ texts.pt.text }}</div>
+                        {% if texts.pt.back and not texts.flips %}<p class="ct-name">{{ texts.pt.back.name }}<small>{{ texts.pt.back.type_line }}</small></p><div class="oracle" data-oracle>{{ texts.pt.back.text }}</div>{% endif %}
+                        {% if texts.note %}<p class="ct-foot{% if texts.level == 'changed' %} is-warn{% endif %}">{{ texts.note }}</p>{% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
                 {% if card.power and card.toughness %}
                 <div class="cd-text-foot"><span class="cd-pt" title="Poder / Resistência">{% icon 'sword' %} {{ card.power }} / {{ card.toughness }}</span></div>
                 {% elif card.loyalty %}
@@ -233,7 +259,12 @@
                     {% if card.back_face_mana_cost %}<span class="mana-row">{{ card.back_face_mana_cost|mana }}</span>{% endif %}
                 </div>
                 {% if card.back_face_type_line %}<div class="cd-back-type">{{ card.back_face_type_line }}</div>{% endif %}
-                {% if card.back_face_oracle_text %}<div class="oracle" data-oracle>{{ card.back_face_oracle_text }}</div>{% endif %}
+                {% if card.back_face_oracle_text %}
+                <div class="ct{% if texts.pt.back.text %} ct-has{% endif %}">
+                    <div class="ct-en"><div class="oracle" data-oracle>{{ card.back_face_oracle_text }}</div></div>
+                    {% if texts.pt.back.text %}<div class="ct-pt" lang="pt-BR"><p class="ct-name">{{ texts.pt.back.name }}<small>{{ texts.pt.back.type_line }}</small></p><div class="oracle" data-oracle>{{ texts.pt.back.text }}</div></div>{% endif %}
+                </div>
+                {% endif %}
                 {% if card.back_face_power and card.back_face_toughness %}
                 <div class="cd-text-foot"><span class="cd-pt" title="Poder / Resistência">{% icon 'sword' %} {{ card.back_face_power }} / {{ card.back_face_toughness }}</span></div>
                 {% elif card.back_face_loyalty %}
@@ -483,11 +514,11 @@
                         autocompleteResults.hidden = true;
                         return;
                     }
-                    autocompleteResults.innerHTML = results.map(function (card) {
+                    autocompleteResults.innerHTML = UI.maybe(results) + results.map(function (card) {
                         return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
                             (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                             '<span class="grow truncate">' + UI.escapeHtml(card.name) +
-                            '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span></div>';
+                            '<small class="truncate">' + UI.escapeHtml((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span></div>';
                     }).join('');
                     autocompleteResults.hidden = false;
                 })

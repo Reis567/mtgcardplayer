@@ -19,6 +19,7 @@ from django.conf import settings
 from django.db import connection
 from django.db.models import Count, Max, Q
 
+from . import portugues, typo
 from .commander_archetypes import ARCHETYPES, BY_ID, score
 from .models import Card
 
@@ -801,7 +802,7 @@ def _base_match(entry, f, tokens, text_terms, tribe):
         return False
     if not f['show_all'] and entry['legal'] in ('banned', 'not_legal'):
         return False
-    if tokens and not all(token in entry['search'] for token in tokens):
+    if tokens and not all(token in entry['search'] for token in tokens) and entry['name'] not in f.get('pt_names', ()):
         return False
 
     colors = entry['colors']
@@ -873,7 +874,8 @@ def _base_match(entry, f, tokens, text_terms, tribe):
         return False
     if f['game_changer'] == 'only' and not entry['game_changer']:
         return False
-    if text_terms and not all(term in entry['text'] for term in text_terms):
+    # PORTUGUES: cada trecho vale no texto em ingles ou no texto traduzido
+    if text_terms and not all(term in entry['text'] or entry['name'] in f.get('pt_texts', {}).get(term, ()) for term in text_terms):
         return False
     return True
 
@@ -990,6 +992,10 @@ def search(f):
     tokens = fold(f['q']).split()
     f['fuzzy'] = False
     text_terms = [t.strip().lower() for t in re.split(r'[;,]', f['text']) if t.strip()]
+    # PORTUGUES: comandantes que batem pelo nome ou pelo texto em portugues (nomes em ingles)
+    close = {name: place for place, name in portugues.names_en(f['q'])} if tokens else {}
+    f['pt_names'] = set(close)
+    f['pt_texts'] = {term: set(portugues.text_rows(term).values_list('name_en', flat=True)) for term in text_terms}
     tribe = resolve_tribe(f['tribe'], index)
     f['tribe_key'] = tribe
     f['tribe_unknown'] = bool(f['tribe']) and not tribe
@@ -1003,7 +1009,7 @@ def search(f):
     fuzzy_order = None
     if tokens and not base:
         candidates = [e for e in index['entries'] if _base_match(e, f, [], text_terms, tribe)]
-        base = fuzzy_names(candidates, f['q'])
+        base = near_names(candidates, f['q'], 60)       # PORTUGUES
         if base:
             f['fuzzy'] = True
             fuzzy_order = {id(e): position for position, e in enumerate(base)}
@@ -1060,7 +1066,7 @@ def search(f):
             order = lambda e: (relevance(e), e['name'])                      # noqa: E731
         elif tokens:
             first = tokens[0]
-            order = lambda e: (not fold(e['name']).startswith(first), popularity(e), e['name'])  # noqa: E731
+            order = lambda e: (close.get(e['name'], 9) != 0, not fold(e['name']).startswith(first) and close.get(e['name'], 9) > 1, popularity(e), e['name'])  # noqa: E731
         elif index['has_rank']:
             order = lambda e: (popularity(e), e['name'])                     # noqa: E731
         else:
@@ -1197,7 +1203,7 @@ def _by_portuguese(query, index, limit):
     """Comandantes pelo nome em portugues, quando o app tem esses nomes (cards.portugues)."""
     try:
         from . import portugues
-        ids = portugues.match_names(query, limit)
+        ids = portugues.match_names(query, 900)       # os comandantes podem vir depois de muitas cartas
     except Exception:  # noqa: BLE001 - sem os nomes em portugues a busca segue pelos em ingles
         return []
     order = {str(oracle): place for place, oracle in enumerate(ids)}
@@ -1269,6 +1275,11 @@ def suggest_why(query, limit=12):
         found = extra + found if best > 2 else found + extra
     # Nome digitado errado: so quando nada bateu de verdade
     if best >= 5 or not found:
+        # PORTUGUES: as duas linguas, a letra trocada e o espaco esquecido (cards.typo)
+        close = {entry['name']: entry for entry, _, _, _ in rows}
+        extra = [(close[name], 'Nome parecido') for name in typo.closest(query, limit, close) if id(close[name]) not in seen]
+        seen |= {id(entry) for entry, _ in extra}
+        found = extra + found
         scored = {}
         long = [token for token in tokens if len(token) >= 3]
         for token in long:
@@ -1279,6 +1290,31 @@ def suggest_why(query, limit=12):
         close.sort(key=lambda pair: (pair[0], pair[1]['rank'] or 10 ** 9, pair[1]['name']))
         found += [(entry, 'Nome parecido') for _, entry in close[:limit] if id(entry) not in seen]
     return found[:limit]
+
+
+_PT_WORDS = {fold(form): key for key, pt in TRIBE_PT.items() for form in (pt, pt_plural(pt))}
+
+
+def token_word(folded):
+    """PORTUGUES: 'dragao' -> 'dragon', para buscar ficha oficial. '' se nao e tipo de criatura."""
+    return _PT_WORDS.get(folded, '')
+
+
+def token_words():
+    """PORTUGUES: {tipo de criatura em portugues, sem acento: em ingles}."""
+    return _PT_WORDS
+
+
+def near_names(entries, query, limit):
+    """PORTUGUES: comandantes de nome parecido nas duas linguas; na falta, os do metodo antigo."""
+    by_name = {entry['name']: entry for entry in entries}
+    close = [by_name[name] for name in typo.closest(query, limit, by_name)]
+    return close or fuzzy_names(entries, query, limit)
+
+
+def name_pt(entry):
+    """PORTUGUES: nome oficial em portugues do comandante, ou ''."""
+    return portugues.name_by_english(entry['name'])
 
 
 def tribe_label(key):
@@ -1306,7 +1342,7 @@ def present(entry, selected=(), tribe=''):
     tags = [{'id': a, 'name': BY_ID[a]['name'], 'icon': BY_ID[a]['icon'], 'on': a in selected} for a in ids[:3]]
     price = entry['price']
     return dict(
-        entry, tags=tags, more_tags=max(len(ids) - 3, 0),
+        entry, name_pt=name_pt(entry), tags=tags, more_tags=max(len(ids) - 3, 0),
         price_text=('US$ %.2f' % price).replace('.', ',') if price else '',
         tribe_text=', '.join(t.title() for t in entry['tribes'][:3]),
         tribe_note=tribe_note, section=section,
