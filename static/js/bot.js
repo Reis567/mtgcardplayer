@@ -1264,12 +1264,15 @@ const BT = (function () {
         };
     }
 
-    function resultHtml() {
-        const last = fight.last;
-        const iAttacked = !IS_SPECTATOR && Number(last.attacker_seat) === mySeat;
-        const iDefended = !IS_SPECTATOR && Number(last.defender_seat) === mySeat;
-        const defender = findPlayerBySeat(Number(last.defender_seat));
-        const rows = (last.rows || []).map(row => {
+    function resultTitle(last) {
+        if (!IS_SPECTATOR && Number(last.attacker_seat) === mySeat) return `Você atacou ${last.defender_name}`;
+        if (!IS_SPECTATOR && Number(last.defender_seat) === mySeat) return `${last.attacker_name} atacou você`;
+        return `${last.attacker_name} atacou ${last.defender_name}`;
+    }
+
+    // Quem atacou, quem bloqueou quem, quem morreu e o dano que passou
+    function resultRowsHtml(last) {
+        return (last.rows || []).map(row => {
             const attacker = resultUnit(row);
             const died = new Set(row.blockers_died || []);
             const blockers = (row.blockers || []).map(item => {
@@ -1283,6 +1286,27 @@ const BT = (function () {
                     ${row.to_player ? `<span class="bt-res-dmg">${UI.icon('sword')}${Number(row.to_player)} de dano</span>` : ''}</span>
             </li>`;
         }).join('');
+    }
+
+    // A vida de quem defendeu, antes e depois, e o dano
+    function resultSumHtml(last) {
+        const iDefended = !IS_SPECTATOR && Number(last.defender_seat) === mySeat;
+        const damage = Number(last.player_damage) || 0;
+        const link = Object.keys(last.lifelink || {}).map(seat => {
+            const player = findPlayerBySeat(Number(seat));
+            return player ? `${esc(player.nickname)} ganhou ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
+        }).join(' ');
+        return `<div class="bt-sum is-result${damage && iDefended ? ' is-lethal' : ''}">
+                    <span class="bt-sum-life"><small>${iDefended ? 'Sua vida' : 'Vida de ' + esc(last.defender_name)}</small><b>${Number(last.life_before)}</b>${UI.icon('arrow-right')}<b class="${damage ? 'is-down' : ''}">${Number(last.life_after)}</b></span>
+                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')} ${link}</span>
+                </div>`;
+    }
+
+    function resultHtml() {
+        const last = fight.last;
+        const iAttacked = !IS_SPECTATOR && Number(last.attacker_seat) === mySeat;
+        const defender = findPlayerBySeat(Number(last.defender_seat));
+        const rows = resultRowsHtml(last);
         const mineDead = (last.dead_human || []).filter(item => !IS_SPECTATOR && Number(item.seat) === mySeat);
         const stillThere = mineDead.filter(item => cardById(item.id) && !fight.moved.has(item.id));
         const deadRows = mineDead.map(item => {
@@ -1295,12 +1319,7 @@ const BT = (function () {
                     : `<span class="bt-dead-ok">${UI.icon('check')}saiu do campo</span>`}</li>`;
         }).join('');
         const botDead = (last.dead_bot || []).map(item => item.name);
-        const link = Object.keys(last.lifelink || {}).map(seat => {
-            const player = findPlayerBySeat(Number(seat));
-            return player ? `${esc(player.nickname)} ganhou ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
-        }).join(' ');
-        const title = iAttacked ? `Você atacou ${last.defender_name}` : iDefended ? `${last.attacker_name} atacou você` : `${last.attacker_name} atacou ${last.defender_name}`;
-        const damage = Number(last.player_damage) || 0;
+        const title = resultTitle(last);
         return `
             <div class="bt-head">
                 ${defender ? avatarHtml(iAttacked ? defender : (findPlayerBySeat(Number(last.attacker_seat)) || defender), 'md') : ''}
@@ -1308,10 +1327,7 @@ const BT = (function () {
                 <button type="button" class="bt-x" data-act="close" aria-label="Fechar">${UI.icon('x')}</button>
             </div>
             <div class="bt-body">
-                <div class="bt-sum is-result${damage && iDefended ? ' is-lethal' : ''}">
-                    <span class="bt-sum-life"><small>${iDefended ? 'Sua vida' : 'Vida de ' + esc(last.defender_name)}</small><b>${Number(last.life_before)}</b>${UI.icon('arrow-right')}<b class="${damage ? 'is-down' : ''}">${Number(last.life_after)}</b></span>
-                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')} ${link}</span>
-                </div>
+                ${resultSumHtml(last)}
                 <ul class="bt-res">${rows}</ul>
                 ${botDead.length ? `<p class="bt-note">${UI.icon('skull')}<span>Do bot morreram e já saíram do campo: <b>${esc(botDead.join(', '))}</b>.</span></p>` : ''}
                 ${mineDead.length ? `<div class="bt-dead">
@@ -1441,6 +1457,27 @@ const BT = (function () {
     }
     document.addEventListener('submit', onAgainSubmit, true);
 
+    // O combate que acabou a partida. A tela de fim de jogo cobre a mesa e o painel de resultado nao
+    // abre por baixo dela: o resumo daquele combate vem aqui dentro (quem atacou, quem bloqueou, o dano).
+    function endFightHtml() {
+        const state = bot();
+        const last = state && state.last;
+        if (!last || !last.id || Number(last.turn) !== Number(gameState.turn_number)) return '';
+        const defender = findPlayerBySeat(Number(last.defender_seat));
+        if (!defender || defender.is_alive) return '';
+        const final = !!last.lethal || Number(last.life_after) <= 0;
+        const rows = (last.rows || []).length;
+        return `<section class="bt-end-fight" data-combat="${esc(last.id)}">
+                <div class="bt-end-fight-head">
+                    <span class="bt-kicker">${final ? 'O golpe final' : 'Último combate'} · turno ${Number(last.turn) || 0}</span>
+                    <b>${esc(resultTitle(last))}</b>
+                    <small>${plural(rows, 'atacante', 'atacantes')}</small>
+                </div>
+                ${resultSumHtml(last)}
+                <ul class="bt-res">${resultRowsHtml(last)}</ul>
+            </section>`;
+    }
+
     function endHtml() {
         const winner = gameState.players.find(player => player.id === gameState.winner_id);
         const iWon = !!winner && !IS_SPECTATOR && winner.seat_position === mySeat;
@@ -1473,6 +1510,7 @@ const BT = (function () {
         }).join('');
         return `
             ${lead ? `<p class="bt-end-lead">${lead}</p>` : ''}
+            ${endFightHtml()}
             <ul class="bt-end-seats">${rows}</ul>
             <div class="bt-end-acts">${soloActionsHtml()}</div>`;
     }

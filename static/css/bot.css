@@ -376,6 +376,13 @@ body.bt-ended .winner-overlay h1 { margin-bottom: 6px; font-size: clamp(1.9rem, 
 .bt-end { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-top: 2px; text-align: left; animation: bt-in .3s var(--ease) both; }
 .bt-end-lead { margin: 0 0 4px; text-align: center; font-size: .96rem; line-height: 1.35; color: var(--bone-2); }
 .bt-end-lead b { color: var(--bone); }
+/* o combate que acabou a partida */
+.bt-end-fight { display: flex; flex-direction: column; gap: 7px; padding: 9px; background: #1b1d23; border: 2px solid #050506; border-radius: 13px; box-shadow: 2px 2px 0 #050506; }
+.bt-end-fight-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding: 0 2px; }
+.bt-end-fight-head .bt-kicker { flex: 1 1 100%; }
+.bt-end-fight-head b { flex: 1; min-width: 0; font-size: .98rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-end-fight-head small { flex: none; font-size: .74rem; font-weight: 600; color: var(--bone-3); }
+.bt-end-fight .bt-res { max-height: 190px; overflow-y: auto; overscroll-behavior: contain; }
 .bt-end-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .bt-end-seat { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; background: #1b1d23; border: 2px solid #050506; border-radius: 11px; box-shadow: 2px 2px 0 #050506; }
 .bt-end-seat.is-winner { border-color: var(--w); }
@@ -407,6 +414,7 @@ body.bt-ended .winner-more { margin-top: 12px; }
     body.bt-ended .winner-crown { display: none; }
     body.bt-ended .winner-avatar .avatar { --size: 68px; }
     .bt-end-acts form { flex-basis: 100%; }
+    .bt-end-fight .bt-res { max-height: 128px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
