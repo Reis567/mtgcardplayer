@@ -48,6 +48,19 @@ def short_names(name):
     return [item for item in names if len(item) > 2]
 
 
+_NICK = r'\bWhen(?:ever)? (%s) (?:enters|attacks|dies|deals|leaves|becomes)\b'
+
+
+def nickname(name, text):
+    """"Loran of the Third Path" -> 'Loran', so quando um gatilho da carta a chama assim ("When Loran enters").
+    Em "Angel of Mercy" ninguem escreve "When Angel enters": a palavra continua sendo o tipo."""
+    full = (name or '').split(' // ')[0].strip()
+    head = re.split(r' of | the ', full)[0].strip()
+    if len(head) < 3 or head == full or not re.search(_NICK % re.escape(head), text or ''):
+        return ''
+    return head
+
+
 def clean(raw, name=''):
     """Linha sem o lembrete entre parenteses, com a propria carta trocada por ~."""
     line = (raw or '').strip()
@@ -75,6 +88,7 @@ def lines(oracle_text, name=''):
     """As linhas do texto de uma face, prontas para os leitores de cada modulo."""
     out = []
     level = ()
+    nick = nickname(name, oracle_text)
     for index, (raw, gated) in enumerate(level_lines(oracle_text)):
         stripped = raw.strip()
         head = _LEVEL_HEAD.match(stripped)
@@ -82,6 +96,8 @@ def lines(oracle_text, name=''):
             level = (int(head.group(1)), int(head.group(2)) if head.group(2) else None)
             continue
         text = clean(raw, name)
+        if nick:
+            text = re.sub(r'(?<![A-Za-z~])%s(?![A-Za-z])' % re.escape(nick), '~', text)
         if not text:
             continue
         chapters = ()

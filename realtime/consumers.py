@@ -4324,7 +4324,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             many = '' if moved == 1 else 'es'
             if new > old and not target.is_face_down:
                 put_events.append({'kind': 'counter', 'seat': target.controller.seat_position, 'id': str(target.id), 'name': name,
-                                   'thing': board.thing(target, board.face(target)), 'by': seat, 'counter': counter, 'amount': moved})
+                                   'thing': board.thing(target, board.face(target)), 'by': seat, 'counter': counter, 'amount': moved, 'total': new})
             if new > old:
                 text = f"{nick} pôs {moved} marcador{many} {assist_effects.counter_name(counter)} em {name}"
             else:

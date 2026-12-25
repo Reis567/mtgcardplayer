@@ -813,7 +813,7 @@ def per_label(per):
         return 'para cada marcador %s nesta permanente' % counter_name(what)
     if kind == 'field':
         return 'para cada ' + aim_label(what) + ('' if 'you control' in what else ' no campo')
-    return 'para cada ponto de vida ganho ou perdido'
+    return 'para cada ponto de vida ou marcador do gatilho'
 
 
 # o que "para cada" sabe multiplicar
