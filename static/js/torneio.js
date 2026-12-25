@@ -169,7 +169,7 @@
         if (m.b === null) return 'Folga: 3 pontos';
         if (m.status === 'playing') return 'Jogo ' + m.number + (m.games.length && m.games[m.games.length - 1].ending ? ' acabando' : ' em andamento');
         if (m.status === 'between') return 'Preparando o jogo ' + m.number;
-        if (m.status === 'sim') return m.running ? 'Os bots estão jogando' : 'Bots na fila para jogar';
+        if (m.status === 'sim') return m.sim === 'running' ? (state.best_of > 1 ? 'Os bots estão no jogo ' + m.sim_game : 'Os bots estão jogando') : m.sim === 'waiting' ? 'Esperando para jogar' : 'Bots na fila para jogar';
         if (m.winner === 'draw') return 'Empate' + (m.draws ? ', com ' + plural(m.draws, 'jogo empatado', 'jogos empatados') : '');
         if (m.winner === 'none') return 'Derrota dos dois';
         if (m.winner === 'void') return 'Interrompido: não valeu';
@@ -211,7 +211,9 @@
         html += '<ul class="tn-matches">' + now.matches.map(function (m) { return matchRow(m, true); }).join('') + '</ul>';
         var open = now.matches.filter(function (m) { return m.status !== 'done'; });
         if (open.length && open.every(function (m) { return m.status === 'sim'; })) {
-            html += '<div class="tn-next is-plain"><span>Falta só o jogo dos bots. Se o servidor demorar, o resultado é sorteado e aparece marcado.</span>' +
+            var moving = open.some(function (m) { return m.sim === 'running' || m.sim === 'busy'; });
+            html += '<div class="tn-next is-plain"><span>' + (moving ? 'Só faltam os bots, que ainda estão jogando. A rodada segue sozinha quando eles acabarem.' :
+                'Só faltam os bots, e o servidor não está conseguindo jogar por eles. Se não voltar em alguns minutos, o resultado é sorteado e aparece marcado.') + '</span>' +
                 (state.is_host ? button('sort_bots', 'Sortear agora', { kind: 'btn-sm', icon: 'dice-five' }) : '') + '</div>';
         }
         return html + '</section>';

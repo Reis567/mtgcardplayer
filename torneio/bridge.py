@@ -9,6 +9,8 @@ import logging
 log = logging.getLogger('torneio')
 
 SIM_KIND = 'limited_match'
+WORKER_GONE = 240      # segundos sem sinal: o trabalhador esta parado (um reinicio leva bem menos)
+WORKER_STUCK = 1200    # da sinal, mas nao comeca jogo nenhum ha esse tempo (um jogo longo no servidor leva ate uns 10 min)
 
 
 # ---------- Mesa limitada ----------
@@ -62,13 +64,12 @@ def enqueue_sim(payload):
 def read_sim(job_id):
     """('waiting' | 'busy' | 'running' | 'done' | 'failed', resultado ou None)
 
-    busy = ainda na fila, mas o trabalhador esta de pe (jogando outro confronto): vale esperar mais.
-    waiting = ninguem de pe para jogar.
+    running / busy = o trabalhador esta de pe e a fila anda (neste confronto / em outro antes dele).
+    waiting = o trabalhador esta parado, ou de pe sem avancar: so entao o sorteio pode entrar.
     """
     if not job_id:
         return 'failed', None
     try:
-        from laboratorio.jobs import worker_alive
         from laboratorio.models import Job
         job = Job.objects.filter(pk=job_id).first()
     except ImportError:
@@ -80,10 +81,29 @@ def read_sim(job_id):
         return 'done', job.result
     if status in ('failed', 'error', 'cancelled', 'canceled'):
         return 'failed', None
-    if not worker_alive():
+    if not _worker_moving(job):
         return 'waiting', None
     # Cada jogo do confronto e uma parte: entre duas partes o pedido volta por um instante para a fila
     return ('running' if status == 'running' or job.progress > 0 else 'busy'), None
+
+
+def _worker_moving(job):
+    from django.db.models import Max
+    from django.utils import timezone
+    from laboratorio.models import Job, WorkerStatus
+    worker = WorkerStatus.objects.filter(pk=1).first()
+    now = timezone.now()
+    if worker is None or (now - worker.beat_at).total_seconds() > WORKER_GONE:
+        return False
+    last = Job.objects.aggregate(last=Max('last_run_at'))['last']      # cada jogo e uma parte: comeca, marca a hora
+    moved = max(at for at in (last, job.created_at, worker.started_at) if at)
+    return (now - moved).total_seconds() < WORKER_STUCK
+
+
+def sim_game(job_id):
+    """Numero do jogo em que o confronto dos bots esta (para a tela)."""
+    from laboratorio.models import Job
+    return (Job.objects.filter(pk=job_id).values_list('progress', flat=True).first() or 0) + 1
 
 
 def cancel_sim(job_id):
