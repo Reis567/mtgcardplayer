@@ -1232,7 +1232,7 @@ class BotTurnTests(BotTableBase):
         self.assertFalse([text for text in from_bot if ' virou ' in text or ' moveu ' in text or ' pagou ' in text], from_bot)
         self.assertFalse([text for text in shown if text.startswith('Fase:')], shown)
         # A jogada do humano continua la, do jeito que a mesa escreve
-        self.assertTrue(any(text.startswith(self.me.player.nickname + ' moveu Grizzly Bears') for text in shown), shown)
+        self.assertTrue(any(text.startswith(self.me.player.nickname + ' conjurou Grizzly Bears') for text in shown), shown)
 
     def test_nao_conjura_o_que_nao_consegue_pagar(self):
         self.clear(self.bot)
