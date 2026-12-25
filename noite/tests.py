@@ -363,11 +363,11 @@ class HomeTests(Base):
         self.say(self.bia)
         self.say(self.caio, 'no')
         service.cancel(self.night.pk, self.ana)
-        self.assertContains(self.home(self.bia), 'Cancelada: ')
-        self.assertNotContains(self.home(self.caio), 'Cancelada: ')
-        self.assertNotContains(self.home(self.ana), 'Cancelada: ')
+        self.assertContains(self.home(self.bia), 'Noite de Commander cancelada.')
+        self.assertNotContains(self.home(self.caio), 'Noite de Commander cancelada.')
+        self.assertNotContains(self.home(self.ana), 'Noite de Commander cancelada.')
         self.go('night_seen', self.bia, **{'from': 'home'})
-        self.assertNotContains(self.home(self.bia), 'Cancelada: ')
+        self.assertNotContains(self.home(self.bia), 'Noite de Commander cancelada.')
 
     def test_o_cartao_sozinho_e_o_mesmo_do_inicio(self):
         self.login(self.bia)

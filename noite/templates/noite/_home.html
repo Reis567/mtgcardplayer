@@ -1,7 +1,7 @@
 {% for gone in noite.cancelled %}
 <div class="panel night-gone">
     {% icon 'x-circle' %}
-    <span><strong>Cancelada: {{ gone.when }}.</strong> {{ gone.host.nickname }} desmarcou a {{ gone.title|lower }}.</span>
+    <span><strong>{{ gone.title }} cancelada.</strong> Era {{ gone.when|lower }}, marcada por {{ gone.host.nickname }}.</span>
     <form method="post" action="{% url 'night_seen' gone.id %}">{% csrf_token %}<input type="hidden" name="from" value="home"><button type="submit" class="btn btn-ghost btn-sm">Entendi</button></form>
 </div>
 {% endfor %}
