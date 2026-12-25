@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{# PASTAS: a estante #}
+{% block title %}Minhas pastas - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='folders' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/pastas-pagina.css' %}">{% endblock %}
+
+{% block content %}
+<main class="page pt">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Cartas</div>
+            <h1>Minhas pastas</h1>
+            <p>Guarde cartas de qualquer tela pelo botão {% icon 'folder' %} e depois leve a pasta inteira para o construtor ou para um deck.</p>
+        </div>
+        <div class="page-actions"><button type="button" class="btn btn-primary" id="ptNew">{% icon 'plus' %} Nova pasta</button></div>
+    </header>
+
+    {% if folders %}
+    <div class="pt-shelf" id="ptMine">{% for folder in folders %}{% include 'pastas/_folder.html' with owner=False %}{% endfor %}</div>
+    {% else %}
+    <section class="panel empty" id="ptEmpty">{% icon 'folder' %}<h3>Nenhuma pasta ainda</h3><p>Crie uma com o nome da ideia, ou guarde a primeira carta no catálogo: a pasta nasce sozinha.</p><a href="{% url 'card_catalog' %}" class="btn btn-ghost">{% icon 'cards' %} Abrir o catálogo</a></section>
+    {% endif %}
+
+    {% if group_folders %}
+    <h2 class="pt-title">Pastas do grupo</h2>
+    <div class="pt-shelf" id="ptGroup">{% for folder in group_folders %}{% include 'pastas/_folder.html' with owner=True %}{% endfor %}</div>
+    {% endif %}
+</main>
+{{ client|json_script:'pastaDados' }}
+{% endblock %}
+{% block extra_js %}<script defer src="{% asset 'js/pastas-pagina.js' %}"></script>{% endblock %}

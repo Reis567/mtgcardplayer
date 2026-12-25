@@ -219,7 +219,8 @@
                 {% icon 'lightning' %}
                 <div>
                     <h4>{{ combo.name }}</h4>
-                    <div class="small muted">{{ combo.cards|join:" + " }}</div>
+                    <div class="small muted">{% for name in combo.cards %}{% if not forloop.first %} + {% endif %}{{ name }}{% endfor %}</div>
+                    {# PASTAS #}<div class="row row-wrap" style="gap: 6px 14px; margin-top: 4px">{% for card in combo.saveable %}<span class="small"><a href="{% url 'card_detail' card_id=card.id %}">{{ card.name }}</a> <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="linha"></button></span>{% endfor %}</div>
                     <div class="small" style="margin-top: 4px">{{ combo.description }}</div>
                 </div>
             </div>

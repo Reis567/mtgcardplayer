@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     'torneio',  # TORNEIO: mini torneio suico depois do draft
     'draft',   # DRAFT
     'laboratorio',  # LABORATORIO: fila de trabalho pesado (manage.py trabalhador) e Laboratorio de decks
+    'pastas',  # PASTAS: cartas guardadas pelo jogador
 ]
 
 # Channels
