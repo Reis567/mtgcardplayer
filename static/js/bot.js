@@ -1988,6 +1988,7 @@ const BT = (function () {
 
     function closeFight(quiet) {
         if (!fight) return;
+        const wasResult = fight.kind === 'result';
         fight.root.remove();
         fight.shade.remove();
         fight = null;
@@ -1996,6 +1997,7 @@ const BT = (function () {
         if (!quiet) {
             paintDock();
             markField();
+            if (wasResult) openBlock(false);   // o ataque que chegou enquanto eu lia o resumo
         }
     }
 
@@ -2606,7 +2608,8 @@ const BT = (function () {
         if (!last || !last.id) return;
         if (fight && fight.kind === 'result' && fight.last.id === last.id) return;
         markLast(last.id);
-        openFight('result', { last, byHand: !!byHand, moved: new Set() });
+        const waiting = pendingBlock();
+        openFight('result', { last, byHand: !!byHand, moved: new Set(), waiting: waiting ? waiting.id : '' });
     }
 
     function resultUnit(item) {
@@ -3268,7 +3271,10 @@ const BT = (function () {
         stepWatch();
         if (fight) fight.askedSig = null;   // a mesa mudou: a previa do servidor e pedida de novo
         if (feedBox && feedBox.children.length) placeTicker(null);
-        if (!fight && pendingBlock()) openBlock(false);
+        // Ataque novo com o resumo do anterior ainda aberto: o resumo sai, senao o bot espera os bloqueios e parece travado
+        const asked = pendingBlock();
+        if (asked && fight && fight.kind === 'result' && asked.id !== fight.waiting && asked.id !== dismissed) closeFight(true);
+        if (!fight && asked) openBlock(false);
         if (!pendingBlock()) dismissed = '';
         paintRecap();
     }
