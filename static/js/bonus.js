@@ -38,6 +38,7 @@ const BN = (function () {
         if (isFort(card)) return mine && /\bLand\b/.test(typeOf(host));
         if (isEquip(card)) return mine && isCreature(host);
         if (!isAura(card)) return true;
+        if (reanimates(card)) return isCreature(host);
         const line = enchantLine(card);
         if (/\byou control\b/i.test(line) && !mine) return false;
         if (/\b(?:an )?opponents? controls?\b/i.test(line) && mine) return false;
@@ -50,7 +51,12 @@ const BN = (function () {
         return kinds.some(word => word === 'creature' ? isCreature(host) : !host.is_face_down && typeOf(host).includes(TYPE_WORDS[word]));
     }
 
-    const attaches = card => !!card && !card.is_face_down && (isAura(card) ? !onPlayer(card) : (isEquip(card) || isFort(card)));
+    // Enchant "creature card in a graveyard" (Animate Dead, Dance of the Dead): na entrada nao ha criatura em campo para
+    // receber; o anexo e sugerido quando a criatura volta. As que encantam outra coisa fora do campo nunca se anexam.
+    const reanimates = card => isAura(card) && /^creature card in a graveyard/i.test(enchantLine(card));
+    const offField = card => /\b(?:cards?|graveyard|hand|library)\b/i.test(enchantLine(card)) && !reanimates(card);
+
+    const attaches = card => !!card && !card.is_face_down && (isAura(card) ? !onPlayer(card) && !offField(card) : (isEquip(card) || isFort(card)));
 
     // Aura feita para atrapalhar: as criaturas dos outros vem primeiro na lista
     const HOSTILE = /can't (?:attack|block)|loses all abilities|doesn't untap|gets? [+-]\d+\/-\d|gets? -\d+\/|You control enchanted|is an? .*base power and toughness|deals? .* damage to that (?:creature|player)/i;
@@ -59,7 +65,8 @@ const BN = (function () {
         const hostile = isAura(card) && HOSTILE.test(card.oracle_text || '');
         const list = [];
         seats().forEach(seat => fieldOf(seat).forEach(host => { if (fits(card, host)) list.push(host); }));
-        const rank = host => (host.controller_seat === mySeat) === hostile ? 1 : 0;
+        const back = returned.get(card.id);
+        const rank = host => host.id === back ? -1 : (host.controller_seat === mySeat) === hostile ? 1 : 0;
         const creature = host => isCreature(host) ? 0 : 1;
         return list.sort((a, b) => rank(a) - rank(b) || creature(a) - creature(b));
     }
@@ -73,6 +80,33 @@ const BN = (function () {
     // ---------------------------------------------------------------- escolher quem recebe
     let pick = null;         // { id, auto, table, root } carta esperando a escolha
     let queue = [];          // auras que entraram juntas: uma pergunta de cada vez
+    const returned = new Map();   // Animate Dead e parecidas -> a criatura que acabou de voltar do cemiterio
+
+    // Outra janela aberta (lembretes, Auto-Pay, combate, confirmacao): a pergunta que abre sozinha espera a vez dela.
+    // No celular todas usam o mesmo lugar; no computador so importa se uma cobrir a outra.
+    const OTHERS = '.ap-panel, .cf-dialog, .bt-panel';
+    function busy(root) {
+        const open = [...document.querySelectorAll(OTHERS)].map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
+        if (document.body.classList.contains('tq-one')) return open.length > 0;
+        if (!root) return false;
+        const mine = root.getBoundingClientRect();
+        return open.some(box => box.left < mine.right && box.right > mine.left && box.top < mine.bottom && box.bottom > mine.top);
+    }
+
+    function giveWay() {
+        if (pick && pick.auto && busy(pick.root)) {
+            queue.unshift(pick.id);
+            closePick(false);
+        }
+        if (panel && panel.auto && busy(panel.root)) {
+            asked.unshift(panel.id);
+            panel.root.remove();
+            panel = null;
+        }
+    }
+    new MutationObserver(() => {
+        try { giveWay(); nextInQueue(); nextChoice(); } catch (err) { console.error(err); }
+    }).observe(document.body, { childList: true });
 
     function closePick(next = true) {
         if (!pick) return;
@@ -80,13 +114,15 @@ const BN = (function () {
         pick = null;
         document.body.classList.remove('bn-picking', 'attach-mode', 'as-aiming');
         document.querySelectorAll('.card.as-can, .card.bn-can').forEach(el => el.classList.remove('as-can', 'bn-can'));
-        if (next) setTimeout(nextInQueue, 0);
+        if (next) setTimeout(() => { nextInQueue(); nextChoice(); }, 0);
     }
 
     function nextInQueue() {
-        while (!pick && queue.length) {
+        while (!pick && !panel && queue.length && !busy()) {
             const card = myCard(queue.shift());
-            if (card && attaches(card) && !hostOf(card.id) && hostsFor(card).length) openPick(card.id, true);
+            if (!card || !attaches(card) || hostOf(card.id) || !hostsFor(card).length) continue;
+            openPick(card.id, true);
+            return giveWay();
         }
     }
 
@@ -219,6 +255,7 @@ const BN = (function () {
     // ---------------------------------------------------------------- aura que acabou de entrar
     let known = null;        // cartas do meu campo no estado anterior (null = primeira carga: nao pergunta)
     let links = {};
+    let graves = new Set();  // cartas em cemiterios no estado anterior
     const wanted = new Map();  // carta solta da mao em cima de uma criatura -> quem recebe
 
     // "When this Equipment enters, attach it to target creature you control": tambem pergunta na entrada
@@ -238,9 +275,17 @@ const BN = (function () {
                 const host = wanted.get(card.id);
                 wanted.delete(card.id);
                 if (host && findCardById(host) && fits(card, findCardById(host))) return void attachTo(card.id, host);
+                if (reanimates(card)) return;
                 if ((isAura(card) || selfAttaches(card)) && !queue.includes(card.id)) queue.push(card.id);
             });
+            const back = fieldOf(mySeat).find(card => !before.has(card.id) && graves.has(card.id) && isCreature(card));
+            const aura = back && fieldOf(mySeat).find(card => reanimates(card) && !links[card.id]);
+            if (aura) {
+                returned.set(aura.id, back.id);
+                if (!queue.includes(aura.id)) queue.push(aura.id);
+            }
         }
+        graves = new Set(seats().flatMap(seat => ((gameState.zones_data[seat] || {}).graveyard || []).map(card => card.id)));
         if (pick) {
             const card = myCard(pick.id);
             if (!card || (pick.auto && hostOf(card.id))) closePick();
@@ -468,7 +513,7 @@ const BN = (function () {
         if (!panel) return;
         panel.root.remove();
         panel = null;
-        setTimeout(nextChoice, 0);
+        setTimeout(() => { nextInQueue(); nextChoice(); }, 0);
     }
 
     function openPanel(kind, id, extra) {
@@ -587,9 +632,9 @@ const BN = (function () {
     window.addEventListener('keydown', e => { if (e.key === 'Escape' && panel) { e.stopPropagation(); closePanel(); } }, true);
 
     function nextChoice() {
-        while (!panel && !pick && asked.length) {
+        while (!panel && !pick && asked.length && !busy()) {
             const id = asked.shift(), now = ptOf(id);
-            if (myCard(id) && now && now.ask && !now.pick) openChoice(id);
+            if (myCard(id) && now && now.ask && !now.pick) { openPanel('choice', id, { auto: true }); return giveWay(); }
         }
     }
 
