@@ -10,11 +10,12 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 
 from accounts.views import get_current_player
 
-from . import boosters, service
+from . import boosters, bridge, service
 from .models import DraftEvent
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,14 @@ def _line(event, face):
     return kind if not label else label if label.startswith(kind) else f'{kind}: {label}'
 
 
+def _winner(event):
+    """Quem ganhou o torneio deste draft, para a lista dos que ja acabaram."""
+    places = bridge.standings(event)
+    first = next((position for position, row in places.items() if row['place'] == 1), None)
+    seat = next((seat for seat in event.places.all() if seat.position == first), None)
+    return seat.player.nickname if seat else ''
+
+
 def _items(queryset, player):
     items = []
     for event in queryset.prefetch_related('places__player')[:LIST_LIMIT]:
@@ -52,6 +61,10 @@ def _items(queryset, player):
         face = _face(event)
         mine = any(seat.player_id == player.id for seat in seats)
         room = event.seats - len(seats)
+        when = timezone.localtime(event.finished_at or event.created_at)
+        today = timezone.localdate()
+        day = 'hoje' if when.date() == today else 'ontem' if (today - when.date()).days == 1 else when.strftime('%d/%m' if when.year == today.year else '%d/%m/%Y')
+        winner = _winner(event) if event.status == DraftEvent.FINISHED else ''
         if event.status == DraftEvent.WAITING:
             line = 'Você está na mesa' if mine else 'Sentar' if room > 0 else 'Mesa cheia'
         elif event.status == DraftEvent.FINISHED:
@@ -63,7 +76,9 @@ def _items(queryset, player):
         url = reverse('draft_record' if event.status == DraftEvent.FINISHED else 'draft_room', args=[event.id])
         items.append({
             'url': url, 'name': event.name, 'seats': seats, 'line': line, 'icon': KIND_ICONS.get(event.kind, 'cards-three'),
-            'art': face.get('art') or '', 'kind_line': _line(event, face),
+            'art': face.get('art') or '', 'kind_line': _line(event, face), 'mine': mine,
+            'when': f'{day}, {when:%H:%M}' if day in ('hoje', 'ontem') else day,
+            'people': f'{len(seats)} de {event.seats} na mesa' if event.status == DraftEvent.WAITING else '', 'winner': winner,
         })
     return items
 
@@ -123,7 +138,7 @@ class DraftRoomView(View):
         player = get_current_player(request)
         response = render(request, 'draft/room.html', {
             'active_page': 'draft', 'event': event,
-            'boot': {'id': str(event.id), 'state': service.state_for(event, player)},
+            'boot': {'id': str(event.id), 'player': str(player.id), 'state': service.state_for(event, player)},
         })
         # Voltar pelo navegador tem de pedir o estado de agora, nao mostrar um pacote que ja passou
         response['Cache-Control'] = 'no-store'
