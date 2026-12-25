@@ -94,5 +94,16 @@ def state_for(t, player):
 
 
 def _colors(entrant):
-    """As cores do deck so aparecem depois que o torneio acaba: antes, seriam informacao de graca."""
-    return entrant.deck.color_identity if entrant.tournament.status == 'finished' else ''
+    """As cores do deck so aparecem depois que o torneio acaba: antes, seriam informacao de graca.
+
+    Cor com menos de 3 cartas (um toque, o custo extra de uma carta) nao diz como o deck joga: fica de fora.
+    """
+    if entrant.tournament.status != 'finished':
+        return ''
+    count = dict.fromkeys('WUBRG', 0)
+    for row in entrant.deck.cards.select_related('card'):
+        if 'Land' not in (row.card.type_line or ''):
+            for color in row.card.colors or '':
+                if color in count:
+                    count[color] += row.quantity
+    return ''.join(color for color, total in count.items() if total >= 3) or entrant.deck.color_identity
