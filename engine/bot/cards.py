@@ -1359,7 +1359,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
     info = CardInfo(name=name.split(' // ')[0], type_line=front_type, types=types, subtypes=subtypes,
                     mana_cost=mana_cost, cmc=int(float(cmc or 0)), has_x='{X}' in front_cost,
                     x_count=front_cost.count('{X}'), colors=colors)
-    if power is not None and toughness is not None and str(power) != '' and 'creature' in types:
+    if power is not None and toughness is not None and str(power) != '' and ('creature' in types or 'Vehicle' in type_line):
         info.variable_pt = not (_is_number(power) and _is_number(toughness))
         info.power = to_int(power, 0)
         info.toughness = to_int(toughness, 0)

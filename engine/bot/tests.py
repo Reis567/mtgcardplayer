@@ -2426,6 +2426,45 @@ class LiveRunnerTests(BotTableBase):
         # enquanto esteve pausado nada foi feito: a unica compra do turno veio depois de soltar
         self.assertEqual(GameAction.objects.filter(game=self.game, action_type='draw').count(), 1)
 
+    def test_passo_a_passo_solta_uma_jogada_e_o_servidor_para_o_bot(self):
+        # bot-tela: quem para e o servidor, entao a demora da rede nao deixa escapar a jogada seguinte
+        self.clear(self.bot)
+        self.lands(self.bot, 4)
+        self.put(self.bot, 'Forest', 'hand')
+        self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.turn_of(self.bot)
+        seats.change(self.game.id, lambda state: state.update(paused=True))
+
+        def plays(state):
+            return [item for item in state['bot']['feed'] if not item['control']]
+
+        async def body():
+            import asyncio
+            comm = self.socket()
+            await comm.connect()
+            before = len(plays(await self.state_where(comm, lambda s: True)))
+            for number in (1, 2):
+                await comm.send_json_to({'action': 'bot_control', 'data': {'op': 'resume', 'one': 'play', 'quiet': True},
+                                         'cid': 'passo-0%d' % number})
+                state = await self.state_where(comm, lambda s: s['bot']['paused'] and len(plays(s)) >= before + number)
+                self.assertEqual(len(plays(state)), before + number)
+                await asyncio.sleep(0.3)      # ninguem mandou parar: o bot ficou parado sozinho
+            await comm.send_json_to({'action': 'bot_control', 'data': {'op': 'resume', 'one': 'turn', 'quiet': True},
+                                     'cid': 'turno-01'})
+            state = await self.state_where(comm, lambda s: s['active_player_seat'] == 0)
+            self.assertNotIn('one', state['bot'])
+        self.run_async(body)
+        self.assertNotIn('one', self.state())
+        self.assertFalse(self.state()['paused'])      # na minha vez os bots ficam soltos (podem responder)
+
+    def test_tempo_de_leitura_pesa_o_que_mexe_comigo(self):
+        land = ('play_land', {}, 'Bot jogou o terreno Forest')
+        spell = ('cast_spell', {}, 'Bot conjurou Grizzly Bears')
+        aimed = ('cast_spell', {'marks': [{'id': 'x'}]}, 'Bot conjurou Murder: destruiu Grizzly Bears (de Ana)')
+        drain = ('manual', {}, 'Bot: gatilho de Impact Tremors: causou 1 de dano a Ana')
+        weights = [runner.weight([line], ['Ana']) for line in (land, spell, aimed, drain)]
+        self.assertEqual(weights, [runner.PLAIN, runner.SPELL, runner.TARGET, runner.TARGET])
+
 
 class SimCommandTests(TransactionTestCase):
     def setUp(self):

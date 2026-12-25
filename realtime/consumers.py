@@ -674,6 +674,25 @@ def release_links(game, object_id):
             child.save(update_fields=['battlefield_row'])
 
 
+def steady_ids(game, active):
+    """bot-tela: o que o jogador da vez ja controlava no comeco do turno (enjoo de invocacao: engine/bot/view.newcomers)."""
+    from game.models import GameObject
+    return [str(item) for item in GameObject.objects.filter(
+        game=game, controller=active, zone='battlefield').values_list('id', flat=True)]
+
+
+def not_steady(game, object_id):
+    """bot-tela: a carta entrou no campo ou trocou de dono agora: deixa de contar como estando desde o comeco do turno."""
+    key = str(object_id)
+    if key not in (_as_dict((game.table_state or {}).get('steady')).get('ids') or ()):
+        return
+
+    def change(table):
+        saved = _as_dict(table.get('steady'))
+        table['steady'] = {**saved, 'ids': [item for item in saved.get('ids') or () if item != key]}
+    update_table(game.id, change)
+
+
 def clock_turn_change(game_id, old_seat):
     """Fecha o tempo de quem estava na vez e comeca a contar o turno seguinte."""
     from game.models import Game
@@ -2338,6 +2357,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj.save()
                 if old_zone == 'battlefield' and new_zone != 'battlefield':
                     release_links(game, obj.id)   # BONUS
+                if new_zone == 'battlefield' and (old_zone != 'battlefield' or obj.controller_id != old_controller.id):
+                    not_steady(game, obj.id)
 
                 # Build display text
                 if target_seat is not None and obj.controller != old_controller:
@@ -3764,7 +3785,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         save_game(game)
         clock_turn_change(game.id, old_seat)
         # PENDENCIAS: as setas valem para o turno em que foram desenhadas
-        update_table(game.id, lambda table: change_arrows(table, 'clear'))
+        steady = {'turn': game.turn_number, 'ids': steady_ids(game, active)}
+
+        def turn_marks(table):
+            change_arrows(table, 'clear')
+            table['steady'] = steady
+        update_table(game.id, turn_marks)
 
         # Reset lands played
         game.players.update(lands_played_this_turn=0)

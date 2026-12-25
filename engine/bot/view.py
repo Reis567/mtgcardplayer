@@ -31,7 +31,7 @@ class Perm:
     power: int = 0
     toughness: int = 0
     keywords: frozenset = frozenset()
-    fresh: bool = False       # entrou neste turno (enjoo de invocacao), so se sabe das cartas dos bots
+    fresh: bool = False       # entrou (ou trocou de dono) depois do comeco do turno de quem controla: enjoo de invocacao
     locked: bool = False      # aura do tipo Pacifism presa nela
     attached_to: str = ''
     attachments: list = field(default_factory=list)
@@ -40,6 +40,9 @@ class Perm:
     card_id: object = None
     colors: str = ''
     not_creature: bool = False   # BONUS: deus sem devocao, reconfigurar preso, Song of the Dryads: nao e criatura agora
+    asleep: str = ''             # bot-tela: por que nao e criatura agora ("devocao 3 de 5"), quando a mesa sabe dizer
+    crewed: bool = False         # bot-tela: veiculo tripulado neste turno (o assistente anotou): e criatura
+    copied_cost: str = ''        # bot-tela: custo da carta copiada, na ficha de copia (conta para a devocao)
     base: tuple = (0, 0)         # BONUS: de onde a soma parte (impresso, asterisco contado ou valor de base trocado)
     parts: list = field(default_factory=list)   # BONUS: [(de onde vem, poder, resistencia, detalhe)], para mostrar ao jogador
     notes: list = field(default_factory=list)   # BONUS: [(carta, o que a mesa nao soube calcular)]
@@ -54,14 +57,16 @@ class Perm:
 
     @property
     def is_creature(self):
-        return self.face_down or (self.info.is_creature and not self.not_creature)
+        return self.face_down or ((self.info.is_creature or self.crewed) and not self.not_creature)
 
     @property
     def types(self):
         """Tipos que valem agora (BONUS: o deus sem devocao nao e criatura)."""
         if self.face_down:
             return {'creature'}
-        return set(self.info.types) - {'creature'} if self.not_creature else set(self.info.types)
+        if self.not_creature:
+            return set(self.info.types) - {'creature'}
+        return set(self.info.types) | {'creature'} if self.crewed else set(self.info.types)
 
     @property
     def is_land(self):
@@ -85,6 +90,32 @@ class Perm:
     @property
     def can_block(self):
         return self.is_creature and not self.tapped and not self.locked and not self.has('cant_block')
+
+    @property
+    def idle(self):
+        """bot-tela: poderia ser criatura e agora nao e: deus sem devocao, veiculo sem tripulacao... O motivo, ou ''."""
+        if self.is_creature or self.face_down:
+            return ''
+        if self.info.is_creature:
+            return self.asleep or 'agora não é criatura'
+        return 'veículo sem tripulação' if 'Vehicle' in self.info.subtypes else ''
+
+    @property
+    def sick(self):
+        return self.fresh and not self.has('haste')
+
+    @property
+    def why_not(self):
+        """bot-tela: por que a regra nao deixa atacar agora ('' = pode). Poder zero ataca: so nao vale a pena."""
+        if self.idle:
+            return self.idle
+        if self.tapped:
+            return 'virada'
+        if self.sick:
+            return 'entrou neste turno'
+        if self.locked:
+            return 'uma aura não deixa atacar'
+        return 'tem defensor' if self.has('defender') else ''
 
     def unit(self, value=0.0):
         return Unit(id=self.id, name=self.name, power=self.power, toughness=self.toughness, keywords=self.keywords,
@@ -197,16 +228,18 @@ def perm_of(obj, card, seat_of):
     face_down = bool(obj.is_face_down and obj.zone == 'battlefield')
     info = _FACE_DOWN if face_down else info_of(obj, card)
     seat = seat_of.get(obj.controller_id)
-    image = ''
+    image = copied = ''
     if card is not None and not face_down:
         back = bool(obj.is_transformed and card.is_double_faced() and card.back_face_name)
         image = (card.back_face_image_small if back else card.image_small) or ''
+        if obj.is_token and not back:
+            copied = (card.mana_cost or '').split(' // ')[0]
     return Perm(
         id=str(obj.id), name='Carta virada para baixo' if face_down else info.name, info=info, seat=seat,
         owner_seat=seat_of.get(obj.owner_id, seat), zone=obj.zone, tapped=obj.is_tapped,
         counters=dict(obj.counters or {}), is_commander=bool(obj.is_commander and not face_down),
         is_token=obj.is_token, face_down=face_down, power=info.power, toughness=info.toughness,
-        keywords=info.keywords, image=image, card_id=obj.card_id, colors=info.colors,
+        keywords=info.keywords, image=image, card_id=obj.card_id, colors=info.colors, copied_cost=copied,
         tax=2 * int(obj.commander_cast_count or 0) if obj.is_commander else 0,
     )
 
@@ -218,6 +251,18 @@ def link(perms, links):
         if child in by_id and host in by_id:
             by_id[child].attached_to = host
             by_id[host].attachments.append(by_id[child])
+
+
+def newcomers(table_state, turn):
+    """bot-tela: funcao id -> chegou depois do comeco deste turno? None quando a mesa nao sabe.
+
+    Ao virar o turno a mesa anota o que o jogador da vez ja controlava (`steady`, em _advance_turn). O que nao
+    esta la entrou depois: carta, ficha, copia, qualquer caminho. Quem sai e volta, ou troca de dono, sai da lista."""
+    saved = (table_state or {}).get('steady')
+    if not isinstance(saved, dict) or saved.get('turn') != turn:
+        return None
+    known = set(saved.get('ids') or ())
+    return lambda perm_id: perm_id not in known
 
 
 def once(make):
@@ -335,9 +380,11 @@ def read_table(game, me=None, cards=None):
                              GameObject.objects.filter(game=game, zone='graveyard').values_list('owner_id', 'card__type_line')]),
         casts=once(lambda: commander_casts(GameObject.objects.filter(game=game, is_commander=True, is_token=False), seat_of)))
     stats.apply(field_perms, ctx)
+    arrived = newcomers(table_state, game.turn_number)
     for perm in field_perms:
-        if perm.is_creature:
-            perm.fresh = perm.id in fresh.get(str(perm.seat), ())
+        if perm.is_creature or perm.idle:
+            perm.fresh = perm.id in fresh.get(str(perm.seat), ()) or bool(
+                arrived and perm.seat == game.active_player_seat and arrived(perm.id))
 
     table = Table(game=game, turn=game.turn_number, phase=game.current_phase, active_seat=game.active_player_seat,
                   seats=seats, field=field_perms, me=me, state=state, cards=cards, seat_of=seat_of)

@@ -103,8 +103,15 @@ def control(consumer, data, game, game_player, state):
         return {'success': True}
     if op in ('pause', 'resume'):
         paused = op == 'pause'
-        if bool(state.get('paused')) != paused:
-            S.change(game.id, lambda saved: saved.update(paused=paused))
+        # bot-tela, passo a passo: `one` = solta so uma jogada ('play') ou ate o fim do turno ('turn'); runner._after para
+        one = data.get('one') if op == 'resume' and data.get('one') in ('play', 'turn') else None
+        if bool(state.get('paused')) != paused or one or state.get('one'):
+            def change(saved):
+                saved['paused'] = paused
+                saved.pop('one', None)
+                if one:
+                    saved['one'] = {'what': one, 'key': '%s:%s' % (game.turn_number, game.active_player_seat)}
+            S.change(game.id, change)
             # bot-tela: o "passo a passo" da tela pausa e solta a cada jogada do bot; com `quiet` nao escreve no registro
             if not data.get('quiet'):
                 log('%s %s' % (nick, 'pausou os bots' if paused else 'soltou os bots'))
@@ -205,11 +212,11 @@ def public_state(game, table, players):
         }
     try:
         from .fight import all_units
-        units = all_units(game)
+        units, idle = all_units(game)
     except Exception:
         import logging
         logging.getLogger('engine.bot').exception('falha ao montar as criaturas da partida %s', game.id)
-        units = {}
+        units, idle = {}, {}
     feed = []
     rows = GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE + 20]
     rows = [row for row in rows if not (isinstance(row.data, dict) and row.data.get('undone'))][:FEED_SIZE]     # CEREBRO
@@ -237,6 +244,7 @@ def public_state(game, table, players):
         'last': last,
         'feed': feed,
         'units': units,
+        'idle': idle,        # bot-tela: ainda nao sao criatura (com o motivo em `why`)
         'stopped': not humans_alive,
         'levels': LEVEL_NAMES,
         'limits': list(LIMITS),

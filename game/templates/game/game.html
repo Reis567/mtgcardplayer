@@ -4417,6 +4417,14 @@
             return 'enchantments';
         }
 
+        // Criatura que entra no campo (saga ou artefato criatura tambem) vai para a fileira das criaturas,
+        // mesmo solta em cima de outra. Depois de estar no campo, vale a fileira para onde o jogador a arrastar.
+        function enteringRow(cardId, row) {
+            const card = findCardById(cardId);
+            if (!card || (typeof findCardZone === 'function' && findCardZone(cardId) === 'battlefield')) return row;
+            return /creature/i.test(String(card.type_line || '').split(' // ')[0]) ? 'creatures' : row;
+        }
+
         // Find a card by ID from any zone
         function findCardById(cardId) {
             if (!gameState || !gameState.zones_data) return null;
@@ -5364,8 +5372,10 @@
 
             // Move all dragged cards (single or multiple)
             const cardsToMove = draggedCards.size > 0 ? [...draggedCards] : [draggedCard];
+            const droppedRow = row;
 
             cardsToMove.forEach(cardId => {
+                const row = enteringRow(cardId, droppedRow);
                 // Optimistic visual update - move card element to new row immediately
                 if (moveCardToRowVisual(cardId, targetSeat, row)) {
                     pendingRowChanges.set(cardId, row);
@@ -12991,6 +13001,7 @@
                     `<button type="button" onclick="TQ.multi('${kind}')">${UI.icon(icon)}<span>${label}</span></button>`;
                 return `<div class="tq-multi">
                         <div class="tq-multi-n"><b id="tqMultiCount">0</b><span id="tqMultiWord">cartas</span></div>
+                        ${typeof BT !== 'undefined' && BT.attackReady() ? tile('sword', 'Atacar', 'attack') : ''}
                         ${tile('arrow-clockwise', 'Virar', 'tap')}
                         ${tile('skull', 'Cemitério', 'graveyard')}
                         ${tile('prohibit', 'Exílio', 'exile')}
@@ -13038,6 +13049,9 @@
                     const node = cardNode([...selectedCards][0]);
                     endMulti(false);
                     if (node) fireMenu(node, window.innerWidth / 2, window.innerHeight / 2);
+                } else if (kind === 'attack') {
+                    endMulti(false);
+                    BT.openAttack();   // o painel abre com as selecionadas marcadas
                 } else {
                     moveSelectedCards(kind);
                     endMulti(false);

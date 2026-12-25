@@ -176,7 +176,14 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-atks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .bt-atk { padding: 7px 8px; background: #101114; border: 2px solid #050506; border-radius: 11px; }
 .bt-atk.is-on { border-color: var(--w); }
-.bt-atk.is-off { opacity: .55; }
+.bt-targets + .bt-warn { margin-top: 8px; }
+.bt-atk.is-off { padding: 5px 8px; background: none; }
+.bt-atk.is-off .bt-unit { opacity: .5; }
+.bt-why { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; font-size: .78rem; color: var(--bone-2); }
+.bt-why > span { display: inline-flex; align-items: center; gap: 6px; }
+.bt-why .icon { flex: none; width: 13px; height: 13px; color: var(--bone-3); }
+.bt-why.is-forced .icon { color: var(--w); }
+.bt-why .bt-link { margin-left: auto; font-weight: 600; color: var(--bone-3); text-decoration: underline; }
 .bt-unit { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .bt-unit-tx { flex: 1; min-width: 0; }
 .bt-unit-tx b { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

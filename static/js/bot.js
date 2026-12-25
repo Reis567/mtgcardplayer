@@ -163,7 +163,7 @@ const BT = (function () {
     // Uma criatura como o servidor a ve (bot.units, quando ele manda) ou lida da carta na mesa
     function unitOf(id, seen) {
         const state = bot() || {};
-        const sent = seen || (state.units || {})[id];
+        const sent = seen || (state.units || {})[id] || (state.idle || {})[id];
         const card = cardById(id);
         if (sent) {
             const keys = Array.isArray(sent.kw) ? sent.kw : (sent.keywords || []).map(name => KW_KEYS[name]).filter(Boolean);
@@ -173,6 +173,8 @@ const BT = (function () {
                 canBlock: sent.can_block !== undefined ? !!sent.can_block : !(card && card.is_tapped),
                 canAttack: sent.can_attack !== undefined ? !!sent.can_attack : !(card && card.is_tapped),
                 commander: !!sent.is_commander, token: !!sent.is_token,
+                // por que nao ataca agora ('' = pode) e se nem criatura e (deus sem devocao, veiculo sem tripulacao)
+                why: String(sent.why || ''), idle: !!sent.idle,
                 image: sent.image || (card && card.image_small) || '', big: (card && (card.image_normal || card.image_small)) || sent.image || '',
                 exact: true,
                 // BOT-17: poder/resistencia que o texto da carta define e a mesa nao sabe calcular. Os numeros
@@ -190,7 +192,7 @@ const BT = (function () {
         return {
             id, name: card.name || 'Criatura', power, toughness: sized ? now.t : count(card.toughness) + plus, kw,
             seat: Number(card.controller_seat), tapped: !!card.is_tapped, canBlock: !card.is_tapped,
-            canAttack: !card.is_tapped && !kw.has('defender'), commander: !!card.is_commander, token: !!card.is_token,
+            canAttack: !card.is_tapped && !kw.has('defender'), why: card.is_tapped ? 'virada' : kw.has('defender') ? 'tem defensor' : '', idle: false, commander: !!card.is_commander, token: !!card.is_token,
             image: card.image_small || '', big: card.image_normal || card.image_small || '', exact: false,
         };
     }
@@ -204,6 +206,18 @@ const BT = (function () {
             if (unit) list.push(unit);
         });
         return list;
+    }
+
+    // As cartas que ainda nao sao criatura, com o motivo (o servidor conta a devocao e sabe da tripulacao)
+    function idleOf(seat) {
+        const idle = (bot() || {}).idle || {};
+        return fieldOf(seat).filter(card => idle[card.id]).map(card => unitOf(card.id)).filter(Boolean);
+    }
+
+    function idleHtml(seat) {
+        const list = idleOf(seat);
+        if (!list.length) return '';
+        return `<p class="bt-fine is-idle">${UI.icon('info')}<span>Não ${list.length === 1 ? 'bloqueia' : 'bloqueiam'}: ${list.slice(0, 5).map(unit => `<b>${esc(unit.name)}</b> (${esc(unit.why)})`).join(', ')}${list.length > 5 ? ` e mais ${list.length - 5}` : ''}.</span></p>`;
     }
 
     // Poder e resistencia ajustados a mao no painel: { id: [poder, resistencia] }
@@ -529,7 +543,8 @@ const BT = (function () {
 
     // ---------------------------------------------------------------- passo a passo
     // Um quarto ritmo, so da tela: os bots ficam pausados e cada "Proximo passo" solta UMA jogada (uma
-    // linha do registro) e pausa de novo. O servidor so conhece pausar e continuar; quem conta e a tela.
+    // linha do registro) e pausa de novo. Quem para o bot e o servidor (`one`, em engine/bot/runner.py); a
+    // conta daqui fica de reserva.
     function loadStep() {
         try { stepMode = sessionStorage.getItem(playsStore('step')) === '1' || sessionStorage.getItem('bt-step-next') === '1'; } catch (err) { stepMode = false; }
         try { if (sessionStorage.getItem('bt-step-next')) { sessionStorage.removeItem('bt-step-next'); sessionStorage.setItem(playsStore('step'), stepMode ? '1' : '0'); } } catch (err) { /* sem sessionStorage */ }
@@ -563,7 +578,7 @@ const BT = (function () {
         const state = bot();
         if (!stepMode || !state || !activeBot() || stepGo || !canAct()) return;
         stepGo = { top: feedTop(), key: turnKey(), whole: !!whole, at: Date.now() };
-        if (state.paused) control('resume', { quiet: true });
+        if (state.paused) control('resume', { quiet: true, one: whole ? 'turn' : 'play' });
         paintDock();
         paintBots();
     }
@@ -585,7 +600,7 @@ const BT = (function () {
             const moved = stepGo.key !== turnKey();
             const line = !stepGo.whole && stepGo.top !== feedTop();
             if (!moved && !line && Date.now() - stepGo.at < 20000) {
-                if (state.paused && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true });
+                if (state.paused && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true, one: stepGo.whole ? 'turn' : 'play' });
                 return;
             }
             stepGo = null;
@@ -714,8 +729,7 @@ const BT = (function () {
         else if (act === 'undo') undoLast();
         else if (act === 'close-game') soloClose();
         else if (act === 'attack') {
-            if (fight && fight.kind === 'attack' && minimized) restore();
-            else openAttack();
+            openAttack();
         } else if (act === 'block') openBlock(true);
     }
 
@@ -1616,7 +1630,7 @@ const BT = (function () {
             Object.keys(fight.blocks).forEach(id => { if (fight.blocks[id].length) blocks[id] = fight.blocks[id].slice(); });
             return { combat_id: fight.combat.id, blocks, pt, force: true };
         }
-        if (fight.kind === 'attack' && fight.chosen.size) return { target_seat: fight.target, attackers: [...fight.chosen].sort(), pt };
+        if (fight.kind === 'attack' && fight.chosen.size) return { target_seat: fight.target, attackers: [...fight.chosen].sort(), pt, force: anyIdle() };
         return null;
     }
 
@@ -1973,6 +1987,7 @@ const BT = (function () {
             <div class="bt-body">
                 <ul class="bt-atks">${rows}</ul>
                 ${view.mine.length ? '' : `<p class="bt-note">${UI.icon('info')}<span>Você não tem criatura no campo: não há como bloquear.</span></p>`}
+                ${idleHtml(mySeat)}
                 <p class="bt-fine">${UI.icon('info')}<span>A conta usa poder, resistência e as palavras-chave mostradas. Efeito que a mesa não conhece (truque, hino, proteção)? Ajuste o número no lápis antes de confirmar.${inexact ? ' Os números das suas criaturas vêm do texto da carta e dos marcadores +1/+1.' : ''}</span></p>
             </div>
             <div class="bt-foot">
@@ -2026,6 +2041,8 @@ const BT = (function () {
         return gameState.players.filter(player => player.is_alive && isBotSeat(player.seat_position));
     }
 
+    // O painel abre com o que ja esta selecionado na mesa (ou com as cartas do menu) marcado. Ataque recolhido
+    // volta com o que tinha, mais a selecao nova. Selecionada que nao pode atacar fica de fora, e o painel diz por que.
     function openAttack(ids, seat) {
         const state = bot();
         if (!state || !canAct()) return;
@@ -2035,21 +2052,52 @@ const BT = (function () {
         }
         const targets = botTargets();
         if (!targets.length) return;
+        const mine = new Set(fieldOf(mySeat).map(card => card.id));
+        const wanted = [...new Set((ids || []).concat([...selectedCards]))].filter(id => mine.has(id));
+        const kept = fight && fight.kind === 'attack' && !fight.busy;
         const units = {};
-        creaturesOf(mySeat).forEach(unit => { units[unit.id] = unit; });
-        const chosen = new Set((ids || []).filter(id => units[id] && !units[id].tapped));
-        const target = targets.find(player => player.seat_position === seat) || targets[0];
-        openFight('attack', { units, chosen, target: target.seat_position, editing: firstGuess(Object.values(units).filter(unit => chosen.has(unit.id))) });
+        attackPool().forEach(unit => { units[unit.id] = unit; });
+        const chosen = new Set(kept ? fight.chosen : []);
+        const left = [];
+        wanted.forEach(id => {
+            const unit = units[id];
+            if (unit && !unit.why) chosen.add(id);
+            else if (!chosen.has(id)) left.push({ id, name: unit ? unit.name : ((cardById(id) || {}).name || 'Carta'), why: unit ? unit.why : 'não é criatura' });
+        });
+        // A selecao passou para o painel (cancelar devolve): a mesa fica livre para somar mais cartas depois
+        if (wanted.length) {
+            [...selectedCards].forEach(id => { if (mine.has(id)) selectedCards.delete(id); });
+            updateCardSelectionVisual();
+        }
+        const target = targets.find(player => player.seat_position === seat);
+        if (kept) {
+            fight.chosen = chosen;
+            Object.assign(fight.units, units);
+            if (target) fight.target = target.seat_position;
+            if (wanted.length) fight.left = left;
+            restore();
+            markField();
+            return;
+        }
+        openFight('attack', { units, chosen, left, allowed: new Set(), target: (target || targets[0]).seat_position, editing: firstGuess(Object.values(units).filter(unit => chosen.has(unit.id))) });
+    }
+
+    // Quem aparece no painel de ataque: as criaturas e, no fim, o que ainda nao e criatura
+    function attackPool() {
+        return creaturesOf(mySeat).concat(idleOf(mySeat));
     }
 
     function attackView() {
-        const mine = creaturesOf(mySeat);
+        const mine = attackPool();
         mine.forEach(unit => { fight.units[unit.id] = unit; });
-        const ids = new Set(mine.map(unit => unit.id));
-        [...fight.chosen].forEach(id => { if (!ids.has(id) || fight.units[id].tapped) fight.chosen.delete(id); });
+        const now = {};
+        mine.forEach(unit => { now[unit.id] = unit; });
+        // Saiu do campo, virou, ou deixou de poder (sem eu ter dito "assim mesmo"): sai do ataque
+        [...fight.chosen].forEach(id => { if (!now[id] || now[id].tapped || (now[id].why && !fight.allowed.has(id))) fight.chosen.delete(id); });
         const targets = botTargets();
         if (!targets.some(player => player.seat_position === fight.target) && targets.length) fight.target = targets[0].seat_position;
-        const shown = mine.map(unit => adjusted(unit, fight.pt));
+        const off = unit => unit.why && !fight.chosen.has(unit.id);
+        const shown = mine.filter(unit => !off(unit)).concat(mine.filter(off)).map(unit => adjusted(unit, fight.pt));
         const attackers = shown.filter(unit => fight.chosen.has(unit.id));
         return { mine: shown, attackers, targets, outcome: (attackers.length && serverOutcome()) || resolve(attackers, {}) };
     }
@@ -2059,16 +2107,16 @@ const BT = (function () {
         const target = findPlayerBySeat(fight.target);
         const out = view.outcome;
         const life = target ? Number(target.life) : 0;
-        const able = view.mine.filter(unit => !unit.tapped);
+        const able = view.mine.filter(unit => !unit.why);
         const blockers = target ? creaturesOf(target.seat_position).filter(unit => unit.canBlock && !unit.tapped) : [];
         const rows = view.mine.map(unit => {
             const on = fight.chosen.has(unit.id);
-            const off = unit.tapped;
-            const side = `<button type="button" class="bt-check${on ? ' is-on' : ''}" data-act="toggle" data-id="${esc(unit.id)}" ${off ? 'disabled' : ''} role="checkbox" aria-checked="${on}" aria-label="${esc((on ? 'Tirar do ataque: ' : 'Atacar com ') + unit.name)}">${UI.icon('check')}</button>`;
+            const off = !!unit.why && !on;
+            const side = off ? '' : `<button type="button" class="bt-check${on ? ' is-on' : ''}" data-act="toggle" data-id="${esc(unit.id)}" role="checkbox" aria-checked="${on}" aria-label="${esc((on ? 'Tirar do ataque: ' : 'Atacar com ') + unit.name)}">${UI.icon('check')}</button>`;
             return `<li class="bt-atk${on ? ' is-on' : ''}${off ? ' is-off' : ''}">
                 ${unitRow(unit, fight.units[unit.id], { side })}
-                ${off ? `<div class="bt-verdicts"><span class="bt-verdict">${UI.icon('info')}virada: não ataca</span></div>` : ''}
-                ${on && unit.kw.has('defender') ? `<p class="bt-warn">${UI.icon('warning')}<span>${esc(unit.name)} tem defensor.</span></p>` : ''}
+                ${off ? `<div class="bt-why"><span>${UI.icon('prohibit')}${esc(unit.why)}</span>${unit.tapped ? '' : `<button type="button" class="bt-link" data-act="allow" data-id="${esc(unit.id)}" title="Se um efeito que a mesa não conhece deixa, o ataque vale">atacar mesmo assim</button>`}</div>` : ''}
+                ${on && unit.why ? `<div class="bt-why is-forced"><span>${UI.icon('warning')}${esc(unit.why)}: vai atacar porque você mandou</span></div>` : ''}
             </li>`;
         }).join('');
         const targetsHtml = view.targets.length > 1 ? `<div class="bt-targets" role="radiogroup" aria-label="Quem você ataca">
@@ -2085,7 +2133,8 @@ const BT = (function () {
             </div>
             <div class="bt-body">
                 ${targetsHtml}
-                ${view.mine.length ? `<div class="bt-sec"><h4>Suas criaturas</h4>
+                ${(fight.left || []).length ? `<p class="bt-warn is-left">${UI.icon('info')}<span>Ficou de fora: ${fight.left.slice(0, 5).map(item => `<b>${esc(item.name)}</b> (${esc(item.why)})`).join(', ')}${fight.left.length > 5 ? ` e mais ${fight.left.length - 5}` : ''}.</span></p>` : ''}
+                ${view.mine.length ? `<div class="bt-sec"><h4>${able.length === view.mine.length ? 'Suas criaturas' : `Podem atacar (${able.length} de ${view.mine.length})`}</h4>
                     <span class="bt-sec-acts"><button type="button" class="bt-link" data-act="all" ${able.length ? '' : 'disabled'}>Todas</button><button type="button" class="bt-link" data-act="none" ${count ? '' : 'disabled'}>Nenhuma</button></span></div>
                     <ul class="bt-atks">${rows}</ul>`
                     : `<p class="bt-note">${UI.icon('info')}<span>Você não tem criatura no campo para atacar.</span></p>`}
@@ -2093,6 +2142,7 @@ const BT = (function () {
                 ${blockers.length
                     ? `<div class="bt-chips is-foe">${blockers.slice(0, 8).map(unit => `<span class="bt-chip">${picHtml(unit, 'is-mini')}<span>${esc(unit.name)} ${ptHtml(unit)}</span>${unit.kw.size ? `<small>${esc([...unit.kw].map(key => KW_NAMES[key]).filter(Boolean).slice(0, 2).join(', '))}</small>` : ''}</span>`).join('')}${blockers.length > 8 ? `<span class="bt-chip"><span>e mais ${blockers.length - 8}</span></span>` : ''}</div>`
                     : `<p class="bt-fine">${UI.icon('shield')}<span>${esc(target ? target.nickname : 'O bot')} não tem criatura desvirada para bloquear.</span></p>`}
+                ${target ? idleHtml(target.seat_position) : ''}
                 <p class="bt-fine">${UI.icon('info')}<span>O bot escolhe os bloqueios na hora. A mesa faz a conta e aplica vida, dano de comandante e as criaturas dele que morrerem; as suas que morrerem você move. Quem não tem vigilância vira. Dá para desfazer (Ctrl+Z).</span></p>
             </div>
             <div class="bt-foot">
@@ -2108,11 +2158,16 @@ const BT = (function () {
             </div>`;
     }
 
+    // "Atacar mesmo assim" com o que a mesa ainda nao da por criatura: o servidor pede a confirmacao no pedido
+    function anyIdle() {
+        return [...fight.chosen].some(id => fight.units[id] && fight.units[id].idle);
+    }
+
     function sendAttack() {
         if (!fight || fight.kind !== 'attack' || fight.busy || !fight.chosen.size) return;
         const pt = {};
         Object.keys(fight.pt).forEach(id => { if (fight.chosen.has(id)) pt[id] = fight.pt[id]; });
-        if (!sendAction('bot_attack', { target_seat: fight.target, attackers: [...fight.chosen], pt })) return;
+        if (!sendAction('bot_attack', { target_seat: fight.target, attackers: [...fight.chosen], pt, force: anyIdle() })) return;
         fight.busy = true;
         fight.busyAt = Date.now();
         fight.error = '';
@@ -2310,7 +2365,14 @@ const BT = (function () {
         if (!el || el.disabled || !fight) return;
         const act = el.dataset.act;
         const id = el.dataset.id;
-        if (act === 'close') { closeFight(); return; }
+        if (act === 'close') {
+            // Cancelar o ataque devolve a selecao para a mesa: "Atacar" de novo nao pede para escolher outra vez
+            const back = fight.kind === 'attack' ? [...fight.chosen] : [];
+            closeFight();
+            back.forEach(id => selectedCards.add(id));
+            if (back.length) updateCardSelectionVisual();
+            return;
+        }
         if (act === 'min') { minimize(); return; }
         if (act === 'side' || act === 'rise') { moveCorner(act); return; }
         if (act === 'edit') fight.editing = fight.editing === id ? null : id;
@@ -2331,8 +2393,12 @@ const BT = (function () {
             fight.error = '';
         } else if (act === 'send-block') { sendBlock(); return; }
         else if (act === 'toggle') {
-            if (fight.chosen.has(id)) fight.chosen.delete(id); else fight.chosen.add(id);
-        } else if (act === 'all') Object.values(fight.units).forEach(unit => { if (!unit.tapped && cardById(unit.id)) fight.chosen.add(unit.id); });
+            if (fight.chosen.has(id)) { fight.chosen.delete(id); fight.allowed.delete(id); } else fight.chosen.add(id);
+        } else if (act === 'allow') {
+            fight.allowed.add(id);
+            fight.chosen.add(id);
+            fight.left = (fight.left || []).filter(item => item.id !== id);
+        } else if (act === 'all') attackPool().forEach(unit => { if (!unit.why) fight.chosen.add(unit.id); });
         else if (act === 'none') fight.chosen.clear();
         else if (act === 'target') fight.target = Number(el.dataset.seat);
         else if (act === 'send-attack') { sendAttack(); return; }
@@ -2934,5 +3000,5 @@ const BT = (function () {
         };
     }
 
-    return { step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, attackReady: () => { const state = bot(); return !!state && !!state.started && canAct() && isMyTurn() && botTargets().length > 0; }, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();
