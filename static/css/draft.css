@@ -66,7 +66,7 @@ body.draft-full .draft-net { top: 82px; }
 .dh-clock b { min-width: 2ch; font-size: 1.35rem; text-align: right; }
 .dh-clock .icon { color: var(--bone-3); }
 .dh-clock.is-low { background: var(--w); color: #111216; }
-.dh-clock.is-low .icon { color: #111216; }
+.dh-clock.is-low .icon, .dh-clock.is-low b { color: #111216; }
 .dh-pool { display: none; }
 .dh-ring { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
 .dh-dir { color: var(--brass); font-size: 1.2rem; padding: 0 4px; }
@@ -312,7 +312,7 @@ body.draft-full .draft-net { top: 82px; }
 /* ---------- Entrada: escolher o tipo ---------- */
 .dn { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; align-items: start; }
 .dn-steps { list-style: none; counter-reset: s; margin: 0 0 30px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; }
-.dn-steps li { counter-increment: s; display: grid; grid-template-columns: auto 1fr; gap: 2px 13px; }
+.dn-steps li { counter-increment: s; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; gap: 2px 13px; }
 .dn-steps li::before { content: counter(s); grid-row: 1 / 3; font-family: var(--font-display); font-size: 2.3rem; font-weight: 700; line-height: 1; color: var(--brass); }
 .dn-steps span { color: var(--bone-2); font-size: .92rem; line-height: 1.4; }
 .dn-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; margin-bottom: 22px; }

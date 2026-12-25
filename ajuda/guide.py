@@ -473,7 +473,7 @@ def dynamic_sections():
                 'Começa sozinho quando todos estão prontos. As partidas são de um contra um, com 20 de vida e sem comandante.',
                 'Ninguém é eliminado: a cada rodada você enfrenta alguém com pontuação parecida. De 3 a 8 jogadores são 3 rodadas; com 2, uma só.',
                 'Vitória vale 3 pontos e empate vale 1. Com número ímpar, quem folga na rodada ganha os 3 pontos.',
-                'Na sua vez de jogar, a página do torneio mostra [[Entrar na mesa]]. Em melhor de 3, a troca de cartas entre os jogos dura até %d minutos.' % (BETWEEN_SECONDS // 60),
+                'Na sua vez de jogar, a página do torneio mostra [[Entrar no jogo]]. Em melhor de 3, a troca de cartas entre os jogos dura até %d minutos.' % (BETWEEN_SECONDS // 60),
                 'No fim, a página do draft fica guardada, com a classificação, as escolhas de cada um e os decks.',
                 'Essas partidas contam para o torneio, não para os números de Commander.',
             )),
