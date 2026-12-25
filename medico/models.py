@@ -1,0 +1,22 @@
+"""MEDICO: o prontuario. Cada consulta guarda a lista examinada e os numeros exatos dela.
+
+So a consulta do dono grava, e so quando a lista mudou desde a anterior: abrir a pagina de novo nao cria linha.
+"""
+import uuid
+
+from django.db import models
+
+
+class Consulta(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    deck = models.ForeignKey('decks.Deck', on_delete=models.CASCADE, related_name='consultas')
+    created_at = models.DateTimeField(auto_now_add=True)
+    seen_at = models.DateTimeField(auto_now=True)
+    digest = models.CharField(max_length=40)                 # muda quando a lista muda
+    rows = models.JSONField(default=list)                    # [[id da carta, nome curto, quantas], ...]
+    numbers = models.JSONField(default=dict)                 # medico.numeros.measure
+    problems = models.JSONField(default=list, blank=True)    # titulos dos problemas do resumo
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['deck', '-created_at'], name='consulta_deck')]

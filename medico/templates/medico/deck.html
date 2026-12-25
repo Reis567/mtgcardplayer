@@ -13,7 +13,7 @@
             <h1>{{ deck.name }}</h1>
             <p class="md-sub">{% for card in leaders %}{% if not forloop.first %} + {% endif %}{{ card.name }}{% endfor %} {{ lista.identity|pips }}{% if not mine %} · deck de {{ deck.owner.nickname }}{% endif %}</p>
             {% if not small %}<p class="md-verdict" id="mdVerdict">
-                {% if treat %}{% icon 'heartbeat' %}<span><b>{{ treat|length }} exame{{ treat|length|pluralize }}</b> pede{{ treat|length|pluralize:",m" }} cuidado: {% for exam in treat %}{{ exam.name|lower }}{% if not forloop.last %}{% if forloop.revcounter == 2 %} e {% else %}, {% endif %}{% endif %}{% endfor %}.</span>
+                {% if top %}{% icon 'heartbeat' %}<span><b>{{ top.0.title }}</b>{% if top|length > 1 %} é o que mais pesa hoje. {{ treat|length }} de {{ exams|length }} exames pedem cuidado.{% else %} é o único ponto a tratar.{% endif %}</span>
                 {% else %}{% icon 'check-circle' %}<span><b>Deck saudável.</b> Nenhum exame pede tratamento.</span>{% endif %}
             </p>{% endif %}
             <div class="md-actions">
@@ -32,54 +32,38 @@
     <section class="panel empty" id="mdSmall">{% icon 'stack' %}<h3>Ainda falta deck para examinar</h3><p>São {{ lista.count }} carta{{ lista.count|pluralize }} fora o comandante. Os exames começam com 20; abaixo, por onde seguir.</p></section>
     {% else %}
     <nav class="md-jump" aria-label="Partes da página">
-        <a href="#exames">{% icon 'heartbeat' %} Exames</a><a href="#partidas">{% icon 'clock' %} Partidas</a><a href="#receita">{% icon 'swap' %} Receita</a>
+        <a href="#resumo">{% icon 'heartbeat' %} Resumo</a><a href="#exames">{% icon 'clipboard-text' %} Exames</a><a href="#partidas">{% icon 'clock' %} Partidas</a><a href="#receita">{% icon 'swap' %} Receita</a>
     </nav>
 
-    <section id="exames">
-        <h2 class="md-title">Exames da lista</h2>
+    {# ---------- resumo ---------- #}
+    <section id="resumo">
+        <h2 class="md-title">O que tratar primeiro</h2>
         <p class="md-note">{{ source }}</p>
-        <div class="md-wide">
-            {# ---------- base de mana ---------- #}
-            <article class="panel md-exam" data-exam="mana">
-                {% include 'medico/_exam_head.html' with exam=mana %}
-                {% if mana.colors %}
-                <table class="md-colors">
-                    <thead><tr><th>Cor</th><th>As cartas pedem</th><th>Terrenos que fazem</th><th>Até o turno 3</th></tr></thead>
-                    <tbody>{% for row in mana.colors %}<tr>
-                        <td>{{ row.color|pips }} <span>{{ row.name }}</span></td>
-                        <td>{{ row.need }}%</td>
-                        <td>{{ row.lands }} de {{ mana.lands }}{% if row.others %}<small>+{{ row.others }} fora terreno</small>{% endif %}</td>
-                        <td><span class="md-meter" title="{{ row.early }}% de chance de ter {{ row.name|lower }} até o turno 3"><i style="width: {{ row.early }}%"></i></span><b>{{ row.early }}%</b></td>
-                    </tr>{% endfor %}</tbody>
-                </table>
-                {% endif %}
-                <p class="md-small">{{ mana.tapped }} terreno{{ mana.tapped|pluralize }} entra{{ mana.tapped|pluralize:",m" }} sempre virado{{ mana.tapped|pluralize }}{% if mana.maybe %}, {{ mana.maybe }} depende{{ mana.maybe|pluralize:",m" }} de condição{% endif %}. A chance conta 10 cartas vistas e só terrenos.</p>
-            </article>
-
-            {# ---------- curva ---------- #}
-            <article class="panel md-exam" data-exam="curva">
-                {% include 'medico/_exam_head.html' with exam=curve %}
-                <div class="md-curve" id="mdCurve" role="group" aria-label="Curva de mana">
-                    {% for bar in curve.bars %}<div class="md-col" tabindex="0" role="img" aria-label="Custo {{ bar.cost }}: {{ bar.count }}{% if bar.usual_text %}; média do comandante {{ bar.usual_text }}{% endif %}" data-tip="Custo {{ bar.cost }}: {{ bar.count }} carta{{ bar.count|pluralize }}{% if bar.usual_text %}; média do comandante {{ bar.usual_text }}{% endif %}">
-                        <div class="md-plot"><i style="height: {{ bar.height|stringformat:'.1f' }}%"></i><span style="bottom: {{ bar.top|stringformat:'.1f' }}%">{{ bar.count }}</span>{% if bar.mark is not None %}<em style="bottom: {{ bar.mark|stringformat:'.1f' }}%"></em>{% endif %}</div>
-                        <small>{{ bar.cost }}</small>
-                    </div>{% endfor %}
-                </div>
-                <p class="md-key"><span><i></i> cartas do seu deck por custo</span>{% if curve.usual %}<span><em></em> média dos decks de {{ lista.short }} ({{ curve.usual }})</span>{% endif %}</p>
-            </article>
+        <div class="md-tiles" id="mdTiles">
+            <a class="panel md-tile" href="#ex-ritmo"><small>Comandante desce no turno</small><b data-tile="leader">...</b><span data-note="leader">medindo</span></a>
+            <a class="panel md-tile" href="#ex-mana"><small>4 terrenos até o turno 4</small><b>{% for row in mana.drops %}{% if row.turn == 4 %}{{ row.percent }}%{% endif %}{% endfor %}</b><span>das partidas, com {{ mana.lands }} terrenos</span></a>
+            <a class="panel md-tile" href="#ex-ritmo"><small>Mana gasta até o turno 7</small><b data-tile="spent">...</b><span data-note="spent">medindo</span></a>
+            <a class="panel md-tile" href="#ex-ritmo"><small>Turnos parados, do 2 ao 7</small><b data-tile="idle">...</b><span data-note="idle">medindo</span></a>
         </div>
+        {% if top %}<ol class="md-top-list" id="mdTop">{% for row in top %}
+            <li class="panel is-{{ row.state }}"><span class="md-rank">{{ forloop.counter }}</span><div><h3>{{ row.title }}</h3>{% include 'medico/_problem.html' %}<a class="md-more" href="#ex-{{ row.exam }}">{% icon row.icon 'icon-sm' %} Ver no exame</a></div></li>{% endfor %}
+        </ol>
+        {% if rest %}<details class="md-list" id="mdRest"><summary>{% icon 'caret-right' 'icon-sm' %} Mais {{ rest|length }} de menor peso</summary><ol class="md-top-list">{% for row in rest %}<li class="panel is-{{ row.state }}"><div><h3>{{ row.title }}</h3>{% include 'medico/_problem.html' %}<a class="md-more" href="#ex-{{ row.exam }}">{% icon row.icon 'icon-sm' %} Ver no exame</a></div></li>{% endfor %}</ol></details>{% endif %}
+        {% else %}<div class="panel md-none" id="mdHealthy">{% icon 'check-circle' %}<div><b>Nada pede tratamento.</b><p>Os exames abaixo mostram as contas mesmo assim, e a receita traz trocas de gosto, se houver.</p></div></div>{% endif %}
 
-        <div class="md-exams {% if exams|length == 9 %}is-seven{% endif %}">
-            {% for exam in exams %}{% if exam.id != 'mana' and exam.id != 'curva' %}
-            <article class="panel md-exam" data-exam="{{ exam.id }}">
-                {% include 'medico/_exam_head.html' %}
-                {% if exam.cards %}<details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} Ver quais são</summary><p>{% for item in exam.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p></details>{% endif %}
-                {% if exam.loose %}<details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} {{ exam.loose|length }} sem função clara nem ligação</summary><p>{% for item in exam.loose %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p></details>{% endif %}
-                {% for group in exam.groups %}<details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} {{ group.name }} ({{ group.cards|length }})</summary><p>{% for item in group.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p></details>{% endfor %}
-                {% if exam.combos %}<details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} Combos completos</summary>{% for combo in exam.combos %}<p class="md-combo">{% for piece in combo.pieces %}{{ piece.name }}{% if not forloop.last %} + {% endif %}{% endfor %}</p>{% endfor %}</details>{% endif %}
-            </article>
-            {% endif %}{% endfor %}
-        </div>
+        {% if past %}<article class="panel md-past" id="mdPast">
+            <div class="md-past-head"><h3>{% icon 'clock-counter-clockwise' %} Desde a consulta de {{ past.at|date:"d/m/Y H:i" }}</h3>
+                {% if past.others|length > 1 %}<form method="get" id="mdPastForm"><select class="select" aria-label="Comparar com a consulta de" name="consulta" id="mdPastPick">{% for row in past.others %}<option value="{{ row.id }}" {% if row.id == past.id %}selected{% endif %}>{{ row.at|date:"d/m/Y H:i" }}</option>{% endfor %}</select><noscript><button class="btn btn-sm">Comparar</button></noscript></form>{% endif %}</div>
+            <div class="md-changes" id="mdPastChanges">{% for row in past.changes %}<p class="md-change is-{{ row.way }}">{% if row.way == 'up' %}{% icon 'trend-up' 'icon-sm' %}{% elif row.way == 'down' %}{% icon 'trend-down' 'icon-sm' %}{% else %}{% icon 'arrow-right' 'icon-sm' %}{% endif %}<span>{{ row.name }}</span><b>{{ row.before }} para {{ row.after }}</b>{% if row.way %}<small>{% if row.way == 'up' %}melhorou{% else %}piorou{% endif %}</small>{% endif %}</p>{% empty %}<p class="md-small">As cartas mudaram, mas nenhum número se mexeu o bastante para contar.</p>{% endfor %}</div>
+            {% if past.gone %}<p class="md-small"><b>Resolvido:</b> {{ past.gone|join:"; " }}.</p>{% endif %}
+            {% if past.fresh %}<p class="md-small"><b>Apareceu:</b> {{ past.fresh|join:"; " }}.</p>{% endif %}
+            <details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} Cartas que mudaram</summary><ul>{% if past.came %}<li><b>Entraram:</b> {% for row in past.came %}{{ row.name }}{% if row.qty > 1 %} (x{{ row.qty }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</li>{% endif %}{% if past.left %}<li><b>Saíram:</b> {% for row in past.left %}{{ row.name }}{% if row.qty > 1 %} (x{{ row.qty }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</li>{% endif %}</ul></details>
+        </article>{% endif %}
+    </section>
+
+    <section id="exames">
+        <div class="md-exams-head"><h2 class="md-title">Exames</h2><button type="button" class="btn btn-ghost btn-sm" id="mdOpenAll" aria-expanded="false">{% icon 'eye' %} <span>Abrir todos</span></button></div>
+        {% include 'medico/_exames.html' %}
     </section>
 
     {# ---------- partidas ---------- #}
@@ -126,6 +110,13 @@
                 {% else %}<p class="md-small">Não desceu em nenhuma partida da amostra ({{ games.commander.games }}).</p>{% endif %}
             </article>
         </div>
+        {% if games.wins %}<article class="panel md-game md-wide-game" id="mdWins">
+            <h3>{% icon 'trophy' %} Vitórias</h3>
+            <p class="md-big">Venceu <b>{{ games.wins.won }} de {{ games.wins.games }}</b> partida{{ games.wins.games|pluralize }} com vencedor</p>
+            <p class="md-small">Um deck igual aos da mesa venceria perto de {{ games.wins.fair }}%. Com essa amostra, a chance real deste fica entre {{ games.wins.low }}% e {{ games.wins.high }}% (faixa de 95%): {% if games.wins.verdict == 'acima' %}está acima do esperado.{% elif games.wins.verdict == 'abaixo' %}está abaixo do esperado.{% else %}não dá para dizer se é melhor ou pior que a mesa.{% endif %}</p>
+            {% if games.wins.sure %}<p class="md-small"><b>Presença que não parece sorte:</b></p><p class="md-chips">{% for row in games.wins.sure %}{% include 'medico/_card.html' with card=row.item.card name=row.item.short %}{% endfor %}</p>
+            {% elif games.wins.cards %}<p class="md-small">Passaram pela mesa nas vitórias: {% for row in games.wins.cards %}{% include 'medico/_card.html' with card=row.item.card name=row.item.short %} ({{ row.wins }} de {{ row.games }}){% if not forloop.last %}, {% endif %}{% endfor %}. Com tão poucas partidas isso é registro, não prova: nenhuma passa no teste de sorte.</p>{% endif %}
+        </article>{% endif %}
         <details class="md-list md-limits"><summary>{% icon 'caret-right' 'icon-sm' %} De onde vem, e o que não dá para saber</summary><ul>
             <li>Vem do registro da mesa: compras, jogadas e onde cada carta terminou. Jogada desfeita não conta.</li>
             <li>A mão inicial não é anotada, mas se deduz: carta que saiu da mão sem ter sido comprada estava nela.</li>
@@ -134,6 +125,15 @@
             <li>A mão de quem está em partida agora nunca é lida, e a sua só aparece para você.</li>
         </ul></details>
         {% endif %}
+
+        {% if lab %}<article class="panel md-game md-wide-game" id="mdLab">
+            <h3>{% icon 'flask' %} Testes do Laboratório</h3>
+            <p class="md-big">Venceu <b>{{ lab.wins }} de {{ lab.decided }}</b> partidas simuladas com vencedor</p>
+            <p class="md-small">{% if lab.enough %}O esperado para um deck igual aos outros era {{ lab.expected }}. A chance real contra esses bots fica entre {{ lab.low }}% e {{ lab.high }}% (faixa de 95%), {% if lab.verdict == 'acima' %}acima{% elif lab.verdict == 'abaixo' %}abaixo{% else %}o que não separa o deck{% endif %} dos {{ lab.fair }}% esperados.{% else %}Ainda é cedo para concluir: são poucas partidas.{% endif %} Último teste em {{ lab.last|date:"d/m/Y" }}.{% if lab.trust == 'low' %} Os bots entendem pouco deste deck, então leia com desconfiança.{% endif %} Bot joga pior que gente: serve de pista, não de prova.</p>
+            {% if lab.above %}<p class="md-small"><b>Venceu mais quando vieram:</b></p><p class="md-chips">{% for row in lab.above %}{% include 'medico/_card.html' with card=row.item.card name=row.item.short %}{% endfor %}</p>{% endif %}
+            {% if lab.below %}<p class="md-small"><b>Venceu menos quando vieram:</b></p><p class="md-chips">{% for row in lab.below %}{% include 'medico/_card.html' with card=row.item.card name=row.item.short %}{% endfor %}</p>{% endif %}
+            {% if lab.stuck %}<p class="md-small"><b>Terminaram na mão:</b> {% for row in lab.stuck %}{% include 'medico/_card.html' with card=row.item.card name=row.item.short %} ({{ row.stuck }} de {{ row.seen }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+        </article>{% else %}<p class="md-small" id="mdNoLab">Sem testes do Laboratório com este deck. <a href="{% url 'lab' %}?deck={{ deck.id }}">Testar no Laboratório</a> põe a lista para jogar contra outras e o resultado aparece aqui.</p>{% endif %}
     </section>
     {% endif %}
 
@@ -141,7 +141,7 @@
     <section id="receita">
         <div class="md-recipe-head">
             <div><h2 class="md-title">Receita</h2>
-            <p class="md-note">{% if mine %}Nada muda sem você clicar, e cada troca tem desfazer. Prefere não mexer neste? <button type="button" class="md-link" data-copy>Teste numa cópia</button>.{% else %}Sugestões para {{ deck.owner.nickname }}.{% endif %}{% if recipe.total %} Tudo junto custa perto de {{ recipe.total }} (preços do Scryfall).{% endif %}</p></div>
+            <p class="md-note">{% if mine %}Do que mais muda para o que menos muda. Marque as que quiser e simule juntas antes de aplicar; tudo tem desfazer. Prefere não mexer neste? <button type="button" class="md-link" data-copy>Teste numa cópia</button>.{% else %}Sugestões para {{ deck.owner.nickname }}.{% endif %}{% if recipe.total %} Tudo junto custa perto de {{ recipe.total }} (preços do Scryfall).{% endif %}</p></div>
             <form method="get" class="md-filters" id="mdFilters">
                 <label class="label" for="mdBudget">Teto por carta</label>
                 <select class="select" name="teto" id="mdBudget">{% for value, label in budgets %}<option value="{{ value }}" {% if value == budget %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
@@ -151,7 +151,7 @@
         </div>
         {% if recipe.theme %}<p class="md-small" id="mdTheme">{{ recipe.theme.count }} das {{ recipe.theme.total }} mágicas são de {{ recipe.theme.name }}: as cartas da coleção têm preferência para ficar e para entrar.</p>{% endif %}
 
-        {% if mine %}<div class="panel md-done" id="mdDone" {% if not done %}hidden{% endif %}><h3>{% icon 'check-circle' %} Trocas feitas</h3><ul>{% for row in done %}<li data-done="{{ row.id }}"><span>{% if row.out %}Saiu {{ row.out.1 }}{% endif %}{% if row.out and row.in %}, entrou {% elif row.in %}Entrou {% endif %}{% if row.in %}{{ row.in.1 }}{% endif %}{% if row.qty > 1 %} (x{{ row.qty }}){% endif %}</span><button type="button" class="btn btn-ghost btn-sm" data-undo="{{ row.id }}">{% icon 'arrow-counter-clockwise' %} Desfazer</button></li>{% endfor %}</ul><a href="{{ request.get_full_path }}" class="btn btn-ghost btn-sm" id="mdAgain">{% icon 'heartbeat' %} Examinar de novo</a></div>{% endif %}
+        {% if mine %}<div class="panel md-done" id="mdDone" {% if not done %}hidden{% endif %}><h3>{% icon 'check-circle' %} Trocas feitas</h3><ul>{% for row in done %}<li data-done="{{ row.id }}"><span>{% if row.out %}Saiu {{ row.out.1 }}{% endif %}{% if row.out and row.in %}, entrou {% elif row.in %}Entrou {% endif %}{% if row.in %}{{ row.in.1 }}{% endif %}{% if row.qty > 1 %} (x{{ row.qty }}){% endif %}</span><button type="button" class="btn btn-ghost btn-sm" data-undo="{{ row.id }}">{% icon 'arrow-counter-clockwise' %} Desfazer</button></li>{% endfor %}</ul><div class="md-done-actions"><a href="{{ request.get_full_path }}" class="btn btn-primary btn-sm" id="mdAgain">{% icon 'heartbeat' %} Examinar de novo</a><button type="button" class="btn btn-ghost btn-sm" id="mdUndoAll">{% icon 'arrow-counter-clockwise' %} Desfazer todas</button></div></div>{% endif %}
 
         {% if not recipe %}<div class="panel md-none">{% icon 'info' %}<div><b>Sem receita por enquanto.</b><p>{% if pending %}Os dados das cartas ainda estão sendo montados.{% else %}Não há dados deste comandante para comparar.{% endif %}</p></div></div>
         {% elif not recipe.groups %}<div class="panel md-none" id="mdNoSwaps">{% icon 'check-circle' %}<div><b>Nenhuma troca que valha a pena.</b><p>Com {% if budget %}cartas de até US$ {{ budget }}{% else %}qualquer preço{% endif %}, não achei carta claramente melhor para a mesma vaga.{% if budget %} Um teto maior pode mostrar outras.{% endif %}</p></div></div>{% endif %}
@@ -160,16 +160,19 @@
         <div class="md-group" data-group="{{ group.id }}">
             <h3>{{ group.title }}</h3><p class="md-small">{{ group.text }}</p>
             <ul class="md-swaps">{% for row in group.rows %}
-                <li class="panel md-swap {% if not row.out or not row.card %}is-single{% endif %}" data-swap="{{ row.token }}">
+                <li class="panel md-swap {% if not row.out or not row.card %}is-single{% endif %}" data-swap="{{ row.token }}" data-out="{% if row.out %}{{ row.out.card.id }}{% endif %}" data-in="{% if row.card %}{{ row.card.id }}{% endif %}" data-qty="{{ row.qty }}" data-price="{{ row.price_value|stringformat:'.2f' }}">
+                    <label class="md-pick"><input type="checkbox" class="md-mark" aria-label="Marcar a troca {{ row.number }}"><span>{{ row.number }}</span></label>
                     {% if row.out %}<div class="md-side is-out">{% if row.out.card.image_small %}<img src="{{ row.out.card.image_small }}" alt="" width="146" height="204" loading="lazy" data-card data-image="{{ row.out.card.image_normal }}" data-name="{{ row.out.card.name }}">{% endif %}<div><small>Sai{% if row.qty > 1 %} x{{ row.qty }}{% endif %}</small>{% include 'medico/_card.html' with card=row.out.card name=row.out.short %}</div></div>{% endif %}
                     {% if row.out and row.card %}<span class="md-arrow">{% icon 'arrow-right' %}</span>{% endif %}
-                    {% if row.card %}<div class="md-side is-in">{% if row.card.image_small %}<img src="{{ row.card.image_small }}" alt="" width="146" height="204" loading="lazy" data-card data-image="{{ row.card.image_normal }}" data-name="{{ row.card.name }}">{% endif %}<div><small>Entra{% if row.qty > 1 %} x{{ row.qty }}{% endif %}</small>{% include 'medico/_card.html' with card=row.card name=row.card.name %}{% if row.price %}<span class="md-price">{{ row.price }}</span>{% endif %}</div></div>{% endif %}
-                    <div class="md-why"><p class="md-tags"><span class="chip">{{ row.label }}</span>{% if row.strong and row.kind == 'troca' %}<span class="chip chip-moss">{% icon 'check-circle' 'icon-sm' %} Ganho claro</span>{% endif %}</p><p>{{ row.reason }}</p></div>
+                    {% if row.card %}<div class="md-side is-in">{% if row.card.image_small %}<img src="{{ row.card.image_small }}" alt="" width="146" height="204" loading="lazy" data-card data-image="{{ row.card.image_normal }}" data-name="{{ row.card.name }}">{% endif %}<div><small>Entra{% if row.qty > 1 %} x{{ row.qty }}{% endif %}</small>{% include 'medico/_card.html' with card=row.card name=row.card.name %}<span class="md-price">{% if row.price %}{{ row.price }}{% endif %}{% if pastas %} <button type="button" data-pasta-card="{{ row.card.id }}" data-pasta-modo="linha"></button>{% endif %}</span></div></div>{% endif %}
+                    <div class="md-why"><p class="md-tags"><span class="chip">{{ row.label }}</span>{% if row.strong and row.kind == 'troca' %}<span class="chip chip-moss">{% icon 'check-circle' 'icon-sm' %} Ganho claro</span>{% endif %}</p><p>{{ row.reason }}</p>{% if row.effects %}<ul class="md-effects">{% for effect in row.effects %}<li class="{% if effect.good %}is-up{% elif effect.good is False %}is-down{% endif %}"><span>{{ effect.name }}</span> <b>{{ effect.before }} para {{ effect.after }}</b></li>{% endfor %}</ul>{% endif %}</div>
                     {% if mine %}<button type="button" class="btn btn-primary btn-sm md-do" data-out="{% if row.out %}{{ row.out.card.id }}{% endif %}" data-in="{% if row.card %}{{ row.card.id }}{% endif %}" data-qty="{{ row.qty }}">{% if row.out and row.card %}{% icon 'swap' %} Trocar{% elif row.card %}{% icon 'plus' %} Pôr no deck{% else %}{% icon 'minus' %} Tirar{% endif %}</button>{% endif %}
                 </li>{% endfor %}
             </ul>
         </div>
         {% endfor %}
+        {% if recipe.count %}<div class="md-bar" id="mdBar" hidden><span id="mdBarText" aria-live="polite"></span><button type="button" class="btn btn-ghost btn-sm" id="mdSimulate">{% icon 'flask' %} Simular juntas</button>{% if mine %}<button type="button" class="btn btn-primary btn-sm" id="mdApplyAll">{% icon 'check' %} Aplicar</button>{% endif %}</div>
+        <article class="panel md-result" id="mdResult" hidden tabindex="-1" aria-live="polite"></article>{% endif %}
         <p class="md-small md-end">A receita não mexe em peça de combo completo, carta muito jogada com o comandante, carta forte do formato nem carta recém-lançada. Ela não conhece a sua mesa: carta de estimação fica se você quiser.</p>
     </section>
 </main>
@@ -177,6 +180,6 @@
 <div class="md-preview" id="mdPreview" aria-hidden="true"><img alt=""></div>
 <div class="md-zoom" id="mdZoom" hidden role="dialog" aria-modal="true" aria-label="Carta ampliada"><img alt=""><button type="button" class="btn btn-ghost">{% icon 'x' %} Fechar</button></div>
 {% csrf_token %}
-{{ client|json_script:"mdData" }}
+{{ client|json_script:"mdData" }}{% if model %}{{ model|json_script:"mdModel" }}{% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% asset 'js/medico.js' %}"></script>{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/medico-sim.js' %}"></script><script src="{% asset 'js/medico.js' %}"></script>{% endblock %}

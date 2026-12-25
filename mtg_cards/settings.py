@@ -68,7 +68,7 @@ INSTALLED_APPS = [
     'realtime',
     'ajuda',   # PAGINAS: guia do app, regras rapidas e novidades (sem modelos)
     'combos',  # PAGINAS: combos conhecidos (comando import_combos)
-    'medico',  # MEDICO: Medico do deck (sem modelos)
+    'medico',  # MEDICO: Medico do deck e o prontuario dele
     'torneio',  # TORNEIO: mini torneio suico depois do draft
     'draft',   # DRAFT
     'laboratorio',  # LABORATORIO: fila de trabalho pesado (manage.py trabalhador) e Laboratorio de decks

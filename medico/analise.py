@@ -7,14 +7,10 @@ from cards import funcoes, metas
 
 from . import exames
 from .lista import Lista
-from .views import STATE_WORDS, source_words, whole_combos
+from .views import STATE_WORDS, deck_combos, source_words
 
 ICONS = {'ramp': 'trend-up', 'draw': 'cards', 'removal': 'crosshair', 'wipe': 'broom', 'protection': 'shield'}
-
-
-def warnings(exam):
-    """Os avisos de um exame em (titulo, conta)."""
-    return [{'title': exam['name'], 'math': point} for point in exam['points']]
+LAND_TITLES = ('Faltam terrenos', 'Terrenos sobrando')
 
 
 def meter(label, icon, count, goal, state, cards=(), why='', waiting=False):
@@ -34,20 +30,19 @@ def summary(deck):
     lista = Lista(deck)
     goals = lista.goals()
     mana, curve = exames.exam_mana(lista), exames.exam_curve(lista)
-    # So a quantidade de terrenos entra aqui; as cores da mana ficam para o Medico
-    lands = [{'title': 'Terrenos', 'math': point} for point in mana['points'] if point.startswith('São ') and ' terreno' in point]
-    short = goals['land']['usual'] - lista.land_count - lista.back_lands * 0.5
-    land_state = exames.GOOD if not lands else exames.BAD if short >= 3 else exames.WARN
-    rows = [meter('Terrenos', 'mountains', lista.land_count, dict(goals['land'], min=0), land_state, why=lands[0]['math'] if lands else '')]
+    lands = [row for row in mana['problems'] if row['title'] in LAND_TITLES]
+    # So a falta grave pinta a linha de vermelho; a cor da mana fica para o Medico
+    land_state = exames.GOOD if not lands else exames.WARN if lands[0]['title'] == LAND_TITLES[1] else mana['state']
+    rows = [meter('Terrenos', 'mountains', lista.land_count, dict(goals['land'], min=0), land_state, why=lands[0]['title'] if lands else '')]
     bad, warn = [], []
     (bad if land_state == exames.BAD else warn).extend(lands)
     for role in metas.CONTADAS:
         exam = exames.exam_role(lista, role)
         cards = [{'card': item.card, 'name': item.short, 'qty': item.qty, 'line': item.found[role]} for item in exam['cards']]
-        rows.append(meter(funcoes.NOMES[role], ICONS[role], exam['count'], goals[role], exam['state'], cards, exam['points'][0] if exam['points'] else '',
+        rows.append(meter(funcoes.NOMES[role], ICONS[role], exam['count'], goals[role], exam['state'], cards, exam['problems'][0]['title'] if exam['problems'] else '',
                           lista.pending and goals[role]['fonte'] == metas.PADRAO))
-        (bad if exam['state'] == exames.BAD else warn).extend(warnings(exam))
-    (bad if curve['state'] == exames.BAD else warn).extend(warnings(curve))
+        (bad if exam['state'] == exames.BAD else warn).extend(exam['problems'])
+    (bad if curve['state'] == exames.BAD else warn).extend(curve['problems'])
     known = goals['ramp']['fonte'] == metas.COMANDANTE
     decks = f"{goals['ramp']['decks']:,}".replace(',', '.')
     return {
@@ -55,5 +50,5 @@ def summary(deck):
         'whole': lista.count + len(lista.leaders), 'source': source_words(lista), 'usual_cmc': curve['usual'], 'known': known,
         'from': (f'Metas: média de {decks} decks de {lista.short} (EDHREC), contada pela mesma leitura de texto.' if known else
                  f'Metas: o meio do caminho entre {metas.REFERENCIA_COMANDANTES} comandantes (EDHREC), ' + ('enquanto os dados do comandante não chegam.' if lista.pending else f'porque faltam decks de {lista.short} para comparar.')),
-        'combos': whole_combos(deck)[0],
+        'combos': deck_combos(deck)[0],
     }

@@ -1,4 +1,4 @@
-"""MEDICO: aplicar a receita no deck. So o dono, uma troca por vez, e com desfazer.
+"""MEDICO: aplicar a receita no deck. So o dono, uma troca ou as marcadas juntas, e com desfazer.
 
 Nada aqui decide troca: quem manda e a pessoa. A lista das trocas feitas fica na sessao dela
 (sem tabela nova), so para o desfazer; trocar de aparelho nao mexe no deck, so perde o botao.
@@ -14,7 +14,8 @@ from decks.service import DeckError, card_info, check_cards, copy_limit, fold, l
 
 SESSION = 'medico'
 KEEP_DECKS = 6          # decks com desfazer guardado na sessao
-KEEP_SWAPS = 30         # trocas por deck
+KEEP_SWAPS = 40         # trocas por deck
+MOST = 40               # trocas num pedido so
 
 
 class Conflict(DeckError):
@@ -94,45 +95,59 @@ def _save(deck):
 
 
 def swap(deck_id, player, out_id, in_id, quantity=1, count=None):
-    """Tira uma carta e poe outra (uma das duas pode faltar). Retorna (registro para o desfazer, Check).
+    """Tira uma carta e poe outra (uma das duas pode faltar). Retorna (registro para o desfazer, Check)."""
+    entries, check = swap_many(deck_id, player, [(out_id, in_id, quantity)], count)
+    return entries[0], check
+
+
+def swap_many(deck_id, player, changes, count=None):
+    """Aplica [(sai, entra, quantas)] de uma vez: ou entram todas, ou nenhuma. Retorna (registros, Check).
 
     count: cartas na lista principal quando a pagina abriu; se mudou, a receita ja nao vale.
     """
-    if not (out_id or in_id):
+    if not changes or len(changes) > MOST or not all(out_id or in_id for out_id, in_id, _quantity in changes):
         raise DeckError('Escolha uma troca.')
-    if not 1 <= quantity <= 99:
+    if not all(1 <= quantity <= 99 for _out, _in, quantity in changes):
         raise DeckError('Quantidade inválida.')
+    entries = []
     with transaction.atomic():
         deck = _locked(deck_id, player)
         if count is not None and main_count(deck) != count:
             raise Conflict('O deck mudou desde que esta página abriu. Recarregue para refazer a receita.')
-        gone = new = None
-        if in_id:
-            new = Card.objects.filter(id=in_id).first()
-            if new is None:
-                raise DeckError('Carta não encontrada.')
-            _check_new(deck, new)
-        if out_id:
-            gone = _take(deck, out_id, quantity)
-        if new:
-            new = _put(deck, new, quantity)
+        for out_id, in_id, quantity in changes:
+            gone = new = None
+            if in_id:
+                new = Card.objects.filter(id=in_id).first()
+                if new is None:
+                    raise DeckError('Carta não encontrada.')
+                _check_new(deck, new)
+            if out_id:
+                gone = _take(deck, out_id, quantity)
+            if new:
+                new = _put(deck, new, quantity)
+            entries.append({'id': uuid.uuid4().hex[:12], 'qty': quantity,
+                            'out': [str(gone.id), short(gone)] if gone else None, 'in': [str(new.id), short(new)] if new else None})
         check = _save(deck)
-    entry = {'id': uuid.uuid4().hex[:12], 'qty': quantity,
-             'out': [str(gone.id), short(gone)] if gone else None, 'in': [str(new.id), short(new)] if new else None}
-    return entry, check
+    return entries, check
 
 
 def undo(deck_id, player, entry):
     """Desfaz uma troca. A carta volta mesmo se nao valer hoje: o deck fica como estava."""
+    return undo_many(deck_id, player, [entry])
+
+
+def undo_many(deck_id, player, entries):
+    """Desfaz varias, da mais nova para a mais antiga: ou voltam todas, ou nenhuma."""
     with transaction.atomic():
         deck = _locked(deck_id, player)
-        if entry['in']:
-            _take(deck, entry['in'][0], entry['qty'])
-        if entry['out']:
-            card = Card.objects.filter(id=entry['out'][0]).first()
-            if card is None:
-                raise Conflict('A carta que saiu não está mais no catálogo.')
-            _put(deck, card, entry['qty'])
+        for entry in reversed(entries):
+            if entry['in']:
+                _take(deck, entry['in'][0], entry['qty'])
+            if entry['out']:
+                card = Card.objects.filter(id=entry['out'][0]).first()
+                if card is None:
+                    raise Conflict('A carta que saiu não está mais no catálogo.')
+                _put(deck, card, entry['qty'])
         return _save(deck)
 
 

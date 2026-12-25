@@ -1,0 +1,148 @@
+{# MEDICO: os exames, um embaixo do outro. Cada um mostra a conta, a fonte e as cartas. #}
+<div class="md-exams">
+
+    {# ---------- ritmo: joga o deck sozinho no navegador (static/js/medico-sim.js) ---------- #}
+    <details class="panel md-exam" id="ex-ritmo" data-exam="ritmo" open>
+        <summary class="md-exam-head">{% icon 'timer' %}<span class="md-exam-name"><h3>Ritmo</h3><small id="mdPaceHead">Jogando o deck sozinho para medir</small></span><span class="md-state is-neutro" id="mdPaceState">{% icon 'spinner' 'icon-sm icon-spin' %} <span>Medindo</span></span>{% icon 'caret-right' 'md-caret' %}</summary>
+        <div id="mdPace" class="md-pace" aria-live="polite"><p class="md-small">Embaralhando e jogando 3.000 partidas sem oponente. Leva alguns segundos.</p></div>
+        <details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} Como a simulação joga, e o que ela não sabe</summary><ul>
+            <li>São 3.000 partidas de 10 turnos, no seu navegador, com a lista de agora. A mesma lista dá sempre o mesmo resultado.</li>
+            <li>Mulligan de Commander, o primeiro de graça. Fica com 3 a 5 terrenos, ou com 2 e uma aceleração ou compra de custo 2 ou menos.</li>
+            <li>Um terreno por turno; aceleração antes do comandante, comandante assim que der, depois a carta mais cara que couber.</li>
+            <li>Remoção, limpeza e proteção ficam na mão, porque sem oponente não há alvo.</li>
+            <li>Não entram gatilhos, rituais, descontos nem custos alternativos. Deck que vive disso é mais rápido do que aparece aqui.</li>
+            <li>O número depois de ± é a margem de erro de 95%.</li>
+        </ul></details>
+    </details>
+
+    {# ---------- mana ---------- #}
+    <details class="panel md-exam" id="ex-mana" data-exam="mana" {% if mana.state == 'ruim' %}open{% endif %}>
+        {% include 'medico/_exam_head.html' with exam=mana %}
+        {% for row in mana.problems %}<div class="md-problem"><h4>{{ row.title }}</h4>{% include 'medico/_problem.html' %}</div>{% endfor %}
+        <div class="md-cols">
+            <div>
+                <h4>Terrenos no tempo certo</h4>
+                <table class="md-table"><thead><tr><th scope="col">Terreno em todo turno até o</th>{% for row in mana.drops %}<th scope="col">{{ row.turn }}</th>{% endfor %}</tr></thead>
+                    <tbody><tr><th scope="row">Seu deck, com {{ mana.lands }}</th>{% for row in mana.drops %}<td><b>{{ row.percent }}%</b></td>{% endfor %}</tr>
+                    {% if mana.wished != mana.lands %}<tr><th scope="row">Com {{ mana.wished }}</th>{% for row in mana.drops %}<td>{{ row.wished }}%</td>{% endfor %}</tr>{% endif %}</tbody></table>
+                <p class="md-small">Dois terrenos ou menos no turno 4: {{ mana.screw }}% das partidas. Sete ou mais: {{ mana.flood }}%.</p>
+                <p class="md-small">Referências: {% if mana.known %}{{ mana.goal }} terrenos na média dos decks de {{ lista.short }} (EDHREC) e {% endif %}{{ mana.rule_lands }} pela <a href="{{ mana.karsten }}" target="_blank" rel="noopener">conta de Frank Karsten</a>, que parte de decks de torneio: 31,42 + 3,13 x custo médio ({{ mana.rule_average }}) − 0,28 x cada aceleração ou compra de custo até 2 ({{ mana.rule.cheap }}).</p>
+                <p class="md-small">{{ mana.tapped }} terreno{{ mana.tapped|pluralize }} entra{{ mana.tapped|pluralize:",m" }} sempre virado{{ mana.tapped|pluralize }} ou busca{{ mana.tapped|pluralize:",m" }} outro que entra{% if mana.maybe %}; {{ mana.maybe }} depende{{ mana.maybe|pluralize:",m" }} de condição{% endif %}.</p>
+            </div>
+            {% if mana.colors %}<div>
+                <h4>Cores</h4>
+                <table class="md-table md-colors"><thead><tr><th scope="col">Cor</th><th scope="col">Pedem</th><th scope="col">Terrenos</th><th scope="col">Até o turno 3</th></tr></thead>
+                    <tbody>{% for row in mana.colors %}<tr class="is-{{ row.state }}"><th scope="row">{{ row.color|pips }} {{ row.name }}</th><td>{{ row.need }}%</td><td><b>{{ row.lands }}</b>{% if row.others %}<small>+{{ row.others }} fora</small>{% endif %}</td><td><span class="md-meter"><i style="width: {{ row.early }}%"></i></span>{{ row.early }}%</td></tr>{% endfor %}</tbody></table>
+                {% for row in mana.colors %}{% if row.worst and not mana.mono %}<p class="md-small">{{ row.name }}: a mais exigente é {% include 'medico/_card.html' with card=row.worst.card name=row.worst.name %} ({{ row.worst.card.mana_cost|mana }}), que pede {{ row.needed }} fontes para sair no turno {{ row.worst.turn }} em 9 de cada 10 vezes. Você tem {{ row.lands }}.</p>{% endif %}{% endfor %}
+            </div>{% endif %}
+        </div>
+        {% if mana.hard and not mana.mono %}<h4>Cartas que a cor segura</h4>
+        <p class="md-small">Chance de as cores fecharem no turno do custo, já com esse tanto de terrenos na mesa. Conta exata, só com terrenos.</p>
+        <ul class="md-hard">{% for row in mana.hard %}<li>{% include 'medico/_card.html' with card=row.card name=row.name %}<span class="md-meter"><i style="width: {{ row.percent }}%"></i></span><b>{{ row.percent }}%</b><small>no turno {{ row.turn }}</small></li>{% endfor %}</ul>{% endif %}
+    </details>
+
+    {# ---------- curva ---------- #}
+    <details class="panel md-exam" id="ex-curva" data-exam="curva" {% if curve.state == 'ruim' %}open{% endif %}>
+        {% include 'medico/_exam_head.html' with exam=curve %}
+        {% for row in curve.problems %}<div class="md-problem"><h4>{{ row.title }}</h4>{% include 'medico/_problem.html' %}</div>{% endfor %}
+        <div class="md-curve" id="mdCurve" role="group" aria-label="Curva de mana">
+            {% for bar in curve.bars %}<div class="md-col" tabindex="0" role="img" aria-label="Custo {{ bar.cost }}: {{ bar.count }}{% if bar.usual_text %}; média do comandante {{ bar.usual_text }}{% endif %}" data-tip="Custo {{ bar.cost }}: {{ bar.count }} carta{{ bar.count|pluralize }}{% if bar.usual_text %}; média do comandante {{ bar.usual_text }}{% endif %}">
+                <div class="md-plot"><i style="height: {{ bar.height|stringformat:'.1f' }}%"></i><span style="bottom: {{ bar.top|stringformat:'.1f' }}%">{{ bar.count }}</span>{% if bar.mark is not None %}<em style="bottom: {{ bar.mark|stringformat:'.1f' }}%"></em>{% endif %}</div>
+                <small>{{ bar.cost }}</small>
+            </div>{% endfor %}
+        </div>
+        <p class="md-key"><span><i></i> cartas do seu deck por custo</span>{% if curve.usual %}<span><em></em> média dos decks de {{ lista.short }} ({{ curve.usual }})</span>{% endif %}</p>
+    </details>
+
+    {# ---------- funcoes ---------- #}
+    <details class="panel md-exam" id="ex-funcoes" data-exam="funcoes" {% if jobs.state == 'ruim' %}open{% endif %}>
+        {% include 'medico/_exam_head.html' with exam=jobs %}
+        <div class="md-rows">{% for row in jobs.rows %}
+            <details class="md-row is-{{ row.state }}"><summary>{% icon row.icon %}<b>{{ row.name }}</b><span class="md-num">{{ row.count }}<small>de {{ row.goal }}</small></span><span class="md-odds"><span class="md-meter"><i style="width: {{ row.odds }}%"></i></span>{{ row.odds }}%<small>até o turno {{ row.turn }}</small></span>{% icon 'caret-right' 'md-caret' %}</summary>
+                {% for problem in row.problems %}<p class="md-math">{{ problem.math }}</p><p class="md-means">{{ problem.means }}</p>{% endfor %}
+                <p class="md-chips">{% for item in row.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% empty %}Nenhuma.{% endfor %}</p>
+            </details>{% endfor %}
+            {% for row in jobs.extra %}<details class="md-row"><summary>{% icon row.icon %}<b>{{ row.name }}</b><span class="md-num">{{ row.count }}</span><span class="md-odds"></span>{% icon 'caret-right' 'md-caret' %}</summary>
+                <p class="md-chips">{% for item in row.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% empty %}Nenhuma.{% endfor %}</p></details>{% endfor %}
+        </div>
+        <p class="md-small">{% if jobs.known %}O segundo número é a média dos decks de {{ lista.short }}, contada com a mesma régua.{% else %}O segundo número é uma sugestão geral, porque faltam decks deste comandante para comparar.{% endif %} A chance é de ver pelo menos uma que já dê para jogar até aquele turno, sem mulligan e sem compra extra.</p>
+    </details>
+
+    {# ---------- respostas ---------- #}
+    <details class="panel md-exam" id="ex-respostas" data-exam="respostas" {% if replies.state == 'ruim' %}open{% endif %}>
+        {% include 'medico/_exam_head.html' with exam=replies %}
+        {% for row in replies.problems %}<div class="md-problem"><h4>{{ row.title }}</h4>{% include 'medico/_problem.html' %}</div>{% endfor %}
+        <div class="md-rows">{% for row in replies.rows %}
+            <details class="md-row is-{{ row.state }}"><summary>{% icon row.icon %}<b>{{ row.name }}</b><span class="md-num">{{ row.count }}{% if row.weak %}<small>+{{ row.weak }} em parte</small>{% endif %}</span><span class="md-odds"><span class="md-meter"><i style="width: {{ row.odds }}%"></i></span>{{ row.odds }}%<small>até o turno {{ replies.turn }}</small></span>{% icon 'caret-right' 'md-caret' %}</summary>
+                {% if row.leader %}<p class="md-small">{{ lista.short }} também responde a isso.</p>{% endif %}
+                <p class="md-chips">{% for item in row.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% empty %}Nenhuma carta resolve sozinha.{% endfor %}</p>
+                {% if row.soft %}<p class="md-small">Ajudam em parte (prendem, devolvem à mão ou o oponente escolhe):</p><p class="md-chips">{% for item in row.soft %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p>{% endif %}
+                <p class="md-small">{{ row.instant }} de {{ row.count }} em velocidade instantânea.</p>
+            </details>{% endfor %}
+        </div>
+        <p class="md-small">Lido do texto das cartas, terrenos incluídos. Resolve: destrói, exila, rouba ou anula.</p>
+    </details>
+
+    {# ---------- plano ---------- #}
+    {% if plan %}<details class="panel md-exam" id="ex-plano" data-exam="plano" {% if plan.state == 'ruim' %}open{% endif %}>
+        {% include 'medico/_exam_head.html' with exam=plan %}
+        {% for row in plan.problems %}<div class="md-problem"><h4>{{ row.title }}</h4>{% include 'medico/_problem.html' %}</div>{% endfor %}
+        <p class="md-lead"><b>{{ plan.joined }} de {{ plan.spells }} mágicas</b> ({{ plan.share }}%) casam com o que {{ lista.short }} faz, pelo texto ou por aparecerem mais nos decks deste comandante.</p>
+        <div class="md-cols">
+            <div><h4>Temas que a lista sustenta</h4>
+                <div class="md-rows">{% for row in plan.themes %}<details class="md-row"><summary>{% if row.leader %}{% icon 'crown' %}{% else %}{% icon 'cards' %}{% endif %}<b>{{ row.name }}</b><span class="md-num">{{ row.count }}</span><span class="md-odds">{% if row.leader %}<small>tema do comandante</small>{% endif %}</span>{% icon 'caret-right' 'md-caret' %}</summary><p class="md-small">{{ row.desc }}</p><p class="md-chips">{% for item in row.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p></details>{% empty %}<p class="md-small">Nenhum tema chega a 6 cartas.</p>{% endfor %}</div>
+                {% if plan.small %}<p class="md-small">Menores: {% for row in plan.small %}{{ row.name }} ({{ row.count }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+            </div>
+            <div><h4>Tipos de carta</h4>
+                <table class="md-table"><thead><tr><th scope="col">Tipo</th><th scope="col">Seu deck</th>{% if plan.known %}<th scope="col">Decks do comandante</th>{% endif %}</tr></thead><tbody>{% for row in plan.kinds %}<tr><th scope="row">{{ row.name }}</th><td><b>{{ row.mine }}</b></td>{% if plan.known %}<td>{{ row.usual|default_if_none:"-" }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+            </div>
+        </div>
+        {% if plan.loose %}<h4>Fora do plano ({{ plan.loose|length }})</h4><p class="md-small">Sem função, sem ligação com {{ lista.short }}, pouco usadas com ele e fora dos três maiores temas. Pode ser gosto; é a primeira fila de quem sai.</p>
+        <p class="md-chips">{% for item in plan.loose %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p>{% endif %}
+    </details>
+
+    {# ---------- comandante ---------- #}
+    {% with boss=plan.leader %}<details class="panel md-exam" id="ex-comandante" data-exam="comandante">
+        <summary class="md-exam-head">{% icon 'crown' %}<span class="md-exam-name"><h3>Sem o comandante</h3><small>dependência {{ boss.level }} de {{ lista.short }}</small></span><span class="md-state is-neutro">{% icon 'info' 'icon-sm' %} <span>Informativo</span></span>{% icon 'caret-right' 'md-caret' %}</summary>
+        <p class="md-lead"><b>{{ boss.count }} de {{ boss.spells }} mágicas</b> ({{ boss.share }}%) são usadas com {{ lista.short }} muito mais do que nos outros decks das mesmas cores (20 pontos ou mais, EDHREC): são as que mais perdem quando ele sai.</p>
+        <div id="mdKill"><p class="md-small">Medindo quanto tempo ele leva para voltar.</p></div>
+        <p class="md-math">{% if boss.guards %}Proteções e anulações na lista: {{ boss.guards|length }}. Uma de custo até 3 aparece até o turno {{ boss.turn }} em {{ boss.odds }}% das partidas.{% else %}Nenhuma proteção na lista: toda remoção acerta.{% endif %}</p>
+        {% if boss.guards %}<p class="md-chips">{% for item in boss.guards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p>{% endif %}
+        {% if boss.only %}<details class="md-list"><summary>{% icon 'caret-right' 'icon-sm' %} As {{ boss.only|length }} que mais dependem dele</summary><p>{% for item in boss.only %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p></details>{% endif %}
+    </details>{% endwith %}{% endif %}
+
+    {# ---------- vitoria e combos ---------- #}
+    <details class="panel md-exam" id="ex-vitoria" data-exam="vitoria" {% if wins.state == 'ruim' %}open{% endif %}>
+        {% include 'medico/_exam_head.html' with exam=wins %}
+        {% for row in wins.problems %}<div class="md-problem"><h4>{{ row.title }}</h4>{% include 'medico/_problem.html' %}</div>{% endfor %}
+        <div class="md-cols">
+            <div><h4>Cartas que fecham o jogo</h4>
+                {% for group in wins.groups %}<p class="md-small"><b>{{ group.name }}</b></p><p class="md-chips">{% for item in group.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p>{% empty %}<p class="md-small">Nenhuma pelo texto.</p>{% endfor %}
+                <p class="md-small">{{ wins.text }}</p>
+            </div>
+            <div><h4>Combos completos</h4>
+                {% for combo in wins.combos %}<div class="md-combo"><b>{% for piece in combo.pieces %}{{ piece.name }}{% if not forloop.last %} + {% endif %}{% endfor %}</b><small>{{ combo.result_list|slice:":3"|join:", " }}</small></div>{% empty %}<p class="md-small">Nenhum combo conhecido inteiro na lista.</p>{% endfor %}
+                <h4>A uma carta de fechar</h4>
+                {% for row in near %}<div class="md-combo"><b>Falta {% include 'medico/_card.html' with card=row.card name=row.card.name %}</b>{% if pastas %} <button type="button" data-pasta-card="{{ row.card.id }}" data-pasta-modo="linha"></button>{% endif %}<small>com {% for piece in row.have %}{{ piece.name }}{% if not forloop.last %} + {% endif %}{% endfor %}: {{ row.combo.result_list|slice:":3"|join:", " }}{% if row.price %} · {{ row.price }}{% endif %}{% if row.also %} · fecha mais {{ row.also }}{% endif %}</small></div>{% empty %}<p class="md-small">Nenhum combo conhecido a uma carta de distância.</p>{% endfor %}
+                <p class="md-small">Combos do Commander Spellbook. <a href="{% url 'combo_deck' %}?deck={{ deck.id }}">Ver todos deste deck</a>.</p>
+            </div>
+        </div>
+    </details>
+
+    {# ---------- forca ---------- #}
+    {% if force %}<details class="panel md-exam" id="ex-forca" data-exam="forca">
+        {% include 'medico/_exam_head.html' with exam=force %}
+        <p class="md-lead">Pelas regras de bracket da Wizards de {{ force.date }}, a lista cabe a partir do <b>bracket {{ force.level }} ({{ force.label }})</b>{% if force.turns %}, mesa em que a partida costuma ir além do turno {{ force.turns }}{% endif %}. É o que as cartas dizem, não o quanto o deck é bom; a intenção de quem joga também conta.</p>
+        {% for row in force.why %}<div class="md-problem"><h4>{{ row.what }}</h4><p class="md-math">{{ row.rule|capfirst }}.</p><p class="md-means">{{ row.cards|join:"; " }}</p></div>{% empty %}<p class="md-small">Nenhum Game Changer, combo infinito de duas cartas, turno extra repetido ou destruição de terrenos em massa encontrado.</p>{% endfor %}
+        {% if force.extra %}<p class="md-small">Turno extra: {{ force.extra|join:", " }}. Um ou dois não mudam o bracket, desde que não se repitam.</p>{% endif %}
+        {% if force.group %}<h4>Ao lado dos {{ force.decks }} decks do grupo</h4>
+        <div class="md-scroll"><table class="md-table md-beside"><thead><tr><th scope="col"></th><th scope="col">Este</th><th scope="col">Do meio</th><th scope="col">Menor e maior</th></tr></thead><tbody>{% for row in force.group %}<tr><th scope="row">{{ row.name }}<small>{{ row.hint }}</small></th><td><b>{{ row.mine }}</b></td><td>{{ row.middle }}</td><td>{{ row.low }} a {{ row.high }}</td></tr>{% endfor %}</tbody></table></div>
+        <p class="md-small">São números das listas, sem nota: mostram onde o deck está acima ou abaixo da mesa, não quem ganha.</p>{% endif %}
+        <p class="md-small"><a href="{{ force.source }}" target="_blank" rel="noopener">Regras oficiais dos brackets</a>.</p>
+    </details>{% endif %}
+
+    {% if rules %}<details class="panel md-exam" id="ex-regras" data-exam="regras" open>
+        {% include 'medico/_exam_head.html' with exam=rules %}
+        {% for point in rules.points %}<p class="md-math">{{ point }}</p>{% endfor %}
+    </details>{% endif %}
+</div>

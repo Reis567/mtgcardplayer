@@ -1,3 +1,1 @@
-<div class="md-exam-head">{% icon exam.icon %}<h3>{{ exam.name }}</h3><span class="md-state is-{{ exam.state }}">{% icon exam.mark 'icon-sm' %} {{ exam.word }}</span></div>
-<p class="md-headline">{{ exam.head }}{% if exam.goal and exam.count is not None %}<small> · alvo perto de {{ exam.goal }}</small>{% endif %}</p>
-{% for point in exam.points %}<p class="md-point">{{ point }}</p>{% endfor %}{% if exam.text %}<p class="md-small">{{ exam.text }}</p>{% endif %}
+{# MEDICO: cabecalho de um exame que abre. exam: o exame; head: outra frase no lugar da dele #}<summary class="md-exam-head">{% icon exam.icon %}<span class="md-exam-name"><h3>{{ exam.name }}</h3><small>{{ exam.head }}</small></span><span class="md-state is-{{ exam.state }}">{% icon exam.mark 'icon-sm' %} <span>{{ exam.word }}</span></span>{% icon 'caret-right' 'md-caret' %}</summary>
