@@ -4,7 +4,7 @@ import requests
 import tempfile
 import os
 from django.core.management.base import BaseCommand
-from django.db import transaction
+from django.db import reset_queries, transaction
 from cards.models import Card
 
 
@@ -327,6 +327,7 @@ class Command(BaseCommand):
             return
         with transaction.atomic():
             Card.objects.bulk_update(self._pending_updates, UPDATE_FIELDS)
+        reset_queries()      # com DEBUG ligado o Django guarda o texto de cada consulta: seriam centenas de MB aqui
         self._updated += len(self._pending_updates)
         self._pending_updates = []
         if self._updated % 10000 < 500:

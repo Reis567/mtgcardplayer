@@ -163,6 +163,15 @@ class MixedPackTests(TestCase):
         self.assertLess(abs(seen['Goblin'] - seen['Elf']), 15)
         self.assertGreater(min(seen.values()), 12 * 3)
 
+    def test_tribal_nao_repete_a_mesma_ajuda_na_mesa(self):
+        opener = boosters.Opener(fake('tribal', {'tribes': ['Goblin', 'Elf', 'Zombie']}, seats=8), random.Random(5))
+        seen = Counter()
+        for number in range(24):
+            pack = opener.open(number // 8 + 1)
+            self.assertEqual(len(pack), 15)
+            seen.update(item.name for item in pack if 'Creature' not in item.type_line)
+        self.assertLessEqual(max(seen.values()), 3, seen.most_common(3))
+
     def test_tribal_sorteado_e_recusas(self):
         config = boosters.check_config('tribal', {'random': 3}, seats=4)
         self.assertEqual(len(config['tribes']), 3)
