@@ -873,10 +873,18 @@ class Noob(Brain):
             return None
         return self.rng.choice(plays)
 
+    @staticmethod
+    def blank_turn(view):
+        """O turno ainda esta em branco (nem terreno, nem magica, nem ataque)? O Noob erra, mas nao fica parado."""
+        return not view.seat_state().get('did')
+
     def pick_play(self, ctx):
         # Quase ao acaso entre o que da para pagar; as vezes para antes de gastar tudo
         plays = [play for play in ctx.plays if self.play_value(ctx, play) > NEG / 2]
-        if not plays or self.rng.random() < 0.25:
+        if not plays:
+            return None
+        last_chance = ctx.view.phase == 'main2' and self.blank_turn(ctx.view)
+        if not last_chance and self.rng.random() < 0.25:
             return None
         return self.rng.choice(plays)
 
@@ -927,11 +935,17 @@ class Noob(Brain):
     def choose_attacks(self, view):
         attackers = [perm for perm in view.creatures(view.me) if perm.can_attack]
         others = view.opponents()
-        if not attackers or not others or self.rng.random() < 0.35:      # esquece de atacar
+        if not attackers or not others:
+            return None
+        # Esquece de atacar, a nao ser que o turno ainda esteja em branco (ai pelo menos uma criatura vai)
+        blank = self.blank_turn(view)
+        if not blank and self.rng.random() < 0.35:
             return None
         chosen = [perm for perm in attackers if self.rng.random() < 0.6]
         if not chosen:
-            return None
+            if not blank:
+                return None
+            chosen = [self.rng.choice(attackers)]
         return self.rng.choice(others).seat, chosen
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):

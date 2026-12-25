@@ -437,6 +437,35 @@ class LevelDecisionTests(SimpleTestCase):
             seen.add(bool(chosen.get('a')))
         self.assertEqual(seen, {True, False})   # as vezes bloqueia, as vezes morre sem bloquear
 
+    def test_noob_erra_mas_nao_deixa_o_turno_em_branco(self):
+        from .view import Perm, Seat, Table
+
+        def view(did, phase):
+            info = C.read('urso', 'Creature - Teste', '', '{1}{G}', 2, 2, 2)
+            bear = Perm(id='urso', name='urso', info=info, seat=0, owner_seat=0, power=2, toughness=2)
+            card = Perm(id='carta', name='urso', info=info, seat=0, owner_seat=0, zone='hand')
+            seats_now = {0: Seat(0, None, 'noob', 40, True, True, 'noob'), 1: Seat(1, None, 'outro', 40, True, False)}
+            state = {'seats': {'0': {'did': did}}}
+            return Table(game=None, turn=5, phase=phase, active_seat=0, seats=seats_now, me=0, field=[bear],
+                         hand=[card], state=state), card
+
+        def tries(did, phase):
+            plays, attacks = set(), set()
+            for seed in range(60):
+                noob = brains.brain_for('noob', random.Random(seed))
+                table, card = view(did, phase)
+                ctx = brains.Context(view=table, plays=[brains.Play('cast', card, cost=2)], capacity=2)
+                plays.add(noob.pick_play(ctx) is not None)
+                attacks.add(noob.choose_attacks(table) is not None)
+            return plays, attacks
+        # Ja fez alguma coisa no turno: continua esquecendo de jogar e de atacar de vez em quando
+        self.assertEqual(tries(True, 'main2'), ({True, False}, {True, False}))
+        # Turno em branco: na primeira fase ainda pode deixar a carta para depois, mas o ataque sai...
+        plays, attacks = tries(False, 'main1')
+        self.assertEqual((plays, attacks), ({True, False}, {True}))
+        # ...e na segunda fase principal, sem ter feito nada, ele joga
+        self.assertEqual(tries(False, 'main2')[0], {True})
+
     def test_bom_nao_entrega_criatura_sem_matar_nada_com_a_vida_alta(self):
         attackers = [unit('a', 5, 5, value=8.0)]
         blockers = [unit('x', 1, 1, seat=1, value=1.4)]
@@ -814,6 +843,65 @@ class SoloCreationTests(BotTableBase):
         request = mock.Mock(session=client.session)
         self.assertIsNone(get_current_player(request))
         self.assertFalse(PlayerProfile.objects.filter(is_bot=True, active=True).exists())
+
+
+class Lazy(random.Random):
+    """Sorteio que sempre cai no "esqueceu": random() devolve 0."""
+
+    def random(self):
+        return 0.0
+
+
+class NoobTurnTests(BotTableBase):
+    levels = ('noob',)
+
+    def lazy_turn(self):
+        statuses = []
+        for _ in range(40):
+            statuses.append(turn.step(self.game.id, Lazy(1)))
+            if statuses[-1] != 'acted':
+                break
+        return statuses
+
+    def test_noob_com_carta_que_a_mana_paga_nao_passa_o_turno_em_branco(self):
+        # O sorteio manda "parar antes de gastar a mana" todas as vezes: mesmo assim a criatura sai na
+        # segunda fase principal, porque o turno ainda estava em branco
+        self.clear(self.bot)
+        self.lands(self.bot, 4)
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.turn_of(self.bot)
+        self.lazy_turn()
+        self.assertEqual(self.zone(bears), 'battlefield')
+        self.assertEqual(self.fresh_game().active_player_seat, self.me.seat_position)
+        cast = [text for text in self.texts(data__bot=True) if 'Grizzly Bears' in text]
+        self.assertTrue(cast, self.texts())
+
+    def test_noob_sem_nada_na_mao_ataca_em_vez_de_passar_em_branco(self):
+        # O sorteio manda "esquecer de atacar": sem mais nada para fazer no turno, a criatura ataca
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.put(self.bot, 'Hill Giant', 'battlefield')
+        self.turn_of(self.bot)
+        self.lazy_turn()
+        combat = self.state().get('combat')
+        self.assertTrue(combat and combat.get('attackers'), self.texts())
+        self.assertTrue(self.state()['seats']['1'].get('did'))
+
+    def test_noob_que_ja_jogou_terreno_ainda_pode_esquecer_o_resto(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        self.put(self.bot, 'Forest', 'hand')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        giant = self.put(self.bot, 'Hill Giant', 'battlefield')
+        self.turn_of(self.bot)
+        self.lazy_turn()
+        # Jogou o terreno (o turno nao ficou em branco) e, com o sorteio do esquecimento, nao conjurou nem atacou
+        self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='battlefield',
+                                                   card__name='Forest').count(), 4)
+        self.assertEqual(self.zone(bears), 'hand')
+        self.assertFalse(GameObject.objects.get(id=giant.id).is_tapped)
+        self.assertEqual(self.fresh_game().active_player_seat, self.me.seat_position)
 
 
 class BotTurnTests(BotTableBase):

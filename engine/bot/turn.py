@@ -198,7 +198,7 @@ class Turn:
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
             self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None,
-                      held=[], reserved=[])
+                      held=[], reserved=[], did=False)
             self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
         acts = int(self.me.get('acts') or 0) + 1
         self.save(acts=acts)
@@ -254,16 +254,21 @@ class Turn:
                 land = self.brain.choose_land(view, lands)
                 if land is not None:
                     self.play_land(land)
+                    self.save(did=True)
                     return 'acted'
         play = self.pick(view)
         if play is not None:
             status = self.execute(view, play)
             if status:
+                self.save(did=True)      # `did`: ja fez algo que a mesa ve neste turno (o Noob nao passa em branco)
                 return status
             return None          # nao deu: a carta entrou na lista do que pular e a fase e tentada de novo
         play = self.pick_ability(view, after_combat=next_stage == 'end')
         if play is not None:
-            return self.activate(view, play)       # None: nao deu, a habilidade ja esta na lista do que pular
+            status = self.activate(view, play)     # None: nao deu, a habilidade ja esta na lista do que pular
+            if status:
+                self.save(did=True)
+            return status
         self.save(stage=next_stage)
         return None
 
@@ -559,6 +564,7 @@ class Turn:
         if target is None or not target.alive or not attackers:
             self.save(stage='main2')
             return None
+        self.save(did=True)
         return fight.bot_attacks(self, view, target, attackers)
 
     def stage_blocks(self):
