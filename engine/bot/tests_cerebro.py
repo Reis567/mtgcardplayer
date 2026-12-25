@@ -815,3 +815,11 @@ class SmarterPlayTests(SimpleTestCase):
             self.assertLessEqual(brain.ability_value(stuck, play), 0)
             open_road = self.scene.table([ripper], {0: 40, 1: 40})
             self.assertGreater(brain.ability_value(open_road, play), 0)
+
+    def test_terreno_da_cor_que_falta_para_a_mao(self):
+        forest = self.scene.land('f', 0)
+        swamp = self.scene.card('s', 'Jungle Hollow', 'Land', '{T}: Add {B} or {G}.', '', 0)
+        mountain = self.scene.card('m', 'Mountain', 'Basic Land - Mountain', '({T}: Add {R}.)', '', 0)
+        murder = self.scene.card('x', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        view = self.scene.table([forest], {0: 40, 1: 40}, hand=[swamp, mountain, murder])
+        self.assertEqual(self.hard.choose_land(view, [mountain, swamp]).id, 's')

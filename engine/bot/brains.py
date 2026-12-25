@@ -1416,12 +1416,38 @@ class Bom(Brain):
         for perm in view.lands(view.me):
             have.update(perm.info.subtypes)
 
+        short = self.short_colors(view)
+
         def score(card):
             info = card.info
+            if short:
+                gives = sum(short.values()) if info.land_any else sum(short.get(color, 0) for color in info.land_colors)
+                return (gives, -int(info.enters_tapped) if view.hand_has_play else int(info.enters_tapped),
+                        len(set(info.subtypes) - have), -len(info.unread))
             new_types = len(set(info.subtypes) - have)
             # terreno que entra virado primeiro quando a mana do turno nao faria falta
             return (new_types, -int(info.enters_tapped) if view.hand_has_play else int(info.enters_tapped), -len(info.unread))
         return max(lands, key=score)
+
+    @staticmethod
+    def short_colors(view):
+        """{cor: peso} do que as cartas da mao e o comandante pedem e os meus terrenos ainda nao geram."""
+        have = {}
+        for perm in view.lands(view.me):
+            for color in ('WUBRG' if perm.info.land_any else perm.info.land_colors):
+                have[color] = have.get(color, 0) + 1
+        short = {}
+        for card in view.hand + [card for card in view.command if card.is_commander]:
+            if card.info.is_land or not card.info.playable:
+                continue
+            need = {}
+            for symbol in re.findall(r'\{([^}]+)\}', (card.info.mana_cost or '').split(' // ')[0]):
+                if symbol in 'WUBRG':
+                    need[symbol] = need.get(symbol, 0) + 1
+            for color, amount in need.items():
+                if amount > have.get(color, 0):
+                    short[color] = short.get(color, 0) + (2.0 if not have.get(color) else 1.0) / max(1, card.info.cmc)
+        return short
 
     def ramp_value(self, view):
         lands = len(view.lands(view.me))
