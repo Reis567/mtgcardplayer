@@ -902,17 +902,22 @@ const BT = (function () {
             plays = [];
         } else {
             // Desfeito: o que eu guardava de mais novo que a linha mais velha do servidor e ele nao manda mais
-            const oldest = String(feed[feed.length - 1].id);
-            const at = plays.findIndex(item => item.id === oldest);
+            // (o que vem antes da primeira linha que os dois tem em comum so saiu da janela do servidor: fica)
+            const at = plays.findIndex(item => ids.has(item.id));
             const newest = Number(feed[0].turn) || 0;
-            const kept = plays.filter((item, index) => (at >= 0 ? index < at || ids.has(item.id) : (Number(item.turn) || 0) <= newest && true));
+            const kept = plays.filter((item, index) => (at >= 0 ? index < at || ids.has(item.id) : (Number(item.turn) || 0) <= newest));
             changed = kept.length !== plays.length;
             plays = kept;
         }
         const known = new Set(plays.map(item => item.id));
         const fresh = [];
+        // depois de um desfazer a janela do servidor anda para tras e pode trazer linhas que eu nunca vi: vao na frente
+        const oldies = [];
+        const common = feed.map(item => String(item.id)).filter(id => known.has(id)).pop();
+        let past = !!common;
         feed.slice().reverse().forEach(item => {
             const id = String(item.id);
+            if (id === common) past = false;
             if (known.has(id)) return;
             const live = Number(item.turn) === Number(gameState.turn_number);
             const play = {
@@ -921,9 +926,11 @@ const BT = (function () {
                 marks: item.marks || [], todo: item.todo || [], unread: item.unread || [], problem: !!item.problem, control: item.control || '',
                 counter: item.counter || null, trigger: item.trigger || null, countered: !!item.countered,
             };
+            if (past) { oldies.push(play); return; }
             plays.push(play);
             fresh.push(play);
         });
+        if (oldies.length) { plays.splice(plays.findIndex(item => item.id === common), 0, ...oldies); changed = true; }
         if (fresh.length || changed) {
             if (plays.length > PLAYS_MAX) plays = plays.slice(-PLAYS_MAX);
             savePlays();
@@ -1210,6 +1217,9 @@ const BT = (function () {
             seenFeed = new Set(feed.map(item => item.id));
             return;
         }
+        // novidade e so o que esta acima da primeira linha ja vista (o desfazer pode trazer de volta linhas mais velhas)
+        const top = feed.findIndex(item => seenFeed.has(item.id));
+        feed.slice(top < 0 ? feed.length : top).forEach(item => seenFeed.add(item.id));
         const fresh = feed.filter(item => !seenFeed.has(item.id)).reverse();
         if (!fresh.length) { roundTick(); return; }
         fresh.forEach(item => seenFeed.add(item.id));
