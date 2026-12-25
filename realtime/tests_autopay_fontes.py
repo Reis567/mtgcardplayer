@@ -22,6 +22,8 @@ class FontesBase(AutopayBase):
         made = Card.objects.create(
             scryfall_id=uuid.uuid4(), name=name, type_line=data['type_line'], mana_cost=data['mana_cost'],
             oracle_text=data['text'], colors=data['colors'], keywords=data['keywords'], power=data['power'] or None,
+            back_face_name=data.get('back_name', ''), back_face_type_line=data.get('back_type', ''),
+            back_face_oracle_text=data.get('back_text', ''), back_face_mana_cost=data.get('back_cost', ''),
             layout=data['layout'], set_code='tst', set_name='Teste', rarity='common')
         return GameObject.objects.create(game=self.game, card=made, owner=gp, controller=gp, zone=zone,
                                          is_tapped=tapped, **extra)
@@ -164,6 +166,17 @@ class FontesQueOlhamAMesaTests(FontesBase):
         self.assertFalse(self.preview(self.a, spell)['plan']['payable'])
         self.permanent(self.a, 'Swamp', tapped=True)
         self.assertEqual(self.taps(self.preview(self.a, spell)), [('Blazemire Verge', 'R')])
+
+    def test_mana_dada_por_outra_carta_nao_apaga_o_dano_de_virar(self):
+        self.real(self.a, 'Chromatic Lantern', tapped=True)
+        self.real(self.a, 'Urborg, Tomb of Yawgmoth', tapped=True)
+        self.real(self.a, 'City of Brass')
+        preview = self.preview(self.a, self.in_hand(self.a, 'Shock', '{R}', 'Instant', colors='R'))
+        self.assertEqual((self.taps(preview), preview['plan']['life_loss']), ([('City of Brass', 'R')], 1))
+        # a Ancient Tomb so machuca pela habilidade dela: com a lanterna, a mana colorida sai sem dano
+        self.real(self.a, 'Ancient Tomb')
+        preview = self.preview(self.a, self.in_hand(self.a, 'Shock', '{R}', 'Instant', colors='R'))
+        self.assertEqual((self.taps(preview), preview['plan']['life_loss']), ([('Ancient Tomb', 'R')], 0))
 
     def test_criaturas_ganham_mana_com_cryptolith_rite(self):
         self.real(self.a, 'Cryptolith Rite')

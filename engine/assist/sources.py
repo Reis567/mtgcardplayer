@@ -98,6 +98,8 @@ class Recognition:
     needs_identity: bool = False
     trigger: bool = False                          # virar a fonte dispara algo que a mesa nao resolve
     needs_color: bool = False                      # gera "a cor escolhida" e a mesa ainda nao sabe qual
+    tap_damage: int = 0                            # dano "sempre que for virada": vale para QUALQUER mana dela
+    tap_penalty: int = 0                           # nao desvira sozinha: idem
 
 
 # ---------------------------------------------------------------- efeito ("Add ...")
@@ -1020,6 +1022,7 @@ def read_card(name, type_line, oracle_text, ctx=None):
             replace(o, damage=o.damage + (0 if o.no_tap else on_tap_damage), penalty=o.penalty + stays_tapped)
             for o in found.options
         ]
+    found.tap_damage, found.tap_penalty = on_tap_damage, stays_tapped
     found.options = dedupe(found.options)
     return found
 
