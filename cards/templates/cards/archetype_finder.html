@@ -137,7 +137,7 @@
                         <label class="label" for="searchInput">Nome ou texto da carta</label>
                         <div class="input-icon">
                             {% icon 'magnifying-glass' %}
-                            <input class="input" type="text" name="q" id="searchInput" placeholder="ex.: proliferate, treasure" value="{{ filters.search }}" autocomplete="off">
+                            <input class="input" type="text" name="q" id="searchInput" placeholder="ex.: proliferate, tesouro" value="{{ filters.search }}" autocomplete="off">
                         </div>
                     </div>
                     <div class="field">
@@ -217,6 +217,7 @@
                     </span>
                 </div>
                 <span class="card-tile-name" title="{{ card.name }}">{{ card.name }}</span>
+                {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}
                 <span class="card-tile-meta">{{ card.type_line }}</span>
             </a>
             {% endfor %}

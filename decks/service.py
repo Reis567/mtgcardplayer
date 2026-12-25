@@ -8,6 +8,7 @@ import unicodedata
 from django.db import transaction
 from django.db.models import Count, Max, Min
 
+from cards import portugues
 from cards.models import Card
 from engine.validators import (
     DECK_SECTIONS, SECTION_LABELS, calculate_color_identity, copy_limit, is_background, is_valid_commander,
@@ -89,6 +90,7 @@ def card_payload(card, status=''):
     return {
         'id': card.id,
         'name': card.name,
+        'name_pt': portugues.name_pt(card),
         'type_line': card.type_line or '',
         'oracle_text': card.oracle_text or '',
         'mana_cost': card.mana_cost or '',
@@ -288,6 +290,26 @@ class NameIndex:
         return (starts + words + inside)[:limit]
 
 
+def catalog_name(text):
+    """Nome do catálogo para o texto: em inglês e, se não existir, em português.
+
+    Dois nomes iguais em português ficam sem resposta: quem escolhe é o jogador."""
+    name = name_index().find(text)
+    if name is None:
+        same = portugues.exact_en(text)
+        name = name_index().find(same[0]) if len(same) == 1 else None
+    return name
+
+
+def suggest_names(text, limit=3):
+    """Nomes parecidos, nas duas línguas, para o jogador escolher."""
+    near = [name_index().find(name) for name in portugues.exact_en(text)]
+    near += name_index().suggest(text, limit)
+    if len(near) < limit:
+        near += [name_index().find(row[3]) for row in portugues.names().near(text, limit)]
+    return [name for name in dict.fromkeys(near) if name][:max(limit, 1)]
+
+
 CHECK_EVERY = 60        # segundos entre conferências do catálogo
 _names_lock = threading.Lock()
 _names = {'index': None, 'signature': None, 'checked': 0.0}
@@ -338,8 +360,7 @@ def find_cards(wanted):
     na mesma ordem com a Card escolhida (a impressão pedida, quando existe) ou None.
     """
     wanted = [(tuple(item) + ('', ''))[:3] for item in wanted]
-    index = name_index()
-    names = [index.find(text) for text, _set, _code in wanted]
+    names = [catalog_name(text) for text, _set, _code in wanted]
     prints = {}
     known = {name for name in names if name}
     if known:
@@ -650,7 +671,15 @@ def read_list(text, fixes=None):
 
 def search_cards(text, limit=20, commanders=False):
     """Cartas cujo nome bate com o texto, as mais jogadas primeiro. Uma por nome."""
-    names = [name for name in name_index().search(text, limit=120) if not name.startswith('A-')]
+    index = name_index()
+    names = [name for name in index.search(text, limit=120) if not name.startswith('A-')]
+    # Em português: 0 é o nome exato, 1 começa com o texto, 2 e 3 têm o texto no meio
+    close = {}
+    for group, name in portugues.names_en(text, limit=120):
+        name = index.find(name)
+        if name and not name.startswith('A-'):
+            close.setdefault(name, group)
+    names += [name for name in close if name not in set(names)]
     if not names:
         return []
     place = {name: position for position, name in enumerate(names)}
@@ -658,7 +687,8 @@ def search_cards(text, limit=20, commanders=False):
         rank=Min('edhrec_rank')).values_list('name', 'rank'))
     starts = fold(text)
     names.sort(key=lambda name: (
-        fold(name) != starts, not fold(name).startswith(starts), ranks.get(name) is None, ranks.get(name) or 0,
+        fold(name) != starts and close.get(name) != 0,
+        not fold(name).startswith(starts) and close.get(name, 9) > 1, ranks.get(name) is None, ranks.get(name) or 0,
         place[name]))
     cards, seen = [], set()
     for card in find_cards([(name, '') for name in names[:limit * 3]]):

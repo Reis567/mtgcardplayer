@@ -89,6 +89,7 @@
                 {% endif %}
             </span>
             <span class="card-tile-name truncate" style="display: block">{{ card.name }}</span>
+            {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}
             <span class="card-tile-meta cl-meta">
                 <span class="rarity-{{ card.rarity }}">{% if card.rarity == 'common' %}Comum{% elif card.rarity == 'uncommon' %}Incomum{% elif card.rarity == 'rare' %}Rara{% elif card.rarity == 'mythic' %}Mítica{% else %}{{ card.rarity|title }}{% endif %} &middot; {{ card.set_code|upper }}</span>
                 <span>{{ card.mana_cost|mana }}</span>

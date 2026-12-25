@@ -368,6 +368,7 @@
                             <span class="cat-mana cl-cost">{{ card.mana_cost|cost_faces }}</span>
                             {% if card.back_face_image_normal %}<span class="cl-faces" title="Carta de duas faces">{% icon 'swap' %} 2 faces</span>{% endif %}
                         </span>
+                        {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}
                         <span class="card-tile-meta cat-type cl-type"><span class="gem rarity-{{ card.rarity }}" title="{{ card.get_rarity_display }}"></span><span class="truncate">{{ card.type_line }}</span></span>
                         <span class="cl-text">{{ card|rules_line }}</span>
                         <span class="cl-side">
@@ -407,7 +408,7 @@
             <div class="panel empty">
                 {% icon 'cards' %}
                 <h3>Nenhuma carta encontrada</h3>
-                <p>Tente tirar algum filtro ou buscar por outro termo. Nomes e textos estão em inglês, como nas cartas.</p>
+                <p>Tente tirar algum filtro ou buscar por outro termo. A busca vale em português e em inglês, mas nem toda carta saiu em português.</p>
                 <a href="{% url 'card_catalog' %}" class="btn btn-ghost btn-sm">{% icon 'arrow-counter-clockwise' %} Limpar filtros</a>
             </div>
             {% endif %}
@@ -612,7 +613,7 @@
             return '<a class="suggest-item" href="/cards/card/' + encodeURIComponent(card.id) + '/">' +
                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                 '<span class="grow truncate">' + UI.escapeHtml(card.name) +
-                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                '<small class="truncate">' + UI.escapeHtml((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span>' +
                 '<span class="mana-row">' + UI.mana((card.mana_cost || '').replace(/[^{}A-Za-z0-9\/]/g, '')) + '</span></a>';
         }).join('');
         activeIndex = -1;

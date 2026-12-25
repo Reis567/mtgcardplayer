@@ -1,0 +1,55 @@
+/* PORTUGUES: texto da carta em ingles ou em portugues (static/js/portugues.js) */
+.ct-pt { display: none; }
+html.ct-pt-on .ct .ct-pt { display: block; }
+html.ct-pt-on .ct.ct-has .ct-en { display: none; }
+/* Sem traducao: o aviso vem antes do texto em ingles */
+html.ct-pt-on .ct:not(.ct-has) .ct-pt { margin-bottom: 8px; }
+html.ct-pt-on .ct:not(.ct-has) { display: flex; flex-direction: column; }
+html.ct-pt-on .ct:not(.ct-has) .ct-pt { order: -1; }
+html.ct-pt-on .ct:not(.ct-has) .ct-foot { margin-top: 0; }
+.ct p { margin: 0 0 6px; }
+.ct .ct-name { font-weight: 700; }
+.ct .ct-name small { display: block; font-size: .82em; font-weight: 600; opacity: .72; }
+.ct * + .ct-name { margin-top: 10px; }
+.ct .ct-foot { margin: 8px 0 0; font-size: .82em; opacity: .72; }
+.ct .ct-foot:empty, .ct .ct-more:empty { display: none; }
+.ct .ct-foot.is-warn { opacity: 1; font-weight: 600; color: #ffc83d; }
+
+/* A classe repetida vence o estilo geral dos botoes da mesa (.card-modal button e afins) */
+button.ct-switch.ct-switch.ct-switch {
+    display: inline-flex; flex: none; width: auto; align-items: center; gap: 2px; min-height: 44px; padding: 0 5px;
+    font: inherit; font-size: .74rem; font-weight: 700; cursor: pointer;
+    color: inherit; background: #26282c; border: 1px solid #3d4046; border-radius: 999px; box-shadow: none; transform: none;
+}
+.ct-switch span { padding: 6px 8px; border-radius: 999px; opacity: .75; }
+.ct-switch[aria-pressed="false"] span:first-child, .ct-switch[aria-pressed="true"] span:last-child { color: #17181a; background: #ffc83d; opacity: 1; }
+.ct-switch:focus-visible { outline: 2px solid #ffc83d; outline-offset: 2px; }
+
+/* Carta ampliada da mesa: as regras ao lado da carta; no celular, embaixo dela */
+.ct-panel[hidden] { display: none; }
+.ct-panel {
+    display: flex; flex-direction: column; width: min(380px, 92vw); max-height: 62vh; overflow: hidden;
+    color: #f2f2f0; background: #1b1c1f; border: 1px solid #3d4046; border-radius: 14px; text-align: left;
+}
+.ct-panel .ct-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 10px 10px 10px 16px; border-bottom: 1px solid #303338; }
+.ct-panel .ct-head b { flex: 1; min-width: 0; font-size: 1.05rem; line-height: 1.25; }
+.ct-panel .ct-body { overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 14px; font-size: .95rem; line-height: 1.45; }
+.ct-panel img.mana { width: 15px; height: 15px; margin: 0 1px; vertical-align: -2px; }
+@media (min-width: 900px) and (min-height: 560px) {
+    .card-modal.show:has(> .ct-panel:not([hidden])) {
+        display: grid; grid-template-columns: auto minmax(300px, 380px); gap: 16px 22px; place-content: center; align-items: start; justify-items: center;
+    }
+    .card-modal.show:has(> .ct-panel:not([hidden])) > .actions { grid-column: 1 / -1; }
+}
+@media (max-width: 899px), (max-height: 559px) {
+    .ct-panel { max-height: 26vh; max-height: 26dvh; }
+    .card-modal:has(> .ct-panel:not([hidden])) > img { max-height: 44vh !important; max-height: 44dvh !important; }
+    .ct-panel .ct-head { padding: 4px 6px 4px 14px; }
+    .ct-panel .ct-head b { font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ct-panel .ct-body { padding: 8px 14px 10px; font-size: .88rem; }
+}
+
+/* Pagina da carta */
+.cd-pt-name { margin: 4px 0 0; font-size: 1.15rem; font-weight: 600; color: var(--bone-2); }
+.cd-lang { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; font-size: .86rem; color: var(--bone-2); }
+.cd-text .ct .oracle p { margin: 0 0 .75em; }

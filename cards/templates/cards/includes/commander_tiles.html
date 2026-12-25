@@ -20,6 +20,7 @@
             {% elif item.game_changer %}<span class="tile-badge tile-badge-bl cmd-flag-gc" title="Está na lista de Game Changers do Commander">{% icon 'star' %} Game Changer</span>{% endif %}
         </div>
         <span class="card-tile-name" title="{{ item.name }}">{{ item.name }}</span>
+        {% if item.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ item.name_pt }}</span>{% endif %}
         <span class="cmd-guild"><span class="mana-row">{{ item.identity|pips }}</span> {{ item.color_name }}{% if item.power and item.toughness %} &middot; {{ item.power }}/{{ item.toughness }}{% elif item.loyalty %} &middot; lealdade {{ item.loyalty }}{% endif %}</span>
         <span class="card-tile-meta">{% if item.year %}{{ item.year }}{% endif %}{% if item.price_text %}{% if item.year %} &middot; {% endif %}{{ item.price_text }}{% endif %}{% if item.tribe_text %}{% if item.year or item.price_text %} &middot; {% endif %}{{ item.tribe_text }}{% endif %}</span>
     </a>

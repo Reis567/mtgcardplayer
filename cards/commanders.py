@@ -18,6 +18,7 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Count, Max, Q
 
+from . import portugues
 from .commander_archetypes import ARCHETYPES, BY_ID, score
 from .models import Card
 
@@ -770,7 +771,7 @@ def _base_match(entry, f, tokens, text_terms, tribe):
         return False
     if not f['show_all'] and entry['legal'] in ('banned', 'not_legal'):
         return False
-    if tokens and not all(token in entry['search'] for token in tokens):
+    if tokens and not all(token in entry['search'] for token in tokens) and entry['name'] not in f.get('pt_names', ()):
         return False
 
     colors = entry['colors']
@@ -842,7 +843,8 @@ def _base_match(entry, f, tokens, text_terms, tribe):
         return False
     if f['game_changer'] == 'only' and not entry['game_changer']:
         return False
-    if text_terms and not all(term in entry['text'] for term in text_terms):
+    # PORTUGUES: cada trecho vale no texto em ingles ou no texto traduzido
+    if text_terms and not all(term in entry['text'] or entry['name'] in f.get('pt_texts', {}).get(term, ()) for term in text_terms):
         return False
     return True
 
@@ -959,6 +961,10 @@ def search(f):
     tokens = fold(f['q']).split()
     f['fuzzy'] = False
     text_terms = [t.strip().lower() for t in re.split(r'[;,]', f['text']) if t.strip()]
+    # PORTUGUES: comandantes que batem pelo nome ou pelo texto em portugues (nomes em ingles)
+    close = {name: place for place, name in portugues.names_en(f['q'])} if tokens else {}
+    f['pt_names'] = set(close)
+    f['pt_texts'] = {term: set(portugues.text_rows(term).values_list('name_en', flat=True)) for term in text_terms}
     tribe = resolve_tribe(f['tribe'], index)
     f['tribe_key'] = tribe
     f['tribe_unknown'] = bool(f['tribe']) and not tribe
@@ -1029,7 +1035,7 @@ def search(f):
             order = lambda e: (relevance(e), e['name'])                      # noqa: E731
         elif tokens:
             first = tokens[0]
-            order = lambda e: (not fold(e['name']).startswith(first), popularity(e), e['name'])  # noqa: E731
+            order = lambda e: (close.get(e['name'], 9) != 0, not fold(e['name']).startswith(first) and close.get(e['name'], 9) > 1, popularity(e), e['name'])  # noqa: E731
         elif index['has_rank']:
             order = lambda e: (popularity(e), e['name'])                     # noqa: E731
         else:
@@ -1103,12 +1109,13 @@ def suggest(query, limit=12):
         return []
     usable = [e for e in index['entries'] if e['kind'] != 'background' and e['legal'] != 'not_legal']
     tokens = folded.split()
+    close = {name: place for place, name in portugues.names_en(query)}      # PORTUGUES
     starts, contains = [], []
     for entry in usable:
         name = fold(entry['name'])
-        if name.startswith(folded):
+        if name.startswith(folded) or close.get(entry['name'], 9) <= 1:
             starts.append(entry)
-        elif all(token in name for token in tokens):
+        elif all(token in name for token in tokens) or entry['name'] in close:
             contains.append(entry)
     by_popularity = lambda e: (e['rank'] or 10 ** 9, e['name'])  # noqa: E731
     found = sorted(starts, key=by_popularity) + sorted(contains, key=by_popularity)
@@ -1116,6 +1123,19 @@ def suggest(query, limit=12):
         seen = {id(e) for e in found}
         found += [e for e in fuzzy_names(usable, query, limit) if id(e) not in seen]
     return found[:limit]
+
+
+_PT_WORDS = {fold(form): key for key, pt in TRIBE_PT.items() for form in (pt, pt_plural(pt))}
+
+
+def token_word(folded):
+    """PORTUGUES: 'dragao' -> 'dragon', para buscar ficha oficial. '' se nao e tipo de criatura."""
+    return _PT_WORDS.get(folded, '')
+
+
+def name_pt(entry):
+    """PORTUGUES: nome oficial em portugues do comandante, ou ''."""
+    return portugues.name_by_english(entry['name'])
 
 
 def tribe_label(key):
@@ -1143,7 +1163,7 @@ def present(entry, selected=(), tribe=''):
     tags = [{'id': a, 'name': BY_ID[a]['name'], 'icon': BY_ID[a]['icon'], 'on': a in selected} for a in ids[:3]]
     price = entry['price']
     return dict(
-        entry, tags=tags, more_tags=max(len(ids) - 3, 0),
+        entry, name_pt=name_pt(entry), tags=tags, more_tags=max(len(ids) - 3, 0),
         price_text=('US$ %.2f' % price).replace('.', ',') if price else '',
         tribe_text=', '.join(t.title() for t in entry['tribes'][:3]),
         tribe_note=tribe_note, section=section,

@@ -414,7 +414,7 @@
                     {% endif %}
                     <div class="field">
                         <label class="label" for="textInput">Texto da carta contém</label>
-                        <input class="input" type="text" name="text" id="textInput" placeholder="em inglês; separe com vírgula: sacrifice, draw a card" value="{{ filters.text }}" autocomplete="off">
+                        <input class="input" type="text" name="text" id="textInput" placeholder="separe com vírgula: sacrifice, compre uma carta" value="{{ filters.text }}" autocomplete="off">
                     </div>
                     {% if has_legal %}
                     <label class="check-line"><input type="checkbox" name="legal" value="all" {% if filters.show_all %}checked{% endif %}> Mostrar banidas e cartas fora do formato</label>

@@ -1,6 +1,6 @@
 {# BOARDS: linha de carta na página do deck. soft = lista lateral (aviso leve); moves = listas para onde o dono pode mandar a carta #}
 {% if moves %}<div class="card-line">{% endif %}
-<a href="/cards/card/{{ dc.card.id }}/" class="card-row{% if dc.marks and not soft %} is-flagged{% endif %}" data-name="{{ dc.card.name|lower }}" data-image="{{ dc.card.image_normal|default:'' }}">
+<a href="/cards/card/{{ dc.card.id }}/" class="card-row{% if dc.marks and not soft %} is-flagged{% endif %}" data-name="{{ dc.card.name|lower }}{% if dc.card.name_pt %} | {{ dc.card.name_pt|lower }}{% endif %}" data-image="{{ dc.card.image_normal|default:'' }}">
     <span class="card-row-qty">{{ dc.quantity }}</span>
     <span class="card-row-name">{{ dc.card.name }}</span>
     {% if dc.marks %}<span class="row-flags">{% for mark in dc.marks %}<span class="row-flag{% if soft %} is-soft{% endif %}">{% if soft %}{% icon 'warning' %}{% else %}{% icon 'prohibit' %}{% endif %} {{ mark }}</span>{% endfor %}</span>{% endif %}

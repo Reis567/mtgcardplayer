@@ -118,7 +118,7 @@
                 </div>
             </div>
             <div class="slots-foot">
-                <span class="hint">Os nomes são os originais, em inglês. Comece a digitar e escolha da lista.</span>
+                <span class="hint">Digite em português ou em inglês e escolha da lista.</span>
                 <div class="row">
                     {% if cards %}<a href="/decks/compare/" class="btn btn-quiet">{% icon 'eraser' %} Limpar</a>{% endif %}
                     <button type="submit" class="btn btn-primary">{% icon 'scales' %} Comparar</button>
@@ -319,7 +319,7 @@
                             return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
                                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                                 '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
-                                '<small class="truncate">' + UI.escapeHtml(card.type_line || '') + '</small></span>' +
+                                '<small class="truncate">' + UI.escapeHtml((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + (card.type_line || '')) + '</small></span>' +
                                 '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span></div>';
                         }).join('');
                         index = -1;
