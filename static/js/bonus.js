@@ -720,5 +720,6 @@ const BN = (function () {
         watchSheet();
     });
 
-    return { open: openPick, size: openSize, choice: openChoice, shownSize, why: whyHtml, dropHost, attaches };
+    return { open: openPick, size: openSize, choice: openChoice, shownSize, why: whyHtml, dropHost, attaches,
+             want: (id, hostId) => wanted.set(id, hostId) };   // PEDIDOS: aura solta na carta do outro
 })();
