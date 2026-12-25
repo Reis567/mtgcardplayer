@@ -585,7 +585,8 @@
     setInterval(function () {
         if (!socket || socket.readyState !== 1) return;
         if (Date.now() - lastWord > 90000) { socket.close(); return; }
-        socket.send('{"type":"ping"}');
+        // Em andamento pede o estado: o tempo que alguem esta fora do ar passa sem nada mudar no servidor
+        socket.send(state.status === 'active' ? '{"type":"state"}' : '{"type":"ping"}');
     }, 20000);
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) return;
