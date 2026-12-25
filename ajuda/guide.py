@@ -61,7 +61,7 @@ def static_sections():
             'intro': 'Do início até a primeira compra.',
             'blocks': [
                 block('Abrir a mesa e chamar a turma', bullets(
-                    'No início, em [[Jogar Commander]], dê um nome à mesa, escolha os lugares (de 2 a 6) e use [[Abrir mesa]]. '
+                    'No início, em [[Commander]], dê um nome à mesa, escolha os lugares (de 2 a 6) e use [[Abrir mesa]]. '
                     'O botão só libera quando existe pelo menos um deck válido.',
                     'Dentro da sala, [[Copiar convite]] copia o link. Quem abre o link senta, se houver lugar.',
                     'Cada um escolhe o deck (qualquer deck válido do grupo, os seus primeiro) e marca [[Estou pronto]]. '
@@ -336,6 +336,7 @@ def static_sections():
 
 def dynamic_sections():
     """As secoes que dependem de texto que mora no codigo de outras frentes."""
+    from draft.surprises import SURPRISES
     from draft.service import MAX_SEATS, MIN_DECK, MIN_SEATS, MISSES_TO_AUTO
     from engine import assist
     from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, LIMITS, MAX_BOTS
@@ -414,7 +415,7 @@ def dynamic_sections():
                 'Conceder com um bot vivo dá a vitória a ele; com dois ou mais, a partida é encerrada sem vencedor.',
                 'No fim, [[Jogar de novo]] repete a partida com o mesmo deck e os mesmos bots, e [[Trocar oponentes]] volta para a escolha.',
                 'A partida encerrada fica guardada por %d dias (resumo e replay) e depois é apagada. '
-                'Para voltar a uma partida aberta, use [[Continuar contra a máquina]] no início.' % SOLO_KEEP_DAYS,
+                'Para voltar a uma partida aberta, use [[Continuar]] no alto do início.' % SOLO_KEEP_DAYS,
             )),
             block('O que o bot ainda não faz', bullets(*LIMITS)),
         ],
@@ -458,7 +459,7 @@ def dynamic_sections():
         'intro': 'Abrir pacotes, montar o deck na hora e jogar um torneio curto, todo mundo junto. Não precisa ter deck nem saber as cartas antes.',
         'blocks': [
             block('Criar o draft', bullets(
-                'No menu [[Eventos]], em Draft e selado, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
+                'No menu [[Eventos]], em Draft e selado, use [[Criar draft]]. Já vem tudo pronto; para mudar, abra um dos quatro passos: o formato, as cartas, a mesa e as surpresas.',
                 'Em quase todo tipo dá para escolher a época das cartas, as raridades e [[Só cartas fortes]]. As cartas dos anos 90 são bem mais fracas, por isso tribal, tema, cores e comuns começam em 2003.',
                 '[[Escolha dupla]]: leve duas cartas antes de passar o pacote. [[Selado espelho]]: todo mundo abre as mesmas cartas.',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
@@ -468,6 +469,8 @@ def dynamic_sections():
                 'Em [[Selado]] ninguém passa pacote: cada um abre seis, só seus, e monta o deck.',
                 'Quando todos sentarem, quem criou usa [[Começar o draft]].',
             )),
+            block('Surpresas', terms(*[(label, f'{when}. {text}') for label, when, _icon, text in SURPRISES.values()]),
+                  note='São opcionais, no passo [[Surpresas]]. Cada uma ligada tem 25%, 50% ou 100% de chance, e fora do [[Sempre]] saem no máximo duas por draft.'),
             block('Os tipos', terms(
                 ('Por coleção', 'Pacotes de uma coleção de verdade, ou uma coleção diferente em cada pacote.'),
                 ('Por ano', 'Cartas lançadas em um ano ou em uma faixa de anos. Vale a primeira vez que a carta saiu, não as reimpressões.'),

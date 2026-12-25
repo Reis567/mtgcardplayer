@@ -19,7 +19,7 @@ from django.db.models import Count, Q
 
 from cards.models import Card
 
-from . import catalog, themes
+from . import catalog, surprises, themes
 from .models import DraftCard
 from .ratings import COLORS, mana_made, ordered
 
@@ -703,6 +703,44 @@ class Opener:
         return [cards[row.id] for row in rows if row.id in cards]
 
 
+def golden_pack(event, pack_number, rng):
+    """Pacote dourado: quinze raras ou miticas diferentes, do mesmo assunto do draft quando ele tem o bastante. [] se nao der."""
+    kind, config = event.kind, {key: value for key, value in event.config.items() if key != 'mix'}
+    if kind == 'set':
+        rows = [row for row in read_set(config['sets'][(pack_number - 1) % len(config['sets'])]) if row.rarity in (RARE, MYTHIC)]
+        if len(rows) >= PACK:
+            rares = [row for row in rows if row.rarity == RARE]
+            mythics = rng.sample([row for row in rows if row.rarity == MYTHIC], min(2, len(rows) - len(rares)))
+            chosen = mythics + balanced(rares, PACK - len(mythics), rng)
+            chosen += rng.sample([row for row in rows if row not in chosen], PACK - len(chosen))
+            return _cards(sorted(chosen, key=lambda row: row.rarity != MYTHIC))
+        query = DraftCard.objects.filter(usable=True, score__gte=FLOOR)            # colecao pequena: raras de qualquer uma
+    elif kind == 'tribal':
+        about = Q()
+        for name in config['tribes']:
+            about |= Q(tribes__contains=f'|{name}|') | Q(cares__contains=f'|{name}|')
+        query = narrowed(DraftCard.objects.filter(usable=True, score__gte=FLOOR), config).filter(about)
+    elif kind == 'cube':
+        query = group_cube()
+    elif kind in ('pauper', 'chaos'):         # so comuns: o dourado e justamente o que nao caberia ali
+        query = narrowed(DraftCard.objects.filter(usable=True, score__gte=FLOOR + 4), config)
+    else:
+        query = pool_of(kind, config)
+        if kind == 'theme' and query.filter(themes.query(config['theme']), rarity__in=(RARE, MYTHIC)).count() >= PACK * 3:
+            query = query.filter(themes.query(config['theme']))
+    query = query.filter(rarity__in=(RARE, MYTHIC))
+    if query.count() < PACK * 2:
+        query = DraftCard.objects.filter(usable=True, score__gte=FLOOR + 4, rarity__in=(RARE, MYTHIC))
+    rows = read_mixed(sampled(query, rng, ALL_RARITIES), first=kind == 'year')
+    pack = MixBox(rows, 1, 'rares').open(rng) if len(rows) >= PACK else []
+    return _cards(pack) if len(pack) == PACK else []
+
+
+def _cards(rows):
+    cards = Card.objects.in_bulk([row.id for row in rows])
+    return [cards[row.id] for row in rows if row.id in cards]
+
+
 def open_booster(event, rng, pack_number=1):
     """Um pacote avulso (sem controle de repeticao na mesa: para uma mesa use Opener)."""
     return Opener(event, rng).open(pack_number)
@@ -738,7 +776,7 @@ def options():
     kinds = [{'kind': kind, 'label': label, 'hint': hint} for kind, label, hint in KINDS if kind != 'cube' or seats >= 2]
     return {'ready': bool(data['sets']), 'kinds': kinds, 'sets': data['sets'], 'years': data['years'], 'tribes': data['tribes'],
             'cube': {'cards': size, 'max_seats': seats if seats >= 2 else 0}, 'themes': themes.listed(),
-            'mixes': [{'key': key, 'label': row[0], 'hint': row[1]} for key, row in MIXES.items()]}
+            'surprises': surprises.listed(), 'chances': list(surprises.CHANCES), 'mixes': [{'key': key, 'label': row[0], 'hint': row[1]} for key, row in MIXES.items()]}
 
 
 def check_config(kind, config, seats=8, packs=3):
@@ -789,7 +827,7 @@ def _rules(config):
     out = {key: True for key in ('double', 'same') if config.get(key) is True}
     if config.get('rounds') in ('one', 'all'):
         out['rounds'] = config['rounds']
-    return out
+    return {**out, **surprises.clean(config)}
 
 
 def _span(config):

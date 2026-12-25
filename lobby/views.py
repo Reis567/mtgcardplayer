@@ -18,10 +18,11 @@ from .models import Lobby, LobbyPlayer
 from .state import build_lobby_state
 
 
-HOME_DECKS = 6        # decks do jogador mostrados na home
+HOME_DECKS = 4        # decks do jogador mostrados na home
 HOME_LIVE_GAMES = 4   # partidas em andamento mostradas na home (as outras ficam no perfil)
 HOME_SOLO_GAMES = 2   # PAGINAS: partidas contra a maquina na home, com limite proprio (nao gastam as vagas acima)
-RANKING_TOP = 5       # posicoes do placar visiveis sem expandir
+RANKING_TOP = 3       # posicoes do placar visiveis sem expandir
+HOME_GOING = 2        # partidas em aberto a vista; as outras abrem em "Mais em aberto"
 LIVE_GAME_DAYS = 3    # partida aberta ha mais tempo que isso nao aparece mais como "em andamento"
 
 
@@ -64,6 +65,23 @@ def watchable_games(player, now=None):
         recent.append(game)
     recent.sort(key=lambda game: game.last_play, reverse=True)
     return recent[:HOME_WATCH_GAMES]
+
+
+def draft_rows(player, in_game=False):
+    """(meus drafts em andamento, drafts dos outros esperando gente). Um problema no draft nao derruba o inicio."""
+    try:
+        from draft.models import DraftEvent
+        from draft.views import _items
+        going = DraftEvent.objects.filter(status__in=DraftEvent.OPEN)
+        seated = going.filter(places__player=player, places__left=False)
+        if in_game:      # o jogo do torneio ja esta na lista: o draft dele seria a mesma coisa duas vezes
+            seated = seated.exclude(status=DraftEvent.PLAYING)
+        mine = list(seated.values_list('id', flat=True))
+        waiting = going.filter(status=DraftEvent.WAITING, test=False).exclude(id__in=mine)
+        return _items(going.filter(id__in=mine), player), _items(waiting, player)
+    except Exception as error:
+        print(f'[inicio] drafts: {error}')
+        return [], []
 
 
 def open_seats_of(player):
@@ -186,16 +204,17 @@ class LobbyListView(View):
         recent_games = list(Game.objects.counted().filter(
             status='finished', winner__player__active=True, winner__player__is_bot=False).select_related(
             'winner__player', 'winner__deck__commander').prefetch_related('players__player').order_by(
-            F('finished_at').desc(nulls_last=True), '-created_at')[:4])
+            F('finished_at').desc(nulls_last=True), '-created_at')[:3])
         for game in recent_games:
             game.when = game.finished_at or game.created_at
             game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.listed]
 
+        # Drafts: os meus em andamento vao para "Continuar"; os que esperam gente, para "Acontecendo agora"
+        my_drafts, open_drafts = draft_rows(player, in_game=any(seat.game.kind == 'draft' for seat in table_seats))
+        going = [{'draft': item} for item in my_drafts] + [{'seat': seat, 'solo': seat in solo_seats} for seat in my_seats]
+
         from .solo import quick_deck   # NOITE: o deck do "Jogar agora", dito na propria tela
         quick = quick_deck(player) if has_decks else None
-
-        hero_art = next((deck.commander.image_normal for deck in my_decks
-                         if deck.commander and deck.commander.image_normal), '')
 
         return render(request, 'lobby/lobby_list.html', {
             'lobbies': lobbies,
@@ -213,7 +232,6 @@ class LobbyListView(View):
             'watch_games': watch_games,   # REPLAY
             'my_decks': my_decks,
             'my_deck_total': my_deck_total,
-            'deck_add_tile': len(my_decks) % 3 != 0,
             'shared_decks': shared_decks,
             'ranking': ranking[:RANKING_TOP],
             'ranking_rest': ranking[RANKING_TOP:],
@@ -221,7 +239,10 @@ class LobbyListView(View):
             'ranking_shown': min(len(ranking), RANKING_TOP),
             'me': me,
             'recent_games': recent_games,
-            'hero_art': hero_art,
+            'open_drafts': open_drafts,
+            'going': going[:HOME_GOING],
+            'going_rest': going[HOME_GOING:],
+            'quiet': not (lobbies or watch_games or open_drafts),
             'active_page': 'lobby',
         })
 

@@ -129,10 +129,9 @@ class SoloHomeTests(SoloBase):
         response = self.client.get(reverse('lobby_list'))
         self.assertEqual([seat.game_id for seat in response.context['solo_seats']], [game.id])
         self.assertEqual(response.context['table_seats'], [])
-        self.assertContains(response, 'Continuar contra a máquina')
+        self.assertContains(response, 'live-solo')
         self.assertContains(response, 'Contra Bot Médio e Bot Hard')
         self.assertContains(response, 'data-solo-game="%s"' % game.id)
-        self.assertNotContains(response, 'em andamento</div>')     # sem o titulo das mesas: so ha a solo
         self.assertEqual(response.context['watch_games'], [])
 
     def test_mesa_de_verdade_e_solo_ficam_em_blocos_separados(self):
@@ -142,7 +141,7 @@ class SoloHomeTests(SoloBase):
         response = self.client.get(reverse('lobby_list'))
         self.assertEqual([seat.game_id for seat in response.context['table_seats']], [real.id])
         self.assertEqual([seat.game_id for seat in response.context['solo_seats']], [game.id])
-        self.assertContains(response, 'Você tem uma partida em andamento')
+        self.assertContains(response, 'Mesa de verdade')
         self.assertContains(response, 'Contra Bot Noob')
 
     def test_os_outros_nao_veem_a_solo_alheia_no_inicio(self):
@@ -154,7 +153,7 @@ class SoloHomeTests(SoloBase):
         self.assertEqual(response.context['my_seats'], [])
         self.assertEqual(response.context['lobbies'], [])       # a mesa 'solo' nao e sala para entrar
         self.assertNotContains(response, str(game.id))
-        self.assertNotContains(response, 'Continuar contra a máquina')
+        self.assertNotContains(response, 'live-solo')
 
     def test_solo_encerrada_some_do_inicio(self):
         game = self.solo()
@@ -162,7 +161,7 @@ class SoloHomeTests(SoloBase):
         self.login(self.ana)
         response = self.client.get(reverse('lobby_list'))
         self.assertEqual(response.context['solo_seats'], [])
-        self.assertNotContains(response, 'Continuar contra a máquina')
+        self.assertNotContains(response, 'live-solo')
 
     def test_perfil_mostra_a_solo_em_andamento_so_para_o_dono(self):
         game = self.solo()

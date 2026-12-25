@@ -1,0 +1,32 @@
+{# Uma partida em aberto no inicio. O que se usa sempre fica a vista (voltar); resumo, encerrar e apagar ficam em "Opções". #}
+{% if item %}
+<div class="go-on">
+    <a href="{{ item.url }}" class="go-on-main"><span class="go-on-icon">{% icon item.icon %}</span><span class="go-on-text"><strong><span class="truncate">{{ item.name }}</span>{% if item.test %}<span class="chip chip-kind">{% icon 'flask' %} Teste</span>{% endif %}</strong><span class="truncate">{{ item.kind_line }}</span></span></a>
+    <a href="{{ item.url }}" class="btn {% if main %}btn-primary{% else %}btn-ghost btn-sm{% endif %}">{% icon 'play' %} Voltar</a>
+</div>
+{% else %}
+<div class="go-on{% if solo %} live-solo{% endif %}"{% if solo %} data-solo-game="{{ seat.game_id }}"{% endif %}>
+    <a href="/game/{{ seat.game_id }}/" class="go-on-main">
+        {% if solo %}<span class="go-on-icon">{% icon 'robot' %}</span>{% else %}<span class="go-on-icon">{% icon 'sword' %}</span>{% endif %}
+        <span class="go-on-text">
+            {% if solo %}
+            <strong><span class="truncate">Contra {% for bot in seat.bots %}{% if not forloop.first %}{% if forloop.last %} e {% else %}, {% endif %}{% endif %}{{ bot.nickname }}{% empty %}a máquina{% endfor %}</span></strong>
+            {% else %}
+            <strong><span class="truncate">{{ seat.game.table_title }}</span>{% kind_chip seat.game.kind %}</strong>
+            {% endif %}
+            <span class="truncate">{{ seat.deck.commander.name|default:seat.deck.name }}, turno {{ seat.game.turn_number }}, desde {{ seat.game.created_at|date:"d/m \à\s H:i" }}</span>
+        </span>
+    </a>
+    <a href="/game/{{ seat.game_id }}/" class="btn {% if main %}btn-primary{% else %}btn-ghost btn-sm{% endif %}">{% icon 'play' %} {% if solo %}Continuar{% else %}Voltar{% endif %}</a>
+    <details class="go-more">
+        <summary class="btn btn-quiet btn-sm btn-icon" title="Opções desta partida" aria-label="Opções desta partida">{% icon 'dots-three-vertical' %}</summary>
+        <div class="go-more-row">
+            <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-ghost btn-sm">{% icon 'chart-bar' %} Resumo</a>
+            {% if solo %}{% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' kind='solo' %}
+            {% elif seat.game.kind != 'draft' %}{# MESA-LIMITADA: jogo de torneio nao se encerra daqui #}{% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}{% endif %}
+            {% if solo %}{% include 'game/_delete_form.html' with game_id=seat.game_id next='/lobby/' mode=seat.delete_mode kind='solo' %}
+            {% else %}{% include 'game/_delete_form.html' with game_id=seat.game_id next='/lobby/' mode=seat.delete_mode kind=seat.game.kind %}{% endif %}
+        </div>
+    </details>
+</div>
+{% endif %}

@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from decks.models import Deck
 
-from . import bots, bridge, ratings, service
+from . import bots, bridge, ratings, service, surprises
 from .models import DraftEvent, DraftSeat
 
 log = logging.getLogger('draft')
@@ -33,6 +33,12 @@ def text_list(deck):
     return main + (f'\n\nSideboard\n{side}' if side else '')
 
 
+def _pilot(seat):
+    """O lugar que jogou o torneio com este deck: na troca surpresa, foi o outro sorteado."""
+    other = surprises.partner(seat.event, seat.position)
+    return seat.position if other is None else other
+
+
 def decks_of(player):
     """Os decks de draft deste jogador, do mais novo para o mais velho."""
     seats = DraftSeat.objects.filter(player=player, deck__isnull=False, event__test=False).exclude(event__status=DraftEvent.CANCELLED) \
@@ -41,7 +47,7 @@ def decks_of(player):
     for seat in seats:
         rows = _rows(seat.deck)
         spells = [(card, quantity) for card, quantity in rows if 'Land' not in (card.type_line or '').split(' // ')[0]]
-        place = bridge.standings(seat.event).get(seat.position, {}) if seat.event.status == DraftEvent.FINISHED else {}
+        place = bridge.standings(seat.event).get(_pilot(seat), {}) if seat.event.status == DraftEvent.FINISHED else {}
         count = dict.fromkeys(ratings.COLORS, 0)
         for card, quantity in spells:
             for color in ratings.cost_colors(card.mana_cost, card.colors):

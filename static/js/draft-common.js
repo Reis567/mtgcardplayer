@@ -23,6 +23,7 @@
 
     /* A carta desenhada. Sem imagem (ou imagem que nao carregou) fica o nome, o custo e o tipo. */
     function face(card) {
+        if (card.blind) return '<span class="dc-blind">' + icon('eye-closed') + '<span>' + (UI.mana(card.mana_cost, 'mana-lg') || 'Sem custo') + '</span></span>';
         const text = '<span class="dc-text"><b>' + esc(card.name) + '</b><span>' + UI.mana(card.mana_cost) + '</span><small>' + esc(card.type_line) + '</small></span>';
         return text + (card.image ? '<img src="' + esc(card.image) + '" alt="' + esc(card.name) + '" draggable="false" onerror="this.remove()">' : '');
     }

@@ -16,6 +16,7 @@ Quem some
   deck sao dele, e o torneio sabe quem e quem. Se todas as pessoas sairem, o draft e cancelado.
 - Anfitriao fora do ar por HOST_GRACE: outra pessoa conectada vira anfitria.
 """
+import copy
 import logging
 import random
 import re
@@ -30,7 +31,7 @@ from django.utils import timezone
 from accounts.models import PlayerProfile
 from cards.models import Card
 
-from . import boosters, bots, bridge, live, ratings, tribes
+from . import boosters, bots, bridge, live, ratings, surprises, tribes
 from .models import DraftEvent, DraftPack, DraftPick, DraftSeat
 
 log = logging.getLogger('draft')
@@ -203,6 +204,14 @@ def _shift(event, gap):
         seat.save(update_fields=['pick_deadline'])
     if event.build_deadline:
         event.build_deadline += gap
+    moved = False
+    for stage in ('gift', 'swap'):
+        found = event.fate.get(stage)
+        if found and found.get('until') and not found.get('done'):
+            found['until'] += int(gap.total_seconds() * 1000)
+            moved = True
+    if moved:
+        event.save(update_fields=['fate'])
 
 
 def _other(event, player, position):
@@ -257,7 +266,7 @@ def push_seat(event, player, position):
             table.settle(timezone.now())
             table.save()
         elif event.status == event.BUILDING:
-            _finish_seat(event, seat)
+            _act_for(event, seat)
         else:
             raise DraftError('Não é hora disso.', 'phase')
         _touch(event)
@@ -313,8 +322,8 @@ def leave(event, player):
             table = Table(event)
             table.settle(timezone.now())
             table.save()
-        elif event.status == event.BUILDING and not seat.deck_ready:
-            _finish_seat(event, seat)
+        elif event.status == event.BUILDING:
+            _act_for(event, seat)
         _touch(event)
         _maybe_play(event)
 
@@ -447,6 +456,8 @@ def start(event, player, rng=None):
             rounds = [[[card.pk for card in opener.open(number)]] * count for number in range(1, event.packs + 1)]
         else:
             rounds = [[[card.pk for card in opener.open(number)] for _ in range(count)] for number in range(1, event.packs + 1)]
+        fate = surprises.draw(event, count, rng)
+        _gild(event, fate, rounds, rng)
     except boosters.NotReady as problem:
         raise DraftError(str(problem), 'not_ready') from None
     if min(len(cards) for opened in rounds for cards in opened) < MIN_PACK:
@@ -469,7 +480,8 @@ def start(event, player, rng=None):
             seat.position = index
             seat.save()
         if event.mode == 'sealed':
-            return _deal_sealed(event, seats, rounds)
+            return _deal_sealed(event, seats, rounds, fate)
+        event.fate = fate
         packs = []
         for number, opened in enumerate(rounds, 1):
             size = min(len(cards) for cards in opened)
@@ -479,7 +491,7 @@ def start(event, player, rng=None):
         DraftPack.objects.bulk_create(packs)
         now = timezone.now()
         event.status, event.seats, event.started_at, event.clock_at, event.pack_number = event.DRAFTING, count, now, now, 1
-        event.save(update_fields=['status', 'seats', 'started_at', 'clock_at', 'pack_number'])
+        event.save(update_fields=['status', 'seats', 'started_at', 'clock_at', 'pack_number', 'fate'])
         table = Table(event)
         table.settle(now)
         table.save()
@@ -487,7 +499,25 @@ def start(event, player, rng=None):
     return event
 
 
-def _deal_sealed(event, seats, rounds):
+def _gild(event, fate, rounds, rng):
+    """Troca um dos pacotes abertos pelo dourado, do mesmo tamanho. Sem raras suficientes, a surpresa nao acontece."""
+    spot = fate.get('golden')
+    if not spot:
+        return
+    opened = rounds[spot['pack'] - 1]
+    size = min(len(cards) for cards in opened)
+    gold = [card.pk for card in boosters.golden_pack(event, spot['pack'], rng)][:size]
+    if len(gold) < size:
+        fate.pop('golden')
+        fate['drawn'].remove(surprises.GOLDEN)
+        return
+    if event.mode == 'sealed' and event.config.get('same'):
+        rounds[spot['pack'] - 1] = [gold] * len(opened)
+    else:
+        opened[spot['origin']] = gold
+
+
+def _deal_sealed(event, seats, rounds, fate):
     """Selado: os seis pacotes de cada um viram a pilha dele na hora, e a mesa vai direto para a montagem."""
     now = timezone.now()
     picks = []
@@ -495,8 +525,8 @@ def _deal_sealed(event, seats, rounds):
         for seat, cards in zip(seats, opened):
             picks += [DraftPick(seat=seat, card_id=pk, pack_number=number, pick_number=spot, token=token()) for spot, pk in enumerate(cards, 1)]
     DraftPick.objects.bulk_create(picks)
-    event.seats, event.started_at, event.clock_at, event.pack_number = len(seats), now, now, event.packs
-    event.save(update_fields=['seats', 'started_at', 'clock_at', 'pack_number'])
+    event.seats, event.started_at, event.clock_at, event.pack_number, event.fate = len(seats), now, now, event.packs, fate
+    event.save(update_fields=['seats', 'started_at', 'clock_at', 'pack_number', 'fate'])
     _begin_building(event, now)
     if event.status == event.BUILDING:
         _touch(event)
@@ -578,9 +608,22 @@ class Table:
         """Posicao da carta que o servidor escolheria para este lugar, so com o que este lugar ja viu."""
         if len(pack.cards) == 1:
             return 0
+        if surprises.blind(self.event, pack.pack_number):
+            return self.grope(seat, pack)
         pool, cards, total, seen = self.view(seat, pack)
         bot = seat.player.is_bot
         return bots.choose(pool, cards, total=total, seen=seen, level=seat.player.bot_level if bot else '', for_bot=bot)
+
+    def grope(self, seat, pack):
+        """As cegas ninguem sabe que carta e, nem o bot: vai pela cor que ele mais tem, e o resto e sorte."""
+        sheets = ratings.sheets({pk for _, pk in pack.cards} | {row[2] for row in self.pools[seat.position]})
+        have = dict.fromkeys(ratings.COLORS, 0)
+        for row in self.pools[seat.position]:
+            for color in sheets[row[2]].colors:
+                have[color] += 1
+        mine = set(sorted(have, key=lambda color: -have[color])[:2]) if any(have.values()) else set(ratings.COLORS)
+        fits = [index for index, (_, pk) in enumerate(pack.cards) if sheets[pk].colors and set(sheets[pk].colors) <= mine]
+        return random.choice(fits or range(len(pack.cards)))
 
     def view(self, seat, pack):
         """(pilha, pacote, total de escolhas, pacotes que passaram por ele): tudo o que este lugar pode saber."""
@@ -765,7 +808,8 @@ def tick(event, now=None, online=None, away=None):
     still = event.paused_at is not None
     expired = not still and event.status == event.DRAFTING and any(seat.pick_deadline and seat.pick_deadline <= limit for seat in people)
     build_over = not still and event.status == event.BUILDING and event.build_deadline and event.build_deadline <= limit
-    all_ready = event.status == event.BUILDING and all(seat.deck_ready for seat in seats)
+    all_ready = event.status == event.BUILDING and all(seat.deck_ready for seat in seats) and not surprises.swap_open(event)
+    stage_over = not still and event.status == event.BUILDING and any(_stage_over(event, stage, now) for stage in ('gift', 'swap'))
     gone_host = str(event.host_id) not in online and away(event.host_id) >= HOST_GRACE
 
     def vanished(seat):
@@ -773,7 +817,7 @@ def tick(event, now=None, online=None, away=None):
     drop = not still and event.status == event.DRAFTING and not event.pick_seconds and any(vanished(seat) for seat in people)
     slack = not still and event.status == event.BUILDING and not event.build_deadline and any(
         not seat.deck_ready and vanished(seat) for seat in people)
-    if not (expired or build_over or all_ready or gone_host or drop or slack):
+    if not (expired or build_over or all_ready or gone_host or drop or slack or stage_over):
         if event.status != event.WAITING and (not event.clock_at or (now - event.clock_at).total_seconds() >= CLOCK_EVERY):
             DraftEvent.objects.filter(pk=pk).update(clock_at=now)
         return False
@@ -800,10 +844,14 @@ def tick(event, now=None, online=None, away=None):
                 table.settle(now)
                 table.save()
         elif event.status == event.BUILDING:
+            if surprises.gift_open(event) and _stage_over(event, 'gift', now):
+                for seat in event.places.select_related('player'):
+                    _auto_gift(event, seat)
+                changed = _exchange(event, now) or changed
             over = event.build_deadline and event.build_deadline <= limit
             for seat in event.places.select_related('player').filter(deck_ready=False):
                 if over or (not event.build_deadline and vanished(seat)):
-                    _finish_seat(event, seat)
+                    _act_for(event, seat)
                     changed = True
             changed = _maybe_play(event) or changed
         event.clock_at = now
@@ -839,12 +887,165 @@ def _pool(seat):
 def _begin_building(event, now):
     event.status = event.BUILDING
     event.build_started_at = now
+    if surprises.drawn(event, surprises.GIFT) and 'gift' not in event.fate:
+        # Presente de grego: primeiro as trocas, depois o relogio da montagem. Mesa sem limite de tempo espera todos
+        event.fate['gift'] = {'given': {}, 'until': _millis(now + timedelta(seconds=surprises.GIFT_SECONDS)) if event.build_seconds else 0}
+        event.save(update_fields=['status', 'build_started_at', 'fate'])
+        for seat in event.places.select_related('player'):
+            if seat.player.is_bot or seat.left:
+                _auto_gift(event, seat)
+        _exchange(event, now)
+        return
+    _open_workshop(event, now)
+
+
+def _open_workshop(event, now):
+    """O relogio da montagem comeca; bots e quem saiu ja fecham o deck."""
     event.build_deadline = now + timedelta(seconds=event.build_seconds) if event.build_seconds else None
-    event.save(update_fields=['status', 'build_started_at', 'build_deadline'])
+    event.save(update_fields=['status', 'build_started_at', 'build_deadline', 'fate'])
     for seat in event.places.select_related('player'):
         if seat.player.is_bot or seat.left:
             _finish_seat(event, seat)
     _maybe_play(event)
+
+
+def _stage_over(event, stage, now):
+    found = event.fate.get(stage)
+    return bool(found and not found.get('done') and found.get('until') and found['until'] <= _millis(now))
+
+
+def _act_for(event, seat):
+    """O servidor resolve o que falta a este lugar na montagem: o presente, o deck ou o "ja vi" da troca."""
+    if surprises.gift_open(event):
+        _auto_gift(event, seat)
+        _exchange(event, timezone.now())
+    elif surprises.swap_open(event):
+        _seen_swap(event, seat.position)
+    else:
+        _finish_seat(event, seat)
+
+
+# ---------- Presente de grego ----------
+def _givable(seat):
+    """[(token, Sheet)]: terreno nao vale de presente."""
+    return [item for item in _pool(seat) if not item[1].land]
+
+
+def _auto_gift(event, seat):
+    """Quem nao escolheu (ou e bot) da a pior carta que tem."""
+    given = event.fate['gift']['given']
+    if str(seat.position) in given:
+        return
+    options = _givable(seat)
+    if options:
+        given[str(seat.position)] = min(options, key=lambda item: item[1].score)[0]
+        event.save(update_fields=['fate'])
+
+
+def give(seat, card_token):
+    """A pessoa escolhe a carta que o vizinho vai ter de usar. Nao volta atras."""
+    with transaction.atomic():
+        event, mine = _building(seat)
+        _still(event)
+        given = (event.fate.get('gift') or {}).get('given', {})
+        if not surprises.gift_open(event):
+            raise DraftError('Os presentes já foram trocados.', 'phase')
+        if str(mine.position) in given:
+            return mine
+        if card_token not in [token_ for token_, _ in _givable(mine)]:
+            raise DraftError('Escolha uma carta da sua pilha que não seja terreno.')
+        given[str(mine.position)] = card_token
+        event.save(update_fields=['fate'])
+        _exchange(event, timezone.now())
+        _touch(event)
+        return mine
+
+
+def _exchange(event, now):
+    """Com todos os presentes escolhidos, as cartas mudam de dono ao mesmo tempo e a montagem comeca."""
+    gift = event.fate['gift']
+    seats = {seat.position: seat for seat in event.places.select_related('player')}
+    if gift.get('done') or any(str(position) not in gift['given'] for position in seats):
+        return False
+    order = sorted(seats)
+    rows = {position: DraftPick.objects.select_related('card').get(seat=seats[position], token=gift['given'][str(position)]) for position in order}
+    gift['list'] = []
+    for index, position in enumerate(order):
+        target, row = order[(index + 1) % len(order)], rows[position]
+        gift['list'].append({'from': position, 'to': target, 'token': row.token, 'name': row.card.name, 'pack': row.pack_number, 'pick': row.pick_number})
+        row.seat, row.pack_number, row.pick_number = seats[target], surprises.GIFT_PACK, 1
+        row.save(update_fields=['seat', 'pack_number', 'pick_number'])
+    gift['done'] = True
+    for seat in seats.values():           # a que saiu sai do que ja estava separado, a que chegou entra
+        own = set(DraftPick.objects.filter(seat=seat).values_list('token', flat=True))
+        build = seat.build or {}
+        seat.build = {'basics': {}, **build, 'main': _with_gift(event, seat, [item for item in build.get('main', []) if item in own])}
+        seat.save(update_fields=['build'])
+    _open_workshop(event, now)
+    return True
+
+
+def _with_gift(event, seat, main):
+    token_ = surprises.gift_for(event, seat.position)
+    return main if not token_ or token_ in main else [*main, token_]
+
+
+def _fit_gift(event, seat, built, pool):
+    """Deck montado pelo servidor: o presente entra no lugar da carta mais fraca, e o deck continua do mesmo tamanho."""
+    token_ = surprises.gift_for(event, seat.position)
+    if not token_ or token_ in built['main']:
+        return built
+    sheets = dict(pool)
+    spells = [item for item in built['main'] if not sheets[item].land]
+    out = min(spells, key=lambda item: sheets[item].score) if spells else None
+    return {**built, 'main': [item for item in built['main'] if item != out] + [token_]}
+
+
+# ---------- Troca surpresa ----------
+def _seen_swap(event, position):
+    ok = event.fate['swap']['ok']
+    if position not in ok:
+        ok.append(position)
+        event.save(update_fields=['fate'])
+
+
+def swap_seen(seat):
+    """Um dos sorteados ja olhou o deck novo e quer jogar."""
+    with transaction.atomic():
+        event = _locked(seat.event_id)
+        if event.status != event.BUILDING or not surprises.swap_open(event):
+            return
+        _seen_swap(event, seat.position)
+        _touch(event)
+        _maybe_play(event)
+
+
+def _swapping(event):
+    """True enquanto a mesa olha quem trocou de deck. Sorteia na primeira vez."""
+    if not surprises.drawn(event, surprises.SWAP):
+        return False
+    swap = event.fate.get('swap')
+    if swap is None:
+        seats = list(event.places.select_related('player'))
+        pair = surprises.pick_pair(seats)
+        if pair is None:
+            event.fate['drawn'].remove(surprises.SWAP)
+            event.save(update_fields=['fate'])
+            return False
+        alone = [seat.position for seat in seats if seat.position in pair and (seat.player.is_bot or seat.left)]
+        event.fate['swap'] = {'a': pair[0], 'b': pair[1], 'ok': alone,
+                              'until': _millis(timezone.now() + timedelta(seconds=surprises.SWAP_SECONDS))}
+        event.build_deadline = None
+        event.save(update_fields=['fate', 'build_deadline'])
+        _touch(event)
+        return True
+    if not swap.get('done'):
+        if {swap['a'], swap['b']} <= set(swap['ok']) or _stage_over(event, 'swap', timezone.now()):
+            swap['done'] = True
+            event.save(update_fields=['fate'])
+        else:
+            return True
+    return False
 
 
 def check_build(seat, main, basics):
@@ -878,11 +1079,20 @@ def _building(seat):
     return event, mine
 
 
+def _editing(seat):
+    """Para mexer no deck: depois da troca surpresa ele ja esta fechado."""
+    event, mine = _building(seat)
+    if surprises.swap_open(event):
+        raise DraftError('A troca de decks já foi sorteada: os decks estão fechados.', 'phase')
+    return event, mine
+
+
 def save_build(seat, main, basics, rev=None):
     """Guarda o deck em montagem (pode estar incompleto). Mexer no deck tira o "pronto"."""
     with transaction.atomic():
-        event, mine = _building(seat)
+        event, mine = _editing(seat)
         main, basics = check_build(mine, main, basics)
+        main = _with_gift(event, mine, main)
         same = mine.build.get('main') == main and mine.build.get('basics') == basics
         rev = rev if isinstance(rev, int) and not isinstance(rev, bool) else None
         mine.build = {'main': main, 'basics': basics, 'auto': bool(same and mine.build.get('auto')), 'rev': rev}
@@ -899,6 +1109,8 @@ def hint(seat):
     front = table.front(mine.position)
     if front is None:
         raise DraftError('Espere o próximo pacote.', 'phase')
+    if surprises.blind(event, front.pack_number):
+        raise DraftError('Às cegas não tem dica.', 'phase')
     pool, pack, total, seen = table.view(mine, front)
     return {'pack': front.pack_number, 'pick': front.size - len(front.cards) + 1,
             'cards': [{'token': front.cards[index][0], 'why': why} for index, why in bots.explain(pool, pack, total=total, seen=seen)]}
@@ -914,8 +1126,9 @@ def auto_build(seat, colors=None):
     """"Montar para mim": guarda um deck jogavel de 40 (nas cores pedidas, se houver). Nao marca pronto."""
     colors = ratings.ordered(colors) if isinstance(colors, str) else ''
     with transaction.atomic():
-        event, mine = _building(seat)
-        built = bots.auto_build(_pool(mine), for_bot=mine.player.is_bot, colors=colors[:3])
+        event, mine = _editing(seat)
+        pool = _pool(mine)
+        built = _fit_gift(event, mine, bots.auto_build(pool, for_bot=mine.player.is_bot, colors=colors[:3]), pool)
         mine.build = {'main': built['main'], 'basics': built['basics'], 'auto': True, 'rev': None}
         mine.deck_ready = False
         mine.save(update_fields=['build', 'deck_ready'])
@@ -926,8 +1139,8 @@ def auto_build(seat, colors=None):
 def complete_build(seat):
     """"Completar para mim": o que a pessoa separou fica, e o servidor fecha as 40 cartas. Nao marca pronto."""
     with transaction.atomic():
-        event, mine = _building(seat)
-        built = bots.complete_build(mine.build.get('main', []), _pool(mine))
+        event, mine = _editing(seat)
+        built = bots.complete_build(_with_gift(event, mine, mine.build.get('main', [])), _pool(mine))
         mine.build = {'main': built['main'], 'basics': built['basics'], 'auto': True, 'rev': None}
         mine.deck_ready = False
         mine.save(update_fields=['build', 'deck_ready'])
@@ -971,7 +1184,8 @@ def _finish_seat(event, seat):
         return
     main = seat.build.get('main', [])
     if not main or problems(seat):
-        built = bots.finish_build(main, _pool(seat), for_bot=seat.player.is_bot)
+        pool = _pool(seat)
+        built = _fit_gift(event, seat, bots.finish_build(main, pool, for_bot=seat.player.is_bot), pool)
         seat.build = {'main': built['main'], 'basics': built['basics'], 'auto': True, 'rev': None}
         if not seat.player.is_bot:
             seat.notice = {'kind': 'auto_build'}
@@ -986,16 +1200,19 @@ def set_ready(seat, ready=True):
         event = _locked(seat.event_id)
         if ready and event.status == event.PLAYING:       # reenvio do ultimo "pronto"
             return DraftSeat.objects.get(pk=seat.pk)
-        event, mine = _building(seat)
+        event, mine = _editing(seat)
         if bool(ready) == mine.deck_ready:
             return mine
+        if ready and surprises.gift_open(event):
+            raise DraftError('Primeiro o presente: escolha a carta do seu vizinho.', 'phase')
         if ready:
+            mine.build = {**mine.build, 'main': _with_gift(event, mine, mine.build.get('main', []))}
             wrong = problems(mine)
             if wrong:
                 raise DraftError(' '.join(wrong), 'deck')
             _write_deck(event, mine)
         mine.deck_ready = bool(ready)
-        mine.save(update_fields=['deck', 'deck_ready'])
+        mine.save(update_fields=['build', 'deck', 'deck_ready'])
         _touch(event)
         _maybe_play(event)
         return mine
@@ -1007,6 +1224,8 @@ TOURNAMENT_NOTE = 'O torneio não abriu. O servidor vai tentar de novo em instan
 def _maybe_play(event):
     """Todos prontos: cria o torneio. Se o torneio falhar, o draft fica como esta e o relogio tenta de novo."""
     if event.status != event.BUILDING or event.places.filter(deck_ready=False).exists():
+        return False
+    if _swapping(event):
         return False
     deadline, note = event.build_deadline, event.note
     try:
@@ -1121,6 +1340,13 @@ def card_dict(card, tok):
     }
 
 
+def blind_dict(card, tok):
+    """As cegas: so a cor e o custo saem do servidor. Nome, imagem e ate o id ficam."""
+    full = card_dict(card, tok)
+    return {**dict.fromkeys(('name', 'type_line', 'rarity', 'power', 'toughness', 'image', 'image_large', 'back_image', 'back_name', 'set_code', 'keywords'), ''),
+            'id': 0, 'token': tok, 'mana_cost': full['mana_cost'], 'cmc': full['cmc'], 'colors': full['colors'], 'blind': True}
+
+
 def _millis(moment):
     return int(moment.timestamp() * 1000) if moment else 0
 
@@ -1138,7 +1364,7 @@ def event_dict(event):
         'id': str(event.pk), 'name': event.name, 'kind': event.kind, **event_face(event), 'config': event.config,
         'status': event.status, 'status_label': event.get_status_display(), 'seats': event.seats, 'packs': event.packs,
         'pick_seconds': event.pick_seconds, 'build_seconds': event.build_seconds, 'best_of': event.best_of,
-        'fill_bots': event.fill_bots, 'bot_level': event.bot_level, 'note': event.note, 'host_id': str(event.host_id),
+        'fill_bots': event.fill_bots, 'bot_level': event.bot_level, 'surprises': surprises.shown(event), 'note': event.note, 'host_id': str(event.host_id),
         'mode': event.mode, 'test': event.test, 'paused_by': event.paused_by if event.paused_at else '', 'paused_at': _millis(event.paused_at),
     }
 
@@ -1188,14 +1414,18 @@ def state_for(event, player):
         cards = Card.objects.in_bulk([pk for _, pk in front.cards])
         state['pack'] = {
             'number': front.pack_number, 'pick': front.size - len(front.cards) + 1, 'total': front.size,
-            'cards': [card_dict(cards[pk], tok) for tok, pk in front.cards if pk in cards],
+            'cards': [(blind_dict if surprises.blind(event, front.pack_number) else card_dict)(cards[pk], tok) for tok, pk in (sorted(front.cards) if surprises.blind(event, front.pack_number) else front.cards) if pk in cards],
+            'blind': surprises.blind(event, front.pack_number), 'golden': surprises.golden(event, front),
             'selected': mine.selected or None, 'deadline': _millis(mine.pick_deadline),
             'seconds': pick_limit(event, len(front.cards), front.size),
         }
         state['pack']['back'], state['pack']['gone'] = _wheel(rows, front, len(seats), doubled(event))
+        if state['pack']['blind']:
+            state['pack']['gone'] = []
     if event.status in (event.DRAFTING, event.BUILDING):          # nomes das tribos em portugues, para os filtros
         found = {word for card in state['pool'] + (state['pack'] or {}).get('cards', []) for word in _subtypes(card['type_line'])}
         state['tribes'] = {word: tribes.label(word) for word in found}
+    state.update(_surprise_state(event, mine, seats))
     if event.status in (event.BUILDING, event.PLAYING, event.FINISHED):
         build = mine.build or {}
         state['build'] = {'main': build.get('main', []), 'basics': build.get('basics') or dict.fromkeys(ratings.COLORS, 0),
@@ -1210,6 +1440,35 @@ def state_for(event, player):
                     if sheet.land:
                         card['makes'] = sheet.makes
     return state
+
+
+def _surprise_state(event, mine, seats):
+    """As surpresas que ESTE lugar ja pode ver."""
+    names = {seat.position: seat.player.nickname for seat in seats}
+    out, fate = {'gift': None, 'swap': None, 'golden_pack': 0}, event.fate or {}
+    spot = fate.get('golden') or {}
+    if event.mode == 'sealed' and event.status == event.BUILDING and (spot.get('origin') == mine.position or spot and event.config.get('same')):
+        out['golden_pack'] = spot['pack']
+    gift = fate.get('gift')
+    if gift and event.status == event.BUILDING:
+        order = sorted(names)
+        at = order.index(mine.position)
+        got = next((row for row in gift.get('list') or [] if row['to'] == mine.position), None)
+        out['gift'] = {
+            'done': bool(gift.get('done')), 'to': names[order[(at + 1) % len(order)]], 'from': names[order[at - 1]], 'until': gift.get('until') or 0,
+            'given': gift['given'].get(str(mine.position), ''), 'token': got['token'] if got else '',
+            'waiting': [] if gift.get('done') else [names[position] for position in order if str(position) not in gift['given']]}
+    swap = fate.get('swap')
+    if swap and event.status == event.BUILDING:
+        other = surprises.partner(event, mine.position)
+        out['swap'] = {'a': swap['a'], 'b': swap['b'], 'until': swap['until'], 'mine': other is not None, 'ok': mine.position in swap['ok'], 'deck': None}
+        if other is not None:
+            theirs = next(seat for seat in seats if seat.position == other)
+            chosen = set(theirs.build.get('main', []))
+            out['swap']['deck'] = {
+                'cards': [card_dict(row.card, row.token) for row in DraftPick.objects.filter(seat=theirs).select_related('card') if row.token in chosen],
+                'basics': theirs.build.get('basics') or {}}
+    return out
 
 
 def _subtypes(type_line):
@@ -1253,7 +1512,9 @@ def record_for(event, player):
         rows[row.seat_id].append(row)
     seen = Card.objects.only('id', 'name', 'image_normal', 'image_small').in_bulk({pk for group in rows.values() for row in group for pk in row.seen})
     online = live.online(event.pk)
-    result = {'event': event_dict(event), 'open': open_all, 'seats': [], 'faces': {
+    gifts = ((event.fate or {}).get('gift') or {}).get('list') or [] if open_all else []
+    tokens = {row.token: row for group in rows.values() for row in group}
+    result = {'surprises': surprises.story(event, seats, open_all), 'event': event_dict(event), 'open': open_all, 'seats': [], 'faces': {
         pk: [card.name, card.image_normal or card.image_small or ''] for pk, card in seen.items()}}
     for seat in seats:
         entry = seat_dict(event, seat, online, len(rows[seat.pk]))
@@ -1262,13 +1523,21 @@ def record_for(event, player):
         if seat.pk in allowed:
             chosen = set(seat.build.get('main', []))
             picks = []
-            for row in rows[seat.pk]:
+            own = rows[seat.pk]
+            for item in gifts:          # a carta dada volta para o pacote de quem a escolheu
+                if item['from'] == seat.position and item['token'] in tokens:
+                    row = copy.copy(tokens[item['token']])
+                    row.pack_number, row.pick_number = item['pack'], item['pick']
+                    own = [*own, row]
+            for row in own:
                 step = 1 if row.pack_number % 2 else -1
                 picks.append({
                     **card_dict(row.card, row.token), 'pack_number': row.pack_number, 'pick_number': row.pick_number, 'auto': row.auto,
                     'from': '' if event.mode == 'sealed' else names.get((seat.position - step * ((row.pick_number - 1) // (2 if doubled(event) else 1))) % len(seats), ''),
-                    'seen': [pk for pk in row.seen if pk in seen]})
-            entry['picks'] = picks
+                    'seen': [] if event.status == event.DRAFTING and surprises.blind(event, row.pack_number) else [pk for pk in row.seen if pk in seen]})
+            given = {item['token'] for item in gifts if item['from'] == seat.position}
+            entry['picks'] = [card for card in picks if card['pack_number'] != surprises.GIFT_PACK]
+            picks = [card for card in picks if card['token'] not in given]
             if seat.build:
                 entry['deck'] = {'main': [card for card in picks if card['token'] in chosen],
                                  'side': [card for card in picks if card['token'] not in chosen], 'basics': seat.build.get('basics', {})}

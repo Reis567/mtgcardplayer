@@ -113,7 +113,7 @@
                 (m.how !== 'played' ? ' ' + esc(HOW[m.how] || '') + '.' : '') + '</p></section>';
         }
         return '<section class="tn-hero is-mine"><h2>' + (m.status === 'between' ? 'Jogo ' + m.number + ' contra ' + esc(opponent) : 'Sua mesa: contra ' + esc(opponent)) + '</h2>' +
-            versus(m, true) + (m.status === 'playing' ? playing(m) : between(m, opponent)) + absenceNote(m) + minor(m, opponent) + '</section>';
+            versus(m, true) + (m.status === 'playing' ? (m.rematch ? '<p class="tn-lead">' + icon('arrows-left-right') + ' Revanche trocada: nesta partida você joga com o deck de ' + esc(opponent) + '.</p>' : '') + playing(m) : between(m, opponent)) + absenceNote(m) + minor(m, opponent) + '</section>';
     }
 
     function playing(m) {
@@ -127,7 +127,8 @@
 
     function between(m, opponent) {
         var ready = m.ready[m.side], other = m.ready[m.side === 'a' ? 'b' : 'a'], html = '';
-        html = '<p class="tn-lead">Troque cartas com a reserva, se quiser. O jogo ' + m.number + ' começa quando os dois estiverem prontos, ou em ' + clock(m.deadline) + '.</p>';
+        html = m.rematch ? '<p class="tn-lead"><b>' + icon('arrows-left-right') + ' Revanche trocada.</b> Está 1 a 1: vocês decidem com o deck do outro. Os decks vão como estavam no jogo 2, sem troca de cartas. Começa quando os dois estiverem prontos, ou em ' + clock(m.deadline) + '.</p>'
+            : '<p class="tn-lead">Troque cartas com a reserva, se quiser. O jogo ' + m.number + ' começa quando os dois estiverem prontos, ou em ' + clock(m.deadline) + '.</p>';
         if (m.chooser) {
             html += '<div class="tn-choice" role="group" aria-label="Quem começa o jogo ' + m.number + '"><span>Você escolhe quem começa:</span>' +
                 button('choice', 'Eu começo', { value: 'play', pressed: m.choice !== 'draw', kind: 'btn-sm' }) +
@@ -137,7 +138,7 @@
         }
         return html + '<div class="tn-cta">' +
             (ready ? button('unready', 'Ainda não estou pronto', { kind: 'btn-lg' }) :
-                button('ready', 'Estou pronto', { icon: 'check', kind: 'btn-primary btn-lg' }) + button('swap', editor ? 'Fechar a troca' : 'Trocar cartas', { icon: 'swap', kind: 'btn-lg' })) +
+                button('ready', 'Estou pronto', { icon: 'check', kind: 'btn-primary btn-lg' }) + button('swap', m.rematch ? (editor ? 'Fechar o deck' : 'Ver o deck de ' + opponent) : editor ? 'Fechar a troca' : 'Trocar cartas', { icon: m.rematch ? 'cards-three' : 'swap', kind: 'btn-lg' })) +
             '</div>' + (other ? '<p>' + esc(opponent) + ' está pronto.</p>' : ready ? '<p>Você está pronto. Esperando ' + esc(opponent) + '.</p>' : '');
     }
 
@@ -370,6 +371,15 @@
             COLORS.reduce(function (sum, c) { return sum + (editor.basics[c[0]] || 0); }, 0);
     }
 
+    /* Revanche trocada: o deck do outro, so para olhar */
+    function paintBorrowed() {
+        document.getElementById('tnEditor').innerHTML = '<section class="tn-editor"><div class="tn-editor-head"><h2>O deck que você vai usar</h2><b class="num">' + plural(deckTotal(), 'carta', 'cartas') + '</b></div>' +
+            '<div class="tn-basics">' + COLORS.filter(function (c) { return editor.basics[c[0]]; }).map(function (c) { return '<div>' + UI.mana('{' + c[0] + '}', 'mana-lg') + '<b class="num">' + editor.basics[c[0]] + '</b></div>'; }).join('') + '</div>' +
+            '<div class="tn-lists is-one"><div><ul>' + editor.cards.map(function (c) {
+                return '<li><b class="num">' + c.main + '</b><button type="button" class="tn-cardname truncate" data-card="' + c.id + '">' + esc(c.name) + '</button><span class="mana-row">' + UI.mana(c.cost) + '</span></li>';
+            }).join('') + '</ul></div></div></section>';
+    }
+
     function cardList(which) {
         var rows = editor.cards.filter(function (c) { return which === 'main' ? c.main : c.count - c.main; });
         if (!rows.length) return '<p class="tn-empty">Nenhuma carta aqui.</p>';
@@ -382,6 +392,7 @@
     }
 
     function paintEditor() {
+        if (editor.swapped) { paintBorrowed(); return; }
         var total = deckTotal(), missing = 40 - total;
         var focus = document.activeElement, again = '';
         if (focus && focus.dataset && focus.dataset.land) again = '[data-land="' + focus.dataset.land + '"][data-step="' + focus.dataset.step + '"]';

@@ -58,12 +58,17 @@ def create_from_draft(event):
         if old is not None:
             return old
         from draft.models import DraftSeat
-        seats = DraftSeat.objects.filter(event=event).select_related('player', 'deck').order_by('position')
-        return create(event.name, event.host, [(seat.player, seat.deck) for seat in seats],
-                      best_of=event.best_of, draft_id=event.id, rounds=event.config.get('rounds'))
+        from draft import surprises
+        seats = list(DraftSeat.objects.filter(event=event).select_related('player', 'deck').order_by('position'))
+        t = create(event.name, event.host, surprises.decks_for(event, seats),
+                      best_of=event.best_of, draft_id=event.id, rounds=event.config.get('rounds'), swap_decider=surprises.drawn(event, surprises.REMATCH))
+        for told in surprises.story(event, seats):
+            if told['key'] == surprises.SWAP:
+                _note(t, 'surprise', '%s: %s' % (told['label'], told['text']))
+        return t
 
 
-def create(name, host, entries, *, best_of=3, draft_id=None, seed=None, rounds=None):
+def create(name, host, entries, *, best_of=3, draft_id=None, seed=None, rounds=None, swap_decider=False):
     """entries: [(PlayerProfile, Deck)] na ordem dos lugares. rounds: 'one' (uma so), 'all' (todos contra todos) ou o suico."""
     entries = list(entries)
     if not 2 <= len(entries) <= 8:
@@ -78,7 +83,7 @@ def create(name, host, entries, *, best_of=3, draft_id=None, seed=None, rounds=N
         raise TournamentError('A mesma pessoa está duas vezes no torneio.')
     with transaction.atomic():
         t = Tournament.objects.create(
-            name=(name or 'Torneio')[:100], host=host, draft_id=draft_id, best_of=best_of,
+            name=(name or 'Torneio')[:100], host=host, draft_id=draft_id, best_of=best_of, swap_decider=swap_decider and best_of == 3,
             rounds_total={'one': 1, 'all': suico.full_rounds(len(entries))}.get(rounds, suico.rounds_for(len(entries))),
             seed=seed if seed is not None else random.SystemRandom().randrange(1, 2 ** 31))
         total, used = {}, {}
@@ -374,6 +379,8 @@ def _after_game(t, match, last, now):
     match.deadline = now + timedelta(seconds=BETWEEN_SECONDS)
     match.draw_offer = ''
     match.save()
+    if decks_swapped(t, match):
+        _note(t, 'surprise', 'Revanche trocada: %s e %s empataram em 1 a 1 e decidem com o deck do outro.' % (match.a.name, match.b.name))
 
 
 def _next_game(t, rnd, match):
@@ -388,10 +395,11 @@ def _next_game(t, rnd, match):
 def _open_game(t, rnd, match, number, first):
     """Abre a mesa do jogo. Se nao der (erro nosso), o confronto fica esperando e o relogio tenta de novo."""
     row, _ = MatchGame.objects.get_or_create(match=match, number=number, defaults={'first': first})
+    swapped = decks_swapped(t, match)
     try:
         with transaction.atomic():
             row.game = bridge.open_game(
-                [(match.a.player, _deck_for(match, 'a')), (match.b.player, _deck_for(match, 'b'))],
+                [(match.a.player, _deck_for(match, OTHER['a'] if swapped else 'a')), (match.b.player, _deck_for(match, OTHER['b'] if swapped else 'b'))],
                 best_of=t.best_of, number=number, first=SEATS.index(first),
                 source={'tournament': str(t.id), 'match': match.id, 'round': rnd.number, 'table': match.table,
                         'title': t.name, 'score': [match.a_wins, match.b_wins], 'url': t.get_absolute_url()})
@@ -606,6 +614,11 @@ def _build_of(match, side):
     return (saved['main'], saved['basics']) if saved else _registered(_entrant(match, side).deck)
 
 
+def decks_swapped(t, match):
+    """Revanche trocada: 1 a 1 num confronto com gente. Quem abre a mesa de novo chega sempre a mesma resposta."""
+    return t.swap_decider and match.a_wins == match.b_wins == t.wins_needed - 1 and bool(_people(match))
+
+
 def _deck_for(match, side):
     """Deck do proximo jogo: o registrado ou, se houve troca, uma copia com a lista nova."""
     entrant = _entrant(match, side)
@@ -664,6 +677,8 @@ def sideboard_for(t, player):
     if match is None or match.status != 'between':
         return None
     side = side_of(match, entrant)
+    swapped = decks_swapped(t, match)          # so para olhar: e o deck do outro, como ele deixou
+    side = OTHER[side] if swapped else side
     deck = _entrant(match, side).deck
     main, basics = _build_of(match, side)
     first_main, first_basics = _registered(deck)
@@ -672,7 +687,9 @@ def sideboard_for(t, player):
               'main': main.get(str(pk), 0), 'original': first_main.get(str(pk), 0)}
              for pk, (card, count) in _pool(deck).items()]
     cards.sort(key=lambda c: ('Land' in c['type'], c['cmc'], c['name']))
-    return {'match': match.id, 'next': match.stage.get('next'), 'cards': cards, 'basics': basics,
+    if swapped:
+        cards = [{**card, 'count': card['main']} for card in cards if card['main']]
+    return {'match': match.id, 'next': match.stage.get('next'), 'swapped': swapped, 'cards': cards, 'basics': basics,
             'original_basics': first_basics}
 
 
@@ -757,6 +774,8 @@ def _store_build(match, side, data):
 
 def _do_build(t, player, me, data, now):
     match, side = _between(t, me, data)
+    if decks_swapped(t, match):
+        raise TournamentError('Na revanche trocada ninguém mexe nos decks.')
     _store_build(match, side, data)
     match.stage = {**match.stage, 'ready': {**match.stage['ready'], side: False}}
     match.save(update_fields=['builds', 'stage'])
@@ -764,7 +783,7 @@ def _do_build(t, player, me, data, now):
 
 def _do_ready(t, player, me, data, now):
     match, side = _between(t, me, data)
-    if 'main' in data:
+    if 'main' in data and not decks_swapped(t, match):
         _store_build(match, side, data)
     ready = data.get('ready', True) is not False
     stage = {**match.stage, 'ready': {**match.stage['ready'], side: ready}}

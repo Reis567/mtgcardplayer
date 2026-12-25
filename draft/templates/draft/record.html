@@ -16,6 +16,7 @@
     </div>
     {% if event.status != 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'lock' %}<span>As escolhas e os decks dos outros abrem quando o torneio acabar.</span></div>{% endif %}
     {% if event.test and event.status == 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'flask' %}<span>Draft de teste: está fora do histórico e é apagado {{ test_hours }} horas depois de terminar.</span></div>{% endif %}
+    {% if record.surprises %}<section class="panel dw-maybe" style="margin-bottom:22px"><h2>Surpresas deste draft</h2><ul>{% for item in record.surprises %}<li>{% icon item.icon %}<span><b>{{ item.label }}</b>{{ item.text }}</span></li>{% endfor %}</ul></section>{% endif %}
     <div id="draft-record"></div>
     {% csrf_token %}
 </main>

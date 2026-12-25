@@ -16,6 +16,9 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
+        (NOVO, 'Surpresas opcionais no draft: troca de deck entre dois jogadores, pacote dourado, carta às cegas, presente de grego e revanche trocada.', '/draft/'),
+        (MELHOR, 'Início mais simples: o que está em aberto, o que você quer jogar e o que está acontecendo agora. Encerrar e apagar ficam nos três pontos da partida.', '/lobby/'),
+        (MELHOR, 'Criar um draft agora são quatro passos, e o resumo ao lado mostra o que está valendo.', '/draft/'),
         (NOVO, 'Draft por tema (lendas, voadores, artefatos, cemitério e mais nove), por cores e Caos, com uma coleção sorteada em cada pacote.', '/draft/'),
         (NOVO, 'Escolha de que época são as cartas do draft, quais raridades saem e se quer [[Só cartas fortes]].', '/draft/'),
         (NOVO, 'Escolha dupla, selado espelho, selado de 5 a 8 pacotes e torneio de todos contra todos.', '/draft/'),

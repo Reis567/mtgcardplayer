@@ -116,12 +116,23 @@
             if (k !== 'year' && (e.from !== firstYear || e.to !== lastYear)) { out.from = e.from; out.to = e.to; }
             if (k !== 'chaos') { if (k !== 'pauper' && pick.mix !== 'normal') out.mix = pick.mix; if (pick.strong) out.strong = true; }
         }
-        const mode = form.elements.mode.value, rounds = form.elements.rounds.value;
+        const mode = form.elements.mode.value, rounds = form.elements.rounds.value, extra = surprises();
+        if (extra.length) { out.surprises = extra; out.chance = chance(); }
         if (mode === 'double') out.double = true;
         if (mode === 'mirror') out.same = true;
         if (rounds) out.rounds = rounds;
         return out;
     }
+    /* ---------- Surpresas ---------- */
+    const SURPRISES = options.surprises || [];
+    const chance = () => Number((form.elements.chance && form.elements.chance.value) || 25);
+    function blocked(key) {
+        if (key === 'blind' && sealed()) return 'Só funciona no draft: no selado ninguém escolhe carta.';
+        if (key === 'rematch' && form.elements.best_of.value !== '3') return 'Precisa de melhor de 3, no passo 3.';
+        if (key === 'golden' && pick.mix === 'rares' && FILTERED.indexOf(kind()) !== -1 && kind() !== 'pauper' && kind() !== 'chaos') return 'Neste draft todos os pacotes já são só de raras.';
+        return '';
+    }
+    const surprises = () => [...form.querySelectorAll('[name="surprise"]:checked')].map(el => el.value).filter(key => !blocked(key));
     function base() {
         const k = kind();
         if (k === 'theme') return { theme: pick.theme };
@@ -155,11 +166,61 @@
         if (k === 'cube' && most && Number(form.elements.seats.value) > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
         return '';
     }
+    const MODES = { draft: 'Draft', double: 'Escolha dupla', sealed: 'Selado', mirror: 'Selado espelho' };
+    function fineLine() {
+        const e = era(), k = kind(), out = [];
+        if (k !== 'year') out.push(e.from === firstYear && e.to === lastYear ? 'toda época' : e.to === lastYear ? 'de ' + e.from + ' para cá' : e.from + ' a ' + e.to);
+        if (k !== 'pauper' && k !== 'chaos') out.push(((options.mixes || []).find(m => m.key === pick.mix) || {}).label || '');
+        if (k !== 'chaos' && pick.strong) out.push('só cartas fortes');
+        const text = out.filter(Boolean).join(', ');
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+    /* O que esta valendo em cada passo: no titulo do passo fechado e no resumo ao lado */
+    function steps() {
+        const f = form.elements, filtered = FILTERED.indexOf(kind()) !== -1 && years.length, on = surprises(), names = SURPRISES.filter(s => on.indexOf(s.key) !== -1).map(s => s.label);
+        const time = form.querySelector('[name="pick_seconds"]:checked').nextElementSibling.textContent;
+        const now = {
+            mode: MODES[f.mode.value],
+            cards: kindInfo().label + (label() && label() !== kindInfo().label ? ': ' + label() : ''),
+            table: f.seats.value + ' lugares, ' + packs() + ' pacotes, ' + (sealed() ? '' : 'tempo ' + time.toLowerCase() + ', ') + (f.best_of.value === '3' ? 'melhor de 3' : 'uma partida') + (f.test.checked ? ', só teste' : ''),
+            extra: names.length ? names.join(', ') : 'Nenhuma',
+        };
+        Object.keys(now).forEach(key => { form.querySelector('[data-now="' + key + '"]').textContent = now[key]; });
+        const titles = { mode: 'Formato', cards: 'Cartas', table: 'Mesa', extra: 'Surpresas' };
+        put($('[data-r="sum"]'), Object.keys(now).map(key => '<li><button type="button" data-open="' + key + '"><small>' + titles[key] + '</small><b>' + esc(now[key]) + '</b></button></li>').join(''));
+        $('[data-r="fine"]').hidden = !filtered;
+        if (filtered) $('[data-r="fineline"]').textContent = fineLine();
+        form.querySelectorAll('[data-surprise]').forEach(el => {
+            const why = blocked(el.dataset.surprise), note = el.querySelector('.dn-why');
+            el.classList.toggle('is-off', !!why);
+            el.querySelector('input').disabled = !!why;
+            note.hidden = !why;
+            note.textContent = why;
+        });
+        $('[data-r="chance"]').hidden = !on.length;
+        $('[data-r="chanceline"]').textContent = chance() === 100 ? 'Todas as marcadas acontecem.' : on.length > 2 ? 'Cada uma é sorteada à parte. Saem no máximo duas por draft.' : 'Pode ser que não saia nenhuma.';
+        $('[data-r="timename"]').textContent = sealed() ? 'Tempo para montar' : 'Tempo para escolher';
+    }
+    let step = 'mode';
+    function go(name, still) {
+        step = step === name && !still ? '' : name;
+        form.querySelectorAll('[data-step]').forEach(el => {
+            const on = el.dataset.step === step;
+            el.classList.toggle('is-open', on);
+            el.querySelector('h2 button').setAttribute('aria-expanded', on);
+        });
+        const el = step && form.querySelector('[data-step="' + step + '"]');
+        if (!el) return;
+        const top = el.getBoundingClientRect().top;
+        if (top < 70 || top > window.innerHeight * .6) window.scrollTo({ top: window.scrollY + top - 84, behavior: D.calm.matches ? 'auto' : 'smooth' });
+    }
+
     function summary() {
         put($('[data-r="pack"]'), '<div class="dpack"><div class="dpack-top"></div><div class="dpack-body">' + (art() ? '<img src="' + esc(art()) + '" alt="">' : '<span class="dpack-mark">' + icon(D.KIND_ICONS[kind()] || 'cards-three') + '</span>') +
             '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + packs() + ' pacotes</div></div>');
         put($('[data-r="problem"]'), problem() ? '<p class="small muted m0">' + problem() + '</p>' : '');
         form.querySelectorAll('[type="submit"]').forEach(el => { el.disabled = !!problem(); });
+        steps();
         const seconds = Number(form.elements.pick_seconds.value), seg = form.querySelector('[name="pick_seconds"]:checked');
         // Teto do tempo das escolhas: 15 cartas por pacote, com o prazo caindo ate um terco
         let most = 0;
@@ -193,6 +254,8 @@
     });
     form.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches('[data-search]')) event.preventDefault(); });
     form.addEventListener('click', event => {
+        const opener = event.target.closest('[data-open]');
+        if (opener) { go(opener.dataset.open, !opener.closest('h2')); return; }
         const el = event.target.closest('[data-set],[data-slot],[data-tribe],[data-draw],[data-span],[data-theme],[data-mana],[data-eras],[data-mix]');
         if (!el) return;
         const d = el.dataset;

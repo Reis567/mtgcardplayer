@@ -239,7 +239,7 @@
     const SKELETON = {};
     SKELETON.waiting = '<main class="page dw"><a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a>' +
         '<section class="panel dw-hero"><div class="dw-art" data-r="art"></div><div class="dw-what" data-r="what"></div><div class="dw-go" data-r="action"></div></section>' +
-        '<ol class="dw-steps" data-r="steps"></ol>' +
+        '<ol class="dw-steps" data-r="steps"></ol><div data-r="surprises"></div>' +
         '<div class="dw-cols"><section class="panel dw-people"><div data-r="count"></div><ul class="dw-seats" data-r="seats"></ul><div data-r="invite"></div></section>' +
         '<aside class="dw-side"><div data-r="settings"></div><div class="dw-foot" data-r="foot"></div></aside></div></main>';
 
@@ -291,6 +291,10 @@
         ];
         put(part('steps'), steps.map((s, i) => '<li><i>' + (i + 1) + '</i><span><b>' + s[0] + '</b>' + s[1] + '</span></li>').join(''));
 
+        const maybe = e.surprises || [], chance = cfg.chance || 25;
+        put(part('surprises'), maybe.length ? '<section class="panel dw-maybe"><h2>Surpresas ligadas</h2><p class="muted">' + (chance >= 100 ? 'Nesta mesa todas acontecem.' : 'Cada uma tem ' + chance + '% de chance' + (maybe.length > 2 ? ', e saem no máximo duas' : '') + '. Só se descobre na hora.') + '</p><ul>' +
+            maybe.map(s => '<li>' + icon(s.icon) + '<span><b>' + esc(s.label) + '</b><small>' + esc(s.when) + '</small>' + esc(s.text) + '</span></li>').join('') + '</ul></section>' : '');
+
         put(part('count'), '<div class="dw-head"><h2>Na mesa <span class="num">' + people + ' de ' + e.seats + '</span></h2>' + (mine && mine.is_host && empty ?
             '<label class="switch"><input type="checkbox" data-bots' + (e.fill_bots ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Completar com bots</span></label>' : '') + '</div>');
 
@@ -336,7 +340,7 @@
 
     function drawDrafting(prev) {
         const e = state.event, pack = state.pack;
-        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? ((state.event.config || {}).double ? '' : 'Escolha ') + pack.pick + ' de ' + pack.total + ((state.event.config || {}).double && pack.cards.length > 1 ? (pack.pick % 2 ? ', leve duas' : ', leve mais uma') : '') : 'Esperando pacote') + '</small>');
+        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? ((state.event.config || {}).double ? '' : 'Escolha ') + pack.pick + ' de ' + pack.total + ((state.event.config || {}).double && pack.cards.length > 1 ? (pack.pick % 2 ? ', leve duas' : ', leve mais uma') : '') : 'Esperando pacote') + (pack && pack.golden ? ' <em class="d-golden">' + icon('star') + ' Dourado</em>' : pack && pack.blind ? ' <em class="d-golden">' + icon('eye-closed') + ' Às cegas</em>' : '') + '</small>');
         drawRing();
         drawPool();
         drawFilters();
@@ -348,6 +352,8 @@
         if (key !== packKey || !part('pack')._drawn) {
             packKey = key;
             part('pack')._drawn = true;
+            if (pack && pack.golden) once1('dourado', 'Pacote dourado! Este só tem raras e míticas.');
+            if (pack && pack.blind) once1('cegas' + pack.number, 'Rodada às cegas: você só vê a cor e o custo. A carta aparece depois de escolhida.');
             tips = null;
             D.settle();
             D.closeZoom();            // a carta aberta era do pacote que ja passou
@@ -360,6 +366,9 @@
         else if (!opening && pack.selected && !selected && pack.cards.some(c => c.token === pack.selected)) { selected = pack.selected; markSelected(); }
         drawConfirm();
     }
+
+    /* Aviso que aparece uma vez so por draft, mesmo recarregando a pagina */
+    function once1(key, text) { if (load('aviso:' + key, 0)) return; save('aviso:' + key, 1); UI.toast(text, 'info', 6000); }
 
     function noticeAuto(prev) {
         const autos = state.pool.filter(card => card.auto);
@@ -437,16 +446,17 @@
         setTimeout(reveal, 380);
     }
 
+    const hiddenName = card => 'Carta virada, ' + (D.colorsOf(card).map(c => NAMES[c].toLowerCase()).join(' e ') || 'sem cor') + (card.mana_cost ? ', custo ' + (card.cmc || 0) : ', sem custo');
     let dealTimer = 0;
     function drawCards(pack, dealing) {
-        const list = pack.cards.slice().sort(D.byRarity);
+        const list = pack.blind ? pack.cards.slice() : pack.cards.slice().sort(D.byRarity);
         const last = list.length - 1;
         const host = part('pack');
-        put(host, '<div class="d-grid ' + (dealing ? 'is-dealing' : 'is-in') + '" role="listbox" aria-label="Cartas do pacote" style="--n:' + list.length + '">' + list.map((card, i) => {
+        put(host, '<div class="d-grid ' + (dealing ? 'is-dealing' : 'is-in') + (pack.golden ? ' is-golden' : '') + '" role="listbox" aria-label="Cartas do pacote" style="--n:' + list.length + '">' + list.map((card, i) => {
             const rare = card.rarity === 'rare' || card.rarity === 'mythic';
             // A rara ocupa o primeiro lugar e vira por ultimo; as outras viram de tras para a frente
             const wait = rare && i < 3 ? last * 55 + 420 + i * 260 : (last - i) * 55;
-            return '<button type="button" class="dc ' + (rare ? 'is-rare' : '') + '" role="option" aria-selected="false" data-card="' + esc(card.token) + '" data-pick="' + esc(card.token) + '" aria-label="' + esc(card.name) + ', ' + (D.RARITY[card.rarity] || '') + '"' +
+            return '<button type="button" class="dc ' + (rare ? 'is-rare' : '') + '" role="option" aria-selected="false"' + (card.blind ? '' : ' data-card="' + esc(card.token) + '"') + ' data-pick="' + esc(card.token) + '" aria-label="' + (card.blind ? hiddenName(card) : esc(card.name) + ', ' + (D.RARITY[card.rarity] || '')) + '"' +
                 (dealing ? ' style="--wait:' + wait + 'ms"' : '') + '>' + D.face(card) + (dealing ? '<span class="dc-back">' + icon('cards-three') + '</span>' : '') +
                 (card.back_image ? '<span class="dc-two" title="Tem verso">' + icon('arrows-clockwise') + '</span>' : '') + '</button>';
         }).join('') + '</div>' + (pack.gone && pack.gone.length ? '<p class="d-wheel">' + icon('arrows-clockwise') + '<span>Este pacote já passou por você. Desde então levaram: ' + esc(pack.gone.map(name => name.split(' // ')[0]).join(', ')) + '.</span></p>' : ''));
@@ -491,7 +501,7 @@
     }
 
     /* Dica: as tres cartas que o servidor pegaria, com o motivo escrito */
-    function askTips() { if (state.pack && !opening) send({ type: 'hint' }); }
+    function askTips() { if (state.pack && !opening && !state.pack.blind) send({ type: 'hint' }); }
     function markTips() {
         root.querySelectorAll('[data-pick]').forEach(el => {
             const tip = tipsOn && tips && tips.cards[el.dataset.pick];
@@ -523,11 +533,15 @@
         const lamp = '<button type="button" class="btn btn-icon d-lamp" data-do="tips" aria-pressed="' + !!tipsOn + '" aria-label="Dica do servidor" title="' + (tipsOn ? 'Esconder as dicas' : 'Mostrar dicas') + '">' + icon('lightbulb') + '</button>' +
             '<button type="button" class="btn btn-icon dh-filter is-low" data-do="filters" aria-label="Filtros" aria-expanded="' + filtersOpen + '" aria-pressed="' + (filtering() > 0) + '">' + icon('funnel') + (filtering() ? '<span class="num">' + filtering() + '</span>' : '') + '</button>';
         const back = state.pack.back && state.pack.pick <= state.seats.length ? '<small class="d-comeback">Este pacote volta para você com ' + state.pack.back + (state.pack.back === 1 ? ' carta.' : ' cartas.') + '</small>' : '';
-        put(bar, size + lamp + (card
+        put(bar, size + lamp + (card && card.blind
+            ? '<p class="d-chosen is-blind">' + icon('eye-closed') + '<span><b>Carta virada</b><small>' + (UI.mana(card.mana_cost) || 'Sem custo') + '</small></span></p>' +
+              '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (sent ? ' Escolhendo' : ' Escolher') + '</button>'
+            : card
             ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (said ? esc(said.why) : UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
               '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (sent ? ' Escolhendo' : ' Escolher') + '</button>'
             : state.me && state.me.auto ? '<p class="d-tip"><b>O servidor está escolhendo por você.</b> Marque uma carta para voltar.</p>'
             : said ? '<p class="d-tip"><b>Sugestão: ' + esc(D.short(D.cards.get(best) || {})) + '.</b> <span>' + esc(said.why.charAt(0).toUpperCase() + said.why.slice(1)) + '.</span></p>'
+            : state.pack.blind ? '<p class="d-tip"><b>Às cegas.</b> Escolha pela cor e pelo custo.</p>'
             : '<p class="d-tip"><span class="for-mouse">Clique para marcar, clique duplo para escolher.</span><span class="for-touch">Toque na carta que você quer levar.</span>' + back + '</p>'));
     }
 
@@ -614,7 +628,7 @@
         if (state.event.paused_by) { if (clock) clock.hidden = true; return; }
         root.querySelectorAll('[data-until]').forEach(el => {
             const until = Number(el.dataset.until), rest = until ? Math.max(0, Math.ceil((until - Date.now() - skew) / 1000)) : 0;
-            el.textContent = until ? rest + ' s' : '';
+            el.textContent = !until ? '' : rest >= 60 ? Math.floor(rest / 60) + ':' + String(rest % 60).padStart(2, '0') : rest + ' s';
         });
         if (!clock) return;
         const deadline = phase === 'building' ? state.build_deadline : state.pack && state.pack.deadline;
@@ -670,9 +684,14 @@
             else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { const kind = build.auto; build.auto = false; build.tab = 'main'; UI.toast(kind === 'complete' ? 'Deck completo, com as suas cartas dentro. Confira o que entrou.' : 'Deck montado. Se não gostar, toque em Desfazer.', 'ok'); } }
         }
         paintBuild(prev);
+        drawGift();
+        drawSwap();
+        if (state.golden_pack) once1('dourado', state.event.config.same ? 'O pacote ' + state.golden_pack + ' de vocês era o dourado: só raras e míticas.' : 'Um dos seus pacotes era o dourado: o de número ' + state.golden_pack + ' veio só com raras e míticas.');
     }
     function adopt(server) { build.main = (server.main || []).slice(); build.basics = Object.assign(zero(), server.basics); clean(); }
-    function clean() { const pool = new Set(state.pool.map(card => card.token)); build.main = build.main.filter((token, i, all) => pool.has(token) && all.indexOf(token) === i); }
+    /* Presente de grego: a carta recebida nao sai do deck */
+    const gifted = () => (state.gift && state.gift.done && state.gift.token) || '';
+    function clean() { const pool = new Set(state.pool.map(card => card.token)); build.main = build.main.filter((token, i, all) => pool.has(token) && all.indexOf(token) === i); if (gifted() && build.main.indexOf(gifted()) === -1) build.main.push(gifted()); }
     function saved() { build.dirty = false; build.inflight = ''; save('build', null); }
 
     function change(edit, keep) {
@@ -721,18 +740,19 @@
         const locked = me() && me().deck_ready, groups = D.group(cards, buildBy).filter(g => g.cards.length || (buildBy === 'cost' && !build.full));
         return groups.map(g => '<div class="db-col ' + (g.cards.length ? '' : 'is-empty') + '"><h3>' + esc(g.name) + ' <span class="num">' + (g.cards.length || '') + '</span></h3><div class="db-pile">' +
             g.cards.map(card => '<div class="db-card dc" tabindex="0" role="button" ' + (locked ? '' : 'draggable="true" ') + 'data-card="' + esc(card.token) + '" data-move="' + esc(card.token) + '" aria-label="' + esc(card.name) + (where === 'main' ? ', tirar do deck' : ', pôr no deck') + '">' + D.face(card) +
-                (stars.has(card.token) ? '<span class="db-star" title="Uma das mais fortes da sua pilha">' + icon('star') + '</span>' : '') + '</div>').join('') + '</div></div>').join('');
+                (stars.has(card.token) ? '<span class="db-star" title="Uma das mais fortes da sua pilha">' + icon('star') + '</span>' : '') + (card.token === gifted() ? '<span class="db-locked" title="Presente de ' + esc(state.gift.from) + ': não sai do deck">' + icon('lock') + '</span>' : '') + '</div>').join('') + '</div></div>').join('');
     }
     function rows(cards, where, stars) {
         return D.group(cards, buildBy).filter(g => g.cards.length).map(g => '<h3>' + esc(g.name) + ' <span class="num">' + g.cards.length + '</span></h3>' + g.cards.map(card =>
             row(card, (stars.has(card.token) ? '<span class="db-star" title="Uma das mais fortes da sua pilha">' + icon('star') + '</span>' : '') +
-                '<button type="button" class="btn btn-icon btn-sm" data-move="' + esc(card.token) + '" aria-label="' + (where === 'main' ? 'Tirar do deck' : 'Pôr no deck') + '">' + icon(where === 'main' ? 'minus' : 'plus') + '</button>')).join('')).join('');
+                (card.token === gifted() ? '<span class="db-locked">' + icon('lock') + '</span>' : '') + '<button type="button" class="btn btn-icon btn-sm" data-move="' + esc(card.token) + '" aria-label="' + (where === 'main' ? 'Tirar do deck' : 'Pôr no deck') + '">' + icon(where === 'main' ? 'minus' : 'plus') + '</button>')).join('')).join('');
     }
 
     /* Deck vazio: por onde comecar. As combinacoes vem do servidor, com esta pilha */
     function firstSteps() {
         if (!build.pairs) return '<div class="db-start"><p class="db-empty">Vendo quais cores rendem mais com as suas cartas.</p></div>';
-        return '<div class="db-start"><h3>Comece pelas cores</h3><p>Estas são as combinações mais fortes da sua pilha. Veja as cartas e escolha você, ou deixe o servidor montar. Tudo pode ser desfeito.</p><div class="db-pairs">' + build.pairs.map(p =>
+        const gift = gifted() && D.cards.get(gifted());
+        return '<div class="db-start">' + (gift ? '<div class="db-gift" data-card="' + esc(gift.token) + '">' + (gift.image ? '<img src="' + esc(UI.art(gift.image)) + '" alt="">' : '') + '<p><b>Presente de ' + esc(state.gift.from) + ': ' + esc(D.short(gift)) + '</b>Essa carta já está no deck e não pode sair.</p></div>' : '') + '<h3>Comece pelas cores</h3><p>Estas são as combinações mais fortes da sua pilha. Veja as cartas e escolha você, ou deixe o servidor montar. Tudo pode ser desfeito.</p><div class="db-pairs">' + build.pairs.map(p =>
             '<article class="db-pair"><div class="db-pair-art">' + p.best.map(token => { const card = D.cards.get(token); return card ? '<span data-card="' + esc(token) + '">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<small>' + esc(D.short(card)) + '</small></span>' : ''; }).join('') + '</div>' +
             '<h4>' + p.colors.split('').map(c => UI.mana('{' + c + '}', 'mana-lg')).join('') + ' ' + p.colors.split('').map(c => NAMES[c]).join(' e ') + (p.first ? '<em>Sugestão</em>' : '') + '</h4>' +
             '<p>' + (p.missing ? (p.missing === 1 ? 'Falta 1 carta' : 'Faltam ' + p.missing + ' cartas') + ' para fechar o deck' : p.playables + ' cartas para escolher') + '. No deck: ' + plural(p.creatures, 'criatura', 'criaturas') + ' e ' + plural(p.removal, 'remoção', 'remoções') + '.</p>' +
@@ -787,10 +807,11 @@
         const small = window.innerWidth <= 760;
         const main = mainCards(), on = new Set(build.main), side = state.pool.filter(card => !on.has(card.token));
         const lands = basicsTotal(), total = main.length + lands, missing = MIN - total, mine = me(), ready = !!(mine && mine.deck_ready);
-        if (!main.length && !build.asked && !ready) { build.asked = true; send({ type: 'advice' }); }
+        const bare = !main.some(card => card.token !== gifted());
+        if (bare && !build.asked && !ready) { build.asked = true; send({ type: 'advice' }); }
         const stars = strong(), shown = side.filter(fits), old = places();
         root.classList.toggle('is-ready', ready);
-        root.classList.toggle('is-bare', !main.length);
+        root.classList.toggle('is-bare', bare);
         root.dataset.tab = build.tab;
 
         put(part('title'), '<b>Monte o seu deck</b><small>' + (build.dirty ? 'Guardando' : 'Guardado') + '</small>');
@@ -803,7 +824,7 @@
         put(part('tabs'), [['main', 'Deck', total], ['side', 'Sua pilha', side.length], ['info', 'Terrenos', null]].map(t => '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (build.tab === t[0]) + '">' + t[1] + (t[2] == null ? '' : ' <span class="num">' + t[2] + '</span>') + '</button>').join(''));
 
         put(part('mainhead'), '<h2>No deck <span class="num">' + total + '</span></h2>' + (lands ? '<span class="db-lands">' + D.COLORS.filter(c => build.basics[c]).map(c => '<span title="' + D.BASICS[c] + '"><b class="num">' + build.basics[c] + '</b>' + UI.mana('{' + c + '}') + '</span>').join('') + '</span>' : '') +
-            (main.length && !ready ? '<button type="button" class="btn btn-quiet btn-sm" data-do="empty">' + icon('broom') + ' Esvaziar</button>' : ''));
+            (!bare && !ready ? '<button type="button" class="btn btn-quiet btn-sm" data-do="empty">' + icon('broom') + ' Esvaziar</button>' : ''));
         const hidden = side.length - shown.length;
         put(part('sidehead'), '<h2>Sua pilha <span class="num">' + side.length + '</span></h2>' + (hidden ? '<span class="db-hidden">' + plural(hidden, 'escondida', 'escondidas') + ' pelo filtro <button type="button" class="btn btn-quiet btn-sm" data-do="unfilter">' + icon('x') + ' Limpar</button></span>' : ''));
         put(part('chips'), D.COLORS.map(c => '<button type="button" class="db-chip" data-color="' + c + '" aria-pressed="' + (build.colors.indexOf(c) !== -1) + '" title="Mostrar só o que dá para jogar com as cores marcadas" aria-label="' + NAMES[c] + '">' + UI.mana('{' + c + '}') + '<span class="num">' + side.filter(card => !D.isLand(card) && D.colorsOf(card).indexOf(c) !== -1).length + '</span></button>').join('') + '<span class="db-chips-gap"></span>' +
@@ -819,7 +840,7 @@
             host.style.setProperty('--n', buildBy === 'cost' ? 7 : Math.max(1, groups));
             if (put(host, list.length ? (small ? rows(list, name, stars) : stack(list, name, stars)) : empty)) { changed = true; host.scrollLeft = at[0]; host.scrollTop = at[1]; }
         };
-        zone('main', main, ready ? '' : firstSteps());
+        zone('main', bare && !ready ? [] : main, ready ? '' : firstSteps());
         zone('side', shown, '<p class="db-empty">' + (side.length ? 'Nenhuma carta da pilha passa por esse filtro.' : 'Todas as cartas estão no deck.') + '</p>');
         if (changed) {
             if (build.follow) { const el = root.querySelector('.db-body [data-move="' + CSS.escape(build.follow) + '"]'); if (el && el.getBoundingClientRect().width && !small) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
@@ -849,10 +870,59 @@
                 '<button type="button" class="btn btn-primary btn-lg btn-block" data-do="ready"' + (missing > 0 ? ' disabled' : '') + '>' + icon('check') + (missing > 0 ? (missing === 1 ? ' Falta 1 carta' : ' Faltam ' + missing + ' cartas') : ' Pronto para jogar') + '</button>');
     }
 
+    /* Uma etapa que cobre a montagem inteira: escolher o presente, ou ver quem trocou de deck */
+    function stage(name, html) {
+        let box = root.querySelector('.d-stage[data-stage="' + name + '"]');
+        if (!html) { if (box) box.remove(); return false; }
+        if (!box) { box = document.createElement('div'); box.className = 'd-stage'; box.dataset.stage = name; root.appendChild(box); }
+        const top = box.scrollTop, fresh = put(box, html);
+        box.scrollTop = top;
+        return fresh;
+    }
+    const countdown = until => until ? '<p class="d-stage-clock">' + icon('timer') + ' <b class="num" data-until="' + until + '"></b></p>' : '';
+    const bigCard = (card, attrs, extra) => '<button type="button" class="dc" data-card="' + esc(card.token) + '" ' + attrs + ' aria-label="' + esc(card.name) + '">' + D.face(card) + (extra || '') + '</button>';
+
+    function drawGift() {
+        const g = state.gift, old = build.giftOpen;
+        build.giftOpen = !!(g && !g.done);
+        if (!g || g.done) {
+            stage('gift', '');
+            const card = g && g.token && D.cards.get(g.token);
+            if (card && old) UI.toast(g.from + ' deu ' + D.short(card) + ' a você. Ela já está no deck e não pode sair.', 'info', 7000);
+            return;
+        }
+        if (g.given) {
+            const card = D.cards.get(g.given);
+            stage('gift', '<div class="d-stage-in is-short">' + countdown(g.until) + '<h1>Presente escolhido</h1>' + (card ? '<div class="d-stage-one">' + bigCard(card, 'tabindex="-1"') + '</div>' : '') +
+                '<p>' + esc(g.to) + ' vai ter de usar essa carta. Falta escolher: ' + esc(g.waiting.join(', ')) + '.</p></div>');
+            return;
+        }
+        if (!state.pool.some(card => card.token === build.gift)) build.gift = '';
+        const list = state.pool.filter(card => !D.isLand(card)).sort((a, b) => (a.score || 0) - (b.score || 0)), chosen = build.gift && D.cards.get(build.gift);
+        stage('gift', '<div class="d-stage-in">' + countdown(g.until) + '<h1>Presente de grego</h1><p>Escolha uma carta da sua pilha para ' + esc(g.to) + ', que terá de usá-la no deck. Ela sai da sua pilha. ' + esc(g.from) + ' está escolhendo uma para você.</p>' +
+            '<div class="d-stage-grid">' + list.map(card => bigCard(card, 'data-gift="' + esc(card.token) + '" aria-pressed="' + (card.token === build.gift) + '"')).join('') + '</div></div>' +
+            '<footer class="d-stage-foot"><span>' + (chosen ? '<b>' + esc(D.short(chosen)) + '</b> vai para ' + esc(g.to) + '. Não dá para voltar atrás.' : 'As mais fracas estão no começo.') + '</span><button type="button" class="btn btn-primary btn-lg" data-do="give"' + (chosen ? '' : ' disabled') + '>' + icon('bomb') + ' Dar de presente</button></footer>');
+    }
+
+    function drawSwap() {
+        const s = state.swap;
+        if (!s) { stage('swap', ''); return; }
+        const a = state.seats.find(seat => seat.position === s.a), b = state.seats.find(seat => seat.position === s.b);
+        const other = s.mine ? (state.me.position === s.a ? b : a) : null, deck = s.deck;
+        if (deck) D.remember(deck.cards);
+        const cards = deck ? D.group(deck.cards, 'cost').reduce((all, group) => all.concat(group.cards), []) : [];
+        stage('swap', '<div class="d-stage-in' + (deck ? '' : ' is-short') + '">' + countdown(s.until) + '<h1>Troca surpresa de deck</h1>' +
+            '<div class="d-stage-pair"><span>' + UI.avatar(a, 'lg') + '<b>' + (other === b ? 'Você' : nick(a)) + '</b></span>' + icon('swap') + '<span>' + UI.avatar(b, 'lg') + '<b>' + (other === a ? 'Você' : nick(b)) + '</b></span></div>' +
+            (other ? '<p>O sorteio pegou você. Você joga o torneio inteiro com o deck de ' + nick(other) + ', e ' + nick(other) + ' joga com o seu. Este é o seu deck agora:</p>' : '<p>O sorteio pegou os dois, que jogam o torneio com o deck do outro. O seu continua com você. Eles têm até 2 minutos para conhecer o deck novo.</p>') +
+            (deck ? '<p class="d-stage-lands">' + D.COLORS.filter(c => deck.basics[c]).map(c => '<span><b class="num">' + deck.basics[c] + '</b> ' + UI.mana('{' + c + '}', 'mana-lg') + '</span>').join('') + '</p><div class="d-stage-grid">' + cards.map(card => bigCard(card, 'data-look="' + esc(card.token) + '"')).join('') + '</div>' : '') + '</div>' +
+            (other ? '<footer class="d-stage-foot"><span>' + (s.ok ? 'Esperando ' + nick(other) + '.' : 'O torneio começa quando os dois estiverem prontos.') + '</span>' + (s.ok ? '' : '<button type="button" class="btn btn-primary btn-lg" data-do="swap-ok">' + icon('check') + ' Já vi, vamos jogar</button>') + '</footer>' : ''));
+    }
+
     function move(token, to) {
         const inMain = build.main.indexOf(token) !== -1;
         const target = to || (inMain ? 'side' : 'main');
         if ((target === 'main') === inMain) return;
+        if (inMain && token === gifted()) { UI.toast('Presente de ' + state.gift.from + ': essa carta fica no deck.', 'info', 3500); return; }
         D.settle();
         build.follow = token;
         change(() => { if (inMain) build.main = build.main.filter(t => t !== token); else build.main.push(token); });
@@ -1026,7 +1096,9 @@
             build.auto = 'complete';
             send({ type: 'complete' });
         }),
-        empty: () => change(() => { setAutoLands(true); build.main = []; build.basics = zero(); }),
+        empty: () => change(() => { setAutoLands(true); build.main = []; build.basics = zero(); clean(); }),
+        give: () => guard('give', () => { if (build.gift) send({ type: 'gift', token: build.gift }); }),
+        'swap-ok': () => guard('swap-ok', () => send({ type: 'swap_seen' })),
         full: () => { build.full = !build.full; setPref('inteiras', build.full); paintBuild(); },
         stars: () => { tipsOn = !tipsOn; setPref('dica', tipsOn); paintBuild(); },
         unfilter: () => { build.colors = []; build.kinds = []; build.facets = {}; build.find = ''; if ($('[data-find]')) $('[data-find]').value = ''; refilter(); },
@@ -1038,19 +1110,20 @@
 
     function look(token) {
         const card = D.cards.get(token);
-        if (!card) return;
+        if (!card || card.blind) return;
         const actions = [];
         if (phase === 'drafting' && state.pack && state.pack.cards.some(c => c.token === token)) actions.push({ label: 'Escolher', icon: 'check', primary: true, run: () => pick(token) });
-        if (phase === 'building' && !(me() && me().deck_ready)) { const inMain = build.main.indexOf(token) !== -1; actions.push({ label: inMain ? 'Tirar do deck' : 'Pôr no deck', icon: inMain ? 'minus' : 'plus', primary: true, run: () => move(token) }); }
+        if (phase === 'building' && !(me() && me().deck_ready) && !(state.gift && !state.gift.done)) { const inMain = build.main.indexOf(token) !== -1; actions.push({ label: inMain ? 'Tirar do deck' : 'Pôr no deck', icon: inMain ? 'minus' : 'plus', primary: true, run: () => move(token) }); }
         D.zoom(card, actions);
     }
 
     root.addEventListener('click', event => {
-        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use],[data-facet]');
+        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use],[data-facet],[data-gift]');
         if (endDeal()) return;                       // clicar durante a revelacao so apressa a revelacao
         if (!el || el.disabled) return;
         const d = el.dataset;
         if (d.do) ACTIONS[d.do]();
+        else if (d.gift) { build.gift = d.gift; drawGift(); }
         else if (d.set) { if (el.getAttribute('aria-pressed') !== 'true') send({ type: 'configure', [d.set]: d.set === 'bot_level' ? d.value : Number(d.value) }); }
         else if (d.nudge) send({ type: 'nudge', position: Number(d.nudge) });
         else if (d.push) send({ type: 'push', position: Number(d.push) });

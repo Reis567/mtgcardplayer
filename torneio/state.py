@@ -74,6 +74,8 @@ def state_for(t, player):
                     mine['chooser'] = match.stage['chooser'] == side
                     mine['choice'] = match.stage.get('choice', '')
                     mine['swapped'] = side in match.builds
+                if match.status in ('playing', 'between'):
+                    mine['rematch'] = service.decks_swapped(t, match)
         rounds.append({'number': rnd.number, 'finished': bool(rnd.finished_at), 'matches': rows})
     table = [{
         'entrant': row['id'], 'rank': row['rank'], 'tied': row['tied'], 'points': row['points'], 'wins': row['wins'],

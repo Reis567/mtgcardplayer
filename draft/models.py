@@ -59,6 +59,8 @@ class DraftEvent(models.Model):
     mode = models.CharField(max_length=10, default='draft')
     # De teste: fora das listas dos outros e do historico; apagado com tudo depois de service.TEST_HOURS
     test = models.BooleanField(default=False)
+    # Surpresas sorteadas (draft/surprises.py). SEGREDO: a tela so recebe o que ja aconteceu
+    fate = models.JSONField(default=dict, blank=True)
     next = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='previous')   # "de novo com o mesmo grupo"
 
     created_at = models.DateTimeField(auto_now_add=True)

@@ -32,6 +32,8 @@ class Tournament(models.Model):
     ended_early = models.BooleanField(default=False)
     # O draft ja foi avisado do fim (se o aviso falhar, e tentado de novo)
     draft_told = models.BooleanField(default=False)
+    # Surpresa do draft: em 1 a 1, os dois jogam a terceira partida com o deck do outro
+    swap_decider = models.BooleanField(default=False)
     # Sobe a cada mudanca: a tela descarta estado mais velho que o que ja mostrou
     version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

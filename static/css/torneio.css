@@ -162,3 +162,7 @@
     .tn-card-main { flex: 1 1 100%; }
     .tn-card .btn { margin-left: auto; }
 }
+.tn-lists.is-one { grid-template-columns: minmax(0, 1fr); }
+.tn-lists.is-one ul { columns: 2; column-gap: 40px; }
+.tn-lists.is-one li { break-inside: avoid; }
+@media (max-width: 760px) { .tn-lists.is-one ul { columns: 1; } }

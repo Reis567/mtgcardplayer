@@ -64,6 +64,8 @@ ACTIONS = {
     'push': lambda event, player, data: service.push_seat(event, player, _number(data.get('position'))),
     'again': lambda event, player, data: service.again(event, player),
     'hint': lambda event, player, data: service.hint(_seat(event, player)),
+    'gift': lambda event, player, data: service.give(_seat(event, player), data.get('token')),
+    'swap_seen': lambda event, player, data: service.swap_seen(_seat(event, player)),
     'advice': lambda event, player, data: service.advice(_seat(event, player)),
     'ready': lambda event, player, data: service.set_ready(_seat(event, player), data.get('ready', True) is not False),
 }

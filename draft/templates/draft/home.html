@@ -4,13 +4,7 @@
 
 {% block content %}
 <main class="page">
-    <div class="page-head"><h1>Draft e selado</h1>{% if decks_count %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks de draft</a>{% endif %}</div>
-    <ol class="dn-steps">
-        <li><b>Abra o pacote</b><span>Escolha uma carta e passe o resto. Todo mundo escolhe ao mesmo tempo, até os pacotes acabarem.</span></li>
-        <li><b>Monte o deck</b><span>Com as cartas que pegou, faça um deck de 40. Os terrenos básicos são grátis.</span></li>
-        <li><b>Jogue o torneio</b><span>Partidas de um contra um, com 20 de vida, contra quem está com pontuação parecida.</span></li>
-    </ol>
-
+    <div class="page-head"><div><h1>Draft e selado</h1><details class="dn-how"><summary>{% icon 'question' %} Como funciona</summary><ol><li><b>Escolham as cartas.</b> Cada um abre um pacote, fica com uma carta e passa o resto.</li><li><b>Montem o deck.</b> São 40 cartas, com terrenos básicos grátis.</li><li><b>Joguem o torneio.</b> Partidas de um contra um, com 20 de vida.</li></ol></details></div>{% if decks_count %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks de draft</a>{% endif %}</div>
     {% if invites %}
     <section class="dn-row" style="margin:0 0 34px">
         <h2>Seu grupo quer jogar de novo</h2>
@@ -20,7 +14,8 @@
     {% if mine %}
     <section class="dn-row" style="margin:0 0 34px">
         <h2>Seus drafts em andamento</h2>
-        <div class="dn-list">{% for item in mine %}{% include 'draft/_item.html' %}{% endfor %}</div>
+        <div class="dn-list">{% for item in mine|slice:":3" %}{% include 'draft/_item.html' %}{% endfor %}</div>
+        {% if mine|length > 3 %}<details class="dn-how"><summary>{% icon 'caret-down' %} Ver os outros {{ mine|slice:"3:"|length }}</summary><div class="dn-list" style="margin-top:12px">{% for item in mine|slice:"3:" %}{% include 'draft/_item.html' %}{% endfor %}</div></details>{% endif %}
     </section>
     {% endif %}
     {% if open_drafts %}
@@ -34,40 +29,82 @@
     <form id="draft-new" action="{% url 'draft_create' %}" method="post">
         {% csrf_token %}
         <div class="dn">
-            <div>
-                <div class="dn-modes" role="radiogroup" aria-label="Jeito de jogar">
-                    <label class="dn-mode"><input type="radio" name="mode" value="draft" checked>{% icon 'arrows-clockwise' %}<span><b>Draft</b><small>Escolha uma carta por vez e passe o pacote. O deck nasce das suas escolhas. Melhor com 4 lugares ou mais.</small></span></label>
-                    <label class="dn-mode"><input type="radio" name="mode" value="double">{% icon 'copy' %}<span><b>Escolha dupla</b><small>Leve duas cartas de cada pacote antes de passar. Mais rápido, bom para 2 a 4 pessoas.</small></span></label>
-                    <label class="dn-mode"><input type="radio" name="mode" value="sealed">{% icon 'archive' %}<span><b>Selado</b><small>Abra os seus pacotes e monte o deck na hora. Bom para 2 ou 3 pessoas e para quem nunca fez draft.</small></span></label>
-                    <label class="dn-mode"><input type="radio" name="mode" value="mirror">{% icon 'scales' %}<span><b>Selado espelho</b><small>Todo mundo abre exatamente as mesmas cartas. Sem sorte: vence quem montar melhor.</small></span></label>
-                </div>
-                <div class="dn-kinds" role="radiogroup" aria-label="Tipo de draft">
-                    {% for kind in kinds %}
-                    <label class="dn-kind"><input type="radio" name="kind" value="{{ kind.kind }}"{% if kind.kind == first_kind %} checked{% endif %}>{% icon kind.icon %}<b>{{ kind.label }}</b><small>{{ kind.hint }}</small></label>
-                    {% endfor %}
-                </div>
-                <section class="dn-choice" data-r="choice" aria-live="off"></section>
-                <section data-r="refine" aria-label="Quais cartas entram"></section>
+            <div class="dn-flow">
+                {# Quatro passos, um aberto por vez. O passo fechado mostra o que esta valendo, entao nada fica escondido. #}
+                <section class="dn-step is-open" data-step="mode">
+                    <h2><button type="button" data-open="mode" aria-expanded="true"><i>1</i><span>Como as cartas chegam<small data-now="mode"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
+                    <div class="dn-body">
+                        <div class="dn-modes" role="radiogroup" aria-label="Formato">
+                            <label class="dn-mode"><input type="radio" name="mode" value="draft" checked>{% icon 'cards-three' %}<span><b>Draft</b><small>Escolha uma carta de cada pacote e passe o resto. O clássico, para 3 a 8.</small></span></label>
+                            <label class="dn-mode"><input type="radio" name="mode" value="double">{% icon 'copy' %}<span><b>Escolha dupla</b><small>Leve duas cartas antes de passar. Mais rápido, para 2 a 4.</small></span></label>
+                            <label class="dn-mode"><input type="radio" name="mode" value="sealed">{% icon 'archive' %}<span><b>Selado</b><small>Os pacotes são só seus. Bom para começar.</small></span></label>
+                            <label class="dn-mode"><input type="radio" name="mode" value="mirror">{% icon 'scales' %}<span><b>Selado espelho</b><small>Todos abrem as mesmas cartas. Vence quem montar melhor.</small></span></label>
+                        </div>
+                        <button type="button" class="btn dn-next" data-open="cards">Continuar {% icon 'arrow-right' %}</button>
+                    </div>
+                </section>
+                <section class="dn-step" data-step="cards">
+                    <h2><button type="button" data-open="cards" aria-expanded="false"><i>2</i><span>Quais cartas<small data-now="cards"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
+                    <div class="dn-body">
+                        <div class="dn-kinds" role="radiogroup" aria-label="Tipo de carta">
+                            {% for kind in kinds %}
+                            <label class="dn-kind" title="{{ kind.hint }}"><input type="radio" name="kind" value="{{ kind.kind }}"{% if kind.kind == first_kind %} checked{% endif %}>{% icon kind.icon %}<b>{{ kind.label }}</b></label>
+                            {% endfor %}
+                        </div>
+                        <section class="dn-choice" data-r="choice" aria-live="off"></section>
+                        <details class="dn-fine" data-r="fine"><summary>{% icon 'sliders' %}<span>Época, raridade e força<small data-r="fineline"></small></span>{% icon 'caret-down' 'caret' %}</summary><div data-r="refine"></div></details>
+                        <button type="button" class="btn dn-next" data-open="table">Continuar {% icon 'arrow-right' %}</button>
+                    </div>
+                </section>
+                <section class="dn-step" data-step="table">
+                    <h2><button type="button" data-open="table" aria-expanded="false"><i>3</i><span>Mesa e torneio<small data-now="table"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
+                    <div class="dn-body">
+                        <div class="dn-pair">
+                            <div class="dn-set">
+                                <h3>A mesa</h3>
+                                <div class="field"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <label class="switch"><input type="checkbox" name="fill_bots" checked><span class="switch-track"></span><span class="switch-text">Completar com bots<small>Lugar vazio na hora de começar vira bot</small></span></label>
+                                <div class="field" data-r="level"><b>Nível dos bots</b><div class="seg" role="radiogroup" aria-label="Nível dos bots"><label><input type="radio" name="bot_level" value="noob"><span>Iniciante</span></label><label><input type="radio" name="bot_level" value="medio"><span>Médio</span></label><label><input type="radio" name="bot_level" value="bom" checked><span>Bom</span></label><label><input type="radio" name="bot_level" value="hard"><span>Difícil</span></label></div></div>
+                            </div>
+                            <div class="dn-set">
+                                <h3>Os pacotes</h3>
+                                <div class="field" data-r="packs"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador">{% for n in pack_choices %}<label><input type="radio" name="packs" value="{{ n }}"{% if n == 3 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <div class="field" data-r="sealedpacks"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador no selado">{% for n in sealed_choices %}<label><input type="radio" name="sealed_packs" value="{{ n }}"{% if n == 6 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <div class="field"><b data-r="timename">Tempo para escolher</b><div class="seg" role="radiogroup" aria-label="Tempo">{% for t in time_choices %}<label title="{{ t.hint }}"><input type="radio" name="pick_seconds" value="{{ t.value }}"{% if t.value == 60 %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}</div><small class="muted" data-r="time"></small></div>
+                            </div>
+                            <div class="dn-set">
+                                <h3>O torneio</h3>
+                                <div class="field"><b>Cada confronto</b><div class="seg" role="radiogroup" aria-label="Partidas"><label><input type="radio" name="best_of" value="1"><span>Uma partida</span></label><label><input type="radio" name="best_of" value="3" checked><span>Melhor de 3</span></label></div></div>
+                                <div class="field"><b>Rodadas</b><div class="seg" role="radiogroup" aria-label="Torneio"><label title="Até 4 jogadores, todos se enfrentam. Com mais, três rodadas contra quem está com pontuação parecida."><input type="radio" name="rounds" value="" checked><span>Normal</span></label><label title="Cada um enfrenta todos os outros"><input type="radio" name="rounds" value="all"><span>Todos x todos</span></label><label title="Um confronto só por pessoa"><input type="radio" name="rounds" value="one"><span>1 rodada</span></label></div><small class="muted" data-r="rounds"></small></div>
+                            </div>
+                            <div class="dn-set">
+                                <h3>Registro</h3>
+                                <label class="field"><b>Nome</b><input class="input" name="name" maxlength="60" placeholder="Draft de {{ player.nickname }}"></label>
+                                <label class="switch"><input type="checkbox" name="test"><span class="switch-track"></span><span class="switch-text">Só teste<small>Não entra no histórico nem aparece para os outros. Some um dia depois de terminar.</small></span></label>
+                            </div>
+                        </div>
+                        <button type="button" class="btn dn-next" data-open="extra">Continuar {% icon 'arrow-right' %}</button>
+                    </div>
+                </section>
+                <section class="dn-step" data-step="extra">
+                    <h2><button type="button" data-open="extra" aria-expanded="false"><i>4</i><span>Surpresas<small data-now="extra"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
+                    <div class="dn-body">
+                        <p class="dn-lead">Opcional. Ligue as que podem acontecer. O sorteio é no começo, e ninguém fica sabendo o que saiu até a hora.</p>
+                        <div class="dn-surprises">
+                            {% for s in options.surprises %}
+                            <label class="dn-surprise" data-surprise="{{ s.key }}"><input type="checkbox" name="surprise" value="{{ s.key }}">{% icon s.icon %}<span><b>{{ s.label }}</b><em>{{ s.when }}</em><small>{{ s.text }}</small><small class="dn-why" hidden></small></span><span class="switch-track"></span></label>
+                            {% endfor %}
+                        </div>
+                        <div class="field dn-chance" data-r="chance" hidden><b>Chance de cada uma</b><div class="seg" role="radiogroup" aria-label="Chance de cada surpresa">{% for n in options.chances %}<label><input type="radio" name="chance" value="{{ n }}"{% if forloop.first %} checked{% endif %}><span>{% if n == 100 %}Sempre{% else %}{{ n }}%{% endif %}</span></label>{% endfor %}</div><small class="muted" data-r="chanceline"></small></div>
+                    </div>
+                </section>
             </div>
             <aside class="panel dn-go">
                 <div data-r="pack"></div>
-                <div class="field"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
-                <div class="field"><b>Tempo para escolher</b><div class="seg" role="radiogroup" aria-label="Tempo para escolher">{% for t in time_choices %}<label title="{{ t.hint }}"><input type="radio" name="pick_seconds" value="{{ t.value }}"{% if t.value == 60 %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}</div><small class="muted" data-r="time"></small></div>
-                <label class="switch"><input type="checkbox" name="test"><span class="switch-track"></span><span class="switch-text">Só teste<small>Não entra no histórico nem aparece para os outros. É apagado um dia depois de terminar.</small></span></label>
+                <ul class="dn-sum" data-r="sum"></ul>
                 <div data-r="problem"></div>
                 <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'cards-three' %} Criar draft</button>
-                <details>
-                    <summary>Mais opções</summary>
-                    <div class="stack">
-                        <label class="switch"><input type="checkbox" name="fill_bots" checked><span class="switch-track"></span><span class="switch-text">Completar com bots<small>Lugar vazio na hora de começar vira bot</small></span></label>
-                        <div class="field" data-r="level"><b>Nível dos bots</b><div class="seg" role="radiogroup" aria-label="Nível dos bots"><label><input type="radio" name="bot_level" value="noob"><span>Iniciante</span></label><label><input type="radio" name="bot_level" value="medio"><span>Médio</span></label><label><input type="radio" name="bot_level" value="bom" checked><span>Bom</span></label><label><input type="radio" name="bot_level" value="hard"><span>Difícil</span></label></div></div>
-                        <div class="field" data-r="packs"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador">{% for n in pack_choices %}<label><input type="radio" name="packs" value="{{ n }}"{% if n == 3 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
-                        <div class="field" data-r="sealedpacks"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador no selado">{% for n in sealed_choices %}<label><input type="radio" name="sealed_packs" value="{{ n }}"{% if n == 6 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
-                        <div class="field"><b>Torneio</b><div class="seg" role="radiogroup" aria-label="Torneio"><label title="Até 4 jogadores, todos se enfrentam. Com mais, três rodadas contra quem está com pontuação parecida."><input type="radio" name="rounds" value="" checked><span>Normal</span></label><label title="Cada um enfrenta todos os outros"><input type="radio" name="rounds" value="all"><span>Todos x todos</span></label><label title="Um confronto só por pessoa"><input type="radio" name="rounds" value="one"><span>1 rodada</span></label></div><small class="muted" data-r="rounds"></small></div>
-                        <div class="field"><b>Partidas</b><div class="seg" role="radiogroup" aria-label="Partidas"><label><input type="radio" name="best_of" value="1"><span>Uma só</span></label><label><input type="radio" name="best_of" value="3" checked><span>Melhor de 3</span></label></div></div>
-                        <label class="field"><b>Nome do draft</b><input class="input" name="name" maxlength="60" placeholder="Draft de {{ player.nickname }}"></label>
-                    </div>
-                </details>
+                <p class="small muted m0">Depois de criar, você recebe o link para chamar a turma.</p>
             </aside>
         </div>
         <div class="dn-gobar"><span><b data-r="barname"></b><small data-r="barline"></small></span><button type="submit" class="btn btn-primary">Criar draft</button></div>
