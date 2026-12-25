@@ -57,6 +57,10 @@ REAL = {
                       'damage to a player, create a Treasure token.\nEquip {1}', None, None),
     'Sheoldred, the Apocalypse': ('Legendary Creature — Phyrexian Praetor', '{2}{G}{G}', 'Deathtouch\nWhenever you draw a '
                                   'card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.', '4', '5'),
+    'Smothering Tithe': ('Enchantment', '{3}{G}', "Whenever an opponent draws a card, that player may pay {2}. If the player "
+                         "doesn't, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of "
+                         'any color.")', None, None),
+    'Carta sem leitura': ('Enchantment', '{3}{G}', 'Whenever an opponent draws a card, you venture into the unknown.', None, None),
     'Murder': ('Instant', '{1}{G}{G}', 'Destroy target creature.', None, None),
     'Dragon Fodder': ('Sorcery', '{1}{G}', 'Create two 1/1 red Goblin creature tokens.', None, None),
     'Grizzly Bears': ('Creature — Bear', '{1}{G}', '', '2', '2'),
@@ -110,15 +114,18 @@ class TriggerReadingTests(SimpleTestCase):
         uprising = {ready.trigger.event: ready for ready in ready_of("Garruk's Uprising")}
         self.assertEqual(uprising[T.ENTERS].qualifier, ('power', 4, 'greater'))
         self.assertTrue(uprising[T.ENTERS].effects)
-        # "if you control a creature with power 4 or greater": condicao que o bot nao confere, nao aplica
-        self.assertEqual(uprising[T.ENTERS_SELF].effects, ())
+        # "if you control a creature with power 4 or greater": a condicao vai junto do efeito
+        draw = uprising[T.ENTERS_SELF].effects[0]
+        self.assertEqual((draw.kind, draw.need[0].power_min), ('draw', 4))
 
     def test_it_e_a_propria_criatura_so_onde_e_certo(self):
         herald = [ready for ready in ready_of('Herald of War') if ready.trigger.event == T.ATTACKS_SELF]
         self.assertEqual([(ready.it, ready.effects[0].kind, ready.effects[0].on) for ready in herald],
                          [('self', 'counters', 'self')])
         odd = triggers.read('Carta de teste', 'Enchantment', 'Whenever a creature dies, put a +1/+1 counter on it.')
-        self.assertEqual(odd[0].effects, ())
+        self.assertEqual(odd[0].effects, ())                # "it" e a criatura que morreu: nada a fazer com ela
+        other = triggers.read('Carta de teste', 'Enchantment', 'Whenever a creature you control enters, put a +1/+1 counter on it.')
+        self.assertEqual((other[0].it, other[0].effects[0].on), ('subject', 'self'))    # a que entrou, nao a carta de teste
         aimed = triggers.read('Carta de teste', 'Creature — Elf', 'When this creature enters, destroy target artifact. '
                               'Put a +1/+1 counter on it.')
         self.assertEqual(aimed[0].effects, ())
@@ -129,7 +136,8 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertTrue(study.why)
         sheoldred = {ready.trigger.scope: ready for ready in ready_of('Sheoldred, the Apocalypse')}
         self.assertEqual(sheoldred[T.YOU].effects[0].kind, 'gain')
-        self.assertEqual(sheoldred[T.OPPONENTS].effects, ())        # "they lose 2 life": quem e "they" o bot nao le
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in sheoldred[T.OPPONENTS].effects],
+                         [('hurt', 2, 'event')])                    # "they": quem comprou
 
     def test_magica_nao_tem_gatilho_de_campo(self):
         self.assertEqual(triggers.read('Murder', 'Instant', 'Destroy target creature.'), ())
@@ -268,22 +276,27 @@ class TriggerTableTests(BotTableBase):
     def test_gatilho_que_o_bot_nao_le_fica_para_o_humano_uma_vez_por_turno(self):
         self.own(self.bot, 'Rhystic Study')
         self.own(self.bot, 'Sheoldred, the Apocalypse', is_tapped=True)
+        self.own(self.bot, 'Smothering Tithe')
+        self.own(self.bot, 'Carta sem leitura')
         self.turn_of(self.bot)
         self.run_bot()
         # a compra do proprio bot: Sheoldred aplica (ganha 2); nada da Rhystic Study (ninguem conjurou)
         self.assertEqual(self.life(self.bot), 42)
         self.assertEqual(self.triggered(False), [])
-        # o humano compra duas cartas: o "they lose 2 life" da Sheoldred fica para ele aplicar, numa linha so
+        # o humano compra duas cartas: Sheoldred tira 2 de vida por carta; o "pode pagar {2}" do Tithe
+        # vira a pergunta da mesa (PEDIDOS) e a frase que o bot nao le fica para ele, numa linha so
         Game.objects.filter(id=self.game.id).update(active_player_seat=0)
         for _ in range(2):
             self.assertTrue(self.act(self.me, 'draw_card')['success'])
         left = GameAction.objects.filter(game=self.game, data__trigger__applied=False)
         self.assertEqual([row.display_text for row in left],
-                         ['Bot Médio: gatilho para você aplicar (%s comprou carta): Sheoldred, the Apocalypse'
+                         ['Bot Médio: gatilho para você aplicar (%s comprou carta): Carta sem leitura'
                           % self.human.nickname])
         self.assertEqual(left[0].data['todo'],
-                         ['Bot Médio: Sheoldred, the Apocalypse — Whenever an opponent draws a card, they lose 2 life.'])
-        self.assertEqual(self.life(self.me), 40)
+                         ['Bot Médio: Carta sem leitura — Whenever an opponent draws a card, you venture into the unknown.'])
+        taxes = Game.objects.get(id=self.game.id).table_state['pedidos']['tax']
+        self.assertEqual([(item['src']['name'], item['n']) for item in taxes], [('Smothering Tithe', 2)])
+        self.assertEqual(self.life(self.me), 36)
 
     def test_condicao_de_poder_e_conferida_na_carta_que_entrou(self):
         self.own(self.bot, "Garruk's Uprising")
@@ -690,4 +703,4 @@ class EtbOnceTests(BotTableBase):
         unread = {row.data['card']: row.data.get('unread') or [] for row in GameAction.objects.filter(
             game=self.game, action_type='cast_spell', data__bot=True)}
         self.assertEqual(unread, {'Soul Warden': [],
-                                  'Sheoldred, the Apocalypse': ['Whenever an opponent draws a card, they lose 2 life.']})
+                                  'Sheoldred, the Apocalypse': []})
