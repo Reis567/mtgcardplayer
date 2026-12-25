@@ -70,8 +70,18 @@ const AS = (function () {
         return ((gameState && gameState.assist_hints) || {})[id] || {};
     }
 
+    const remAfter = {};     // o que a tela abre depois que um lembrete e aplicado
+    const remMode = {};      // modo escolhido em cada lembrete de "Choose one": {id: numero}
+
+    // Lembrete de "Choose one" com o modo escolhido: os efeitos dele entram no lugar
+    function withMode(item) {
+        if (!Array.isArray(item.modes)) return item;
+        const mode = item.modes[remMode[item.id]];
+        return mode ? Object.assign({}, item, { fx: mode.fx || [], cond: item.cond || mode.cond, notes: (item.notes || []).concat(mode.notes || []) }) : item;
+    }
+
     function reminders() {
-        return (gameState && Array.isArray(gameState.assist_rem)) ? gameState.assist_rem : [];
+        return (gameState && Array.isArray(gameState.assist_rem)) ? gameState.assist_rem.map(withMode) : [];
     }
 
     function plural(count, one, many) {
@@ -437,6 +447,11 @@ const AS = (function () {
             `<button type="button" class="ap-mini${seat === chosen ? ' is-on' : ''}" data-act="${act}" ${attrs} data-seat="${Number(seat)}" aria-pressed="${seat === chosen}">${esc(seatNick(seat))}</button>`).join('')}</div>`;
     }
 
+    // O jogador escolhe uma carta para este efeito? ("creatures you control get +1/+1" vale para todas)
+    function picks(effect) {
+        return !!effect.aim && effect.word !== 'all';
+    }
+
     // ---------------------------------------------------------------- escolher o alvo na mesa
     // Efeito em uma carta ("destroy target artifact"): o servidor manda as cartas que podem ser o alvo. O painel
     // mostra as miniaturas delas e o botao "Escolher na mesa", que esconde o painel e deixa tocar na carta.
@@ -510,8 +525,8 @@ const AS = (function () {
         clearTimeout(aimTimer);
         aimTimer = setTimeout(() => {
             if (!box || box.kind !== 'tray' || !online()) return;
-            reminders().filter(item => (item.fx || []).some(effect => effect.aim && !effect.card)).slice(0, 12)
-                .forEach(item => sendAction('reminder_targets', { id: item.id }));
+            reminders().filter(item => (item.fx || []).some(effect => picks(effect) && !effect.card)).slice(0, 12)
+                .forEach(item => sendAction('reminder_targets', Object.assign({ id: item.id }, item.modes ? { mode: remMode[item.id] } : {})));
         }, 120);
     }
 
@@ -536,13 +551,13 @@ const AS = (function () {
         let rest = 0;       // efeitos que se aplicam sem alvo, ou com o alvo ja escolhido
         (item.fx || []).forEach((effect, position) => {
             if (effect.client || effect.hand) return;
-            if ((!effect.who && !effect.aim) || effect.card) { rest += 1; return; }
+            if ((!effect.who && !picks(effect)) || effect.card) { rest += 1; return; }
             const choices = reminderChoices(item, effect);
             const valid = choices.includes(picked[position]) || aimCards(item, position).some(card => card.id === picked[position]);
-            const chosen = valid ? picked[position] : (choices.length === 1 && !effect.aim ? choices[0] : null);
+            const chosen = valid ? picked[position] : (choices.length === 1 && !picks(effect) ? choices[0] : null);
             if (chosen !== null) { out[position] = chosen; rest += 1; }
             // "up to one", "you may": sem alvo escolhido, so este efeito fica de fora
-            else if (!effect.aim || !(effect.optional || /^up to/.test(effect.aim))) missing = true;
+            else if (!picks(effect) || !(effect.optional || /^up to/.test(effect.aim))) missing = true;
         });
         return missing || !rest ? null : out;
     }
@@ -691,7 +706,7 @@ const AS = (function () {
                 extra = `<div class="ap-opts">${effect.options.map((option, position) =>
                     `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
             }
-            if (effect.aim) {
+            if (picks(effect)) {
                 const cards = effect.cards || [];
                 const asks = applied.has(effect.i) && (effect.target === null || effect.target === undefined);
                 const attrs = `data-effect="${Number(effect.i)}"`;
@@ -859,11 +874,7 @@ const AS = (function () {
             const wanted = (box.preview.effects || []).filter(effect => effect.client && !skipped.has(effect.i));
             closeBox();
             if (done.after === 'attach' && done.object_id) startAttach(done.object_id);
-            wanted.forEach(effect => {
-                if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
-                else if (effect.kind === 'search') startSearch(effect, done.name || box_name);
-                else if (effect.kind === 'proliferate') proliferate();
-            });
+            runClient(wanted, done.name || box_name);
             const said = (done.told || []).concat((done.hand || []).length ? [`Agora é com você: ${done.hand.join(' e ')}`] : []);
             if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
             return;
@@ -878,6 +889,15 @@ const AS = (function () {
         } else box.error = result.error || 'Não foi possível concluir. Nada foi alterado.';
         box.key = result.code === 'failed' ? newKey() : box.key;
         paint();
+    }
+
+    // Efeitos que a tela resolve com as janelas de sempre
+    function runClient(effects, name) {
+        effects.forEach(effect => {
+            if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
+            else if (effect.kind === 'search') { closeBox(); startSearch(effect, name); }
+            else if (effect.kind === 'proliferate') proliferate();
+        });
     }
 
     function failed(result) {
@@ -1122,7 +1142,16 @@ const AS = (function () {
         });
     }
 
-    // O que vale so ate o fim do turno (dano marcado): uma etiqueta na carta, que some sozinha na virada
+    const TURN_WORDS = { flying: 'voar', trample: 'atropelar', haste: 'ímpeto', vigilance: 'vigilância', lifelink: 'vínculo', deathtouch: 'toque mortífero',
+        'first strike': 'iniciativa', 'double strike': 'golpe duplo', reach: 'alcance', menace: 'ameaçar', hexproof: 'resist. a magia',
+        indestructible: 'indestrutível', shroud: 'manto', unblockable: 'sem bloqueio', creature: 'criatura', saddled: 'selada', regenerate: 'regenera' };
+
+    function signed(value) {
+        const amount = Number(value) || 0;
+        return (amount < 0 ? '−' : '+') + Math.abs(amount);
+    }
+
+    // O que vale so ate o fim do turno (dano marcado, bonus, palavras-chave): uma etiqueta na carta, que some sozinha na virada
     function drawTurnTags() {
         document.querySelectorAll('.as-eot').forEach(el => el.remove());
         const cards = (gameState && gameState.assist_eot) || {};
@@ -1132,10 +1161,13 @@ const AS = (function () {
             const entry = cards[id];
             const parts = [];
             if (Number(entry.dmg) > 0) parts.push(`<b class="${entry.dead ? 'is-dead' : ''}">${Number(entry.dmg)} de dano</b>`);
+            if (Number(entry.p) || Number(entry.t)) parts.unshift(`<b>${signed(entry.p)}/${signed(entry.t)}</b>`);
+            const words = (entry.kw || []).map(word => TURN_WORDS[word] || word);
+            if (words.length) parts.push(`<i>${esc(words.length > 2 ? words.slice(0, 2).join(', ') + ` +${words.length - 2}` : words.join(', '))}</i>`);
             if (!parts.length) return;
             const span = document.createElement('span');
             span.className = 'as-eot';
-            span.title = 'Até o fim do turno';
+            span.title = 'Até o fim do turno' + (words.length ? ': ' + words.join(', ') : '');
             span.innerHTML = parts.join('');
             el.appendChild(span);
         });
@@ -1165,7 +1197,7 @@ const AS = (function () {
         return (item.fx || []).map((effect, position) => {
             if (effect.client || effect.hand || effect.kind === 'scry') return null;
             if (effect.card) return effect.text;
-            if (effect.aim && targets[position] === undefined) return effect.optional || /^up to/.test(effect.aim) ? null : effect.text;
+            if (picks(effect) && targets[position] === undefined) return effect.optional || /^up to/.test(effect.aim) ? null : effect.text;
             if (typeof targets[position] === 'string') {
                 const card = aimCards(item, position).find(entry => entry.id === targets[position]);
                 return onCard(effect.text, card ? card.name : 'o alvo');
@@ -1210,10 +1242,10 @@ const AS = (function () {
 
     // Lembrete que um toque so resolve sem pergunta: efeito lido, nada a conferir, nenhum jogador a escolher
     function quickApply(item) {
-        if (!isNow(item) || item.hit === 2 || item.cond || item.check) return false;
+        if (!isNow(item) || item.modes || item.hit === 2 || item.cond || item.check) return false;
         if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
         if (!applyLabel(item) || reminderTargets(item) === null) return false;
-        if ((item.fx || []).some(effect => effect.aim)) return false;
+        if (item.ask || (item.fx || []).some(effect => picks(effect) && !effect.card)) return false;
         if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
         return !wouldDie(item);
     }
@@ -1247,11 +1279,14 @@ const AS = (function () {
                 else acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon(ctr.amount > 0 ? 'plus-circle' : 'minus-circle')}<span>${esc(putLabel(ctr.amount, ctr.counter))}</span></button>`);
             }
         }
+        if (item.modes) {
+            extra += `<div class="as-modes">${item.modes.map((mode, position) => `<button type="button" class="ap-alt${remMode[item.id] === position ? ' is-on' : ''}" data-act="rem-mode" data-id="${esc(item.id)}" data-mode="${position}" aria-pressed="${remMode[item.id] === position}"><span>${text(mode.text)}</span></button>`).join('')}</div>`;
+        }
         const apply = applyLabel(item);
         (item.fx || []).forEach((effect, position) => {
-            if ((!effect.who && !effect.aim) || effect.card || effect.client || effect.hand) return;
+            if ((!effect.who && !picks(effect)) || effect.card || effect.client || effect.hand) return;
             const choices = reminderChoices(item, effect);
-            if (effect.aim) {
+            if (picks(effect)) {
                 const cards = aimCards(item, position);
                 const picked = (remTargets[item.id] || {})[position];
                 const attrs = `data-id="${esc(item.id)}" data-effect="${position}"`;
@@ -1267,16 +1302,16 @@ const AS = (function () {
             }
         });
         const ready = reminderTargets(item) !== null;
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o alvo"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}</span></button>`);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o alvo"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}${(item.fx || []).some(effect => effect.kind === 'search') ? ', e abrir a busca' : ''}</span></button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
         const token = reminderToken(item);
         if (token) acts.push(`<button type="button" class="ap-btn" data-act="rem-token" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>Criar a ficha ${esc(tokenLabel(token))}</span></button>`);
         const search = (item.fx || []).find(effect => effect.kind === 'search');
-        if (search) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-search" data-id="${esc(item.id)}">${UI.icon('magnifying-glass')}<span>${esc(search.text.charAt(0).toUpperCase() + search.text.slice(1))}</span></button>`);
+        if (search && !apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-search" data-id="${esc(item.id)}">${UI.icon('magnifying-glass')}<span>${esc(search.text.charAt(0).toUpperCase() + search.text.slice(1))}</span></button>`);
         const scry = (item.fx || []).find(effect => effect.kind === 'scry');
-        if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
+        if (scry && !apply) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
         const many = Number(item.n) > 1;
         acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
@@ -1313,15 +1348,21 @@ const AS = (function () {
         return `${head('', '', '<span>Só você vê. A mesa nunca aplica sozinha.</span>')}<div class="ap-body">${body}${help(key)}</div>`;
     }
 
+    let lastSend = null;
+
     function applyReminder(id) {
         const item = reminders().find(entry => entry.id === id);
         if (!item || !online()) return;
         const send = lethalOk => {
             const data = { id, key: newKey(), lethal_ok: lethalOk };
+            if (item.modes) data.mode = remMode[id];
             if (item.ctr && item.ctr.ask) data.amount = amountOf(`rem:${id}`, item.ctr.x || 1);
             const targets = reminderTargets(item);
             if (targets && Object.keys(targets).length) data.targets = targets;
             if (box) box.error = '';
+            // depois de aplicado, a tela abre o que e dela: busca, vidência, proliferar
+            remAfter[id] = { name: item.name, fx: (item.fx || []).filter(effect => effect.client) };
+            lastSend = lethalOk ? null : send;
             sendAction('reminder_apply', data);
         };
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
@@ -1363,6 +1404,11 @@ const AS = (function () {
     }
 
     function onReminderResult(action, result) {
+        if (result.success && result.id && remAfter[result.id]) {
+            const after = remAfter[result.id];
+            delete remAfter[result.id];
+            if (after.fx.length) runClient(after.fx, after.name);
+        }
         const said = !result.success ? [] : (result.told || []).concat((result.hand || []).length ? [`Agora é com você: ${result.hand.join(' e ')}`] : []);
         if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
         if (Array.isArray(result.reminders)) {
@@ -1371,6 +1417,15 @@ const AS = (function () {
             if (box && box.kind === 'tray') paint();
         }
         if (result.success || result.code === 'duplicate') return;
+        if (result.code === 'lethal' && lastSend) {
+            // a conta era da mesa ("1 de vida para cada..."): so o servidor sabia que chegava a zero
+            const again = lastSend;
+            lastSend = null;
+            asking = true;
+            askConfirm('Ficar sem vida?', 'Este efeito tira o resto da sua vida: você sai da partida.', 'Aplicar assim mesmo', true)
+                .then(sure => { setTimeout(() => { asking = false; }, 0); if (sure) again(true); });
+            return;
+        }
         if (box && box.kind === 'tray') {
             box.error = result.error || 'Não foi possível aplicar.';
             paint();
@@ -1484,6 +1539,14 @@ const AS = (function () {
             }
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
             else if (act === 'rem-skip') sendAction('reminder_done', { id: el.dataset.id, all: true });
+            else if (act === 'rem-mode') {
+                const id = el.dataset.id;
+                remMode[id] = remMode[id] === Number(el.dataset.mode) ? undefined : Number(el.dataset.mode);
+                delete remTargets[id];
+                delete remCards[id];
+                askReminderCards();
+                paint();
+            }
             else if (act === 'rem-all') applyAll();
             else if (act === 'rem-none') dismissAll();
             else if (act === 'rem-more') {
