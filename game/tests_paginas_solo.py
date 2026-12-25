@@ -545,3 +545,89 @@ class SoloConcedeOneBotTests(BotTableBase):
         self.assertEqual(game.status, 'finished')
         self.assertEqual(game.winner_id, self.bot.id)
         self.assertEqual(self.texts(action_type='game_end'), [])
+
+
+class SoloSummaryLogTests(SoloBase):
+    """BOT-ENTORNO-3: no registro do resumo, uma linha por jogada do bot (como na mesa)."""
+    levels = ('medio',)
+
+    def setUp(self):
+        from game.models import GameAction
+        super().setUp()
+        self.game = self.solo()
+        self.me, self.bot = self.seat(self.game, 0), self.seat(self.game, 1)
+        GameAction.objects.filter(game=self.game).delete()
+        lines = [
+            (self.me, 'zone_change', {'from': 'hand', 'to': 'battlefield'}, 'Ana moveu Forest de hand para battlefield'),
+            (self.me, 'phase_change', {}, 'Fase: Combate'),
+            (self.bot, 'tap', {}, 'Bot Médio virou Plains'),
+            (self.bot, 'zone_change', {'from': 'hand', 'to': 'battlefield'}, 'Bot Médio moveu Plains de hand para battlefield'),
+            (self.bot, 'manual', {'bot': True, 'seat': 1}, 'Bot Médio jogou o terreno Plains'),
+            (self.bot, 'phase_change', {}, 'Fase: Segunda Fase Principal'),
+            (self.bot, 'cast_spell', {'autopay': True}, 'Bot Médio pagou {1}{W} por Savannah Lions'),
+            (self.bot, 'cast_spell', {'bot': True, 'card': 'Savannah Lions'}, 'Bot Médio conjurou Savannah Lions por {1}{W}'),
+            (self.bot, 'life_change', {'target': 'Ana', 'old': 40, 'new': 38}, 'Ana: 40 -> 38'),
+        ]
+        start = timezone.now() - timedelta(minutes=10)
+        for number, (seat, kind, data, text) in enumerate(lines):
+            action = GameAction.objects.create(game=self.game, player=seat, action_type=kind, data=data,
+                                               display_text=text, turn_number=1, phase='main1')
+            GameAction.objects.filter(id=action.id).update(timestamp=start + timedelta(seconds=number))
+        self.kept = ['Ana moveu Forest de hand para battlefield', 'Fase: Combate', 'Bot Médio jogou o terreno Plains',
+                     'Bot Médio conjurou Savannah Lions por {1}{W}', 'Ana: 40 -> 38']
+        self.hidden = ['Bot Médio virou Plains', 'Bot Médio moveu Plains de hand para battlefield',
+                       'Fase: Segunda Fase Principal', 'Bot Médio pagou {1}{W} por Savannah Lions']
+
+    def seats(self):
+        return list(self.game.players.select_related('player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
+
+    def test_registro_do_resumo_esconde_as_linhas_mecanicas_do_bot_e_so_as_dele(self):
+        from game.stats import build_summary
+        summary = build_summary(self.game, self.seats())
+        self.assertEqual([entry[4] for entry in summary['log']], self.kept)
+        self.assertEqual(summary['log_total'], len(self.kept))
+
+    def test_os_numeros_da_partida_continuam_contando_o_que_o_bot_fez(self):
+        from game.stats import build_summary
+        summary = build_summary(self.game, self.seats())
+        self.assertEqual(summary['numbers'][self.bot.id]['onto_field'], 1)     # o terreno, da linha escondida
+        self.assertEqual(summary['numbers'][self.me.id]['onto_field'], 1)
+        self.assertEqual(summary['numbers'][self.me.id]['life_lost'], 2)
+        # "Jogadas registradas" acompanha o que o registro lista: terreno, magica e o dano
+        self.assertEqual(summary['numbers'][self.bot.id]['actions'], 3)
+        self.assertEqual(summary['numbers'][self.me.id]['actions'], 2)
+
+    def test_a_pagina_do_resumo_lista_uma_linha_por_jogada_do_bot(self):
+        self.login(self.ana)
+        response = self.client.get(reverse('game_summary', args=[self.game.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([entry[4] for entry in response.context['page_data']['log']], self.kept)
+        self.assertEqual(response.context['log_total'], len(self.kept))
+        for text in self.hidden:
+            self.assertNotContains(response, text)
+
+    def test_o_replay_nao_muda_continua_com_todas_as_linhas(self):
+        import json
+        from game.replay import replay_data
+        from game.stats import action_rows
+        rows = action_rows(self.game)
+        self.assertEqual(len(rows), len(self.kept) + len(self.hidden))       # nada foi apagado do banco
+        dumped = json.dumps(replay_data(self.game, self.seats(), rows), ensure_ascii=False, default=str)
+        for text in ('moveu Plains', 'virou Plains', 'jogou o terreno Plains', 'Segunda Fase Principal'):
+            self.assertIn(text, dumped)
+
+    def test_partida_entre_jogadores_nao_perde_linha_nenhuma(self):
+        from game.models import GameAction
+        from game.stats import bot_noise, build_summary
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)])
+        GameAction.objects.create(game=real, player=seats[1], action_type='zone_change',
+                                  data={'from': 'hand', 'to': 'battlefield'}, display_text='Bia moveu Plains de hand para battlefield',
+                                  turn_number=1, phase='main1')
+        GameAction.objects.create(game=real, player=seats[1], action_type='phase_change', data={},
+                                  display_text='Fase: Combate', turn_number=1, phase='combat')
+        loaded = list(real.players.select_related('player', 'deck__commander'))
+        self.assertIsNone(bot_noise(loaded))
+        texts = [entry[4] for entry in build_summary(real, loaded)['log']]
+        self.assertIn('Bia moveu Plains de hand para battlefield', texts)
+        self.assertIn('Fase: Combate', texts)
+        self.assertEqual(len(texts), GameAction.objects.filter(game=real).count())
