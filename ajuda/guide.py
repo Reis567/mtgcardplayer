@@ -321,11 +321,13 @@ def static_sections():
 
 def dynamic_sections():
     """As secoes que dependem de texto que mora no codigo de outras frentes."""
+    from draft.service import MAX_SEATS, MIN_DECK, MIN_SEATS, MISSES_TO_AUTO
     from engine import assist
     from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, LIMITS, MAX_BOTS
     from game.history import KEEP_HOURS, SOLO_KEEP_DAYS
     from lobby.solo import SPEEDS
     from realtime.consumers import UNDO_DEPTH, UNDOABLE
+    from torneio.service import ABSENCE_SECONDS, BETWEEN_SECONDS
 
     modules = [module for module in assist.MODULES if module.get('available')]
     assistants = {
@@ -436,12 +438,57 @@ def dynamic_sections():
             ), note='Quem assiste só vê a parte de som e reações.'),
         ],
     }
-    return {'assistentes': assistants, 'desfazer': undo, 'contra-a-maquina': solo,
+    draft = {
+        'id': 'draft', 'icon': 'cards-three', 'title': 'Draft e torneio',
+        'intro': 'Abrir pacotes, montar o deck na hora e jogar um torneio curto, todo mundo junto. Não precisa ter deck nem saber as cartas antes.',
+        'blocks': [
+            block('Criar o draft', bullets(
+                'No menu [[Jogar mais]], em Draft, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
+                'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
+                'Quando todos sentarem, quem criou usa [[Começar o draft]].',
+            )),
+            block('Os tipos', terms(
+                ('Por coleção', 'Pacotes de uma coleção de verdade, ou uma coleção diferente em cada pacote.'),
+                ('Por ano', 'Cartas lançadas em um ano ou em uma faixa de anos. Vale a primeira vez que a carta saiu, não as reimpressões.'),
+                ('Geral', 'Cartas de toda a história do jogo.'),
+                ('Tribal', 'De 2 a 8 tribos, com as criaturas delas e cartas que ajudam. Escolha as tribos ou use [[Sortear para mim]].'),
+                ('Só comuns', 'Pacotes só com cartas comuns.'),
+                ('Cubo do grupo', 'Cartas que estão nos decks do grupo. Só aparece quando há cartas suficientes.'),
+            )),
+            block('Escolher as cartas', bullets(
+                'Cada um abre um pacote, fica com uma carta e passa o resto. Todos escolhem ao mesmo tempo, até os pacotes acabarem.',
+                'No computador, clique para marcar e use [[Escolher]], ou dê dois cliques na carta. Parar o mouse em cima mostra a carta grande.',
+                'No celular, toque na carta para marcar e confirme em [[Escolher]].',
+                'Se o tempo acabar, vai a carta que você marcou; sem nada marcado, o servidor escolhe uma boa para o seu deck. '
+                'Depois de %d vezes seguidas ele escolhe sozinho, até você voltar a mexer.' % MISSES_TO_AUTO,
+                'Primeira vez? Fique em duas cores, pegue criaturas e as cartas que tiram criaturas do adversário.',
+            ), note='Ninguém vê o pacote, as escolhas nem o deck dos outros até o torneio acabar.'),
+            block('Montar o deck', bullets(
+                'O deck tem no mínimo %d cartas. Uma boa medida é 17 terrenos e 23 das cartas que você pegou. Os terrenos básicos são grátis.' % MIN_DECK,
+                'Clique ou arraste para pôr e tirar. [[Montar para mim]] faz um deck inteiro, e [[Desfazer]] volta ao que era.',
+                'Terminou, use [[Pronto para jogar]]. Enquanto faltar alguém, [[Voltar a mexer]] reabre o seu deck.',
+                'O que ficar de fora é o seu sideboard: dá para trocar cartas entre um jogo e outro.',
+            )),
+            block('O torneio', bullets(
+                'Começa sozinho quando todos estão prontos. As partidas são de um contra um, com 20 de vida e sem comandante.',
+                'Ninguém é eliminado: a cada rodada você enfrenta alguém com pontuação parecida. De 3 a 8 jogadores são 3 rodadas; com 2, uma só.',
+                'Vitória vale 3 pontos e empate vale 1. Com número ímpar, quem folga na rodada ganha os 3 pontos.',
+                'Na sua vez de jogar, a página do torneio mostra [[Entrar na mesa]]. Em melhor de 3, a troca de cartas entre os jogos dura até %d minutos.' % (BETWEEN_SECONDS // 60),
+                'No fim, a página do draft fica guardada, com a classificação, as escolhas de cada um e os decks.',
+                'Essas partidas contam para o torneio, não para os números de Commander.',
+            )),
+            block('Se a conexão cair', bullets(
+                'A tela avisa e reconecta sozinha, no mesmo pacote ou com o deck do jeito que estava.',
+                'Se o adversário sumir da mesa por mais de um minuto, dá para avisar a ausência no torneio: ele tem %d minutos para voltar.' % (ABSENCE_SECONDS // 60),
+            )),
+        ],
+    }
+    return {'draft': draft, 'assistentes': assistants, 'desfazer': undo, 'contra-a-maquina': solo,
             'teste-e-historico': keep, 'configuracoes': settings}
 
 
 ORDER = ('comecar', 'teclado', 'mouse', 'celular', 'menu-da-carta', 'zonas', 'marcadores', 'turno', 'desfazer',
-         'assistentes', 'configuracoes', 'contra-a-maquina', 'replay', 'assistir', 'teste-e-historico', 'conversa')
+         'assistentes', 'configuracoes', 'contra-a-maquina', 'draft', 'replay', 'assistir', 'teste-e-historico', 'conversa')
 
 
 def build_guide():

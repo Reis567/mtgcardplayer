@@ -15,7 +15,10 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
-    ('2026-12-25', 'Menu Ajuda e páginas novas', (
+    ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
+        (NOVO, 'Draft: abram pacotes juntos, montem o deck na hora e joguem um torneio entre vocês. Lugar vazio pode virar bot.', '/draft/'),
+        (NOVO, 'Drafts por coleção, por ano de lançamento, tribal, geral, só de comuns ou com as cartas dos decks do grupo.', '/ajuda/#draft'),
+        (NOVO, 'Torneios: rodadas, confrontos e classificação ao vivo. No fim, ficam guardados as escolhas e o deck de cada um.', '/torneios/'),
         (NOVO, 'Guia do app: atalhos, gestos no celular, assistentes, partida contra a máquina e replay, com busca.', '/ajuda/'),
         (NOVO, 'Regras rápidas: o Commander em uma tela, 87 palavras-chave explicadas, cartas banidas e Game Changers.', '/ajuda/regras/'),
         (NOVO, 'Teste de mão: compre mãos iniciais de qualquer deck do grupo, faça mulligan e veja as chances de cada mão.', '/decks/teste-de-mao/'),
