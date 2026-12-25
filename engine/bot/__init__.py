@@ -49,6 +49,9 @@ LIMITS = (
     'Custo X: só quando o X é dano, compra, fichas, vida ou marcadores que ele lê na carta. Não joga mágicas com '
     'custo adicional ou alternativo, nem cartas que não entende.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
+    'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
+    'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '
+    'criatura por morta por dano e espera o número que você puser no lápis.',
     'Não adivinha a sua mão nem o que você ainda vai jogar: mede a ameaça de cada jogador só pelo que está na mesa '
     '(criaturas, mana, dano de comandante) e pelo número de cartas na mão. O plano do Hard olha um turno à frente, não mais.',
 )
