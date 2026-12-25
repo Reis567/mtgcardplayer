@@ -134,7 +134,9 @@ class CardReadingTests(SimpleTestCase):
                      'put it onto the battlefield tapped, then shuffle.')
         self.assertEqual(wilds.abilities, ())             # continua sendo o terreno que busca, nao uma habilidade a mais
         seer = read('Viscera Seer', 'Creature — Vampire Wizard', 'Sacrifice a creature: Scry 1.', '{B}', 1, '1', '1')
-        self.assertEqual(seer.abilities, ())              # custo que o bot nao sabe pagar
+        self.assertEqual([cost.kind for cost in seer.abilities[0].costs], ['sacrifice'])      # bot-cartas: custo que agora ele paga
+        odd = read('Estranha', 'Creature — Elf', 'Return a land you control to its owner\'s hand: Scry 1.', '{G}', 1, '1', '1')
+        self.assertEqual(odd.abilities, ())               # custo que o bot nao sabe pagar
 
     def test_auras_que_antes_ficavam_na_mao(self):
         armor = read('Blanchwood Armor', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1 for each '
@@ -262,7 +264,7 @@ class CardReadingTests(SimpleTestCase):
         fireball = read('Fireball', 'Sorcery', 'Fireball deals X damage divided evenly, rounded down, among any number '
                         'of targets.', '{X}{R}', 1)
         self.assertFalse(fireball.playable)
-        walker = read('Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card.', '{1}{U}{U}', 3)
+        walker = read('Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card for each opponent they have.', '{1}{U}{U}', 3)
         self.assertFalse(walker.playable)                 # nenhuma habilidade de lealdade que ele entenda
         growth = read('Giant Growth', 'Instant', 'Target creature gets +3/+3 until end of turn.', '{G}', 1)
         self.assertTrue(growth.playable)                  # truque de combate: agora ele joga

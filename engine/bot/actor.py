@@ -41,13 +41,24 @@ class Actor:
         consumers = _consumers()
         if not UNDO:
             return self.inner(action, data)
+        from . import memory
         run = consumers.GameConsumer.__dict__['execute_game_action'].func
-        return run(self.consumer, action, dict(data or {}), None)
+        held = memory.before(self.game_id, action, data)
+        result = run(self.consumer, action, dict(data or {}), None)
+        memory.after(held, self.seat, result)              # CEREBRO: o que esta jogada deixou publico
+        return result
+
+    def run(self, action, data):
+        from . import memory
+        held = memory.before(self.game_id, action, data)
+        result = self.consumer._execute_game_action(action, data)
+        memory.after(held, self.seat, result)              # CEREBRO
+        return result
 
     def inner(self, action, data=None):
         """A mesma jogada, dentro de uma transacao que ja esta aberta (sem entrada propria no desfazer)."""
         with transaction.atomic():
-            result = self.consumer._execute_game_action(action, dict(data or {}))
+            result = self.run(action, dict(data or {}))
         consumers = _consumers()
         consumers._rev[0] += 1
         return result

@@ -144,7 +144,8 @@ class BotKnowsTests(TestCase):
         for name in ('All That Glitters', 'Ethereal Armor', 'Mantle of the Ancients'):
             self.assertTrue(self.info(name).playable, name)
         for name in ('All That Glitters', 'Blackblade Reforged', 'Cranial Plating'):
-            self.assertGreater(Medio.attach_bonus(self.info(name)), 0, name)
+            # a contagem que o bot le (attach_each) entra no valor da jogada, nao aqui: as duas juntas contariam em dobro
+            self.assertTrue(Medio.attach_bonus(self.info(name)) > 0 or self.info(name).attach_each, name)
 
 
 class AttachStatsTests(StatsBase):

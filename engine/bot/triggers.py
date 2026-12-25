@@ -511,6 +511,7 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
 
     # ---- o que dispara, na ordem dos acontecimentos
     plan = []
+    arrived = {str(event.get('id')) for event in events if event['kind'] == 'enters'}
     for perm, info, is_gone in candidates:
         readies = read(info['name'], info['type_line'], info['text'])
         if not readies:
@@ -522,6 +523,8 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
                 is_self = str(event.get('id')) == perm['id']
                 if is_gone and not is_self and kind not in ('dies', COMBAT_DAMAGE, DEALT_DAMAGE):
                     continue      # quem ja saiu so ve a propria saida, as mortes da mesma leva e o combate em que estava
+                if kind == 'cast' and (is_self or perm['id'] in arrived):
+                    continue      # "whenever you cast" so vale de quem ja estava no campo quando a magica foi conjurada
                 if ready.plain_etb and kind == 'enters' and is_self and perm['id'] in cast_ids:
                     continue      # carta que o bot conjurou: o "When ~ enters" ja foi aplicado (ou avisado) por turn.entered
                 if matches(ready, event, perm) and (not ready.qualifier or qualifies(ready.qualifier, event)):

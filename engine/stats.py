@@ -52,7 +52,10 @@ def context(table_state, turn, active, **extra):
     seats = asdict(bot.get('seats'))
     manual = {str(key): value for key, value in asdict(table.get('pt_manual')).items()
               if isinstance(value, dict) and value.get('turn') in (None, turn)}
-    choices = {**{str(key): value for key, value in asdict(table.get('mana_colors')).items() if isinstance(value, str)},
+    # O que o bot escolheu quando a permanente dele entrou fica no assento dele; a escolha feita na mesa manda
+    choices = {str(key): value for saved in seats.values() if isinstance(saved, dict)
+               for key, value in asdict(saved.get('chosen')).items() if isinstance(value, str)}
+    choices = {**choices, **{str(key): value for key, value in asdict(table.get('mana_colors')).items() if isinstance(value, str)},
                **{str(key): value for key, value in asdict(table.get('pt_choice')).items() if isinstance(value, str)}}
     return Context(
         turn=turn, active=active, manual=manual, choices=choices,
@@ -97,7 +100,10 @@ class Table:
     def types(self, perm):
         if perm.face_down:
             return ('creature',)
-        return perm.info.types - {'creature'} if perm.not_creature else perm.info.types
+        types = perm.info.types - {'creature'} if perm.not_creature else perm.info.types
+        if perm.id in self.became:       # Darksteel Mutation: "is an Insect artifact creature" tambem conta como artefato
+            types = types | {name for name in ('artifact', 'enchantment') if re.search(r'\b%s\b' % name, self.became[perm.id])}
+        return types
 
     def fits(self, match, perm, source=None):
         return any(all(self._is(perm, kind, value, source) != negated for kind, value, negated in option)
@@ -113,6 +119,8 @@ class Table:
                 return any(re.search(r'\b%s\b' % re.escape(name), self.became[perm.id]) for name in value)
             if any(name in perm.info.subtypes for name in value):
                 return True
+            if perm.info.joins_type and self.ctx.choices.get(perm.id) in value:
+                return True         # "~ is the chosen type in addition to its other types"
             return perm.is_creature and not (set(value) & B.OTHER_SUBTYPES) and changeling(perm)
         if kind == 'token':
             return perm.is_token
@@ -167,6 +175,19 @@ class Table:
         if group.who == 'you' and perm.seat != seat or group.who == 'opp' and perm.seat == seat:
             return False
         return self.fits(group.match, perm, source)
+
+    def lord_reaches(self, flt, perm):
+        """A criatura e do grupo (Filter de engine/bot/cards.py) de um hino que so da palavras-chave?"""
+        types = self.types(perm)
+        return ((not flt.subtypes or self._is(perm, 'sub', tuple(flt.subtypes), None))
+                and all(need in types for need in flt.needs or ())
+                and (not flt.colors or any(self._is(perm, 'color', color, None) for color in flt.colors))
+                and (flt.legendary is None or ('legendary' in types) == flt.legendary))
+
+    def tribe_reaches(self, source, perm):
+        """Hino do tipo escolhido: a criatura e do tipo que se escolheu para `source`?"""
+        picked = self.ctx.choices.get(source.id)
+        return bool(picked) and self._is(perm, 'sub', (picked,), source)
 
     # ------------------------------------------------------------ contagens
     def count(self, count, source, target):
@@ -286,6 +307,12 @@ class Table:
 @lru_cache(maxsize=4096)
 def _every_type(text):
     return bool(re.search(r'^Changeling\b|\bis every creature type\b', text, re.M))
+
+
+@lru_cache(maxsize=4096)
+def leveled(text):
+    """Classe ou carta com niveis: a mesa nao sabe em que nivel esta, entao nao da as palavras de um nivel que talvez nao valha."""
+    return bool(re.search(r'\blevel \d', text or '', re.I))
 
 
 @lru_cache(maxsize=4096)
@@ -444,13 +471,21 @@ def _creature(table, perm, mute, fields):
     # Palavras e travas que o leitor do bot tira das mesmas cartas
     for extra in perm.attachments:
         keywords.update(extra.info.attach_keywords)
-        if extra.info.attach_lock:
+        if extra.info.attach_pacify:
             perm.locked = True
     for source in table.perms:
         words = source.info.anthem_keywords
-        if words and source.seat == perm.seat and source.id not in mute and not source.face_down \
+        if words and source.seat == perm.seat and source.id not in mute and not source.face_down and not leveled(source.info.text) \
                 and not (source.info.anthem_others and source.id == perm.id):
             keywords.update(words)
+        # Hino de um grupo ou do tipo escolhido: aqui so as palavras; o +X/+X ja entrou pela leitura de engine/bonus.py
+        if source.seat != perm.seat or source.id in mute or source.face_down or leveled(source.info.text):
+            continue
+        for others, flt, _, _, words in source.info.lords:
+            if words and not (others and source.id == perm.id) and table.lord_reaches(flt, perm):
+                keywords.update(words)
+        if source.info.tribe_keywords and not (source.info.tribe_others and source.id == perm.id) and table.tribe_reaches(source, perm):
+            keywords.update(source.info.tribe_keywords)
     for saved, label in ((ctx.temp.get(perm.seat), 'até o fim do turno'), (ctx.pump.get(perm.id), 'até o fim do turno')):
         if saved:
             add(label, _int(saved.get('power')), _int(saved.get('toughness')), 'turno')

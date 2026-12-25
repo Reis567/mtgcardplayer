@@ -554,7 +554,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(kinds(C.parse_sentences(['Scry 1, then draw a card'])[0]), ['scry', 'draw'])
         self.assertEqual(C.parse_sentences(['Destroy target artifact and target enchantment']),
                          ([], ['Destroy target artifact and target enchantment']))
-        self.assertEqual(C.parse_sentences(['Draw a card and untap target land'])[1], ['Draw a card and untap target land'])
+        self.assertEqual(C.parse_sentences(['Draw a card and goad target creature'])[1], ['Draw a card and goad target creature'])
         self.assertEqual(C.parse_sentences(['Each player discards their hand, then draws seven cards'])[0], [])
 
 
@@ -741,6 +741,8 @@ class NewEffectTests(BotTableBase):
         self.assertEqual(self.zone(temple), 'battlefield')
         row = GameAction.objects.filter(game=self.game, data__bot=True, data__land=True).first()
         self.assertIn('jogou o terreno Temple of Plenty (entra virado): olhou a carta do topo: 1 para o fundo', row.display_text)
+        # e so uma vez: o gatilho nao e aplicado de novo por triggers.py
+        self.assertEqual(sum('olhou a carta do topo' in text for text in self.texts(data__bot=True)), 1)
 
     # ---- terreno a mais
     def test_explore_deixa_jogar_dois_terrenos(self):
@@ -935,3 +937,985 @@ class NewEffectTests(BotTableBase):
         done = E.apply(self.game.id, self.bot.seat_position, [effect], brain=Picky(random.Random(1)), inner=False)
         self.assertEqual(done.parts, ['buscou Craw Wurm (para a mão)'])
         self.assertEqual(self.count(self.bot, 'hand', card__name='Craw Wurm'), 1)
+
+
+# ==================================================================== bloco 2: permanentes
+REAL.update({
+    'Simic Growth Chamber': ('Land', '',
+        "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{U}.",
+        None, None, ''),
+    'Riveteers Overlook': ('Land', '',
+        'When this land enters, sacrifice it. When you do, search your library for a basic Swamp, Mountain, or Forest card, put it onto the battlefield tapped, then shuffle and you gain 1 life.',
+        None, None, ''),
+    'Foreboding Landscape': ('Land', '',
+        '{T}: Add {C}.\n{T}, Sacrifice this land: Search your library for a basic Swamp, Forest, or Island card, put it onto the battlefield tapped, then shuffle.\nCycling {B}{G}{U} ({B}{G}{U}, Discard this card: Draw a card.)',
+        None, None, ''),
+    'Foreboding Ruins': ('Land', '',
+        "As this land enters, you may reveal a Swamp or Mountain card from your hand. If you don't, this land enters tapped.\n{T}: Add {B} or {R}.",
+        None, None, ''),
+    'Reliquary Tower': ('Land', '',
+        'You have no maximum hand size.\n{T}: Add {C}.',
+        None, None, ''),
+    'Exploration': ('Enchantment', '{G}',
+        'You may play an additional land on each of your turns.',
+        None, None, ''),
+    'Azusa, Lost but Seeking': ('Legendary Creature — Human Monk', '{2}{G}',
+        'You may play two additional lands on each of your turns.',
+        '1', '2', ''),
+    'Cavern of Souls': ('Land', '',
+        "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered.",
+        None, None, ''),
+    'Unclaimed Territory': ('Land', '',
+        'As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type.',
+        None, None, ''),
+    'Secluded Courtyard': ('Land', '',
+        'As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type or activate an ability of a creature source of the chosen type.',
+        None, None, ''),
+    'Patchwork Banner': ('Artifact', '{3}',
+        'As this artifact enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1.\n{T}: Add one mana of any color.',
+        None, None, ''),
+    'Adaptive Automaton': ('Artifact Creature — Construct', '{3}',
+        'As this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nOther creatures you control of the chosen type get +1/+1.',
+        '2', '2', ''),
+    'Chronicle of Victory': ('Legendary Artifact', '{6}',
+        'As Chronicle of Victory enters, choose a creature type.\nCreatures you control of the chosen type get +2/+2 and have first strike and trample.\nWhenever you cast a spell of the chosen type, draw a card.',
+        None, None, ''),
+    'Sword of Fire and Ice': ('Artifact — Equipment', '{3}',
+        'Equipped creature gets +2/+2 and has protection from red and from blue.\nWhenever equipped creature deals combat damage to a player, this Equipment deals 2 damage to any target and you draw a card.\nEquip {2}',
+        None, None, ''),
+    'All That Glitters': ('Enchantment — Aura', '{1}{G}',
+        'Enchant creature\nEnchanted creature gets +1/+1 for each artifact and/or enchantment you control.',
+        None, None, ''),
+    'Ethereal Armor': ('Enchantment — Aura', '{G}',
+        'Enchant creature\nEnchanted creature gets +1/+1 for each enchantment you control and has first strike.',
+        None, None, ''),
+    'Aqueous Form': ('Enchantment — Aura', '{G}',
+        "Enchant creature\nEnchanted creature can't be blocked.\nWhenever enchanted creature attacks, scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+        None, None, ''),
+    'Angelic Destiny': ('Enchantment — Aura', '{2}{G}{G}',
+        "Enchant creature\nEnchanted creature gets +4/+4, has flying and first strike, and is an Angel in addition to its other types.\nWhen enchanted creature dies, return this card to its owner's hand.",
+        None, None, ''),
+    'Darksteel Mutation': ('Enchantment — Aura', '{1}{G}',
+        'Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types.',
+        None, None, ''),
+    "Kenrith's Transformation": ('Enchantment — Aura', '{1}{G}',
+        'Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)',
+        None, None, ''),
+    'Lignify': ('Kindred Enchantment — Treefolk Aura', '{1}{G}',
+        'Enchant creature\nEnchanted creature is a Treefolk with base power and toughness 0/4 and loses all abilities.',
+        None, None, ''),
+    'Super State': ('Legendary Enchantment — Aura', '{7}',
+        'Enchant creature you control\nEnchanted creature has base power and toughness 9/9 and has flying, first strike, trample, and haste.\nWhenever enchanted creature deals combat damage to an opponent, it deals that much damage to each other opponent.',
+        None, None, ''),
+    'Elvish Mystic': ('Creature — Elf Druid', '{G}',
+        '{T}: Add {G}.',
+        '1', '1', ''),
+    'Llanowar Elves': ('Creature — Elf Druid', '{G}',
+        '{T}: Add {G}.',
+        '1', '1', ''),
+})
+
+
+class PermanentReadingTests(SimpleTestCase):
+    def test_terrenos(self):
+        chamber = read('Simic Growth Chamber')
+        self.assertEqual((kinds(chamber.etb), chamber.enters_tapped, chamber.mana_amount, chamber.unread),
+                         (['bounce_land'], True, 2, []))
+        overlook = read('Riveteers Overlook')
+        self.assertEqual((kinds(overlook.etb), overlook.unread), (['sac_self', 'fetch', 'gain'], []))
+        self.assertEqual((overlook.etb[1].land_types, overlook.etb[1].how, overlook.etb[1].tapped),
+                         (('Swamp', 'Mountain', 'Forest'), 'basic', True))
+        landscape = read('Foreboding Landscape')
+        self.assertEqual((landscape.sac_fetch.land_types, landscape.sac_fetch.how), (('Island', 'Swamp', 'Forest'), 'basic'))
+        ruins = read('Foreboding Ruins')
+        self.assertEqual((ruins.enters_tapped, ruins.unread), (True, []))     # o bot nunca revela: entra virado
+
+    def test_linhas_fixas(self):
+        self.assertTrue(read('Reliquary Tower').no_hand_limit)
+        self.assertEqual((read('Exploration').land_drops, read('Exploration').unread), (1, []))
+        self.assertEqual(read('Azusa, Lost but Seeking').land_drops, 2)
+        odd = C.read('Teste', 'Enchantment', 'You have no maximum hand size as long as you control a Wizard.', '{1}{G}', 2)
+        self.assertEqual((odd.no_hand_limit, len(odd.unread)), (False, 1))
+        odd = C.read('Teste', 'Enchantment', 'You may play an additional land on each of your turns if you control a Forest.', '{G}', 1)
+        self.assertEqual((odd.land_drops, len(odd.unread)), (0, 1))
+
+    def test_tipo_escolhido(self):
+        for name in ('Cavern of Souls', 'Unclaimed Territory', 'Secluded Courtyard'):
+            land = read(name)
+            self.assertEqual((land.chooses_type, [extra.kind for extra in land.extra_mana], land.unread, land.mana_amount),
+                             (True, ['tribe'], [], 1), name)
+        banner = read('Patchwork Banner')
+        self.assertEqual((banner.chooses_type, banner.tribe_power, banner.tribe_toughness, banner.tribe_others, banner.unread),
+                         (True, 1, 1, False, []))
+        robot = read('Adaptive Automaton')
+        self.assertEqual((robot.chooses_type, robot.joins_type, robot.tribe_others, robot.tribe_power, robot.unread),
+                         (True, True, True, 1, []))
+        chronicle = read('Chronicle of Victory')
+        self.assertEqual((chronicle.tribe_power, chronicle.tribe_keywords), (2, ('first strike', 'trample')))
+        self.assertEqual(chronicle.unread, ['Whenever you cast a spell of the chosen type, draw a card.'])
+
+    def test_equipamento_com_protecao_conta_o_bonus_e_avisa_a_protecao(self):
+        sword = read('Sword of Fire and Ice')
+        self.assertEqual((sword.attach_power, sword.attach_toughness, sword.equip_cost), (2, 2, '{2}'))
+        self.assertIn('Equipped creature gets +2/+2 and has protection from red and from blue.', sword.unread)
+
+    def test_auras(self):
+        glitter = read('All That Glitters')
+        self.assertEqual((glitter.attach_each, glitter.playable), ((1, 1, 'artifact|enchantment'), True))
+        armor = read('Ethereal Armor')
+        self.assertEqual((armor.attach_each, armor.attach_keywords), ((1, 1, 'enchantment'), ('first strike',)))
+        self.assertEqual((read('Aqueous Form').attach_keywords, read('Aqueous Form').playable), (('unblockable',), True))
+        destiny = read('Angelic Destiny')
+        self.assertEqual((destiny.attach_power, destiny.attach_toughness, destiny.attach_keywords),
+                         (4, 4, ('flying', 'first strike')))
+        mutation = read('Darksteel Mutation')
+        self.assertEqual((mutation.attach_base, mutation.attach_strip, mutation.attach_lock, mutation.attach_pacify,
+                          mutation.attach_keywords, mutation.playable, mutation.unread),
+                         ((0, 1), True, True, False, ('indestructible',), True, []))
+        self.assertEqual((read("Kenrith's Transformation").attach_base, kinds(read("Kenrith's Transformation").etb)),
+                         ((3, 3), ['draw']))
+        self.assertEqual((read('Lignify').attach_base, read('Lignify').attach_lock), ((0, 4), True))
+        state = read('Super State')
+        self.assertEqual((state.attach_base, state.attach_strip, state.attach_lock,
+                          state.attach_keywords), ((9, 9), False, False, ('flying', 'first strike', 'trample', 'haste')))
+        odd = C.read('Teste', 'Enchantment — Aura',
+                     'Enchant creature\nEnchanted creature gets +1/+1 for each spell cast this turn.', '{G}', 1)
+        self.assertEqual((odd.playable, len(odd.unread)), (False, 1))
+        pacifism = C.read('Pacifism', 'Enchantment — Aura', "Enchant creature\nEnchanted creature can't attack or block.", '{1}{G}', 2)
+        self.assertEqual((pacifism.attach_lock, pacifism.attach_pacify), (True, True))
+
+
+class PermanentTableTests(BotTableBase):
+    real = NewEffectTests.real
+    start = NewEffectTests.start
+    line = NewEffectTests.line
+    count = NewEffectTests.count
+
+    def land_line(self):
+        row = GameAction.objects.filter(game=self.game, data__bot=True, data__land=True).first()
+        return row.display_text if row else ''
+
+    def seat_state(self):
+        return self.state()['seats'][str(self.bot.seat_position)]
+
+    def elves(self, amount=8):
+        card = make_card('Elfo de teste', 'Creature — Elf', '{G}{G}{G}{G}{G}{G}{G}', '', '1', '1')
+        for _ in range(amount):
+            GameObject.objects.create(game=self.game, card=card, owner=self.bot, controller=self.bot, zone='library',
+                                      zone_position=50)
+
+    # ---- terrenos
+    def test_terreno_que_devolve_terreno(self):
+        self.start(1)
+        chamber = self.real(self.bot, 'Simic Growth Chamber')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(chamber), 'battlefield')
+        self.assertTrue(GameObject.objects.get(id=chamber.id).is_tapped)
+        self.assertIn('jogou o terreno Simic Growth Chamber (entra virado): devolveu o terreno Forest para a mão', self.land_line())
+        self.assertEqual(self.count(self.bot, 'battlefield', card__name='Forest'), 0)
+        self.assertEqual(self.count(self.bot, 'hand', card__name='Forest'), 1)
+
+    def test_terreno_que_devolve_terreno_nao_e_o_primeiro(self):
+        self.start(0)
+        chamber = self.real(self.bot, 'Simic Growth Chamber')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(chamber), 'hand')        # sozinho ele devolveria a si mesmo
+
+    def test_terreno_que_se_sacrifica_ao_entrar(self):
+        self.start(0)
+        overlook = self.real(self.bot, 'Riveteers Overlook')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(overlook), 'graveyard')
+        self.assertIn('sacrificou Riveteers Overlook; buscou Forest (para o campo); ganhou 1 de vida', self.land_line())
+        forest = GameObject.objects.get(game=self.game, owner=self.bot, zone='battlefield', card__name='Forest')
+        self.assertTrue(forest.is_tapped)
+        self.assertEqual(self.life(self.bot), 41)
+
+    def test_terreno_que_busca_basico_de_tres_tipos(self):
+        self.start(0)
+        landscape = self.real(self.bot, 'Foreboding Landscape')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(landscape), 'graveyard')
+        self.assertTrue(any('sacrificou Foreboding Landscape e buscou Forest' in text for text in self.texts(data__bot=True)))
+
+    # ---- linhas fixas
+    def test_sem_limite_de_mao(self):
+        self.start(0)
+        self.real(self.bot, 'Reliquary Tower', 'battlefield')
+        blank = make_card('Outra em branco', 'Instant', '{G}{G}', 'Counter target spell.')
+        for _ in range(9):
+            GameObject.objects.create(game=self.game, card=blank, owner=self.bot, controller=self.bot, zone='hand')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.count(self.bot, 'hand'), 10)      # as nove e a comprada: nada descartado
+        self.assertFalse(any('descartou' in text for text in self.texts(data__bot=True)))
+
+    def test_terreno_a_mais_todo_turno(self):
+        self.start(1)
+        self.real(self.bot, 'Exploration', 'battlefield')
+        self.put(self.bot, 'Forest', 'hand')
+        self.put(self.bot, 'Forest', 'hand')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.count(self.bot, 'battlefield', card__name='Forest'), 3)
+
+    def test_terreno_a_mais_vale_no_turno_em_que_entra(self):
+        self.start(1)
+        self.real(self.bot, 'Exploration')
+        self.put(self.bot, 'Forest', 'hand')
+        self.put(self.bot, 'Forest', 'hand')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.count(self.bot, 'battlefield', card__name='Forest'), 3)
+
+    # ---- tipo de criatura escolhido
+    def test_cavern_escolhe_o_tipo_mais_comum_do_deck(self):
+        self.start(0)
+        self.elves()
+        cavern = self.real(self.bot, 'Cavern of Souls')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertIn('jogou o terreno Cavern of Souls (tipo escolhido: Elf)', self.land_line())
+        self.assertEqual(self.seat_state()['chosen'][str(cavern.id)], 'Elf')
+
+    def test_mana_colorida_da_cavern_so_paga_o_tipo_escolhido(self):
+        for tribe, zone in (('Elf', 'battlefield'), ('Goblin', 'hand')):
+            with self.subTest(tribe=tribe):
+                self.start(0)
+                GameObject.objects.filter(game=self.game, owner=self.bot, card__name__in=('Cavern of Souls', 'Llanowar Elves')).delete()
+                cavern = self.real(self.bot, 'Cavern of Souls', 'battlefield')
+                E.note_choice(self.game.id, self.bot.seat_position, cavern.id, tribe)
+                elf = self.real(self.bot, 'Llanowar Elves')
+                self.turn_of(self.bot)
+                self.run_bot()
+                self.assertEqual(self.zone(elf), zone)
+
+    def test_hino_do_tipo_escolhido(self):
+        self.start(0)
+        banner = self.real(self.bot, 'Patchwork Banner', 'battlefield')
+        elf = self.real(self.bot, 'Llanowar Elves', 'battlefield')
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        view = read_table(self.fresh_game(), me=self.bot.seat_position)
+        self.assertEqual((view.perm(str(elf.id)).power, view.perm(str(elf.id)).toughness), (1, 1))     # sem tipo anotado
+        E.note_choice(self.game.id, self.bot.seat_position, banner.id, 'Elf')
+        view = read_table(self.fresh_game(), me=self.bot.seat_position)
+        self.assertEqual((view.perm(str(elf.id)).power, view.perm(str(elf.id)).toughness), (2, 2))
+        self.assertEqual((view.perm(str(bear.id)).power, view.perm(str(bear.id)).toughness), (2, 2))
+
+    # ---- auras
+    def test_aura_que_tira_as_habilidades_vai_na_criatura_do_oponente(self):
+        self.start(2)
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        aura = self.real(self.bot, 'Darksteel Mutation')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(aura), 'battlefield')
+        self.assertIn('encantou Craw Wurm', self.line('Darksteel Mutation'))
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(wurm.id))
+        self.assertEqual((perm.power, perm.toughness, perm.has('indestructible'), perm.locked), (0, 1, True, False))
+
+    def test_aura_que_conta_artefatos_e_encantamentos(self):
+        self.start(2)
+        elf = self.real(self.bot, 'Llanowar Elves', 'battlefield')
+        self.real(self.bot, 'Sol Ring', 'battlefield', is_tapped=True)
+        aura = self.real(self.bot, 'All That Glitters')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(aura), 'battlefield')
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(elf.id))
+        self.assertEqual((perm.power, perm.toughness), (3, 3))      # a propria aura e o Sol Ring
+
+    # ---- a conta e uma so (engine/stats.py): o numero da carta na mesa e o que o bot usa, e nada soma duas vezes
+    def shown(self):
+        from .view import field_stats
+        game = self.fresh_game()
+        objects = list(GameObject.objects.filter(game=game).exclude(zone='library').select_related('card'))
+        players = [{'seat_position': gp.seat_position, 'life': gp.life, 'is_alive': gp.is_alive} for gp in game.players.all()]
+        return field_stats(game, game.table_state, objects, {obj.card_id: obj.card for obj in objects if obj.card_id},
+                           {gp.id: gp.seat_position for gp in game.players.all()}, players)
+
+    def size(self, obj):
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(obj.id))
+        shown = self.shown().get(str(obj.id)) or {}
+        if 'p' in shown:
+            self.assertEqual((shown['p'], shown['t']), (perm.power, perm.toughness))
+        return perm.power, perm.toughness
+
+    def test_escolha_do_bot_aparece_na_mesa_e_a_da_mesa_manda(self):
+        self.start(0)
+        banner = self.real(self.bot, 'Patchwork Banner', 'battlefield')
+        elf = self.real(self.bot, 'Llanowar Elves', 'battlefield')
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        E.note_choice(self.game.id, self.bot.seat_position, banner.id, 'Elf')
+        self.assertEqual(self.shown()[str(banner.id)]['pick'], 'Elf')
+        self.assertEqual((self.size(elf), self.size(bear)), ((2, 2), (2, 2)))
+        game = self.fresh_game()
+        game.table_state = {**game.table_state, 'pt_choice': {str(banner.id): 'Bear'}}
+        game.save()
+        self.assertEqual((self.size(elf), self.size(bear)), ((1, 1), (3, 3)))
+
+    def test_tipo_escolhido_com_palavras_e_com_quem_vira_do_tipo(self):
+        self.start(0)
+        elf = self.real(self.bot, 'Llanowar Elves', 'battlefield')
+        robots = [self.real(self.bot, 'Adaptive Automaton', 'battlefield') for _ in range(2)]
+        for robot in robots:
+            E.note_choice(self.game.id, self.bot.seat_position, robot.id, 'Elf')
+        self.assertEqual([self.size(obj) for obj in (elf, *robots)], [(3, 3), (3, 3), (3, 3)])   # cada um da +1 aos outros
+        chronicle = self.real(self.bot, 'Chronicle of Victory', 'battlefield')
+        E.note_choice(self.game.id, self.bot.seat_position, chronicle.id, 'Elf')
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(elf.id))
+        self.assertEqual((perm.power, perm.toughness, perm.has('first strike'), perm.has('trample')), (5, 5, True, True))
+
+    def test_hino_de_um_tipo_soma_uma_vez_e_da_as_palavras(self):
+        self.start(0)
+        goblin = GameObject.objects.create(game=self.game, card=make_card('Mons\'s Goblin Raiders', 'Creature — Goblin', '{R}', '', '1', '1'),
+                                           owner=self.bot, controller=self.bot, zone='battlefield')
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        for name, text in (('Goblin Chieftain', 'Haste\nOther Goblin creatures you control get +1/+1 and have haste.'),
+                           ('Goblin Warchief', 'Goblin spells you cast cost {1} less to cast.\nGoblins you control have haste.')):
+            with self.subTest(name=name):
+                lord = GameObject.objects.create(game=self.game, card=make_card(name, 'Creature — Goblin', '{1}{R}{R}', text, '2', '2'),
+                                                 owner=self.bot, controller=self.bot, zone='battlefield')
+                view = read_table(self.fresh_game(), me=self.bot.seat_position)
+                self.assertEqual((self.size(goblin), view.perm(str(goblin.id)).has('haste'), view.perm(str(bear.id)).has('haste')),
+                                 ((2, 2) if name == 'Goblin Chieftain' else (1, 1), True, False))
+                lord.delete()
+
+    def test_classe_nao_da_palavra_de_um_nivel_que_talvez_nao_valha(self):
+        self.start(0)
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        GameObject.objects.create(
+            game=self.game, owner=self.bot, controller=self.bot, zone='battlefield',
+            card=make_card('Ninja Teen', 'Enchantment — Class', '{1}{B}', '(Gain the next level as a sorcery to add its ability.)\n'
+                           '{1}{B}: Level 2\nCreatures you control get +1/+0 and have menace.'))
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(bear.id))
+        self.assertEqual((perm.power, perm.has('menace')), (2, False))
+
+    def test_aura_que_muda_a_base_deixa_marcador_e_outra_aura_somarem(self):
+        from game.models import Game
+        self.start(0)
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield', counters={'+1/+1': 2})
+        mutation = self.real(self.bot, 'Darksteel Mutation', 'battlefield')
+        glitters = self.real(self.me, 'All That Glitters', 'battlefield')
+        game = Game.objects.get(id=self.game.id)
+        game.table_state = {**game.table_state, 'attach': {str(mutation.id): str(wurm.id)}}
+        game.save()
+        self.assertEqual(self.size(wurm), (2, 3))                   # base 0/1 e dois marcadores
+        game.table_state = {**game.table_state, 'attach': {str(mutation.id): str(wurm.id), str(glitters.id): str(wurm.id)}}
+        game.save()
+        # Mais a propria All That Glitters e o Craw Wurm, que a Darksteel Mutation transformou em artefato
+        self.assertEqual(self.size(wurm), (4, 5))
+
+
+# ==================================================================== bloco 3: habilidades ativadas e gatilhos
+# (nos custos das habilidades as cores tambem viraram verde, pelo mesmo motivo do custo da carta)
+REAL.update({
+    'Vampiric Rites': ('Enchantment', '{G}',
+        '{1}{G}, Sacrifice a creature: You gain 1 life and draw a card.',
+        None, None, ''),
+    'Fauna Shaman': ('Creature — Elf Shaman', '{1}{G}',
+        '{G}, {T}, Discard a creature card: Search your library for a creature card, reveal it, put it into your hand, then shuffle.',
+        '2', '2', ''),
+    'Shimmer Dragon': ('Creature — Dragon', '{4}{G}{G}',
+        "Flying\nAs long as you control four or more artifacts, this creature has hexproof. (It can't be the target of spells or abilities your opponents control.)\nTap two untapped artifacts you control: Draw a card.",
+        '5', '6', ''),
+    "Dragon's Hoard": ('Artifact', '{3}',
+        'Whenever a Dragon you control enters, put a gold counter on this artifact.\n{T}, Remove a gold counter from this artifact: Draw a card.\n{T}: Add one mana of any color.',
+        None, None, ''),
+    'Walking Ballista': ('Artifact Creature — Construct', '{X}{X}',
+        'This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.',
+        '0', '0', ''),
+    "Bonders' Enclave": ('Land', '',
+        '{T}: Add {C}.\n{3}, {T}: Draw a card. Activate only if you control a creature with power 4 or greater.',
+        None, None, ''),
+    "Rogue's Passage": ('Land', '',
+        "{T}: Add {C}.\n{4}, {T}: Target creature can't be blocked this turn.",
+        None, None, ''),
+    'Krenko, Mob Boss': ('Legendary Creature — Goblin Warrior', '{2}{G}{G}',
+        '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.',
+        '3', '3', ''),
+    'Mana Vault': ('Artifact', '{1}',
+        "This artifact doesn't untap during your untap step.\nAt the beginning of your upkeep, you may pay {4}. If you do, untap this artifact.\nAt the beginning of your draw step, if this artifact is tapped, it deals 1 damage to you.\n{T}: Add {C}{C}{C}.",
+        None, None, ''),
+    'Banishing Light': ('Enchantment', '{2}{G}',
+        'When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield.',
+        None, None, ''),
+    'Impulse': ('Instant', '{1}{G}',
+        'Look at the top four cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.',
+        None, None, ''),
+    'Grisly Salvage': ('Instant', '{G}{G}',
+        'Reveal the top five cards of your library. You may put a creature or land card from among them into your hand. Put the rest into your graveyard.',
+        None, None, ''),
+    'Craterhoof Behemoth': ('Creature — Beast', '{5}{G}{G}{G}',
+        'Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.',
+        '5', '5', ''),
+    'Gray Merchant of Asphodel': ('Creature — Zombie', '{3}{G}{G}',
+        'When this creature enters, each opponent loses X life, where X is your devotion to black. You gain life equal to the life lost this way. (Each {G} in the mana costs of permanents you control counts toward your devotion to black.)',
+        '2', '4', ''),
+    'Aether Channeler': ('Creature — Human Wizard', '{2}{G}',
+        "When this creature enters, choose one —\n• Create a 1/1 white Bird creature token with flying.\n• Return another target nonland permanent to its owner's hand.\n• Draw a card.",
+        '2', '1', ''),
+    'Contentious Plan': ('Sorcery', '{1}{G}',
+        'Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)\nDraw a card.',
+        None, None, ''),
+    'Elvish Archdruid': ('Creature — Elf Druid', '{1}{G}{G}',
+        'Other Elf creatures you control get +1/+1.\n{T}: Add {G} for each Elf you control.',
+        '2', '2', ''),
+    'Burglar Rat': ('Creature — Rat', '{1}{G}',
+        'When this creature enters, each opponent discards a card.',
+        '1', '1', ''),
+    'Springbloom Druid': ('Creature — Elf Druid', '{2}{G}',
+        'When this creature enters, you may sacrifice a land. If you do, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.',
+        '1', '1', ''),
+    "Garruk's Uprising": ('Enchantment', '{2}{G}',
+        "When this enchantment enters, if you control a creature with power 4 or greater, draw a card.\nCreatures you control have trample. (Each of those creatures can deal excess combat damage to the player or planeswalker it's attacking.)\nWhenever a creature you control with power 4 or greater enters, draw a card.",
+        None, None, ''),
+    'Coiling Oracle': ('Creature — Snake Elf Druid', '{G}{G}',
+        "When this creature enters, reveal the top card of your library. If it's a land card, put it onto the battlefield. Otherwise, put that card into your hand.",
+        '1', '1', ''),
+    'Kozilek, Butcher of Truth': ('Legendary Creature — Eldrazi', '{10}',
+        'When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.',
+        '12', '12', ''),
+    'Myriad Landscape': ('Land', '',
+        'This land enters tapped.\n{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped, then shuffle.',
+        None, None, ''),
+    'Bojuka Bog': ('Land', '',
+        "This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {G}.",
+        None, None, ''),
+    'Realmwalker': ('Creature — Shapeshifter', '{2}{G}',
+        'Changeling (This card is every creature type.)\nAs this creature enters, choose a creature type.\nYou may look at the top card of your library any time.\nYou may cast creature spells of the chosen type from the top of your library.',
+        '2', '3', ''),
+    'Steel Overseer': ('Artifact Creature — Construct', '{2}',
+        '{T}: Put a +1/+1 counter on each artifact creature you control.',
+        '1', '1', ''),
+    'Kogla, the Titan Ape': ('Legendary Creature — Ape', '{3}{G}{G}{G}',
+        "When Kogla enters, it fights up to one target creature you don't control.\nWhenever Kogla attacks, destroy target artifact or enchantment defending player controls.\n{1}{G}: Return target Human you control to its owner's hand. Kogla gains indestructible until end of turn.",
+        '7', '6', ''),
+    'Frantic Search': ('Instant', '{2}{G}',
+        'Draw two cards, then discard two cards. Untap up to three lands.',
+        None, None, ''),
+    'Nyx Weaver': ('Enchantment Creature — Spider', '{1}{G}{G}',
+        'Reach\nAt the beginning of your upkeep, mill two cards. (Put the top two cards of your library into your graveyard.)\n{1}{G}{G}, Exile this creature: Return target card from your graveyard to your hand.',
+        '2', '3', ''),
+    'Isolated Watchtower': ('Land', '',
+        '{T}: Add {C}.\n{2}, {T}: Scry 1, then you may reveal the top card of your library. If a basic land card is revealed this way, put it onto the battlefield tapped. Activate only if an opponent controls at least two more lands than you.',
+        None, None, ''),
+    'Thrasios, Triton Hero': ('Legendary Creature — Merfolk Wizard', '{G}{G}',
+        "{4}: Scry 1, then reveal the top card of your library. If it's a land card, put it onto the battlefield tapped. Otherwise, draw a card.\nPartner (You can have two commanders if both have partner.)",
+        '1', '3', ''),
+    'Elvish Piper': ('Creature — Elf Shaman', '{3}{G}',
+        '{G}, {T}: You may put a creature card from your hand onto the battlefield.',
+        '1', '1', ''),
+    'Voltaic Key': ('Artifact', '{1}',
+        '{1}, {T}: Untap target artifact.',
+        None, None, ''),
+    'Incubation Druid': ('Creature — Elf Druid', '{1}{G}',
+        '{T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.\n{3}{G}{G}: Adapt 3. (If this creature has no +1/+1 counters on it, put three +1/+1 counters on it.)',
+        '0', '2', ''),
+    'Loran of the Third Path': ('Legendary Creature — Human Artificer', '{2}{G}',
+        'Vigilance\nWhen Loran enters, destroy up to one target artifact or enchantment.\n{T}: You and target opponent each draw a card.',
+        '2', '1', ''),
+    "Sensei's Divining Top": ('Artifact', '{1}',
+        "{1}: Look at the top three cards of your library, then put them back in any order.\n{T}: Draw a card, then put this artifact on top of its owner's library.",
+        None, None, ''),
+    'Castle Locthwain': ('Land', '',
+        'This land enters tapped unless you control a Swamp.\n{T}: Add {G}.\n{1}{G}{G}, {T}: Draw a card, then you lose life equal to the number of cards in your hand.',
+        None, None, ''),
+    'Reanimate': ('Sorcery', '{G}',
+        "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value.",
+        None, None, ''),
+    'Yahenni, Undying Partisan': ('Legendary Creature — Aetherborn Vampire', '{2}{G}',
+        'Haste\nWhenever a creature an opponent controls dies, put a +1/+1 counter on Yahenni.\nSacrifice another creature: Yahenni gains indestructible until end of turn.',
+        '2', '2', ''),
+    'Academy Ruins': ('Legendary Land', '',
+        '{T}: Add {C}.\n{1}{G}, {T}: Put target artifact card from your graveyard on top of your library.',
+        None, None, ''),
+    'Etherium Sculptor': ('Artifact Creature — Vedalken Artificer', '{1}{G}',
+        'Artifact spells you cast cost {1} less to cast.',
+        '1', '2', ''),
+    'Basalt Monolith': ('Artifact', '{3}',
+        "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap this artifact.",
+        None, None, ''),
+    'Lyra Dawnbringer': ('Legendary Creature — Angel', '{3}{G}{G}',
+        'Flying\nFirst strike (This creature deals combat damage before creatures without first strike.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nOther Angels you control get +1/+1 and have lifelink.',
+        '5', '5', ''),
+})
+
+
+class AbilityReadingTests(SimpleTestCase):
+    def ability(self, name, index=0):
+        return read(name).abilities[index]
+
+    def test_custos_que_ele_paga(self):
+        self.assertEqual([(cost.kind, cost.target.types) for cost in self.ability('Vampiric Rites').costs], [('sacrifice', ('creature',))])
+        self.assertEqual([(cost.kind, cost.target.types) for cost in self.ability('Fauna Shaman').costs], [('discard', ('creature',))])
+        self.assertEqual([(cost.kind, cost.amount) for cost in self.ability('Shimmer Dragon').costs], [('tap_own', 2)])
+        self.assertEqual(self.ability("Dragon's Hoard").remove, ('gold', 1))
+        self.assertTrue(self.ability('Nyx Weaver').exile)
+
+    def test_condicao_de_ativar(self):
+        need = self.ability("Bonders' Enclave").need
+        self.assertEqual((need[0].power_min, need[0].controller, need[1]), (4, 'you', 1))
+        odd = C.read('Estranha', 'Artifact', '{T}: Draw a card. Activate only if an opponent has more life than you.', '{2}', 2)
+        self.assertEqual(odd.abilities, ())           # condicao que ele nao sabe conferir: nao usa
+
+    def test_efeito_na_propria_carta_sacrificada_nao_e_usado(self):
+        odd = C.read('Estranha', 'Creature — Elf', '{1}, Sacrifice this creature: Put a +1/+1 counter on this creature.', '{2}', 2, '1', '1')
+        self.assertEqual(odd.abilities, ())
+
+    def test_hino_de_um_grupo(self):
+        self.assertEqual([(others, flt.subtypes, power, toughness) for others, flt, power, toughness, _ in read('Elvish Archdruid').lords],
+                         [(True, ('Elf',), 1, 1)])
+        for text in ('Attacking creatures you control get +1/+0.', 'Commander creatures you control get +2/+2.',
+                     'Tapped creatures you control have hexproof.', 'Equipped creatures you control get +1/+1.',
+                     'Other Elves you control get +1/+1 as long as you have 30 life.'):
+            with self.subTest(text=text):
+                info = C.read('Estranha', 'Enchantment', text, '{2}', 2)
+                self.assertEqual((info.lords, info.unread), ((), [text]))
+
+    def test_entrada_com_condicao_modal_e_troca(self):
+        self.assertEqual(read("Garruk's Uprising").etb[0].need[1], 1)
+        modal = read('Aether Channeler').etb
+        self.assertEqual([effect.kind for effect in modal], ['modal'])
+        self.assertEqual([kinds(mode) for mode in modal[0].modes], [['tokens'], ['draw']])      # o modo que ele nao le fica de fora
+        trade = read('Springbloom Druid').etb[0]
+        self.assertEqual((trade.kind, kinds(trade.riders), trade.optional), ('trade', ['sacrifice', 'fetch'], True))
+
+    def test_pode_no_meio_do_texto(self):
+        piper = read('Elvish Piper').abilities[0].effects[0]
+        self.assertEqual((piper.kind, piper.optional), ('cheat', True))
+        for text in ('Draw a card. You may discard a card.', 'Draw a card. You may lose 2 life.'):
+            self.assertFalse(C.read_text(text).ok)            # "pode" que custa alguma coisa: nao decide sozinho
+
+    def test_so_aplica_o_que_le_inteiro(self):
+        for text in ('Look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand.',
+                     'You may sacrifice a creature. If you do, take an extra turn after this one.',
+                     'Untap target creature. It gains trample until end of turn.',
+                     'Create X 1/1 green Elf creature tokens, where X is the number of creatures that died this turn.',
+                     "Exile target creature until it's your next turn."):
+            with self.subTest(text=text):
+                self.assertFalse(C.read_text(text).ok)
+
+
+class AbilityTableTests(BotTableBase):
+    """Cada habilidade e usada pelo bot numa partida de verdade; o teste olha a mesa depois."""
+    real = NewEffectTests.real
+    start = NewEffectTests.start
+    line = NewEffectTests.line
+    row = NewEffectTests.row
+    count = NewEffectTests.count
+    top = NewEffectTests.top
+
+    def eager(self):
+        """O bot usa toda habilidade que puder pagar: aqui interessa o que ela faz, nao se vale a pena."""
+        patcher = mock.patch.object(brains.Brain, 'ability_value', lambda brain, view, play: 1.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    turns = 1
+
+    def play(self, *top):
+        """O turno inteiro do bot (com `top` no topo da biblioteca): quem ele atacar nao bloqueia."""
+        self.turns += 2
+        self.turn_of(self.bot, self.turns)
+        # Depois de `top`, cartas que ele nao joga: o que ele comprar no turno nao depende do sorteio
+        blank = make_card('Carta em branco', 'Instant', '{G}{G}', 'Counter target spell.')
+        self.top(self.bot, *top, *[GameObject.objects.create(game=self.game, card=blank, owner=self.bot, controller=self.bot,
+                                                             zone='library', zone_position=1) for _ in range(6)])
+        for _ in range(3):
+            self.run_bot()
+            combat = self.state().get('combat')
+            if not combat:
+                break
+            self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+
+    def used(self, name):
+        return [text for text in self.texts(data__bot=True, data__card=name) if ' ativou ' in text]
+
+    def perm(self, obj):
+        return read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(obj.id))
+
+    def obj(self, obj):
+        return GameObject.objects.get(id=obj.id)
+
+    # ---- custos
+    def test_sacrifica_outra_criatura(self):
+        self.eager()
+        self.start(2)
+        rites = self.real(self.bot, 'Vampiric Rites', 'battlefield')
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        wurm = self.put(self.bot, 'Craw Wurm', 'battlefield')
+        hand = self.count(self.bot, 'hand')
+        self.play()
+        self.assertEqual((self.zone(bear), self.zone(wurm), self.zone(rites)), ('graveyard', 'battlefield', 'battlefield'))
+        self.assertEqual(self.count(self.bot, 'hand'), hand + 2)              # a do turno e a da habilidade
+        self.assertEqual(self.life(self.bot), 41)
+        self.assertIn('Grizzly Bears): ganhou 1 de vida; comprou 1 carta', self.used('Vampiric Rites')[0])
+        self.assertEqual(len(self.used('Vampiric Rites')), 1)
+
+    def test_sem_criatura_nao_paga(self):
+        self.eager()
+        self.start(2)
+        self.real(self.bot, 'Vampiric Rites', 'battlefield')
+        self.play()
+        self.assertEqual(self.used('Vampiric Rites'), [])
+        self.assertEqual(self.life(self.bot), 40)
+
+    def test_descarta_so_o_tipo_pedido(self):
+        self.eager()
+        self.start(1)
+        self.real(self.bot, 'Fauna Shaman', 'battlefield')
+        wurm = self.put(self.bot, 'Craw Wurm', 'hand')
+        murder = self.put(self.bot, 'Murder', 'hand')
+        self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.play()
+        self.assertEqual((self.zone(wurm), self.zone(murder)), ('graveyard', 'hand'))
+        self.assertIn('buscou', self.used('Fauna Shaman')[0])
+
+    def test_vira_outros_artefatos(self):
+        self.eager()
+        self.start(0)
+        dragon = self.real(self.bot, 'Shimmer Dragon', 'battlefield')
+        rings = [self.real(self.bot, 'Sol Ring', 'battlefield') for _ in range(2)]
+        self.play()
+        self.assertTrue(all(self.obj(ring).is_tapped for ring in rings))
+        self.assertEqual(self.zone(dragon), 'battlefield')
+        self.assertIn('comprou 1 carta', self.used('Shimmer Dragon')[0])
+
+    def test_tira_marcador_e_sem_marcador_nao_usa(self):
+        self.eager()
+        for counters, times, left in (({'gold': 2}, 1, 1), ({}, 0, 0)):
+            with self.subTest(counters=counters):
+                self.start(0)
+                GameAction.objects.filter(game=self.game).delete()
+                hoard = self.real(self.bot, "Dragon's Hoard", 'battlefield', counters=counters)
+                self.play()
+                self.assertEqual(len(self.used("Dragon's Hoard")), times)
+                self.assertEqual(int((self.obj(hoard).counters or {}).get('gold', 0)), left)
+
+    def test_ballista_com_o_ultimo_marcador_morre_e_da_o_dano(self):
+        self.start(0)
+        ballista = self.real(self.bot, 'Walking Ballista', 'battlefield', counters={'+1/+1': 1}, is_tapped=True)
+        self.play()
+        self.assertEqual(self.zone(ballista), 'battlefield')          # 1 de dano nao vale a criatura
+        self.me.life = 1
+        self.me.save()
+        self.play()
+        self.assertEqual(self.zone(ballista), 'graveyard')
+        self.assertLessEqual(self.life(self.me), 0)
+
+    def test_exila_a_propria_carta(self):
+        self.eager()
+        self.start(3)
+        weaver = self.real(self.bot, 'Nyx Weaver', 'battlefield')
+        wurm = self.put(self.bot, 'Craw Wurm', 'graveyard')
+        # a Weaver tritura duas na manutencao: a de turn_of e o Forest; a comprada (Harmonize) ele nao paga com tres terrenos
+        self.play(self.put(self.bot, 'Forest', 'library'), self.put(self.bot, 'Harmonize', 'library'))
+        self.assertEqual((self.zone(weaver), self.zone(wurm)), ('exile', 'hand'))
+
+    def test_so_ativa_com_a_condicao(self):
+        self.eager()
+        for name, times in (('Grizzly Bears', 0), ('Craw Wurm', 1)):
+            with self.subTest(name=name):
+                self.start(3)
+                GameAction.objects.filter(game=self.game).delete()
+                self.real(self.bot, "Bonders' Enclave", 'battlefield')
+                self.put(self.bot, name, 'battlefield')
+                self.play()
+                self.assertEqual(len(self.used("Bonders' Enclave")), times)
+
+    # ---- antes do combate
+    def test_imbloqueavel_antes_de_atacar(self):
+        self.start(4)
+        self.real(self.bot, "Rogue's Passage", 'battlefield')
+        wurm = self.put(self.bot, 'Craw Wurm', 'battlefield')
+        self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertIn('Craw Wurm ganha imbloqueável até o fim do turno', self.used("Rogue's Passage")[0])
+        self.assertTrue(self.perm(wurm).has('unblockable'))
+        combat = self.state().get('combat') or {}
+        self.assertTrue(combat or self.life(self.me) < 40)             # e atacou neste mesmo turno
+
+    # ---- efeitos
+    def test_krenko_dobra_os_goblins(self):
+        self.start(0)
+        self.real(self.bot, 'Krenko, Mob Boss', 'battlefield')
+        self.put(self.me, 'Craw Wurm', 'battlefield')        # com o Wurm do outro lado ele nao ataca
+        self.play()
+        self.assertEqual(self.count(self.bot, 'battlefield', token_name='Goblin'), 1)
+        GameObject.objects.filter(game=self.game, owner=self.bot).update(is_tapped=False)
+        self.play()
+        self.assertEqual(self.count(self.bot, 'battlefield', token_name='Goblin'), 3)
+
+    def test_mana_vault_nao_desvira(self):
+        self.start(0)
+        vault = self.real(self.bot, 'Mana Vault', 'battlefield', is_tapped=True)
+        self.real(self.bot, 'Sol Ring', 'battlefield')
+        self.play()                                    # passa o turno com ela virada
+        GameObject.objects.filter(game=self.game, owner=self.bot).update(is_tapped=False)      # a mesa desvira tudo
+        self.turn_of(self.bot, 5)
+        turn.step(self.game.id, random.Random(3))
+        self.assertTrue(self.obj(vault).is_tapped)
+
+    def test_banishing_light_prende_e_solta(self):
+        self.start(3)
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        light = self.real(self.bot, 'Banishing Light')
+        self.play()
+        self.assertEqual((self.zone(light), self.zone(wurm)), ('battlefield', 'exile'))
+        self.assertIn('exilou Craw Wurm (de %s) (até Banishing Light sair do campo)' % self.me.player.nickname, self.line('Banishing Light'))
+        self.act(self.me, 'move_card', {'object_id': str(light.id), 'zone': 'graveyard'})
+        GameObject.objects.filter(id=light.id).update(zone='graveyard')
+        self.turn_of(self.bot, 5)
+        turn.step(self.game.id, random.Random(3))
+        self.assertEqual(self.zone(wurm), 'battlefield')
+        self.assertEqual(self.obj(wurm).controller_id, self.me.id)
+        self.assertTrue(any('voltou ao campo' in text and 'Craw Wurm' in text for text in self.texts(data__bot=True)))
+
+    def test_olha_as_do_topo_e_fica_com_uma(self):
+        self.start(2)
+        impulse = self.real(self.bot, 'Impulse')
+        looked = [self.put(self.bot, name, 'library') for name in ('Craw Wurm', 'Forest', 'Hill Giant', 'Grizzly Bears')]
+        library = self.count(self.bot, 'library')
+        self.play(*looked)
+        self.assertEqual(self.zone(impulse), 'graveyard')
+        moved = [obj for obj in looked if self.zone(obj) == 'hand' or self.obj(obj).is_tapped or self.zone(obj) == 'battlefield']
+        self.assertEqual(len(moved), 1)
+        self.assertEqual(self.count(self.bot, 'library'), library - 1 + 6)       # as 6 em branco de play(), menos a que ele pegou
+        self.assertIn('olhou as 4 cartas do topo e pôs uma carta na mão (o resto foi para o fundo)', self.line('Impulse'))
+
+    def test_grisly_salvage_manda_o_resto_para_o_cemiterio(self):
+        self.start(2)
+        self.real(self.bot, 'Grisly Salvage')
+        looked = [self.put(self.bot, name, 'library') for name in ('Murder', 'Craw Wurm', 'Harmonize', 'Lightning Bolt', 'Rampant Growth')]
+        self.play(*looked)
+        self.assertEqual([self.zone(obj) for obj in looked], ['graveyard', 'hand', 'graveyard', 'graveyard', 'graveyard'])
+
+    def test_craterhoof_conta_as_criaturas(self):
+        self.start(8)
+        bears = [self.put(self.bot, 'Grizzly Bears', 'battlefield') for _ in range(2)]
+        hoof = self.real(self.bot, 'Craterhoof Behemoth')
+        self.turn_of(self.bot)
+        self.run_bot()              # para no ataque: o bonus so vale neste turno
+        self.assertEqual(self.zone(hoof), 'battlefield')
+        self.assertEqual((self.perm(bears[0]).power, self.perm(bears[0]).toughness, self.perm(bears[0]).has('trample')), (5, 5, True))
+
+    def test_gray_merchant_drena_pela_devocao(self):
+        self.start(5)
+        self.real(self.bot, 'Gray Merchant of Asphodel')
+        self.play()
+        line = self.line('Gray Merchant of Asphodel')
+        # o custo do teste e verde: devocao a preto e zero. A conta e conferida abaixo com o simbolo preto
+        self.assertIn('cada oponente perdeu 0 de vida', line)
+        make_card('Devoto', 'Creature — Zombie', '{B}{B}', '', '1', '1')
+        from cards.models import Card
+        GameObject.objects.create(game=self.game, card=Card.objects.get(name='Devoto'), owner=self.bot, controller=self.bot, zone='battlefield')
+        effects = read('Gray Merchant of Asphodel').etb
+        E.apply(self.game.id, self.bot.seat_position, effects, inner=False)
+        self.assertEqual((self.life(self.me), self.life(self.bot)), (38, 42))
+
+    def test_modal_ao_entrar_acontece_uma_vez(self):
+        self.start(3)
+        self.real(self.bot, 'Aether Channeler')
+        hand = self.count(self.bot, 'hand')
+        self.play()
+        drawn = self.count(self.bot, 'hand') - (hand - 1) - 1
+        birds = self.count(self.bot, 'battlefield', token_name='Bird')
+        self.assertEqual(drawn + birds, 1)
+
+    def test_entrada_de_carta_reanimada_acontece_uma_vez(self):
+        self.start(1)
+        visionary = self.put(self.bot, 'Elvish Visionary', 'graveyard')
+        self.real(self.bot, 'Reanimate')
+        self.play()
+        self.assertEqual(self.zone(visionary), 'battlefield')
+        self.assertEqual(self.count(self.bot, 'hand'), 2)          # a do turno e UMA da Visionary
+
+    def test_proliferar(self):
+        self.start(2)
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield', counters={'+1/+1': 1})
+        saga = self.real(self.bot, 'Sol Ring', 'battlefield', counters={'lore': 1}, is_tapped=True)
+        weak = self.put(self.me, 'Grizzly Bears', 'battlefield', counters={'-1/-1': 1})
+        strong = self.put(self.me, 'Craw Wurm', 'battlefield', counters={'+1/+1': 1})
+        self.me.poison_counters = 2
+        self.me.save()
+        self.real(self.bot, 'Contentious Plan')
+        self.play()
+        self.assertEqual(self.obj(bear).counters, {'+1/+1': 2})
+        self.assertEqual(self.obj(saga).counters, {'lore': 1})           # marcador que pode ser ruim: nao mexe
+        self.assertEqual(self.obj(strong).counters, {'+1/+1': 1})
+        self.assertEqual(self.zone(weak), 'graveyard')
+        self.me.refresh_from_db()
+        self.assertEqual(self.me.poison_counters, 3)
+
+    def test_hino_do_grupo_na_mesa(self):
+        self.start(0)
+        druid = self.real(self.bot, 'Elvish Archdruid', 'battlefield')
+        elf = self.put(self.bot, 'Elvish Visionary', 'battlefield')
+        walker = self.real(self.bot, 'Realmwalker', 'battlefield')          # changeling
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        theirs = self.put(self.me, 'Elvish Visionary', 'battlefield')
+        self.assertEqual([self.perm(item).power for item in (druid, elf, walker, bear, theirs)], [2, 2, 3, 2, 1])
+
+    def test_descarte_do_humano_fica_para_ele(self):
+        self.start(2)
+        self.real(self.bot, 'Burglar Rat')
+        keep = [self.put(self.me, 'Murder', 'hand') for _ in range(2)]
+        self.play()
+        self.assertEqual([self.zone(card) for card in keep], ['hand', 'hand'])
+        self.assertIn('descarta 1 carta (a escolha é dele)', self.row('Burglar Rat').data['todo'][0])
+
+    def test_troca_um_terreno_por_dois(self):
+        self.start(3)
+        self.real(self.bot, 'Springbloom Druid')
+        self.play()
+        self.assertEqual(self.count(self.bot, 'battlefield', card__name='Forest'), 4)
+        self.assertEqual(self.count(self.bot, 'graveyard', card__name='Forest'), 1)
+
+    def test_entrada_com_condicao(self):
+        for name, extra in (('Grizzly Bears', 0), ('Craw Wurm', 1)):
+            with self.subTest(name=name):
+                self.start(3)
+                self.put(self.bot, name, 'battlefield', is_tapped=True)
+                self.real(self.bot, "Garruk's Uprising")
+                self.play()
+                self.assertEqual(self.count(self.bot, 'hand'), 1 + extra)
+
+    def test_revela_o_topo_terreno_vai_para_o_campo(self):
+        for name, zone in (('Forest', 'battlefield'), ('Murder', 'hand')):
+            with self.subTest(name=name):
+                self.start(2)
+                self.real(self.bot, 'Coiling Oracle')
+                card = self.put(self.bot, name, 'library')
+                self.play(card)
+                self.assertEqual(self.zone(card), zone)
+
+    def test_ao_conjurar_compra(self):
+        self.start(10)
+        titan = self.real(self.bot, 'Kozilek, Butcher of Truth')
+        self.play()
+        self.assertEqual(self.zone(titan), 'battlefield')
+        self.assertEqual(self.count(self.bot, 'hand'), 5)
+        self.assertIn('(ao conjurar: comprou 4 cartas)', self.line('Kozilek, Butcher of Truth'))
+
+    def test_dois_basicos_do_mesmo_tipo(self):
+        self.start(2)
+        landscape = self.real(self.bot, 'Myriad Landscape', 'battlefield')
+        lone = make_card('Swamp', 'Basic Land — Swamp', '', '({T}: Add {B}.)')
+        GameObject.objects.create(game=self.game, card=lone, owner=self.bot, controller=self.bot, zone='library', zone_position=9)
+        self.eager()
+        self.play()
+        self.assertEqual(self.zone(landscape), 'graveyard')
+        self.assertEqual(self.count(self.bot, 'battlefield', card__name='Forest'), 4)
+        self.assertEqual(self.count(self.bot, 'battlefield', card__name='Swamp'), 0)
+
+    def test_bojuka_bog_exila_o_cemiterio(self):
+        self.start(0)
+        grave = [self.put(self.me, 'Craw Wurm', 'graveyard') for _ in range(3)]
+        mine = self.put(self.bot, 'Craw Wurm', 'graveyard')
+        self.real(self.bot, 'Bojuka Bog')
+        self.play()
+        self.assertEqual({self.zone(card) for card in grave}, {'exile'})
+        self.assertEqual(self.zone(mine), 'graveyard')
+
+    def test_kogla_luta_ao_entrar(self):
+        self.start(6)
+        kogla = self.real(self.bot, 'Kogla, the Titan Ape')
+        spider = self.put(self.me, 'Giant Spider', 'battlefield')
+        self.play()
+        self.assertEqual((self.zone(kogla), self.zone(spider)), ('battlefield', 'graveyard'))
+        self.assertIn('lutou com Giant Spider', self.line('Kogla, the Titan Ape'))
+
+    def test_poe_criatura_da_mao_em_campo(self):
+        self.start(1)
+        self.real(self.bot, 'Elvish Piper', 'battlefield')
+        self.put(self.me, 'Craw Wurm', 'battlefield')
+        wurm = self.put(self.bot, 'Craw Wurm', 'hand')
+        self.play()
+        self.assertEqual(self.zone(wurm), 'battlefield')
+        self.assertIn('pôs Craw Wurm da mão em campo', self.used('Elvish Piper')[0])
+
+    def test_adapta_uma_vez(self):
+        self.eager()
+        self.start(5)
+        druid = self.real(self.bot, 'Incubation Druid', 'battlefield', counters={'+1/+1': 1})
+        E.apply(self.game.id, self.bot.seat_position, [C.Effect('adapt', amount=3, on='self')], inner=False, self_id=druid.id)
+        self.assertEqual(self.obj(druid).counters, {'+1/+1': 1})
+        GameObject.objects.filter(id=druid.id).update(counters={})
+        E.apply(self.game.id, self.bot.seat_position, [C.Effect('adapt', amount=3, on='self')], inner=False, self_id=druid.id)
+        self.assertEqual(self.obj(druid).counters, {'+1/+1': 3})
+
+    def test_thrasios(self):
+        self.eager()
+        self.start(4)
+        self.real(self.bot, 'Thrasios, Triton Hero', 'battlefield')
+        self.put(self.me, 'Craw Wurm', 'battlefield')
+        forest = self.put(self.bot, 'Forest', 'library')
+        self.play(forest)
+        self.assertEqual((self.zone(forest), self.obj(forest).is_tapped), ('battlefield', True))
+
+    def test_magica_desvira_terrenos(self):
+        self.start(3)
+        self.real(self.bot, 'Frantic Search')
+        self.put(self.bot, 'Craw Wurm', 'hand')
+        self.play()
+        self.assertIn('desvirou Forest, Forest, Forest', self.line('Frantic Search'))
+
+    def test_noob_nao_paga_custo_que_doi(self):
+        noob = brains.brain_for('noob', random.Random(1))
+        self.start(0)
+        self.real(self.bot, 'Vampiric Rites', 'battlefield')
+        view = read_table(self.fresh_game(), me=self.bot.seat_position)
+        perm = next(perm for perm in view.field if perm.name == 'Vampiric Rites')
+        play = brains.Play('ability', perm, ability=perm.info.abilities[0], mark='x')
+        self.assertTrue(all(noob.pick_ability(view, [play]) is None for _ in range(20)))
+
+
+class ExtraManaTests(BotTableBase):
+    start = NewEffectTests.start
+
+    def test_cor_escolhida_vale_mesmo_quando_o_autopay_so_avisa(self):
+        """Fonte da cor escolhida que o Auto-Pay reconhece mas deixa de fora (nao sabe a cor): o bot anotou a cor e usa.
+        E a mesma permanente nunca conta duas vezes, quando os dois a reconhecem."""
+        from dataclasses import replace
+        from engine.assist import table as T
+        from . import mana
+        self.start(1)
+        heart = make_card('Coldsteel Heart', 'Snow Artifact', '{2}',
+                          'This artifact enters tapped.\nAs this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.')
+        obj = GameObject.objects.create(game=self.game, card=heart, owner=self.bot, controller=self.bot, zone='battlefield')
+        E.note_choice(self.game.id, self.bot.seat_position, obj.id, 'G')
+        spell = GameObject.objects.create(game=self.game, card=make_card('Dois', 'Creature — Elf', '{G}{G}', '', '1', '1'),
+                                          owner=self.bot, controller=self.bot, zone='hand')
+        game = self.fresh_game()
+        found = T.gather(game, self.bot, None)
+        forest = next(source for source in found['sources'] if source.name == 'Forest')
+        others = [source for source in found['sources'] if source.id != str(obj.id)]
+        for auto, options in ((False, ()), (True, forest.options)):
+            with self.subTest(auto=auto):
+                known = {**found, 'sources': others + [replace(forest, id=str(obj.id), name='Coldsteel Heart', auto=auto, options=options)]}
+                wallet = mana.Wallet(game, self.bot, found=known)
+                self.assertEqual(wallet.capacity, 2)
+                self.assertIsNotNone(wallet.payable(spell))
+
+    def test_exotic_orchard_e_reflecting_pool_ficam_com_o_autopay(self):
+        from . import mana
+        for name, who in (('Exotic Orchard', 'color that a land an opponent controls'), ('Reflecting Pool', 'type that a land you control')):
+            with self.subTest(name=name):
+                self.start(1)
+                self.lands(self.me, 1)
+                GameObject.objects.create(
+                    game=self.game, owner=self.bot, controller=self.bot, zone='battlefield',
+                    card=make_card(name, 'Land', '', '{T}: Add one mana of any %s could produce.' % who))
+                spell = GameObject.objects.create(game=self.game, card=make_card('Dois', 'Creature — Elf', '{G}{G}', '', '1', '1'),
+                                                  owner=self.bot, controller=self.bot, zone='hand')
+                wallet = mana.Wallet(self.fresh_game(), self.bot)
+                self.assertEqual((wallet.capacity, wallet.extras), (2, []))
+                plan = wallet.payable(spell)
+                self.assertIsNotNone(plan)
+                self.assertFalse(plan.get('bot_prep'))

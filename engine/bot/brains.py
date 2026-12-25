@@ -24,12 +24,16 @@ import random
 import re
 from dataclasses import dataclass, field, replace
 
+from . import memory
 from .combat import can_block, resolve
 from .view import filter_match          # bot-cartas
 
 NEG = -1000.0          # jogada impossivel (sem alvo)
 HOLD = -0.5            # jogada possivel, mas melhor guardar
 COMMANDER_LETHAL = 21
+COMBO_BONUS = 15.0     # peca de um par que acaba com a partida, com a outra a mostra
+BAIT_RISK = 0.15       # risco de anulacao a partir do qual vale por uma isca na frente
+COUNTER_CARD = 3.0     # quanto vale a propria anulacao: so o que passa disso e ganho
 
 
 # ---------------------------------------------------------------- valor das coisas
@@ -381,6 +385,12 @@ class Brain:
     def ramp_value(self, view):
         return 3.0
 
+    fair_etb = False          # o efeito de entrada que prejudica o proprio bot desconta do valor da carta
+
+    def escapes(self, view, perm, how):
+        """Esta permanente de oponente escaparia da minha limpa-mesa? (Bom e Hard: ele mostrou uma protecao)"""
+        return False
+
     def target_value(self, view, perm):
         return perm_value(perm)
 
@@ -548,7 +558,16 @@ class Brain:
     # ------------------------------------------------------------ habilidades ativadas
     def ability_value(self, view, play):
         ability, perm = play.ability, play.perm
-        value = self.spell_value(view, list(ability.effects))
+        from .effects import ability_cost_value      # bot-cartas: marcadores, exilio, sacrificar outra, descartar
+        view.source_id = perm.id
+        view.source_cost = int(sum(int(part) if part.isdigit() else 1 for part in re.findall(r'\{([^}]+)\}', ability.mana)))
+        try:
+            value = self.spell_value(view, list(ability.effects))
+            extra = ability_cost_value(self, view, ability, perm)
+        finally:
+            view.source_id, view.source_cost = '', 0
+        if extra is None:
+            return NEG
         if value <= NEG / 2 or value == HOLD:
             return NEG
         if ability.kind == 'loyalty':
@@ -557,7 +576,7 @@ class Brain:
             value -= perm_value(perm)
         if ability.life:
             value -= ability.life * life_weight(view.my.life) * 0.6
-        return value - 0.3
+        return value - extra - 0.3
 
     def pick_ability(self, view, plays):
         best, best_value = None, 0.0
@@ -650,7 +669,7 @@ class Brain:
                 hit = perm.is_creature and perm.dies_to(damage) and not perm.has('indestructible')
             else:
                 hit = perm in legal_targets_all(view, flt, how)
-            if not hit:
+            if not hit or (perm.seat != view.me and self.escapes(view, perm, 'damage' if damage is not None else how)):
                 continue
             if perm.seat == view.me:
                 if not only_opp:
@@ -718,7 +737,8 @@ class Brain:
         else:
             value = 0.8 + 0.6 * info.cmc
         for effect in info.etb:
-            value += max(0.0, self.effect_value(view, effect, spell=False))
+            worth = self.effect_value(view, effect, spell=False)
+            value += max(0.0, worth) if not self.fair_etb or effect.optional else max(-20.0, worth)
         return value
 
     @staticmethod
@@ -936,7 +956,8 @@ class Noob(Brain):
 
     def pick_ability(self, view, plays):
         # Usa habilidade sem fazer conta, mas nem sempre lembra que tem
-        plays = [play for play in plays if not play.ability.sac]
+        plays = [play for play in plays if not (play.ability.sac or play.ability.exile or play.ability.costs or play.ability.remove)
+                 and self.ability_value(view, play) > NEG / 2]      # bot-cartas: nada de custo que doi nem de efeito impossivel
         if not plays or self.rng.random() < 0.5:
             return None
         return self.rng.choice(plays)
@@ -1040,8 +1061,159 @@ class Medio(Brain):
 # ---------------------------------------------------------------- Bom
 class Bom(Brain):
     level = 'bom'
+    waits = True              # instantanea que pode esperar fica para fora da vez (defers)
+    strict_two = False        # mao de sete com dois terrenos volta, a nao ser que acelere
+    face = 1.0                # peso do dano em jogador na conta do ataque
     hold_value = 3.8
     wipe_margin = 3.0
+    reads = True              # usa a memoria do que e publico (memory.py) e a mana aberta dos outros
+    suspects = 0.5            # peso da suspeita (mana aberta sem carta conhecida); o certo sempre pesa inteiro
+    hold_rate = 1.0           # quanto da jogada que atrasa a anulacao guardada precisa compensar
+
+    # ---- o que os outros mostraram
+    def escapes(self, view, perm, how):
+        return self.reads and memory.shielded(view, perm.seat, every=True, how=how)
+
+    def shown_value(self, view, perm, value):
+        """Peca de um par que acaba com a partida, com a outra a mostra: sai antes. Alvo de quem mostrou uma
+        protecao e tem mana para ela: a remocao iria a toa."""
+        if not self.reads or perm.seat == view.me:
+            return value
+        if memory.combo_piece(view, perm.name, perm.seat, perm.id):
+            value += COMBO_BONUS
+        if memory.shielded(view, perm.seat):
+            value *= 0.3
+        return value
+
+    def cast_weight(self, view, info, caster, commander):
+        value = self.cast_value(view, info, caster, commander)
+        if self.reads and memory.combo_piece(view, info.name, caster):
+            value += COMBO_BONUS
+        return value
+
+    def play_value(self, ctx, play):
+        """Alguem mostrou uma limpa-mesa que paga no proximo turno, e a minha mesa ja esta na frente: a proxima
+        criatura fica na mao."""
+        value = super().play_value(ctx, play)
+        info = play.perm.info
+        if value <= 0 or not self.reads or play.kind != 'cast' or not info.is_creature or play.perm.is_commander \
+                or info.is_mana_source or 'haste' in info.keywords:
+            return value
+        view = ctx.view
+        mine = view.creatures(view.me)
+        if len(mine) < 2 or not memory.shown_wipe(view):
+            return value
+        worst = max((sum(creature_value(perm) for perm in view.creatures(other.seat)) for other in view.opponents()),
+                    default=0.0)
+        return HOLD if sum(creature_value(perm) for perm in mine) >= worst else value
+
+    def bait(self, ctx, best, pool):
+        """A melhor jogada pode ser anulada: se a mana paga as duas, sai antes outra que tambem merece a anulacao."""
+        if not self.reads or best is None or best.kind != 'cast':
+            return best
+
+        def risk(play):
+            card = play.perm
+            sure, guess = memory.counter_risk(ctx.view, card.info, card.colors, card.zone, play.x or None)
+            return 1.0 if sure else guess * self.suspects
+        if risk(best) < BAIT_RISK:
+            return best
+        options = [play for play in pool if play.kind == 'cast' and play.perm.id != best.perm.id
+                   and play.cost + best.cost <= ctx.capacity and 0.35 * best.value <= play.value < best.value
+                   and risk(play) >= BAIT_RISK]
+        return max(options, key=lambda play: play.value) if options else best
+
+    def for_later(self, view, option, value):
+        """A unica anulacao da mao espera a ameaca conhecida que pesa bem mais do que esta magica."""
+        if option is None or not self.reads or option.counter.tax:
+            return option
+        if sum(1 for card in view.hand if 'counter' in card.info.roles and 'instant' in card.info.types) >= 2:
+            return option
+        for card, seat, commander, sure in memory.coming(view):
+            if not self.stops(option.counter, card):
+                continue
+            weight = self.cast_weight(view, card.info, seat, commander)
+            if weight >= value + (2.5 if sure >= 0.8 else 5.0):
+                return None
+        return option
+
+    @staticmethod
+    def stops(counter, card):
+        from .instant import fits
+        return not re.search(r"can't be countered", card.info.text or '', re.I) and fits(
+            counter, card.info, card.colors, card.zone)
+
+    def develop(self, view, capacity):
+        """O valor do que da para jogar da mao com `capacity` de mana (mochila; as cores ficam por alto)."""
+        best = [0.0] * (max(0, capacity) + 1)
+        ctx = Context(view=view, plays=[], capacity=capacity)
+        for card in view.hand + [card for card in view.command if card.is_commander]:
+            info = card.info
+            cost = info.cmc + (card.tax if card.zone == 'command' else 0)
+            if info.is_land or not info.playable or cost > capacity:
+                continue
+            value = self.play_value(ctx, Play('cast', card, cost=cost)) if not info.x_count else 1.0
+            if value <= 0:
+                continue
+            for room in range(capacity, cost - 1, -1):
+                best[room] = max(best[room], best[room - cost] + value)
+        return max(best)
+
+    def expects(self, view, counter):
+        """Quanto a anulacao guardada deve render ate o meu proximo turno: a melhor ameaca que se sabe que vem."""
+        gain = 0.0
+        for card, seat, commander, sure in memory.coming(view):
+            if self.stops(counter, card):
+                gain = max(gain, sure * (self.cast_weight(view, card.info, seat, commander) - COUNTER_CARD))
+        return gain
+
+    def holds_counter(self, view, counter, cost, capacity):
+        """Na propria vez: desenvolver com toda a mana, ou deixar a da anulacao de pe para a ameaca que se espera?"""
+        if not self.reads or (counter.tax and cost > 1):
+            return False
+        gain = self.expects(view, counter)
+        if gain <= 0:
+            return False
+        waited = int(view.seat_state().get('waited') or 0)      # turnos seguidos guardando sem usar
+        gain *= 0.5 ** max(0, waited - 1)
+        return gain > self.hold_rate * (self.develop(view, capacity) - self.develop(view, max(0, capacity - cost)))
+
+    def wary(self, view, units, blockers, other, score, guessing=True):
+        """A nota do ataque contando com o truque ou a criatura de lampejo que o defensor mostrou (inteira) e com
+        o que a mana aberta dele deixa suspeitar (em parte; guessing=False deixa a suspeita de fora)."""
+        if not self.reads:
+            return score
+        cache = view.__dict__.setdefault('_wary', {})
+        if other.seat not in cache:
+            flash = [perm.unit(creature_value(perm)) for perm in memory.ambushers(view, other.seat)]
+            for unit in flash:
+                unit.can_block, unit.seat = True, other.seat
+            cache[other.seat] = (memory.tricks(view, other.seat), flash, self.suspects * memory.trick_guess(view, other.seat), {})
+        known, flash, guess, memos = cache[other.seat]
+        guess = guess if guessing else 0.0
+        if not known and not flash and guess < 0.05:
+            return score
+
+        def played(walls, key):       # os duelos se repetem de um ataque para o outro: guardados por truque e bloqueador
+            blocks = greedy_blocks(units, walls, other.life, other.commander_damage, memos.setdefault(key, {}))
+            return self.attack_score(units, blocks, resolve(units, blocks), other) + 1.0     # ele gastou uma carta
+
+        def with_trick(trick):
+            power, toughness, keywords = trick
+            found = score
+            for unit in sorted(blockers, key=lambda unit: -(unit.power + unit.toughness))[:4]:
+                bigger = replace(unit, power=unit.power + power, toughness=unit.toughness + toughness,
+                                 keywords=frozenset(unit.keywords) | keywords)
+                found = min(found, played([bigger if wall.id == unit.id else wall for wall in blockers], (trick, unit.id)))
+            return found
+        worst = score
+        for trick in known:
+            worst = min(worst, with_trick(trick))
+        for unit in flash:
+            worst = min(worst, played(list(blockers) + [unit], unit.id))
+        if guess >= 0.05:
+            worst = (1.0 - guess) * worst + guess * min(worst, with_trick((3, 3, frozenset())))
+        return worst
 
     def trick_value(self, view, effect, ready):
         return HOLD                 # truque de combate fica para o combate (instant.combat_trick)
@@ -1051,7 +1223,7 @@ class Bom(Brain):
         um ataque ou no fim do turno de quem joga antes. Urgente (sai ja, na vez dele): alvo que vale muito,
         criatura que sozinha o mata, ou bloqueador no caminho do ataque dele."""
         info = card.info
-        if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
+        if not self.waits or info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
             return False
         first = info.effects[0]
         if first.kind == 'pump':
@@ -1089,6 +1261,8 @@ class Bom(Brain):
         if lands < 2 or lands > 5:
             return True
         if lands == 2:
+            if self.strict_two and size >= 7:
+                return not ramp                         # mao de sete com dois terrenos so fica se acelera
             return not (cheap and (ramp or len(cheap) >= 2))
         if lands == 5:
             return not spells
@@ -1148,7 +1322,7 @@ class Bom(Brain):
         value = perm_value(perm)
         if perm.seat == self.top_threat(view) and len(view.opponents()) > 1:
             value *= 1.15
-        return value
+        return self.shown_value(view, perm, value)
 
     def effect_value(self, view, effect, spell=True):
         if effect.kind == 'remove' and spell:
@@ -1172,13 +1346,13 @@ class Bom(Brain):
 
     def wants_counter(self, view, info, caster, commander, options):
         """Bom: anula a primeira coisa que pesa o bastante, com a anulacao mais barata que serve."""
-        value = self.cast_value(view, info, caster, commander)
+        value = self.cast_weight(view, info, caster, commander)
         option = min(options, key=lambda item: (not item.counter.tax, item.cost))
         bar = self.counter_bar - (2.0 if option.counter.tax else 0.0)
         for kind, what in option.counter.gifts:
             if kind == 'tokens':
                 bar += 0.6 * int(what.get('count') or 1)
-        return option if value >= bar else None
+        return self.for_later(view, option if value >= bar else None, value)
 
     def pick_play(self, ctx):
         """A jogada de maior valor agora; nada que valha zero ou menos (guardar)."""
@@ -1187,7 +1361,7 @@ class Bom(Brain):
             play.value = self.play_value(ctx, play)
             if play.value > 0 and (best is None or play.value > best.value):
                 best = play
-        return best
+        return self.bait(ctx, best, ctx.plays)
 
     # ---- combate
     def off_weight(self, life):
@@ -1200,7 +1374,7 @@ class Bom(Brain):
     def attack_score(self, attackers, blocks, outcome, target):
         if is_lethal(outcome, target.life, target.commander_damage):
             return 1000.0 + outcome.player_damage
-        score = outcome.player_damage * self.off_weight(target.life)
+        score = outcome.player_damage * self.off_weight(target.life) * self.face
         score += sum(0.3 * amount for amount in outcome.commander_damage.values())
         score += sum(0.25 * amount for seat, amount in outcome.lifelink.items() if attackers and seat == attackers[0].seat)
         for unit in attackers:
@@ -1219,11 +1393,15 @@ class Bom(Brain):
         mine = view.my
         for other in view.opponents():
             enemy = [perm for perm in view.creatures(other.seat) if not perm.locked and perm.power > 0 and not perm.has('defender')]
-            if not enemy:
+            haste, pump = memory.burst(view, other.seat) if self.reads else ((), 0)
+            if not enemy and not haste:
                 continue
-            units = [unit_ready(perm) for perm in enemy]
+            units = [unit_ready(perm) for perm in enemy + list(haste)]
             blocks = greedy_blocks(units, home, mine.life, mine.commander_damage)
-            if is_lethal(resolve(units, blocks), mine.life, mine.commander_damage):
+            outcome = resolve(units, blocks)
+            if is_lethal(outcome, mine.life, mine.commander_damage):
+                return True
+            if pump and outcome.unblocked and outcome.player_damage + pump >= mine.life:
                 return True
         return False
 
@@ -1236,7 +1414,8 @@ class Bom(Brain):
             trial = chosen + [perm]
             units = self.units(trial)
             blocks = greedy_blocks(units, blockers, other.life, other.commander_damage)
-            score = self.attack_score(units, blocks, resolve(units, blocks), other)
+            score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, resolve(units, blocks), other),
+                              guessing=False)
             if score > best + 0.05:
                 chosen, best = trial, score
         return chosen, best
@@ -1297,6 +1476,8 @@ class Hard(Bom):
     hold_value = 3.8
     wipe_margin = 3.0
     MAX_SUBSET = 7          # atacantes na busca completa (2^7 conjuntos por oponente)
+    suspects = 1.0
+    hold_rate = 0.6         # a jogada que fica para depois nao se perde, so atrasa
     NEXT_TURN = 0.5         # quanto vale, hoje, o que a jogada de agora deixa pagar no turno seguinte
     SETUP_BONUS = 4.0       # ataque que deixa o oponente morto no ataque seguinte
 
@@ -1369,7 +1550,7 @@ class Hard(Bom):
         """Hard: a anulacao e contada. Com uma so na mao ela espera o que decide a partida (comandante, bomba,
         limpa-mesa que o pega na frente); com duas ou mais a barra desce. Em mesa cheia, o que vem de quem nao
         e a maior ameaca pesa menos. A anulacao de imposto (so serve com o dono sem mana) sai antes da dura."""
-        value = self.cast_value(view, info, caster, commander)
+        value = self.cast_weight(view, info, caster, commander)
         if len(view.opponents()) > 1 and caster != self.top_threat(view) and 'wipe' not in info.roles:
             value *= 0.75
         soft = [item for item in options if item.counter.tax]
@@ -1389,7 +1570,17 @@ class Hard(Bom):
         for kind, what in option.counter.gifts:
             if kind == 'tokens':
                 bar += 0.6 * int(what.get('count') or 1)
-        return option if value >= bar else None
+        return self.for_later(view, option if value >= bar else None, value)
+
+    def expects(self, view, counter):
+        """O que se sabe que vem e, com menos peso, o que as cartas que ninguem viu podem ser."""
+        gain = super().expects(view, counter)
+        if counter.types or counter.colors:
+            return gain                   # anulacao que nao serve para tudo: so conta com o que ja viu
+        for foe in memory.foes(view).values():
+            if foe.full >= 4 and foe.unknown:
+                gain = max(gain, min(0.45, 0.1 * foe.unknown) * (min(8.0, 3.0 + 0.5 * foe.full) - COUNTER_CARD))
+        return gain
 
     def holds_counter(self, view, counter, cost, capacity):
         """Deixa a mana da anulacao de pe quando isso nao trava o proprio jogo: sobra mana para pelo menos
@@ -1402,7 +1593,9 @@ class Hard(Bom):
         plays = [card.info.cmc for card in view.hand + view.command if not card.info.is_land and card.info.playable]
         if not plays:
             return True
-        return spare >= 3 and spare >= min(max(plays), 5)
+        if spare >= 3 and spare >= min(max(plays), 5):
+            return True
+        return super().holds_counter(view, counter, cost, capacity)
 
     # ---- remocao: guardar para o alvo certo
     def removal_bar(self, view, best):
@@ -1451,7 +1644,7 @@ class Hard(Bom):
                 hit = perm.is_creature and perm.dies_to(damage) and not perm.has('indestructible')
             else:
                 hit = perm in legal_targets_all(view, flt, how)
-            if not hit:
+            if not hit or (perm.seat != view.me and self.escapes(view, perm, 'damage' if damage is not None else how)):
                 continue
             if perm.seat == view.me:
                 if not only_opp:
@@ -1483,6 +1676,8 @@ class Hard(Bom):
             return done < 3
         if done >= 2:
             return False
+        if self.strict_two and lands == 2 and len(hand) >= 7 and not any('ramp' in card.info.roles and card.info.cmc <= 2 for card in hand):
+            return True
         need = 5.0 if free else (4.0 if done == 0 else 3.0)
         return hand_score(hand) < need
 
@@ -1499,7 +1694,7 @@ class Hard(Bom):
                 value += 4.0                   # essa criatura sozinha me mata
             elif perm.power * 2 >= view.my.life:
                 value += 1.5                   # em dois ataques tambem
-        return value
+        return self.shown_value(view, perm, value)
 
     def net_cost(self, play):
         """Mana que a jogada custa de verdade neste turno (rampa que entra desvirada devolve mana)."""
@@ -1550,7 +1745,9 @@ class Hard(Bom):
             info = play.perm.info
             gives = play.cost - self.net_cost(play)
             return (-gives, 'draw' not in info.roles, -play.value)
-        return sorted(best_set, key=order)[0]
+        first = sorted(best_set, key=order)[0]
+        # A isca so quando a primeira da ordem e a melhor do conjunto (rampa e compra ja saem antes dela)
+        return self.bait(ctx, first, best_set) if first.value >= max(play.value for play in best_set) else first
 
     @staticmethod
     def mana_gain(combo):
@@ -1640,7 +1837,7 @@ class Hard(Bom):
         for other in others:
             blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
             pool = sorted(candidates, key=lambda perm: -creature_value(perm))[:self.MAX_SUBSET]
-            unit_of = {perm.id: perm.unit(creature_value(perm)) for perm in candidates}
+            unit_of = {unit.id: unit for unit in self.units(candidates)}
             base, _ = self.plan_against(view, other, candidates)
             options = [tuple(base)] if base else []
             if len(candidates) > len(pool):
@@ -1660,6 +1857,13 @@ class Hard(Bom):
                 score = self.attack_score(units, blocks, outcome, other) + bias
                 ranked.append((score, other.seat, combo, outcome))
         ranked.sort(key=lambda item: -item[0])
+        if self.reads and ranked:
+            # So entre os melhores: o truque que o defensor mostrou, ou que a mana aberta dele deixa suspeitar
+            walls = {other.seat: self.units(perm for perm in view.creatures(other.seat) if perm.can_block) for other in others}
+            again = [(self.wary(view, self.units(combo), walls[seat], view.seats[seat], score), seat, combo, outcome)
+                     for score, seat, combo, outcome in ranked[:8]]
+            if any(new[0] != old[0] for new, old in zip(again, ranked)):
+                ranked = sorted(again + ranked[8:24], key=lambda item: -item[0])
         if not ranked or ranked[0][0] <= 0.05:
             return None
         # Checagem de letal do outro lado e relogio da corrida: so entre os melhores (cada uma simula
