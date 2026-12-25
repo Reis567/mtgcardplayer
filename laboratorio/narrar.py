@@ -4,7 +4,9 @@ A partida so existe no banco a parte e some quando acaba. Daqui sai um resumo em
 cada um jogou, os combates e as compras do deck testado. Comprimido fica perto de 2 KB. Nao se guarda o de todas:
 prune() deixa so as que ensinam alguma coisa.
 
-    [[turno da mesa, assento de quem jogou (None = ninguem), texto com {0} {1}... no lugar dos nomes], ...]
+    [[turno da mesa, assento de quem jogou (None = ninguem), texto com «0» «1»... no lugar dos nomes], ...]
+
+O marcador nao pode ser {0}: e assim que se escreve o custo de mana {1}. As guardadas ate 25/12 tem o antigo (named()).
 """
 import base64
 import json
@@ -33,8 +35,20 @@ def tell(game_id, nicks, seat):
         elif not data.get('bot') or data.get('autopay') or data.get('control'):
             continue
         first = spot.search(text or '')
-        out.append([turn, place[first.group()] if first else None, spot.sub(lambda found: '{%d}' % place[found.group()], text or '')])
+        out.append([turn, place[first.group()] if first else None, spot.sub(lambda found: '«%d»' % place[found.group()], text or '')])
     return base64.b64encode(zlib.compress(json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode(), 9)).decode()
+
+
+OLD = re.compile(r'(?<!por )(?<![}(])\{(\d)\}(?!\{)|(?<=\()\{(\d)\}(?= [a-z])')
+NEW = re.compile('«(\\d)»')
+
+
+def named(text, names):
+    """Os nomes de volta no lugar. names: {assento: nome}. No marcador antigo, o que esta em posicao de custo fica como custo."""
+    def back(found):
+        seat = next(int(part) for part in found.groups() if part)
+        return names.get(seat, found.group())
+    return (NEW if NEW.search(text) else OLD).sub(back, text)
 
 
 def read(story):
