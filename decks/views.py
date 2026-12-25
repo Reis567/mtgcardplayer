@@ -11,7 +11,7 @@ import json
 import uuid
 from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
-from cards import portugues
+from cards import portugues, typo
 from cards.models import Card
 from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
@@ -927,6 +927,7 @@ class ManaBaseGeneratorView(View):
             'deck_stats': deck_stats,
             'commander': commander,
             'commander_name': commander_name,
+            'maybe': typo.links(request, 'commander') if commander_name and not commander else [],
             'colors': colors,
             'color_pips': color_pips,
             'suggestions': suggestions,
@@ -1182,6 +1183,7 @@ class CardComparatorView(View):
         card_names = request.GET.getlist('card')
         cards = []
         analyzed_cards = []
+        missing = []
 
         for name in card_names[:4]:
             if name.strip():
@@ -1191,6 +1193,8 @@ class CardComparatorView(View):
                 if card:
                     cards.append(card)
                     analyzed_cards.append(self.analyze_card(card))
+                else:
+                    missing.append({'typed': name.strip(), 'maybe': typo.links(request, 'card', name)})
 
         # Generate comparison table data
         comparison_table = []
@@ -1283,6 +1287,7 @@ class CardComparatorView(View):
             'cards': cards,
             'analyzed_cards': analyzed_cards,
             'card_names': card_names,
+            'missing': missing,
             'comparison_table': comparison_table,
             'insights': insights,
             'overall_winner': overall_winner,

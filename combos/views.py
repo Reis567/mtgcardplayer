@@ -6,6 +6,7 @@ from django.shortcuts import redirect, render
 from django.views import View
 
 from accounts.views import get_current_player
+from cards import typo
 from decks.models import Deck
 
 from . import data
@@ -28,7 +29,8 @@ class ComboListView(View):
         params = request.GET.copy()
         params.pop('page', None)
         return render(request, 'combos/list.html', {
-            'player': player, 'page_obj': page, 'combos': data.dress(page.object_list), 'q': q, 'colors': colors, 'size': size,
+            'player': player, 'maybe': typo.links(request, 'q') if q and not page.paginator.count else [],
+            'page_obj': page, 'combos': data.dress(page.object_list), 'q': q, 'colors': colors, 'size': size,
             'filtered': bool(q or colors or size), 'current_params': params, 'source_name': data.SOURCE_NAME, 'source_url': data.SOURCE_URL,
         })
 

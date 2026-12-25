@@ -716,7 +716,7 @@
         if (!addShown.length) {
             addList.innerHTML = '<div class="hint" style="padding: 12px">Nenhuma carta com esse nome. Nem toda carta tem nome em português: tente em inglês.</div>';
         } else {
-            addList.innerHTML = addShown.map(function (card) { return resultHtml(card, false); }).join('');
+            addList.innerHTML = UI.maybe(addShown) + addShown.map(function (card) { return resultHtml(card, false); }).join('');
         }
         addList.hidden = false;
         addIndex = -1;
@@ -809,7 +809,7 @@
                     var results = data.results || [];
                     results.forEach(function (card) { found[card.id] = card; });
                     $('cmdResults').innerHTML = results.length
-                        ? results.map(function (card) { return resultHtml(card, true); }).join('')
+                        ? UI.maybe(results) + results.map(function (card) { return resultHtml(card, true); }).join('')
                         : '<div class="hint" style="padding: 12px">Nenhum comandante com esse nome.</div>';
                 })
                 .catch(function () { $('cmdResults').innerHTML = ''; });

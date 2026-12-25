@@ -7,7 +7,7 @@ from django.db.models.functions import Cast, Lower
 from django.http import Http404, JsonResponse
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
-from . import portugues, printings, sets
+from . import portugues, printings, sets, typo
 from .models import Card
 
 
@@ -167,6 +167,8 @@ class CardListView(ForgivingPagesMixin, ListView):
         context['rarity'] = self.request.GET.get('rarity', '')
         context['total_cards'] = self.facts['cards']
         portugues.dress(context['cards'])
+        if not context['paginator'].count:
+            context['maybe'] = typo.links(self.request, 'search')
         return context
 
 
@@ -318,6 +320,8 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
         context['total_cards'] = facts['cards']
         context['total_prints'] = facts['prints']
         context['result_count'] = context['paginator'].count
+        if not context['result_count']:
+            context['maybe'] = typo.links(self.request, 'q')
 
         # Todas as colecoes, para o seletor
         context['available_sets'] = facts['sets']
@@ -541,10 +545,12 @@ class CardTextView(View):
 
 
 class TokenWordView(View):
-    """?q=duende: o nome em ingles da ficha, para a busca de ficha oficial da mesa."""
+    """?q=duende: o nome em ingles da ficha, para a busca de ficha oficial da mesa.
+    Com &perto=1, a ficha de nome parecido ('tesoro' -> treasure)."""
 
     def get(self, request):
-        return JsonResponse({'word': portugues.token_name(request.GET.get('q', '')[:40])})
+        term = request.GET.get('q', '')[:40]
+        return JsonResponse({'word': portugues.token_near(term) if request.GET.get('perto') else portugues.token_name(term)})
 
 
 class CardAutocompleteView(View):
@@ -560,11 +566,14 @@ class CardAutocompleteView(View):
 
         if request.GET.get('commander'):
             from . import commanders
+            found = commanders.suggest(q)
+            maybe = bool(found) and not commanders.name_hits(found[0], q)
             return JsonResponse({'results': [{
                 'id': entry['id'], 'name': entry['name'], 'mana_cost': entry['mana_cost'],
                 'type_line': entry['type_line'], 'image_small': (entry['image'] or '').replace('/normal/', '/small/'),
                 'color_identity': entry['identity'], 'name_pt': commanders.name_pt(entry),
-            } for entry in commanders.suggest(q)]})
+                **({'maybe': True} if maybe else {}),
+            } for entry in found]})
 
         # Uma linha por carta (so as impressoes principais): o nome exato, os nomes que abrem
         # com o texto e os que o contem, em ingles ou em portugues; dentro de cada grupo, as
@@ -602,12 +611,20 @@ class CardAutocompleteView(View):
             for card_id, name, rank, oracle_id in pool.filter(oracle_id__in=list(translated)):
                 offer(translated[oracle_id], card_id, name, rank)
 
+        # Nada com esse nome: as cartas de nome parecido, marcadas para a tela dizer "Voce quis dizer"
+        maybe = not found and typo.closest(q, 5)
+        if maybe:
+            for card_id, name, rank, _oracle in pool.filter(
+                    Q(name__in=maybe) | Q(name__in=[f'{name} // {name}' for name in maybe])):
+                short = name if name in maybe else name.split(' // ')[0]
+                offer(maybe.index(short), card_id, name, rank)
+
         chosen = sorted(found.values())[:limit]
         rows = Card.objects.in_bulk([item[3] for item in chosen])
         portugues.dress(rows.values())
         results = [{
             'id': card_id, 'name': name, 'name_pt': rows[card_id].name_pt, 'mana_cost': rows[card_id].mana_cost,
-            'type_line': rows[card_id].type_line, 'image_small': rows[card_id].image_small,
+            'type_line': rows[card_id].type_line, 'image_small': rows[card_id].image_small, **({'maybe': True} if maybe else {}),
         } for _place, _rank, name, card_id in chosen if card_id in rows]
         return JsonResponse({'results': results})
 
@@ -1154,6 +1171,7 @@ class CardAssistantView(View):
         portugues.dress([item['card'] for item in similar_cards])
         context.update({
             'similar_to': similar_to,
+            'maybe': typo.links(request, 'similar_to') if similar_to and not selected_card else [],
             'selected_card': selected_card,
             'similar_cards': similar_cards,
             'by_role': by_role,
@@ -2398,6 +2416,7 @@ class ArchetypeFinderView(View):
             'cards': portugues.dress(cards),
             'filters': filters,
             'total_found': len(cards),
+            'maybe': [] if cards else typo.links(request, 'q'),
             'themes_by_category': themes_by_category,
             'categories': self.CATEGORIES,
             'card_types': [

@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from accounts.models import PlayerProfile
 from accounts.views import ACCESS_SESSION_KEY, PLAYER_SESSION_KEY
-from cards import portugues, printings
+from cards import portugues, printings, typo
 from cards.management.commands import import_portugues as command
 from cards.models import Card, CardPt
 from decks import service
@@ -59,6 +59,7 @@ class Base(TestCase):
     @staticmethod
     def forget():
         portugues.forget()
+        typo.forget()
         printings.forget()
         service.forget_names()
 
@@ -282,6 +283,62 @@ class SearchTests(Base):
     def test_ficha(self):
         ask = lambda q: self.client.get(reverse('token_word'), {'q': q}).json()['word']     # noqa: E731
         self.assertEqual((ask('Tesouro'), ask('dragões'), ask('dragão'), ask('xyz')), ('treasure', 'dragon', 'dragon', ''))
+
+
+class TypoTests(Base):
+    """"Voce quis dizer": so quando a busca normal nao acha nada."""
+
+    def setUp(self):
+        super().setUp()
+        self.seed()
+
+    def test_distancia(self):
+        for a, b, cost in (('rign', 'ring', 1), ('raoi', 'raio', 1), ('bolt', 'bolt', 0), ('blt', 'bolt', 1), ('ab', 'xyzw', 2)):
+            self.assertEqual(typo.distance(a, b, 1), cost, (a, b))
+
+    def test_nomes_parecidos(self):
+        for term, name in (('sol rign', 'Sol Ring'), ('raoi', 'Lightning Bolt'), ('solring', 'Sol Ring'), ('anel solra', 'Sol Ring'),
+                           ('lighning blot', 'Lightning Bolt'), ('helice de raois', 'Lightning Helix'), ('bolt lightning', 'Lightning Bolt'),
+                           ('lightnign', 'Lightning Helix')):
+            self.assertEqual(typo.closest(term)[:1], [name], term)
+
+    def test_termo_certo_curto_ou_sem_nada_parecido(self):
+        for term in ('sol ring', 'raio', 'light', 'xqzwk', 'ri', '', 'a' * 300, "'; --", 'draw a card'):
+            self.assertEqual(typo.closest(term), [], term)
+
+    def test_so_o_que_cabe(self):
+        self.assertEqual(typo.closest('lightnign', allow={'Lightning Bolt'}), ['Lightning Bolt'])
+        self.assertEqual(typo.closest('sol rign', allow={'Lightning Bolt'}), [])
+
+    def test_paginas_oferecem_o_nome_e_mantem_os_filtros(self):
+        page = self.client.get(reverse('card_catalog'), {'q': 'sol rign', 'color_mode': 'exact', 'page': '3'})
+        self.assertContains(page, 'Você quis dizer')
+        self.assertContains(page, 'q=Sol+Ring')
+        self.assertContains(page, 'color_mode=exact')
+        self.assertNotContains(page, 'page=3')
+        self.assertContains(self.client.get('/cards/list/', {'search': 'raoi'}), 'search=Lightning+Bolt')
+        self.assertContains(self.client.get('/cards/archetypes/', {'q': 'sol rign'}), 'Você quis dizer')
+        self.assertContains(self.client.get('/cards/assistant/', {'similar_to': 'sol rign'}), 'similar_to=Sol+Ring')
+        self.assertContains(self.client.get('/combos/', {'q': 'sol rign'}), 'q=Sol+Ring')
+        self.assertContains(self.client.get('/decks/mana-base/', {'commander': 'sol rign'}), 'commander=Sol+Ring')
+        self.assertContains(self.client.get('/decks/compare/', {'card': ['Raio', 'sol rign']}), 'card=Raio&amp;card=Sol+Ring')
+
+    def test_busca_que_acha_nao_leva_sugestao(self):
+        self.assertNotContains(self.client.get(reverse('card_catalog'), {'q': 'raio'}), 'Você quis dizer')
+        for url in ('/cards/api/autocomplete/', '/decks/api/cards/'):
+            found = self.client.get(url, {'q': 'raio'}).json()['results']
+            self.assertTrue(found and not any(card.get('maybe') for card in found), url)
+
+    def test_listas_marcam_as_parecidas(self):
+        for url in ('/cards/api/autocomplete/', '/decks/api/cards/'):
+            for term, name in (('sol rign', 'Sol Ring'), ('raoi', 'Lightning Bolt')):
+                found = self.client.get(url, {'q': term}).json()['results']
+                self.assertEqual((found[0]['name'], found[0]['maybe']), (name, True), url)
+            self.assertEqual(self.client.get(url, {'q': 'xqzwk'}).json()['results'], [])
+
+    def test_ficha_de_nome_parecido(self):
+        for term, word in (('tesoro', 'treasure'), ('golbin', 'goblin'), ('dragoa', 'dragon'), ('treasure', ''), ('xqzwk', '')):
+            self.assertEqual(self.client.get('/cards/api/ficha/', {'q': term, 'perto': '1'}).json()['word'], word, term)
 
 
 class TextApiTests(Base):

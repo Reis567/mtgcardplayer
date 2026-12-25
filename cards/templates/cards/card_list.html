@@ -121,6 +121,7 @@
         <p>Rode <span class="kbd">python manage.py import_cards</span> no servidor para baixar as cartas da Scryfall.</p>
         {% else %}
         <h3>Nenhuma carta encontrada</h3>
+        {% include 'includes/did_you_mean.html' %}
         <p>Tente outro termo ou tire algum filtro.</p>
         {% endif %}
     </div>

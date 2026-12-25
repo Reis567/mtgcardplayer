@@ -513,7 +513,7 @@
                         autocompleteResults.hidden = true;
                         return;
                     }
-                    autocompleteResults.innerHTML = results.map(function (card) {
+                    autocompleteResults.innerHTML = UI.maybe(results) + results.map(function (card) {
                         return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
                             (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                             '<span class="grow truncate">' + UI.escapeHtml(card.name) +

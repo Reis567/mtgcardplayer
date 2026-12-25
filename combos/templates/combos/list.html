@@ -40,7 +40,7 @@
     {% if filtered %}<p class="muted" id="comboCount">{{ page_obj.paginator.count }} combo{{ page_obj.paginator.count|pluralize }}. <a href="{% url 'combo_list' %}">Limpar</a></p>{% endif %}
     <div class="cb-list">
         {% for combo in combos %}{% include 'combos/_combo.html' %}{% empty %}
-        <div class="panel empty">{% icon 'infinity' %}<h3>Nenhum combo com esses filtros</h3><p>Confira o nome da carta ou tire algum filtro.</p></div>
+        <div class="panel empty">{% icon 'infinity' %}<h3>Nenhum combo com esses filtros</h3>{% include 'includes/did_you_mean.html' %}<p>Confira o nome da carta ou tire algum filtro.</p></div>
         {% endfor %}
     </div>
     {% if page_obj.has_other_pages %}

@@ -1,0 +1,2 @@
+{# "Voce quis dizer Sol Ring?" quando a busca nao achou nada. `maybe`: a lista de cards.typo.offers #}
+{% if maybe %}<p class="did-you-mean">Você quis dizer{% for item in maybe %}{% if not forloop.first %} ou{% endif %} <a href="{{ item.url }}">{{ item.name }}{% if item.name_pt %} <small>({{ item.name_pt }})</small>{% endif %}</a>{% endfor %}?</p>{% endif %}

@@ -868,7 +868,11 @@
                 block.hidden = !block.querySelector('.card-row:not([hidden])');
             });
             var none = list.parentElement.querySelector('.decklist-none');
-            if (none) none.hidden = shown > 0;
+            if (none) {
+                none.hidden = shown > 0;
+                none.textContent = none.dataset.text = none.dataset.text || none.textContent;
+                if (!shown) UI.tryNames(none, cardFilter, Array.prototype.map.call(list.querySelectorAll('.card-row'), function (row) { return [row.querySelector('.card-row-name').textContent, row.dataset.name.split(' | ')[1]]; }));
+            }
             list.hidden = shown === 0;
         });
     });

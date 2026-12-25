@@ -8,7 +8,7 @@ import unicodedata
 from django.db import transaction
 from django.db.models import Count, Max, Min
 
-from cards import portugues
+from cards import portugues, typo
 from cards.models import Card
 from engine.validators import (
     DECK_SECTIONS, SECTION_LABELS, calculate_color_identity, copy_limit, is_background, is_valid_commander,
@@ -303,7 +303,7 @@ def catalog_name(text):
 
 def suggest_names(text, limit=3):
     """Nomes parecidos, nas duas línguas, para o jogador escolher."""
-    near = [name_index().find(name) for name in portugues.exact_en(text)]
+    near = [name_index().find(name) for name in [*portugues.exact_en(text), *typo.closest(text, limit)]]
     near += name_index().suggest(text, limit)
     if len(near) < limit:
         near += [name_index().find(row[3]) for row in portugues.names().near(text, limit)]
@@ -680,6 +680,10 @@ def search_cards(text, limit=20, commanders=False):
         if name and not name.startswith('A-'):
             close.setdefault(name, group)
     names += [name for name in close if name not in set(names)]
+    maybe = not names
+    if maybe:           # ninguem com esse nome: os parecidos, para a tela dizer "Você quis dizer"
+        names = [name for name in map(index.find, typo.closest(text, 5)) if name]
+        close = {name: 0 for name in names[:1]}
     if not names:
         return []
     place = {name: position for position, name in enumerate(names)}
@@ -699,6 +703,9 @@ def search_cards(text, limit=20, commanders=False):
             cards.append(card)
     status = legal_status(cards)
     results = [card_payload(card, status.get(card.id, '')) for card in cards]
+    if maybe:
+        for card in results:
+            card['maybe'] = True
     if commanders:
         results = [card for card in results if card['can_command']]
     # O que não vale no formato (planos, esquemas, cartas de brincadeira) vai para o fim

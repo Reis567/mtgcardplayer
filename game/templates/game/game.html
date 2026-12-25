@@ -8216,7 +8216,7 @@
             if (shown) shown.textContent = list.length === cards.length ? `${cards.length} no total` : `Mostrando ${list.length} de ${cards.length}`;
 
             if (!list.length) {
-                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' : 'Nenhuma carta aqui.'}</div>` }];
+                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' + CardText.maybe(kind, cards, view.q) : 'Nenhuma carta aqui.'}</div>` }];
             }
             if (!view.group) return list.map(item => item.card);
 
@@ -11693,6 +11693,7 @@
                     <span class="to-type">${escapeHtml(token.type.replace(/^Token\s+/i, ''))}</span>
                     ${token.power !== '' ? `<span class="to-pt">${escapeHtml(token.power)}/${escapeHtml(token.toughness)}</span>` : ''}
                 </button>`).join('');
+            if (term && !list.length) CardText.maybeToken(box, '#tokenOfficialInput', officialTokens.typed);   // PORTUGUES
             if (term) officialTokenStatus(list.length ? `${list.length} ${list.length === 1 ? 'ficha encontrada' : 'fichas encontradas'}. Clique em uma para usar.` : `Nenhuma ficha oficial com "${term}". O nome é em inglês; ou crie à mão abaixo.`);
         }
 

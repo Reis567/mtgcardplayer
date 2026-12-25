@@ -656,7 +656,7 @@
                             seekList.hidden = false;
                             return;
                         }
-                        seekList.innerHTML = results.map(function (card) {
+                        seekList.innerHTML = UI.maybe(results) + results.map(function (card) {
                             return '<div class="suggest-item" role="option" data-id="' + E(card.id) + '">' +
                                 (card.image_small ? '<img src="' + E(card.image_small) + '" alt="">' : '') +
                                 '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + E(card.name) + '</span>' +
@@ -1196,7 +1196,7 @@
         if (st.search) {
             if (st.search.results === null) { grid.innerHTML = '<div class="loading work-wait">' + UI.icon('spinner') + '<span>Procurando…</span></div>'; return; }
             grid.innerHTML = st.search.results.length
-                ? st.search.results.map(function (card) { return tile(card, false); }).join('')
+                ? UI.maybe(st.search.results) + st.search.results.map(function (card) { return tile(card, false); }).join('')
                 : '<div class="empty work-wait">' + UI.icon('magnifying-glass') + '<h3>Nada encontrado</h3><p>Só aparecem cartas que cabem na identidade de cor do comandante e são válidas no Commander.</p></div>';
             return;
         }

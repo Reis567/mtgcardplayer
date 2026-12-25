@@ -53,3 +53,8 @@ button.ct-switch.ct-switch.ct-switch {
 .cd-pt-name { margin: 4px 0 0; font-size: 1.15rem; font-weight: 600; color: var(--bone-2); }
 .cd-lang { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; font-size: .86rem; color: var(--bone-2); }
 .cd-text .ct .oracle p { margin: 0 0 .75em; }
+
+/* "Voce quis dizer" na mesa, que nao carrega o app.css */
+.did-you-mean { grid-column: 1 / -1; margin: 6px 0 0; color: #f2efe6; }
+.did-you-mean button { padding: 6px 2px; border: 0; background: none; color: #ffc83d; font: inherit; font-weight: 700; cursor: pointer; }
+.did-you-mean button:hover { text-decoration: underline; }

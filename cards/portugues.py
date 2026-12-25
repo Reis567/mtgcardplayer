@@ -126,6 +126,8 @@ def names():
                              .order_by().values_list('oracle_id', 'edhrec_rank'))
             rows = CardPt.objects.order_by().values_list('oracle_id', 'name', 'back_name', 'name_en', 'other_names')
             _names.update(index=Names(rows.iterator(chunk_size=2000), ranks), signature=signature)
+            from . import typo
+            typo.warm()
         _names['checked'] = time.time()
         return _names['index']
 
@@ -440,3 +442,10 @@ def token_name(term):
         return TOKENS_PT[key]
     from . import commanders
     return commanders.token_word(key)
+
+
+def token_near(term):
+    """O nome em ingles da ficha de nome parecido, em qualquer das linguas, ou ''."""
+    from . import commanders, typo
+    known = {**{fold(word): word for word in [*TOKENS_PT.values(), *commanders.TRIBE_PT]}, **commanders.token_words(), **TOKENS_PT}
+    return known.get(typo.nearest_word(term, known), '')

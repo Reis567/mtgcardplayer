@@ -246,6 +246,7 @@
     {% else %}
     {% if similar_to %}
     <div class="notice notice-error" style="margin-top: 24px">{% icon 'warning-circle' %}<span>Não encontrei nenhuma carta chamada &ldquo;{{ similar_to }}&rdquo;. Confira a grafia, em português ou em inglês, ou escolha uma das sugestões enquanto digita.</span></div>
+    {% include 'includes/did_you_mean.html' %}
     {% endif %}
 
     <section class="how grid grid-3">
@@ -288,7 +289,7 @@
     }
 
     function renderDropdown() {
-        dropdown.innerHTML = results.map(function (card, index) {
+        dropdown.innerHTML = UI.maybe(results) + results.map(function (card, index) {
             return '<div class="suggest-item' + (index === activeIndex ? ' is-active' : '') + '" role="option" data-index="' + index + '">' +
                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                 '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +

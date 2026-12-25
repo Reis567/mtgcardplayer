@@ -18,7 +18,7 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Count, Max, Q
 
-from . import portugues
+from . import portugues, typo
 from .commander_archetypes import ARCHETYPES, BY_ID, score
 from .models import Card
 
@@ -978,7 +978,7 @@ def search(f):
     fuzzy_order = None
     if tokens and not base:
         candidates = [e for e in index['entries'] if _base_match(e, f, [], text_terms, tribe)]
-        base = fuzzy_names(candidates, f['q'])
+        base = near_names(candidates, f['q'], 60)       # PORTUGUES
         if base:
             f['fuzzy'] = True
             fuzzy_order = {id(e): position for position, e in enumerate(base)}
@@ -1121,7 +1121,8 @@ def suggest(query, limit=12):
     found = sorted(starts, key=by_popularity) + sorted(contains, key=by_popularity)
     if len(found) < 3:
         seen = {id(e) for e in found}
-        found += [e for e in fuzzy_names(usable, query, limit) if id(e) not in seen]
+        near = fuzzy_names if found else near_names     # PORTUGUES
+        found += [e for e in near(usable, query, limit) if id(e) not in seen]
     return found[:limit]
 
 
@@ -1131,6 +1132,26 @@ _PT_WORDS = {fold(form): key for key, pt in TRIBE_PT.items() for form in (pt, pt
 def token_word(folded):
     """PORTUGUES: 'dragao' -> 'dragon', para buscar ficha oficial. '' se nao e tipo de criatura."""
     return _PT_WORDS.get(folded, '')
+
+
+def token_words():
+    """PORTUGUES: {tipo de criatura em portugues, sem acento: em ingles}."""
+    return _PT_WORDS
+
+
+def name_hits(entry, query):
+    """PORTUGUES: o que foi digitado esta no nome do comandante, em uma das linguas?
+    Senao ele veio por ter nome parecido."""
+    shown = portugues.fold(entry['name']) + ' ' + portugues.fold(name_pt(entry))
+    return all(word in shown for word in portugues.fold(query).split()) or entry['name'] in {
+        name for _place, name in portugues.names_en(query)}
+
+
+def near_names(entries, query, limit):
+    """PORTUGUES: comandantes de nome parecido nas duas linguas; na falta, os do metodo antigo."""
+    by_name = {entry['name']: entry for entry in entries}
+    close = [by_name[name] for name in typo.closest(query, limit, by_name)]
+    return close or fuzzy_names(entries, query, limit)
 
 
 def name_pt(entry):

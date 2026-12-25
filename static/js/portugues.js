@@ -166,8 +166,41 @@
         if (done && after.indexOf(done) === -1) after.push(done);
     }
 
+    /* "Voce quis dizer" no filtro de uma pilha da mesa que ficou vazio */
+    function maybe(kind, cards, term) {
+        var close = UI.near(term, cards.filter(function (card) { return card.name && !card.is_face_down; }).map(function (card) {
+            var pt = (known.get(keyOf(card)) || {}).pt;
+            return [card.name, pt ? pt.name + (pt.back ? ' // ' + pt.back.name : '') : ''];
+        }), 2);
+        return tries(close, '#' + kind + 'ViewerTools input[type=search]');
+    }
+
+    function tries(names, field) {
+        if (!names.length) return '';
+        return '<p class="did-you-mean">Você quis dizer ' + names.map(function (name) {
+            return '<button type="button" data-ct-try="' + UI.escapeHtml(name) + '" data-ct-field="' + UI.escapeHtml(field) + '">' + UI.escapeHtml(name) + '</button>';
+        }).join(' ou ') + '?</p>';
+    }
+
+    /* O mesmo na busca de ficha oficial: quem conhece os nomes das fichas e o servidor */
+    function maybeToken(box, field, typed) {
+        fetch('/cards/api/ficha/?perto=1&q=' + encodeURIComponent(typed))
+            .then(function (response) { return response.ok ? response.json() : {}; })
+            .then(function (data) { if (data.word && !box.children.length) box.innerHTML = tries([data.word], field); })
+            .catch(function () { /* sem sugestao */ });
+    }
+
     // Na captura: a mesa trata toques fora dos paineis e poderia segurar este
     document.addEventListener('click', function (event) {
+        var again = event.target.closest && event.target.closest('[data-ct-try]');
+        var field = again && document.querySelector(again.dataset.ctField);
+        if (field) {
+            event.preventDefault();
+            event.stopPropagation();
+            field.value = again.dataset.ctTry;
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
         var target = event.target.closest && event.target.closest('.ct-switch');
         if (!target) return;
         event.preventDefault();
@@ -178,5 +211,5 @@
     document.addEventListener('DOMContentLoaded', function () { paintLang(saved()); });
     window.addEventListener('storage', function (event) { if (event.key === KEY) paintLang(saved()); });
 
-    window.CardText = { slot: slot, button: button, panel: panel, finds: finds, load: load, keyOf: keyOf };
+    window.CardText = { slot: slot, button: button, panel: panel, finds: finds, load: load, keyOf: keyOf, maybe: maybe, maybeToken: maybeToken };
 })();

@@ -117,6 +117,7 @@
                     </div>
                 </div>
             </div>
+            {% for row in missing %}{% if row.maybe %}<div class="slots-maybe">Não achei &ldquo;{{ row.typed }}&rdquo;. {% include 'includes/did_you_mean.html' with maybe=row.maybe %}</div>{% endif %}{% endfor %}
             <div class="slots-foot">
                 <span class="hint">Digite em português ou em inglês e escolha da lista.</span>
                 <div class="row">
@@ -315,7 +316,7 @@
                             return true;
                         });
                         if (!results.length) { close(); return; }
-                        list.innerHTML = results.slice(0, 8).map(function (card) {
+                        list.innerHTML = UI.maybe(results) + results.slice(0, 8).map(function (card) {
                             return '<div class="suggest-item" role="option" data-name="' + UI.escapeHtml(card.name) + '">' +
                                 (card.image_small ? '<img src="' + UI.escapeHtml(card.image_small) + '" alt="">' : '') +
                                 '<span class="grow"><span class="truncate" style="display: block">' + UI.escapeHtml(card.name) + '</span>' +
