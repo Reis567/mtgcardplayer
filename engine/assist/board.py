@@ -12,19 +12,22 @@ Tres partes:
 """
 import hashlib
 import json
+import re
 import time
 import uuid
 
 from . import abilities as A
+from . import aims as AIM
 from . import counters as K
 from . import effects as E
 from . import triggers as T
-from .reader import front_types
+from .reader import front_types, subtypes
 from .table import SICK_WARN, TOKEN_WARN, _recent_arrivals, gather
 
 MODULES = ('abilities', 'triggers', 'counters')
 FLAGS_SECONDS = 30
 REMINDERS_KEPT = 40
+AIMS_KEPT = 150       # cartas na lista de alvos de um efeito
 DONE_KEPT = 120
 PHASES = ('upkeep', 'draw', 'main1', 'combat_begin', 'main2', 'end')
 PHASE_NAMES = {
@@ -230,6 +233,182 @@ def counter_rows(obj):
     return info, rows
 
 
+# ---------------------------------------------------------------- alvos
+def end_of_turn(table, turn):
+    """{id: {'p', 't', 'kw', 'dmg'}}: o que vale so ate o fim deste turno (dano marcado, bonus). Vence sozinho."""
+    saved = table.get('assist_eot') if isinstance(table.get('assist_eot'), dict) else {}
+    cards = saved.get('cards')
+    return cards if saved.get('turn') == turn and isinstance(cards, dict) else {}
+
+
+def add_end_of_turn(table, turn, object_id, *, power=0, toughness=0, keywords=(), damage=0):
+    """Soma um bonus, palavras ou dano marcado ate o fim do turno. Muda `table`."""
+    cards = dict(end_of_turn(table, turn))
+    old = cards.get(str(object_id)) or {}
+    entry = {'p': int(old.get('p') or 0) + power, 't': int(old.get('t') or 0) + toughness,
+             'dmg': min(9999, int(old.get('dmg') or 0) + damage),
+             'kw': list(dict.fromkeys(list(old.get('kw') or []) + list(keywords)))[:12]}
+    cards[str(object_id)] = {key: value for key, value in entry.items() if value}
+    table['assist_eot'] = {'turn': turn, 'cards': cards}
+    return cards[str(object_id)]
+
+
+def shown_end_of_turn(table, turn, objects, cards):
+    """end_of_turn das cartas que estao no campo, com `dead` quando o dano marcado ja alcanca a resistencia."""
+    saved = end_of_turn(table, turn)
+    if not saved:
+        return {}
+    out = {}
+    for obj in objects:
+        entry = saved.get(str(obj.id))
+        if obj.zone != 'battlefield' or not isinstance(entry, dict):
+            continue
+        entry = dict(entry)
+        if entry.get('dmg'):
+            toughness = body_of(obj, entry, cards.get(obj.card_id) if obj.card_id else None)[1]
+            if toughness is not None and entry['dmg'] >= toughness:
+                entry['dead'] = True
+        out[str(obj.id)] = entry
+    return out
+
+
+def body_of(obj, bonus=None, card=None):
+    """(poder, resistencia) como estao agora: impressos + marcadores + ate o fim do turno. None no que nao for numero."""
+    card = card if card is not None else (obj.card if obj.card_id else None)
+    if obj.is_face_down:
+        printed = ('2', '2')
+    elif card is not None and obj.is_transformed and card.is_double_faced():
+        printed = (card.back_face_power, card.back_face_toughness)
+    elif card is not None:
+        printed = (card.power, card.toughness)
+    else:
+        printed = (obj.token_power, obj.token_toughness)
+    counters = obj.counters or {}
+    out = []
+    for position, raw in enumerate(printed):
+        raw = str(raw if raw is not None else '')
+        if not raw.lstrip('-').isdigit():
+            out.append(None)
+            continue
+        total = int(raw)
+        for kind, amount in counters.items():
+            shape = _SIZE_COUNTER.fullmatch(str(kind))
+            if shape:
+                total += int(shape.group(position + 1)) * int(amount or 0)
+        total += int((bonus or {}).get('pt'[position]) or 0)
+        out.append(total)
+    return tuple(out)
+
+
+_SIZE_COUNTER = re.compile(r'([+-]\d)/([+-]\d)')
+
+
+def _aim_warning(effect, obj, info, mine, unknown):
+    """O que o jogador precisa saber antes de escolher esta carta. '' = nada."""
+    if obj.is_face_down:
+        return ''
+    said = []
+    first = [line.split('(')[0] for line in (info['text'] or '').split('\n')]
+    words = {word.strip().lower() for word in (info['keywords'] or '').split(',')}
+    for line in first:
+        # so a linha que e uma lista de palavras-chave ("Flying, hexproof"), nunca texto corrido
+        if re.fullmatch(r"[A-Za-z' ,\u2014{}0-9-]+", line.strip()) and len(line) < 80:
+            words |= {word.strip().lower().split(' ')[0].split('\u2014')[0] for word in line.split(',')}
+    counters = obj.counters or {}
+    if 'shroud' in words:
+        said.append('tem manto: não pode ser alvo')
+    if not mine and ('hexproof' in words or counters.get('hexproof')):
+        said.append('tem resistência a magia: você não pode escolhê-la')
+    if not mine and 'ward' in words:
+        said.append('tem ward: confira o custo')
+    if effect.kind == E.DESTROY and ('indestructible' in words or counters.get('indestructible')):
+        said.append('é indestrutível: não é destruída')
+    if effect.kind == E.DESTROY and counters.get('shield'):
+        said.append('tem marcador de escudo: tire o escudo em vez de destruir')
+    if obj.is_commander and effect.kind in (E.DESTROY, E.EXILE, E.BOUNCE):
+        said.append('é comandante')
+    if unknown:
+        said.append('confira o valor: a mesa não sabe calcular')
+    return '; '.join(said)
+
+
+def aim_choices(game, game_player, effect, source=None, leaves=False):
+    """Cartas que podem ser o alvo de `effect` agora: [{id, name, image, seat, warn}].
+
+    source: a permanente de onde vem o efeito ("another" a tira da lista); leaves: ela sai do campo
+    para pagar o custo, entao nao pode ser o alvo."""
+    from game.models import Game, GameObject
+    aim = AIM.read_aim(effect.aim)
+    if aim is None:
+        return []
+    found = GameObject.objects.filter(game_id=game.id, zone=aim.zone).select_related('card', 'controller', 'owner')
+    table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+    bonus = end_of_turn(table, game.turn_number)
+    out = []
+    for obj in found.order_by('zone_position', 'id'):
+        if source is not None and obj.id == source.id and (aim.other or leaves):
+            continue
+        if aim.zone == AIM.GRAVE and obj.is_token:
+            continue
+        holder = obj.controller if aim.zone == AIM.FIELD else obj.owner
+        mine = holder.id == game_player.id
+        info = face(obj)
+        power, toughness = body_of(obj, bonus.get(str(obj.id)))
+        facts = AIM.make_facts('Creature' if obj.is_face_down else info['type_line'], '' if obj.is_face_down else info['colors'],
+                               tapped=obj.is_tapped, token=obj.is_token, commander=obj.is_commander, mine=mine,
+                               owned=obj.owner_id == game_player.id, power=power, toughness=toughness,
+                               mana_value=0 if obj.is_face_down or not obj.card_id else int(obj.card.cmc or 0))
+        if effect.kind == E.BLINK and not (obj.owner_id == game_player.id and not obj.is_token):
+            continue     # so a minha carta volta certo para o meu campo; ficha exilada nao volta
+        if not AIM.fits(aim, facts):
+            continue
+        unknown = bool(aim.limit) and facts[aim.limit[0]] is None
+        hidden = obj.is_face_down and not mine
+        out.append({'id': str(obj.id), 'name': 'Carta virada para baixo' if hidden else info['name'],
+                    'image': '' if hidden else info['image'], 'seat': holder.seat_position,
+                    'warn': _aim_warning(effect, obj, info, mine, unknown)})
+    # as que o texto quer costumam ser as dos outros (destruir) ou as minhas (marcador, desvirar)
+    away = effect.kind in (E.DESTROY, E.EXILE, E.BOUNCE, E.TAP, E.HIT, E.PLAYER_LOSE)
+    out.sort(key=lambda item: ((item['seat'] == game_player.seat_position) == away, item['seat']))
+    return out[:AIMS_KEPT]
+
+
+def aim_lists(game, game_player, effects, source=None, leaves=False):
+    """{posicao do efeito: aim_choices} dos efeitos que pedem uma carta."""
+    return {position: aim_choices(game, game_player, effect, source, leaves)
+            for position, effect in enumerate(effects) if effect.aim}
+
+
+def ask_reminder(game, seat, asker, obj, said, effect, source_name):
+    """Pedido para o dono de uma carta: outro jogador escolheu ela como alvo, e so ele mexe nela."""
+    info = face(obj)
+    entry = dict(effect.as_dict(), card=str(obj.id), said=said)
+    return _reminder('triggers', seat, game.turn_number, obj.id, info, '%s usou %s' % (asker, source_name),
+                     '%s escolheu a sua carta como alvo: %s.' % (asker, said), 'ask|%s|%s' % (effect.kind, asker), False,
+                     fx=[entry], ask=asker)
+
+
+def controlled(game, game_player, word, skip=None):
+    """Permanentes de face para cima que `game_player` controla e que casam com `word`:
+    'creature', 'other creature' (todas menos `skip`) ou um subtipo ('Vampire', 'other Elf')."""
+    from game.models import GameObject
+    other = word.startswith('other ')
+    what = word[6:] if other else word
+    out = []
+    found = GameObject.objects.filter(game_id=game.id, zone='battlefield', controller=game_player,
+                                      is_face_down=False).select_related('card')
+    for obj in found.order_by('zone_position', 'id'):
+        if other and skip is not None and obj.id == skip.id:
+            continue
+        info = face(obj)
+        if what == 'creature':
+            if 'Creature' in front_types(info['type_line']):
+                out.append(obj)
+        elif what in subtypes(info['type_line']) and 'Creature' in front_types(info['type_line']):
+            out.append(obj)
+    return out
+
+
 # ---------------------------------------------------------------- lembretes
 def _reminder(module, seat, turn, obj_id, info, title, text, key, stable, **extra):
     """Um lembrete (ou sugestao de marcador) para um assento. Privado de quem recebe."""
@@ -259,9 +438,16 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     module = 'triggers' if mine.get('triggers') else ('counters' if mine.get('counters') and trigger.counters_only else '')
     if not module:
         return None
+    names_player = any(effect.who == E.THAT_PLAYER for effect in trigger.effects)
+    ev = extra.pop('ev', None)
+    if (names_player or extra.get('hit') is not None) and ev is not None:
+        # "that player": o lembrete guarda de quem foi o acontecimento, e nao junta os de jogadores diferentes
+        tag = '%s|%s' % (tag, ev)
+        extra['ev'] = int(ev)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
         fx=[effect.as_dict() for effect in trigger.effects], cond=trigger.conditional, check=trigger.check,
+        notes=list(trigger.notes),
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
 
@@ -302,7 +488,7 @@ def phase_reminders(game, seat_flags, only_seat=None, only_obj=None, after_phase
                 continue
             title = '%s · %s' % (PHASE_NAMES[trigger.phase], _whose(seat, active, seat_flags))
             made = _trigger_reminder(trigger, seat, turn, obj, info, title, trigger.phase, seat_flags, stable=True,
-                                     phase=trigger.phase)
+                                     phase=trigger.phase, ev=active)
             if made:
                 out.append(made)
         if mine.get('counters') and seat == active:
@@ -388,14 +574,66 @@ def event_reminders(game, events, seat_flags):
         if gone and gone['seat'] in watching:
             candidates.append((gone['obj'], gone['info'], gone['seat'],
                                {'id': str(gone['obj'].id), 'seat': gone['seat'], 'host': None}))
+        # a magica conjurada que foi para a pilha: so o "When you cast this spell" dela
+        spell = event.get('spell') if kind == 'cast' else None
+        if spell and spell['seat'] in watching and not any(perm['id'] == str(spell['obj'].id) for _, _, _, perm in candidates):
+            candidates.append((spell['obj'], spell['info'], spell['seat'],
+                               {'id': str(spell['obj'].id), 'seat': spell['seat'], 'host': None, 'spell': True}))
+        defender = event.get('defender')
         for obj, info, seat, perm in candidates:
             is_self = str(event.get('id')) == perm['id']
             for trigger in T.read_triggers(info['name'], info['type_line'], info['text']):
                 if trigger.event == T.PHASE or not T.match(trigger, event, perm):
                     continue
+                if perm.get('spell') and trigger.event != T.CAST_SELF:
+                    continue
                 stable = trigger.once
                 tag = kind
-                if trigger.event in (T.ENTERS_SELF,):
+                extra = {}
+                happened = who
+                if trigger.event in T.HIT_EVENTS:
+                    # dano de combate a um jogador. Contra o bot o servidor sabe quem conectou (sure);
+                    # entre humanos o lembrete nasce no ataque e pergunta se o dano passou
+                    tag = 'hit|%s' % defender
+                    happened = defender
+                    extra['hit'] = 1 if event.get('sure') else 2
+                    whom = _nick(defender, seat_flags, seat)
+                    if trigger.once:
+                        title = ('Dano de combate em %s' if event.get('sure') else 'Atacou %s: se o dano passar') % whom
+                    elif event.get('sure'):
+                        title = '%s causou dano de combate a %s' % (name, whom)
+                    else:
+                        title = '%s atacou %s: se o dano passar' % (name, whom)
+                elif trigger.event == T.CAST_SELF:
+                    title = 'Você conjurou esta mágica'
+                elif trigger.event == T.LOSE_LIFE:
+                    title = '%s perdeu %d de vida' % (_nick(who, seat_flags, seat), int(event.get('amount') or 0))
+                elif trigger.event == T.DISCARD:
+                    title = '%s descartou %s' % (_nick(who, seat_flags, seat), name or 'uma carta')
+                elif trigger.event == T.COUNTERS_SELF:
+                    title = 'Recebeu marcador %s' % E.counter_name(event.get('counter') or '')
+                    extra['burst'] = trigger.once      # "one or more": varios de uma vez sao um disparo so
+                elif trigger.event == T.COUNTERS:
+                    title = 'Marcador %s em %s' % (E.counter_name(event.get('counter') or ''), name)
+                    extra['burst'] = True
+                    stable = False
+                    tag = 'counter|%s' % event.get('id')
+                elif trigger.event == T.TAPPED_SELF:
+                    title = 'Foi virada'
+                elif trigger.event == T.UNTAPPED_SELF:
+                    title = 'Foi desvirada'
+                elif trigger.event == T.SACRIFICE:
+                    title = '%s: %s foi para o cemitério' % (_nick(who, seat_flags, seat), name)
+                    tag = 'sacrifice'
+                if trigger.event == T.COUNTERS_SELF:
+                    stable = False
+                if trigger.nth:
+                    stable = True
+                    tag = '%s|%s|%d' % (kind, who, trigger.nth)
+                if trigger.event in T.HIT_EVENTS + (T.CAST_SELF, T.LOSE_LIFE, T.DISCARD, T.COUNTERS_SELF, T.COUNTERS,
+                                                    T.TAPPED_SELF, T.UNTAPPED_SELF, T.SACRIFICE):
+                    pass
+                elif trigger.event in (T.ENTERS_SELF,):
                     title = 'Entrou no campo'
                 elif trigger.event == T.ATTACKS_SELF:
                     title = 'Atacou'
@@ -409,8 +647,12 @@ def event_reminders(game, events, seat_flags):
                     title = 'Morreu: %s' % name
                 elif trigger.event == T.CAST:
                     title = '%s conjurou %s' % (_nick(who, seat_flags, seat), name)
+                    if trigger.nth:
+                        title += ' (a %dª mágica do turno)' % trigger.nth
                 elif trigger.event == T.DRAW:
                     title = '%s comprou carta' % _nick(who, seat_flags, seat)
+                    if trigger.nth:
+                        title += ' (a %dª do turno)' % trigger.nth
                 elif trigger.event == T.ATTACKS:
                     title = ('%s atacou' % _nick(who, seat_flags, seat)) if trigger.once else 'Atacou: %s' % name
                 elif trigger.event == T.ATTACKED:
@@ -423,9 +665,10 @@ def event_reminders(game, events, seat_flags):
                     title = 'Você ganhou vida'
                 else:
                     title = ''
-                made = _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, stable=stable)
+                made = _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, stable=stable,
+                                         ev=happened, **extra)
                 if made:
-                    made['n'] = max(1, int(event.get('count') or 1)) if not stable else 1
+                    made['n'] = max(1, int(event.get('count') or 1)) if not (stable or trigger.nth or extra.get('burst')) else 1
                     out.append(made)
             if kind == 'enters' and is_self:
                 out.extend(enter_reminders(game, obj, info, seat, seat_flags, event.get('x') or 0))
@@ -456,6 +699,8 @@ def merge_reminders(table, fresh, turn):
         else:
             same = next((old for old in mine if old.get('key') == item['key'] and old.get('turn') == turn
                          and not old.get('stable') and not old.get('late')), None)
+            if same is not None and item.get('burst'):
+                continue    # "one or more counters": enquanto o lembrete esta aberto, mais marcador nao soma
             if same is not None:
                 same['n'] = min(99, int(same.get('n') or 1) + int(item.get('n') or 1))
                 same['title'] = item['title']
@@ -561,9 +806,18 @@ def shown_reminders(table, seat, turn):
             continue
         row = {key: value for key, value in item.items() if key not in ('seat', 'key', 'stable')}
         if row.get('fx'):
-            row['fx'] = [dict(effect, text=E.describe(E.Effect(
-                effect['kind'], effect.get('amount', 0), effect.get('counter', ''),
-                tuple(tuple(option) for option in effect.get('options', ()))))) for effect in row['fx']]
+            shown_fx = []
+            for raw in row['fx']:
+                effect = E.Effect.from_dict(raw)
+                if effect is None:
+                    continue
+                entry = dict(raw, text=raw.get('said') or E.describe(effect))
+                if effect.kind in E.CLIENT_KINDS:
+                    entry['client'] = True
+                if effect.kind in E.HAND_KINDS:
+                    entry['hand'] = True
+                shown_fx.append(entry)
+            row['fx'] = shown_fx
         out.append(row)
     return out
 
@@ -575,7 +829,30 @@ def shown_reminders(table, seat, turn):
 COMBAT_ACTIONS = frozenset(['bot_attack', 'bot_block', 'bot_bury'])
 TURN_ACTIONS = frozenset(['next_turn', 'next_phase', 'bot_control'])
 WATCHED = frozenset(['move_card', 'autopay_confirm', 'create_token', 'copy_object', 'draw_card', 'next_turn',
-                     'next_phase', 'declare_attack', 'change_life']) | COMBAT_ACTIONS | TURN_ACTIONS
+                     'next_phase', 'declare_attack', 'change_life', 'add_counter', 'tap_card']) | COMBAT_ACTIONS | TURN_ACTIONS
+
+
+def count_events(table, events, turn):
+    """Conta as magicas e as compras de cada assento neste turno (o que a mesa viu) e anota em cada
+    acontecimento qual foi: `first`..`last` (a segunda magica do turno tem first == last == 2).
+    Muda `table` (o table_state). Devolve True se mudou."""
+    seen = table.get('assist_seen') if isinstance(table.get('assist_seen'), dict) else {}
+    if seen.get('turn') != turn:
+        seen = {'turn': turn, 'cast': {}, 'draw': {}}
+    changed = False
+    for event in events:
+        if event.get('kind') not in ('cast', 'draw') or not isinstance(event.get('seat'), int):
+            continue
+        counts = dict(seen.get(event['kind']) or {})
+        had = int(counts.get(str(event['seat'])) or 0)
+        now = min(999, had + max(1, int(event.get('count') or 1)))
+        counts[str(event['seat'])] = now
+        seen = dict(seen, **{event['kind']: counts})
+        event['first'], event['last'] = had + 1, now
+        changed = True
+    if changed:
+        table['assist_seen'] = seen
+    return changed
 
 
 def before(action, data, game, game_player):
@@ -612,7 +889,8 @@ def before(action, data, game, game_player):
     return {}
 
 
-def _combat_events(action, data, ctx, game, game_player):
+def _combat_events(action, data, ctx, game, game_player, result=None):
+    result = result if isinstance(result, dict) else {}
     """O que um combate com o bot fez, comparando o campo e a vida de antes com os de agora."""
     from game.models import GameObject, GamePlayer
     before_field = ctx['field']
@@ -637,9 +915,20 @@ def _combat_events(action, data, ctx, game, game_player):
             if left(object_id) and not old.is_face_down:
                 event['gone'] = {'obj': old, 'info': info, 'seat': seat}   # atacou e morreu: o gatilho dela disparou
             events.append(event)
+        # quem conectou: o resumo do combate que o bot guardou na mesa (dano de cada atacante no jogador)
+        state = (game.table_state or {}).get('bot') if isinstance((game.table_state or {}).get('bot'), dict) else {}
+        last = state.get('last') if isinstance(state.get('last'), dict) else {}
+        if result.get('combat') and last.get('id') == result.get('combat'):
+            attacked = {event['id']: event for event in events}
+            for row in last.get('rows') or []:
+                source = attacked.get(str(row.get('id'))) if isinstance(row, dict) else None
+                if source is not None and int(row.get('to_player') or 0) > 0:
+                    events.append(dict(source, kind='hit', sure=True))
     for seat, life in GamePlayer.objects.filter(game_id=game.id).values_list('seat_position', 'life'):
         if seat in ctx['lives'] and life > ctx['lives'][seat]:
             events.append({'kind': 'gain_life', 'seat': seat})
+        elif seat in ctx['lives'] and life < ctx['lives'][seat]:
+            events.append({'kind': 'lose_life', 'seat': seat, 'amount': ctx['lives'][seat] - life})
     for object_id, old in before_field.items():
         if not left(object_id):
             continue
@@ -670,7 +959,7 @@ def after(action, data, result, ctx, game, game_player):
     seat = game_player.seat_position
     events = []
     if action in COMBAT_ACTIONS:
-        return game, (_combat_events(action, data, ctx, game, game_player) if ctx and 'field' in ctx else []), False
+        return game, (_combat_events(action, data, ctx, game, game_player, result) if ctx and 'field' in ctx else []), False
     if action in TURN_ACTIONS:
         turned = ctx is not None and game.turn_number != ctx.get('turn')
         if turned and GameAction.objects.filter(game_id=game.id, turn_number=game.turn_number, action_type='draw',
@@ -682,6 +971,25 @@ def after(action, data, result, ctx, game, game_player):
     if action == 'change_life':
         if ctx and isinstance(result.get('new_life'), int) and result['new_life'] > ctx['life']:
             events.append({'kind': 'gain_life', 'seat': ctx['seat']})
+        elif ctx and isinstance(result.get('new_life'), int) and result['new_life'] < ctx['life']:
+            events.append({'kind': 'lose_life', 'seat': ctx['seat'], 'amount': ctx['life'] - result['new_life']})
+        return game, events, False
+    if action in ('add_counter', 'tap_card'):
+        try:
+            obj = GameObject.objects.filter(game_id=game.id, id=data.get('object_id'), zone='battlefield').select_related(
+                'card', 'controller').first()
+        except (ValueError, TypeError, Exception):
+            obj = None
+        if obj is None or obj.is_face_down:
+            return game, [], False
+        info = face(obj)
+        base = {'seat': obj.controller.seat_position, 'id': str(obj.id), 'name': info['name'], 'thing': thing(obj, info),
+                'by': seat}
+        if action == 'add_counter':
+            counter = data.get('counter_type') if isinstance(data.get('counter_type'), str) else ''
+            events.append(dict(base, kind='counter', counter=(counter or '+1/+1').strip()[:30]))
+        else:
+            events.append(dict(base, kind='tapped' if result.get('is_tapped') else 'untapped'))
         return game, events, False
     if action in ('create_token', 'copy_object'):
         made = list(GameObject.objects.filter(game_id=game.id, id__in=result.get('token_ids') or [],
@@ -700,6 +1008,8 @@ def after(action, data, result, ctx, game, game_player):
             events.append({'kind': 'attacks', 'seat': obj.controller.seat_position, 'id': str(obj.id),
                            'name': 'carta virada para baixo' if obj.is_face_down else info['name'],
                            'thing': thing(obj, info), 'defender': data.get('target_seat')})
+        # entre humanos a mesa nao sabe se o dano passou: o "dano de combate a um jogador" nasce aqui, como pergunta
+        events.extend([dict(event, kind='hit', sure=False) for event in events if isinstance(event.get('defender'), int)])
         return game, events, False
     # move_card e autopay_confirm
     if not ctx or 'obj' not in ctx:
@@ -729,14 +1039,19 @@ def after(action, data, result, ctx, game, game_player):
         name = 'uma carta virada para baixo' if ctx['face_down'] else ctx['info']['name']
         gone = None if ctx['face_down'] else {'obj': ctx['obj'], 'info': ctx['info'], 'seat': ctx['seat']}
         base = {'seat': ctx['seat'], 'id': str(ctx['obj'].id), 'name': name, 'thing': what, 'to': new_zone, 'gone': gone,
-                'children': ctx.get('children') or []}
+                'children': ctx.get('children') or [], 'by': seat}
         events.append(dict(base, kind='leaves'))
         if new_zone == 'graveyard' and 'creature' in [item.lower() for item in what['types']]:
             events.append(dict(base, kind='dies'))
     elif old_zone in ('hand', 'command') and new_zone == 'stack' and ctx['obj'].owner_id == game_player.id:
         info = ctx['info']
         if 'land' not in [item.lower() for item in ctx['thing']['types']]:
-            events.append({'kind': 'cast', 'seat': seat, 'id': str(ctx['obj'].id), 'name': info['name'], 'thing': ctx['thing']})
+            events.append({'kind': 'cast', 'seat': seat, 'id': str(ctx['obj'].id), 'name': info['name'], 'thing': ctx['thing'],
+                           'spell': {'obj': ctx['obj'], 'info': info, 'seat': seat}})
+    elif old_zone == 'hand' and new_zone == 'graveyard' and ctx['obj'].owner_id == game_player.id:
+        # da mao para o cemiterio: descarte (reciclar tambem e descartar)
+        events.append({'kind': 'discard', 'seat': seat, 'id': str(ctx['obj'].id), 'name': ctx['info']['name'],
+                       'thing': ctx['thing']})
     elif old_zone == 'library' and new_zone == 'hand' and ctx['obj'].owner_id == game_player.id:
         events.append({'kind': 'draw', 'seat': seat, 'count': 1})
     return game, events, False
@@ -745,4 +1060,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'carried_from']
+           'aim_choices', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
