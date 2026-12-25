@@ -148,7 +148,11 @@ def _rate(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
 
 # ------------------------------------------------------------------ montagem do deck
 def _fill(cards, count, for_bot=False):
-    """As `count` melhores de `cards`, olhando curva e criaturas: (escolhidas, nota do conjunto)."""
+    """As `count` melhores de `cards`, olhando curva e criaturas: (escolhidas, nota do conjunto).
+
+    Os limites de remocao, copia repetida e custo 4 valem so no deck de gente. Bot contra bot, com a mesma pilha
+    de colecao, a montagem com eles nao ganhou mais jogos: o bot monta sem eles (tests: DeckForBotTests).
+    """
     left = sorted(cards, key=lambda item: -item[1].score)
     taken = []
     total = 0.0
@@ -162,19 +166,19 @@ def _fill(cards, count, for_bot=False):
                 value -= 3 * (small - 8)
             if sheet.creature:
                 if creatures < 15:
-                    value += 8
-                elif creatures >= 17:
+                    value += 7 if for_bot else 8
+                elif creatures >= 17 and not for_bot:
                     value -= 3 * (creatures - 16)
                 if sheet.cmc <= 2 and cheap < 5:
                     value += 4
-            else:
+            elif not for_bot:
                 # remocao e a melhor carta do pacote, mas dezoito delas nao ganham jogo nenhum
                 if bodiless >= SPELLS_NOT_CREATURE:
                     value -= 7 * (bodiless - SPELLS_NOT_CREATURE + 1)
                 value -= 5 * max(0, names[sheet.name] - 1)
             if sheet.cmc >= 5 and heavy >= 4:
                 value -= 7 * (heavy - 3)
-            if 4 <= sheet.cmc < 5 and fours >= 5:
+            if 4 <= sheet.cmc < 5 and fours >= 5 and not for_bot:
                 value -= 4 * (fours - 4)
             if sheet.role == TRICK and tricks >= 2:
                 value -= 7 * (tricks - 1)
@@ -198,7 +202,7 @@ def _fill(cards, count, for_bot=False):
         tricks += sheet.role == TRICK
         others += sheet.role == OTHER
         fixers += sheet.role == FIXER
-    total -= 45 * (count - len(taken)) + 7 * max(0, 14 - creatures)
+    total -= 45 * (count - len(taken)) + (6 * max(0, 11 - creatures) if for_bot else 7 * max(0, 14 - creatures))
     return taken, total
 
 
@@ -291,7 +295,8 @@ def auto_build(pool, for_bot=False, colors=''):
         if extra:
             taken = taken + [max(extra, key=lambda item: item[1].score)]
             want = 16
-    basics = split_basics([item[1] for item in taken], want - len(lands), [item[1] for item in lands], main=colors)
+    basics = split_basics([item[1] for item in taken], want - len(lands), [item[1] for item in lands],
+                          main='' if for_bot else colors)
     return {'main': [token for token, _ in taken] + [token for token, _ in lands], 'basics': basics, 'colors': deck_colors}
 
 

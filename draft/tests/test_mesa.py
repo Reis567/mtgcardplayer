@@ -206,6 +206,25 @@ class DeckForPeopleTests(SimpleTestCase):
         self.assertGreater(rows[1]['missing'], 0)
 
 
+class DeckForBotTests(SimpleTestCase):
+    """O bot monta pela regra antiga, que nos jogos medidos nao perdeu para a nova; a nova e so para gente."""
+    def test_limite_de_remocao_vale_so_para_gente(self):
+        pool = pool_of([('B', 14, KILL), ('B', 14, {}), ('R', 13, {})])
+        sheets = dict(pool)
+
+        def removal(built):
+            return sum(sheets[token].role == ratings.REMOVAL for token in built['main'])
+        person, bot = bots.auto_build(pool), bots.auto_build(pool, for_bot=True)
+        self.assertGreater(removal(bot), removal(person))
+        for built in (person, bot):
+            self.assertEqual(len(built['main']) + sum(built['basics'].values()), 40)
+
+    def test_bot_tambem_usa_as_cores_da_pilha(self):
+        built = bots.auto_build(pool_of([('B', 15, {}), ('R', 15, {}), ('G', 3, {})]), for_bot=True)
+        self.assertEqual(set(built['colors']), {'B', 'R'})
+        self.assertGreaterEqual(min(built['basics']['B'], built['basics']['R']), 6)
+
+
 class RatingTests(SimpleTestCase):
     def score(self, name, **extra):
         item = card(name, **extra)
