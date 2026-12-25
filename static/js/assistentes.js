@@ -33,6 +33,7 @@ const AS = (function () {
     const seen = new Set();  // lembretes que o jogador ja viu na lista (o botao so chama atencao para os novos)
     const amounts = {};      // quantidade digitada em cada sugestao de marcador que pergunta
     const remTargets = {};   // jogador escolhido em cada lembrete cujo efeito pede um: {id: {posicao: assento}}
+    const expanded = new Set();   // lembretes de texto longo que o jogador abriu inteiros
 
     // ---------------------------------------------------------------- leitura do estado
     function mine() {
@@ -194,6 +195,11 @@ const AS = (function () {
         const focused = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null;
         const draw = { list: paintList, ability: paintAbility, counters: paintCounters, prolif: paintProlif, tray: paintTray }[box.kind];
         root.innerHTML = draw();
+        // texto de lembrete que nao coube nas linhas: so ele ganha o "ver tudo"
+        root.querySelectorAll('.as-rem-text.is-clamp').forEach(el => {
+            const more = el.nextElementSibling;
+            if (more && more.classList.contains('as-more')) more.hidden = el.scrollHeight <= el.clientHeight + 2;
+        });
         const body = root.querySelector('.ap-body');
         if (body) body.scrollTop = box.note || box.error ? 0 : scroll;
         if (focused) {
@@ -478,8 +484,9 @@ const AS = (function () {
             }
             if (Array.isArray(effect.choices)) {
                 // efeito em um jogador: quem? (um so possivel ja vem escolhido)
+                const asks = applied.has(effect.i) && (effect.target === null || effect.target === undefined);
                 extra = effect.choices.length
-                    ? playerChips(effect.choices, effect.target, 'picktarget', `data-effect="${Number(effect.i)}"`)
+                    ? `${asks ? '<span class="as-ask">Toque no jogador:</span>' : ''}${playerChips(effect.choices, effect.target, 'picktarget', `data-effect="${Number(effect.i)}"`)}`
                     : '<span class="ap-dim">não há jogador que possa ser o alvo</span>';
             }
             const label = scry ? `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : 'proliferar'}` : effect.text;
@@ -537,9 +544,18 @@ const AS = (function () {
         return html + help('abilities');
     }
 
+    // Efeito marcado para aplicar que pede um jogador e ainda nao tem
+    function missingTarget() {
+        const preview = box.preview;
+        const applied = new Set((box.request && box.request.apply) || []);
+        return !!preview && (preview.effects || []).some(effect => Array.isArray(effect.choices) && effect.choices.length
+            && applied.has(effect.i) && (effect.target === null || effect.target === undefined));
+    }
+
     function abilityReady() {
         const preview = box.preview;
-        return !!preview && preview.payable && !box.loading && !box.busy && (!(preview.manual || []).length || box.manualOk);
+        return !!preview && preview.payable && !box.loading && !box.busy && (!(preview.manual || []).length || box.manualOk)
+            && !missingTarget();
     }
 
     function paintAbility() {
@@ -549,7 +565,7 @@ const AS = (function () {
         const canEdit = preview && preview.mana && !preview.mana.manual && !box.request.mana_by_hand;
         return `${head(box.image, box.name, cost)}<div class="ap-body">${abilityBody()}</div>
             <div class="ap-foot">
-                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : 'Confirmar e ativar'}</span>${box.busy ? '' : '<kbd>Enter</kbd>'}</button>
+                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : (missingTarget() ? 'Escolha o jogador do efeito' : 'Confirmar e ativar')}</span>${box.busy || missingTarget() ? '' : '<kbd>Enter</kbd>'}</button>
                 ${canEdit ? `<button type="button" class="ap-btn" data-act="edit" ${lock} aria-pressed="${box.edit}">${box.edit ? 'Ver o resumo' : 'Alterar pagamento'}</button>` : ''}
                 ${box.back ? `<button type="button" class="ap-btn" data-act="back" ${lock}>Outra habilidade</button>` : ''}
                 <button type="button" class="ap-btn" data-act="close" title="Cancelar (Esc)">Cancelar</button>
@@ -925,6 +941,36 @@ const AS = (function () {
         return tokens.length === 1 && tokens[0].count > 0 ? tokens[0] : null;
     }
 
+    // Texto da carta no lembrete: o que passa de tres linhas vem cortado, com "ver tudo" (ver paint)
+    function reminderText(item) {
+        const raw = item.text || item.label || '';
+        const open = expanded.has(item.id);
+        return `<p class="as-rem-text${open ? '' : ' is-clamp'}">${text(raw)}</p>
+            <button type="button" class="as-more" data-act="rem-more" data-id="${esc(item.id)}" aria-expanded="${open}"${open ? '' : ' hidden'}>${open ? 'ver menos' : 'ver tudo'}</button>`;
+    }
+
+    // Vida que aplicar o lembrete tira de mim
+    function lifeLost(item) {
+        const aimed = reminderTargets(item) || {};
+        return (item.fx || []).filter((effect, position) => effect.kind === 'lose'
+            || (effect.kind === 'player_lose' && aimed[position] === mySeat)).reduce((sum, effect) => sum + Number(effect.amount), 0);
+    }
+
+    function wouldDie(item) {
+        const lost = lifeLost(item);
+        const me = (gameState.players || []).find(player => player.seat_position === mySeat);
+        return !!(lost && me && me.life - lost <= 0);
+    }
+
+    // Lembrete que um toque so resolve sem pergunta: efeito lido, nada a conferir, nenhum jogador a escolher
+    function quickApply(item) {
+        if (!isNow(item) || item.hit === 2 || item.cond || item.check) return false;
+        if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
+        if (!applyLabel(item) || reminderTargets(item) === null) return false;
+        if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
+        return !wouldDie(item);
+    }
+
     function reminderHtml(item) {
         const later = !isNow(item);
         const card = myCard(item.obj);
@@ -976,7 +1022,7 @@ const AS = (function () {
         if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
         const many = Number(item.n) > 1;
-        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Conectou, já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
+        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
         acts.push(`<button type="button" class="ap-btn as-ghost" data-act="rem-skip" data-id="${esc(item.id)}">${hit ? 'Não conectou' : (many ? 'Ignorar todos' : 'Ignorar')}</button>`);
         const cond = (item.cond || item.check) && !ctr ? '<p class="as-cond">O texto tem uma condição: confira antes de aplicar.</p>'
             : (item.check ? '<p class="as-cond">O texto tem uma condição: confira.</p>' : '');
@@ -985,7 +1031,7 @@ const AS = (function () {
             <div class="as-rem-main">
                 <div class="as-rem-top"><b>${esc(item.name)}</b>${many ? `<span class="as-n">×${Number(item.n)}</span>` : ''}</div>
                 <div class="as-when">${esc(item.title || '')}${item.late && !String(item.title || '').includes(item.late) ? ' · na vez de ' + esc(item.late) : ''}${item.m === 'counters' ? ' · marcador' : ''}</div>
-                ${ctr && item.saga ? '' : `<p class="as-rem-text">${text(item.text || item.label || '')}</p>`}
+                ${ctr && item.saga ? '' : reminderText(item)}
                 ${extra}${cond}
                 <div class="as-acts">${acts.join('')}</div>
             </div></li>`;
@@ -997,6 +1043,12 @@ const AS = (function () {
         const later = list.filter(item => !isNow(item));
         let body = '';
         if (box.error) body += note(esc(box.error), true);
+        if (now.length > 1) {
+            // varios de uma vez: aplicar os que nao pedem escolha, ou dispensar tudo
+            const quick = now.filter(quickApply);
+            body += `<div class="as-all">${quick.length > 1 ? `<button type="button" class="ap-btn as-go" data-act="rem-all">${UI.icon('check-circle')}<span>Aplicar ${quick.length} sem escolha</span></button>` : ''}
+                <button type="button" class="ap-btn as-ghost" data-act="rem-none">Dispensar os ${now.length}</button></div>`;
+        }
         if (now.length) body += `<ul class="as-rems">${now.map(reminderHtml).join('')}</ul>`;
         else body += note('Nada para agora. Os lembretes abaixo são de etapas que ainda vêm neste turno.');
         if (later.length) body += `<p class="ap-label">Mais tarde neste turno</p><ul class="as-rems">${later.map(reminderHtml).join('')}</ul>`;
@@ -1018,20 +1070,38 @@ const AS = (function () {
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
         if (reminderTargets(item) === null) return showToast('Escolha o jogador do efeito.');
         const apply = applyLabelFor(item);
+        const fatal = () => {
+            const lost = lifeLost(item);
+            const me = (gameState.players || []).find(player => player.seat_position === mySeat);
+            asking = true;
+            askConfirm('Ficar sem vida?', `Este efeito tira ${lost} de vida: você fica com ${me.life - lost} e sai da partida.`, 'Aplicar assim mesmo', true)
+                .then(sure => { setTimeout(() => { asking = false; }, 0); if (sure) send(true); });
+        };
+        // Um toque aplica (o botão já diz o que vai acontecer, e um desfazer devolve). A pergunta fica
+        // para o que tem condição a conferir e para o que tira a minha última vida.
+        if (!item.cond && !item.check) return wouldDie(item) ? fatal() : send(false);
         asking = true;
-        askConfirm('Aplicar o gatilho?', `${item.name}: ${apply}.${item.cond || item.check ? ' O texto tem uma condição: confira antes.' : ''}`, 'Aplicar')
+        askConfirm('Aplicar o gatilho?', `${item.name}: ${apply}. O texto tem uma condição: confira antes.`, 'Aplicar')
             .then(ok => {
                 setTimeout(() => { asking = false; }, 0);
                 if (!ok) return;
-                const aimed = reminderTargets(item) || {};
-                const lost = (item.fx || []).filter((effect, position) => effect.kind === 'lose'
-                    || (effect.kind === 'player_lose' && aimed[position] === mySeat)).reduce((sum, effect) => sum + Number(effect.amount), 0);
-                const me = (gameState.players || []).find(player => player.seat_position === mySeat);
-                if (lost && me && me.life - lost <= 0) {
-                    asking = true;
-                    askConfirm('Ficar sem vida?', `Este efeito tira ${lost} de vida: você fica com ${me.life - lost} e sai da partida.`, 'Aplicar assim mesmo', true)
-                        .then(sure => { setTimeout(() => { asking = false; }, 0); if (sure) send(true); });
-                } else send(false);
+                if (wouldDie(item)) fatal(); else send(false);
+            });
+    }
+
+    function applyAll() {
+        if (!online()) return;
+        sorted().filter(quickApply).slice(0, 30).forEach(item => applyReminder(item.id));
+    }
+
+    function dismissAll() {
+        const now = sorted().filter(isNow);
+        if (!now.length || !online()) return;
+        asking = true;
+        askConfirm(`Dispensar os ${now.length} lembretes?`, 'Nada muda na mesa: os lembretes só saem da sua lista. Os de etapas que ainda vêm continuam.', 'Dispensar')
+            .then(ok => {
+                setTimeout(() => { asking = false; }, 0);
+                if (ok) now.forEach(item => sendAction('reminder_done', { id: item.id, all: true }));
             });
     }
 
@@ -1133,6 +1203,12 @@ const AS = (function () {
             }
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
             else if (act === 'rem-skip') sendAction('reminder_done', { id: el.dataset.id, all: true });
+            else if (act === 'rem-all') applyAll();
+            else if (act === 'rem-none') dismissAll();
+            else if (act === 'rem-more') {
+                if (expanded.has(el.dataset.id)) expanded.delete(el.dataset.id); else expanded.add(el.dataset.id);
+                paint();
+            }
             else if (act === 'rem-scry') sendAction('scry', { count: Number(el.dataset.count) || 1 });
             else if (act === 'rem-token') {
                 // a mesma criação de ficha do menu da carta; o lembrete continua aberto até o jogador fechar

@@ -97,6 +97,24 @@ body.tq-phone .as-pill span { display: none; }
 .as-rems { list-style: none; margin: 0; padding: 0; }
 .as-rem { display: flex; align-items: flex-start; gap: 10px; padding: 9px; background: #101114; border: 2px solid #050506; border-radius: 11px; }
 .as-rem + .as-rem { margin-top: 7px; }
+/* varios lembretes: aplicar os que nao pedem escolha, dispensar tudo */
+.as-all { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.as-all .ap-btn { flex: 1 1 0; min-height: 34px; padding: 3px 10px; font-size: .78rem; }
+.as-all .ap-btn.as-go .icon { color: var(--w); }
+.as-all .ap-btn.as-ghost { color: var(--bone-2); background: transparent; box-shadow: none; border-color: #3a3f4a; }
+.as-panel.is-sheet .as-all .ap-btn { min-height: 42px; }
+/* texto longo: tres linhas e "ver tudo" */
+.as-rem-text.is-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.as-more[hidden] { display: none; }
+.as-ask { display: block; margin-top: 3px; font-size: .72rem; font-weight: 700; color: var(--w); }
+/* celular: a figura da carta fica ao lado so do texto; os botoes usam a largura toda do lembrete */
+.as-panel.is-sheet .as-rem { display: block; }
+.as-panel.is-sheet .as-rem .ap-pic { float: left; margin: 0 10px 4px 0; }
+.as-panel.is-sheet .as-rem-main::after { content: ''; display: block; clear: both; }
+.as-panel.is-sheet .as-acts, .as-panel.is-sheet .as-pick { clear: both; }
+.as-more { margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--w); font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; }
+.as-more:hover { text-decoration: underline; }
+.as-panel.is-sheet .as-more { padding: 8px 8px 8px 0; }
 .as-rem .ap-pic { flex: none; width: 38px; height: 53px; object-fit: cover; border: 2px solid #050506; border-radius: 5px; background: #191b20; }
 .as-rem-main { flex: 1; min-width: 0; }
 .as-rem-top { display: flex; align-items: baseline; gap: 7px; }
