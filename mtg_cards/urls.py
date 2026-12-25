@@ -13,6 +13,7 @@ urlpatterns = [
     path('combos/', include('combos.urls')),   # PAGINAS
     path('torneios/', include('torneio.urls')),   # TORNEIO
     path('draft/', include('draft.urls')),   # DRAFT
+    path('laboratorio/', include('laboratorio.urls')),   # LABORATORIO
     path('', include('accounts.urls')),
 ]
 

@@ -6,7 +6,15 @@
 
         <div class="nav-links">
             <a href="/lobby/" class="nav-link {% if active_page == 'dashboard' or active_page == 'lobby' %}is-active{% endif %}">{% icon 'sword' %} Mesas</a>
-            <a href="/decks/" class="nav-link {% if active_page == 'decks' %}is-active{% endif %}">{% icon 'stack' %} Decks</a>
+            {# LABORATORIO: Decks virou menu; cada ferramenta de deck entra com a sua linha #}
+            <details class="menu">
+                <summary class="nav-link {% if active_page == 'decks' or active_page == 'lab' or active_page == 'deck_doctor' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel">
+                    <a href="/decks/" class="menu-item {% if active_page == 'decks' %}is-active{% endif %}">{% icon 'stack' %}<span>Todos os decks<small>Os seus e os do grupo</small></span></a>
+                    <a href="/laboratorio/" class="menu-item {% if active_page == 'lab' %}is-active{% endif %}">{% icon 'flask' %}<span>Laboratório de decks<small>O deck joga sozinho contra os do grupo</small></span></a>
+                    {% url 'medico' as medico_url %}{% if medico_url %}<a href="{{ medico_url }}" class="menu-item {% if active_page == 'deck_doctor' %}is-active{% endif %}">{% icon 'heartbeat' %}<span>Médico do deck<small>Exames, partidas e trocas receitadas</small></span></a>{% endif %}
+                </div>
+            </details>
             <a href="/cards/" class="nav-link {% if active_page == 'cards' %}is-active{% endif %}">{% icon 'cards' %} Cartas</a>
             <a href="/grupo/" class="nav-link {% if active_page == 'group' %}is-active{% endif %}">{% icon 'ranking' %} Grupo</a>
 

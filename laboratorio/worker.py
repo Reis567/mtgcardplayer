@@ -72,8 +72,8 @@ class Lab:
     def __init__(self, worker, job, seconds):
         self.worker, self.job, self.seconds = worker, job, seconds
         self.attempt = job.attempts          # 1 na primeira vez que esta parte roda
-        self.started = time.monotonic()
-        self.looked = self.started
+        self.started = time.process_time()   # limite em tempo de processador: a cota do servidor nao encurta a partida
+        self.looked = time.monotonic()
         self._box = None
 
     def sandbox(self, decks=(), profiles=(), rows=None):
@@ -97,9 +97,9 @@ class Lab:
         """Chame a cada passo. Levanta Cancelled, Interrupted ou TimeLimit (todas jobs.JobStop)."""
         if self.worker.stopping:
             raise jobs.Interrupted()
-        now = time.monotonic()
-        if now - self.started > self.seconds:
+        if time.process_time() - self.started > self.seconds:
             raise jobs.TimeLimit('passou de %d segundos' % self.seconds)
+        now = time.monotonic()
         if now - self.looked < LOOK_SECONDS:
             return
         self.looked = now
@@ -201,7 +201,7 @@ class Worker:
             return True
         lab = Lab(self, job, entry.seconds)
         # Laco sem fim dentro de um passo nao chega ao lab.beat(): o vigia derruba o processo
-        self.deadline = time.monotonic() + entry.seconds * 2 + 60
+        self.deadline = (time.process_time() + entry.seconds * 1.5 + 30, time.monotonic() + entry.seconds * 10 + 300)
         try:
             result = entry.run(job, lab)
         except jobs.Cancelled:
@@ -287,7 +287,7 @@ class Worker:
             while True:
                 time.sleep(5)
                 deadline = self.deadline
-                if deadline is not None and time.monotonic() > deadline:
+                if deadline is not None and (time.process_time() > deadline[0] or time.monotonic() > deadline[1]):
                     log.critical('parte presa alem do limite: encerrando o processo')
                     os._exit(EXIT_STUCK)
         threading.Thread(target=run, daemon=True, name='vigia').start()
