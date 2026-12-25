@@ -17,6 +17,7 @@ from game import history, insights
 from game.models import Game, GamePlayer
 from game.stats import deck_history, player_history
 from game.tests import TableTestCase, make_game, make_profile
+from game.views import SoloAgainView
 from lobby.models import Lobby
 from lobby.views import watchable_games
 
@@ -405,6 +406,48 @@ class SoloSummaryTests(SoloBase):
         second = self.client.post(self.again)
         self.assertEqual(self.solo_games().count(), 1)
         self.assertEqual(first['Location'], second['Location'])
+
+    def test_jogar_de_novo_de_partida_antiga_nao_cai_na_partida_recem_criada_do_mesmo_deck(self):
+        # Achado da bot2: a trava do clique duplo olhava so jogador + deck + 15 s
+        finish(self.game, self.seat(self.game))                      # a antiga: contra Medio e Hard
+        recent = self.solo(levels=('noob',))                         # aberta agora pela entrada, mesmo deck
+        response = self.client.post(self.again)
+        new = self.solo_games().exclude(id=recent.id).get()
+        self.assertRedirects(response, reverse('game_play', args=[new.id]), fetch_redirect_response=False)
+        self.assertEqual([seat.player.bot_level for seat in new.players.select_related('player').order_by('seat_position')[1:]],
+                         ['medio', 'hard'])
+        self.assertEqual(new.table_state['again_of'], str(self.game.id))
+        self.assertNotIn('again_of', Game.objects.get(id=recent.id).table_state)
+        # e o clique duplo na antiga continua abrindo uma so
+        second = self.client.post(self.again)
+        self.assertEqual(second['Location'], response['Location'])
+        self.assertEqual(self.solo_games().count(), 2)
+
+    def test_de_novo_de_duas_partidas_diferentes_abre_uma_repeticao_de_cada(self):
+        finish(self.game, self.seat(self.game))
+        other = self.solo(levels=('bom',))
+        finish(other, self.seat(other))
+        first = self.client.post(self.again)
+        second = self.client.post(reverse('game_solo_again', args=[other.id]))
+        self.assertNotEqual(first['Location'], second['Location'])
+        origins = sorted(game.table_state.get('again_of', '') for game in self.solo_games().exclude(id=other.id))
+        self.assertEqual(origins, sorted([str(self.game.id), str(other.id)]))
+
+    def test_passado_o_tempo_do_clique_duplo_jogar_de_novo_abre_outra(self):
+        finish(self.game, self.seat(self.game))
+        first = self.client.post(self.again)
+        Game.objects.filter(id__in=self.solo_games().values('id')).update(
+            created_at=timezone.now() - timedelta(seconds=SoloAgainView.DOUBLE_CLICK + 5))
+        second = self.client.post(self.again)
+        self.assertNotEqual(first['Location'], second['Location'])
+        self.assertEqual(self.solo_games().count(), 2)
+
+    def test_repeticao_encerrada_na_hora_nao_segura_o_proximo_jogar_de_novo(self):
+        finish(self.game, self.seat(self.game))
+        self.client.post(self.again)
+        finish(self.solo_games().get())
+        self.client.post(self.again)
+        self.assertEqual(self.solo_games().count(), 2)
 
     def test_deck_do_jogador_fora_do_ar_manda_escolher_outro(self):
         finish(self.game, self.seat(self.game))

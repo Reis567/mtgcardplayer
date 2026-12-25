@@ -118,13 +118,16 @@ class SoloAgainView(View):
     cada bot, na mesma ordem, no mesmo ritmo) e abre a mesa. A partida antiga nao muda.
     """
     DOUBLE_CLICK = 15     # segundos: um segundo envio nesse tempo cai na partida que acabou de nascer
+    ORIGIN = 'again_of'   # chave em Game.table_state da partida nova: id da partida de onde veio o "de novo"
 
     def get(self, request, game_id):
         return redirect('game_summary', game_id=game_id)
 
     def post(self, request, game_id):
         from datetime import timedelta
+        from django.db import transaction
         from django.urls import reverse
+        from realtime.consumers import update_table
         from decks.models import Deck
         from engine.bot import LEVELS
         from engine.bot.setup import SoloError, create_solo_game, opening_hands
@@ -141,14 +144,6 @@ class SoloAgainView(View):
         if refused:
             return refused
 
-        # Clique duplo: a partida igual que este jogador acabou de abrir serve
-        fresh = Game.objects.filter(
-            kind=SOLO_KIND, created_at__gte=timezone.now() - timedelta(seconds=self.DOUBLE_CLICK),
-            players__player=player, players__deck_id=mine.deck_id,
-        ).exclude(status='finished').exclude(id=game.id).order_by('-created_at').first()
-        if fresh:
-            return redirect('game_play', game_id=fresh.id)
-
         valid = {deck.id: deck for deck in Deck.visible().filter(is_valid=True, id__in=[seat.deck_id for seat in seats])}
         choose = reverse('solo_new')
         if mine.deck_id not in valid:
@@ -162,8 +157,22 @@ class SoloAgainView(View):
             drawn += deck is None
             bots.append({'level': seat.player.bot_level, 'deck': deck})   # deck None = sorteado
         speed = ((game.table_state or {}).get(BOT_KEY) or {}).get('speed') or 'normal'
+        origin = str(game.id)
         try:
-            again = create_solo_game(player, valid[mine.deck_id], bots, speed=speed)
+            # Conferir, criar e anotar a origem numa transacao so: dois envios ao mesmo tempo
+            # entram um de cada vez (o banco abre a transacao ja com a vez de gravar)
+            with transaction.atomic():
+                # Clique duplo: vale a repeticao DESTA partida que este jogador acabou de abrir.
+                # Outra partida recente do mesmo deck (aberta pela entrada, ou o "de novo" de
+                # outra partida) nao serve: os oponentes dela sao outros.
+                fresh = Game.objects.filter(
+                    kind=SOLO_KIND, created_at__gte=timezone.now() - timedelta(seconds=self.DOUBLE_CLICK),
+                    players__player=player, **{'table_state__' + self.ORIGIN: origin},
+                ).exclude(status='finished').order_by('-created_at').first()
+                if fresh:
+                    return redirect('game_play', game_id=fresh.id)
+                again = create_solo_game(player, valid[mine.deck_id], bots, speed=speed)
+                update_table(again.id, lambda table: table.__setitem__(self.ORIGIN, origin))
         except SoloError as problem:
             messages.error(request, str(problem))
             return redirect('%s?deck=%s' % (choose, mine.deck_id))
