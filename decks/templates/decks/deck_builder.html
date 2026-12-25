@@ -1381,12 +1381,14 @@
             (refCurve ? '<span class="sum-key is-ref"></span>média dos decks de ' + E(ref.name) : '') + '</p>';
 
         /* Cotas por funcao */
+        var usual = (st.usage && st.usage.usual) || {};
         var roles = ROLES.map(function (role) {
             var cat = CAT_BY_ID[role] || { name: role, icon: 'tag' };
             var n = s.roles[role] || 0;
             var floor = floorOf(role);
             var ok = n >= floor;
-            return '<div class="sum-role ' + (!floor ? '' : ok ? 'is-ok' : 'is-low') + '" title="' + E(cat.desc || '') + '"><span>' + UI.icon(cat.icon) + E(cat.name) + '</span>' +
+            var hint = (cat.desc || '') + (usual[role] && ref ? ' Um deck médio de ' + ref.name + ' leva ' + usual[role] + '.' : '');
+            return '<div class="sum-role ' + (!floor ? '' : ok ? 'is-ok' : 'is-low') + '" title="' + E(hint) + '"><span>' + UI.icon(cat.icon) + E(cat.name) + '</span>' +
                 meter(n, Math.max(cat.target || floor, floor)) + '<b>' + n + '</b><em>' + (!floor ? '' : ok ? 'mín. ' + floor : 'faltam ' + (floor - n)) + '</em></div>';
         }).join('') +
             '<div class="sum-role" title="Cartas que fazem o que o comandante pede"><span>' + UI.icon(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.icon : 'sparkle') + E(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.name : 'Sinergia') + '</span><span></span><b>' + s.plan + '</b><em></em></div>' +
