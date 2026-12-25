@@ -112,14 +112,11 @@ class SoloDoesNotCountTests(SoloBase):
         self.assertEqual(averages['games'], 1)
         self.assertEqual(list(insights.digests([self.real, self.game], {})), [self.real.id])
 
-    def test_solo_nao_tem_tirar_do_historico_nem_entra_na_faxina(self):
+    def test_solo_nao_tem_tirar_do_historico(self):
         self.assertFalse(history.can_remove(self.game, self.seat(self.game)))
         ok, _ = history.remove_from_history(self.game, self.ana)
         self.assertFalse(ok)
-        Game.objects.filter(id=self.game.id).update(created_at=timezone.now() - timedelta(days=9),
-                                                    finished_at=timezone.now() - timedelta(days=9))
-        history.purge_finished_tests()
-        self.assertTrue(Game.objects.filter(id=self.game.id, kind='solo').exists())
+        self.assertEqual(Game.objects.get(id=self.game.id).kind, 'solo')
 
 
 class SoloHomeTests(SoloBase):
@@ -631,3 +628,98 @@ class SoloSummaryLogTests(SoloBase):
         self.assertIn('Bia moveu Plains de hand para battlefield', texts)
         self.assertIn('Fase: Combate', texts)
         self.assertEqual(len(texts), GameAction.objects.filter(game=real).count())
+
+
+class SoloPurgeTests(SoloBase):
+    """Faxina: partida contra a maquina encerrada ha mais de 7 dias sai do banco, com o replay."""
+    levels = ('medio',)
+
+    def old(self, game, days, finished_at=True):
+        """Joga a partida (e o registro dela) para `days` dias atras."""
+        from game.models import GameAction
+        moment = timezone.now() - timedelta(days=days)
+        Game.objects.filter(id=game.id).update(created_at=moment - timedelta(hours=1),
+                                               finished_at=moment if finished_at else None)
+        GameAction.objects.filter(game=game).update(timestamp=moment)
+
+    def ended(self, days, winner=True, **how):
+        from game.replay import record_frame
+        game = self.solo()
+        record_frame(game, 'end')
+        finish(game, self.seat(game) if winner else None)
+        self.old(game, days, **how)
+        return game
+
+    def test_solo_encerrada_ha_mais_de_sete_dias_sai_com_replay_registro_e_sala(self):
+        from game.models import GameAction, GameObject, GameReplayFrame
+        game = self.ended(history.SOLO_KEEP_DAYS + 1)
+        self.assertTrue(GameReplayFrame.objects.filter(game_id=game.id).exists())
+        self.assertEqual(history.purge_finished_tests(), 1)
+        for model in (GameReplayFrame, GameAction, GameObject, GamePlayer):
+            self.assertFalse(model.objects.filter(game_id=game.id).exists(), model.__name__)
+        self.assertFalse(Game.objects.filter(id=game.id).exists())
+        self.assertFalse(Lobby.objects.filter(kind='solo').exists())
+        # O que nao e da partida fica: decks, o jogador e o perfil do bot
+        self.assertTrue(type(self.deck_a).objects.filter(id__in=[self.deck_a.id, self.deck_b.id]).count() == 2)
+        self.assertTrue(PlayerProfile.objects.filter(is_bot=True, bot_level='medio').exists())
+        self.assertEqual(history.purge_finished_tests(), 0)
+
+    def test_deck_que_so_o_bot_usou_volta_a_poder_ser_excluido_depois_da_faxina(self):
+        self.ended(history.SOLO_KEEP_DAYS + 1)
+        history.purge_finished_tests()
+        self.assertEqual(self.deck_b.remove(), 'deleted')
+
+    def test_solo_encerrada_ha_menos_de_sete_dias_fica(self):
+        game = self.ended(history.SOLO_KEEP_DAYS - 1)
+        self.assertEqual(history.purge_finished_tests(), 0)
+        self.assertTrue(Game.objects.filter(id=game.id).exists())
+        # e sai quando o prazo dela chega
+        later = timezone.now() + timedelta(days=1, minutes=5)
+        self.assertEqual(history.purge_finished_tests(now=later), 1)
+
+    def test_solo_em_andamento_nunca_sai_por_mais_antiga_que_seja(self):
+        game = self.solo()
+        self.old(game, 60, finished_at=False)
+        self.assertEqual(history.purge_finished_tests(), 0)
+        self.assertEqual(Game.objects.get(id=game.id).status, 'active')
+
+    def test_encerrada_sem_data_de_fim_vale_pela_ultima_jogada(self):
+        game = self.ended(history.SOLO_KEEP_DAYS + 2, finished_at=False)
+        self.assertEqual(history.purge_finished_tests(), 1)
+        recent = self.ended(1, finished_at=False)
+        self.assertEqual(history.purge_finished_tests(), 0)
+        self.assertTrue(Game.objects.filter(id=recent.id).exists())
+        self.assertFalse(Game.objects.filter(id=game.id).exists())
+
+    def test_partida_que_conta_e_prazo_da_de_teste_nao_mudam(self):
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa de verdade')
+        finish(real, seats[0])
+        self.old(real, 90)
+        test, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Ensaio', kind='test')
+        finish(test, seats[0])
+        Game.objects.filter(id=test.id).update(created_at=timezone.now() - timedelta(hours=30),
+                                               finished_at=timezone.now() - timedelta(hours=history.KEEP_HOURS - 2))
+        self.assertEqual(history.purge_finished_tests(), 0)
+        Game.objects.filter(id=test.id).update(finished_at=timezone.now() - timedelta(hours=history.KEEP_HOURS + 1))
+        self.assertEqual(history.purge_finished_tests(), 1)      # a de teste sai em 24 h, como antes
+        self.assertTrue(Game.objects.filter(id=real.id).exists())
+        self.assertFalse(Game.objects.filter(id=test.id).exists())
+
+    def test_abrir_o_inicio_faz_a_faxina(self):
+        game = self.ended(history.SOLO_KEEP_DAYS + 3)
+        keep = self.ended(2)
+        self.login(self.ana)
+        self.assertEqual(self.client.get(reverse('lobby_list')).status_code, 200)
+        self.assertFalse(Game.objects.filter(id=game.id).exists())
+        self.assertTrue(Game.objects.filter(id=keep.id).exists())
+
+    def test_resumo_avisa_ate_quando_a_partida_fica_guardada(self):
+        game = self.ended(2)
+        self.login(self.ana)
+        response = self.client.get(reverse('game_summary', args=[game.id]))
+        due = history.purge_time(Game.objects.get(id=game.id))
+        self.assertEqual(response.context['purge_at'], due)
+        self.assertAlmostEqual((due - timezone.now()).total_seconds(), 5 * 86400, delta=120)
+        self.assertContains(response, 'Fica guardada por 7 dias depois de encerrada')
+        live = self.solo()
+        self.assertNotContains(self.client.get(reverse('game_summary', args=[live.id])), 'Fica guardada')

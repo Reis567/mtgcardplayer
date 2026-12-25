@@ -415,12 +415,19 @@ class PurgeTests(Base):
         self.assertTrue(Game.objects.filter(id=fresh.id).exists())
         self.assertEqual(history.purge_finished_tests(), 0)
 
-    def test_nao_apaga_normal_contra_a_maquina_nem_teste_em_andamento(self):
-        kept = [self.game('normal')[0], self.game('solo')[0], self.game('test', live=True)[0]]
+    def test_nao_apaga_normal_nem_teste_em_andamento_e_a_solo_tem_o_prazo_dela(self):
+        kept = [self.game('normal')[0], self.game('test', live=True)[0]]
         for game in kept:
             age(game, 24 * 30)
+        # Contra a maquina: 7 dias depois de encerrada (game/tests_paginas_solo.py confere o resto)
+        solo = self.game('solo')[0]
+        age(solo, 24 * (history.SOLO_KEEP_DAYS - 1))
+        kept.append(solo)
         self.assertEqual(history.purge_finished_tests(), 0)
         self.assertEqual(Game.objects.filter(id__in=[game.id for game in kept]).count(), 3)
+        age(solo, 24 * (history.SOLO_KEEP_DAYS + 1))
+        self.assertEqual(history.purge_finished_tests(), 1)
+        self.assertFalse(Game.objects.filter(id=solo.id).exists())
 
     def test_prazo_da_partida_tirada_do_historico_conta_de_quando_foi_tirada(self):
         match, _ = self.game('normal', name='Mesa antiga')
