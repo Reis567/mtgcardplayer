@@ -24,11 +24,12 @@ def valid_decks():
     return Deck.visible().filter(is_valid=True)
 
 
-def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True):
+def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, counter=True):
     """Cria e inicia a partida. Devolve o Game.
 
     player, deck   o humano e o deck dele (None, None na simulacao: so bots)
     bots           [{'level': 'medio', 'deck': Deck ou None (sorteado)}], de 1 a 3 (ate 4 sem humano)
+    counter        CEREBRO: os bots Bom e Hard podem anular magicas (opcao "bots podem anular", ligada por padrao)
     """
     from game.models import Game
     from lobby.models import Lobby, LobbyPlayer
@@ -90,7 +91,8 @@ def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True):
                 seats[str(gp.seat_position)] = {'level': gp.player.bot_level}
         table = dict(game.table_state or {})
         table[BOT_KEY] = {'seats': seats, 'started': player is None, 'paused': False,
-                          'speed': speed if speed in S.SPEEDS else 'normal'}
+                          'speed': speed if speed in S.SPEEDS else 'normal',
+                          'counter': bool(counter)}       # CEREBRO
         game.table_state = table
         game.save(update_fields=['kind', 'table_state'])
     return game

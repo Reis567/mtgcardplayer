@@ -19,6 +19,7 @@ from dataclasses import replace
 
 from . import seats as S
 from . import fight
+from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
 from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
@@ -333,6 +334,7 @@ class Turn:
         # Instantanea que o nivel deixou para fora da vez: fica na mao e as fontes dela ficam guardadas
         held = set(self.me.get('held') or ())
         reserved = frozenset(self.me.get('reserved') or ())
+        reserved = instant.reserve_counter(self, view, reserved)     # CEREBRO: mana de pe para a anulacao da mao
         wallet = Wallet(self.game, self.gp, used=reserved)
         capacity = wallet.capacity
         skipped = set(self.me.get('skip') or ()) | held
@@ -406,6 +408,13 @@ class Turn:
         if play.x:
             data['x'] = play.x
         triggers.note_cast(self, card)                  # CEREBRO: "whenever you cast" / "an opponent casts"
+        # CEREBRO: outro bot (Bom ou Hard) pode anular: a carta sai do campo e o efeito nao acontece
+        stopped = instant.respond_to_cast(self.game.id, self.seat, card.id, card.zone, x=play.x or None, rng=self.rng)
+        if stopped:
+            self.say('%s conjurou %s%s%s: anulada por %s com %s' % (
+                self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, paid_text(paid),
+                stopped['nick'], stopped['with']), 'cast_spell', countered=True, **data)
+            return 'acted'
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})

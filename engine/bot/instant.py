@@ -1,26 +1,40 @@
 """BOT: jogadas fora da propria vez. So os niveis Bom e Hard.
 
-Tres momentos, e so eles (a mesa nao tem pilha: ninguem responde a uma magica, por isso o bot
-nao anula nada):
+Quatro momentos, e so eles:
 
     answer_attack   o bot esta sendo atacado: antes de bloquear, remove um atacante com uma
                     instantanea se a conta do combate melhora mais do que a carta vale
     combat_trick    depois dos bloqueios: um bonus instantaneo ("+3/+3 ate o fim do turno") numa
                     criatura dele em combate, se muda a conta (mata, salva, vira letal, evita letal)
     end_of_turn     no fim do turno de quem joga ANTES dele: remocao instantanea com a mana que
-                    sobrou (ela desvira em seguida), no melhor alvo, se o alvo vale a carta
+                    sobrou (ela desvira em seguida), no melhor alvo, se o alvo vale a carta; sem
+                    alvo que valha, uma instantanea de compra, vida ou fichas
+    respond_to_cast alguem conjurou uma carta (um humano pos a carta da mao ou da zona de comando
+                    no campo, ou outro bot pagou a dele): o bot com uma anulacao que ele le inteira
+                    e mana aberta decide se anula. A mesa nao tem pilha: a carta anulada sai do
+                    campo na hora (cemiterio do dono, ou o que a anulacao mandar) e a linha do
+                    registro diz quem anulou o que e com que carta.
 
 A mana para isso existe porque, na vez dele, o Bom e o Hard deixam a instantanea para depois
-quando ela nao e urgente e guardam as fontes dela (turn.Turn.pick, brains.Bom.defers).
+quando ela nao e urgente e guardam as fontes dela (turn.Turn.pick, brains.Bom.defers), e o Hard
+deixa de pe a mana da anulacao que tem na mao (reserve_counter).
+
+A anulacao e uma opcao da partida (table_state['bot']['counter'], ligada se ninguem desligar) e
+so existe em partida com bot: os desvios da mesa (human_before / human_after) nao fazem nada sem
+assento de bot, e bot pausado nao anula.
 """
 import logging
-from dataclasses import replace
+import re
+from dataclasses import dataclass, replace
+from functools import lru_cache
 
+from . import cards as C
+from . import triggers
 from .actor import Actor
 from .brains import block_score, brain_for, creature_value
-from .effects import Applier
-from .mana import Wallet, cast
-from .view import bot_state, read_table
+from .effects import Applier, change_life, token_text
+from .mana import Wallet, cast, plan_cost, plan_taps
+from .view import bot_state, info_of, read_table
 
 log = logging.getLogger('engine.bot')
 
@@ -29,6 +43,7 @@ CARD_COST = 1.5            # quanto vale a carta gasta, na mesma moeda da conta 
 ANSWER_GAIN = {'bom': 1.5, 'hard': 0.75}
 TRICK_GAIN = {'bom': 1.5, 'hard': 0.75}
 KEEP_LIFE = 8
+VALUE_KINDS = frozenset(['draw', 'gain', 'tokens'])     # instantanea sem alvo que vale por si no fim do turno alheio
 
 
 class Aimed:
@@ -262,6 +277,9 @@ def _end_of_turn(game_id, ending_seat, inner):
     ender = game.players.select_related('player').filter(seat_position=ending_seat).first()
     lead = 'No fim do turno de %s, ' % (ender.player.nickname if ender is not None else 'quem jogava')
     done = 0
+    if str(ending_seat) not in (bot_state(game.table_state).get('seats') or {}):
+        # A etapa final de um humano: "at the beginning of each end step" das permanentes dos bots
+        done += triggers.human_phase(game_id, 'end', ending_seat, inner=inner)
     for _ in range(2):
         found = _setup(game_id, following)
         if found is None:
@@ -278,6 +296,11 @@ def _end_of_turn(game_id, ending_seat, inner):
                 targets = brain.burn_candidates(view, effect)
                 weight = 1.0
             else:
+                # Compra, vida ou fichas: a mana que ficou de pe (a da anulacao que nao foi usada) nao se perde
+                if all(other.kind in VALUE_KINDS for other in card.info.effects):
+                    value = brain.spell_value(view, card.info.effects)
+                    if value > 0 and (best is None or value * 0.5 > best[0]):
+                        best = (value * 0.5, card, preview, None)
                 continue
             for perm in targets:
                 value = brain.target_value(view, perm)
@@ -285,7 +308,424 @@ def _end_of_turn(game_id, ending_seat, inner):
                     best = (value * weight, card, preview, perm)
         if best is None:
             break
-        if not play(game_id, Actor(game_id, gp), Aimed(brain, best[3].id), best[1], best[2], lead, inner):
+        aimed = brain if best[3] is None else Aimed(brain, best[3].id)
+        if not play(game_id, Actor(game_id, gp), aimed, best[1], best[2], lead, inner):
             break
         done += 1
     return done
+
+
+# ================================================================ anulacao
+# A leitura e estrita: a carta so e usada quando TODAS as frases dela sao entendidas. O que sobra
+# (Mana Drain, Arcane Denial, modais, custo com X...) continua na mao, como antes.
+COUNTER_KEY = 'counter'          # table_state['bot']['counter']: False desliga a anulacao na partida
+ZONE_TEXT = {'graveyard': 'o cemitério', 'exile': 'o exílio', 'hand': 'a mão do dono', 'command': 'a zona de comando'}
+_SPELL_TYPES = frozenset(['creature', 'artifact', 'enchantment', 'planeswalker', 'instant', 'sorcery', 'battle'])
+_COUNTER_RE = re.compile(
+    r"^Counter target (?:(?P<spec>[a-z][a-z, ]*?) )?spell(?P<wide>, activated ability, or triggered ability)?"
+    r"(?: with mana value (?P<mv>\d+) or (?P<cmp>less|greater))?"
+    r"(?P<hand> \[that wasn't cast from its owner's hand\])?"
+    r"(?: unless its controller pays \{(?P<tax>\d+)\})?$")
+_C_EXILE = re.compile(r"^If that spell is countered this way, exile it instead of putting it into its owner's graveyard$", re.I)
+_C_HAND = re.compile(r"^If that spell is countered this way, put it into its owner's hand instead of into that player's "
+                     r"graveyard$", re.I)
+_C_LOSE = re.compile(r'^Its controller loses ' + C._NUM + r' life$', re.I)
+# Frases que nao mudam o que a anulacao faz: o bot paga sempre o custo de mana impresso
+_C_IGNORE = (
+    re.compile(r"^(?:This spell|~) can't be countered$", re.I),
+    re.compile(r'^This spell costs .+ less to cast.*$', re.I),
+    re.compile(r"^(?:If [^,]+, )?you may .+ rather than pay (?:this spell's|~'s) mana cost$", re.I),
+    re.compile(r'^If you control a commander, you may cast this spell without paying its mana cost$', re.I),
+    re.compile(r'^Cleave (?:\{[^}]+\})+$'),
+)
+_CANT_BE_COUNTERED = re.compile(r"can't be countered", re.I)
+_OWN_CANT = r"(?:this spell|~) can't be countered[^.\n]*"
+
+
+@dataclass(frozen=True)
+class Counter:
+    """Uma anulacao lida inteira."""
+    types: frozenset = frozenset()     # a magica precisa ter um destes tipos (vazio: qualquer)
+    non: frozenset = frozenset()       # e nenhum destes ("noncreature")
+    colors: frozenset = frozenset()    # e uma destas cores (vazio: qualquer)
+    mv_max: int = None
+    mv_min: int = None
+    not_from_hand: bool = False        # Wash Away pelo custo normal: so magica que nao veio da mao
+    tax: int = 0                       # "unless its controller pays {N}": so e usada se o dono nao tem como pagar
+    to: str = 'graveyard'              # para onde vai a carta anulada: graveyard | exile | hand
+    gifts: tuple = ()                  # o que acontece com quem conjurou: ('tokens', ficha) | ('lose', N)
+    after: tuple = ()                  # o que o bot faz em seguida (efeitos de cards.py: comprar, ganhar vida)
+
+
+@dataclass
+class Option:
+    card: object          # a anulacao, na mao do bot (view.Perm)
+    counter: Counter
+    preview: dict         # plano de pagamento
+    cost: int
+
+
+def _spec(text):
+    types, non, colors = set(), set(), set()
+    for word in re.split(r'[,\s]+', (text or '').strip()):
+        if not word or word == 'or':
+            continue
+        if word in _SPELL_TYPES:
+            types.add(word)
+        elif word.startswith('non') and word[3:] in _SPELL_TYPES:
+            non.add(word[3:])
+        elif word in C._COLOR_WORDS:
+            colors.add(C._COLOR_WORDS[word])
+        else:
+            return None
+    if types and non:
+        return None
+    return frozenset(types), frozenset(non), frozenset(colors)
+
+
+@lru_cache(maxsize=2048)
+def read_counter(name, type_line, oracle_text):
+    """Counter se a carta e uma instantanea de anulacao que o bot entende por inteiro; senao None."""
+    types = {word.lower() for word in (type_line or '').split('—')[0].split()}
+    if 'instant' not in types:
+        return None
+    sentences = []
+    for line in C.clean_text(oracle_text, name):
+        sentences.extend(C._sentences(line))
+    main, rest = None, []
+    for sentence in sentences:
+        if any(rule.match(sentence) for rule in _C_IGNORE):
+            continue
+        if main is None:
+            main = _COUNTER_RE.match(sentence)
+            if main is None:
+                return None
+            continue
+        rest.append(sentence)
+    if main is None:
+        return None
+    spec = _spec(main.group('spec'))
+    if spec is None:
+        return None
+    fields = {'types': spec[0], 'non': spec[1], 'colors': spec[2], 'not_from_hand': bool(main.group('hand')),
+              'tax': int(main.group('tax') or 0)}
+    if main.group('mv'):
+        fields['mv_max' if main.group('cmp') == 'less' else 'mv_min'] = int(main.group('mv'))
+    gifts, own = [], []
+    for sentence in rest:
+        if _C_EXILE.match(sentence):
+            fields['to'] = 'exile'
+            continue
+        if _C_HAND.match(sentence):
+            fields['to'] = 'hand'
+            continue
+        match = C._RIDER_TOKEN.match(sentence)
+        if match:
+            token = C.parse_token(re.sub(r'^creates ', 'create ', match.group(1), flags=re.I))
+            if token is None:
+                return None
+            gifts.append(('tokens', token))
+            continue
+        match = _C_LOSE.match(sentence)
+        if match and C.number(match.group(1)):
+            gifts.append(('lose', C.number(match.group(1))))
+            continue
+        own.append(sentence)
+    after, unread = C.parse_sentences(own) if own else ([], [])
+    if unread or any(effect.kind not in ('draw', 'gain') for effect in after):
+        return None
+    return Counter(gifts=tuple(gifts), after=tuple(after), **fields)
+
+
+def counter_of(card):
+    """Counter de uma carta do banco (cards.models.Card), ou None. Carta de duas faces fica de fora."""
+    if card is None or (getattr(card, 'layout', '') or 'normal') != 'normal':
+        return None
+    return read_counter(card.name, card.type_line or '', card.oracle_text or '')
+
+
+def holds_counter(perm):
+    """Esta carta da mao (view.Perm) e uma anulacao que o bot sabe usar? (para o mulligan e o descarte)"""
+    info = perm.info
+    if 'counter' not in info.roles or 'instant' not in info.types or not perm.card_id:
+        return False
+    from realtime.consumers import cached_cards
+    return counter_of(cached_cards([perm.card_id]).get(perm.card_id)) is not None
+
+
+def fits(counter, info, colors, from_zone, x=None):
+    """A anulacao pode mirar esta magica?"""
+    types = set(info.types)
+    if counter.types and not (counter.types & types):
+        return False
+    if counter.non & types:
+        return False
+    if counter.colors and not (counter.colors & set(colors or '')):
+        return False
+    if counter.not_from_hand and from_zone == 'hand':
+        return False
+    if counter.mv_min is not None and info.cmc < counter.mv_min:
+        return False                      # com X no custo o valor so aumenta: o impresso ja decide
+    if counter.mv_max is not None:
+        if info.has_x and x is None:
+            return False                  # nao se sabe o X que o humano pagou
+        if info.cmc + (int(x or 0) if info.has_x and info.x_value is None else 0) > counter.mv_max:
+            return False
+    return True
+
+
+def counters_on(state):
+    return bool(state.get('seats')) and not state.get('paused') and state.get(COUNTER_KEY) is not False
+
+
+def protected(game, spell, face):
+    """A magica nao pode ser anulada: pelo texto dela ou por uma permanente do campo que diga isso de outras
+    magicas (Cavern of Souls, Allosaurus Shepherd...). Na duvida a resposta e sim: o bot nao anula."""
+    from game.models import GameObject
+    from engine.assist import board
+    if _CANT_BE_COUNTERED.search(face['text'] or ''):
+        return True
+    for other in GameObject.objects.filter(game=game, zone='battlefield', is_face_down=False).exclude(
+            id=spell.id).select_related('card'):
+        other_face = board.face(other)
+        text = other_face['text'] or ''
+        if not _CANT_BE_COUNTERED.search(text):
+            continue
+        # O "This spell can't be countered" de quem ja esta no campo nao protege mais ninguem
+        short = (other_face['name'] or '').split(',')[0]
+        own = _OWN_CANT.replace('~', '~|' + re.escape(other_face['name']) + ('|' + re.escape(short) if short else ''))
+        if _CANT_BE_COUNTERED.search(re.sub(own, '', text, flags=re.I)):
+            return True
+    return False
+
+
+def counter_options(game, gp, view, info, colors, from_zone, x, caster):
+    """[Option] das anulacoes da mao do bot que miram esta magica e que ele paga agora."""
+    from game.models import GameObject
+    found = []
+    objects = wallet = room = None
+    for card in view.hand:
+        if 'counter' not in card.info.roles or 'instant' not in card.info.types:
+            continue
+        if objects is None:
+            objects = {str(obj.id): obj for obj in GameObject.objects.filter(
+                game=game, owner=gp, zone='hand').select_related('card')}
+        obj = objects.get(card.id)
+        counter = counter_of(obj.card) if obj is not None else None
+        if counter is None or not fits(counter, info, colors, from_zone, x):
+            continue
+        if counter.tax:
+            if room is None:
+                room = Wallet(game, caster).capacity
+            if room >= counter.tax:
+                continue                  # o dono pagaria: a carta seria gasta a toa
+        if any(kind == 'lose' and amount >= caster.life for kind, amount in counter.gifts):
+            continue                      # nada que acabe com um jogador no meio da jogada dele
+        if wallet is None:
+            wallet = Wallet(game, gp)
+        preview = wallet.payable(obj, KEEP_LIFE)
+        if preview is not None:
+            found.append(Option(card, counter, preview, plan_cost(preview)))
+    return found
+
+
+def respond_to_cast(game_id, caster_seat, object_id, from_zone='hand', x=None, inner=False, rng=None):
+    """Alguem conjurou a carta `object_id` (ela esta no campo): algum bot anula?
+
+    Devolve {'by', 'nick', 'with', 'to'} se foi anulada (a carta ja saiu do campo), ou None. Nunca levanta
+    erro: se a anulacao falha no meio, o que ela fez e desfeito e a magica segue."""
+    try:
+        return _respond_to_cast(game_id, caster_seat, object_id, from_zone, x, inner, rng)
+    except Exception:
+        log.exception('bot da partida %s: erro ao responder a uma magica do assento %s', game_id, caster_seat)
+        return None
+
+
+def _respond_to_cast(game_id, caster_seat, object_id, from_zone, x, inner, rng):
+    from django.db import transaction
+    from game.models import Game, GameObject
+    from engine.assist import board
+    game = Game.objects.get(id=game_id)
+    state = bot_state(game.table_state)
+    if game.status == 'finished' or not counters_on(state):
+        return None
+    levels = {int(seat): saved.get('level') for seat, saved in (state.get('seats') or {}).items()
+              if isinstance(saved, dict) and saved.get('level') in LEVELS and int(seat) != caster_seat}
+    if not levels:
+        return None
+    spell = GameObject.objects.select_related('card').filter(
+        game=game, id=object_id, zone='battlefield', is_token=False, is_face_down=False).first()
+    if spell is None or spell.card_id is None:
+        return None
+    info = info_of(spell)
+    if info.is_land:
+        return None
+    players = {gp.seat_position: gp for gp in game.players.select_related(
+        'player', 'deck__commander', 'deck__partner_commander').all()}
+    caster = players.get(caster_seat)
+    if caster is None:
+        return None
+    face = board.face(spell)
+    safe_to_counter = None
+    # Na ordem da mesa, a partir de quem conjurou
+    for seat in sorted(levels, key=lambda number: ((number - caster_seat) % 64, number)):
+        gp = players.get(seat)
+        if gp is None or not gp.is_alive:
+            continue
+        view = read_table(game, me=seat)
+        if not view.hand:
+            continue
+        options = counter_options(game, gp, view, info, spell.card.colors or '', from_zone, x, caster)
+        if not options:
+            continue
+        if safe_to_counter is None:
+            safe_to_counter = not protected(game, spell, face)
+        if not safe_to_counter:
+            return None
+        brain = brain_for(levels[seat], rng)
+        option = brain.wants_counter(view, info, caster_seat, bool(spell.is_commander), options)
+        if option is None:
+            continue
+        try:
+            with transaction.atomic():
+                return _counter(game_id, gp, brain, option, spell, face, caster, inner)
+        except Exception:
+            log.exception('bot da partida %s, assento %s: a anulacao falhou e foi desfeita', game_id, seat)
+            return None
+    return None
+
+
+def _counter(game_id, gp, brain, option, spell, face, caster, inner):
+    from .turn import paid_text
+    actor = Actor(game_id, gp)
+    card, counter = option.card, option.counter
+    paid = cast(actor, card.id, KEEP_LIFE, prep=option.preview.get('bot_prep'), inner=True)
+    if paid is None:
+        raise RuntimeError('pagamento recusado')
+    actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'}, inner=True)
+    zone = counter.to
+    if spell.is_commander and zone in ('graveyard', 'exile'):
+        zone = 'command'
+    actor.ok('move_card', {'object_id': str(spell.id), 'zone': zone}, inner=True)
+    applier = Applier(game_id, actor, brain, card.name, inner=True)
+    caster_seat, caster_nick = caster.seat_position, caster.player.nickname
+    parts = ['a carta foi para %s' % ZONE_TEXT[zone]]
+    for kind, what in counter.gifts:
+        if kind == 'tokens':
+            ids = applier.make_tokens(what, for_seat=caster_seat)
+            if caster.player.is_bot:
+                from . import seats as S
+                S.mark_fresh(game_id, caster_seat, ids)
+            parts.append('%s criou %s' % (caster_nick, token_text(what)))
+        elif kind == 'lose':
+            change_life(actor, caster_seat, -what, inner=True)
+            parts.append('%s perdeu %d de vida' % (caster_nick, what))
+    applier.run(counter.after)
+    parts.extend(applier.parts)
+    name = face['name'] or spell.card.name
+    text = '%s anulou %s (de %s) com %s%s: %s' % (actor.nick, name, caster_nick, card.name, paid_text(paid),
+                                                   '; '.join(parts))
+    marks = [{'id': str(spell.id), 'name': name, 'image': face['image'], 'seat': caster_seat}] + list(applier.marks)
+    actor.say(text, 'cast_spell', {
+        'bot': True, 'seat': actor.seat, 'card': card.name, 'image': card.image, 'card_id': card.id,
+        'paid': paid['cost'], 'sources': paid['taps'], 'marks': marks, 'todo': applier.todo, 'instant': True,
+        'counter': {'by': actor.seat, 'with': card.name, 'spell': name, 'spell_id': str(spell.id),
+                    'spell_image': face['image'], 'spell_seat': caster_seat, 'to': zone},
+    }, inner=True)
+    return {'by': actor.seat, 'nick': actor.nick, 'with': card.name, 'to': zone}
+
+
+def reserve_counter(turn, view, reserved):
+    """Na vez do bot (turn.Turn.pick): as fontes que ficam de pe para a anulacao que ele tem na mao.
+
+    Decide uma vez por turno, antes da primeira jogada; devolve o conjunto de fontes guardadas."""
+    try:
+        if turn.level not in LEVELS or not counters_on(view.state) or turn.me.get('guard') == turn.game.turn_number:
+            return reserved
+        turn.save(guard=turn.game.turn_number)
+        from game.models import GameObject
+        wallet = Wallet(turn.game, turn.gp, used=reserved)
+        best = None
+        for card in view.hand:
+            if 'counter' not in card.info.roles or 'instant' not in card.info.types:
+                continue
+            obj = GameObject.objects.filter(game=turn.game, id=card.id, zone='hand').select_related('card').first()
+            counter = counter_of(obj.card) if obj is not None else None
+            if counter is None:
+                continue
+            preview = wallet.payable(obj, KEEP_LIFE)
+            if preview is not None and (best is None or plan_cost(preview) < best[0]):
+                best = (plan_cost(preview), counter, plan_taps(preview))
+        if best is None or not turn.brain.holds_counter(view, best[1], best[0], wallet.capacity):
+            return reserved
+        reserved = frozenset(reserved) | frozenset(best[2])
+        turn.save(reserved=sorted(reserved))
+        return reserved
+    except Exception:
+        log.exception('bot da partida %s, assento %s: erro ao guardar mana para anular', turn.game.id, turn.seat)
+        return reserved
+
+
+# ---------------------------------------------------------------- a jogada de um humano
+# Desvios chamados por realtime.consumers em volta de cada jogada de humano numa partida com bots:
+# antes, o retrato da mesa (triggers.Watch) e de onde a carta sai; depois, a anulacao e os gatilhos
+# das permanentes dos bots. Tudo por dentro da jogada do humano: o desfazer dele volta tudo junto.
+HUMAN_WATCHED = frozenset(['move_card', 'autopay_confirm', 'create_token', 'copy_object', 'draw_card', 'change_life',
+                           'mill'])
+
+
+def human_before(game_id, seat, action, data):
+    from game.models import Game, GameObject
+    table = Game.objects.filter(id=game_id).values_list('table_state', flat=True).first()
+    state = bot_state(table)
+    seats = state.get('seats') or {}
+    if not seats or str(seat) in seats or state.get('paused'):
+        return None
+    held = {'game_id': str(game_id), 'seat': seat, 'cast': None, 'x': None, 'watch': None}
+    if action in ('move_card', 'autopay_confirm') and isinstance(data, dict):
+        object_id = data.get('object_id')
+        if isinstance(object_id, str) and object_id != 'library_top':
+            try:
+                row = GameObject.objects.filter(game_id=game_id, id=object_id).values_list(
+                    'zone', 'owner__seat_position', 'is_token').first()
+            except Exception:
+                row = None
+            if row and row[0] in ('hand', 'command') and row[1] == seat and not row[2]:
+                held['cast'] = (object_id, row[0])
+                if action == 'autopay_confirm' and isinstance(data.get('x'), int):
+                    held['x'] = data['x']
+    held['watch'] = triggers.open_watch(game_id)
+    return held
+
+
+def human_after(held, result):
+    """Depois da jogada do humano que deu certo. Devolve o que respond_to_cast devolveu (ou None)."""
+    if held is None or not (isinstance(result, dict) and result.get('success')):
+        return None
+    events, countered = [], None
+    try:
+        if held['cast']:
+            from game.models import GameObject
+            from engine.assist import board
+            object_id, from_zone = held['cast']
+            obj = GameObject.objects.select_related('card').filter(
+                game_id=held['game_id'], id=object_id, zone='battlefield', is_face_down=False).first()
+            if obj is not None:
+                face = board.face(obj)
+                thing = board.thing(obj, face)
+                if 'land' not in [item.lower() for item in thing['types']]:
+                    # A mesma convencao dos lembretes: carta propria, nao terreno, da mao ou da zona de comando
+                    # para o campo e uma magica conjurada (da mao para o cemiterio a mesa chama de descartar)
+                    events.append({'kind': 'cast', 'seat': held['seat'], 'id': object_id, 'name': face['name'],
+                                   'thing': thing})
+                    countered = respond_to_cast(held['game_id'], held['seat'], object_id, from_zone, x=held['x'],
+                                                inner=True)
+    except Exception:
+        log.exception('bot da partida %s: erro ao olhar a jogada do assento %s', held['game_id'], held['seat'])
+    triggers.flush(held['game_id'], events, inner=True)
+    return countered
+
+
+def human_close(held):
+    if held is not None:
+        triggers.close_watch(held['watch'])
