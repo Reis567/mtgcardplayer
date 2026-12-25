@@ -420,6 +420,12 @@ body:has(.mulligan-modal.show) .bt-start, body:has(.cf-dialog) .bt-start { displ
     border: 3px solid var(--w); border-radius: inherit; box-shadow: inset 0 0 0 1.5px #050506;
 }
 .card.bt-blocker::after { border-style: dashed; }
+/* a carta que o bot acabou de jogar (contorno amarelo que pulsa) e o alvo dela (tracejado; vermelho se a carta e minha) */
+.card.bt-just, .card.bt-hit { z-index: 4; }
+.card.bt-just::after, .card.bt-hit::after { content: ''; position: absolute; inset: -5px; z-index: 6; pointer-events: none; border: 3px solid var(--w); border-radius: 9px; animation: bt-glow 1.1s ease-in-out infinite; }
+.card.bt-hit::after { border-style: dashed; animation: none; }
+.card.bt-hit.bt-hit-mine::after { border-color: var(--r); }
+@keyframes bt-glow { 50% { inset: -8px; opacity: .55; } }
 
 /* ---------- celular e tablet: folha que sobe de baixo ---------- */
 .bt-shade.is-sheet { display: block; position: fixed; inset: 0; z-index: 1750; background: rgba(4, 7, 6, .5); }

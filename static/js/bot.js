@@ -1097,8 +1097,45 @@ const BT = (function () {
         wasMine = mine;
     }
 
-    // (o destaque na mesa da carta jogada e do alvo entra aqui)
-    function glowPlay() {}
+    // ---------------------------------------------------------------- destaque na mesa: a carta que o bot jogou e o alvo
+    // O aviso diz o nome; a mesa mostra ONDE: a carta que acabou de entrar pisca com contorno amarelo e
+    // o alvo fica com contorno tracejado (vermelho quando e carta minha). Some sozinho em poucos segundos.
+    const glow = new Map();   // id da carta em campo -> { cls, until }
+
+    function glowPlay(item) {
+        const ms = 4500;
+        const combat = COMBAT_LINE.test(item.text || '');
+        const seat = item.seat === null || item.seat === undefined ? null : Number(item.seat);
+        let card = '';
+        if (!combat) {
+            if (item.card_id) card = String(item.card_id);
+            else if (item.card && seat !== null) {
+                // (o servidor manda o nome: entre copias iguais, a que entrou por ultimo e ainda nao esta marcada)
+                const same = fieldOf(seat).filter(one => one.name === item.card && !glow.has(String(one.id)));
+                if (same.length) card = String(same[same.length - 1].id);
+            }
+            if (card) glow.set(card, { cls: ['bt-just'], until: Date.now() + ms });
+        }
+        (item.marks || []).forEach(mark => {
+            if (!mark.id || String(mark.id) === card) return;
+            // combate entre bots: as marcas sao os atacantes; nos outros casos, o alvo do efeito
+            const mine = !IS_SPECTATOR && Number(mark.seat) === mySeat;
+            glow.set(String(mark.id), { cls: combat ? ['bt-just'] : (mine ? ['bt-hit', 'bt-hit-mine'] : ['bt-hit']), until: Date.now() + ms + 1500 });
+        });
+        paintGlow();
+        setTimeout(paintGlow, ms + 60);
+        setTimeout(paintGlow, ms + 1560);
+    }
+
+    function paintGlow() {
+        const now = Date.now();
+        document.querySelectorAll('.card.bt-just, .card.bt-hit').forEach(el => el.classList.remove('bt-just', 'bt-hit', 'bt-hit-mine'));
+        glow.forEach((info, id) => {
+            if (info.until <= now) { glow.delete(id); return; }
+            const el = fieldCardEl(id);
+            if (el) info.cls.forEach(cls => el.classList.add(cls));
+        });
+    }
 
     // Os avisos aparecem no assento do bot que jogou (canto de baixo, sobre o fim da fileira de
     // terrenos), e nao por cima do cabecalho de ninguem. No celular ficam no alto, em largura inteira.
@@ -2463,6 +2500,7 @@ const BT = (function () {
         if (fight && !minimized) paintFight();
         markField();
         showFeed();
+        if (glow.size) paintGlow();
         // Enquanto um ataque espera os meus bloqueios, os avisos de jogada saem da frente dos atacantes
         if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock());
     });
@@ -2557,5 +2595,5 @@ const BT = (function () {
         };
     }
 
-    return { openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();
