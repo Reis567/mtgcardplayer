@@ -60,10 +60,15 @@ def enqueue_sim(payload):
 
 
 def read_sim(job_id):
-    """('waiting' | 'running' | 'done' | 'failed', resultado ou None)"""
+    """('waiting' | 'busy' | 'running' | 'done' | 'failed', resultado ou None)
+
+    busy = ainda na fila, mas o trabalhador esta de pe (jogando outro confronto): vale esperar mais.
+    waiting = ninguem de pe para jogar.
+    """
     if not job_id:
         return 'failed', None
     try:
+        from laboratorio.jobs import worker_alive
         from laboratorio.models import Job
         job = Job.objects.filter(pk=job_id).first()
     except ImportError:
@@ -75,7 +80,22 @@ def read_sim(job_id):
         return 'done', job.result
     if status in ('failed', 'error', 'cancelled', 'canceled'):
         return 'failed', None
-    return ('running' if status == 'running' else 'waiting'), None
+    if not worker_alive():
+        return 'waiting', None
+    # Cada jogo do confronto e uma parte: entre duas partes o pedido volta por um instante para a fila
+    return ('running' if status == 'running' or job.progress > 0 else 'busy'), None
+
+
+def cancel_sim(job_id):
+    """O resultado ja foi decidido de outro jeito: o trabalhador nao precisa mais jogar."""
+    try:
+        from laboratorio.jobs import cancel
+        from laboratorio.models import Job
+    except ImportError:
+        return
+    job = Job.objects.filter(pk=job_id).first()
+    if job is not None:
+        cancel(job)
 
 
 # ---------- Draft ----------

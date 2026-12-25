@@ -34,8 +34,8 @@ AWAY_SECONDS = 60          # sem conexao por esse tempo: o adversario ja pode av
 ABSENCE_SECONDS = 300      # prazo para voltar depois do aviso
 AUTO_ABSENCE = 900         # quem segura a rodada e nao aparece recebe o aviso sozinho
 HOST_AWAY = 300            # anfitriao sumido: outro participante pode assumir
-SIM_PATIENCE = 240         # espera pelo trabalhador antes de sortear a partida entre bots
-SIM_PATIENCE_RUNNING = 900 # ... se ele ja comecou a jogar esta partida
+SIM_PATIENCE = 240         # espera por um trabalhador parado antes de sortear a partida entre bots
+SIM_PATIENCE_RUNNING = 900 # ... se ele esta de pe, jogando esta partida ou outra antes dela
 SIM_AFTER_HUMANS = 45      # nunca antes disso depois de a ultima mesa com gente terminar
 IDLE_DAYS = 7              # sem ninguem por aqui esse tempo: encerra com a classificacao do momento
 OTHER = {'a': 'b', 'b': 'a'}
@@ -405,6 +405,8 @@ def _end_match(t, match, winner, how, now, text=''):
     match.status, match.winner, match.how, match.finished_at = 'done', winner, how, now
     match.stage, match.deadline, match.absence, match.draw_offer = {}, None, {}, ''
     match.save()
+    if match.job_id and how != 'sim':
+        bridge.cancel_sim(match.job_id)
     last = last_game(match)
     if last and last.game and not last.winner and last.game.status != 'finished':
         seat = SEATS.index(winner) if winner in SEATS else None
@@ -512,7 +514,7 @@ def _advance_sim(t, match, matches, now):
     waited = (now - match.started_at).total_seconds()
     calm = min(((now - m.finished_at).total_seconds() for m in others
                 if m.how not in ('bye', 'sim', 'random') and m.finished_at), default=waited)
-    patience = {'failed': 0, 'running': SIM_PATIENCE_RUNNING}.get(status, SIM_PATIENCE)
+    patience = {'failed': 0, 'running': SIM_PATIENCE_RUNNING, 'busy': SIM_PATIENCE_RUNNING}.get(status, SIM_PATIENCE)
     if waited < patience or (status != 'failed' and calm < SIM_AFTER_HUMANS):
         return False
     _record_bots(t, match, _draw_games(t, match), 'random', now)

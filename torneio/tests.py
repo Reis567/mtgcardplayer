@@ -16,10 +16,11 @@ from .models import Entrant, Match, MatchGame, Tournament
 
 class Base(TransactionTestCase):
     def setUp(self):
-        self.jobs = {}
+        self.jobs, self.cancelled = {}, []
         presence._conns.clear()
         for patcher in (mock.patch.object(bridge, 'enqueue_sim', self.enqueue),
                         mock.patch.object(bridge, 'read_sim', lambda job: self.jobs.get(job, ('failed', None))),
+                        mock.patch.object(bridge, 'cancel_sim', self.cancelled.append),
                         mock.patch.object(presence, 'BOOT', timezone.now() - timedelta(days=30))):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -534,6 +535,7 @@ class BotTests(Base):
         service.sync(t.id, self.later(service.SIM_PATIENCE + 5))
         match.refresh_from_db()
         self.assertEqual((match.status, match.how, max(match.a_wins, match.b_wins)), ('done', 'random', 1))
+        self.assertEqual(self.cancelled, [match.job_id])     # ninguem joga a toa
         # Resposta atrasada nao troca o que ja foi mostrado
         winner = match.winner
         self.jobs[match.job_id] = ('done', {'games': [{'winner': 'ba'.index(winner), 'turns': 9}]})
@@ -543,10 +545,11 @@ class BotTests(Base):
 
     def test_trabalhador_jogando_ganha_mais_prazo(self):
         t, match = self.only_bots_left()
-        self.jobs[match.job_id] = ('running', None)
-        service.sync(t.id, self.later(service.SIM_PATIENCE + 5))
-        match.refresh_from_db()
-        self.assertEqual(match.status, 'sim')
+        for status in ('running', 'busy'):
+            self.jobs[match.job_id] = (status, None)
+            service.sync(t.id, self.later(service.SIM_PATIENCE + 5))
+            match.refresh_from_db()
+            self.assertEqual(match.status, 'sim')
 
     def test_enquanto_ha_gente_jogando_nao_sorteia(self):
         t = self.make(1, bots=3)
@@ -628,3 +631,27 @@ class PageTests(Base):
             presence.join('c9', t.id, self.people[0].id)
             clock.look(memory)
             self.assertEqual(sync.call_count, 2)
+
+
+class WorkerBridgeTests(TransactionTestCase):
+    """A fila de verdade do laboratorio, sem trabalhador rodando."""
+
+    def test_como_a_fila_e_lida(self):
+        from laboratorio.models import Job, WorkerStatus
+        ident = bridge.enqueue_sim({'match': 1, 'best_of': 3})
+        job = Job.objects.filter(pk=ident)
+        self.assertEqual(bridge.read_sim(ident)[0], 'waiting')            # ninguem de pe
+        now = timezone.now()
+        WorkerStatus.objects.create(pk=1, beat_at=now, started_at=now)
+        self.assertEqual(bridge.read_sim(ident)[0], 'busy')
+        job.update(progress=1)                                            # entre um jogo e outro do confronto
+        self.assertEqual(bridge.read_sim(ident)[0], 'running')
+        job.update(status='running', progress=0)
+        self.assertEqual(bridge.read_sim(ident)[0], 'running')
+        WorkerStatus.objects.update(beat_at=now - timedelta(minutes=10))  # caiu no meio
+        self.assertEqual(bridge.read_sim(ident)[0], 'waiting')
+        job.update(status='queued')
+        bridge.cancel_sim(ident)
+        self.assertEqual(job.get().status, 'cancelled')
+        self.assertEqual(bridge.read_sim(ident)[0], 'failed')
+        bridge.cancel_sim(ident)
