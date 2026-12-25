@@ -650,6 +650,25 @@ def undo_info(game_id):
     return {'seat': stack[-1]['seat'], 'label': stack[-1]['label']}
 
 
+def release_links(game, object_id):
+    """BONUS: a carta saiu do campo. Quem estava preso nela fica solto (e volta para a fileira do proprio
+    tipo) e o que ela tinha na mesa se perde: se voltar ao campo, volta limpa."""
+    from game.models import GameObject
+    key = str(object_id)
+
+    def change(table):
+        links = table.get('attach') or {}
+        loose = [child for child, host in links.items() if host == key]
+        if loose or key in links:
+            table['attach'] = {child: host for child, host in links.items() if key not in (child, host)}
+        return loose
+    loose = update_table(game.id, change) or []
+    for child in GameObject.objects.filter(game=game, id__in=loose, zone='battlefield').select_related('card'):
+        if child.battlefield_row != row_for(child):
+            child.battlefield_row = row_for(child)
+            child.save(update_fields=['battlefield_row'])
+
+
 def clock_turn_change(game_id, old_seat):
     """Fecha o tempo de quem estava na vez e comeca a contar o turno seguinte."""
     from game.models import Game
@@ -2184,6 +2203,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # Exception: tokens can move to exile or return to battlefield
                 if obj.is_token and old_zone == 'battlefield' and new_zone not in ['battlefield', 'exile']:
                     # Token goes to graveyard/hand/library = ceases to exist
+                    release_links(game, obj.id)   # BONUS
                     obj.delete()
 
                     GameAction.objects.create(
@@ -2245,6 +2265,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     obj.commander_cast_count += 1
 
                 obj.save()
+                if old_zone == 'battlefield' and new_zone != 'battlefield':
+                    release_links(game, obj.id)   # BONUS
 
                 # Build display text
                 if target_seat is not None and obj.controller != old_controller:
@@ -2762,6 +2784,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 before = update_table(self.game_id, change_links)
                 if before == 'volta':
                     return {'success': False, 'error': 'A outra carta já está anexada a esta'}
+                # BONUS: no proprio campo o anexo vai para a fileira de quem o recebe; solto, volta para a dele
+                row = None
+                if target is None:
+                    row = row_for(source) if before else None
+                elif data.get('tuck') and target.controller_id == source.controller_id:
+                    row = target.battlefield_row if target.battlefield_row in SHOWN_ROWS else row_for(target)
+                if row and row != source.battlefield_row:
+                    source.battlefield_row = row
+                    source.save(update_fields=['battlefield_row'])
                 if before != target_key:
                     nick = game_player.player.nickname
                     if target:
