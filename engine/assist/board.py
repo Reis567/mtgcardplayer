@@ -429,6 +429,26 @@ def count_boosts(game):
             for boost in K.read_boosts(info['name'], info['type_line'], info['text'])]
 
 
+def token_total(game, seat, amount, described):
+    """Quantas fichas `seat` cria de verdade: (quantidade, [quem multiplicou], [quem muda de outro jeito]).
+
+    described: nome e tipo da ficha, para os efeitos que so valem para um tipo dela."""
+    words = set(re.findall(r'[a-z]+', described.lower()))
+    total, names, others = amount, [], []
+    for owner, obj, name, boost in [(owner, obj, info['name'], boost) for obj, info, owner in field(game)
+                                    for boost in K.read_token_boosts(info['name'], info['type_line'], info['text'])]:
+        if boost.who == 'you' and owner != seat or boost.who == 'opponents' and owner == seat:
+            continue
+        if boost.kinds and not words & set(boost.kinds):
+            continue
+        if boost.times:
+            total *= boost.times
+            names.append(name)
+        else:
+            others.append(name)
+    return total, names, others
+
+
 def boosted(boosts, by, counter, amount, obj=None, seat=None):
     """Quantos marcadores entram de verdade, e por causa de quem: (quantidade, [nomes], certo?).
 

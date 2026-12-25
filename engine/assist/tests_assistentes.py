@@ -436,6 +436,18 @@ CARDS = {
         "At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of any one color, where X is the number of Islands target opponent controls.", ''),
     'Horizon Explorer': ('Creature \u2014 Insect Scout',
         'Lands you control enter untapped.\nWhenever you attack a player, create a Lander token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.")', ''),
+    'Parallel Lives': ('Enchantment',
+        'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.', ''),
+    'Mondrak, Glory Dominus': ('Legendary Creature \u2014 Phyrexian Horror',
+        'If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n{1}{W/P}{W/P}, Sacrifice two other artifacts and/or creatures: Put an indestructible counter on Mondrak. ({W/P} can be paid with either {W} or 2 life.)', ''),
+    'Chatterfang, Squirrel General': ('Legendary Creature \u2014 Squirrel Warrior',
+        "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn.", ''),
+    'Academy Manufactor': ('Artifact Creature \u2014 Assembly-Worker',
+        'If you would create a Clue, Food, or Treasure token, instead create one of each.', ''),
+    'Molten Echoes': ('Enchantment',
+        "As this enchantment enters, choose a creature type.\nWhenever a nontoken creature you control of the chosen type enters, create a token that's a copy of that creature. That token gains haste. Exile it at the beginning of the next end step.", ''),
+    'Regisaur Alpha': ('Creature \u2014 Dinosaur',
+        'Other Dinosaurs you control have haste.\nWhen this creature enters, create a 3/3 green Dinosaur creature token with trample.', ''),
 }
 
 
@@ -1511,3 +1523,15 @@ class CounterReadingTests(SimpleTestCase):
     def test_entra_virada_com_marcadores(self):
         (slumber,) = [item for item in suggestions('Arixmethes, Slumbering Isle') if item.when == K.ENTERS]
         self.assertEqual((slumber.counter, slumber.amount), ('slumber', 5))
+
+    def test_quantidade_de_fichas(self):
+        def boosts(name):
+            return [(item.times, item.who, item.kinds) for item in K.read_token_boosts(name, CARDS[name][0], CARDS[name][1])]
+        self.assertEqual(boosts('Parallel Lives'), [(2, 'you', ())])
+        self.assertEqual(boosts('Mondrak, Glory Dominus'), [(2, 'you', ())])
+        self.assertEqual(boosts('Doubling Season'), [(2, 'you', ())])
+        self.assertEqual(boosts('Primal Vigor'), [(2, 'any', ())])
+        self.assertEqual(boosts('Ojer Taq, Deepest Foundation'), [(3, 'you', ('creature',))])
+        self.assertEqual(boosts('Chatterfang, Squirrel General'), [(0, 'you', ())])                    # ficha a mais: so avisa
+        self.assertEqual(boosts('Academy Manufactor'), [(0, 'you', ('clue', 'food', 'treasure'))])
+        self.assertEqual(boosts('Regisaur Alpha'), [])

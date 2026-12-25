@@ -1783,6 +1783,54 @@ class MoreTriggerTests(AssistentesBase):
         self.assertEqual(self.hand(), cards + 2)
 
 
+class BoostedTokenTests(AssistentesBase):
+    """Parallel Lives, Primal Vigor, Ojer Taq: a mesa cria a quantidade certa de fichas e avisa."""
+
+    def enter(self, name='Regisaur Alpha'):
+        """Regisaur Alpha entra e o gatilho dele cria um Dinosaur 3/3."""
+        self.play(self.a, self.in_hand(self.a, name))
+        item = next(row for row in self.reminders() if row['name'] == name)
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        return self.tokens(), result.get('told') or []
+
+    def tokens(self):
+        return GameObject.objects.filter(game=self.game, controller=self.a, is_token=True, zone='battlefield').count()
+
+    def test_parallel_lives_dobra_e_o_do_oponente_nao(self):
+        self.permanent(self.b, 'Parallel Lives')
+        self.assertEqual(self.enter(), (1, []))
+        self.permanent(self.a, 'Parallel Lives')
+        self.assertEqual(self.enter(), (3, ['Parallel Lives: 1 ficha virou 2']))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.tokens(), 1)
+
+    def test_primal_vigor_do_oponente_vale_e_multiplica_com_ojer_taq(self):
+        self.permanent(self.b, 'Primal Vigor')
+        self.permanent(self.a, 'Ojer Taq, Deepest Foundation')
+        count, told = self.enter()
+        self.assertEqual(count, 6)
+        self.assertTrue(told[0].endswith('1 ficha virou 6'), told)
+
+    def test_ficha_a_mais_so_avisa(self):
+        self.permanent(self.a, 'Chatterfang, Squirrel General')
+        self.permanent(self.a, 'Academy Manufactor')                # so de Clue, Food e Treasure: nem avisa
+        self.assertEqual(self.enter(), (1, ['Chatterfang, Squirrel General muda as fichas criadas: faça essa parte à mão']))
+
+    def test_habilidade_e_copia(self):
+        krenko = self.permanent(self.a, 'Krenko, Mob Boss')
+        self.permanent(self.a, 'Mondrak, Glory Dominus')
+        result = self.activate(self.a, krenko, self.ability(self.a, krenko))
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.tokens(), 2)
+        self.permanent(self.a, 'Molten Echoes')
+        self.play(self.a, self.in_hand(self.a, 'Elvish Visionary'))
+        item = next(row for row in self.reminders() if row['name'] == 'Molten Echoes')
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.tokens(), 4)
+
+
 class BoostedCounterTests(AssistentesBase):
     """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
 

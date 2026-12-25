@@ -4299,6 +4299,24 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     told.append(line)
             return total
 
+        def tokens_of(amount, described):
+            """Quantas fichas nascem de verdade, contando Parallel Lives e parecidas."""
+            total, names, others = board.token_total(game, seat, amount, described)
+            lines = []
+            if names:
+                lines.append(f"{' e '.join(dict.fromkeys(names))}: {amount} ficha{'' if amount == 1 else 's'} "
+                             f"{'virou' if amount == 1 else 'viraram'} {total}")
+            if others:
+                lines.append(f"{' e '.join(dict.fromkeys(others))} muda{'' if len(set(others)) == 1 else 'm'} as fichas criadas: faça essa parte à mão")
+            told.extend(line for line in lines if line not in told)
+            return total
+
+        def copy_tokens(card, amount):
+            info = board.face(card)
+            left = tokens_of(amount, '%s %s' % (info['name'], info['type_line']))
+            for start in range(0, min(left, 100), 20):
+                step('copy_object', {'object_id': str(card.id), 'count': min(left - start, 20)})
+
         def flush_counters():
             """Os gatilhos de "marcador posto" do que esta confirmacao fez."""
             if not put_events:
@@ -4403,7 +4421,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 pump(read, [chosen], source_name)
                 return
             if kind == assist_effects.COPY:
-                step('copy_object', {'object_id': object_id, 'count': read.amount})
+                copy_tokens(chosen, read.amount)
                 return
             if kind == assist_effects.ATTACH:
                 if source is None:
@@ -4632,12 +4650,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 wanted = effect.get('token') if isinstance(effect.get('token'), dict) else None
                 if not wanted or amount < 1:
                     raise AutopayAbort('token')
+                amount = tokens_of(amount, '%s %s' % (wanted.get('token_name') or '', wanted.get('token_type') or ''))
                 for start in range(0, min(amount, 300), 50):
                     step('create_token', dict(wanted, count=min(amount - start, 50)))
             elif kind == assist_effects.COPY:
                 if target is None:
                     raise AutopayAbort('copy')
-                step('copy_object', {'object_id': str(target.id), 'count': max(1, amount)})
+                copy_tokens(target, max(1, amount))
             elif kind == assist_effects.LEVEL:
                 if target is None:
                     raise AutopayAbort('level')
@@ -4830,6 +4849,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     for effect in chosen:
                         apply_effect(effect, None if leaves else obj, to_int(picks.get(str(effect['i'])), 0, 0, assist_effects.MOST_OPTIONS - 1), info['name'])
                     if token is not None:
+                        token['count'] = min(50, tokens_of(token['count'], '%s %s' % (token['token_name'] or '', token['token_type'] or '')))
                         step('create_token', token)
                     flush_counters()
                     cost = preview['cost_shown'] + (f", X = {preview['x']}" if preview['x_needed'] else '')

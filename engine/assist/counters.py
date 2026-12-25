@@ -183,6 +183,49 @@ def _boost_aim(text):
     return (aim if read_aim(aim) is not None else ''), players
 
 
+# ---- quantidade de fichas criadas (Parallel Lives, Mondrak, Primal Vigor, Ojer Taq)
+_TOKENS_EFFECT = re.compile(r'If an effect would create one or more tokens( under your control)?, it creates twice that many of those tokens instead\.')
+_TOKENS_MADE = re.compile(r'If one or more (creature )?tokens would be created( under your control)?, '
+                          r'(twice|three times) that many of those tokens are created instead\.')
+_TOKENS_OTHER = re.compile(r'(?:If|The first time) [^.]*\bwould (?:create|be created)\b[^.]*\.', re.S)
+_TOKEN_KINDS = re.compile(r'\b(clue|food|treasure|fish|shark|creature|artifact)\b(?=[^.]*? tokens?\b)', re.I)
+
+
+@dataclass(frozen=True)
+class TokenBoost:
+    times: int              # 2 ou 3; 0 = muda a criacao de outro jeito (ficha a mais, outra ficha): a mesa so avisa
+    who: str = 'you'        # fichas de quem: 'you' (de quem controla), 'any' ou 'opponents'
+    kinds: tuple = ()       # so fichas com uma destas palavras no nome ou no tipo
+
+
+@lru_cache(maxsize=4096)
+def read_token_boosts(name, type_line, oracle_text):
+    """Efeitos da face que mudam as fichas criadas. Dobrar e triplicar so com a frase inteira conhecida."""
+    found = []
+    if 'token' not in (oracle_text or ''):
+        return ()
+    for line in lines(oracle_text, name):
+        if line.level or line.gated or line.chapters:
+            continue
+        text = line.text
+        match = _TOKENS_EFFECT.fullmatch(text)
+        if match:
+            found.append(TokenBoost(2, 'you' if match.group(1) else 'any'))
+            continue
+        match = _TOKENS_MADE.fullmatch(text)
+        if match:
+            found.append(TokenBoost(2 if match.group(3) == 'twice' else 3, 'you' if match.group(2) else 'any',
+                                    ('creature',) if match.group(1) else ()))
+            continue
+        match = _TOKENS_OTHER.match(text)
+        if match and 'token' in match.group(0):
+            head = re.split(r'\bcreated\b|, (?:instead|you may|create|they|that|those)\b', match.group(0))[0]
+            low = head.lower()
+            who = 'opponents' if 'an opponent would' in low else 'any' if 'a player would' in low else 'you'
+            found.append(TokenBoost(0, who, tuple(word.lower() for word in _TOKEN_KINDS.findall(head + ' token'))))
+    return tuple(found)
+
+
 @lru_cache(maxsize=4096)
 def read_boosts(name, type_line, oracle_text):
     """Efeitos da face que mudam a quantidade de marcadores postos. So a linha inteira conhecida."""
