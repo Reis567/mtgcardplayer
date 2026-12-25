@@ -53,8 +53,8 @@ LIMITS = (
     'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
     'combate): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
     'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',
-    'Efeitos contínuos: só bônus de equipamento e aura, hino das criaturas dele, de um tipo ou de uma cor, terreno a mais por '
-    'turno e mão sem limite, quando ele lê com certeza.',
+    'Efeitos contínuos: poder e resistência são os que a mesa mostra na carta (equipamento, aura, hino e marcadores já somados; '
+    'com "?" há bônus que a mesa não calcula). Além disso, só terreno a mais por turno e mão sem limite.',
     # bot-cartas (rodada 4): o que ele faz pela metade nas permanentes
     'Terreno que entra desvirado se pagar vida ou revelar uma carta: ele nunca paga nem revela, então entra virado. '
     'Equipamento que dá proteção: ele conta só o +X/+X; a proteção aparece no registro para você respeitar. O tipo de '

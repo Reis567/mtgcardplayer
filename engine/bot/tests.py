@@ -1657,7 +1657,7 @@ class CombatProtocolTests(BotTableBase):
         self.run_bot()
         # (a criatura entra depois do ataque declarado: com ela na mesa o Bom nem atacaria, ver o teste seguinte)
         goyf = self.star_card(self.me, 'Tarmogoyf', 'Creature — Lhurgoyf', '{1}{G}',
-                              "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and "
+                              "Tarmogoyf's power is equal to the number of colors among cards in all graveyards and "
                               "its toughness is equal to that number plus 1.", '*', '1+*')
         combat = self.state()['combat']
         blocks = {str(attacker.id): [str(goyf.id)]}
@@ -1693,7 +1693,7 @@ class CombatProtocolTests(BotTableBase):
         self.clear(self.bot)
         self.clear(self.me)
         goyf = self.star_card(self.me, 'Tarmogoyf', 'Creature — Lhurgoyf', '{1}{G}',
-                              "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and "
+                              "Tarmogoyf's power is equal to the number of colors among cards in all graveyards and "
                               "its toughness is equal to that number plus 1.", '*', '1+*')
         self.put(self.bot, 'Craw Wurm', 'battlefield')
         view = read_table(self.fresh_game(), me=1)

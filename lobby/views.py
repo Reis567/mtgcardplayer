@@ -99,7 +99,7 @@ class LobbyListView(View):
     """Home: abrir ou entrar em uma mesa, decks do jogador, atalhos e placar."""
 
     def get(self, request):
-        from game.history import SOLO_KIND, counted_q, purge_finished_tests
+        from game.history import SOLO_KIND, counted_q, delete_mode, purge_finished_tests
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
@@ -154,6 +154,8 @@ class LobbyListView(View):
         for seat in solo_seats:
             seat.bots = [gp.player for gp in seat.game.players.all() if gp.player.is_bot]
         my_seats = table_seats + solo_seats
+        for seat in my_seats:   # PAGINAS: o que "Apagar partida" faz nesta partida (some na hora ou da um dia)
+            seat.delete_mode = delete_mode(seat.game, seat)
         watch_games = watchable_games(player, now)   # REPLAY: partidas dos outros, para assistir
 
         own = Deck.visible().filter(owner=player)

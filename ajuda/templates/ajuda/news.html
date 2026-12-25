@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{# PAGINAS: Ajuda > Novidades. O conteudo vem de ajuda/news.py. #}
+{% load ajuda_tags %}
+{% block title %}Novidades - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='help_news' %}{% endblock %}
+
+{% block extra_css %}
+{% include 'ajuda/_styles.html' %}
+<style>
+    .nw { display: flex; flex-direction: column; gap: 20px; max-width: 900px; }
+    .nw-day time { color: var(--brass); font-weight: 700; font-size: .9rem; }
+    .nw-day h2 { margin-top: 4px; font-size: 1.4rem; }
+    .nw-list { margin: 16px 0 0; padding: 0; list-style: none; }
+    .nw-list li { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; padding: 11px 0; line-height: 1.5; color: var(--bone-2); }
+    .nw-list li + li { border-top: 2px solid var(--line-soft); }
+    .nw-kind { display: inline-flex; align-items: center; gap: 7px; align-self: start; font-size: .82rem; font-weight: 700; color: var(--bone); line-height: 1.8; }
+    .nw-kind .icon { width: 15px; height: 15px; color: var(--bone-3); }
+    .nw-kind.is-new .icon { color: var(--brass); }
+    .nw-list a { white-space: nowrap; font-weight: 700; }
+    @media (max-width: 640px) { .nw-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page hp">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Ajuda</div>
+            <h1>Novidades</h1>
+            <p>O que mudou no app, do mais novo para o mais antigo.</p>
+        </div>
+    </header>
+    <div class="nw">
+        {% for day in news %}
+        <article class="panel nw-day" id="dia-{{ day.date|date:'Y-m-d' }}">
+            <time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date|date:'d/m/Y' }}</time>
+            <h2>{{ day.title }}</h2>
+            <ul class="nw-list">
+                {% for row in day.rows %}<li><span class="nw-kind {% if row.kind == 'Novo' %}is-new{% endif %}">{% icon row.icon %} {{ row.kind }}</span><span>{{ row.text|rich }}{% if row.url %} <a href="{{ row.url }}">Abrir</a>{% endif %}</span></li>{% endfor %}
+            </ul>
+        </article>
+        {% endfor %}
+    </div>
+</main>
+{% endblock %}

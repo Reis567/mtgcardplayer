@@ -2221,6 +2221,8 @@
     <link rel="stylesheet" href="{% asset 'css/assist.css' %}">
     {# ASSISTENTES: habilidades ativadas, lembretes de gatilho e marcadores (usa a casca do Auto-Pay) #}
     <link rel="stylesheet" href="{% asset 'css/assistentes.css' %}">
+    {# BONUS: anexar auras e equipamentos, poder/resistencia de agora na carta #}
+    <link rel="stylesheet" href="{% asset 'css/bonus.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
 </head>
@@ -2516,6 +2518,11 @@
                     <div><kbd>F</kbd> Transformar</div>
                     <div><kbd>Esc</kbd> Fechar janelas</div>
                 </div>
+            </div>
+
+            {# PAGINAS: caminho para o guia completo (/ajuda/). Abre em outra aba para ninguem sair da partida. #}
+            <div class="settings-section is-watch" id="settingsHelp">
+                <a href="/ajuda/" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 8px; color: var(--bone-2); font-size: .86rem; font-weight: 600">{% icon 'book-open' 'icon-sm' %} Guia completo do app <small style="color: var(--bone-3); font-weight: 500">abre em outra aba</small></a>
             </div>
         </div>
     </div>
@@ -3475,6 +3482,13 @@
                     break;
                 case 'game_closed':
                     showClosedNotice(data.by || '');
+                    break;
+                case 'game_deleted':
+                    // PAGINAS: a partida foi apagada pelo inicio: nao ha o que reconectar
+                    NET.fatal = { code: 'not_found', message: 'Esta partida foi apagada.' };
+                    NET.online = false;
+                    clearTimeout(reconnectTimer);
+                    showDeletedNotice(data.by || '');
                     break;
                 case 'presence':
                     // Conexão de cada assento (no ar, latencia, ha quanto tempo caiu) e o que cada
@@ -7531,6 +7545,8 @@
                     items.push({ label: `Reanimar (Campo)${countLabel}`, action: `moveZoneSelectionTo('battlefield'); hideContextMenu();` });
                     items.push({ label: `Exilar${countLabel}`, action: `moveMultipleFromZone('exile'); hideContextMenu();` });
                 } else {
+                    // AUTOPAY: Flashback, Escape, Disturb... pagos pelo painel, a partir do cemiterio
+                    if (AP.inGrave(cardId)) items.push({ label: 'Conjurar do cemitério (Auto-Pay)', icon: 'coins', action: `hideContextMenu(); AP.openFromGrave('${cardId}');` });
                     items.push({ label: 'Devolver para Mão', action: `moveCardFromZone('${cardId}', 'hand'); hideContextMenu();` });
                     items.push({ label: 'Reanimar (Campo)', action: `moveCardFromZone('${cardId}', 'battlefield'); hideContextMenu();` });
                     items.push({ label: 'Exilar', action: `moveCardFromZone('${cardId}', 'exile'); hideContextMenu();` });
@@ -7858,6 +7874,7 @@
                 } else if (zone === 'command') {
                     actions += `<button class="action-btn" onclick="moveCard('${objId}', 'battlefield')">Lançar</button>`;
                 } else if (zone === 'graveyard') {
+                    if (AP.inGrave(objId)) actions += `<button class="action-btn" onclick="closeModal(); AP.openFromGrave('${objId}')">Conjurar (Auto-Pay)</button>`;   // AUTOPAY
                     actions += `
                         <button class="action-btn" onclick="moveCard('${objId}', 'hand')">Mão</button>
                         <button class="action-btn" onclick="moveCard('${objId}', 'battlefield')">Reanimar</button>
@@ -8919,6 +8936,23 @@
                 <div class="co-actions"><a href="/game/${gameId}/resumo/">Ver o resumo da partida</a><button type="button" onclick="location.href='/'">Voltar ao início</button><button type="button" data-stay>Continuar olhando a mesa</button></div>`;
             box.querySelector('p').textContent = by ? `${by} encerrou a partida para todos.` : 'Esta partida foi encerrada sem vencedor.';
             box.querySelector('[data-stay]').addEventListener('click', () => box.remove());
+            document.body.appendChild(box);
+        }
+
+        // PAGINAS: a partida foi apagada (botao "Apagar partida" do inicio) com esta mesa aberta.
+        // Tela inteira, sem "continuar olhando": nao sobrou partida nem resumo para abrir.
+        function showDeletedNotice(by) {
+            if (document.getElementById('deletedOverlay')) return;
+            document.querySelectorAll('.closed-overlay').forEach(el => el.remove());
+            const box = document.createElement('div');
+            box.className = 'closed-overlay';
+            box.id = 'deletedOverlay';
+            box.style.background = 'rgb(10, 12, 12)';
+            box.innerHTML = `${UI.icon('trash')}<h3>Partida apagada</h3><p></p><p>Ela não existe mais: não foi para o histórico nem para os números de ninguém.</p>
+                <div class="co-actions"><a href="/lobby/">Voltar ao início</a></div>`;
+            box.querySelector('p').textContent = by ? `${by} apagou esta partida.` : 'Esta partida foi apagada.';
+            const banner = document.getElementById('netBanner');
+            if (banner) banner.style.display = 'none';   // a tela ja diz tudo: sem a faixa de conexao por cima
             document.body.appendChild(box);
         }
 
@@ -12707,7 +12741,7 @@
             function cardSig(card, ctx) {
                 return JSON.stringify([card.id, ctx.zone, ctx.mine, card.name, card.image_normal, card.is_tapped, card.is_transformed,
                     card.is_face_down, card.counters, card.power, card.toughness, watchersOf(card.id),
-                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id]]);
+                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id]]);   // BONUS: pt
             }
 
             function cardHtml(card, ctx) {
@@ -12715,7 +12749,8 @@
                 const image = card.image_normal || card.image_small || '';
                 const hasPt = card.power !== null && card.power !== undefined && card.power !== '' &&
                               card.toughness !== null && card.toughness !== undefined && card.toughness !== '';
-                const pt = hasPt ? `${card.power}/${card.toughness}` : '';
+                const now = ctx.zone === 'battlefield' && (gameState.pt || {})[card.id];   // BONUS: poder/resistencia de agora
+                const pt = now && now.nc ? '' : (now && now.p !== undefined ? `${now.p}/${now.t}${now.un ? '?' : ''}` : (hasPt ? `${card.power}/${card.toughness}` : ''));
                 const picture = (!image || isToken)
                     ? `<div class="tq-card-pic is-token">${UI.icon('sparkle')}<b>${escapeHtml(card.name || 'Ficha')}</b></div>`
                     : `<button type="button" class="tq-card-pic" onclick="TQ.zoom()" aria-label="Ampliar a carta"><img src="${escapeHtml(image)}" alt=""><i>${UI.icon('magnifying-glass-plus')}</i></button>`;
@@ -13385,7 +13420,7 @@
                 if (node.closest('#myExile')) return 'Exílio';
                 if (node.closest('#myCommandZone')) return 'Comando';
                 if (node.closest('#myHandContainer, #handToggleBtn')) return draggedCardData && draggedCardData.zone === 'hand' ? 'Mudar de lugar' : 'Mão';
-                if (node.closest('.card.stack-drop-target')) return 'Empilhar';
+                if (node.closest('.card.stack-drop-target')) return BN.dropHost(node.closest('.card').dataset.id) ? 'Anexar' : 'Empilhar';   // BONUS
                 const area = node.closest('#playersGrid .player-area');
                 if (!area) return '';
                 const seat = Number(area.dataset.seat);
@@ -13491,9 +13526,9 @@
                 cancelGesture();
                 if (!e.isPrimary || !gameState) return;
                 const target = e.target;
-                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu')) return;
+                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose')) return;   // BONUS
                 const cardEl = target.closest('.card[data-id]');
-                const pass = arrowMode || !!attachSource;   // nesses modos o toque escolhe o alvo, como o clique
+                const pass = arrowMode || !!attachSource || document.body.classList.contains('as-aiming');   // nesses modos o toque escolhe o alvo, como o clique (ASSISTENTES: as-aiming)
                 const cur = {
                     id: e.pointerId, at: Date.now(), target,
                     x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
@@ -13582,7 +13617,8 @@
                 }
                 if (e.type === 'dragstart') { stop(); return; }
                 if (Date.now() < eatClickUntil) { stop(); return; }
-                if (arrowMode || attachSource || !target) return;
+                if (arrowMode || attachSource || document.body.classList.contains('as-aiming') || !target) return;   // ASSISTENTES: as-aiming
+                if (target.closest('button.bn-loose')) return;   // BONUS: o toque e no botao, nao na carta
                 const cardEl = target.closest('.card[data-id]');
                 if (cardEl && zonePick.checked && cardEl.closest('#zoneViewerCards')) { stop(); return; }
                 if (cardEl && (cardCtx(cardEl) || cardEl.closest('#scryModal'))) stop();
@@ -13750,6 +13786,8 @@
     <script src="{% asset 'js/assist.js' %}"></script>
     {# ASSISTENTES: os outros tres modulos do Assistente de Jogo; vem depois do Auto-Pay, que ele fecha ao abrir um painel #}
     <script src="{% asset 'js/assistentes.js' %}"></script>
+    {# BONUS: anexar sem esforco e o poder/resistencia de agora na carta; vem antes do bot, que le o mesmo numero #}
+    <script src="{% asset 'js/bonus.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}

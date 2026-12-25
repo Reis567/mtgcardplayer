@@ -14,9 +14,10 @@ Consulta que precisa de TODAS as partidas (abrir a mesa, a pagina e o replay de 
 partida, "em andamento", "assistir", saber se um deck ja foi usado) continua usando
 `.objects` direto, e diz por que no lugar.
 
-Tambem mora aqui o que tira uma partida do historico (ela vira 'test') e a faxina que
+Tambem mora aqui o que tira uma partida do historico (ela vira 'test'), a faxina que
 apaga de vez as partidas de teste encerradas ha mais de KEEP_HOURS horas e as partidas
-contra a maquina encerradas ha mais de SOLO_KEEP_DAYS dias.
+contra a maquina encerradas ha mais de SOLO_KEEP_DAYS dias, e o "Apagar partida" de uma
+partida em andamento (delete_mode, delete_now).
 """
 from datetime import datetime, timedelta
 
@@ -211,6 +212,71 @@ def removed_games(profile):
         games.append(game)
     games.sort(key=lambda game: game.removed_at or game.created_at, reverse=True)
     return games
+
+
+# --------------------------------------------------------------------------------------
+# Apagar uma partida em andamento
+# --------------------------------------------------------------------------------------
+
+DELETE_NOW = 'now'    # some na hora, de vez
+DELETE_DAY = 'day'    # encerra e sai do historico de todos; apagada de vez KEEP_HOURS depois
+
+
+def delete_mode(game, seat):
+    """O que "Apagar partida" faz para quem esta no assento `seat` (GamePlayer ou None).
+
+    A regra e a de "Tirar do historico": so quem esta sentado na partida. O que muda e
+    se ha mais gente nela:
+
+      DELETE_NOW  a partida nao conta (teste, contra a maquina) ou nao tem mais ninguem
+                  sentado: nao ha de quem tirar nada, some na hora.
+      DELETE_DAY  partida que conta, com outras pessoas: e encerrada e sai do historico e
+                  dos numeros de todos na hora, mas quem jogou tem KEEP_HOURS para devolver
+                  (o mesmo "Tirar do historico" da partida encerrada); depois a faxina apaga.
+      None        nao pode: nao esta sentado, ou a partida ja foi encerrada (ai vale o
+                  "Tirar do historico" do resumo dela).
+    """
+    from .models import GamePlayer
+
+    if not seat or game.status == 'finished':
+        return None
+    if game.kind != COUNTED_KIND:
+        return DELETE_NOW
+    others = GamePlayer.objects.filter(game=game, player__is_bot=False).exclude(id=seat.id)
+    return DELETE_DAY if others.exists() else DELETE_NOW
+
+
+def delete_now(game, nickname=''):
+    """Apaga de vez a partida em andamento: jogadores, cartas, registro, retratos do replay,
+    pilha de desfazer e a sala de onde ela saiu. Devolve True se apagou agora.
+
+    Na mesma ordem das jogadas (transacao do banco, depois a trava da mesa), para nao cruzar
+    com uma que esta gravando. Quem esta com a mesa aberta e avisado e sai para a tela que
+    explica (GameConsumer.game_deleted).
+    """
+    from lobby.models import Lobby
+    from realtime.consumers import _table_lock, undo_clear
+    from .models import Game
+
+    with transaction.atomic(), _table_lock(game.id):
+        # A condicao de novo: entre a pagina e aqui a partida pode ter sido encerrada ou apagada
+        if not Game.objects.filter(id=game.id).exclude(status='finished').exists():
+            return False
+        Lobby.objects.filter(game_id=game.id).delete()
+        Game.objects.filter(id=game.id).delete()
+    try:
+        undo_clear(game.id)
+    except Exception as error:
+        print(f'[apagar] Pilha de desfazer da partida {game.id}: {error}')
+    _forget(game.id)
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        async_to_sync(get_channel_layer().group_send)(
+            f'game_{game.id}', {'type': 'game_deleted', 'by': nickname})
+    except Exception as error:  # o aviso nao pode derrubar o apagar
+        print(f'[apagar] Aviso aos jogadores falhou: {error}')
+    return True
 
 
 # --------------------------------------------------------------------------------------

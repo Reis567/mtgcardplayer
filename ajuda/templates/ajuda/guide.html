@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{# PAGINAS: Ajuda > Guia do app. O conteudo vem de ajuda/guide.py; a busca filtra os itens aqui na pagina. #}
+{% load ajuda_tags %}
+{% block title %}Guia do app - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='help_guide' %}{% endblock %}
+
+{% block extra_css %}
+{% include 'ajuda/_styles.html' %}
+{% endblock %}
+
+{% block content %}
+<main class="page hp">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Ajuda</div>
+            <h1>Guia do app</h1>
+            <p>Como usar a mesa: atalhos, gestos, menus, assistentes, partida contra a máquina, replay e o que fica guardado.</p>
+        </div>
+    </header>
+
+    <div class="hp-layout">
+        <nav class="hp-index" aria-label="Seções do guia">
+            <div class="hp-index-title">Nesta página</div>
+            {% for section in sections %}<a href="#{{ section.id }}" data-index="{{ section.id }}">{% icon section.icon %}<span>{{ section.title }}</span></a>{% endfor %}
+        </nav>
+
+        <div class="hp-main">
+            {% include 'ajuda/_search.html' with placeholder='Buscar no guia: tecla, botão, assunto...' label='Buscar no guia' %}
+            {% include 'ajuda/_sections.html' %}
+        </div>
+    </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+{% include 'ajuda/_search_js.html' %}
+{% endblock %}

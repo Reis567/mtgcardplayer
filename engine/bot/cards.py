@@ -1422,8 +1422,8 @@ class ExtraMana:
              'any'        uma mana de qualquer cor
              'identity'   uma mana de uma cor da identidade do comandante
              'chosen'     uma mana da cor escolhida quando entrou (o bot anota a cor que escolheu)
-             'opponents'  uma mana de cor que um terreno de oponente geraria (Exotic Orchard)
-             'mine'       uma mana de cor que um terreno meu geraria (Reflecting Pool)
+             'opponents'  uma mana de cor que um terreno de oponente geraria (Exotic Orchard); quem paga e o Auto-Pay
+             'mine'       uma mana de cor que um terreno meu geraria (Reflecting Pool); quem paga e o Auto-Pay
              'tribe'      uma mana de qualquer cor, so para conjurar criatura do tipo escolhido (Cavern of Souls)
     """
     cost: str = ''
@@ -1528,7 +1528,7 @@ def usable_ability(ability):
     """BotAbility de uma engine.assist.abilities.Ability, ou None se o bot nao sabe pagar ou aplicar."""
     if ability.simple_mana or ability.kind not in (A.ACTIVATED, A.LOYALTY_ABILITY):
         return None
-    if ability.has_x or ability.gate or ability.conditional:
+    if ability.has_x or ability.gate:
         return None
     costs = []
     for part in ability.parts:
@@ -1552,6 +1552,8 @@ def usable_ability(ability):
                 return None
             continue
         sentences.append(sentence)
+    if ability.conditional and need is None:
+        return None          # condicao que nao e o "Activate only if" conferido aqui (need_met)
     effects, unread = parse_sentences(sentences)
     if not effects or unread:
         return None
@@ -2003,7 +2005,8 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         info.playable = False
         info.why_not = 'anulação (o bot não anula)' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
-                            or info.attach_each or info.attach_return or info.attach_base):
+                            or info.attach_each or info.attach_return or info.attach_base
+                            or _counted_aura(info, raw_text)):   # BONUS
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
     elif 'land' not in types and not mana_cost and not is_spell:
         info.playable, info.why_not = False, 'sem custo de mana'
@@ -2012,6 +2015,12 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
 
 _CHOOSE = re.compile(r'^Choose (one|two)( or both| or more)? —$')
 _CHOOSE_BOTH = re.compile(r'^Choose one\. If you control a commander as you cast this spell, you may choose both instead\.?$')
+
+
+def _counted_aura(info, text):
+    """BONUS: All That Glitters e parecidas (a conta esta em engine/bonus.py)."""
+    from engine.bonus import counted_boost
+    return counted_boost(info.name, info.type_line, text)
 
 
 def _read_spell(info, lines, roles):

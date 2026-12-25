@@ -56,7 +56,45 @@
     .solo-opts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; margin-top: 22px; align-items: start; }
     .solo-opts h2 { display: flex; align-items: center; gap: 10px; font-size: 1.12rem; margin-bottom: 12px; }
     .solo-opts h2 .icon { color: var(--brass); }
-    .speed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .speed { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    /* ver a lista do deck antes de comecar */
+    .sseat-list { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 700; color: var(--brass); background: none; border: 0; }
+    .sseat-list:hover { text-decoration: underline; }
+    .sseat-list .icon { width: 13px; height: 13px; }
+    .dl-head { display: flex; align-items: center; gap: 12px; }
+    .dl-head img { flex: none; width: 92px; height: 68px; object-fit: cover; border: var(--bw) solid var(--tinta); border-radius: 10px; }
+    .dl-head b { display: block; font-size: 1.02rem; line-height: 1.2; }
+    .dl-head small { display: block; margin-top: 2px; color: var(--bone-3); font-size: .82rem; }
+    .dl-head .mana { width: 15px; height: 15px; }
+    .dl-bot { display: flex; align-items: flex-start; gap: 9px; margin: 12px 0 0; padding: 9px 11px; font-size: .86rem; line-height: 1.35; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 12px; }
+    .dl-bot .icon { flex: none; margin-top: 2px; color: var(--brass); }
+    .dl-bot b { color: var(--w); }
+    .dl-group { margin-top: 14px; }
+    .dl-group h4 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: .68rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); }
+    .dl-group h4 span { letter-spacing: 0; color: var(--bone-2); }
+    .dl-group ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 18px; }
+    .dl-group li { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: .86rem; break-inside: avoid; }
+    .dl-group li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dl-group li i { font-style: normal; color: var(--bone-3); margin-right: 4px; }
+    .dl-group .mana { width: 13px; height: 13px; }
+    .dl-cost { flex: none; display: inline-flex; gap: 1px; }
+    .dl-tag { flex: none; padding: 0 6px; font-size: .66rem; font-weight: 800; line-height: 1.5; color: #ff9484; border: 1.5px dashed #ff9484; border-radius: 6px; }
+    .dl-half { flex: none; width: 13px; height: 13px; color: var(--bone-3); }
+    .dl-group li.has-why { flex-wrap: wrap; cursor: pointer; }
+    .dl-group li.has-why:hover > span:first-child { color: var(--w); }
+    .dl-why { display: none; flex: 0 0 100%; margin: 2px 0 4px; padding: 6px 9px; font-size: .78rem; line-height: 1.35; color: var(--bone-2); white-space: normal; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 9px; }
+    .dl-why b { display: block; margin-bottom: 2px; font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-3); }
+    .dl-why span { display: block; }
+    .dl-why span + span { margin-top: 3px; }
+    .dl-group li.is-open .dl-why { display: block; }
+    .dl-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 8px 0 0; font-size: .78rem; color: var(--bone-3); }
+    .dl-key span { display: inline-flex; align-items: center; gap: 6px; }
+    .dl-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+    .dl-wait { padding: 26px 0; text-align: center; color: var(--bone-3); }
+    .levels-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .levels-list li { display: flex; align-items: flex-start; gap: 10px; font-size: .88rem; line-height: 1.35; color: var(--bone-2); }
+    .levels-list .avatar { --size: 34px; flex: none; }
+    .levels-list b { display: block; color: var(--bone); }
     .speed label { position: relative; cursor: pointer; }
     .speed input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
     .speed span { display: block; height: 100%; padding: 10px 12px; background: var(--ink-0); border: var(--bw) solid #4a4f5c; border-radius: 12px; transition: background .14s; }
@@ -70,6 +108,16 @@
     .limits li { display: flex; gap: 10px; font-size: .88rem; line-height: 1.4; color: var(--bone-2); }
     .limits .icon { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--bone-3); }
     .limits-note { margin: 12px 0 0; font-size: .84rem; color: var(--bone-3); }
+    /* chave "bots podem anular" */
+    .solo-opt { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; cursor: pointer; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 12px; }
+    .solo-opt input { position: absolute; opacity: 0; pointer-events: none; }
+    .solo-opt-knob { flex: none; position: relative; width: 44px; height: 26px; background: var(--ink-3); border: var(--bw) solid var(--tinta); border-radius: 999px; }
+    .solo-opt-knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--bone-3); border-radius: 50%; transition: transform .12s; }
+    .solo-opt input:checked + .solo-opt-knob { background: var(--w); }
+    .solo-opt input:checked + .solo-opt-knob::after { background: #111216; transform: translateX(18px); }
+    .solo-opt input:focus-visible + .solo-opt-knob { outline: 3px solid var(--w); outline-offset: 2px; }
+    .solo-opt b { display: block; font-size: .92rem; }
+    .solo-opt small { display: block; font-size: .8rem; line-height: 1.3; color: var(--bone-3); }
     .limits-box > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; cursor: pointer; }
     .limits-box > summary::-webkit-details-marker { display: none; }
     .limits-box > summary h2 { flex: 1; min-width: 0; margin: 0; }
@@ -122,7 +170,9 @@
         .sseat-add { min-height: 0; flex-direction: row; padding: 16px; text-align: left; }
         .sseat-add span { display: none; }
         .speed { grid-template-columns: minmax(0, 1fr); }
+        .dl-group ul { columns: 1; }
         .speed span { display: flex; align-items: baseline; gap: 10px; }
+        .speed span b { flex: none; white-space: nowrap; }
         .speed small { margin: 0; }
         /* celular: o botao de comecar fica preso embaixo, a pagina inteira nao precisa ser atravessada */
         .solo-start { bottom: 8px; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
@@ -170,8 +220,17 @@
                     {% for key, name, note in speeds %}
                     <label><input type="radio" name="speed" value="{{ key }}" {% if setup.speed == key %}checked{% endif %}><span><b>{{ name }}</b><small>{{ note }}</small></span></label>
                     {% endfor %}
+                    <label><input type="radio" name="speed" value="{{ step.key }}" {% if setup.speed == step.key %}checked{% endif %}><span><b>{{ step.name }}</b><small>{{ step.note }}</small></span></label>
                 </div>
                 <p class="limits-note">Dá para mudar o ritmo, pausar os bots ou forçar um bot a passar a qualquer momento, dentro da partida.</p>
+                {% if can_counter %}
+                <label class="solo-opt" id="soloCounter">
+                    <input type="hidden" name="counter_sent" value="1">
+                    <input type="checkbox" name="counter" value="1" {% if setup.counter %}checked{% endif %}>
+                    <span class="solo-opt-knob" aria-hidden="true"></span>
+                    <span><b>Bots podem anular as suas mágicas</b><small>Só o Bom e o Hard anulam. Desligado, nenhuma carta sua é anulada; dá para mudar dentro da partida, no painel Bots.</small></span>
+                </label>
+                {% endif %}
             </section>
             <details class="panel limits-box" id="soloLimits">
                 <summary><h2>{% icon 'info' %} O que o bot ainda não faz</h2><span class="limits-count">{{ limits|length }} pontos</span>{% icon 'caret-down' 'limits-caret' %}</summary>
@@ -179,6 +238,12 @@
                     {% for line in limits %}<li>{% icon 'minus-circle' %}<span>{{ line }}</span></li>{% endfor %}
                 </ul>
                 <p class="limits-note">Ele não olha a sua mão nem o seu grimório. O combate com o bot tem conta de dano; o resto da mesa é você quem move, como sempre.</p>
+            </details>
+            <details class="panel limits-box" id="soloLevels">
+                <summary><h2>{% icon 'ranking' %} O que cada nível faz</h2><span class="limits-count">{{ setup.levels|length }} níveis</span>{% icon 'caret-down' 'limits-caret' %}</summary>
+                <ul class="levels-list">
+                    {% for level in setup.levels %}<li><span class="avatar"><img src="{{ level.avatar }}" alt=""></span><span><b>{{ level.name }}</b>{{ level.note }}</span></li>{% endfor %}
+                </ul>
             </details>
         </div>
 
@@ -214,6 +279,16 @@
             </div>
             <div class="pick-list" id="pickList"></div>
         </div>
+    </div>
+</div>
+
+<div class="modal pick" id="listModal" role="dialog" aria-modal="true" aria-labelledby="listTitle">
+    <div class="modal-box pick-box">
+        <div class="modal-head">
+            <h3 id="listTitle">Lista do deck</h3>
+            <button type="button" class="btn btn-quiet btn-sm btn-icon" id="listClose" aria-label="Fechar">{% icon 'x' %}</button>
+        </div>
+        <div class="modal-body" id="listBody"></div>
     </div>
 </div>
 
@@ -278,6 +353,7 @@
                         <span class="mana-row">${UI.pips(mine.colors)}</span>
                     </div>` : '<p class="sseat-note">Escolha o deck que você quer testar.</p>'}
                     <button type="button" class="sseat-deck${mine ? '' : ' is-missing'}" data-pick="me">${UI.icon(mine ? 'swap' : 'warning')}<span class="sseat-deck-text"><b>${mine ? 'Trocar de deck' : 'Escolher deck'}</b><small>${decks.length} deck${decks.length === 1 ? '' : 's'} pronto${decks.length === 1 ? '' : 's'} na mesa</small></span><span class="sseat-deck-go">${UI.icon('caret-right')}</span></button>
+                    ${mine ? `<button type="button" class="sseat-list" data-list="${esc(mine.id)}" data-for="me">${UI.icon('list-bullets')}Ver a lista</button>` : ''}
                 </div>
             </article>`;
         state.bots.forEach((bot, index) => {
@@ -297,6 +373,8 @@
                     </div>
                     <p class="sseat-note">${esc(level.note)}</p>
                     ${deckButton(deck, index, true)}
+                    ${deck ? `<button type="button" class="sseat-list" data-list="${esc(deck.id)}" data-for="${index}">${UI.icon('list-bullets')}Ver a lista deste deck</button>`
+                        : `<button type="button" class="sseat-list" data-draw="${index}" title="Sorteia agora um deck para este bot, para você ver a lista antes de começar">${UI.icon('shuffle')}Sortear agora e ver a lista</button>`}
                 </div>
             </article>`;
         });
@@ -365,9 +443,96 @@
         picking = null;
     }
 
+    // ---- lista do deck, para ver antes de comecar (e quanto dela um bot sabe jogar)
+    const listModal = document.getElementById('listModal');
+    const listBody = document.getElementById('listBody');
+    const lists = new Map();   // id do deck -> lista ja buscada
+    let listing = null;        // { id, who }
+
+    function listHtml(data, who) {
+        const forBot = who !== 'me';
+        const names = data.commanders.map(card => card.name).join(' + ');
+        const image = data.commanders[0] && data.commanders[0].image ? UI.art(data.commanders[0].image) : '';
+        const stay = data.main - data.bot_plays;
+        const bot = forBot ? `<p class="dl-bot" id="listBot">${UI.icon('robot')}<span>Um bot joga <b>${data.bot_plays} das ${data.main}</b> cartas deste deck (fora o comandante).
+            ${data.bot_partly ? ` Em ${data.bot_partly} delas ele não aplica todo o texto: o que faltar aparece no registro para você aplicar.` : ''}
+            ${stay ? ` ${stay === 1 ? 'Uma fica' : stay + ' ficam'} na mão dele.` : ''}</span></p>
+            ${data.bot_partly || stay ? `<p class="dl-key">${stay ? '<span><span class="dl-tag">não joga</span>fica na mão do bot</span>' : ''}${data.bot_partly ? `<span>${UI.icon('drop-half', 'dl-half')}joga, mas deixa parte do texto</span>` : ''}<span>Toque na carta para ver o motivo.</span></p>` : ''}` : '';
+        const why = card => {
+            if (!forBot || card.bot === 'ok') return '';
+            const lines = card.bot === 'no' ? [card.why] : (card.left || []);
+            return `<span class="dl-why"><b>${card.bot === 'no' ? 'O bot não joga' : 'O bot deixa para você aplicar'}</b>${lines.map(line => `<span>${esc(line)}</span>`).join('')}</span>`;
+        };
+        const groups = data.groups.map(group => `<section class="dl-group"><h4>${esc(group.name)}<span>${group.count}</span></h4><ul>
+            ${group.cards.map(card => { const flag = forBot && card.bot !== 'ok'; return `<li${flag ? ' class="has-why" tabindex="0" role="button" aria-expanded="false"' : ''}><span>${card.qty > 1 ? `<i>${card.qty}x</i>` : ''}${esc(card.name)}</span>${flag && card.bot === 'no' ? '<span class="dl-tag">não joga</span>' : ''}${flag && card.bot === 'part' ? UI.icon('drop-half', 'dl-half') : ''}<span class="dl-cost">${UI.mana(card.cost)}</span>${why(card)}</li>`; }).join('')}
+        </ul></section>`).join('');
+        return `<div class="dl-head">${image ? `<img src="${esc(image)}" alt="">` : ''}<div><b>${esc(data.name)}</b>
+                <small>${UI.icon('crown', 'icon-sm')} ${esc(names)} &middot; de ${esc(data.owner)}</small>
+                <small><span class="mana-row">${UI.pips(data.colors)}</span> ${data.total} cartas &middot; custo médio ${String(data.average).replace('.', ',')}</small></div></div>
+            ${bot}${groups}
+            <div class="dl-foot">${forBot ? `<button type="button" class="btn btn-quiet" id="listSwap">${UI.icon('swap')} Usar outro deck</button>` : ''}<button type="button" class="btn btn-primary" id="listOk">${UI.icon('check')} Fechar</button></div>`;
+    }
+
+    function openList(id, who) {
+        listing = { id, who };
+        const deck = byId.get(id);
+        document.getElementById('listTitle').textContent = who === 'me' ? 'Seu deck' : 'Deck de ' + botName(who);
+        listModal.classList.add('is-open');
+        if (lists.has(id)) { listBody.innerHTML = listHtml(lists.get(id), who); listBody.scrollTop = 0; return; }
+        listBody.innerHTML = `<p class="dl-wait">${UI.icon('circle-notch', 'icon-spin')} Abrindo ${esc(deck ? deck.name : 'o deck')}</p>`;
+        fetch(`/lobby/solo/deck/${encodeURIComponent(id)}/`, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+            .then(response => response.json().then(data => ({ ok: response.ok, data })))
+            .then(({ ok, data }) => {
+                if (!listing || listing.id !== id) return;
+                if (!ok || !data.groups) { listBody.innerHTML = `<p class="dl-wait">${esc(data.error || 'Não deu para abrir a lista.')}</p>`; return; }
+                lists.set(id, data);
+                listBody.innerHTML = listHtml(data, who);
+                listBody.scrollTop = 0;
+            })
+            .catch(() => { if (listing && listing.id === id) listBody.innerHTML = '<p class="dl-wait">Não deu para abrir a lista. Tente de novo.</p>'; });
+    }
+
+    function closeList() {
+        listModal.classList.remove('is-open');
+        listing = null;
+    }
+
+    // "Sortear agora": um deck ao acaso para este bot, sem repetir o meu comandante nem o de outro bot quando da
+    function drawFor(index) {
+        const taken = new Set([state.deck].concat(state.bots.map(bot => bot.deck)).filter(Boolean));
+        const names = new Set([...taken].map(id => (byId.get(id) || {}).commander));
+        let pool = decks.filter(deck => !taken.has(deck.id) && !names.has(deck.commander));
+        if (!pool.length) pool = decks.filter(deck => !taken.has(deck.id));
+        if (!pool.length) pool = decks;
+        const deck = pool[Math.floor(Math.random() * pool.length)];
+        state.bots[index].deck = deck.id;
+        render();
+        openList(deck.id, index);
+    }
+
+    function toggleWhy(row) {
+        const open = row.classList.toggle('is-open');
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    listBody.addEventListener('keydown', event => {
+        const row = event.target.closest('li.has-why');
+        if (row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); toggleWhy(row); }
+    });
+    listBody.addEventListener('click', event => {
+        const row = event.target.closest('li.has-why');
+        if (row) { toggleWhy(row); return; }
+        if (event.target.closest('#listOk')) closeList();
+        else if (event.target.closest('#listSwap') && listing) { const who = listing.who; closeList(); openPicker(who); }
+    });
+    document.getElementById('listClose').addEventListener('click', closeList);
+    listModal.addEventListener('mousedown', event => { if (event.target === listModal) closeList(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && listing) closeList(); });
+
     document.getElementById('soloSeats').addEventListener('click', event => {
-        const el = event.target.closest('[data-pick], [data-level], [data-remove], #soloAdd');
+        const el = event.target.closest('[data-pick], [data-level], [data-remove], [data-list], [data-draw], #soloAdd');
         if (!el) return;
+        if (el.dataset.list) { openList(el.dataset.list, el.dataset.for === 'me' ? 'me' : Number(el.dataset.for)); return; }
+        if (el.dataset.draw !== undefined) { drawFor(Number(el.dataset.draw)); return; }
         if (el.dataset.pick !== undefined) {
             openPicker(el.dataset.pick === 'me' ? 'me' : Number(el.dataset.pick));
             return;
@@ -398,6 +563,12 @@
     form.addEventListener('submit', event => {
         const button = document.getElementById('soloStart');
         if (button.dataset.busy) { event.preventDefault(); return; }
+        // "Passo a passo" e um ritmo da tela da mesa: ela le este recado ao abrir a partida
+        const speed = form.querySelector('input[name="speed"]:checked');
+        try {
+            if (speed && speed.value === 'step') sessionStorage.setItem('bt-step-next', '1');
+            else sessionStorage.removeItem('bt-step-next');
+        } catch (err) { /* sem sessionStorage: a partida abre no ritmo normal */ }
         button.dataset.busy = '1';
         button.innerHTML = UI.icon('circle-notch', 'icon-spin') + ' Preparando a mesa';
         setTimeout(() => { button.disabled = true; }, 0);

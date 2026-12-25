@@ -10,6 +10,7 @@ realtime/tests_assistentes.py.
 from django.test import SimpleTestCase
 
 from . import abilities as A
+from . import aims as AIM
 from . import counters as K
 from . import effects as E
 from . import triggers as T
@@ -18,6 +19,41 @@ from .sources import read_card
 
 # nome -> (linha de tipo, texto, lealdade)
 CARDS = {
+    # ----- rodada 4: escolha de um modo, X e "se voce fizer"
+    "Umezawa's Jitte": ('Legendary Artifact \u2014 Equipment', "Whenever equipped creature deals combat damage, put two charge counters on Umezawa's Jitte.\nRemove a charge counter from Umezawa's Jitte: Choose one \u2014\n\u2022 Equipped creature gets +2/+2 until end of turn.\n\u2022 Target creature gets -1/-1 until end of turn.\n\u2022 You gain 2 life.\nEquip {2}", ''),
+    'Charming Prince': ('Creature \u2014 Human Noble', 'When this creature enters, choose one \u2014\n\u2022 Scry 2.\n\u2022 You gain 3 life.\n\u2022 Exile another target creature you own. Return it to the battlefield under your control at the beginning of the next end step.', ''),
+    'Riveteers Overlook': ('Land', 'When this land enters, sacrifice it. When you do, search your library for a basic Swamp, Mountain, or Forest card, put it onto the battlefield tapped, then shuffle and you gain 1 life.', ''),
+    'Kessig Wolf Run': ('Land', '{T}: Add {C}.\n{X}{R}{G}, {T}: Target creature gets +X/+0 and gains trample until end of turn.', ''),
+    'Mentor of the Meek': ('Creature \u2014 Human Soldier', 'Whenever another creature you control with power 2 or less enters, you may pay {1}. If you do, draw a card.', ''),
+    # ----- rodada 4: ate o fim do turno
+    "Slayers' Stronghold": ('Land', '{T}: Add {C}.\n{R}{W}, {T}: Target creature gets +2/+0 and gains vigilance and haste until end of turn.', ''),
+    'Elvish Warmaster': ('Creature \u2014 Elf Warrior', 'Whenever one or more other Elves you control enter, create a 1/1 green Elf Warrior creature token. This ability triggers only once each turn.\n{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn.', ''),
+    'Massacre Wurm': ('Creature \u2014 Phyrexian Wurm', 'When this creature enters, creatures your opponents control get -2/-2 until end of turn.\nWhenever a creature an opponent controls dies, that player loses 2 life.', ''),
+    # ----- rodada 4: efeito em uma carta escolhida (texto Oracle do banco)
+    'Reclamation Sage': ('Creature \u2014 Elf Shaman', 'When this creature enters, you may destroy target artifact or enchantment.', ''),
+    'Eternal Witness': ('Creature \u2014 Human Shaman', 'When this creature enters, you may return target card from your graveyard to your hand.', ''),
+    'Banishing Light': ('Enchantment', 'When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield.', ''),
+    'Restoration Angel': ('Creature \u2014 Angel', 'Flash\nFlying\nWhen this creature enters, you may exile target non-Angel creature you control, then return that card to the battlefield under your control.', ''),
+    'Voltaic Key': ('Artifact', '{1}, {T}: Untap target artifact.', ''),
+    'Royal Assassin': ('Creature \u2014 Human Assassin', '{T}: Destroy target tapped creature.', ''),
+    'Aether Spellbomb': ('Artifact', "{U}, Sacrifice this artifact: Return target creature to its owner's hand.\n{1}, Sacrifice this artifact: Draw a card.", ''),
+    'Academy Ruins': ('Legendary Land', '{T}: Add {C}.\n{1}{U}, {T}: Put target artifact card from your graveyard on top of your library.', ''),
+    'Contagion Clasp': ('Artifact', 'When this artifact enters, put a -1/-1 counter on target creature.\n{4}, {T}: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)', ''),
+    "Hazel's Brewmaster": ('Creature \u2014 Squirrel Warlock', 'Menace\nWhenever this creature enters or attacks, exile up to one target card from a graveyard and create a Food token.\nFoods you control have all activated abilities of all creature cards exiled with this creature.', ''),
+    'Darksteel Colossus': ('Artifact Creature \u2014 Golem', 'Trample\nIndestructible\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner\'s library instead.', ''),
+    # ----- rodada 4: efeitos novos (texto Oracle do banco)
+    'Impact Tremors': ('Enchantment', 'Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.', ''),
+    'Zulaport Cutthroat': ('Creature \u2014 Human Rogue Ally', 'Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.', ''),
+    "Cathars' Crusade": ('Enchantment', 'Whenever a creature you control enters, put a +1/+1 counter on each creature you control.', ''),
+    'Sai, Master Thopterist': ('Legendary Creature \u2014 Human Artificer', 'Whenever you cast an artifact spell, create a 1/1 colorless Thopter artifact creature token with flying.\n{1}{U}, Sacrifice two artifacts: Draw a card.', ''),
+    'Basalt Monolith': ('Artifact', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap this artifact.", ''),
+    "Karn's Bastion": ('Land', '{T}: Add {C}.\n{4}, {T}: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)', ''),
+    'Court of Grace': ('Enchantment', "When this enchantment enters, you become the monarch.\nAt the beginning of your upkeep, create a 1/1 white Spirit creature token with flying. If you're the monarch, create a 4/4 white Angel creature token with flying instead.", ''),
+    "Innkeeper's Talent": ('Enchantment \u2014 Class', '(Gain the next level as a sorcery to add its ability.)\nAt the beginning of combat on your turn, put a +1/+1 counter on target creature you control.\n{G}: Level 2\nPermanents you control with counters on them have ward {1}.\n{3}{G}: Level 3\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.', ''),
+    'Idol of Oblivion': ('Artifact', '{T}: Draw a card. Activate only if you created a token this turn.\n{8}, {T}, Sacrifice this artifact: Create a 10/10 colorless Eldrazi creature token.', ''),
+    'The Locust God': ('Legendary Creature \u2014 God', "Flying\nWhenever you draw a card, create a 1/1 blue and red Insect creature token with flying and haste.\n{2}{U}{R}: Draw a card, then discard a card.\nWhen The Locust God dies, return it to its owner's hand at the beginning of the next end step.", ''),
+    'Professional Face-Breaker': ('Creature \u2014 Human Warrior', 'Menace\nWhenever one or more creatures you control deal combat damage to a player, create a Treasure token.\nSacrifice a Treasure: Exile the top card of your library. You may play that card this turn.', ''),
+    'Gilded Goose': ('Creature \u2014 Bird', 'Flying\nWhen this creature enters, create a Food token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")\n{1}{G}, {T}: Create a Food token.\n{T}, Sacrifice a Food: Add one mana of any color.', ''),
     'Jayemdae Tome': ('Artifact \u2014 Book', '{4}, {T}: Draw a card.', ''),
     'Sol Ring': ('Artifact', '{T}: Add {C}{C}.', ''),
     'Mind Stone': ('Artifact', '{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.', ''),
@@ -128,6 +164,60 @@ CARDS = {
                          "owner's library.", ''),
     'Aetherflux Reservoir': ('Artifact', "Whenever you cast a spell, you gain 1 life for each spell you've cast this "
                                          'turn.\nPay 50 life: This artifact deals 50 damage to any target.', ''),
+    'Underworld Dreams': ('Enchantment', 'Whenever an opponent draws a card, this enchantment deals 1 damage to that '
+                                         'player.', ''),
+    'Sorin Markov': ('Legendary Planeswalker \u2014 Sorin',
+                     '+2: Sorin Markov deals 2 damage to any target and you gain 2 life.\n'
+                     "\u22123: Target opponent's life total becomes 10.\n"
+                     "\u22127: You control target player during that player's next turn.", '4'),
+    'Scroll Thief': ('Creature \u2014 Merfolk Rogue', 'Whenever this creature deals combat damage to a player, draw a card.', ''),
+    'Thieving Magpie': ('Creature \u2014 Bird', 'Flying\nWhenever this creature deals damage to an opponent, draw a card.', ''),
+    'Toski, Bearer of Secrets': ('Legendary Creature \u2014 Squirrel',
+                                 "This spell can't be countered.\nIndestructible\nToski attacks each combat if able.\n"
+                                 'Whenever a creature you control deals combat damage to a player, draw a card.', ''),
+    'Coastal Piracy': ('Enchantment', 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.', ''),
+    'Curiosity': ('Enchantment \u2014 Aura', 'Enchant creature\nWhenever enchanted creature deals damage to an opponent, '
+                                             'you may draw a card.', ''),
+    'Edric, Spymaster of Trest': ('Legendary Creature \u2014 Elf Rogue', 'Whenever a creature deals combat damage to one of '
+                                  'your opponents, its controller may draw a card.', ''),
+    'Kozilek, Butcher of Truth': ('Legendary Creature \u2014 Eldrazi',
+                                  'When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, '
+                                  'defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a '
+                                  'graveyard from anywhere, its owner shuffles their graveyard into their library.', ''),
+    'Lotho, Corrupt Shirriff': ('Legendary Creature \u2014 Halfling Rogue',
+                                'Whenever a player casts their second spell each turn, you lose 1 life and create a Treasure '
+                                'token. (It\'s an artifact with "{T}, Sacrifice this token: Add one mana of any color.")', ''),
+    'Faerie Mastermind': ('Creature \u2014 Faerie Rogue', 'Flash\nFlying\nWhenever an opponent draws their second card each '
+                                                          'turn, you draw a card.\n{3}{U}: Each player draws a card.', ''),
+    'Exquisite Blood': ('Enchantment', 'Whenever an opponent loses life, you gain that much life.', ''),
+    'Waste Not': ('Enchantment', 'Whenever an opponent discards a creature card, create a 2/2 black Zombie creature token.\n'
+                                 'Whenever an opponent discards a land card, add {B}{B}.\n'
+                                 'Whenever an opponent discards a noncreature, nonland card, draw a card.', ''),
+    'Megrim': ('Enchantment', 'Whenever an opponent discards a card, this enchantment deals 2 damage to that player.', ''),
+    'Mystic Sanctuary': ('Land \u2014 Island', '({T}: Add {U}.)\nThis land enters tapped unless you control three or more '
+                                               'other Islands.\nWhen this land enters untapped, you may put target instant or '
+                                               'sorcery card from your graveyard on top of your library.', ''),
+    'Fathom Mage': ('Creature \u2014 Human Wizard',
+                    'Evolve (Whenever a creature you control enters, if that creature has greater power or toughness than '
+                    'this creature, put a +1/+1 counter on this creature.)\n'
+                    'Whenever a +1/+1 counter is put on this creature, you may draw a card.', ''),
+    'Evolution Witness': ('Creature \u2014 Elf Shaman Mutant',
+                          '{1}{G}: Adapt 2. (If this creature has no +1/+1 counters on it, put two +1/+1 counters on it.)\n'
+                          'Whenever one or more +1/+1 counters are put on this creature, return target permanent card from '
+                          'your graveyard to your hand.', ''),
+    'City of Brass': ('Land', 'Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.', ''),
+    'Korvold, Fae-Cursed King': ('Legendary Creature \u2014 Dragon Noble',
+                                 'Flying\nWhenever Korvold enters or attacks, sacrifice another permanent.\n'
+                                 'Whenever you sacrifice a permanent, put a +1/+1 counter on Korvold and draw a card.', ''),
+    'Evolving Wilds': ('Land', '{T}, Sacrifice this land: Search your library for a basic land card, put it onto the '
+                               'battlefield tapped, then shuffle.', ''),
+    'Polluted Delta': ('Land', '{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, put it '
+                               'onto the battlefield, then shuffle.', ''),
+    'Burnished Hart': ('Artifact Creature \u2014 Elk', '{3}, Sacrifice this creature: Search your library for up to two basic '
+                                                       'land cards, put them onto the battlefield tapped, then shuffle.', ''),
+    'Solemn Simulacrum': ('Artifact Creature \u2014 Golem',
+                          'When this creature enters, you may search your library for a basic land card, put that card onto '
+                          'the battlefield tapped, then shuffle.\nWhen this creature dies, you may draw a card.', ''),
     'Necropotence': ('Enchantment', 'Skip your draw step.\nWhenever you discard a card, exile that card from your '
                                     'graveyard.\nPay 1 life: Exile the top card of your library face down. Put that card '
                                     'into your hand at the beginning of your next end step.', ''),
@@ -161,6 +251,134 @@ CARDS = {
     'Joraga Treespeaker': ('Creature \u2014 Elf Druid',
                            'Level up {1}{G} ({1}{G}: Put a level counter on this. Level up only as a sorcery.)\n'
                            'LEVEL 1-4\n1/2\n{T}: Add {G}{G}.\nLEVEL 5+\n1/4\nElves you control have "{T}: Add {G}{G}."', ''),
+    'The Great Henge': ('Legendary Artifact',
+        'This spell costs {X} less to cast, where X is the greatest power among creatures you control.\n{T}: Add {G}{G}. You gain 2 life.\nWhenever a nontoken creature you control enters, put a +1/+1 counter on it and draw a card.', ''),
+    'Krenko, Mob Boss': ('Legendary Creature \u2014 Goblin Warrior',
+        '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.', ''),
+    'Sanguine Bond': ('Enchantment',
+        'Whenever you gain life, target opponent loses that much life.', ''),
+    'The One Ring': ('Legendary Artifact',
+        'Indestructible\nWhen The One Ring enters, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on The One Ring.', ''),
+    'Surrak and Goreclaw': ('Legendary Creature \u2014 Human Bear',
+        'Trample\nOther creatures you control have trample.\nWhenever another nontoken creature you control enters, put a +1/+1 counter on it. It gains haste until end of turn.', ''),
+    'Kiki-Jiki, Mirror Breaker': ('Legendary Creature \u2014 Goblin Shaman',
+        "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.", ''),
+    'Miirym, Sentinel Wyrm': ('Legendary Creature \u2014 Dragon Spirit',
+        "Flying, ward {2}\nWhenever another nontoken Dragon you control enters, create a token that's a copy of it, except the token isn't legendary.", ''),
+    'Glaring Fleshraker': ('Creature \u2014 Eldrazi Drone',
+        'Whenever you cast a colorless spell, create a 0/1 colorless Eldrazi Spawn creature token with "Sacrifice this token: Add {C}."\nWhenever another colorless creature you control enters, this creature deals 1 damage to each opponent.', ''),
+    "Elspeth, Sun's Champion": ('Legendary Planeswalker \u2014 Elspeth',
+        '+1: Create three 1/1 white Soldier creature tokens.\n\u22123: Destroy all creatures with power 4 or greater.\n\u22127: You get an emblem with "Creatures you control get +2/+2 and have flying."', '4'),
+    'Mossborn Hydra': ('Creature \u2014 Elemental Hydra',
+        "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nThis creature enters with a +1/+1 counter on it.\nLandfall \u2014 Whenever a land you control enters, double the number of +1/+1 counters on this creature.", ''),
+    'Castle Locthwain': ('Land',
+        'This land enters tapped unless you control a Swamp.\n{T}: Add {B}.\n{1}{B}{B}, {T}: Draw a card, then you lose life equal to the number of cards in your hand.', ''),
+    'Craterhoof Behemoth': ('Creature \u2014 Beast',
+        'Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.', ''),
+    'Grist, the Hunger Tide': ('Legendary Planeswalker \u2014 Grist',
+        "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.\n+1: Create a 1/1 black and green Insect creature token, then mill a card. If an Insect card was milled this way, put a loyalty counter on Grist and repeat this process.\n\u22122: You may sacrifice a creature. When you do, destroy target creature or planeswalker.\n\u22125: Each opponent loses life equal to the number of creature cards in your graveyard.", '3'),
+    'Simic Growth Chamber': ('Land',
+        "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{U}.", ''),
+    'Undercity Sewers': ('Land \u2014 Island Swamp',
+        '({T}: Add {U} or {B}.)\nThis land enters tapped.\nWhen this land enters, surveil 1. (Look at the top card of your library. You may put it into your graveyard.)', ''),
+    'Arboreal Grazer': ('Creature \u2014 Sloth Beast',
+        'Reach\nWhen this creature enters, you may put a land card from your hand onto the battlefield tapped.', ''),
+    'Embercleave': ('Legendary Artifact \u2014 Equipment',
+        'Flash\nThis spell costs {1} less to cast for each attacking creature you control.\nWhen Embercleave enters, attach it to target creature you control.\nEquipped creature gets +1/+1 and has double strike and trample.\nEquip {3}', ''),
+    'Rancor': ('Enchantment \u2014 Aura',
+        "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.", ''),
+    'Wilderness Reclamation': ('Enchantment',
+        'At the beginning of your end step, untap all lands you control.', ''),
+    'Jeskai Ascendancy': ('Enchantment',
+        'Whenever you cast a noncreature spell, creatures you control get +1/+1 until end of turn. Untap those creatures.\nWhenever you cast a noncreature spell, you may draw a card. If you do, discard a card.', ''),
+    'Wilhelt, the Rotcleaver': ('Legendary Creature \u2014 Zombie Warrior',
+        "Whenever another Zombie you control dies, if it didn't have decayed, create a 2/2 black Zombie creature token with decayed. (It can't block. When it attacks, sacrifice it at end of combat.)\nAt the beginning of your end step, you may sacrifice a Zombie. If you do, draw a card.", ''),
+    'Incubation Druid': ('Creature \u2014 Elf Druid',
+        '{T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.\n{3}{G}{G}: Adapt 3. (If this creature has no +1/+1 counters on it, put three +1/+1 counters on it.)', ''),
+    'Freed from the Real': ('Enchantment \u2014 Aura',
+        'Enchant creature\n{U}: Tap enchanted creature.\n{U}: Untap enchanted creature.', ''),
+    'Ojer Taq, Deepest Foundation': ('Legendary Creature \u2014 God // Land',
+        "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.", ''),
+    'Springbloom Druid': ('Creature \u2014 Elf Druid',
+        'When this creature enters, you may sacrifice a land. If you do, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.', ''),
+    "Hero's Blade": ('Artifact \u2014 Equipment',
+        'Equipped creature gets +3/+2.\nWhenever a legendary creature you control enters, you may attach this Equipment to it.\nEquip {4} ({4}: Attach to target creature you control. Equip only as a sorcery.)', ''),
+    'Temur Sabertooth': ('Creature \u2014 Cat',
+        "{1}{G}: You may return another creature you control to its owner's hand. If you do, this creature gains indestructible until end of turn.", ''),
+    'Bojuka Bog': ('Land',
+        "This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}.", ''),
+    'Temple Bell': ('Artifact',
+        '{T}: Each player draws a card.', ''),
+    'Grave Pact': ('Enchantment',
+        'Whenever a creature you control dies, each other player sacrifices a creature of their choice.', ''),
+    'Fleshbag Marauder': ('Creature \u2014 Zombie Warrior',
+        'When this creature enters, each player sacrifices a creature of their choice.', ''),
+    'Hedron Crab': ('Creature \u2014 Crab',
+        'Landfall \u2014 Whenever a land you control enters, target player mills three cards. (They put the top three cards of their library into their graveyard.)', ''),
+    'Mindcrank': ('Artifact',
+        'Whenever an opponent loses life, that player mills that many cards. (Damage causes loss of life.)', ''),
+    'Burglar Rat': ('Creature \u2014 Rat',
+        'When this creature enters, each opponent discards a card.', ''),
+    'Howling Mine': ('Artifact',
+        "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card.", ''),
+    'Liliana, Dreadhorde General': ('Legendary Planeswalker \u2014 Liliana',
+        'Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n\u22124: Each player sacrifices two creatures of their choice.\n\u22129: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.', '6'),
+    "Gaea's Cradle": ('Legendary Land',
+        '{T}: Add {G} for each creature you control.', ''),
+    'Priest of Titania': ('Creature \u2014 Elf Druid',
+        '{T}: Add {G} for each Elf on the battlefield.', ''),
+    'Mystic Gate': ('Land',
+        '{T}: Add {C}.\n{W/U}, {T}: Add {W}{W}, {W}{U}, or {U}{U}.', ''),
+    'Coldsteel Heart': ('Snow Artifact',
+        'This artifact enters tapped.\nAs this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.', ''),
+    'Cavern of Souls': ('Land',
+        "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered.", ''),
+    'Relic of Sauron': ('Artifact',
+        '{T}: Add two mana in any combination of {U}, {B}, and/or {R}.\n{3}, {T}: Draw two cards, then discard a card.', ''),
+    'Sanctum Weaver': ('Enchantment Creature \u2014 Dryad',
+        '{T}: Add X mana of any one color, where X is the number of enchantments you control.', ''),
+    'Mox Amber': ('Legendary Artifact',
+        '{T}: Add one mana of any color among legendary creatures and planeswalkers you control.', ''),
+    'Black Market': ('Enchantment',
+        'Whenever a creature dies, put a charge counter on this enchantment.\nAt the beginning of your first main phase, add {B} for each charge counter on this enchantment.', ''),
+    'Selvala, Heart of the Wilds': ('Legendary Creature \u2014 Elf Scout',
+        "Whenever another creature enters, its controller may draw a card if its power is greater than each other creature's power.\n{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control.", ''),
+    'Astral Cornucopia': ('Artifact',
+        'This artifact enters with X charge counters on it.\n{T}: Choose a color. Add one mana of that color for each charge counter on this artifact.', ''),
+    'Castle Garenbrig': ('Land',
+        'This land enters tapped unless you control a Forest.\n{T}: Add {G}.\n{2}{G}{G}, {T}: Add six {G}. Spend this mana only to cast creature spells or activate abilities of creatures.', ''),
+    'Lotus Cobra': ('Creature \u2014 Snake',
+        'Landfall \u2014 Whenever a land you control enters, add one mana of any color.', ''),
+    'Hardened Scales': ('Enchantment',
+        'If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.', ''),
+    'Doubling Season': ('Enchantment',
+        'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.', ''),
+    'Vorinclex, Monstrous Raider': ('Legendary Creature \u2014 Phyrexian Praetor',
+        'Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.', ''),
+    'Winding Constrictor': ('Creature \u2014 Snake',
+        'If one or more counters would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are put on that permanent instead.\nIf you would get one or more counters, you get that many plus one of each of those kinds of counters instead.', ''),
+    'Primal Vigor': ('Enchantment',
+        'If one or more tokens would be created, twice that many of those tokens are created instead.\nIf one or more +1/+1 counters would be put on a creature, twice that many +1/+1 counters are put on that creature instead.', ''),
+    'Steel Overseer': ('Artifact Creature \u2014 Construct',
+        '{T}: Put a +1/+1 counter on each artifact creature you control.', ''),
+    'Kalonian Hydra': ('Creature \u2014 Hydra',
+        'Trample\nThis creature enters with four +1/+1 counters on it.\nWhenever this creature attacks, double the number of +1/+1 counters on each creature you control.', ''),
+    'Fynn, the Fangbearer': ('Legendary Creature \u2014 Human Warrior',
+        'Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\nWhenever a creature you control with deathtouch deals combat damage to a player, that player gets two poison counters. (A player with ten or more poison counters loses the game.)', ''),
+    'Assemble the Legion': ('Enchantment',
+        'At the beginning of your upkeep, put a muster counter on this enchantment. Then create a 1/1 red and white Soldier creature token with haste for each muster counter on this enchantment.', ''),
+    'Arixmethes, Slumbering Isle': ('Legendary Creature \u2014 Kraken',
+        "Arixmethes enters tapped with five slumber counters on it.\nAs long as Arixmethes has a slumber counter on it, it's a land. (It's not a creature.)\nWhenever you cast a spell, you may remove a slumber counter from Arixmethes.\n{T}: Add {G}{U}.", ''),
+    'Toxrill, the Corrosive': ('Legendary Creature \u2014 Slug Horror',
+        "At the beginning of each end step, put a slime counter on each creature you don't control.\nCreatures you don't control get -1/-1 for each slime counter on them.\nWhenever a creature you don't control with a slime counter on it dies, create a 1/1 black Slug creature token.\n{U}{B}, Sacrifice a Slug: Draw a card.", ''),
+    "Lae'zel, Vlaakith's Champion": ('Legendary Creature \u2014 Gith Warrior',
+        'If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background (You can have a Background as a second commander.)', ''),
+    'Archfiend of Ifnir': ('Creature \u2014 Demon',
+        'Flying\nWhenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control.\nCycling {2} ({2}, Discard this card: Draw a card.)', ''),
+    'Gruul Signet': ('Artifact',
+        '{1}, {T}: Add {R}{G}.', ''),
+    'Fire-Lit Thicket': ('Land',
+        '{T}: Add {C}.\n{R/G}, {T}: Add {R}{R}, {R}{G}, or {G}{G}.', ''),
 }
 
 
@@ -223,13 +441,13 @@ class AbilityReadingTests(SimpleTestCase):
         self.assertEqual(grow.effects[0].counter, '+1/+1')
         self.assertEqual(kinds(shoot), [A.REMOVE_COUNTER])
         self.assertEqual((shoot.parts[0].amount, shoot.parts[0].counter), (1, '+1/+1'))
-        self.assertEqual(shoot.effects, ())     # dano em alvo: a mesa so anuncia
+        self.assertEqual([(effect.kind, effect.who) for effect in shoot.effects], [(E.PLAYER_LOSE, E.ANY_TARGET)])   # "it" e a Ballista
 
     def test_lealdade(self):
         plus, minus, last = abilities('Jace Beleren')
         self.assertEqual([item.parts[0].amount for item in (plus, minus, last)], [2, -1, -10])
         self.assertTrue(all(item.kind == A.LOYALTY_ABILITY for item in (plus, minus, last)))
-        self.assertEqual(plus.effects, ())      # "each player draws": nao e so o jogador
+        self.assertEqual([(effect.kind, effect.word, effect.dest) for effect in plus.effects], [(E.PEOPLE, 'draw', 'each')])
         draw = abilities('Ob Nixilis Reignited')[0]
         self.assertEqual(effects(draw), [(E.DRAW, 1), (E.LOSE, 1)])
         ugin = abilities('Ugin, the Spirit Dragon')
@@ -252,13 +470,16 @@ class AbilityReadingTests(SimpleTestCase):
         self.assertEqual(abilities('Sword of Fire and Ice')[0].word, 'Equip')
         self.assertEqual(len(abilities('Sword of Fire and Ice')), 1)
 
-    def test_efeito_com_alvo_nao_e_oferecido_para_aplicar(self):
+    def test_efeito_com_alvo_e_lido_com_o_alvo_do_texto(self):
         first, second, third = abilities('Deathrite Shaman')
-        self.assertEqual((first.effects, second.effects, third.effects), ((), (), ()))
+        self.assertEqual([(effect.kind, effect.aim) for effect in first.effects],
+                         [(E.EXILE, 'target land card from a graveyard'), (E.MANA, '')])
+        self.assertEqual([effect.kind for effect in second.effects], [E.EXILE, E.OPP_LOSE])
+        self.assertEqual([effect.kind for effect in third.effects], [E.EXILE, E.GAIN])
         ball = abilities('Crystal Ball')[0]
         self.assertEqual(effects(ball), [(E.SCRY, 2)])
         staff = abilities('Staff of Domination')
-        self.assertEqual([effects(item) for item in staff], [[], [(E.GAIN, 1)], [], [], [(E.DRAW, 1)]])
+        self.assertEqual([effects(item) for item in staff], [[(E.UNTAP_SELF, 1)], [(E.GAIN, 1)], [(E.UNTAP, 1)], [(E.TAP, 1)], [(E.DRAW, 1)]])
         self.assertEqual(kinds(staff[0]), [A.MANA])
 
     def test_nivel_de_criatura(self):
@@ -379,19 +600,255 @@ class EffectReadingTests(SimpleTestCase):
 
     def test_o_que_nao_e_so_efeito_simples_nao_e_lido(self):
         for text in (
-            'Draw a card, then discard a card.',
-            'Target player draws a card.',
-            'Each player draws a card.',
-            'Draw cards equal to the number of creatures you control.',
-            'You gain 1 life for each creature you control.',
             'Draw a card. If it entered from your library, draw two cards instead.',
-            'Put a +1/+1 counter on target creature.',
-            'Put a +1/+1 counter on each creature you control.',
+            'Put a +1/+1 counter on target attacking creature.',     # a mesa nao sabe quem ataca
+            'Destroy target creature with flying.',
+            'Destroy target spell.',
+            'Destroy target creature. Its controller loses 2 life.',
+            'Exile target creature you control. Return it to the battlefield at the beginning of the next end step.',
+            'Return target creature card from an opponent\u2019s graveyard to the battlefield.',
+            'Exile target creature an opponent controls, then return it to the battlefield under its owner\'s control.',
+            'Tap target untapped artifact or creature.',             # o adjetivo vale para os dois?
+            '~ deals 2 damage to target permanent.',
             'Draw a card. You gain 1 life. Draw a card.',       # duas compras: nao somar por conta propria
-            'You may draw a card unless that player pays {1}.',
-            'Create a Treasure token.',
+            'You may pay {2}. If you do, copy that spell.',
+            'You may pay {2}.',
+            'Draw a card unless that player discards a card.',
+            'Create a Food token or a Treasure token.',
+            'Create X 1/1 white Soldier creature tokens.',
+            'Create a Treasure token and exile the top card of that player\u2019s library.',
+            'Discard a card.',                                   # so a parte que e a mao: nada a aplicar
+            'That player loses 1 life.',                         # sem o acontecimento, "aquele" nao e ninguem
+            'Target player loses X life.',
         ):
             self.assertEqual(self.read(text), [], text)
+
+    def test_efeito_em_uma_carta_escolhida(self):
+        def one(text, **how):
+            (effect,) = E.read(text, **how)['effects']
+            return effect
+        kill = one('Destroy target artifact or enchantment.')
+        self.assertEqual((kill.kind, kill.aim), (E.DESTROY, 'target artifact or enchantment'))
+        self.assertEqual(E.describe(kill), 'destruir o alvo (artefato ou encantamento)')
+        self.assertEqual(E.describe_on(kill, 'Sol Ring'), 'destruir Sol Ring')
+        self.assertEqual(E.Effect.from_dict(kill.as_dict()), kill)
+        light = one('Exile target nonland permanent an opponent controls until ~ leaves the battlefield.')
+        self.assertEqual((light.kind, light.word), (E.EXILE, 'until'))
+        self.assertEqual(one('Return target creature to its owner\'s hand.').kind, E.BOUNCE)
+        back = one('You may return target permanent card with mana value 3 or less from your graveyard to the battlefield.')
+        self.assertEqual((back.kind, back.dest, back.optional), (E.RECUR, 'battlefield', True))
+        self.assertEqual(one('Put target artifact card from your graveyard on top of your library.').dest, 'top')
+        self.assertEqual(one('Exile another target creature you control, then return it to the battlefield under its owner\'s control.').kind, E.BLINK)
+        counter = one('Put a -1/-1 counter on target creature.')
+        self.assertEqual((counter.kind, counter.counter, counter.amount), (E.COUNTER_ON, '-1/-1', 1))
+        hurt = one('It deals 3 damage to target creature or planeswalker an opponent controls.', it_is_self=True)
+        self.assertEqual((hurt.kind, hurt.amount), (E.HIT, 3))
+        self.assertEqual(E.read('It deals 3 damage to target creature.')['effects'], [])      # "it" nao e a carta
+        # depois de um alvo (ou de uma ficha), "it" nao e mais a propria carta
+        self.assertEqual(E.read('Tap target creature. Put a stun counter on it.', it_is_self=True)['effects'], [])
+        self.assertEqual(E.read('Create a Food token and put a +1/+1 counter on it.', it_is_self=True)['effects'], [])
+        bolt = one('~ deals 1 damage to any target.')
+        self.assertEqual((bolt.kind, bolt.who, bolt.aim), (E.PLAYER_LOSE, E.ANY_TARGET, 'target creature, planeswalker, or battle'))
+
+    def test_escolha_de_um_modo(self):
+        jitte = abilities("Umezawa's Jitte")
+        self.assertEqual([item.effect_text for item in jitte][:3], [
+            'Equipped creature gets +2/+2 until end of turn.', 'Target creature gets -1/-1 until end of turn.', 'You gain 2 life.'])
+        self.assertEqual([[effect.kind for effect in item.effects] for item in jitte], [[E.PUMP], [E.PUMP], [E.GAIN], []])
+        self.assertEqual(len({item.index for item in jitte}), 4)
+        self.assertEqual(len({item.cost_text for item in jitte[:3]}), 1)
+        type_line, text, _ = CARDS["Umezawa's Jitte"]
+        self.assertEqual([item.effect_text for item in A.read_abilities("Umezawa's Jitte", type_line, text)][0], 'Choose one \u2014')
+        (prince,) = T.read_triggers('Charming Prince', *CARDS['Charming Prince'][:2])
+        self.assertEqual([[effect.kind for effect in read['effects']] for _, read in prince.modes], [[E.SCRY], [E.GAIN], []])
+        self.assertEqual(E.read_modes('Choose two \u2014', ['\u2022 Draw a card.', '\u2022 You gain 3 life.']), ())
+        food = E.read_modes('Create a Food token or a Treasure token.', [])
+        self.assertEqual([dict(read['effects'][0].token)['token_name'] for _, read in food], ['Food', 'Treasure'])
+
+    def test_x_pago_entra_no_texto(self):
+        (run,) = abilities('Kessig Wolf Run')
+        self.assertEqual((run.effects, run.for_x(0).effects), ((), ()))
+        (pump,) = run.for_x(3).effects
+        self.assertEqual((pump.size, pump.words), ('+3/+0', ('trample',)))
+        self.assertIsNone(E.with_x('Draw X cards, where X is the number of creatures you control.', 2))
+        self.assertEqual(E.with_x('Create X Treasure tokens. Pay {X}.', 2), 'Create 2 Treasure tokens. Pay {X}.')
+
+    def test_se_voce_fizer_e_a_nao_ser_que_paguem(self):
+        (mentor,) = T.read_triggers('Mentor of the Meek', *CARDS['Mentor of the Meek'][:2])
+        self.assertEqual(([effect.kind for effect in mentor.effects], mentor.conditional), ([E.DRAW], True))
+        self.assertIn('antes, com você: pagar {1}', mentor.notes)
+        (overlook,) = T.read_triggers('Riveteers Overlook', *CARDS['Riveteers Overlook'][:2])
+        self.assertEqual([effect.kind for effect in overlook.effects], [E.SAC_SELF, E.SEARCH, E.GAIN])
+        self.assertFalse(overlook.conditional)
+        loot = E.read('You may draw two cards. If you do, discard a card.')
+        self.assertEqual([effect.kind for effect in loot['effects']], [E.DRAW, E.DISCARD])
+        study = E.read('You may draw a card unless that player pays {1}.')
+        self.assertTrue(study['conditional'])
+
+    def test_ate_o_fim_do_turno(self):
+        def one(text, **how):
+            (effect,) = E.read(text, **how)['effects']
+            return effect.word, effect.aim, effect.size, effect.words
+        self.assertEqual(one('~ gets +1/+0 until end of turn.'), ('self', '', '+1/+0', ()))
+        self.assertEqual(one('Until end of turn, ~ gets +2/+2 and gains lifelink.'), ('self', '', '+2/+2', ('lifelink',)))
+        self.assertEqual(one("It can't be blocked this turn.", it_is_self=True), ('self', '', '', ('unblockable',)))
+        self.assertEqual(one('Equipped creature gains first strike until end of turn.'), ('host', '', '', ('first strike',)))
+        self.assertEqual(one('Target creature gets +2/+0 and gains vigilance and haste until end of turn.'),
+                         ('', 'target creature', '+2/+0', ('vigilance', 'haste')))
+        self.assertEqual(one('Elves you control get +2/+2 and gain deathtouch until end of turn.'),
+                         ('all', 'target Elf you control', '+2/+2', ('deathtouch',)))
+        self.assertEqual(one('Other creatures you control get +2/+2 and gain vigilance and trample until end of turn.')[:2],
+                         ('all', 'another target creature you control'))
+        self.assertEqual(one('Creature tokens you control gain indestructible until end of turn.')[1], 'target token creature you control')
+        self.assertEqual(one('Creatures your opponents control get -2/-2 until end of turn.')[1:3], ('target creature your opponents control', '-2/-2'))
+        for text in ('Creatures get +1/+1 until end of turn.',                      # de quem?
+                     'Attacking creatures you control get +1/+0 until end of turn.',   # a mesa nao sabe quem ataca
+                     '~ gets +X/+0 until end of turn.',
+                     'Target creature gains protection from the color of your choice until end of turn.',
+                     'Target creature gets +1/+1.',
+                     "Target creature can't be blocked this turn except by Walls."):
+            self.assertEqual(E.read(text)['effects'], [], text)
+
+    def test_quem_pode_ser_o_alvo(self):
+        def ok(text, type_line, **facts):
+            aim = AIM.read_aim(text)
+            self.assertIsNotNone(aim, text)
+            return AIM.fits(aim, AIM.make_facts(type_line, **facts))
+        self.assertTrue(ok('target nonartifact, nonblack creature', 'Creature \u2014 Bear', colors='G'))
+        self.assertFalse(ok('target nonartifact, nonblack creature', 'Artifact Creature \u2014 Golem'))
+        self.assertFalse(ok('target nonartifact, nonblack creature', 'Creature \u2014 Zombie', colors='B'))
+        self.assertFalse(ok('target nonbasic land', 'Basic Land \u2014 Island'))
+        self.assertTrue(ok('target Forest', 'Land \u2014 Forest Plains'))
+        self.assertFalse(ok('target tapped creature', 'Creature \u2014 Bear'))
+        self.assertTrue(ok('target tapped creature', 'Creature \u2014 Bear', tapped=True))
+        self.assertFalse(ok('target creature an opponent controls', 'Creature \u2014 Bear', mine=True))
+        self.assertFalse(ok('target nontoken creature', 'Creature Token \u2014 Bear', token=True))
+        self.assertTrue(ok('target Angel or Human creature card from your graveyard', 'Creature \u2014 Human Shaman'))
+        self.assertFalse(ok('target permanent card from your graveyard', 'Instant'))
+        self.assertTrue(ok('target historic card from your graveyard', 'Enchantment \u2014 Saga'))
+        low = 'target creature card with mana value 3 or less from your graveyard'
+        self.assertEqual([ok(low, 'Creature', mana_value=value) for value in (3, 4)], [True, False])
+        self.assertTrue(ok('target creature with power 2 or less', 'Creature', power=None))     # poder *: fica, com aviso
+
+    def test_efeitos_da_rodada_4_sem_alvo(self):
+        def read(text):
+            return [(effect.kind, effect.amount, effect.word) for effect in E.read(text)['effects']]
+        self.assertEqual(read('~ deals 1 damage to each opponent.'), [(E.OPP_LOSE, 1, 'damage')])            # Impact Tremors
+        self.assertEqual(read('Each opponent loses 1 life and you gain 1 life.'), [(E.OPP_LOSE, 1, ''), (E.GAIN, 1, '')])   # Zulaport Cutthroat
+        self.assertEqual(read('Put a +1/+1 counter on each creature you control.'), [(E.COUNTER_EACH, 1, 'creature')])     # Cathars' Crusade
+        self.assertEqual(read('Put a +1/+1 counter on each other Vampire you control.'), [(E.COUNTER_EACH, 1, 'other Vampire')])
+        self.assertEqual(read('Level 2'), [(E.LEVEL, 2, '')])
+        self.assertEqual(read('Proliferate.'), [(E.PROLIFERATE, 1, '')])
+        self.assertEqual(read('Untap ~.'), [(E.UNTAP_SELF, 1, '')])
+        self.assertEqual(read('Transform ~.'), [(E.TRANSFORM, 1, '')])
+        self.assertEqual(read('You become the monarch.'), [(E.MONARCH, 1, '')])
+        self.assertEqual(read('You get {E}{E}.'), [(E.NAMED, 2, 'energy')])
+        self.assertEqual(read('Draw a card, then discard a card.'), [(E.DRAW, 1, ''), (E.DISCARD, 1, '')])               # The Locust God
+        found = E.read('Exile the top card of your library. You may play that card this turn.')                      # Professional Face-Breaker
+        self.assertEqual([(effect.kind, effect.amount) for effect in found['effects']], [(E.EXILE_TOP, 1)])
+        self.assertEqual(found['notes'], ['você pode jogar a carta exilada neste turno'])
+        found = E.read('Draw a card. Activate only if you created a token this turn.')                              # Idol of Oblivion
+        self.assertEqual(([effect.kind for effect in found['effects']], found['conditional']), ([E.DRAW], True))
+        found = E.read('Draw a card. This ability triggers only once each turn.')                                   # Morbid Opportunist
+        self.assertEqual(([effect.kind for effect in found['effects']], found['conditional'], found['notes']),
+                         ([E.DRAW], False, ['só uma vez por turno']))
+
+    def test_efeito_em_um_jogador_escolhido(self):
+        def read(text, **extra):
+            return [(effect.kind, effect.amount, effect.who, effect.word) for effect in E.read(text, **extra)['effects']]
+        self.assertEqual(read('Target opponent loses 2 life and you gain 2 life.'),
+                         [(E.PLAYER_LOSE, 2, E.OPPONENT, ''), (E.GAIN, 2, '', '')])
+        self.assertEqual(read('~ deals 50 damage to any target.'), [(E.PLAYER_LOSE, 50, E.ANY_TARGET, 'damage')])
+        self.assertEqual(read('~ deals 1 damage to target player or planeswalker.'),
+                         [(E.PLAYER_LOSE, 1, E.ANY_PLAYER, 'damage')])
+        self.assertEqual(read('Target player gains 3 life.'), [(E.PLAYER_GAIN, 3, E.ANY_PLAYER, '')])
+        # "that player" so vale quando o gatilho fala de um jogador
+        self.assertEqual(read('~ deals 1 damage to that player.'), [])
+        self.assertEqual(read('~ deals 1 damage to that player.', that_player=True),
+                         [(E.PLAYER_LOSE, 1, E.THAT_PLAYER, 'damage')])
+        reservoir = [item for item in abilities('Aetherflux Reservoir') if not item.simple_mana][0]
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in reservoir.effects],
+                         [(E.PLAYER_LOSE, 50, E.ANY_TARGET)])
+        dreams = triggers('Underworld Dreams')[0]
+        self.assertEqual((dreams.event, dreams.scope), (T.DRAW, T.OPPONENTS))
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in dreams.effects],
+                         [(E.PLAYER_LOSE, 1, E.THAT_PLAYER)])
+        # quem pode ser: vivos; oponente tira quem aplica; "aquele" e so o do acontecimento
+        players = [(0, True), (1, True), (2, False), (3, True)]
+        self.assertEqual(E.player_choices(E.ANY_PLAYER, 0, players), [0, 1, 3])
+        self.assertEqual(E.player_choices(E.ANY_TARGET, 0, players), [0, 1, 3])
+        self.assertEqual(E.player_choices(E.OPPONENT, 0, players), [1, 3])
+        self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, 3), [3])
+        self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, 2), [])       # ja saiu da partida
+        self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, None), [])
+
+    def test_busca_na_biblioteca_com_destino(self):
+        def read(text):
+            return [(effect.kind, effect.amount, effect.word, effect.dest, effect.optional) for effect in E.read(text)['effects']]
+        wilds = [item for item in abilities('Evolving Wilds') if not item.simple_mana][0]
+        self.assertEqual([(effect.kind, effect.amount, effect.word, effect.dest) for effect in wilds.effects],
+                         [(E.SEARCH, 1, 'basic land', 'tapped')])
+        self.assertEqual(E.describe(wilds.effects[0]), 'buscar uma carta de terreno básico na biblioteca e pôr no campo, virada')
+        delta = [item for item in abilities('Polluted Delta') if not item.simple_mana][0]
+        self.assertEqual([(effect.word, effect.dest) for effect in delta.effects], [('Island or Swamp', 'battlefield')])
+        self.assertEqual(E.describe(delta.effects[0]), 'buscar uma carta Island ou Swamp na biblioteca e pôr no campo')
+        hart = [item for item in abilities('Burnished Hart') if not item.simple_mana][0]
+        self.assertEqual([(effect.amount, effect.word, effect.dest, effect.optional) for effect in hart.effects],
+                         [(2, 'basic land', 'tapped', True)])
+        self.assertEqual(E.describe(hart.effects[0]), 'buscar até 2 cartas de terreno básico na biblioteca e pôr no campo, viradas')
+        simulacrum = [item for item in triggers('Solemn Simulacrum') if item.event == T.ENTERS_SELF][0]
+        self.assertEqual([(effect.kind, effect.word, effect.dest, effect.optional) for effect in simulacrum.effects],
+                         [(E.SEARCH, 'basic land', 'tapped', True)])
+        self.assertEqual(read('Search your library for a basic land card, reveal it, put it into your hand, then shuffle.'),
+                         [(E.SEARCH, 1, 'basic land', 'hand', False)])
+        self.assertEqual(read('Search your library for a Forest card, put that card onto the battlefield, then shuffle.'),
+                         [(E.SEARCH, 1, 'Forest', 'battlefield', False)])
+        self.assertEqual(read('Search your library for a card, put that card into your hand, then shuffle.'),     # Tamiyo's Journal
+                         [(E.SEARCH, 1, 'card', 'hand', False)])
+        self.assertEqual(read('Search your library for an enchantment card, reveal it, then shuffle and put that card on top.'),
+                         [(E.SEARCH, 1, 'enchantment', 'top', False)])                                            # Sterling Grove
+        self.assertEqual(read('Search your library for a basic Swamp, Forest, or Island card, put it onto the battlefield tapped, '
+                              'then shuffle.'), [(E.SEARCH, 1, 'basic Swamp, Forest, or Island', 'tapped', False)])
+        (mage,) = E.read('Search your library for an artifact card with mana value 1 or less, reveal it, put it into your hand, '
+                         'then shuffle.')['effects']
+        self.assertEqual((mage.word, mage.most, mage.as_dict()['most']), ('artifact', 1, 1))
+        self.assertEqual(E.Effect.from_dict(mage.as_dict()), mage)
+        self.assertEqual(E.describe(mage), 'buscar uma carta de artefato de valor de mana até 1 na biblioteca e pôr na mão')
+        # a busca e da tela: o servidor nao aplica, e o que nao diz o destino inteiro fica com o jogador
+        self.assertIn(E.SEARCH, E.CLIENT_KINDS)
+        for text in (
+            'Search your library for a basic land card and put it onto the battlefield tapped.',
+            'Search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped, then shuffle.',
+            'Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.',
+            'Search your library for a creature card with power 2 or less, reveal it, put it into your hand, then shuffle.',
+            "Search target opponent's library for a creature card, put it onto the battlefield, then shuffle.",
+        ):
+            self.assertNotIn(E.SEARCH, [effect.kind for effect in E.read(text)['effects']], text)
+
+    def test_fichas_lidas_pelo_servidor(self):
+        def token(text):
+            (effect,) = E.read(text)['effects']
+            return effect.amount, dict(effect.token)
+        amount, made = token('Create a Treasure token.')                                                             # Storm-Kiln Artist
+        self.assertEqual((amount, made['token_name'], made['token_type'], made['row'], made['is_tapped']),
+                         (1, 'Treasure', 'Artifact Token \u2014 Treasure', 'enchantments', False))
+        self.assertIn('Add one mana of any color', made['token_abilities'])
+        amount, made = token('Create two tapped Treasure tokens.')
+        self.assertEqual((amount, made['is_tapped']), (2, True))
+        amount, made = token('Create a 2/2 black Zombie creature token.')                                            # Liliana, Dreadhorde General
+        self.assertEqual((amount, made['token_name'], made['token_type'], made['token_power'], made['token_toughness'],
+                          made['token_colors'], made['row']), (1, 'Zombie', 'Creature Token \u2014 Zombie', '2', '2', 'B', 'creatures'))
+        amount, made = token('Create a 1/1 colorless Thopter artifact creature token with flying.')                  # Sai, Master Thopterist
+        self.assertEqual((made['token_type'], made['token_colors'], made['token_abilities']),
+                         ('Artifact Creature Token \u2014 Thopter', 'C', 'Flying'))
+        amount, made = token('Create a 4/4 red and green Dragon Elemental creature token with flying, trample, and haste.')
+        self.assertEqual((made['token_name'], made['token_colors'], made['token_abilities']),
+                         ('Dragon Elemental', 'RG', 'Flying, trample, haste'))
+        amount, made = token('Investigate.')
+        self.assertEqual(made['token_name'], 'Clue')
+        effect = E.read('Create three 1/1 white Soldier creature tokens.')['effects'][0]
+        self.assertEqual(E.describe(effect), 'criar 3 fichas Soldier 1/1')
+        self.assertEqual(E.Effect.from_dict(effect.as_dict()), effect)        # vai e volta do lembrete guardado
 
     def test_it_so_e_a_propria_carta_quando_quem_chama_garante(self):
         self.assertEqual(self.read('Put a +1/+1 counter on it.'), [])
@@ -402,6 +859,183 @@ class EffectReadingTests(SimpleTestCase):
         self.assertTrue(found['conditional'])
         self.assertEqual(len(found['effects']), 1)
         self.assertTrue(E.read('You may draw a card.')['effects'][0].optional)
+
+    # ---- contas da mesa, copia, emblema e "it" = a carta do acontecimento
+    def test_quantidade_contada_na_mesa(self):
+        (army,) = abilities('Krenko, Mob Boss')
+        (goblins,) = army.effects
+        self.assertEqual((goblins.kind, goblins.amount, goblins.per), (E.TOKEN, 1, 'field:target Goblin you control'))
+        self.assertEqual(E.describe(goblins), 'criar ficha Goblin 1/1 para cada Goblin que você controla')
+        (hydra,) = [item for item in triggers('Mossborn Hydra') if item.event == T.ENTERS]
+        self.assertEqual([(item.kind, item.per) for item in hydra.effects], [(E.COUNTER, 'counter:+1/+1')])
+        (hoof,) = triggers('Craterhoof Behemoth')
+        self.assertEqual([(item.kind, item.size, item.per) for item in hoof.effects],
+                         [(E.PUMP, '+1/+1', 'field:target creature you control')])
+        castle = [item for item in abilities('Castle Locthwain') if 'Draw' in item.effect_text][0]
+        self.assertEqual([(item.kind, item.per) for item in castle.effects], [(E.DRAW, ''), (E.LOSE, 'hand')])
+        ring = abilities('The One Ring')[0]
+        self.assertEqual([(item.kind, item.per) for item in ring.effects], [(E.COUNTER, ''), (E.DRAW, 'counter:burden')])
+        grist = [item for item in abilities('Grist, the Hunger Tide') if 'graveyard' in item.effect_text][0]
+        self.assertEqual([(item.kind, item.per) for item in grist.effects], [(E.OPP_LOSE, 'grave:creature')])
+
+    def test_quantidade_do_acontecimento(self):
+        self.assertEqual([(item.kind, item.per) for item in triggers('Exquisite Blood')[0].effects], [(E.GAIN, 'event')])
+        self.assertEqual([(item.kind, item.per) for item in triggers('Sanguine Bond')[0].effects], [(E.PLAYER_LOSE, 'event')])
+        # fora de um acontecimento com quantidade, "that much" nao diz nada
+        self.assertEqual(E.read('You gain that much life.')['effects'], [])
+
+    def test_o_que_a_mesa_nao_sabe_contar_continua_texto(self):
+        for text in ("Draw cards equal to ~'s power.", 'Create X 1/1 red Goblin creature tokens, where X is your devotion to red.',
+                     'Create a Treasure token for each creature that died this turn.', 'Draw a card for each basic land type among lands you control.',
+                     'You gain 1 life for each attacking creature you control.', 'Create X Treasure tokens.',
+                     'Each opponent loses 1 life and you gain 1 life for each creature you control.'):
+            self.assertEqual(E.read(text)['effects'], [], text)
+
+    def test_contador_da_propria_carta_que_ja_saiu_do_campo(self):
+        (dies,) = [item for item in triggers('Hangarback Walker') if item.event == T.DIES_SELF]
+        (thopters,) = dies.effects          # quantos ela tinha ao morrer: o lembrete guarda
+        self.assertEqual((thopters.kind, thopters.per), (E.TOKEN, 'had:+1/+1'))
+
+    def test_it_e_a_carta_do_acontecimento(self):
+        henge = triggers('The Great Henge')[0]
+        self.assertEqual([(item.kind, item.aim) for item in henge.effects], [(E.COUNTER_ON, E.THAT_CARD), (E.DRAW, '')])
+        bear = triggers('Surrak and Goreclaw')[0]
+        self.assertEqual([(item.kind, item.aim) for item in bear.effects], [(E.COUNTER_ON, E.THAT_CARD), (E.PUMP, E.THAT_CARD)])
+        # "one or more": sao varias, "it" nao diz qual
+        many = T.read_triggers('Teste', 'Enchantment', 'Whenever one or more creatures you control enter, put a +1/+1 counter on it.')
+        self.assertEqual([item.effects for item in many], [()])
+        # a frase acabou de falar da propria permanente: "it" e ela
+        own = T.read_triggers('Teste', 'Creature', 'Whenever an artifact you control enters, put a +1/+1 counter on this creature. '
+                                                   "It can't be blocked this turn.")
+        self.assertEqual([(item.kind, item.aim, item.word) for item in own[0].effects], [(E.COUNTER, '', ''), (E.PUMP, '', 'self')])
+
+    def test_copia_e_emblema(self):
+        kiki = abilities('Kiki-Jiki, Mirror Breaker')[0]
+        self.assertEqual([(item.kind, item.aim, item.words) for item in kiki.effects],
+                         [(E.COPY, 'target nonlegendary creature you control', ('haste',))])
+        self.assertEqual(len(kiki.notes), 2)
+        miirym = triggers('Miirym, Sentinel Wyrm')[0]
+        self.assertEqual([(item.kind, item.aim) for item in miirym.effects], [(E.COPY, E.THAT_CARD)])
+        emblem = abilities("Elspeth, Sun's Champion")[-1].effects[0]
+        self.assertEqual(dict(emblem.token)['token_type'], 'Emblem')
+        self.assertEqual(dict(emblem.token)['token_abilities'], 'Creatures you control get +2/+2 and have flying.')
+        # copia com outra mudanca ("except it's a 4/4 black Zombie"): a mesa nao faria igual
+        self.assertEqual(E.read("Create a token that's a copy of target creature you control, except it's 1/1.")['effects'], [])
+
+    def test_ficha_com_texto(self):
+        (spawn,) = triggers('Glaring Fleshraker')[0].effects
+        token = dict(spawn.token)
+        self.assertEqual((token['token_name'], token['token_power'], token['token_toughness'], token['token_abilities']),
+                         ('Eldrazi Spawn', '0', '1', 'Sacrifice this token: Add {C}.'))
+        got = E.read('Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."')['effects']
+        self.assertEqual(dict(got[0].token)['token_abilities'], 'Sacrifice this token: Add {C}.')
+
+    # ---- cartas proprias: escolher para devolver, sacrificar, por no campo, anexar; surveil; "if you do"
+    def test_efeitos_nas_proprias_cartas(self):
+        def one(name):
+            return [(item.kind, item.aim, item.dest) for item in triggers(name)[0].effects]
+        self.assertEqual(one('Simic Growth Chamber'), [(E.BOUNCE, 'target land you control', '')])
+        self.assertEqual(one('Undercity Sewers'), [(E.SURVEIL, '', '')])
+        self.assertEqual(one('Arboreal Grazer'), [(E.PUT, 'target land card in your hand', 'tapped')])
+        self.assertEqual(one('Embercleave'), [(E.ATTACH, 'target creature you control', '')])
+        self.assertEqual(one("Hero's Blade"), [(E.ATTACH, E.THAT_CARD, '')])
+        self.assertEqual(one('Rancor'), [(E.RECUR, E.THIS_IN_GRAVE, 'hand')])
+        self.assertEqual(one('Wilderness Reclamation'), [(E.UNTAP, 'target land you control', '')])
+        self.assertEqual(one('Korvold, Fae-Cursed King'), [(E.SACRIFICE, 'another target permanent you control', '')])
+        ascend = [item for item in triggers('Jeskai Ascendancy') if item.effects][0]
+        self.assertEqual([(item.kind, item.word) for item in ascend.effects], [(E.PUMP, 'all'), (E.UNTAP, 'all')])
+        (druid,) = abilities('Incubation Druid')[-1].effects
+        self.assertEqual((druid.kind, druid.amount, druid.word), (E.COUNTER, 3, 'adapt'))
+        self.assertEqual([(item.kind, item.word) for item in abilities('Freed from the Real')[0].effects], [(E.TAP, 'host')])
+        taq = [item for item in triggers('Ojer Taq, Deepest Foundation') if item.event == T.DIES_SELF][0]
+        self.assertEqual([(item.dest, item.words) for item in taq.effects], [('tapped', ('transformed',))])
+        # "return it" so vale quando a carta acabou de ir para o cemiterio; mais tarde, e com o jogador
+        self.assertEqual(E.read("Return it to its owner's hand.", it_is_self=True)['effects'], [])
+        self.assertEqual(E.read("Return it to its owner's hand at the beginning of the next end step.", just_gone=True)['effects'], [])
+
+    def test_se_fizer_depende_do_efeito_de_antes(self):
+        wilhelt = [item for item in triggers('Wilhelt, the Rotcleaver') if item.event == T.PHASE][0]
+        self.assertEqual([(item.kind, item.optional, item.linked) for item in wilhelt.effects],
+                         [(E.SACRIFICE, True, False), (E.DRAW, False, True)])
+        druid = triggers('Springbloom Druid')[0]
+        self.assertEqual([(item.kind, item.linked) for item in druid.effects], [(E.SACRIFICE, False), (E.SEARCH, True)])
+        self.assertEqual(E.Effect.from_dict(wilhelt.effects[1].as_dict()), wilhelt.effects[1])
+
+    def test_so_a_propria_mao_e_alvo(self):
+        from .aims import read_aim
+        self.assertEqual(read_aim('target land card in your hand').zone, 'hand')
+        self.assertIsNone(read_aim("target land card in an opponent's hand"))
+
+    def test_cada_jogador_faz_a_sua_parte(self):
+        def one(effect):
+            return effect.word, effect.amount, effect.dest or effect.who
+        self.assertEqual(one(triggers('Bojuka Bog')[0].effects[0]), ('exile_grave', 1, 'player'))
+        self.assertEqual(one(abilities('Temple Bell')[0].effects[0]), ('draw', 1, 'each'))
+        self.assertEqual(one(triggers('Grave Pact')[0].effects[0]), ('sacrifice', 1, 'each_opp'))
+        self.assertEqual(one(triggers('Hedron Crab')[0].effects[0]), ('mill', 3, 'player'))
+        self.assertEqual(one(triggers('Burglar Rat')[0].effects[0]), ('discard', 1, 'each_opp'))
+        self.assertEqual(one(triggers('Howling Mine')[0].effects[0]), ('draw', 1, 'that'))
+        (crank,) = triggers('Mindcrank')[0].effects
+        self.assertEqual((one(crank), crank.per), (('mill', 1, 'that'), 'event'))
+        self.assertFalse(triggers('Grave Pact')[0].effects[0].picks)       # quem escolhe e o outro jogador
+        for text in ('Each opponent sacrifices a nontoken creature or planeswalker of their choice.',   # o adjetivo vale para os dois?
+                     'Each player discards their hand, then draws seven cards.', 'They draw a card.',
+                     'Target player draws X cards.'):
+            self.assertEqual(self.read(text), [], text)
+
+    # ---- mana que a carta nao diz qual e: o jogador aponta, a mesa nunca escolhe
+    def test_mana_que_o_jogador_escolhe(self):
+        def one(name, index=0):
+            found = abilities(name)[index]
+            self.assertEqual([item.kind for item in found.effects], [E.MANA], name)
+            return found.effects[0], found.notes
+        gate = one('Mystic Gate', -1)[0]
+        self.assertEqual((gate.options, gate.word), ((('W', 'W'), ('W', 'U'), ('U', 'U')), 'pick'))
+        self.assertEqual(one('Relic of Sauron')[0].options,
+                         (('U', 'U'), ('U', 'B'), ('U', 'R'), ('B', 'B'), ('B', 'R'), ('R', 'R')))
+        self.assertEqual((len(one('Coldsteel Heart')[0].options), one('Coldsteel Heart')[0].word), (5, 'pick'))
+        amber, notes = one('Mox Amber')
+        self.assertEqual((amber.word, len(notes)), ('pick', 1))
+        self.assertIn('a mesa n\u00e3o confere a cor', notes[0])
+        cavern, notes = one('Cavern of Souls', -1)
+        self.assertEqual(len(cavern.options), 5)
+        self.assertIn('Spend this mana only', notes[0])
+        self.assertEqual(one('Castle Garenbrig', -1)[0].options, (('G',) * 6,))
+        self.assertEqual(len(E.read('Add two mana in any combination of colors.')['effects'][0].options), 15)
+
+    def test_mana_contada_na_mesa(self):
+        def one(found):
+            (item,) = found.effects
+            return item.kind, item.per, len(item.options)
+        self.assertEqual(one(abilities("Gaea's Cradle")[0]), (E.MANA, 'field:target creature you control', 1))
+        self.assertEqual(one(abilities('Priest of Titania')[0]), (E.MANA, 'field:target Elf', 1))
+        self.assertEqual(one(abilities('Sanctum Weaver')[0]), (E.MANA, 'field:target enchantment you control', 5))
+        self.assertEqual(one(abilities('Astral Cornucopia')[0]), (E.MANA, 'counter:charge', 5))
+        self.assertEqual(one([item for item in triggers('Black Market') if item.effects and item.effects[0].kind == E.MANA][0]),
+                         (E.MANA, 'counter:charge', 1))
+        # poder e "em vez disso": a mesa nao calcula
+        self.assertEqual(abilities('Selvala, Heart of the Wilds')[0].effects, ())
+        for text in ('Add {C}. If ~ has a luck counter on it, instead add one mana of any color.',
+                     'Add an amount of {G} equal to ~\'s power.', 'Add five mana in any combination of colors.'):
+            self.assertEqual(self.read(text), [], text)
+
+
+    # ---- marcadores em muitas, em jogador, e o que vem depois
+    def test_marcador_em_cada_e_em_jogador(self):
+        def one(effect):
+            return effect.kind, effect.aim, effect.dest
+        self.assertEqual(one(abilities('Steel Overseer')[0].effects[0]), (E.COUNTER_EACH, 'target artifact creature you control', ''))
+        self.assertEqual(one(triggers('Kalonian Hydra')[0].effects[0]), (E.COUNTER_EACH, 'target creature you control', 'double'))
+        self.assertEqual(one(triggers('Toxrill, the Corrosive')[0].effects[0]), (E.COUNTER_EACH, 'target creature an opponent controls', ''))
+        legion = triggers('Assemble the Legion')[0].effects
+        self.assertEqual([(item.kind, item.per) for item in legion], [(E.COUNTER, ''), (E.TOKEN, 'counter:muster')])
+        got = E.read('That player gets two poison counters.', that_player=True)['effects']
+        self.assertEqual([(item.kind, item.amount, item.word, item.who) for item in got], [(E.PLAYER_COUNTER, 2, 'poison', 'that')])
+        got = E.read('Put a +1/+1 counter on each creature you control. Those creatures gain vigilance until end of turn.')['effects']
+        self.assertEqual([(item.kind, item.aim, item.words) for item in got],
+                         [(E.COUNTER_EACH, '', ()), (E.PUMP, 'target creature you control', ('vigilance',))])
+        # "for each" depois de "and": vale para os dois lados? continua texto
+        self.assertEqual(self.read('Each opponent loses 1 life and you gain 1 life for each creature you control.'), [])
 
 
 class TriggerReadingTests(SimpleTestCase):
@@ -430,7 +1064,8 @@ class TriggerReadingTests(SimpleTestCase):
 
     def test_dos_oponentes(self):
         study = self.one('Rhystic Study')
-        self.assertEqual((study.event, study.scope, study.effects), (T.CAST, T.OPPONENTS, ()))
+        self.assertEqual((study.event, study.scope, study.conditional), (T.CAST, T.OPPONENTS, True))
+        self.assertEqual([effect.kind for effect in study.effects], [E.DRAW])       # "unless": o jogador diz se foi pago
         tithe = self.one('Smothering Tithe')
         self.assertEqual((tithe.event, tithe.scope), (T.DRAW, T.OPPONENTS))
         remora = self.one('Mystic Remora')
@@ -498,7 +1133,10 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual(arcanist.event, T.ATTACKS_SELF)
         artist = triggers('Blood Artist')
         self.assertEqual(sorted(item.event for item in artist), sorted([T.DIES_SELF, T.DIES]))
-        self.assertTrue(all(item.effects == () for item in artist))        # "target player loses": tem alvo
+        # "target player loses 1 life and you gain 1 life": o jogador e escolhido na hora de aplicar
+        for item in artist:
+            self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in item.effects],
+                             [(E.PLAYER_LOSE, 1, E.ANY_PLAYER), (E.GAIN, 1, '')])
         clamp = self.one('Skullclamp')
         self.assertEqual((clamp.event, effects(clamp)), (T.ATTACHED_DIES, [(E.DRAW, 2)]))
         me = {'id': 'clamp', 'seat': 0, 'host': 'bear'}
@@ -509,23 +1147,113 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual((mate.event, effects(mate)), (T.GAIN_LIFE, [(E.COUNTER, 1)]))
 
     def test_o_que_a_mesa_nao_ve_nao_vira_lembrete(self):
-        self.assertEqual([item.event for item in triggers('Sword of Fire and Ice')], [])   # dano de combate
-        self.assertEqual([item.event for item in triggers('Necropotence')], [])            # descarte
+        self.assertEqual([item.event for item in triggers('Necropotence')], [T.DISCARD])
+        self.assertEqual(triggers('Necropotence')[0].effects, ())      # "exile that card": com o jogador
         fblthp = triggers('Fblthp, the Lost')
         self.assertEqual([item.event for item in fblthp], [T.ENTERS_SELF])                 # "becomes the target": nao
         self.assertEqual(fblthp[0].effects, ())      # "draw two cards instead": a mesa nao escolhe entre um e dois
         self.assertEqual(triggers("Urza's Saga"), ())                                      # capitulo e do modulo de marcadores
         self.assertEqual(triggers('Underworld Connections'), ())
         for text in (
-            'Whenever this creature deals combat damage to a player, draw a card.',
+            'Whenever this creature deals combat damage to a creature, draw a card.',
+            'Whenever this creature is dealt damage, draw a card.',
             'Whenever this creature becomes blocked, it gets +2/+2 until end of turn.',
-            'Whenever you cast your second spell each turn, draw a card.',
+            'Whenever you cast your first spell each turn, draw a card.',      # a primeira de que tipo? fica de fora
             'Whenever a creature you control becomes tapped, you gain 1 life.',
             'When this creature is turned face up, draw a card.',
-            'Whenever an opponent discards a card, that player loses 2 life.',
-            'Whenever you sacrifice a permanent, draw a card.',
+            'Whenever you tap a land for mana, add {G}.',
+            'Whenever a source you control deals noncombat damage to an opponent, draw a card.',
         ):
             self.assertEqual(T.read_triggers('Teste', 'Creature \u2014 Bear', text), (), text)
+
+    def test_dano_de_combate_a_um_jogador(self):
+        thief = self.one('Scroll Thief')
+        self.assertEqual((thief.event, effects(thief)), (T.HIT_SELF, [(E.DRAW, 1)]))
+        self.assertEqual(self.one('Thieving Magpie').event, T.HIT_SELF)
+        me = {'id': 'thief', 'seat': 0, 'host': None}
+        hit = {'kind': 'hit', 'seat': 0, 'id': 'thief', 'defender': 1, 'thing': T.describe_thing('Creature \u2014 Merfolk')}
+        self.assertTrue(T.match(thief, hit, me))
+        self.assertFalse(T.match(thief, dict(hit, id='other'), me))
+        self.assertFalse(T.match(thief, dict(hit, kind='attacks'), me))     # atacar nao e causar dano
+        sword = self.one('Sword of Fire and Ice')
+        self.assertEqual(sword.event, T.HIT_ATTACHED)
+        self.assertEqual([(effect.kind, effect.who) for effect in sword.effects], [(E.PLAYER_LOSE, E.ANY_TARGET), (E.DRAW, '')])
+        self.assertTrue(T.match(sword, hit, {'id': 'sword', 'seat': 0, 'host': 'thief'}))
+        self.assertFalse(T.match(sword, hit, {'id': 'sword', 'seat': 0, 'host': None}))
+        self.assertEqual(self.one('Curiosity').event, T.HIT_ATTACHED)
+        toski = self.one('Toski, Bearer of Secrets')
+        self.assertEqual((toski.event, toski.scope, toski.once, effects(toski)), (T.HIT, T.YOU, False, [(E.DRAW, 1)]))
+        self.assertTrue(T.match(toski, hit, {'id': 'toski', 'seat': 0, 'host': None}))
+        self.assertFalse(T.match(toski, dict(hit, seat=1), {'id': 'toski', 'seat': 0, 'host': None}))   # criatura de outro
+        self.assertEqual(self.one('Coastal Piracy').event, T.HIT)
+        breaker = [item for item in triggers('Professional Face-Breaker') if item.event == T.HIT][0]
+        self.assertTrue(breaker.once)
+        edric = self.one('Edric, Spymaster of Trest')
+        self.assertEqual((edric.event, edric.scope, edric.versus), (T.HIT, T.EACH, T.OPPONENTS))
+        mine = {'id': 'edric', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(edric, dict(hit, seat=2, defender=1), mine))       # outro jogador bate em um oponente meu
+        self.assertFalse(T.match(edric, dict(hit, seat=2, defender=0), mine))      # bateram em mim
+
+    def test_gatilhos_novos_que_a_mesa_passou_a_ver(self):
+        kozilek = triggers('Kozilek, Butcher of Truth')
+        self.assertEqual([(item.event, effects(item)) for item in kozilek], [(T.CAST_SELF, [(E.DRAW, 4)])])
+        me = {'id': 'koz', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(kozilek[0], {'kind': 'cast', 'seat': 0, 'id': 'koz'}, me))
+        self.assertFalse(T.match(kozilek[0], {'kind': 'cast', 'seat': 0, 'id': 'other'}, me))
+        # a permanente sendo conjurada nao ve a si mesma ("Whenever you cast a creature spell")
+        whisperer = self.one('Beast Whisperer')
+        creature = T.describe_thing('Creature \u2014 Elf')
+        self.assertFalse(T.match(whisperer, {'kind': 'cast', 'seat': 0, 'id': 'bw', 'thing': creature}, {'id': 'bw', 'seat': 0}))
+        self.assertTrue(T.match(whisperer, {'kind': 'cast', 'seat': 0, 'id': 'x', 'thing': creature}, {'id': 'bw', 'seat': 0}))
+        lotho = self.one('Lotho, Corrupt Shirriff')
+        self.assertEqual((lotho.event, lotho.scope, lotho.nth), (T.CAST, T.EACH, 2))
+        self.assertEqual([(effect.kind, effect.amount) for effect in lotho.effects], [(E.LOSE, 1), (E.TOKEN, 1)])
+        cast = {'kind': 'cast', 'seat': 1, 'id': 'x', 'thing': creature}
+        perm = {'id': 'lotho', 'seat': 0, 'host': None}
+        self.assertFalse(T.match(lotho, cast, perm))                                 # sem a conta da mesa, nada
+        self.assertFalse(T.match(lotho, dict(cast, first=1, last=1), perm))
+        self.assertTrue(T.match(lotho, dict(cast, first=2, last=2), perm))
+        self.assertFalse(T.match(lotho, dict(cast, first=3, last=3), perm))
+        mastermind = self.one('Faerie Mastermind')
+        self.assertEqual((mastermind.event, mastermind.scope, mastermind.nth, effects(mastermind)),
+                         (T.DRAW, T.OPPONENTS, 2, [(E.DRAW, 1)]))
+        draw = {'kind': 'draw', 'seat': 1}
+        self.assertTrue(T.match(mastermind, dict(draw, first=1, last=3), {'id': 'fm', 'seat': 0}))   # comprou tres de uma vez
+        self.assertFalse(T.match(mastermind, dict(draw, first=3, last=3), {'id': 'fm', 'seat': 0}))
+        self.assertFalse(T.match(mastermind, dict(draw, seat=0, first=2, last=2), {'id': 'fm', 'seat': 0}))
+        blood = self.one('Exquisite Blood')
+        self.assertEqual((blood.event, blood.scope, blood.effects[0].per), (T.LOSE_LIFE, T.OPPONENTS, 'event'))
+        waste = triggers('Waste Not')
+        self.assertEqual([(item.event, item.scope, item.filter.alternatives) for item in waste],
+                         [(T.DISCARD, T.OPPONENTS, (('creature',),)), (T.DISCARD, T.OPPONENTS, (('land',),)),
+                          (T.DISCARD, T.OPPONENTS, (('noncreature', 'nonland'),))])
+        land = {'kind': 'discard', 'seat': 1, 'thing': T.describe_thing('Land')}
+        self.assertEqual([T.match(item, land, {'id': 'w', 'seat': 0}) for item in waste], [False, True, False])
+        spell = dict(land, thing=T.describe_thing('Instant'))
+        self.assertEqual([T.match(item, spell, {'id': 'w', 'seat': 0}) for item in waste], [False, False, True])
+        megrim = self.one('Megrim')
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in megrim.effects],
+                         [(E.PLAYER_LOSE, 2, E.THAT_PLAYER)])
+        sanctuary = self.one('Mystic Sanctuary')
+        self.assertEqual((sanctuary.event, sanctuary.check, sanctuary.notes), (T.ENTERS_SELF, True, ('só se entrou desvirada',)))
+        mage = self.one('Fathom Mage')
+        self.assertEqual((mage.event, mage.counter, mage.once, effects(mage)), (T.COUNTERS_SELF, '+1/+1', False, [(E.DRAW, 1)]))
+        witness = self.one('Evolution Witness')
+        self.assertEqual((witness.event, witness.once), (T.COUNTERS_SELF, True))
+        put = {'kind': 'counter', 'seat': 0, 'id': 'mage', 'counter': '+1/+1', 'by': 0}
+        self.assertTrue(T.match(mage, put, {'id': 'mage', 'seat': 0}))
+        self.assertFalse(T.match(mage, dict(put, counter='stun'), {'id': 'mage', 'seat': 0}))
+        self.assertFalse(T.match(mage, dict(put, id='other'), {'id': 'mage', 'seat': 0}))
+        city = self.one('City of Brass')
+        self.assertEqual((city.event, [(effect.kind, effect.amount) for effect in city.effects]), (T.TAPPED_SELF, [(E.LOSE, 1)]))
+        korvold = [item for item in triggers('Korvold, Fae-Cursed King') if item.event == T.SACRIFICE][0]
+        self.assertEqual((korvold.scope, korvold.check, korvold.notes), (T.YOU, True, ('só se foi sacrifício',)))
+        self.assertEqual([(effect.kind, effect.amount) for effect in korvold.effects], [(E.COUNTER, 1), (E.DRAW, 1)])
+        gone = {'kind': 'leaves', 'seat': 0, 'id': 'x', 'to': 'graveyard', 'by': 0, 'thing': T.describe_thing('Artifact \u2014 Treasure')}
+        self.assertTrue(T.match(korvold, gone, {'id': 'k', 'seat': 0}))
+        self.assertFalse(T.match(korvold, dict(gone, by=1), {'id': 'k', 'seat': 0}))        # outro jogador tirou: nao foi sacrificio
+        self.assertFalse(T.match(korvold, dict(gone, to='exile'), {'id': 'k', 'seat': 0}))
+        self.assertFalse(T.match(korvold, dict(gone, seat=1, by=1), {'id': 'k', 'seat': 0}))
 
     def test_gatilho_que_so_vale_fora_do_campo_nao_vira_lembrete(self):
         # ASSIST-1: "this card" e a carta no cemiterio, no exilio ou suspensa; no campo o gatilho nao existe
@@ -636,3 +1364,27 @@ class CounterReadingTests(SimpleTestCase):
         self.assertEqual(K.proliferate_kinds({'+1/+1': 2, 'marker-red': 1, 'charge': 0, 'loyalty': 4}), ['+1/+1', 'loyalty'])
         self.assertEqual(K.proliferate_kinds({}), [])
         self.assertEqual(K.proliferate_kinds(None), [])
+
+    def test_efeitos_que_mudam_a_quantidade(self):
+        def boosts(name):
+            type_line, text, _ = CARDS[name]
+            return [(item.how, item.counter, item.aim, item.by, item.players) for item in K.read_boosts(name, type_line, text)]
+        self.assertEqual(boosts('Hardened Scales'), [('plus', '+1/+1', 'target creature you control', '', '')])
+        self.assertEqual(boosts('Doubling Season'), [('twice', '', 'target permanent you control', '', '')])
+        self.assertEqual(boosts('Primal Vigor'), [('twice', '+1/+1', 'target creature', '', '')])
+        self.assertEqual(boosts('Vorinclex, Monstrous Raider'),
+                         [('twice', '', 'target permanent', 'you', 'any'), ('half', '', 'target permanent', 'opponent', 'any')])
+        self.assertEqual(boosts('Winding Constrictor'),
+                         [('plus', '', 'target artifact or creature you control', '', ''), ('plus', '', '', '', 'me')])
+        self.assertEqual(boosts("Lae'zel, Vlaakith's Champion"), [('plus', '', 'target creature or planeswalker you control', 'you', 'me')])
+        self.assertEqual(boosts('Sol Ring'), [])
+
+    def test_a_ordem_dos_efeitos(self):
+        self.assertEqual(K.boosted(1, ['plus', 'twice']), 4)              # soma antes de dobrar
+        self.assertEqual(K.boosted(1, ['twice', 'plus'], bad=True), 3)    # -1/-1: dobra antes
+        self.assertEqual(K.boosted(3, ['half']), 1)
+        self.assertIsNone(K.boosted(3, ['half', 'twice']))                # quem escolhe e o jogador
+
+    def test_entra_virada_com_marcadores(self):
+        (slumber,) = [item for item in suggestions('Arixmethes, Slumbering Isle') if item.when == K.ENTERS]
+        self.assertEqual((slumber.counter, slumber.amount), ('slumber', 5))

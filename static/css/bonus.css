@@ -1,0 +1,104 @@
+/* BONUS: escolher quem recebe a aura ou o equipamento, marca "sem alvo" e poder/resistencia na carta */
+
+/* Vinculos entre cartas: neutros, com o amarelo da casa so no destaque */
+.card .att-tag, .card .att-count { color: #f5f2ea; background: #191b20; border-color: #50555f; }
+.card.att-glow, body.attach-mode .player-battlefield .card:hover { box-shadow: 0 0 0 2px #ffc83d !important; }
+.attach-banner { color: #f5f2ea; background: #191b20; border-color: #50555f; }
+.attach-banner button { border-color: #6a707d; }
+
+.bn-pick {
+    position: fixed; z-index: 1700; left: calc(50% - var(--rail-w, 76px) / 2); bottom: calc(var(--hand-h, 152px) + 18px); transform: translateX(-50%);
+    width: max-content; min-width: 400px; max-width: min(720px, calc(100vw - 120px)); padding: 12px; color: #f5f2ea; background: #191b20;
+    border: 2px solid #050506; border-radius: 13px; box-shadow: 4px 4px 0 #050506; font-family: var(--font-body);
+}
+.bn-pick-head { display: flex; align-items: center; gap: 10px; }
+.bn-pick-head > .icon { width: 20px; height: 20px; color: #ffc83d; }
+.bn-pick-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.bn-pick-head b { font-size: .95rem; }
+.bn-pick-head span { font-size: .8rem; color: #c4c7d0; }
+.bn-pick button { font: inherit; cursor: pointer; }
+.bn-later, .bn-table { min-height: 36px; padding: 0 14px; border: 1px solid #6a707d; border-radius: 9px; background: #23262d; color: #f5f2ea; font-size: .84rem; font-weight: 600; }
+.bn-later:hover, .bn-table:hover { background: #30343d; }
+.bn-hosts { display: flex; gap: 8px; margin-top: 10px; padding-bottom: 4px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.bn-host { flex: none; width: 78px; padding: 4px; display: flex; flex-direction: column; gap: 3px; color: #f5f2ea; text-align: center; background: transparent; border: 2px solid transparent; border-radius: 9px; }
+.bn-host:hover, .bn-host:focus-visible { border-color: #ffc83d; background: #23262d; outline: none; }
+.bn-host:disabled { opacity: .55; cursor: default; }
+.bn-host-pic { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 5 / 7; border-radius: 5px; background: #30343d; }
+.bn-host-pic img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; }
+.bn-host-pic b { position: absolute; right: 2px; bottom: 2px; padding: 0 5px; border-radius: 5px; background: #0a0b0d; font-size: .74rem; line-height: 1.5; }
+.bn-host-name { font-size: .7rem; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bn-host em { font-size: .66rem; font-style: normal; color: #c4c7d0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn-table { display: none; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 8px; }
+.card.bn-can { box-shadow: 0 0 0 2px #ffc83d; }
+
+.card .bn-loose {
+    position: absolute; z-index: 8; left: 3px; top: 3px; max-width: calc(100% - 6px); display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px;
+    color: #f5f2ea; background: #191b20; border: 1px dashed #969aa6; border-radius: 6px; font: 700 .6rem/1.35 var(--font-body); white-space: nowrap;
+}
+.card .bn-loose .icon { width: 10px; height: 10px; flex: none; }
+.card button.bn-loose { cursor: pointer; }
+.card button.bn-loose:hover { border: 1px solid #ffc83d; color: #ffc83d; }
+
+/* Um jogador por vez (celular): folha presa embaixo */
+body.tq-one .bn-pick { left: 0; right: 0; bottom: 0; transform: none; width: auto; min-width: 0; max-width: none; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); z-index: 2500; }
+body.tq .bn-table { display: flex; min-height: 44px; }
+body.tq .bn-later { min-height: 44px; }
+body.tq .bn-pick.is-table .bn-hosts { display: none; }
+body.tq .card .bn-loose { padding: 4px 6px; }
+
+/* Poder e resistencia de agora, no canto onde a carta traz o numero impresso */
+.card .bn-pt {
+    position: absolute; z-index: 9; right: 1px; bottom: 1px; min-width: 2.6em; padding: 1px 5px; text-align: center; cursor: pointer;
+    color: #ffc83d; background: #0a0b0d; border: 1px solid #ffc83d; border-radius: 6px; font: 800 .86rem/1.3 var(--font-body);
+    font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, .7);
+}
+.card .bn-pt.is-open { color: #f5f2ea; border: 1px dashed #f5f2ea; }
+.card .bn-pt.is-long { padding: 1px 3px; font-size: .72rem; }
+.card .bn-pt.is-nc { max-width: calc(100% - 2px); color: #f5f2ea; border-color: #6a707d; font-size: .58rem; font-weight: 700; cursor: default; }
+.card.tapped .bn-pt { transform: rotate(-90deg) translateX(100%); transform-origin: 100% 100%; }
+.card.bn-sized .counters { right: auto; left: 2px; align-items: flex-start; }
+.card.bn-sized .token-pt { visibility: hidden; }
+
+.bn-why { padding: 10px 12px; color: #f5f2ea; background: #191b20; font-family: var(--font-body); text-align: left; }
+.bn-why p { margin: 0; }
+.bn-why-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: .84rem; font-weight: 600; }
+.bn-why-total b { font-size: 1.15rem; font-weight: 800; color: #ffc83d; font-variant-numeric: tabular-nums; }
+.bn-why-total b:only-child { color: #f5f2ea; font-size: .95rem; }
+.bn-why-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 4px; font-size: .8rem; line-height: 1.35; }
+.bn-why-line b { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bn-why-line i { font-style: normal; color: #c4c7d0; }
+.card-hover-preview .bn-why { width: 0; min-width: 100%; box-sizing: border-box; }
+#bnModalWhy { width: min(340px, 86vw); margin: 10px auto 0; border-radius: 10px; overflow: hidden; }
+.tq-sheet .bn-why { margin: 8px 0; border: 1px solid #50555f; border-radius: 10px; }
+
+.bn-panel { position: fixed; z-index: 2600; width: 300px; padding: 12px; color: #f5f2ea; background: #191b20; border: 2px solid #050506; border-radius: 13px; box-shadow: 4px 4px 0 #050506; font-family: var(--font-body); }
+.bn-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: .95rem; line-height: 1.3; }
+.bn-panel button { font: inherit; font-size: .84rem; font-weight: 600; min-height: 36px; padding: 0 12px; color: #f5f2ea; background: #23262d; border: 1px solid #6a707d; border-radius: 9px; cursor: pointer; }
+.bn-panel button:hover { background: #30343d; }
+.bn-panel button.is-main { color: #14151a; background: #ffc83d; border-color: #ffc83d; }
+.bn-panel button.is-on { border-color: #ffc83d; color: #ffc83d; }
+.bn-panel .bn-x { min-height: 28px; width: 28px; padding: 0; display: grid; place-items: center; background: transparent; border-color: transparent; }
+.bn-panel .bn-x .icon { width: 14px; height: 14px; }
+.bn-panel .bn-why { padding: 8px 0; }
+.bn-hint { margin: 4px 0 8px; padding-top: 10px; border-top: 1px solid #50555f; font-size: .8rem; color: #c4c7d0; }
+.bn-step { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.bn-step span { flex: 1; font-size: .84rem; font-weight: 600; }
+.bn-step button { width: 38px; padding: 0; display: grid; place-items: center; }
+.bn-step button .icon { width: 13px; height: 13px; }
+.bn-panel input[type=number], .bn-panel input[type=text] { min-height: 36px; padding: 0 8px; color: #f5f2ea; background: #0a0b0d; border: 1px solid #6a707d; border-radius: 9px; font: 700 16px var(--font-body); }
+.bn-panel input[type=number] { width: 58px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.bn-panel input[type=number]::-webkit-inner-spin-button { appearance: none; }
+.bn-panel input:focus-visible { outline: 2px solid #ffc83d; outline-offset: 0; }
+.bn-turn { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: .84rem; cursor: pointer; }
+.bn-turn input { width: 18px; height: 18px; accent-color: #ffc83d; }
+.bn-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.bn-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.bn-options button { display: inline-flex; align-items: center; gap: 6px; }
+.bn-type { display: flex; gap: 6px; margin-top: 10px; }
+.bn-type input { flex: 1; min-width: 0; font-weight: 500; }
+.bn-type input::placeholder { font-size: .8rem; color: #969aa6; }
+body.tq-one .bn-panel { left: 0; right: 0; bottom: 0; width: auto; max-height: 80vh; overflow-y: auto; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); border-width: 2px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); }
+body.tq .bn-panel button { min-height: 44px; }
+body.tq .bn-step button { width: 48px; }
+body.tq .bn-panel .bn-x { width: 44px; }
+body.tq .card .bn-pt { pointer-events: none; padding: 0 3px; font-size: .78rem; }

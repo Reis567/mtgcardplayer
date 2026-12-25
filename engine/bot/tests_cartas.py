@@ -1079,7 +1079,7 @@ class PermanentReadingTests(SimpleTestCase):
         self.assertEqual((state.attach_base, state.attach_strip, state.attach_lock,
                           state.attach_keywords), ((9, 9), False, False, ('flying', 'first strike', 'trample', 'haste')))
         odd = C.read('Teste', 'Enchantment — Aura',
-                     'Enchant creature\nEnchanted creature gets +1/+1 for each creature card in your graveyard.', '{G}', 1)
+                     'Enchant creature\nEnchanted creature gets +1/+1 for each spell cast this turn.', '{G}', 1)
         self.assertEqual((odd.playable, len(odd.unread)), (False, 1))
         pacifism = C.read('Pacifism', 'Enchantment — Aura', "Enchant creature\nEnchanted creature can't attack or block.", '{1}{G}', 2)
         self.assertEqual((pacifism.attach_lock, pacifism.attach_pacify), (True, True))
@@ -1228,6 +1228,87 @@ class PermanentTableTests(BotTableBase):
         self.assertEqual(self.zone(aura), 'battlefield')
         perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(elf.id))
         self.assertEqual((perm.power, perm.toughness), (3, 3))      # a propria aura e o Sol Ring
+
+    # ---- a conta e uma so (engine/stats.py): o numero da carta na mesa e o que o bot usa, e nada soma duas vezes
+    def shown(self):
+        from .view import field_stats
+        game = self.fresh_game()
+        objects = list(GameObject.objects.filter(game=game).exclude(zone='library').select_related('card'))
+        players = [{'seat_position': gp.seat_position, 'life': gp.life, 'is_alive': gp.is_alive} for gp in game.players.all()]
+        return field_stats(game, game.table_state, objects, {obj.card_id: obj.card for obj in objects if obj.card_id},
+                           {gp.id: gp.seat_position for gp in game.players.all()}, players)
+
+    def size(self, obj):
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(obj.id))
+        shown = self.shown().get(str(obj.id)) or {}
+        if 'p' in shown:
+            self.assertEqual((shown['p'], shown['t']), (perm.power, perm.toughness))
+        return perm.power, perm.toughness
+
+    def test_escolha_do_bot_aparece_na_mesa_e_a_da_mesa_manda(self):
+        self.start(0)
+        banner = self.real(self.bot, 'Patchwork Banner', 'battlefield')
+        elf = self.real(self.bot, 'Llanowar Elves', 'battlefield')
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        E.note_choice(self.game.id, self.bot.seat_position, banner.id, 'Elf')
+        self.assertEqual(self.shown()[str(banner.id)]['pick'], 'Elf')
+        self.assertEqual((self.size(elf), self.size(bear)), ((2, 2), (2, 2)))
+        game = self.fresh_game()
+        game.table_state = {**game.table_state, 'pt_choice': {str(banner.id): 'Bear'}}
+        game.save()
+        self.assertEqual((self.size(elf), self.size(bear)), ((1, 1), (3, 3)))
+
+    def test_tipo_escolhido_com_palavras_e_com_quem_vira_do_tipo(self):
+        self.start(0)
+        elf = self.real(self.bot, 'Llanowar Elves', 'battlefield')
+        robots = [self.real(self.bot, 'Adaptive Automaton', 'battlefield') for _ in range(2)]
+        for robot in robots:
+            E.note_choice(self.game.id, self.bot.seat_position, robot.id, 'Elf')
+        self.assertEqual([self.size(obj) for obj in (elf, *robots)], [(3, 3), (3, 3), (3, 3)])   # cada um da +1 aos outros
+        chronicle = self.real(self.bot, 'Chronicle of Victory', 'battlefield')
+        E.note_choice(self.game.id, self.bot.seat_position, chronicle.id, 'Elf')
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(elf.id))
+        self.assertEqual((perm.power, perm.toughness, perm.has('first strike'), perm.has('trample')), (5, 5, True, True))
+
+    def test_hino_de_um_tipo_soma_uma_vez_e_da_as_palavras(self):
+        self.start(0)
+        goblin = GameObject.objects.create(game=self.game, card=make_card('Mons\'s Goblin Raiders', 'Creature — Goblin', '{R}', '', '1', '1'),
+                                           owner=self.bot, controller=self.bot, zone='battlefield')
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        for name, text in (('Goblin Chieftain', 'Haste\nOther Goblin creatures you control get +1/+1 and have haste.'),
+                           ('Goblin Warchief', 'Goblin spells you cast cost {1} less to cast.\nGoblins you control have haste.')):
+            with self.subTest(name=name):
+                lord = GameObject.objects.create(game=self.game, card=make_card(name, 'Creature — Goblin', '{1}{R}{R}', text, '2', '2'),
+                                                 owner=self.bot, controller=self.bot, zone='battlefield')
+                view = read_table(self.fresh_game(), me=self.bot.seat_position)
+                self.assertEqual((self.size(goblin), view.perm(str(goblin.id)).has('haste'), view.perm(str(bear.id)).has('haste')),
+                                 ((2, 2) if name == 'Goblin Chieftain' else (1, 1), True, False))
+                lord.delete()
+
+    def test_classe_nao_da_palavra_de_um_nivel_que_talvez_nao_valha(self):
+        self.start(0)
+        bear = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        GameObject.objects.create(
+            game=self.game, owner=self.bot, controller=self.bot, zone='battlefield',
+            card=make_card('Ninja Teen', 'Enchantment — Class', '{1}{B}', '(Gain the next level as a sorcery to add its ability.)\n'
+                           '{1}{B}: Level 2\nCreatures you control get +1/+0 and have menace.'))
+        perm = read_table(self.fresh_game(), me=self.bot.seat_position).perm(str(bear.id))
+        self.assertEqual((perm.power, perm.has('menace')), (2, False))
+
+    def test_aura_que_muda_a_base_deixa_marcador_e_outra_aura_somarem(self):
+        from game.models import Game
+        self.start(0)
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield', counters={'+1/+1': 2})
+        mutation = self.real(self.bot, 'Darksteel Mutation', 'battlefield')
+        glitters = self.real(self.me, 'All That Glitters', 'battlefield')
+        game = Game.objects.get(id=self.game.id)
+        game.table_state = {**game.table_state, 'attach': {str(mutation.id): str(wurm.id)}}
+        game.save()
+        self.assertEqual(self.size(wurm), (2, 3))                   # base 0/1 e dois marcadores
+        game.table_state = {**game.table_state, 'attach': {str(mutation.id): str(wurm.id), str(glitters.id): str(wurm.id)}}
+        game.save()
+        # Mais a propria All That Glitters e o Craw Wurm, que a Darksteel Mutation transformou em artefato
+        self.assertEqual(self.size(wurm), (4, 5))
 
 
 # ==================================================================== bloco 3: habilidades ativadas e gatilhos
@@ -1821,3 +1902,20 @@ class ExtraManaTests(BotTableBase):
                 wallet = mana.Wallet(game, self.bot, found=known)
                 self.assertEqual(wallet.capacity, 2)
                 self.assertIsNotNone(wallet.payable(spell))
+
+    def test_exotic_orchard_e_reflecting_pool_ficam_com_o_autopay(self):
+        from . import mana
+        for name, who in (('Exotic Orchard', 'color that a land an opponent controls'), ('Reflecting Pool', 'type that a land you control')):
+            with self.subTest(name=name):
+                self.start(1)
+                self.lands(self.me, 1)
+                GameObject.objects.create(
+                    game=self.game, owner=self.bot, controller=self.bot, zone='battlefield',
+                    card=make_card(name, 'Land', '', '{T}: Add one mana of any %s could produce.' % who))
+                spell = GameObject.objects.create(game=self.game, card=make_card('Dois', 'Creature — Elf', '{G}{G}', '', '1', '1'),
+                                                  owner=self.bot, controller=self.bot, zone='hand')
+                wallet = mana.Wallet(self.fresh_game(), self.bot)
+                self.assertEqual((wallet.capacity, wallet.extras), (2, []))
+                plan = wallet.payable(spell)
+                self.assertIsNotNone(plan)
+                self.assertFalse(plan.get('bot_prep'))

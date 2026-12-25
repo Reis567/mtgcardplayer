@@ -1,5 +1,5 @@
 from django.urls import path
-from . import builder, views
+from . import builder, hand, views
 
 urlpatterns = [
     path('', views.DeckListView.as_view(), name='deck_list'),
@@ -16,6 +16,7 @@ urlpatterns = [
     path('builder/api/save/', builder.BuilderSaveView.as_view(), name='deck_builder_save'),
     path('builder/api/partners/', builder.BuilderPartnersView.as_view(), name='deck_builder_partners'),
     path('analyzer/<uuid:deck_id>/', views.DeckAnalyzerView.as_view(), name='deck_analyzer'),
+    path('teste-de-mao/', hand.HandTestView.as_view(), name='hand_test'),   # PAGINAS
     path('mana-base/', views.ManaBaseGeneratorView.as_view(), name='mana_base_generator'),
     path('compare/', views.CardComparatorView.as_view(), name='card_comparator'),
     path('<uuid:deck_id>/', views.DeckDetailView.as_view(), name='deck_detail'),

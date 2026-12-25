@@ -6,7 +6,7 @@ Para pagar de verdade, usa as acoes da mesa `autopay_preview` e `autopay_confirm
 da tela do jogador: o servidor recalcula, confere e aplica tudo de uma vez.
 
 O que o Auto-Pay deixa para o jogador ativar a mao (terreno de filtro, "{1}, {T}: uma mana de
-qualquer cor", Exotic Orchard, cor escolhida ao entrar) o bot ativa sozinho ANTES de pagar: vira
+qualquer cor", cor ou tipo escolhido ao entrar) o bot ativa sozinho ANTES de pagar: vira
 o terreno (e a fonte que paga a ativacao), poe a mana na reserva dele e so entao chama o
 Auto-Pay, que gasta a reserva. Isso so entra na conta quando o plano normal nao paga a carta.
 """
@@ -39,28 +39,6 @@ def _option_colors(options):
     return {color for option in options for color in option.mana if color in C.COLORS}
 
 
-def opponent_land_colors(game, game_player):
-    """Cores que os terrenos dos oponentes geram (para Exotic Orchard e Fellwar Stone)."""
-    from game.models import GameObject
-    identities = {}
-    colors = set()
-    for obj in GameObject.objects.filter(game=game, zone='battlefield').exclude(
-            controller=game_player).select_related('card', 'controller__deck__commander',
-                                                   'controller__deck__partner_commander'):
-        if obj.is_face_down or obj.controller_id is None:
-            continue
-        name, type_line, text, _ = T.object_face(obj)
-        if not SRC.is_land_type(type_line):
-            continue
-        if obj.controller_id not in identities:
-            try:
-                identities[obj.controller_id] = T.commander_identity(obj.controller)
-            except Exception:
-                identities[obj.controller_id] = ()
-        colors |= _option_colors(SRC.read_card(name, type_line, text, {'identity': identities[obj.controller_id]}).options)
-    return colors
-
-
 def chosen_colors(game, seat):
     """{id da permanente: cor} que o bot escolheu quando ela entrou."""
     from .view import bot_state
@@ -76,7 +54,7 @@ def extra_sources(game, game_player, found):
         return []
     known = {source.id: source for source in found['sources']}
     extras = []
-    theirs = chosen = None
+    chosen = None
     for obj in GameObject.objects.filter(game=game, controller=game_player, zone='battlefield',
                                          is_tapped=False).select_related('card').order_by('id'):
         if obj.is_face_down:
@@ -88,6 +66,8 @@ def extra_sources(game, game_player, found):
         if source is not None and source.blocked:
             continue
         for ability in info.extra_mana:
+            if ability.kind in ('opponents', 'mine'):
+                continue          # Exotic Orchard e Reflecting Pool: o Auto-Pay ja le e paga com elas
             if source is not None and not source.auto and ability.kind != 'chosen':
                 continue          # so a cor escolhida: o Auto-Pay a deixa de fora por nao saber a cor, e o bot anotou qual e
             if ability.kind == 'fixed':
@@ -101,16 +81,6 @@ def extra_sources(game, game_player, found):
                     chosen = chosen_colors(game, game_player.seat_position)
                 color = chosen.get(str(obj.id))
                 outputs = ((color,),) if color in C.COLORS else ()
-            elif ability.kind == 'opponents':
-                if theirs is None:
-                    theirs = opponent_land_colors(game, game_player)
-                outputs = tuple((color,) for color in C.COLORS if color in theirs)
-            elif ability.kind == 'mine':
-                mine = set()
-                for other in found['sources']:
-                    if other.kind == 'land' and other.id != str(obj.id):
-                        mine |= _option_colors(other.options)
-                outputs = tuple((color,) for color in C.COLORS if color in mine)
             elif ability.kind == 'tribe':
                 if chosen is None:
                     chosen = chosen_colors(game, game_player.seat_position)

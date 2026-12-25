@@ -79,6 +79,12 @@ def setup_game(game):
     )
 
 
+def game_gone(request):
+    """PAGINAS: a mesa, o resumo ou o replay de uma partida que nao existe mais (apagada, ou
+    passou do prazo da faxina): uma tela que explica, no lugar do erro 404 seco."""
+    return render(request, 'game/game_gone.html', status=404)
+
+
 # PAGINAS: partida contra a maquina so abre para quem joga nela (mesa, resumo e replay)
 SOLO_STRANGER = 'Essa partida contra a máquina é de outro jogador.'
 
@@ -191,7 +197,9 @@ class GameView(View):
         if not player:
             return redirect('login')
 
-        game = get_object_or_404(Game, id=game_id)
+        game = Game.objects.filter(id=game_id).first()
+        if game is None:   # PAGINAS: partida apagada
+            return game_gone(request)
         game_player = GamePlayer.objects.filter(game=game, player=player).first()
 
         refused = solo_stranger(request, game, game_player)   # PAGINAS: solo nao tem plateia
@@ -623,6 +631,55 @@ class GameCloseView(View):
         return redirect(_safe_next(request, '/lobby/'))
 
 
+class GameDeleteView(View):
+    """PAGINAS: "Apagar partida" de uma partida em andamento (so quem esta sentado nela).
+
+    O que acontece depende de haver mais gente na partida (game/history.py, delete_mode):
+    sozinho, de teste ou contra a maquina, ela some na hora; partida que conta com outras
+    pessoas e encerrada e sai do historico de todos, com um dia para quem jogou devolver.
+    """
+
+    def post(self, request, game_id):
+        from .history import (DELETE_DAY, KEEP_HOURS, delete_mode, delete_now, purge_time,
+                              remove_from_history)
+
+        player = get_current_player(request)
+        if not player:
+            return redirect('login')
+        back = _safe_next(request, '/lobby/')
+        game = Game.objects.filter(id=game_id).first()
+        if game is None:
+            messages.info(request, 'Essa partida já tinha sido apagada.')
+            return redirect(back)
+        seat = GamePlayer.objects.filter(game=game, player=player).select_related('player').first()
+        if not seat:
+            messages.error(request, 'Só quem está na partida pode apagá-la.')
+            return redirect(back)
+        mode = delete_mode(game, seat)
+        if not mode:
+            messages.error(request, 'Essa partida já foi encerrada. Para tirá-la do histórico, abra o resumo dela.')
+            return redirect(back)
+
+        if mode == DELETE_DAY:
+            close_game(game, seat)
+            ok, error = remove_from_history(game, player)
+            if not ok:
+                messages.error(request, error)
+                return redirect(back)
+            request.session[HISTORY_NOTICE_KEY] = str(game.id)
+            due = purge_time(game)
+            until = timezone.localtime(due).strftime('%d/%m às %H:%M') if due else f'daqui a {KEEP_HOURS} horas'
+            messages.success(request, 'Partida apagada: encerrada e fora do histórico de todos. '
+                             f'Quem jogou pode devolvê-la pelo perfil até {until}; depois ela some de vez.')
+            return redirect(back)
+
+        if delete_now(game, player.nickname):
+            messages.success(request, 'Partida apagada de vez.')
+        else:
+            messages.info(request, 'Essa partida já tinha sido encerrada ou apagada.')
+        return redirect(back)
+
+
 # PAGINAS: aviso com "Desfazer" que aparece logo depois de tirar uma partida do historico.
 # Fica na sessao ate a proxima pagina que sabe mostra-lo (perfil, resumo da partida, inicio).
 HISTORY_NOTICE_KEY = 'history_removed'
@@ -727,7 +784,9 @@ class GameSummaryView(View):
         if not player:
             return redirect('login')
 
-        game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
+        game = Game.objects.select_related('winner__player').filter(id=game_id).first()
+        if game is None:   # PAGINAS: partida apagada
+            return game_gone(request)
         seats = list(game.players.select_related(
             'player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
         refused = solo_stranger(request, game, next((seat for seat in seats if seat.player_id == player.id), None))
@@ -896,7 +955,9 @@ class GameReplayView(View):
         if not player:
             return redirect('login')
 
-        game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
+        game = Game.objects.select_related('winner__player').filter(id=game_id).first()
+        if game is None:   # PAGINAS: partida apagada
+            return game_gone(request)
         seats = list(game.players.select_related('player', 'deck__commander'))
         refused = solo_stranger(request, game, next((seat for seat in seats if seat.player_id == player.id), None))
         if refused:   # PAGINAS: replay de partida contra a maquina so para quem jogou
