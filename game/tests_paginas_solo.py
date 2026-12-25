@@ -243,3 +243,142 @@ class SoloIsPrivateTests(SoloBase):
         real, _ = make_game([(self.ana, self.deck_a)])
         self.assertIsNone(watcher(self.game, self.bia))
         self.assertEqual(watcher(real, self.bia), {'id': str(self.bia.id), 'name': 'Bia'})
+
+
+class SoloSummaryTests(SoloBase):
+    """Item 3: o resumo da partida contra a maquina e o "Jogar de novo"."""
+
+    def setUp(self):
+        super().setUp()
+        self.game = self.solo()
+        self.url = reverse('game_summary', args=[self.game.id])
+        self.again = reverse('game_solo_again', args=[self.game.id])
+        self.login(self.ana)
+
+    def solo_games(self):
+        return Game.objects.filter(kind='solo').exclude(id=self.game.id)
+
+    def test_resumo_diz_contra_a_maquina_o_nivel_de_cada_bot_e_que_o_jogador_ganhou(self):
+        Game.objects.filter(id=self.game.id).update(turn_number=9)
+        finish(self.game, self.seat(self.game))
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        solo = response.context['solo']
+        self.assertEqual([(bot.player.nickname, bot.bot_level) for bot in solo['bots']],
+                         [('Bot Médio', 'Médio'), ('Bot Hard', 'Hard')])
+        self.assertTrue(solo['human_won'])
+        self.assertIsNone(solo['bot_won'])
+        self.assertContains(response, 'Partida contra a máquina')
+        self.assertContains(response, 'Ana venceu a máquina')
+        self.assertContains(response, 'em 9 turnos')
+        self.assertContains(response, '<em>nível Médio</em>')
+        self.assertContains(response, '<em>nível Hard</em>')
+        self.assertContains(response, 'Assento 3 &middot; nível Hard')      # no cartao do assento
+        self.assertContains(response, 'Não entra no histórico nem nas estatísticas')
+        self.assertContains(response, 'id="soloAgain"')
+        self.assertContains(response, 'Jogar de novo')
+        self.assertContains(response, 'Trocar oponentes')
+        self.assertContains(response, '%s?deck=%s' % (reverse('solo_new'), self.deck_a.id))
+        self.assertContains(response, reverse('game_replay', args=[self.game.id]))
+        self.assertNotContains(response, 'Tirar do histórico')
+
+    def test_resumo_quando_um_bot_ganha(self):
+        finish(self.game, self.seat(self.game, 2))
+        response = self.client.get(self.url)
+        solo = response.context['solo']
+        self.assertFalse(solo['human_won'])
+        self.assertEqual(solo['bot_won'].player.nickname, 'Bot Hard')
+        self.assertContains(response, 'Bot Hard venceu</strong>')
+        self.assertContains(response, 'Bot de nível Hard, com')
+        self.assertNotContains(response, 'venceu a máquina')
+        self.assertContains(response, 'id="soloAgain"')
+
+    def test_em_andamento_ainda_nao_ha_jogar_de_novo(self):
+        response = self.client.get(self.url)
+        self.assertNotContains(response, 'id="soloAgain"')
+        self.assertNotContains(response, 'Trocar oponentes')
+        self.assertContains(response, 'Voltar para a mesa')
+        self.assertContains(response, '<em>nível Médio</em>')
+
+    def test_encerrada_sem_vencedor_tambem_oferece_jogar_de_novo(self):
+        finish(self.game)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'Encerrada sem vencedor')
+        self.assertContains(response, 'id="soloAgain"')
+        self.assertContains(response, 'Trocar oponentes')
+
+    def test_partida_normal_nao_ganha_nada_do_modo_solo(self):
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa de verdade')
+        finish(real, seats[0])
+        response = self.client.get(reverse('game_summary', args=[real.id]))
+        self.assertIsNone(response.context['solo'])
+        self.assertNotContains(response, 'Jogar de novo')
+        self.assertNotContains(response, 'a máquina')
+        self.assertContains(response, 'Ana venceu</strong>')
+        self.assertContains(response, '2 jogadores')
+
+    def test_replay_da_partida_solo_encerrada_abre_para_quem_jogou(self):
+        finish(self.game, self.seat(self.game))
+        self.assertEqual(self.client.get(reverse('game_replay', args=[self.game.id])).status_code, 200)
+
+    def test_jogar_de_novo_cria_outra_partida_com_o_mesmo_deck_e_os_mesmos_oponentes(self):
+        from game.models import GameObject
+        table = dict(self.game.table_state)
+        table['bot'] = dict(table['bot'], speed='fast')
+        Game.objects.filter(id=self.game.id).update(table_state=table)
+        finish(self.game, self.seat(self.game))
+        response = self.client.post(self.again)
+        new = self.solo_games().get()
+        self.assertRedirects(response, reverse('game_play', args=[new.id]), fetch_redirect_response=False)
+        self.assertEqual((new.kind, new.status), ('solo', 'active'))
+        before = list(self.game.players.select_related('player').order_by('seat_position'))
+        after = list(new.players.select_related('player').order_by('seat_position'))
+        self.assertEqual(after[0].player_id, self.ana.id)
+        self.assertEqual([(seat.player.bot_level, seat.deck_id) for seat in after],
+                         [(seat.player.bot_level, seat.deck_id) for seat in before])
+        self.assertEqual([seat.player.bot_level for seat in after[1:]], ['medio', 'hard'])
+        self.assertEqual(new.table_state['bot']['speed'], 'fast')
+        for seat in after:      # a mesa abre pronta: mao inicial comprada
+            self.assertEqual(GameObject.objects.filter(game=new, owner=seat, zone='hand').count(), 7)
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.status, 'finished')      # a antiga fica como estava
+
+    def test_clique_duplo_em_jogar_de_novo_abre_uma_partida_so(self):
+        finish(self.game, self.seat(self.game))
+        first = self.client.post(self.again)
+        second = self.client.post(self.again)
+        self.assertEqual(self.solo_games().count(), 1)
+        self.assertEqual(first['Location'], second['Location'])
+
+    def test_deck_do_jogador_fora_do_ar_manda_escolher_outro(self):
+        finish(self.game, self.seat(self.game))
+        type(self.deck_a).objects.filter(id=self.deck_a.id).update(is_archived=True)
+        response = self.client.post(self.again)
+        self.assertRedirects(response, reverse('solo_new'), fetch_redirect_response=False)
+        self.assertEqual(self.solo_games().count(), 0)
+        self.assertContains(self.client.get(reverse('solo_new')), 'não está mais disponível')
+
+    def test_deck_de_bot_fora_do_ar_e_sorteado_de_novo(self):
+        finish(self.game, self.seat(self.game))
+        type(self.deck_b).objects.filter(id=self.deck_b.id).update(is_valid=False)
+        response = self.client.post(self.again)
+        new = self.solo_games().get()
+        self.assertRedirects(response, reverse('game_play', args=[new.id]), fetch_redirect_response=False)
+        decks = set(new.players.filter(player__is_bot=True).values_list('deck_id', flat=True))
+        self.assertEqual(decks, {self.deck_a.id})      # o unico deck valido que sobrou
+
+    def test_jogar_de_novo_da_partida_de_outro_jogador_e_recusado(self):
+        finish(self.game, self.seat(self.game))
+        self.login(self.bia)
+        response = self.client.post(self.again)
+        self.assertRedirects(response, reverse('lobby_list'), fetch_redirect_response=False)
+        self.assertEqual(self.solo_games().count(), 0)
+
+    def test_jogar_de_novo_so_existe_para_partida_contra_a_maquina(self):
+        real, seats = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)])
+        finish(real, seats[0])
+        self.assertEqual(self.client.post(reverse('game_solo_again', args=[real.id])).status_code, 404)
+        self.assertEqual(self.solo_games().count(), 0)
+        # e pelo endereco (GET) so volta para o resumo
+        response = self.client.get(self.again)
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
