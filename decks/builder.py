@@ -299,7 +299,7 @@ class DeckBuilderView(View):
         deck = None
         deck_id = parse_uuid(request.GET.get('deck'))
         if deck_id:
-            deck = Deck.objects.filter(id=deck_id, owner=player, is_archived=False).select_related(
+            deck = Deck.commanders().filter(id=deck_id, owner=player, is_archived=False).select_related(
                 'commander', 'partner_commander').first()
             if deck is None:
                 context['error'] = 'Esse deck não existe ou não é seu.'
@@ -523,7 +523,7 @@ class BuilderSaveView(View):
             deck = None
             deck_id = parse_uuid(data.get('deck'))
             if deck_id:
-                deck = Deck.objects.filter(id=deck_id, owner=player, is_archived=False).first()
+                deck = Deck.commanders().filter(id=deck_id, owner=player, is_archived=False).first()
                 if deck is None:
                     return JsonResponse({'error': 'Esse deck não existe ou não é seu.'}, status=404)
                 if deck.commander_id != commander.id and deck.commander.name != commander.name:

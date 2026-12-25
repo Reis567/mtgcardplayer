@@ -451,13 +451,13 @@ class CardDetailView(View):
 
         # Decks que usam esta carta, em qualquer impressao (a pagina aberta pelo nome
         # mostra a principal, e o deck pode ter outra), um deck por vez
-        from decks.models import DeckCard
+        from decks.models import Deck, DeckCard
         if card.oracle_id:
             same_card = Q(card__oracle_id=card.oracle_id)
         else:
             same_card = Q(card__name=card.name, card__oracle_id__isnull=True)
         decks_using, seen = [], set()
-        rows = DeckCard.objects.filter(same_card, deck__is_archived=False).select_related(
+        rows = DeckCard.objects.filter(same_card, deck__in=Deck.visible()).select_related(
             'deck', 'deck__owner', 'deck__commander').order_by('-deck__updated_at', 'deck_id', 'id')
         for row in rows[:400]:
             if row.deck_id not in seen:

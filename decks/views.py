@@ -288,7 +288,7 @@ class DeckDetailView(View):
             return redirect('login')
 
         # Permitir visualizar qualquer deck
-        deck = get_object_or_404(Deck, id=deck_id)
+        deck = get_object_or_404(Deck.commanders(), id=deck_id)
         # BOARDS: as três listas vêm numa consulta só; daqui em diante `deck_cards` é só a principal
         every_card = list(deck.all_cards.select_related('card').order_by('card__name'))
         deck_cards = [dc for dc in every_card if dc.board == DeckCard.MAIN]
@@ -497,7 +497,7 @@ class DeckDetailView(View):
             return redirect('login')
 
         # Apenas o dono pode deletar
-        deck = get_object_or_404(Deck, id=deck_id, owner=player, is_archived=False)
+        deck = get_object_or_404(Deck.commanders(), id=deck_id, owner=player, is_archived=False)
 
         if request.POST.get('action') == 'delete':
             name = deck.name
@@ -516,7 +516,7 @@ class DeckExportView(View):
         _player, denied = need_player(request)
         if denied:
             return denied
-        deck = get_object_or_404(Deck.objects.select_related('commander', 'partner_commander'), id=deck_id)
+        deck = get_object_or_404(Deck.commanders().select_related('commander', 'partner_commander'), id=deck_id)
 
         def on(name, default):
             return request.GET.get(name, default) not in ('0', '', 'false', 'off')
@@ -533,7 +533,7 @@ class DeckEditView(View):
         player = get_current_player(request)
         if not player:
             return redirect('login')
-        deck = get_object_or_404(Deck.objects.select_related('commander', 'partner_commander'), id=deck_id)
+        deck = get_object_or_404(Deck.commanders().select_related('commander', 'partner_commander'), id=deck_id)
         if deck.is_archived:
             messages.error(request, 'Este deck foi excluído e não pode mais ser editado.')
             return redirect('deck_detail', deck_id=deck.id)
@@ -571,7 +571,7 @@ class DeckEditView(View):
         player, denied = need_player(request)
         if denied:
             return denied
-        deck = Deck.objects.filter(id=deck_id, owner=player, is_archived=False).first()
+        deck = Deck.commanders().filter(id=deck_id, owner=player, is_archived=False).first()
         if deck is None:
             return JsonResponse({'error': 'Esse deck não existe ou não é seu.'}, status=404)
         data = json_body(request)
@@ -592,7 +592,7 @@ class DeckMoveView(View):
         player, denied = need_player(request)
         if denied:
             return denied
-        deck = Deck.objects.select_related('commander', 'partner_commander').filter(
+        deck = Deck.commanders().select_related('commander', 'partner_commander').filter(
             id=deck_id, owner=player, is_archived=False).first()
         if deck is None:
             return JsonResponse({'error': 'Esse deck não existe ou não é seu.'}, status=404)
@@ -680,7 +680,7 @@ class DeckAnalyzerView(View):
         if not context['player']:
             return redirect('login')
 
-        deck = get_object_or_404(Deck, id=deck_id)
+        deck = get_object_or_404(Deck.commanders(), id=deck_id)
         deck_cards = deck.cards.select_related('card').all()
 
         analysis = {
@@ -897,7 +897,7 @@ class ManaBaseGeneratorView(View):
 
         if deck_id:
             try:
-                deck = Deck.objects.filter(id=uuid.UUID(deck_id)).select_related('commander', 'partner_commander').first()
+                deck = Deck.commanders().filter(id=uuid.UUID(deck_id)).select_related('commander', 'partner_commander').first()
             except ValueError:
                 deck = None
             if deck and deck.commander:
