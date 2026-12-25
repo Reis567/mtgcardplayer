@@ -1357,6 +1357,20 @@ def _split_compound(sentence):
     return None
 
 
+# "You may X" no meio do texto: so para efeito que nunca faz mal a quem usa (o bot sempre diz sim)
+_MAY_KINDS = frozenset(['cheat', 'draw', 'draws', 'untap', 'tap', 'regrow', 'recur', 'tutor', 'fetch', 'counters', 'grow', 'gain', 'gains',
+                        'tokens', 'swarm', 'extra_land', 'scry', 'remove'])
+
+
+def _parse_may(sentence):
+    match = re.match(r'^you may (.+)$', sentence, re.I)
+    effect = parse_effect(match.group(1)) if match else None
+    if effect is None or effect.kind not in _MAY_KINDS or effect.riders or effect.cost:
+        return None
+    effect.optional = True
+    return effect
+
+
 def parse_sentences(sentences):
     """Lista de frases -> (efeitos, frases nao lidas)."""
     effects, unread = [], []
@@ -1374,7 +1388,7 @@ def parse_sentences(sentences):
             continue
         if re.match(r'^then ', sentence, re.I) and not re.match(r'^then shuffle', sentence, re.I):
             sentence = sentence[5:].strip()
-        effect = parse_effect(sentence)
+        effect = parse_effect(sentence) or _parse_may(sentence)
         if effect is not None:
             effects.append(effect)
             continue

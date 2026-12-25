@@ -1404,6 +1404,12 @@ class AbilityReadingTests(SimpleTestCase):
         trade = read('Springbloom Druid').etb[0]
         self.assertEqual((trade.kind, kinds(trade.riders), trade.optional), ('trade', ['sacrifice', 'fetch'], True))
 
+    def test_pode_no_meio_do_texto(self):
+        piper = read('Elvish Piper').abilities[0].effects[0]
+        self.assertEqual((piper.kind, piper.optional), ('cheat', True))
+        for text in ('Draw a card. You may discard a card.', 'Draw a card. You may lose 2 life.'):
+            self.assertFalse(C.read_text(text).ok)            # "pode" que custa alguma coisa: nao decide sozinho
+
     def test_so_aplica_o_que_le_inteiro(self):
         for text in ('Look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand.',
                      'You may sacrifice a creature. If you do, take an extra turn after this one.',
@@ -1743,6 +1749,15 @@ class AbilityTableTests(BotTableBase):
         self.play()
         self.assertEqual((self.zone(kogla), self.zone(spider)), ('battlefield', 'graveyard'))
         self.assertIn('lutou com Giant Spider', self.line('Kogla, the Titan Ape'))
+
+    def test_poe_criatura_da_mao_em_campo(self):
+        self.start(1)
+        self.real(self.bot, 'Elvish Piper', 'battlefield')
+        self.put(self.me, 'Craw Wurm', 'battlefield')
+        wurm = self.put(self.bot, 'Craw Wurm', 'hand')
+        self.play()
+        self.assertEqual(self.zone(wurm), 'battlefield')
+        self.assertIn('pôs Craw Wurm da mão em campo', self.used('Elvish Piper')[0])
 
     def test_adapta_uma_vez(self):
         self.eager()
