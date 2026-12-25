@@ -773,3 +773,60 @@ class ForcedEffectTests(BotTableBase):
         man.refresh_from_db()
         bear.refresh_from_db()
         self.assertEqual((man.zone, bear.zone), ('battlefield', 'hand'), self.texts(data__bot=True))
+
+
+class SmarterPlayTests(SimpleTestCase):
+    """Bonus ate o fim do turno so com ataque que compensa."""
+
+    def setUp(self):
+        from . import brains
+        from .tests import HardPlanTests
+        self.B, self.scene = brains, HardPlanTests
+        self.bom, self.hard = (brains.brain_for(level, random.Random(1)) for level in ('bom', 'hard'))
+
+    def overrun(self):
+        return self.scene.card('overrun', 'Overrun', 'Sorcery', 'Creatures you control get +3/+3 and gain trample until end of '
+                               'turn.', '{2}{G}{G}{G}', 5)
+
+    def value(self, brain, view, card, taps=()):
+        play = self.B.Play('cast', card, cost=card.info.cmc, taps=tuple(taps))
+        return brain.play_value(self.B.Context(view=view, plays=[play], capacity=9), play)
+
+    def test_bonus_de_grupo_espera_o_ataque_que_compensa(self):
+        card = self.overrun()
+        mine = [self.scene.creature('m%d' % index, 0, 2, 2) for index in range(3)]
+        for brain in (self.bom, self.hard):
+            # Uma 1/1 minha contra tres 5/5: o bonus nao abre ataque nenhum
+            weak = self.scene.table([self.scene.creature('m', 0, 1, 1)] + [self.scene.creature('o%d' % i, 1, 5, 5) for i in range(3)],
+                                    {0: 40, 1: 40}, hand=[card])
+            self.assertEqual(self.value(brain, weak, card), self.B.HOLD)
+            # Tres 2/2 e o oponente com 12 de vida e a mesa vazia: mata
+            kill = self.scene.table(mine, {0: 40, 1: 12}, hand=[card])
+            self.assertGreater(self.value(brain, kill, card), 500)
+
+    def test_bonus_pago_com_as_proprias_atacantes_nao_vale(self):
+        card = self.overrun()
+        mine = [self.scene.creature('m%d' % index, 0, 2, 2) for index in range(3)]
+        view = self.scene.table(mine, {0: 40, 1: 12}, hand=[card])
+        self.assertEqual(self.value(self.hard, view, card, taps=['m0', 'm1', 'm2']), self.B.HOLD)
+
+    def test_habilidade_de_bonus_so_com_ataque(self):
+        ripper = self.scene.card('ripper', 'Crypt Ripper', 'Creature - Shade', 'Haste\n{B}: This creature gets +1/+1 until end of turn.',
+                                 '{2}{B}{B}', 4, 2, 2)
+        ripper.zone, ripper.power, ripper.toughness = 'battlefield', 2, 2
+        (ability,) = [item for item in ripper.info.abilities if any(effect.kind == 'boost' for effect in item.effects)]
+        walls = [self.scene.creature('o%d' % i, 1, 5, 5) for i in range(3)]
+        for brain in (self.bom, self.hard):
+            play = self.B.Play('ability', ripper, cost=1, ability=ability)
+            stuck = self.scene.table([ripper] + walls, {0: 20, 1: 20})
+            self.assertLessEqual(brain.ability_value(stuck, play), 0)
+            open_road = self.scene.table([ripper], {0: 40, 1: 40})
+            self.assertGreater(brain.ability_value(open_road, play), 0)
+
+    def test_terreno_da_cor_que_falta_para_a_mao(self):
+        forest = self.scene.land('f', 0)
+        swamp = self.scene.card('s', 'Jungle Hollow', 'Land', '{T}: Add {B} or {G}.', '', 0)
+        mountain = self.scene.card('m', 'Mountain', 'Basic Land - Mountain', '({T}: Add {R}.)', '', 0)
+        murder = self.scene.card('x', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        view = self.scene.table([forest], {0: 40, 1: 40}, hand=[swamp, mountain, murder])
+        self.assertEqual(self.hard.choose_land(view, [mountain, swamp]).id, 's')

@@ -19,6 +19,7 @@
 
 Nenhum nivel olha a mao nem a biblioteca de ninguem (view.py so entrega a propria mao).
 """
+import copy
 import itertools
 import random
 import re
@@ -1149,6 +1150,43 @@ class Bom(Brain):
     suspects = 0.5            # peso da suspeita (mana aberta sem carta conhecida); o certo sempre pesa inteiro
     hold_rate = 1.0           # quanto da jogada que atrasa a anulacao guardada precisa compensar
 
+    BONUS_CARD = 2.0          # o ataque precisa melhorar isto para valer a carta de bonus
+
+    # ---- o que muda no ataque deste turno
+    def outlook(self, view, change=None, spent=(), extra=()):
+        """A nota do melhor ataque que da para fazer agora. change(perm): a criatura como ficaria (uma copia).
+        spent: ids que o pagamento vira. extra: criatura que entraria podendo atacar."""
+        view = copy.copy(view)
+        view.__dict__.pop('_wary', None)            # os duelos guardados sao das criaturas como estao
+        mine = [change(perm) if change else perm for perm in list(view.creatures(view.me)) + list(extra)]
+        ready = [perm for perm in mine if perm.can_attack and perm.id not in spent]
+        if not ready:
+            return 0.0
+        return max((self.plan_against(view, other, ready)[1] for other in view.opponents()), default=0.0)
+
+    def base_outlook(self, view):
+        if '_outlook' not in view.__dict__:
+            view.__dict__['_outlook'] = self.outlook(view)
+        return view.__dict__['_outlook']
+
+    @staticmethod
+    def bumped(perm, power=0, toughness=0, keywords=()):
+        made = copy.copy(perm)
+        made.power, made.toughness = perm.power + power, perm.toughness + toughness
+        made.keywords = frozenset(perm.keywords) | frozenset(keywords)
+        return made
+
+    def bonus_value(self, view, effect, spell, ids=None):
+        """Bonus ate o fim do turno: vale o que o ataque melhora, com as criaturas que o pagamento deixa de pe."""
+        idle = HOLD if spell else 0.0
+        if view.active_seat != view.me or view.phase != 'main1':
+            return idle
+        spent, extra = view.__dict__.get('_spending') or ((), ())
+        gain = self.outlook(view, lambda perm: self.bumped(perm, effect.power, effect.toughness, effect.keywords)
+                            if ids is None or perm.id in ids else perm, spent, extra) - self.base_outlook(view)
+        bar = self.BONUS_CARD if spell and not view.source_id else 0.0     # a habilidade ja desconta 0,3 em ability_value
+        return gain - bar if gain > bar else idle
+
     # ---- o que os outros mostraram
     def escapes(self, view, perm, how):
         return self.reads and memory.shielded(view, perm.seat, every=True, how=how)
@@ -1173,8 +1211,13 @@ class Bom(Brain):
     def play_value(self, ctx, play):
         """Alguem mostrou uma limpa-mesa que paga no proximo turno, e a minha mesa ja esta na frente: a proxima
         criatura fica na mao."""
-        value = super().play_value(ctx, play)
         info = play.perm.info
+        # O que o pagamento vira nao ataca; quem entra com impeto ataca junto
+        joins = (replace(play.perm, seat=ctx.view.me, tapped=False, fresh=False),) if (
+            play.kind == 'cast' and info.is_creature and 'haste' in info.keywords and not info.enters_tapped) else ()
+        ctx.view.__dict__['_spending'] = (frozenset(play.taps), joins)
+        value = super().play_value(ctx, play)
+        ctx.view.__dict__['_spending'] = None
         if value <= 0 or not self.reads or play.kind != 'cast' or not info.is_creature or play.perm.is_commander \
                 or info.is_mana_source or 'haste' in info.keywords:
             return value
@@ -1373,12 +1416,38 @@ class Bom(Brain):
         for perm in view.lands(view.me):
             have.update(perm.info.subtypes)
 
+        short = self.short_colors(view)
+
         def score(card):
             info = card.info
+            if short:
+                gives = sum(short.values()) if info.land_any else sum(short.get(color, 0) for color in info.land_colors)
+                return (gives, -int(info.enters_tapped) if view.hand_has_play else int(info.enters_tapped),
+                        len(set(info.subtypes) - have), -len(info.unread))
             new_types = len(set(info.subtypes) - have)
             # terreno que entra virado primeiro quando a mana do turno nao faria falta
             return (new_types, -int(info.enters_tapped) if view.hand_has_play else int(info.enters_tapped), -len(info.unread))
         return max(lands, key=score)
+
+    @staticmethod
+    def short_colors(view):
+        """{cor: peso} do que as cartas da mao e o comandante pedem e os meus terrenos ainda nao geram."""
+        have = {}
+        for perm in view.lands(view.me):
+            for color in ('WUBRG' if perm.info.land_any else perm.info.land_colors):
+                have[color] = have.get(color, 0) + 1
+        short = {}
+        for card in view.hand + [card for card in view.command if card.is_commander]:
+            if card.info.is_land or not card.info.playable:
+                continue
+            need = {}
+            for symbol in re.findall(r'\{([^}]+)\}', (card.info.mana_cost or '').split(' // ')[0]):
+                if symbol in 'WUBRG':
+                    need[symbol] = need.get(symbol, 0) + 1
+            for color, amount in need.items():
+                if amount > have.get(color, 0):
+                    short[color] = short.get(color, 0) + (2.0 if not have.get(color) else 1.0) / max(1, card.info.cmc)
+        return short
 
     def ramp_value(self, view):
         lands = len(view.lands(view.me))
@@ -1403,6 +1472,13 @@ class Bom(Brain):
         return self.shown_value(view, perm, value)
 
     def effect_value(self, view, effect, spell=True):
+        if effect.kind == 'pump' and effect.on == 'team':
+            return self.bonus_value(view, effect, spell)
+        if effect.kind == 'boost' and view.source_id and not effect.count and 'unblockable' not in effect.keywords:
+            from .effects import boost_targets
+            targets = boost_targets(self, view, effect, view.source_id)
+            if targets:
+                return self.bonus_value(view, effect, spell, {perm.id for perm in targets})
         if effect.kind == 'remove' and spell:
             options = self.removal_candidates(view, effect)
             if options:
