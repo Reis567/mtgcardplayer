@@ -513,8 +513,8 @@ class CardAutocompleteView(View):
             return JsonResponse({'results': [{
                 'id': entry['id'], 'name': entry['name'], 'mana_cost': entry['mana_cost'],
                 'type_line': entry['type_line'], 'image_small': (entry['image'] or '').replace('/normal/', '/small/'),
-                'color_identity': entry['identity'],
-            } for entry in commanders.suggest(q)]})
+                'color_identity': entry['identity'], 'note': note,
+            } for entry, note in commanders.suggest_why(q)]})
 
         # Uma linha por carta (so as impressoes principais), comecando pelos nomes que
         # abrem com o texto e, entre eles, pelas cartas mais jogadas. Os nomes saem do
