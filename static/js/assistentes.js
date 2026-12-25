@@ -457,6 +457,125 @@ const AS = (function () {
         return missing ? null : out;
     }
 
+    // ---------------------------------------------------------------- busca guiada na biblioteca
+    // "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle":
+    // a mesa abre a biblioteca de sempre so com o que serve, diz o que buscar e, ao tocar na carta, oferece
+    // o destino certo. Nunca prende: "Ver tudo" mostra o resto e as acoes de sempre continuam la.
+    let searching = null;     // {from, word, most, dest, left, text, all}
+    let searchHooked = false;
+
+    // A carta serve para a busca? Le so a linha de tipo (o texto "basic land" de Evolving Wilds nao conta)
+    function searchFits(card) {
+        const line = String(card.type_line || '').split(' // ')[0];
+        const words = line.replace('\u2014', ' ').split(/\s+/);
+        if (searching.most >= 0 && cardManaValue(card) > searching.most) return false;
+        let want = searching.word;
+        if (want === 'card') return true;
+        if (/^basic /.test(want)) {
+            if (!words.includes('Basic') || !words.includes('Land')) return false;
+            want = want.slice(6);
+            if (want === 'land') return true;
+        }
+        return want.split(/, or |,? or |, /).some(name => words.includes(name.charAt(0).toUpperCase() + name.slice(1)));
+    }
+
+    function searchDest() {
+        return { hand: 'Pôr na mão', battlefield: 'Pôr no campo', tapped: 'Pôr no campo virada', top: 'Embaralhar e pôr no topo' }[searching.dest] || 'Pôr no campo';
+    }
+
+    function drawSearchBanner() {
+        const modal = document.querySelector('#libraryViewerModal .modal-content');
+        let bar = document.getElementById('asSearch');
+        if (!searching || !modal) {
+            if (bar) bar.remove();
+            return;
+        }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'asSearch';
+            bar.className = 'as-search';
+            bar.addEventListener('click', e => {
+                if (!e.target.closest('[data-as="all"]')) return;
+                searching.all = !searching.all;
+                renderLibraryViewer();
+                drawSearchBanner();
+            });
+            modal.insertBefore(bar, document.getElementById('libraryViewerTools'));
+        }
+        const left = searching.left > 1 ? ` Faltam ${searching.left}.` : '';
+        bar.innerHTML = `${UI.icon('magnifying-glass')}<div><b>Busca de ${esc(searching.from)}</b>
+            <span>${esc(searching.text.charAt(0).toUpperCase() + searching.text.slice(1))}. Toque na carta e escolha “${esc(searchDest())}”.${left}</span></div>
+            ${searching.word === 'card' ? '' : `<button type="button" class="ap-mini" data-as="all">${searching.all ? 'Só as que servem' : 'Ver tudo'}</button>`}`;
+    }
+
+    function searchPick(cardId) {
+        if (!searching) return;
+        const dest = searching.dest;
+        // o lembrete que so pedia a busca sai da lista com a primeira carta escolhida
+        if (searching.rem) sendAction('reminder_done', { id: searching.rem.id, n: searching.rem.n });
+        searching.rem = null;
+        if (dest === 'top') {
+            // "then shuffle and put that card on top": fechar embaralha, e so depois a carta sobe
+            closeModal();
+            closeLibraryViewer();
+            sendAction('put_top', { object_id: cardId });
+            return;
+        }
+        moveFromLibrary(cardId, dest === 'hand' ? 'hand' : 'battlefield');
+        if (dest === 'tapped') sendAction('tap_card', { object_id: cardId });
+        searching.left -= 1;
+        if (searching.left > 0 && libraryViewerCards.some(searchFits)) return drawSearchBanner();
+        closeLibraryViewer();      // fecha e embaralha, como o texto manda
+    }
+
+    function hookSearch() {
+        if (searchHooked) return true;
+        if (![window.showLibraryViewerModal, window.showLibraryCardActions, window.closeLibraryViewer, window.moveFromLibrary,
+            window.organizeForViewer, window.cardManaValue].every(fn => typeof fn === 'function')) return false;
+        searchHooked = true;
+        const open = window.showLibraryViewerModal;
+        window.showLibraryViewerModal = function () {
+            open.apply(this, arguments);
+            if (searching) drawSearchBanner();
+        };
+        // so as cartas que servem, antes do filtro e da ordem que o jogador escolher nas ferramentas da janela
+        const organize = window.organizeForViewer;
+        window.organizeForViewer = function (cards, kind) {
+            const narrow = searching && kind === 'library' && !searching.all;
+            return organize.call(this, narrow ? cards.filter(searchFits) : cards, kind);
+        };
+        const actions = window.showLibraryCardActions;
+        window.showLibraryCardActions = function (cardId) {
+            actions.apply(this, arguments);
+            const holder = document.getElementById('modalActions');
+            if (!searching || !holder) return;
+            const go = document.createElement('button');
+            go.type = 'button';
+            go.className = 'action-btn as-search-go';
+            go.innerHTML = `${UI.icon('magnifying-glass')}<span>${esc(searchDest())} (busca de ${esc(searching.from)})</span>`;
+            go.addEventListener('click', () => searchPick(cardId));
+            holder.insertBefore(go, holder.firstChild);
+        };
+        const close = window.closeLibraryViewer;
+        window.closeLibraryViewer = function () {
+            searching = null;
+            drawSearchBanner();
+            return close.apply(this, arguments);
+        };
+        return true;
+    }
+
+    function startSearch(effect, from, rem) {
+        if (!online()) return;
+        if (!hookSearch()) {
+            showToast(`Agora é com você: ${effect.text}.`);
+            return;
+        }
+        searching = { from: from || 'carta', word: effect.word || 'card', dest: effect.dest || 'battlefield', rem: rem || null,
+            most: Number.isInteger(effect.most) ? effect.most : -1, all: false, left: Math.max(1, Number(effect.amount) || 1), text: effect.text || '' };
+        sendAction('view_library');
+    }
+
     function tokenLabel(token) {
         const size = token.power !== '' ? ` ${token.power}/${token.toughness}` : '';
         return `${token.count > 1 ? token.count + 'x ' : ''}${token.name}${size}`;
@@ -489,7 +608,8 @@ const AS = (function () {
                     ? `${asks ? '<span class="as-ask">Toque no jogador:</span>' : ''}${playerChips(effect.choices, effect.target, 'picktarget', `data-effect="${Number(effect.i)}"`)}`
                     : '<span class="ap-dim">não há jogador que possa ser o alvo</span>';
             }
-            const label = scry ? `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : 'proliferar'}` : effect.text;
+            const label = !scry ? effect.text : (effect.kind === 'search' ? `${effect.text}: abrir a biblioteca já filtrada`
+                : `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : 'proliferar'}`);
             const may = effect.optional ? '<span class="ap-dim">o texto diz “você pode”</span>' : '';
             rows.push(`<li class="ap-tap">
                 <button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="${scry ? 'scry' : 'apply'}" data-effect="${Number(effect.i)}" aria-pressed="${!!active}" aria-label="${esc(label)}">${UI.icon('check')}</button>
@@ -638,11 +758,13 @@ const AS = (function () {
         if (result.success) {
             const done = result.activated || {};
             const skipped = box.later;
+            const box_name = box.name;
             const wanted = (box.preview.effects || []).filter(effect => effect.client && !skipped.has(effect.i));
             closeBox();
             if (done.after === 'attach' && done.object_id) startAttach(done.object_id);
             wanted.forEach(effect => {
                 if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
+                else if (effect.kind === 'search') startSearch(effect, done.name || box_name);
                 else if (effect.kind === 'proliferate') proliferate();
             });
             if ((done.hand || []).length) showToast(`Agora é com você: ${done.hand.join(' e ')}.`);
@@ -1018,6 +1140,8 @@ const AS = (function () {
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
         const token = reminderToken(item);
         if (token) acts.push(`<button type="button" class="ap-btn" data-act="rem-token" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>Criar a ficha ${esc(tokenLabel(token))}</span></button>`);
+        const search = (item.fx || []).find(effect => effect.kind === 'search');
+        if (search) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-search" data-id="${esc(item.id)}">${UI.icon('magnifying-glass')}<span>${esc(search.text.charAt(0).toUpperCase() + search.text.slice(1))}</span></button>`);
         const scry = (item.fx || []).find(effect => effect.kind === 'scry');
         if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
@@ -1210,6 +1334,14 @@ const AS = (function () {
                 paint();
             }
             else if (act === 'rem-scry') sendAction('scry', { count: Number(el.dataset.count) || 1 });
+            else if (act === 'rem-search') {
+                const item = reminders().find(entry => entry.id === el.dataset.id);
+                const effect = item && (item.fx || []).find(entry => entry.kind === 'search');
+                if (effect) {
+                    closeBox();
+                    startSearch(effect, item.name, item.fx.every(entry => entry.kind === 'search') ? { id: item.id, n: Number(item.n) || 1 } : null);
+                }
+            }
             else if (act === 'rem-token') {
                 // a mesma criação de ficha do menu da carta; o lembrete continua aberto até o jogador fechar
                 const item = reminders().find(entry => entry.id === el.dataset.id);

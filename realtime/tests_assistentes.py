@@ -1098,6 +1098,28 @@ class RoundFourEffectTests(AssistentesBase):
         self.assertTrue(self.activate(self.a, monolith, self.ability(self.a, monolith))['success'])
         self.assertFalse(self.fresh(monolith).is_tapped)
 
+    def test_busca_na_biblioteca_fica_para_a_tela_guiar(self):
+        wilds = self.permanent(self.a, 'Evolving Wilds')
+        preview = self.ability(self.a, wilds)
+        (effect,) = preview['effects']
+        self.assertEqual((effect['kind'], effect['word'], effect['dest'], effect.get('client')), ('search', 'basic land', 'tapped', True))
+        self.assertEqual(effect['text'], 'buscar uma carta de terreno básico na biblioteca e pôr no campo, virada')
+        self.assertEqual(preview['request']['apply'], [])              # nada para o servidor aplicar
+        library = GameObject.objects.filter(game=self.game, owner=self.a, zone='library').count()
+        result = self.activate(self.a, wilds, preview)
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.fresh(wilds).zone, 'graveyard')          # o custo (sacrificar) foi pago
+        self.assertEqual([item['kind'] for item in result['activated']['client']], ['search'])
+        # a biblioteca so muda quando o jogador escolher a carta na janela da mesa
+        self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.a, zone='library').count(), library)
+
+    def test_gatilho_de_busca_vira_botao_e_nao_e_aplicado_pelo_servidor(self):
+        self.play(self.a, self.in_hand(self.a, 'Solemn Simulacrum'))
+        item = self.one('Solemn Simulacrum')
+        self.assertEqual([(effect['kind'], effect.get('client')) for effect in item['fx']], [('search', True)])
+        refused = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertFalse(refused['success'])                           # so a busca: nao ha o que o servidor aplicar
+
     def test_proliferar_fica_para_a_janela_da_tela(self):
         bastion = self.permanent(self.a, "Karn's Bastion")
         self.lands(self.a, 'Island', 4)

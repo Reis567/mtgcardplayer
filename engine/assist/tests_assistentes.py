@@ -186,6 +186,15 @@ CARDS = {
     'Korvold, Fae-Cursed King': ('Legendary Creature \u2014 Dragon Noble',
                                  'Flying\nWhenever Korvold enters or attacks, sacrifice another permanent.\n'
                                  'Whenever you sacrifice a permanent, put a +1/+1 counter on Korvold and draw a card.', ''),
+    'Evolving Wilds': ('Land', '{T}, Sacrifice this land: Search your library for a basic land card, put it onto the '
+                               'battlefield tapped, then shuffle.', ''),
+    'Polluted Delta': ('Land', '{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, put it '
+                               'onto the battlefield, then shuffle.', ''),
+    'Burnished Hart': ('Artifact Creature \u2014 Elk', '{3}, Sacrifice this creature: Search your library for up to two basic '
+                                                       'land cards, put them onto the battlefield tapped, then shuffle.', ''),
+    'Solemn Simulacrum': ('Artifact Creature \u2014 Golem',
+                          'When this creature enters, you may search your library for a basic land card, put that card onto '
+                          'the battlefield tapped, then shuffle.\nWhen this creature dies, you may draw a card.', ''),
     'Necropotence': ('Enchantment', 'Skip your draw step.\nWhenever you discard a card, exile that card from your '
                                     'graveyard.\nPay 1 life: Exile the top card of your library face down. Put that card '
                                     'into your hand at the beginning of your next end step.', ''),
@@ -511,6 +520,49 @@ class EffectReadingTests(SimpleTestCase):
         self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, 3), [3])
         self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, 2), [])       # ja saiu da partida
         self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, None), [])
+
+    def test_busca_na_biblioteca_com_destino(self):
+        def read(text):
+            return [(effect.kind, effect.amount, effect.word, effect.dest, effect.optional) for effect in E.read(text)['effects']]
+        wilds = [item for item in abilities('Evolving Wilds') if not item.simple_mana][0]
+        self.assertEqual([(effect.kind, effect.amount, effect.word, effect.dest) for effect in wilds.effects],
+                         [(E.SEARCH, 1, 'basic land', 'tapped')])
+        self.assertEqual(E.describe(wilds.effects[0]), 'buscar uma carta de terreno básico na biblioteca e pôr no campo, virada')
+        delta = [item for item in abilities('Polluted Delta') if not item.simple_mana][0]
+        self.assertEqual([(effect.word, effect.dest) for effect in delta.effects], [('Island or Swamp', 'battlefield')])
+        self.assertEqual(E.describe(delta.effects[0]), 'buscar uma carta Island ou Swamp na biblioteca e pôr no campo')
+        hart = [item for item in abilities('Burnished Hart') if not item.simple_mana][0]
+        self.assertEqual([(effect.amount, effect.word, effect.dest, effect.optional) for effect in hart.effects],
+                         [(2, 'basic land', 'tapped', True)])
+        self.assertEqual(E.describe(hart.effects[0]), 'buscar até 2 cartas de terreno básico na biblioteca e pôr no campo, viradas')
+        simulacrum = [item for item in triggers('Solemn Simulacrum') if item.event == T.ENTERS_SELF][0]
+        self.assertEqual([(effect.kind, effect.word, effect.dest, effect.optional) for effect in simulacrum.effects],
+                         [(E.SEARCH, 'basic land', 'tapped', True)])
+        self.assertEqual(read('Search your library for a basic land card, reveal it, put it into your hand, then shuffle.'),
+                         [(E.SEARCH, 1, 'basic land', 'hand', False)])
+        self.assertEqual(read('Search your library for a Forest card, put that card onto the battlefield, then shuffle.'),
+                         [(E.SEARCH, 1, 'Forest', 'battlefield', False)])
+        self.assertEqual(read('Search your library for a card, put that card into your hand, then shuffle.'),     # Tamiyo's Journal
+                         [(E.SEARCH, 1, 'card', 'hand', False)])
+        self.assertEqual(read('Search your library for an enchantment card, reveal it, then shuffle and put that card on top.'),
+                         [(E.SEARCH, 1, 'enchantment', 'top', False)])                                            # Sterling Grove
+        self.assertEqual(read('Search your library for a basic Swamp, Forest, or Island card, put it onto the battlefield tapped, '
+                              'then shuffle.'), [(E.SEARCH, 1, 'basic Swamp, Forest, or Island', 'tapped', False)])
+        (mage,) = E.read('Search your library for an artifact card with mana value 1 or less, reveal it, put it into your hand, '
+                         'then shuffle.')['effects']
+        self.assertEqual((mage.word, mage.most, mage.as_dict()['most']), ('artifact', 1, 1))
+        self.assertEqual(E.Effect.from_dict(mage.as_dict()), mage)
+        self.assertEqual(E.describe(mage), 'buscar uma carta de artefato de valor de mana até 1 na biblioteca e pôr na mão')
+        # a busca e da tela: o servidor nao aplica, e o que nao diz o destino inteiro fica com o jogador
+        self.assertIn(E.SEARCH, E.CLIENT_KINDS)
+        for text in (
+            'Search your library for a basic land card and put it onto the battlefield tapped.',
+            'Search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped, then shuffle.',
+            'Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.',
+            'Search your library for a creature card with power 2 or less, reveal it, put it into your hand, then shuffle.',
+            "Search target opponent's library for a creature card, put it onto the battlefield, then shuffle.",
+        ):
+            self.assertNotIn(E.SEARCH, [effect.kind for effect in E.read(text)['effects']], text)
 
     def test_fichas_lidas_pelo_servidor(self):
         def token(text):

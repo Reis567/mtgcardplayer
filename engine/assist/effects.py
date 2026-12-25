@@ -46,7 +46,8 @@ ANY_PLAYER = 'player'    # "target player": qualquer jogador vivo
 OPPONENT = 'opponent'    # "target opponent"
 ANY_TARGET = 'any'       # "any target": a mesa aplica quando o alvo e um jogador
 THAT_PLAYER = 'that'     # "that player": o jogador do acontecimento que disparou o gatilho
-CLIENT_KINDS = (SCRY, PROLIFERATE)
+SEARCH = 'search'        # buscar `amount` cartas `word` na biblioteca e por em `dest`; a tela guia a busca
+CLIENT_KINDS = (SCRY, PROLIFERATE, SEARCH)
 HAND_KINDS = (DISCARD,)
 
 COUNTER_KIND = r'(\+\d/\+\d|-\d/-\d|[a-z]+(?:-[a-z]+)?)'
@@ -62,6 +63,8 @@ class Effect:
     word: str = ''           # variante do tipo (ver cada tipo)
     token: tuple = ()        # TOKEN: pares (campo, valor) do pedido de criar ficha
     who: str = ''            # efeito em um jogador escolhido: ANY_PLAYER, OPPONENT, ANY_TARGET, THAT_PLAYER
+    dest: str = ''           # SEARCH: para onde vai a carta buscada ('hand', 'battlefield', 'tapped', 'top')
+    most: int = -1           # SEARCH: valor de mana maximo da carta buscada (-1 = o texto nao limita)
 
     def as_dict(self):
         out = {'kind': self.kind, 'amount': self.amount}
@@ -77,6 +80,10 @@ class Effect:
             out['token'] = dict(self.token)
         if self.who:
             out['who'] = self.who
+        if self.dest:
+            out['dest'] = self.dest
+        if self.most >= 0:
+            out['most'] = self.most
         return out
 
     @classmethod
@@ -93,7 +100,8 @@ class Effect:
         return cls(raw['kind'], amount, str(raw.get('counter') or ''),
                    tuple(tuple(option) for option in options if isinstance(option, (list, tuple))),
                    raw.get('optional') is True, str(raw.get('word') or ''),
-                   tuple(sorted((str(key), value) for key, value in token.items())), str(raw.get('who') or ''))
+                   tuple(sorted((str(key), value) for key, value in token.items())), str(raw.get('who') or ''),
+                   str(raw.get('dest') or ''), raw['most'] if isinstance(raw.get('most'), int) else -1)
 
 
 def _n(match, group=1):
@@ -161,10 +169,52 @@ def token_label(effect):
 
 
 _ENERGY = re.compile(r'you get ((?:\{E\})+)', re.I)
+# Busca na biblioteca: so a frase inteira, com o destino dito ("put it onto the battlefield tapped, then shuffle")
+_SEARCH_KINDS = {
+    'basic land': 'terreno básico', 'land': 'terreno', 'creature': 'criatura', 'artifact': 'artefato',
+    'enchantment': 'encantamento', 'planeswalker': 'planeswalker', 'instant': 'mágica instantânea',
+    'sorcery': 'feitiço', 'instant or sorcery': 'mágica instantânea ou feitiço',
+    'artifact or enchantment': 'artefato ou encantamento',
+}
+_SEARCH = re.compile(
+    r'(?i:search) your library for (an?|up to (?:one|two|three)) '
+    r'((?:basic land|land|creature|artifact|enchantment|planeswalker|instant or sorcery|artifact or enchantment|instant|sorcery|'
+    r'(?:basic )?[A-Z][a-z]+(?:, [A-Z][a-z]+)*(?:,? or [A-Z][a-z]+)?) )?cards?( with mana value (\d+) or less)?, '
+    r'(?:reveal (?:it|them|that card|those cards), )?(?:put (?:it|them|that card|those cards) '
+    r'(onto the battlefield tapped|onto the battlefield|into your hand), then shuffle|'
+    r'then shuffle and put (?:that card|it) (on top))')
+_SEARCH_DEST = {'onto the battlefield tapped': 'tapped', 'onto the battlefield': 'battlefield', 'into your hand': 'hand',
+                'on top': 'top'}
+
+
+def _search(match):
+    count = match.group(1)
+    amount = number(count.rsplit(' ', 1)[-1]) if count.startswith('up to') else 1
+    return Effect(SEARCH, amount, word=(match.group(2) or 'card').strip(), optional=count.startswith('up to'),
+                  dest=_SEARCH_DEST[match.group(5) or match.group(6)], most=int(match.group(4)) if match.group(4) else -1)
+
+
+def search_label(effect):
+    """'até 2 cartas de terreno básico', 'uma carta Island ou Swamp'."""
+    what = _SEARCH_KINDS.get(effect.word)
+    if effect.word == 'card':
+        what = ''
+    elif what:
+        what = ' de ' + what
+    else:
+        basic = effect.word.startswith('basic ')
+        names = (effect.word[6:] if basic else effect.word).replace(', or ', ' ou ').replace(' or ', ' ou ')
+        what = (' de terreno básico ' if basic else ' ') + names
+    if effect.most >= 0:
+        what += ' de valor de mana até %d' % effect.most
+    if effect.amount == 1:
+        return ('até uma carta%s' if effect.optional else 'uma carta%s') % what
+    return 'até %d cartas%s' % (effect.amount, what)
 
 
 def _patterns(target):
     return (
+        (_SEARCH, _search),
         (_TOKEN_NAMED, _named_token),
         (_TOKEN_CREATURE, _creature_token),
         (re.compile(r'investigate', re.I),
@@ -346,6 +396,11 @@ def describe(effect):
         return 'triturar %d carta%s' % (amount, '' if amount == 1 else 's')
     if effect.kind == SCRY:
         return 'vidência %d' % amount
+    if effect.kind == SEARCH:
+        many = effect.amount != 1
+        where = {'hand': 'na mão', 'battlefield': 'no campo', 'top': 'no topo dela, depois de embaralhar',
+                 'tapped': 'no campo, viradas' if many else 'no campo, virada'}.get(effect.dest, 'no campo')
+        return 'buscar %s na biblioteca e pôr %s' % (search_label(effect), where)
     if effect.kind == MANA:
         if len(effect.options) == 1:
             return 'gerar %s para a reserva' % ''.join('{%s}' % mana for mana in effect.options[0])
@@ -434,5 +489,5 @@ def counter_name(kind):
 __all__ = ['Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',
-           'THAT_PLAYER', 'player_choices', 'CLIENT_KINDS', 'HAND_KINDS', 'NAMED_TOKENS', 'TIMING',
+           'THAT_PLAYER', 'player_choices', 'SEARCH', 'search_label', 'CLIENT_KINDS', 'HAND_KINDS', 'NAMED_TOKENS', 'TIMING',
            'CONDITIONS', 'COUNTER_KIND']

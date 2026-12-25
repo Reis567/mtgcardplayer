@@ -106,6 +106,14 @@ body.tq-phone .as-pill span { display: none; }
 /* texto longo: tres linhas e "ver tudo" */
 .as-rem-text.is-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .as-more[hidden] { display: none; }
+/* busca guiada: o aviso dentro da janela da biblioteca e o botao do destino certo */
+.as-search { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; background: #1d1f25; border: 2px solid #ffc83d; border-radius: 11px; color: #f1ede3; }
+.as-search > .icon { flex: none; width: 18px; height: 18px; color: #ffc83d; }
+.as-search > div { flex: 1 1 auto; min-width: 0; font-size: .82rem; line-height: 1.35; }
+.as-search b { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: #ffc83d; }
+.as-search .ap-mini { flex: none; height: 32px; padding: 0 10px; font-size: .76rem; white-space: nowrap; }
+.action-btn.as-search-go { display: inline-flex; align-items: center; gap: 6px; background: #ffc83d; border-color: #050506; color: #16171b; font-weight: 800; }
+.action-btn.as-search-go .icon { width: 15px; height: 15px; }
 .as-ask { display: block; margin-top: 3px; font-size: .72rem; font-weight: 700; color: var(--w); }
 /* celular: a figura da carta fica ao lado so do texto; os botoes usam a largura toda do lembrete */
 .as-panel.is-sheet .as-rem { display: block; }
