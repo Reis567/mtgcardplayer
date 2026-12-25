@@ -171,12 +171,68 @@ class SoloHomeTests(SoloBase):
         url = reverse('profile_detail', args=[self.ana.slug])
         self.login(self.ana)
         mine = self.client.get(url)
-        self.assertEqual([seat.game_id for seat in mine.context['history']['live']], [game.id])
-        self.assertContains(mine, 'Contra a máquina')
+        self.assertEqual([seat.game_id for seat in mine.context['history']['solo_live']], [game.id])
+        self.assertContains(mine, 'id="contra-a-maquina"')
+        self.assertContains(mine, 'Contra Bot Médio e Bot Hard')
         self.login(self.bia)
         theirs = self.client.get(url)
         self.assertEqual(theirs.context['history']['live'], [])
+        self.assertEqual(theirs.context['history']['solo_live'], [])
         self.assertNotContains(theirs, str(game.id))
+        self.assertNotContains(theirs, 'id="contra-a-maquina"')
+
+    def test_no_perfil_a_solo_fica_em_grupo_proprio_fora_do_em_andamento_das_mesas(self):
+        # BOT-ENTORNO-2: a solo aberta nao entra na lista nem no numero de "em andamento"
+        real, _ = make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa de verdade')
+        url = reverse('profile_detail', args=[self.ana.slug])
+        self.login(self.ana)
+        before = self.client.get(url)
+        game = self.solo()
+        after = self.client.get(url)
+        for response in (before, after):
+            self.assertEqual([seat.game_id for seat in response.context['history']['live']], [real.id])
+            self.assertEqual(response.context['totals']['live'], 1)
+        self.assertEqual(before.context['history']['solo_live'], [])
+        self.assertEqual([seat.game_id for seat in after.context['history']['solo_live']], [game.id])
+        self.assertContains(after, '<span class="chip chip-moss">1</span>')       # o numero das mesas nao mudou
+        self.assertContains(after, '1 em aberto')
+        self.assertContains(after, 'data-confirm-title="Encerrar esta partida contra a máquina?"')
+
+    def test_a_solo_nao_gasta_as_vagas_das_mesas_no_inicio_e_tem_limite_proprio(self):
+        # BOT-ENTORNO-2: quem tem quatro ou mais mesas de gente continua vendo as quatro
+        from lobby.views import HOME_LIVE_GAMES, HOME_SOLO_GAMES
+        reals = [make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa %d' % number)[0]
+                 for number in range(HOME_LIVE_GAMES)]
+        self.login(self.ana)
+        before = self.client.get(reverse('lobby_list'))
+        solos = [self.solo(levels=('noob',)) for _ in range(HOME_SOLO_GAMES + 1)]
+        after = self.client.get(reverse('lobby_list'))
+        shown = {seat.game_id for seat in after.context['table_seats']}
+        self.assertEqual(shown, {game.id for game in reals})
+        self.assertEqual(shown, {seat.game_id for seat in before.context['table_seats']})
+        self.assertFalse(after.context['more_live'])
+        self.assertNotContains(after, 'Há mais partidas em andamento')
+        # As duas mais recentes contra a maquina, e o caminho para as outras
+        self.assertEqual(len(after.context['solo_seats']), HOME_SOLO_GAMES)
+        self.assertTrue({seat.game_id for seat in after.context['solo_seats']} <= {game.id for game in solos})
+        self.assertTrue(after.context['more_solo'])
+        self.assertContains(after, 'id="soloMore"')
+        self.assertContains(after, '%s#contra-a-maquina' % reverse('profile_detail', args=[self.ana.slug]))
+        self.assertFalse(before.context['more_solo'])
+        self.assertNotContains(before, 'id="soloMore"')
+
+    def test_muitas_mesas_continuam_com_o_ver_todas_delas_sem_a_solo_na_conta(self):
+        from lobby.views import HOME_LIVE_GAMES
+        for number in range(HOME_LIVE_GAMES + 1):
+            make_game([(self.ana, self.deck_a), (self.bia, self.deck_b)], lobby_name='Mesa %d' % number)
+        game = self.solo(levels=('noob',))
+        self.login(self.ana)
+        response = self.client.get(reverse('lobby_list'))
+        self.assertEqual(len(response.context['table_seats']), HOME_LIVE_GAMES)
+        self.assertTrue(response.context['more_live'])
+        self.assertEqual([seat.game_id for seat in response.context['solo_seats']], [game.id])
+        self.assertFalse(response.context['more_solo'])
+        self.assertContains(response, 'Há mais partidas em andamento')
 
 
 class SoloIsPrivateTests(SoloBase):
