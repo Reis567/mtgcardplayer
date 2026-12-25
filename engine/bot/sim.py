@@ -100,13 +100,13 @@ class Checker:
 
 
 def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=False, max_steps=6000,
-              on_step=None, create=None):
+              create=None, on_step=None):
     """Uma partida so de bots. levels: ['hard', 'noob', ...] (2 a 4). decks: lista paralela (None = sorteado).
 
+    create: MESA-LIMITADA: funcao(rng) -> Game ja com as maos prontas, no lugar da partida solo de Commander.
     LABORATORIO: on_step(game), se vier, e chamado com as maos ja mantidas e depois de cada passo, fora de
     transacao (quem mede de fora olha a mesa aqui; uma jobs.JobStop levantada ali encerra a simulacao).
 
-    create: MESA-LIMITADA: funcao(rng) -> Game ja com as maos prontas, no lugar da partida solo de Commander.
     Devolve um dicionario com o resultado, os problemas encontrados e alguns numeros."""
     from game.models import Game, GameAction
     from django.db import connection, transaction
