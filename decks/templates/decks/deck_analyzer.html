@@ -209,7 +209,7 @@
                 {% icon 'lightning' %}
                 <div>
                     <h4>{% for piece in combo.pieces %}{{ piece.name }}{% if not forloop.last %} + {% endif %}{% endfor %}</h4>
-                    {# PASTAS #}<div class="row row-wrap" style="gap: 6px 14px; margin-top: 4px">{% for card in combo.pieces %}<span class="small"><a href="{% url 'card_detail' card_id=card.id %}">{{ card.name }}</a> <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="linha"></button></span>{% endfor %}</div>
+                    {# PASTAS #}<div class="row row-wrap" style="gap: 6px 14px; margin-top: 4px">{% for piece in combo.pieces %}{% if piece.card %}<span class="small"><a href="{% url 'card_detail' card_id=piece.card.id %}">{{ piece.name }}</a> <button type="button" data-pasta-card="{{ piece.card.id }}" data-pasta-modo="linha"></button></span>{% endif %}{% endfor %}</div>
                     <div class="small" style="margin-top: 4px">{{ combo.result_list|slice:":3"|join:", " }}</div>
                 </div>
             </div>

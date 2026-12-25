@@ -2223,6 +2223,8 @@
     <link rel="stylesheet" href="{% asset 'css/assistentes.css' %}">
     {# BONUS: anexar auras e equipamentos, poder/resistencia de agora na carta #}
     <link rel="stylesheet" href="{% asset 'css/bonus.css' %}">
+    {# PEDIDOS: pedir algo na carta do outro e responder #}
+    <link rel="stylesheet" href="{% asset 'css/pedidos.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
     {# PORTUGUES #}
@@ -13493,6 +13495,7 @@
                 if (node.closest('#myCommandZone')) return 'Comando';
                 if (node.closest('#myHandContainer, #handToggleBtn')) return draggedCardData && draggedCardData.zone === 'hand' ? 'Mudar de lugar' : 'Mão';
                 if (node.closest('.card.stack-drop-target')) return BN.dropHost(node.closest('.card').dataset.id) ? 'Anexar' : 'Empilhar';   // BONUS
+                if (typeof PD !== 'undefined' && PD.dropTarget(node)) return 'Usar nesta carta';   // PEDIDOS
                 const area = node.closest('#playersGrid .player-area');
                 if (!area) return '';
                 const seat = Number(area.dataset.seat);
@@ -13598,7 +13601,7 @@
                 cancelGesture();
                 if (!e.isPrimary || !gameState) return;
                 const target = e.target;
-                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose, .pasta-escolha, .pasta-aviso')) return;   // BONUS, PASTAS
+                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose, .pasta-escolha, .pasta-aviso, .pd-box')) return;   // BONUS, PASTAS, PEDIDOS
                 const cardEl = target.closest('.card[data-id]');
                 const pass = arrowMode || !!attachSource || document.body.classList.contains('as-aiming');   // nesses modos o toque escolhe o alvo, como o clique (ASSISTENTES: as-aiming)
                 const cur = {
@@ -13860,6 +13863,8 @@
     <script src="{% asset 'js/assistentes.js' %}"></script>
     {# BONUS: anexar sem esforco e o poder/resistencia de agora na carta; vem antes do bot, que le o mesmo numero #}
     <script src="{% asset 'js/bonus.js' %}"></script>
+    {# PEDIDOS: pedir algo na carta do outro; usa o numero de agora e o anexar do bonus.js #}
+    <script src="{% asset 'js/pedidos.js' %}"></script>
     {# MAGICA: o Resolver de instantanea e feitico que esperam no campo #}
     <script src="{% asset 'js/magica.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
