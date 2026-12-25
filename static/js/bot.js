@@ -1502,7 +1502,7 @@ const BT = (function () {
     const READ_MS = { light: 900, plain: 1900, heavy: 3400 };
     const READ_SPEED = { slow: 1.6, normal: 1, fast: 0.6 };
     // perguntas e paineis que esperam uma resposta minha: aviso e quadro nao abrem por cima
-    const ASKING = '.bt-panel.is-fight, .bn-pick, .bn-panel, .ap-panel, .as-search, .attach-banner';
+    const ASKING = '.pd-ask, .bt-panel.is-fight, .bn-pick, .bn-panel, .ap-panel, .as-search, .attach-banner';
     const asking = () => [...document.querySelectorAll(ASKING)].filter(node => node.getClientRects().length);
     let tickQueue = [];
     let tickNow = null;        // { node, item, at, need, held }
@@ -2006,7 +2006,7 @@ const BT = (function () {
             const floor = dock && !dock.hidden && dock.classList.contains('is-phone') ? dock : document.querySelector('.my-zones-row');
             let top = floor && floor.getClientRects().length ? floor.getBoundingClientRect().top : 0;
             // o aviso nunca tapa o que eu posso apertar agora: Respondo e Resolver
-            document.querySelectorAll('.cf-respond-float, #mgBar.is-float').forEach(node => { if (node.getClientRects().length) top = Math.min(top, node.getBoundingClientRect().top); });
+            document.querySelectorAll('.cf-respond-float, #mgBar.is-float, .pd-tray, .pd-tax').forEach(node => { const at = node.getClientRects().length ? node.getBoundingClientRect().top : 0; if (at > 320) top = Math.min(top, at); });
             feedBox.style.bottom = top ? Math.max(8, Math.round(window.innerHeight - top) + 8) + 'px' : '';
             return;
         }
@@ -2021,7 +2021,7 @@ const BT = (function () {
         const view = document.documentElement.clientWidth;
         const width = feedBox.offsetWidth;
         const height = Math.min(feedBox.offsetHeight || spot.room, spot.room);
-        const walls = asking().map(node => node.getBoundingClientRect());
+        const walls = [...document.querySelectorAll(ASKING + ', .pd-tray, .pd-tax')].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect());
         const home = { x: Math.min(view - 8, rect.right - 10) - width, y: Math.min(window.innerHeight - 8, rect.bottom - 10) - height };
         const spots = [home].concat(...walls.map(wall => [{ x: home.x, y: wall.top - 10 - height }, { x: wall.left - 10 - width, y: home.y }, { x: wall.right + 10, y: home.y }]));
         const table = (document.getElementById('playersGrid') || document.body).getBoundingClientRect();
