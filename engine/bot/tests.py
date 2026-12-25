@@ -449,6 +449,155 @@ class LevelDecisionTests(SimpleTestCase):
         self.assertEqual(len(kinds), 4)
 
 
+# ================================================================ Hard: o que ele faz e o Bom nao
+class HardPlanTests(SimpleTestCase):
+    """Decisoes puras do Hard: ameaca em mesa cheia, remocao guardada, limpa-mesa, dois turnos."""
+
+    def setUp(self):
+        self.hard = brains.brain_for('hard', random.Random(1))
+        self.bom = brains.brain_for('bom', random.Random(1))
+
+    @staticmethod
+    def creature(uid, seat, power, toughness, *keywords, commander=False, fresh=False, cost=3):
+        from .view import Perm
+        info = C.read(uid, 'Creature - Teste', '', '{%d}' % cost, cost, power, toughness)
+        return Perm(id=uid, name=uid, info=info, seat=seat, owner_seat=seat, power=power, toughness=toughness,
+                    keywords=frozenset(keywords), is_commander=commander, fresh=fresh)
+
+    @staticmethod
+    def land(uid, seat):
+        from .view import Perm
+        info = C.read('Forest', 'Basic Land - Forest', '({T}: Add {G}.)', '', 0)
+        return Perm(id=uid, name='Forest', info=info, seat=seat, owner_seat=seat)
+
+    @staticmethod
+    def card(uid, name, type_line, text, cost, cmc, power=None, toughness=None):
+        from .view import Perm
+        info = C.read(name, type_line, text, cost, cmc, power, toughness)
+        return Perm(id=uid, name=name, info=info, seat=0, owner_seat=0, zone='hand')
+
+    @staticmethod
+    def table(field, lives, hand=(), me=0, turn=13):
+        from .view import Seat, Table
+        seats_now = {seat: Seat(seat, None, 'j%d' % seat, life, True, seat != 3, hand_count=3)
+                     for seat, life in lives.items()}
+        return Table(game=None, turn=turn, phase='main1', active_seat=me, seats=seats_now, me=me, field=list(field),
+                     hand=list(hand))
+
+    def test_em_mesa_cheia_ataca_quem_pode_mata_lo_e_nao_quem_esta_so_na_frente(self):
+        # Assento 1: mais terrenos e mais cartas (esta na frente), sem ataque. Assento 2: duas 5/5 que levam
+        # metade da minha vida por turno. O meu voador nao tem quem o bloqueie em nenhum dos dois.
+        field = [self.creature('voador', 0, 3, 3, 'flying')]
+        field += [self.land('t1-%d' % index, 1) for index in range(9)]
+        field += [self.land('t2-%d' % index, 2) for index in range(4)]
+        field += [self.creature('g1', 2, 5, 5), self.creature('g2', 2, 5, 5)]
+        view = self.table(field, {0: 20, 1: 40, 2: 40})
+        self.assertGreater(brains.seat_threat(view, 1, 0), 0)
+        self.assertEqual(self.hard.reach(view, 2), 10)
+        self.assertEqual(self.hard.top_threat(view), 2)
+        seat, chosen = self.hard.choose_attacks(view)
+        self.assertEqual((seat, [perm.id for perm in chosen]), (2, ['voador']))
+        # Sem as duas 5/5 o alvo volta a ser quem esta na frente
+        calm = self.table([perm for perm in field if perm.id not in ('g1', 'g2')], {0: 20, 1: 40, 2: 40})
+        self.assertEqual(self.hard.choose_attacks(calm)[0], 1)
+
+    def test_dano_direto_em_mesa_cheia_vai_em_quem_ameaca_e_nao_no_de_menos_vida(self):
+        field = [self.creature('g1', 2, 5, 5), self.creature('g2', 2, 5, 5)]
+        view = self.table(field, {0: 20, 1: 12, 2: 40})
+        self.assertEqual(self.bom.player_target(view, 3), 1)        # o Bom vai no de menos vida
+        self.assertEqual(self.hard.player_target(view, 3), 2)
+        self.assertEqual(self.hard.player_target(view, 12), 1)      # mas quem morre com o dano vem primeiro
+
+    def removal_scene(self, target, commander_out, extra_hand=()):
+        murder = self.card('murder', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        field = [target] + [self.land('t1-%d' % index, 1) for index in range(5)]
+        if not commander_out:
+            field.append(self.creature('chefe', 1, 1, 1, commander=True, cost=2))
+        view = self.table(field, {0: 40, 1: 40}, hand=[murder] + list(extra_hand))
+        return view, murder.info.effects[0]
+
+    def test_remocao_unica_espera_o_comandante_que_ainda_vai_voltar(self):
+        strong = self.creature('forte', 1, 3, 3)
+        value = brains.perm_value(strong)
+        self.assertGreaterEqual(value, self.hard.hold_value)        # o Bom ja atiraria neste alvo
+        self.assertLess(value, self.hard.hold_value + 1.2)
+        # O comandante do oponente esta fora da mesa e ele tem mana para trazer: a resposta unica espera
+        view, effect = self.removal_scene(strong, commander_out=True)
+        self.assertEqual(self.hard.effect_value(view, effect), brains.HOLD)
+        self.assertGreater(self.bom.effect_value(view, effect), 0)
+        # Com o comandante ja na mesa nao ha o que esperar
+        view, effect = self.removal_scene(strong, commander_out=False)
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+        # Com duas respostas na mao tambem nao
+        other = self.card('murder2', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        view, effect = self.removal_scene(strong, commander_out=True, extra_hand=[other])
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+
+    def test_remocao_sai_em_alvo_menor_quando_ele_mata_em_dois_ataques(self):
+        small = self.creature('rapida', 1, 2, 1, cost=2)
+        murder = self.card('murder', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        safe = self.table([small], {0: 40, 1: 40}, hand=[murder])
+        self.assertLess(self.hard.target_value(safe, small), self.hard.hold_value)
+        self.assertEqual(self.hard.effect_value(safe, murder.info.effects[0]), brains.HOLD)
+        hurt = self.table([small], {0: 4, 1: 40}, hand=[murder])
+        self.assertGreater(self.hard.effect_value(hurt, murder.info.effects[0]), 0)
+
+    def wipe_scene(self, mine, theirs, lives):
+        wrath = self.card('wrath', 'Day of Judgment', 'Sorcery', 'Destroy all creatures.', '{2}{W}{W}', 4)
+        field = [self.creature('m%d' % index, 0, power, toughness) for index, (power, toughness) in enumerate(mine)]
+        for seat, creatures in theirs.items():
+            field += [self.creature('o%d-%d' % (seat, index), seat, power, toughness)
+                      for index, (power, toughness) in enumerate(creatures)]
+        return self.table(field, lives, hand=[wrath]), wrath.info.effects[0]
+
+    def test_limpa_mesa_fica_na_mao_na_frente_e_sai_quando_esta_atras(self):
+        # Mesa de 4, eu com a melhor mesa: a soma dos tres oponentes passa a minha, e o Bom limpa; o Hard segura
+        view, effect = self.wipe_scene([(4, 4), (4, 4), (3, 3)], {1: [(3, 3), (2, 2)], 2: [(3, 3), (2, 2)], 3: [(3, 3), (2, 2)]},
+                                       {0: 40, 1: 40, 2: 40, 3: 40})
+        self.assertGreater(self.bom.effect_value(view, effect), 0)
+        self.assertEqual(self.hard.effect_value(view, effect), brains.HOLD)
+        # Atras (um oponente com a mesa bem maior): o Hard solta mesmo perdendo as dele
+        view, effect = self.wipe_scene([(2, 2)], {1: [(5, 5), (4, 4), (3, 3)]}, {0: 40, 1: 40})
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+        # Na frente, mas o proximo ataque mata: solta
+        view, effect = self.wipe_scene([(6, 6), (6, 6), (6, 6)], {1: [(4, 4), (4, 4), (4, 4), (4, 4), (4, 4)]}, {0: 6, 1: 40})
+        self.assertEqual(self.hard.pressure(view), 1.0)
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+
+    def test_planeja_dois_turnos_a_pedra_de_mana_que_destrava_a_carta_cara(self):
+        rock = self.card('pedra', 'Mind Stone', 'Artifact', '{T}: Add {C}.', '{2}', 2)
+        body = self.card('corpo', 'Hill Giant', 'Creature - Giant', '', '{3}{R}', 4, 3, 3)
+        bomb = self.card('bomba', 'Colossus', 'Creature - Giant', 'Trample', '{5}{R}{R}', 7, 8, 8)
+        field = [self.land('t0-%d' % index, 0) for index in range(6)]
+        view = self.table(field, {0: 40, 1: 40}, hand=[rock, body, bomb])
+
+        def context(land_next):
+            plays = [brains.Play('cast', rock, cost=2), brains.Play('cast', body, cost=4)]
+            return brains.Context(view=view, plays=plays, capacity=4,
+                                  notes={'later': [brains.Play('cast', bomb, cost=7)], 'land_next': land_next})
+        # Sem terreno para o turno seguinte: 6 de mana nao pagam a carta de 7; a pedra agora paga
+        self.assertEqual(self.hard.pick_play(context(False)).perm.id, 'pedra')
+        # Com terreno na mao a carta de 7 ja sai no turno seguinte: melhor o corpo agora
+        self.assertEqual(self.hard.pick_play(context(True)).perm.id, 'corpo')
+        # O Bom joga a de maior valor agora, nos dois casos
+        self.assertEqual({self.bom.pick_play(context(flag)).perm.id for flag in (False, True)}, {'corpo'})
+
+    def test_ataque_que_prepara_o_letal_do_turno_seguinte(self):
+        from .combat import resolve as fight
+        # Eu: 4/4 pronta e uma 5/5 que acabou de entrar. Ele: 8 de vida e um bloqueador 3/3.
+        field = [self.creature('pronta', 0, 4, 4), self.creature('nova', 0, 5, 5, fresh=True), self.creature('muro', 1, 3, 3)]
+        view = self.table(field, {0: 40, 1: 8})
+        attackers = self.hard.units([view.perm('pronta')])
+        outcome = fight(attackers, {})
+        self.assertEqual(outcome.player_damage, 4)
+        # Com 4 de vida, o ataque seguinte (4/4 + 5/5 contra um bloqueador) mata; sem este ataque nao mataria
+        self.assertTrue(self.hard.sets_up_lethal(view, 1, outcome))
+        self.assertFalse(self.hard.sets_up_lethal(view, 1, fight([], {})))
+        # Se o proximo ataque ja mata de qualquer jeito, este nao "prepara" nada
+        view = self.table(field, {0: 40, 1: 4})
+        self.assertFalse(self.hard.sets_up_lethal(view, 1, outcome))
+
+
 # ================================================================ partida gravada
 GREEN = {
     'Forest': ('Basic Land — Forest', '', '({T}: Add {G}.)', None, None),

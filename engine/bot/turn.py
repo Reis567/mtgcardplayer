@@ -329,6 +329,7 @@ class Turn:
         capacity = wallet.capacity
         skipped = set(self.me.get('skip') or ()) | held
         plays = []
+        later = []          # cartas que a mana de agora nao paga, mas a do proximo turno pode pagar (Hard planeja com elas)
         if capacity > 0:
             objects = {str(obj.id): obj for obj in GameObject.objects.filter(
                 game=self.game, owner=self.gp, zone__in=('hand', 'command')).select_related('card')}
@@ -340,6 +341,8 @@ class Turn:
                     continue
                 tax = card.tax if card.zone == 'command' else 0
                 if info.cmc + tax > capacity:
+                    if not info.x_count and info.cmc + tax <= capacity + 4:
+                        later.append(Play('cast', card, cost=info.cmc + tax))
                     continue
                 x = 0
                 if info.x_count:
@@ -374,7 +377,9 @@ class Turn:
                         plays.append(Play('equip', perm, cost=len(plan_taps(preview)), taps=plan_taps(preview)))
         if not plays:
             return None
-        play = self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity))
+        lands_in_hand = sum(1 for card in view.hand if card.info.is_land)
+        notes = {'later': later, 'land_next': lands_in_hand - (0 if self.me.get('land') else 1) >= 1}
+        play = self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity, notes=notes))
         if play is not None and play.kind == 'cast' and len(held) < 3 and self.brain.defers(view, play.perm):
             self.save(held=sorted(held | {play.perm.id}), reserved=sorted(reserved | set(play.taps)))
             return self.pick(view)
