@@ -362,12 +362,30 @@ const PD = (function () {
     const asked = id => asks().some(ask => ask.from === mySeat && ask.src && ask.src.id === id && !spent.has(ask.id)
         && ask.status !== 'refused' && ask.status !== 'cancelled');
 
+    // MAGICA: quem toca em Resolver num limpa-mesa ainda nao aberto ja cai na limpeza (a carta pode ter ido ao cemiterio)
+    const sweeps = new Set();
+    function onResolved(done) {
+        if (!done || done.to === 'stay' || !sweeps.has(done.id)) return;
+        sweeps.delete(done.id);
+        if (watching || wiped.has(done.id) || asked(done.id) || wipes().some(item => item.src.id === done.id)) return;
+        if (['graveyard', 'exile'].includes(done.to)) openWipe(done.id);
+    }
+
+    // No celular a faixa do Resolver flutua no mesmo canto: as minhas caixas ficam acima dela
+    function lift() {
+        const bar = document.querySelector('#mgBar.is-float');
+        const high = bar && one() && (tray || taxBox) ? bar.getBoundingClientRect() : null;
+        const px = high && high.height ? Math.round(window.innerHeight - high.top + 8) + 'px' : '';
+        if (document.body.style.getPropertyValue('--pd-lift') !== px) px ? document.body.style.setProperty('--pd-lift', px) : document.body.style.removeProperty('--pd-lift');
+    }
+
     function drawTags() {
         document.querySelectorAll('.pd-tag, .pd-mark').forEach(el => el.remove());
         document.querySelectorAll('.card.pd-hit').forEach(el => el.classList.remove('pd-hit'));
         if (!watching) fieldOf(mySeat).forEach(card => {
             const can = canOf(card.id);
             if (!can || !(isSpell(card) || fresh.has(card.id))) return;
+            if (can.includes('w') && isSpell(card)) sweeps.add(card.id);
             const aim = can.includes('a') && !asked(card.id);
             const wipe = !can.includes('a') && !wiped.has(card.id) && !wipes().some(item => item.src.id === card.id);
             const el = (aim || wipe) && fieldCardEl(card.id);
@@ -922,6 +940,7 @@ const PD = (function () {
             else if (/^wipe_/.test(data.action)) onWipeResult(data.action, result);
             else if (/^tax_/.test(data.action)) { if (!result.success) { showToast(result.error); if (taxBox) { taxBox.dataset.html = ''; paintTax(); } } }
             else if (data.action === 'undo' && result.success) wiped.clear();
+            else if (data.action === 'resolve_spell' && result.success) onResolved(result.resolved);
             else if (/^ask_/.test(data.action)) {
                 if (!result.success) { showToast(result.error || 'Não deu para fazer isso.'); if (tray) { tray.dataset.html = ''; paintTray(); } }
                 else if (data.action === 'ask_send') {
@@ -945,7 +964,9 @@ const PD = (function () {
         paintMine();
         paintTax();
         watchSheet();
+        setTimeout(lift, 0);     // depois da faixa do Resolver, que e desenhada em seguida
     });
+    setInterval(lift, 500);
 
     return { ask: openAsk, wipe: openWipe, hear: id => { const card = inField(id); if (card) sendAction('tax_quiet', { name: card.name, on: false }); }, dropTarget: el => dropTarget({ target: el }) };
 })();

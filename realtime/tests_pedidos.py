@@ -239,6 +239,15 @@ class WipeTests(BonusBase):
     def marked(self, seat):
         return {item['id'] for item in self.wipe()['seats'][str(seat)]['items'] if item['on']}
 
+    def test_resolver_manda_ao_cemiterio_e_a_limpeza_ainda_abre(self):
+        done = self.act(self.a, 'resolve_spell', {'object_id': str(self.wrath.id)})
+        self.assertEqual((done['resolved']['id'], done['resolved']['to']), (str(self.wrath.id), 'graveyard'))
+        read = self.act(self.a, 'wipe_options', {'source_id': str(self.wrath.id)})
+        self.assertEqual(len(read['modes']), 1, read)
+        self.assertTrue(self.start()['success'])
+        self.assertEqual(self.marked(1), {str(self.bear.id)})
+        self.assertEqual(self.zone(self.bear), 'battlefield')
+
     def test_cada_um_recebe_as_suas_marcadas_e_nada_sai_antes(self):
         self.assertTrue(self.start()['success'])
         wipe = self.wipe()

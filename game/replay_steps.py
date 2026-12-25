@@ -246,7 +246,11 @@ def _acts(item):
                             ('attach', 'attach'), ('note', 'card_note'), ('daynight', 'set_daynight')):
             if key in data:
                 return (action,)
+        if data.get('resolve') == 'stay':   # MAGICA
+            return ('resolve_spell',)
         return ('mana_pool',) if 'mana_pool' in data and 'emptied' not in data else None
+    if kind == 'zone_change' and data.get('resolve'):   # MAGICA
+        return ('resolve_spell',)
     if kind == 'zone_change':
         return ('mill',) if data.get('mill') else ('put_top', 'put_bottom') if 'from' not in data else ('move_card',)
     if kind == 'draw':

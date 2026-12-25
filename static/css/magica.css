@@ -1,0 +1,29 @@
+/* MAGICA: "Resolver" na carta e na faixa da mao. Amarelo so no que pede o toque de quem jogou. */
+.card.mg-on { outline: 2px dashed var(--w); outline-offset: 1px; }
+.mg-tag { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 24px; padding: 2px 3px; font: 800 .68rem/1 var(--font-body, inherit); color: var(--bone); background: rgba(16, 17, 20, .94); border: 0; border-radius: 0 0 6px 6px; pointer-events: none; }
+.mg-tag .icon { flex: none; width: 11px; height: 11px; }
+.mg-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-tag.is-mine { color: #111216; background: var(--w); cursor: pointer; pointer-events: auto; border-top: 2px solid #050506; }
+.mg-tag.is-mine:hover:not(:disabled) { background: #ffd669; }
+.mg-tag.is-mine:disabled { opacity: .7; cursor: default; }
+.mg-tag.is-tiny span { display: none; }
+.mg-tag.is-tiny .icon { width: 15px; height: 15px; }
+.mg-bar { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.mg-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 260px; color: var(--bone); }
+.mg-name b { font-size: .8rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mg-name small { flex: none; font-size: .68rem; color: var(--bone-2); white-space: nowrap; }
+.mg-go, .mg-more { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 26px; padding: 0 10px; cursor: pointer; font: 800 .76rem/1 var(--font-body, inherit); color: #111216; background: var(--w); border: 2px solid #050506; border-radius: 8px; box-shadow: 1.5px 1.5px 0 #050506; }
+.mg-go small { font-size: .66rem; font-weight: 600; opacity: .8; }
+.mg-go:hover:not(:disabled) { background: #ffd669; }
+.mg-go:disabled { opacity: .6; cursor: default; }
+.mg-go .icon, .mg-more .icon { width: 12px; height: 12px; }
+.mg-more { width: 28px; padding: 0; color: var(--bone); background: #2a2d36; }
+.mg-more:hover { background: #3a3e4a; }
+.mg-bar.is-hand { margin: 0 auto 0 18px; }
+.mg-bar.is-float { position: fixed; right: 8px; z-index: 41; max-width: calc(100vw - 16px); padding: 6px 6px 6px 12px; background: var(--ink-2, #1b1d23); border: 2px solid #050506; border-radius: 12px; box-shadow: 3px 3px 0 #050506; }
+.mg-bar.is-float .mg-go { height: 42px; padding: 0 14px; font-size: .88rem; }
+.mg-bar.is-float .mg-more { width: 42px; height: 42px; }
+.mg-bar.is-float .mg-name { flex-direction: column; align-items: flex-start; gap: 2px; max-width: 150px; }
+.mg-bar.is-float .mg-name b { max-width: 100%; }
+body.sheet-open .mg-bar.is-float { display: none; }
+@media (max-width: 1250px) { .mg-bar.is-hand .mg-name { max-width: 150px; } .mg-bar.is-hand .mg-name small, .mg-bar.is-hand .mg-go small { display: none; } }

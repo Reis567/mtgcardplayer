@@ -136,11 +136,11 @@ body.tq .card button.pd-tag { padding: 6px 7px; }
 /* um jogador por vez (celular): folha presa embaixo; os pedidos ficam acima da mao */
 body.tq-one .pd-ask { left: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: 86dvh; overflow-y: auto; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); z-index: 2500; }
 body.tq-one .pd-foot { flex-direction: column; align-items: stretch; gap: 8px; }
-body.tq-one .pd-tray { left: 8px; right: 8px; width: auto; bottom: calc(var(--hand-h, 152px) + 10px); z-index: 1400; }
+body.tq-one .pd-tray { left: 8px; right: 8px; width: auto; bottom: var(--pd-lift, calc(var(--hand-h, 152px) + 10px)); z-index: 1400; }
 body.tq-one .pd-tray ul { max-height: 42dvh; }
 body.tq-one .pd-modes { max-height: 40dvh; }
 body.tq-one .pd-grid { max-height: 46dvh; }
-body.tq-one .pd-tax { left: 8px; right: 8px; width: auto; bottom: calc(var(--hand-h, 152px) + 10px); z-index: 1390; }
+body.tq-one .pd-tax { left: 8px; right: 8px; width: auto; bottom: var(--pd-lift, calc(var(--hand-h, 152px) + 10px)); z-index: 1390; }
 body.tq-one .pd-tax ul { max-height: 30dvh; }
 /* pedido e imposto ao mesmo tempo no celular: o imposto espera embaixo, recolhido */
 body.tq-one.pd-has-tray .pd-tax { display: none; }
