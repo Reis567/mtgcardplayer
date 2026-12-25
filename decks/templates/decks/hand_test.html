@@ -1,0 +1,468 @@
+{% extends 'base.html' %}
+{# PAGINAS: Ferramentas > Teste de mao (decks/hand.py). A mao, o mulligan e as compras rodam aqui na pagina; os numeros vem prontos do servidor. #}
+{% block title %}Teste de mão{% if deck %} - {{ deck.name }}{% endif %} - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='handtest' %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ht-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+    .ht-pick .select, .ht-pick .btn { min-height: 50px; }
+
+    .ht-subject { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .ht-commanders { display: flex; gap: 8px; flex: none; }
+    .ht-commanders img { width: 74px; height: auto; border-radius: 6px; border: var(--bw) solid var(--tinta); display: block; }
+    .ht-subject h2 { font-size: 1.5rem; }
+    .ht-subject-stats { display: flex; gap: 28px; flex-wrap: wrap; margin-left: auto; }
+
+    .ht-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ht-bar .btn { min-height: 44px; }
+    .ht-status { margin: 14px 0 0; min-height: 1.5em; color: var(--bone); font-weight: 600; }
+    .ht-counts { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 0; }
+    .ht-count { display: flex; align-items: baseline; gap: 7px; padding: 7px 12px; border-radius: 10px; background: var(--ink-0); border: var(--bw) solid var(--line); font-size: .8rem; color: var(--bone-2); }
+    .ht-count b { font-size: 1.05rem; color: var(--bone); font-variant-numeric: tabular-nums; }
+    .ht-count.is-warn { border-color: var(--brass); }
+
+    .ht-zone { margin-top: 22px; }
+    .ht-zone-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--bone-2); }
+    .ht-zone-title .icon { color: var(--brass); }
+    .ht-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 12px; }
+    .ht-grid.is-small { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+    .ht-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ht-art { display: block; width: 100%; padding: 0; border: var(--bw) solid var(--tinta); border-radius: 4.75% / 3.5%; overflow: hidden; background: var(--ink-0); cursor: zoom-in; aspect-ratio: 488 / 680; }
+    .ht-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .ht-art:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+    .ht-card.is-picked .ht-art { outline: 3px solid var(--brass); outline-offset: 2px; }
+    .ht-card.is-new .ht-art { box-shadow: 0 0 0 3px var(--brass); }
+    .ht-blank { display: flex; flex-direction: column; justify-content: space-between; height: 100%; padding: 10px; text-align: left; color: var(--bone); font-size: .8rem; }
+    .ht-blank small { color: var(--bone-3); }
+    .ht-card .btn { width: 100%; min-height: 36px; padding: 0 8px; font-size: .8rem; }
+    .ht-empty { padding: 16px; border: var(--bw) dashed var(--line); border-radius: var(--radius); color: var(--bone-3); font-size: .86rem; }
+
+    .ht-zoom { position: fixed; inset: 0; z-index: 4000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px; background: rgba(5, 5, 6, .9); }
+    .ht-zoom img { max-width: min(92vw, 420px); max-height: 78vh; border-radius: 4.75% / 3.5%; border: var(--bw) solid var(--tinta); }
+    .ht-zoom[hidden] { display: none; }
+
+    .ht-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .ht-block h3 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; }
+    .ht-block h3 .icon { color: var(--brass); }
+    .ht-block > p { margin: 6px 0 14px; color: var(--bone-2); font-size: .86rem; }
+    /* Barras de uma serie so: amarelo onde a mao e jogavel, cinza fora; o numero vai escrito em cima de cada uma */
+    .ht-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; align-items: end; height: 150px; padding: 0 2px; border-bottom: var(--bw) solid var(--line); }
+    .ht-col { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 100%; min-width: 0; }
+    .ht-col span { font-size: .72rem; font-weight: 700; color: var(--bone); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ht-col i { display: block; width: 100%; max-width: 46px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--ink-4); }
+    .ht-col.is-on i { background: var(--brass); }
+    .ht-axis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; padding: 6px 2px 0; text-align: center; font-size: .78rem; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+    .ht-axis-name { margin: 4px 0 0; text-align: center; font-size: .72rem; color: var(--bone-3); }
+    .ht-key { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0 0; font-size: .8rem; color: var(--bone-2); }
+    .ht-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--ink-4); }
+    .ht-key i.is-on { background: var(--brass); }
+    .ht-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 14px; }
+    .ht-fact { padding: 10px 12px; border-radius: 10px; background: var(--ink-0); border: var(--bw) solid var(--line); }
+    .ht-fact b { display: block; font-family: var(--font-display); font-size: 1.35rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .ht-fact small { color: var(--bone-2); font-size: .76rem; }
+    .ht-rows { display: flex; flex-direction: column; gap: 8px; }
+    .ht-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 56px; align-items: center; gap: 10px; font-size: .86rem; }
+    .ht-row-track { height: 10px; border-radius: 4px; background: var(--ink-0); overflow: hidden; }
+    .ht-row-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--brass); }
+    .ht-row b { text-align: right; font-variant-numeric: tabular-nums; }
+    .ht-colors { width: 100%; border-collapse: collapse; font-size: .88rem; }
+    .ht-colors th { padding: 0 8px 8px; text-align: right; font-size: .68rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-2); }
+    .ht-colors th:first-child, .ht-colors td:first-child { text-align: left; padding-left: 0; }
+    .ht-colors td { padding: 9px 8px; text-align: right; border-top: 2px solid var(--line-soft); font-variant-numeric: tabular-nums; }
+    .ht-colors td:first-child { display: flex; align-items: center; gap: 8px; }
+    .ht-colors .mana { width: 22px; height: 22px; margin: 0; }
+    .ht-foot { margin: 18px 0 0; font-size: .8rem; color: var(--bone-3); }
+
+    @media (max-width: 860px) {
+        .ht-numbers { grid-template-columns: minmax(0, 1fr); }
+        .ht-subject-stats { margin-left: 0; width: 100%; gap: 20px; }
+    }
+    @media (max-width: 640px) {
+        .ht-pick { grid-template-columns: minmax(0, 1fr); }
+        .ht-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .ht-grid.is-small { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+        .ht-bar .btn { flex: 1 1 auto; }
+        .ht-commanders img { width: 58px; }
+        .ht-card .btn { font-size: .76rem; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page ht">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Ferramentas</div>
+            <h1>Teste de mão</h1>
+            <p>Veja mãos iniciais de um deck, faça o mulligan do Commander e siga comprando, sem abrir mesa. Embaixo, os números do deck em {{ numbers.hands_label|default:"milhares de" }} mãos simuladas.</p>
+        </div>
+    </header>
+
+    <section class="panel reveal">
+        {% if my_decks or group_decks %}
+        <form method="get" class="ht-pick" id="handPick">
+            <div class="field">
+                <label class="label" for="handDeck">Deck</label>
+                <select class="select" name="deck" id="handDeck" required>
+                    {% if not deck %}<option value="" selected disabled>Escolha um deck</option>{% endif %}
+                    {% if my_decks %}<optgroup label="Seus decks">
+                        {% for saved in my_decks %}<option value="{{ saved.id }}" {% if deck.id == saved.id %}selected{% endif %}>{{ saved.name }}</option>{% endfor %}
+                    </optgroup>{% endif %}
+                    {% if group_decks %}<optgroup label="Decks do grupo">
+                        {% for saved in group_decks %}<option value="{{ saved.id }}" {% if deck.id == saved.id %}selected{% endif %}>{{ saved.name }} ({{ saved.owner.nickname }})</option>{% endfor %}
+                    </optgroup>{% endif %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary">{% icon 'hand' %} Testar este deck</button>
+        </form>
+        {% else %}
+        <div class="empty" style="padding: 26px 12px">
+            {% icon 'stack' %}
+            <p>Nenhum deck salvo ainda. <a href="/decks/import/">Importe um deck</a> para testar a mão dele.</p>
+        </div>
+        {% endif %}
+        {% if deck_missing %}
+        <div class="notice notice-error" style="margin-top: 14px" id="handMissing">{% icon 'warning-circle' %}<span>Esse deck não existe mais ou foi arquivado. Escolha outro na lista.</span></div>
+        {% endif %}
+    </section>
+
+    {% if deck %}
+    <section class="panel reveal" style="margin-top: 18px" id="handSubject">
+        <div class="ht-subject">
+            <div class="ht-commanders">
+                {% for card in commanders %}{% if card.image_normal or card.image_small %}<img src="{{ card.image_small|default:card.image_normal }}" alt="{{ card.name }}" width="146" height="204" loading="lazy">{% endif %}{% endfor %}
+            </div>
+            <div class="grow">
+                <div class="eyebrow">{{ deck.owner.nickname }}</div>
+                <h2>{{ deck.name }}</h2>
+                <p class="muted small" style="margin: 4px 0 0">{% for card in commanders %}{% if not forloop.first %} + {% endif %}{{ card.name }}{% endfor %} {{ deck.color_identity|pips }}</p>
+            </div>
+            <div class="ht-subject-stats">
+                <div class="stat"><span class="stat-value">{{ library_size }}</span><span class="stat-label">na biblioteca</span></div>
+                {% if numbers %}
+                <div class="stat"><span class="stat-value">{{ numbers.curve.lands }}</span><span class="stat-label">terrenos</span></div>
+                <div class="stat"><span class="stat-value">{{ numbers.curve.average|floatformat:2 }}</span><span class="stat-label">custo médio</span></div>
+                {% endif %}
+            </div>
+            <a href="{% url 'deck_detail' deck.id %}" class="btn btn-ghost btn-sm">{% icon 'stack' %} Ver o deck</a>
+        </div>
+    </section>
+
+    {% if too_small %}
+    <div class="notice" style="margin-top: 18px" id="handTooSmall">{% icon 'info' %}<span>Este deck tem {{ library_size }} carta{{ library_size|pluralize }} na lista principal, fora o comandante. Com menos de {{ hand_size }} não dá para comprar uma mão.</span></div>
+    {% else %}
+    <section class="panel reveal" style="margin-top: 18px" id="handTable">
+        <div class="ht-bar" id="htBar"></div>
+        <p class="ht-status" id="htStatus" role="status" aria-live="polite"></p>
+        <div class="ht-counts" id="htCounts"></div>
+
+        <div class="ht-zone">
+            <h3 class="ht-zone-title">{% icon 'cards' 'icon-sm' %} <span id="htHandTitle">Mão</span></h3>
+            <div class="ht-grid" id="htHand"></div>
+        </div>
+        <div class="ht-zone" id="htFieldZone" hidden>
+            <h3 class="ht-zone-title">{% icon 'mountains' 'icon-sm' %} <span id="htLandsTitle">Terrenos em campo</span></h3>
+            <div class="ht-grid is-small" id="htLands"></div>
+            <h3 class="ht-zone-title" style="margin-top: 18px">{% icon 'sparkle' 'icon-sm' %} <span id="htPlayedTitle">Outras cartas jogadas</span></h3>
+            <div class="ht-grid is-small" id="htPlayed"></div>
+        </div>
+        <p class="ht-foot">O embaralhamento é feito no seu navegador e nada disso fica salvo. Mulligan do Commander: o primeiro é grátis (nova mão de 7); a partir do segundo, você compra 7 e põe no fundo uma carta para cada mulligan além do primeiro.</p>
+    </section>
+
+    <section class="panel reveal" style="margin-top: 18px" id="handNumbers">
+        <div class="row row-between row-wrap" style="margin-bottom: 18px">
+            <h2 style="font-size: 1.3rem">Números deste deck</h2>
+            <span class="chip" title="Os números mudam um pouco de uma simulação para outra; a mesma lista dá sempre os mesmos">{% icon 'dice-five' 'icon-sm' %} Simulação de {{ numbers.hands_label }} mãos</span>
+        </div>
+        <div class="ht-numbers">
+            <div class="ht-block" id="htOpening">
+                <h3>{% icon 'mountains' %} Terrenos na mão inicial</h3>
+                <p>De cada 100 mãos de 7 cartas, quantas vêm com cada número de terrenos (simulado, sem mulligan).</p>
+                <div class="ht-cols" role="img" aria-label="Terrenos na mão inicial: {% for row in numbers.opening %}{{ row.lands }} em {{ row.pct|floatformat:1 }}%{% if not forloop.last %}, {% endif %}{% endfor %}">
+                    {% for row in numbers.opening %}<div class="ht-col {% if row.keep %}is-on{% endif %}" title="{{ row.lands }} terreno{{ row.lands|pluralize }} na mão inicial: {{ row.pct|floatformat:1 }}% das mãos simuladas"><span>{{ row.pct|floatformat:0 }}%</span><i style="height: {{ row.bar|stringformat:'.1f' }}%"></i></div>{% endfor %}
+                </div>
+                <div class="ht-axis">{% for row in numbers.opening %}<span>{{ row.lands }}</span>{% endfor %}</div>
+                <p class="ht-axis-name">terrenos na mão de 7</p>
+                <div class="ht-key"><span><i class="is-on"></i>mão jogável ({{ keep_low }} a {{ keep_high }} terrenos)</span><span><i></i>pede mulligan</span></div>
+                <div class="ht-facts">
+                    <div class="ht-fact"><b>{{ numbers.average_lands|floatformat:1 }}</b><small>terrenos na mão, em média</small></div>
+                    <div class="ht-fact"><b>{{ numbers.keepable|floatformat:0 }}%</b><small>das mãos têm de {{ keep_low }} a {{ keep_high }} terrenos</small></div>
+                    <div class="ht-fact"><b>{{ numbers.keep_after_free|floatformat:0 }}%</b><small>contando o mulligan grátis</small></div>
+                </div>
+            </div>
+
+            <div class="ht-block" id="htOnCurve">
+                <h3>{% icon 'chart-bar' %} Terreno em dia</h3>
+                <p>Chance de ter pelo menos N terrenos entre as cartas vistas até o turno N (mão de 7 mais uma compra por turno, sem mulligan e sem compra extra).</p>
+                <div class="ht-rows">
+                    {% for row in numbers.on_curve %}<div class="ht-row" title="{{ row.pct|floatformat:1 }}% das mãos simuladas têm {{ row.turn }} terreno{{ row.turn|pluralize }} ou mais até o turno {{ row.turn }}"><span>Turno {{ row.turn }}</span><div class="ht-row-track"><i style="width: {{ row.pct|stringformat:'.1f' }}%"></i></div><b>{{ row.pct|floatformat:0 }}%</b></div>{% endfor %}
+                </div>
+            </div>
+
+            <div class="ht-block" id="htColors">
+                <h3>{% icon 'drop' %} Cores do comandante</h3>
+                {% if numbers.colors %}
+                <p>Chance de ter pelo menos um terreno que gera a cor. Conta só terrenos, pelo texto de cada um; pedras de mana e criaturas ficam de fora.</p>
+                <table class="ht-colors">
+                    <thead><tr><th>Cor</th><th>Terrenos</th><th>Na mão inicial</th><th>Até o turno 3</th></tr></thead>
+                    <tbody>
+                        {% for row in numbers.colors %}<tr><td>{{ row.color|pips }} {{ row.name }}</td><td>{{ row.sources }}</td><td>{{ row.opening|floatformat:0 }}%</td><td>{{ row.turn3|floatformat:0 }}%</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+                {% if numbers.all_colors %}
+                <div class="ht-facts">
+                    {% for row in numbers.all_colors %}<div class="ht-fact"><b>{{ row.pct|floatformat:0 }}%</b><small>todas as cores até o turno {{ row.turn }}</small></div>{% endfor %}
+                </div>
+                {% endif %}
+                {% else %}
+                <p>Este deck é incolor: não há cor para acompanhar.</p>
+                {% endif %}
+            </div>
+
+            <div class="ht-block" id="htCurve">
+                <h3>{% icon 'chart-bar' %} Curva de mana</h3>
+                <p>Quantas cartas de cada custo, sem os terrenos ({{ numbers.curve.spells }} carta{{ numbers.curve.spells|pluralize }}; custo médio {{ numbers.curve.average|floatformat:2 }}). Vem da lista, não da simulação.</p>
+                <div class="ht-cols" role="img" aria-label="Curva de mana: {% for row in numbers.curve.bars %}custo {{ row.cmc }}, {{ row.count }} carta{{ row.count|pluralize }}{% if not forloop.last %}; {% endif %}{% endfor %}">
+                    {% for row in numbers.curve.bars %}<div class="ht-col is-on" title="Custo {{ row.cmc }}: {{ row.count }} carta{{ row.count|pluralize }}"><span>{{ row.count }}</span><i style="height: {{ row.bar|stringformat:'.1f' }}%"></i></div>{% endfor %}
+                </div>
+                <div class="ht-axis">{% for row in numbers.curve.bars %}<span>{{ row.cmc }}</span>{% endfor %}</div>
+                <p class="ht-axis-name">custo de mana</p>
+            </div>
+        </div>
+    </section>
+
+    <div class="ht-zoom" id="htZoom" hidden role="dialog" aria-modal="true" aria-label="Carta ampliada">
+        <img id="htZoomImg" src="" alt="">
+        <button type="button" class="btn btn-ghost" id="htZoomClose">{% icon 'x' %} Fechar</button>
+    </div>
+    {{ hand_data|json_script:"handData" }}
+    {% endif %}
+    {% endif %}
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var pick = document.getElementById('handDeck');
+    if (pick) pick.addEventListener('change', function () { if (pick.value) pick.form.submit(); });
+
+    var source = document.getElementById('handData');
+    if (!source) return;
+    var DATA = JSON.parse(source.textContent);
+    var HAND = DATA.hand;
+    var esc = UI.escapeHtml, icon = UI.icon;
+
+    // Estado: fase 'deciding' (olhando a mao), 'bottom' (escolhendo o que vai para o fundo) ou 'playing'
+    var st;
+
+    function shuffled() {
+        var order = DATA.cards.map(function (_, index) { return index; });
+        for (var i = order.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var keep = order[i]; order[i] = order[j]; order[j] = keep;
+        }
+        return order;
+    }
+
+    function deal(mulls) {
+        var library = shuffled();
+        st = { phase: 'deciding', mulls: mulls, library: library, hand: library.splice(0, HAND), lands: [], played: [],
+               picked: [], turn: 0, landsThisTurn: 0, missed: 0, fresh: [], note: '' };
+        st.note = handNote(mulls ? 'Nova mão de ' + HAND : 'Mão inicial');
+        draw();
+    }
+
+    function card(index) { return DATA.cards[index]; }
+    function landsIn(list) { return list.filter(function (index) { return card(index).land; }).length; }
+    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+    function handNote(prefix) {
+        var lands = landsIn(st.hand);
+        return prefix + ': ' + plural(lands, 'terreno', 'terrenos') + ' e ' + plural(st.hand.length - lands, 'mágica', 'mágicas') + '.';
+    }
+    function toBottom() { return Math.max(0, st.mulls - 1); }
+
+    function keep() {
+        if (toBottom() > 0) {
+            st.phase = 'bottom';
+            st.picked = [];
+            st.note = 'Escolha ' + plural(toBottom(), 'carta', 'cartas') + ' para o fundo da biblioteca.';
+        } else {
+            st.phase = 'playing';
+            st.note = 'Mão mantida com ' + plural(st.hand.length, 'carta', 'cartas') + '. Passe para o turno 1 para comprar.';
+        }
+        draw();
+    }
+
+    function sendBottom() {
+        if (st.picked.length !== toBottom()) return;
+        st.hand = st.hand.filter(function (index) { return st.picked.indexOf(index) === -1; });
+        st.library = st.library.concat(st.picked);
+        st.picked = [];
+        st.phase = 'playing';
+        st.note = 'Mão mantida com ' + plural(st.hand.length, 'carta', 'cartas') + '. Passe para o turno 1 para comprar.';
+        draw();
+    }
+
+    function drawCard() {
+        if (!st.library.length) return null;
+        var index = st.library.shift();
+        st.hand.push(index);
+        st.fresh = [index];
+        return index;
+    }
+
+    function nextTurn() {
+        if (st.turn >= 1 && st.landsThisTurn === 0) st.missed++;
+        st.turn++;
+        st.landsThisTurn = 0;
+        var index = drawCard();
+        st.note = 'Turno ' + st.turn + ': ' + (index === null ? 'a biblioteca acabou, não há o que comprar.' : 'comprou ' + card(index).name + '.');
+        draw();
+    }
+
+    function extraDraw() {
+        var index = drawCard();
+        st.note = index === null ? 'A biblioteca acabou.' : 'Compra extra: ' + card(index).name + '.';
+        draw();
+    }
+
+    function play(index) {
+        st.hand = st.hand.filter(function (other) { return other !== index; });
+        st.fresh = [];
+        if (card(index).land) {
+            st.lands.push(index);
+            st.landsThisTurn++;
+            st.note = card(index).name + ' em campo.' + (st.landsThisTurn > 1 ? ' É o ' + st.landsThisTurn + 'º terreno deste turno.' : '');
+        } else {
+            st.played.push(index);
+            st.note = card(index).name + ' jogada.';
+        }
+        draw();
+    }
+
+    function unplay(index) {
+        var wasLand = st.lands.indexOf(index) !== -1;
+        st.lands = st.lands.filter(function (other) { return other !== index; });
+        st.played = st.played.filter(function (other) { return other !== index; });
+        if (wasLand && st.landsThisTurn > 0) st.landsThisTurn--;
+        st.hand.push(index);
+        st.note = card(index).name + ' de volta à mão.';
+        draw();
+    }
+
+    function togglePick(index) {
+        var at = st.picked.indexOf(index);
+        if (at !== -1) st.picked.splice(at, 1);
+        else if (st.picked.length < toBottom()) st.picked.push(index);
+        else return;
+        draw();
+    }
+
+    // ---------- desenho ----------
+    function tile(index, action, label, extra) {
+        var c = card(index);
+        var art = c.img
+            ? '<img src="' + esc(c.img) + '" alt="' + esc(c.name) + '" loading="lazy">'
+            : '<span class="ht-blank"><b>' + esc(c.name) + '</b><small>' + esc(c.type) + '</small></span>';
+        return '<div class="ht-card ' + (extra || '') + '" data-card="' + index + '" data-land="' + (c.land ? 1 : 0) + '">' +
+            '<button type="button" class="ht-art" data-zoom="' + index + '" title="' + esc(c.name) + '" aria-label="Ampliar ' + esc(c.name) + '">' + art + '</button>' +
+            (action ? '<button type="button" class="btn btn-ghost btn-sm" data-act="' + action + '" data-index="' + index + '">' + label + '</button>' : '') +
+            '</div>';
+    }
+
+    function button(id, cls, iconName, text, disabled) {
+        return '<button type="button" class="btn ' + cls + '" id="' + id + '"' + (disabled ? ' disabled' : '') + '>' + icon(iconName) + ' ' + esc(text) + '</button>';
+    }
+
+    function count(label, value, warn) {
+        return '<span class="ht-count' + (warn ? ' is-warn' : '') + '"><b>' + esc(value) + '</b>' + esc(label) + '</span>';
+    }
+
+    function draw() {
+        var bar = '';
+        if (st.phase === 'deciding') {
+            var after = HAND - st.mulls;   // com quantas cartas fica se pedir mais um mulligan
+            bar += button('htKeep', 'btn-primary', 'check', 'Ficar com esta mão');
+            if (after >= 1) bar += button('htMull', 'btn-ghost', 'arrows-clockwise', st.mulls === 0 ? 'Mulligan grátis' : 'Mulligan (fica com ' + after + ')');
+        } else if (st.phase === 'bottom') {
+            bar += button('htBottom', 'btn-primary', 'arrow-down', 'Pôr ' + plural(toBottom(), 'carta', 'cartas') + ' no fundo (' + st.picked.length + ' de ' + toBottom() + ')', st.picked.length !== toBottom());
+        } else {
+            bar += button('htNext', 'btn-primary', 'arrow-right', st.turn === 0 ? 'Começar o turno 1' : 'Próximo turno', !st.library.length);
+            bar += button('htDraw', 'btn-ghost', 'plus', 'Comprar mais uma', !st.library.length);
+        }
+        bar += button('htNew', 'btn-ghost', 'shuffle', 'Nova mão');
+        document.getElementById('htBar').innerHTML = bar;
+        document.getElementById('htStatus').textContent = st.note;
+
+        var counts = count('na mão', st.hand.length) + count('na biblioteca', st.library.length);
+        if (st.mulls) counts += count(st.mulls === 1 ? 'mulligan' : 'mulligans', st.mulls);
+        if (st.phase === 'playing') {
+            counts = count('turno', st.turn ? st.turn : '-') + count('terrenos em campo', st.lands.length) + counts;
+            if (st.missed) counts += count(st.missed === 1 ? 'turno sem baixar terreno' : 'turnos sem baixar terreno', st.missed, true);
+        }
+        document.getElementById('htCounts').innerHTML = counts;
+
+        var act = st.phase === 'playing' ? 'play' : (st.phase === 'bottom' ? 'pick' : '');
+        document.getElementById('htHand').innerHTML = st.hand.map(function (index) {
+            var picked = st.picked.indexOf(index) !== -1;
+            var label = act === 'play' ? (card(index).land ? 'Baixar terreno' : 'Jogar') : (picked ? 'Fica na mão' : 'Para o fundo');
+            return tile(index, act, label, (picked ? 'is-picked ' : '') + (st.fresh.indexOf(index) !== -1 ? 'is-new' : ''));
+        }).join('') || '<div class="ht-empty">Mão vazia.</div>';
+        document.getElementById('htHandTitle').textContent = 'Mão (' + st.hand.length + ')';
+
+        var field = document.getElementById('htFieldZone');
+        field.hidden = st.phase !== 'playing';
+        if (st.phase === 'playing') {
+            document.getElementById('htLands').innerHTML = st.lands.map(function (index) { return tile(index, 'unplay', 'Voltar'); }).join('') ||
+                '<div class="ht-empty" style="grid-column: 1 / -1">Nenhum terreno em campo. Use “Baixar terreno” numa carta da mão.</div>';
+            document.getElementById('htPlayed').innerHTML = st.played.map(function (index) { return tile(index, 'unplay', 'Voltar'); }).join('') ||
+                '<div class="ht-empty" style="grid-column: 1 / -1">Nada jogado ainda.</div>';
+            document.getElementById('htLandsTitle').textContent = 'Terrenos em campo (' + st.lands.length + ')';
+            document.getElementById('htPlayedTitle').textContent = 'Outras cartas jogadas (' + st.played.length + ')';
+        }
+    }
+
+    // ---------- cliques ----------
+    var table = document.getElementById('handTable');
+    table.addEventListener('click', function (event) {
+        var target = event.target.closest('button');
+        if (!target || target.disabled) return;
+        if (target.id === 'htKeep') return keep();
+        if (target.id === 'htMull') return deal(st.mulls + 1);
+        if (target.id === 'htBottom') return sendBottom();
+        if (target.id === 'htNext') return nextTurn();
+        if (target.id === 'htDraw') return extraDraw();
+        if (target.id === 'htNew') return deal(0);
+        if (target.dataset.zoom !== undefined) return zoom(Number(target.dataset.zoom));
+        var index = Number(target.dataset.index);
+        if (target.dataset.act === 'play') return play(index);
+        if (target.dataset.act === 'unplay') return unplay(index);
+        if (target.dataset.act === 'pick') return togglePick(index);
+    });
+
+    var zoomBox = document.getElementById('htZoom'), zoomImg = document.getElementById('htZoomImg'), zoomFrom = null;
+    function zoom(index) {
+        var c = card(index);
+        if (!c.img) return;
+        zoomFrom = document.activeElement;
+        zoomImg.src = c.img;
+        zoomImg.alt = c.name;
+        zoomBox.hidden = false;
+        document.getElementById('htZoomClose').focus();
+    }
+    function closeZoom() {
+        if (zoomBox.hidden) return;
+        zoomBox.hidden = true;
+        if (zoomFrom && zoomFrom.focus) { try { zoomFrom.focus(); } catch (error) { /* a carta saiu da tela */ } }
+    }
+    zoomBox.addEventListener('click', closeZoom);
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeZoom(); });
+
+    window.HandTest = { state: function () { return st; }, cards: DATA.cards };   // para o roteiro de tela
+    deal(0);
+})();
+</script>
+{% endblock %}

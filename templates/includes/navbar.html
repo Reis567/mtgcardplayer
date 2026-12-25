@@ -20,11 +20,12 @@
             </details>
 
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'builder' or active_page == 'manabase' or active_page == 'compare' %}is-active{% endif %}">{% icon 'wrench' %} Ferramentas {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'builder' or active_page == 'manabase' or active_page == 'compare' or active_page == 'handtest' %}is-active{% endif %}">{% icon 'wrench' %} Ferramentas {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
                     <a href="/decks/builder/" class="menu-item {% if active_page == 'builder' %}is-active{% endif %}">{% icon 'magic-wand' %}<span>Construtor de deck<small>Sugestões a partir do comandante</small></span></a>
                     <a href="/decks/mana-base/" class="menu-item {% if active_page == 'manabase' %}is-active{% endif %}">{% icon 'mountains' %}<span>Base de mana<small>Calcule os terrenos do deck</small></span></a>
                     <a href="/decks/compare/" class="menu-item {% if active_page == 'compare' %}is-active{% endif %}">{% icon 'scales' %}<span>Comparador<small>Cartas lado a lado</small></span></a>
+                    <a href="/decks/teste-de-mao/" class="menu-item {% if active_page == 'handtest' %}is-active{% endif %}">{% icon 'hand' %}<span>Teste de mão<small>Mãos iniciais, mulligan e números do deck</small></span></a>
                 </div>
             </details>
         </div>
