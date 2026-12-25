@@ -1659,7 +1659,7 @@ const BT = (function () {
         return `
             ${lead ? `<p class="bt-end-lead">${lead}</p>` : ''}
             ${endFightHtml()}
-            <ul class="bt-end-seats">${rows}</ul>
+            <ul class="bt-end-seats${gameState.players.length > 2 ? ' is-many' : ''}">${rows}</ul>
             <div class="bt-end-acts">${soloActionsHtml()}</div>`;
     }
 
