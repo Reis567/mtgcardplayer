@@ -12,7 +12,7 @@ from . import numbers as N
 from .lists import changes, trust
 from .models import Experiment, ExperimentGame, Job
 
-EARLY = 20              # com menos partidas decididas que isto, a pagina so diz que e cedo
+EARLY = 15              # com menos partidas decididas que isto, a pagina so diz que e cedo
 SCREW_TURN, SCREW_LANDS = 4, 2
 FLOOD_TURN, FLOOD_SHARE = 8, 0.6
 HOW = {'combate': 'Dano de combate', 'comandante': '21 de dano do comandante', 'dano': 'Dano de mágicas e habilidades',
@@ -70,6 +70,7 @@ def _build(experiment):
     base = 0.5 if duel else 0.25
     entry = experiment.lists['deck']
     overall = band(len(wins), len(decided))
+    overall['early'] = len(decided) < EARLY
     overall['verdict'] = N.verdict(overall['low'], overall['high'], base) if final and len(decided) >= EARLY else ''
     ids = {int(pk) for game in games for pk in game.data.get('cards', ())}
     cards = {card.pk: card for card in Card.objects.filter(pk__in=ids).only('id', 'name', 'type_line', 'image_small', 'image_normal')}
@@ -80,7 +81,7 @@ def _build(experiment):
         'base': base, 'base_text': pct(base), 'base_css': css(base), 'overall': overall,
         'early': len(decided) < EARLY, 'early_limit': EARLY,
         'many_undecided': len(games) >= 10 and (len(games) - len(decided)) / len(games) > 0.2,
-        'foes': _foes(experiment, decided, base, final),
+        'foes': _foes(experiment, decided, base, final and len(decided) >= EARLY),
         'turns': _turns(wins, losses), 'how': _how(experiment, wins, losses),
         'opening': _opening(games), 'mana': _mana(games), 'commander': _commander(games),
         'cards': _cards(decided, cards, entry['bot'], final), 'stuck': _stuck(games, cards, entry['bot'], final),

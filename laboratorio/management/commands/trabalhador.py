@@ -5,6 +5,12 @@
 
 Um so por banco. Para com Ctrl+C ou SIGTERM: a parte em curso volta para a fila.
 Instalacao no servidor: deploy/newxmage-trabalhador.service
+
+Medido em 25/12 (maquina de desenvolvimento, ocupada; meio nucleo no servidor no minimo dobra os tempos):
+  memoria          64 MB parado, 107 MB no maximo em 51 partidas seguidas
+  jogo de draft    medio 4 a 9 s, bom 16 a 31 s, hard 30 a 42 s
+  Commander        1x1 no bom 17 s em media (ate 38), mesa de quatro no medio 27 s (ate 57)
+  torneio chegando com o Laboratorio jogando: comeca quando a partida em curso acaba (17 s na medida)
 """
 import logging
 import os

@@ -11,10 +11,11 @@
 
     {% if r.decided %}
     <div class="lb-hero">
-        {% if r.early %}<div><div class="lb-hero-number is-early">{{ r.overall.wins }} de {{ r.overall.games }}</div><span class="muted small">vitórias até agora</span></div>{% else %}<div><div class="lb-hero-number">{{ r.overall.rate_text }}</div><span class="muted small">{{ r.overall.wins }} vitórias em {{ r.overall.games }} partidas</span></div>{% endif %}
+        {% if r.early %}<div><div class="lb-hero-number is-early">{{ r.overall.wins }} de {{ r.overall.games }}</div><span class="muted small">vitória{{ r.overall.games|pluralize }}{% if x.is_open %} até agora{% endif %}</span></div>{% else %}<div><div class="lb-hero-number">{{ r.overall.rate_text }}</div><span class="muted small">{{ r.overall.wins }} vitórias em {{ r.overall.games }} partidas</span></div>{% endif %}
         <div>
             <p class="lb-hero-say">
-            {% if r.early %}Ainda é cedo: com {{ r.decided }} partida{{ r.decided|pluralize }} o resultado muda muito por sorte.{% if x.is_open %} A página começa a dizer algo a partir de {{ r.early_limit }}.{% endif %}
+            {% if r.early and r.final %}É pouco para concluir: com {{ r.decided }} partida{{ r.decided|pluralize }} com vencedor o resultado muda muito por sorte. Peça um teste maior.
+            {% elif r.early %}Ainda é cedo: com {{ r.decided }} partida{{ r.decided|pluralize }} o resultado muda muito por sorte.{% if x.is_open %} A página começa a dizer algo a partir de {{ r.early_limit }}.{% endif %}
             {% elif not r.final %}Resultado parcial. A conclusão sai quando todas as partidas terminarem.
             {% elif r.overall.verdict == 'above' %}Nas mãos dos bots, este deck {% if r.duel %}ganha mais do que perde contra estes adversários{% else %}ganha mais mesas do que o esperado contra estes adversários{% endif %}.
             {% elif r.overall.verdict == 'below' %}Nas mãos dos bots, este deck {% if r.duel %}perde mais do que ganha contra estes adversários{% else %}ganha menos mesas do que o esperado contra estes adversários{% endif %}.
@@ -25,7 +26,7 @@
             <p class="lb-note">A chance real deve estar entre <b>{{ r.overall.low_text }}</b> e <b>{{ r.overall.high_text }}</b> (faixa de 95%). O tracejado marca {{ r.base_text }}, o que se espera de um deck {% if r.duel %}igual ao adversário{% else %}igual aos outros três da mesa{% endif %}.</p>
         </div>
     </div>
-    {% elif p.done %}<p class="lb-hero-say">Nenhuma partida teve vencedor até agora.</p>{% endif %}
+    {% elif p.done %}<p class="lb-hero-say">Nenhuma partida teve vencedor{% if x.is_open %} até agora{% endif %}.</p>{% endif %}
     {% if r.undecided and p.done %}<p class="lb-note">{{ r.undecided }} partida{{ r.undecided|pluralize }} sem vencedor{% if r.failed %} ({{ r.failed }} por limite de tempo ou erro){% endif %}, fora da conta{% if r.many_undecided %}. <b>É bastante: a taxa de vitória só vale para as partidas que acabaram.</b>{% else %}.{% endif %}</p>{% endif %}
 </section>
 
