@@ -458,7 +458,12 @@ class SourceTests(SimpleTestCase):
         found = read_card('Cryptolith Rite', 'Enchantment',
                           'Creatures you control have "{T}: Add one mana of any color."', {})
         self.assertEqual(found.options, [])
-        self.assertIn(('unknown_effect', None), found.grants)
+        # (rodada 4) a frase exata vira um efeito que table.gather aplica as criaturas do jogador
+        self.assertEqual(found.grants, [('creatures_any_color', None)])
+        other = read_card('Paradise Mantle', 'Artifact \u2014 Equipment',
+                          'Equipped creature has "{T}: Add one mana of any color."\nEquip {1}', {})
+        self.assertEqual(other.options, [])
+        self.assertIn(('unknown_effect', None), other.grants)
 
     def test_mana_que_vale_por_qualquer_cor_vira_aviso(self):
         # Chromatic Orrery: a mesa nao calcula; a propria pedra continua fonte de {C}
@@ -1010,7 +1015,7 @@ class PaymentTests(SimpleTestCase):
                 'choices': {'a': 'b', 3: 1}, 'prefer': 7}
         cleaned = clean_request(junk)
         self.assertEqual(cleaned, {'face': 0, 'x': 0, 'adjust': 30, 'phyrexian': [], 'sources': ['a'],
-                                   'choices': {}, 'prefer': 'safe'})
+                                   'choices': {}, 'prefer': 'safe', 'amounts': {}, 'extras': {}, 'delve': 0})
         self.assertEqual(clean_request(None)['sources'], None)
         result = preview('{1}', ['Island'], request=junk)
         self.assertEqual(result['invalid_sources'], ['a'])

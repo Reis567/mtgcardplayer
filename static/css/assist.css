@@ -147,6 +147,15 @@ body.tq button.ap-chip::after { content: ''; position: absolute; inset: -8px -2p
 .ap-opts .ap-mini { display: inline-flex; align-items: center; height: 26px; min-width: 26px; padding: 0 4px; white-space: nowrap; }
 .ap-opts .ap-mini.is-on { background: var(--w); }
 .ap-opts .ap-mini.is-hurt { border-color: var(--r); }
+.ap-opts .ap-mini .icon { width: 9px; height: 9px; margin: 0 2px; color: var(--bone-3); }
+.ap-opts .ap-mini.is-on .icon { color: #111216; }
+.ap-opts .ap-m b { margin-left: 1px; font-size: .72rem; }
+/* contagem da mesa (Gaea's Cradle) e cor escolhida (Coldsteel Heart): o jogador confere e corrige */
+.ap-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; font-size: .76rem; }
+.ap-count > span:first-child { flex: 1 1 120px; min-width: 0; }
+.ap-count .ap-seg .ap-mini { min-width: 26px; height: 26px; padding: 0 3px; }
+.ap-count .ap-seg .ap-mini.is-on { background: var(--w); }
+.ap-count .ap-step .ap-mini { min-width: 26px; height: 26px; }
 
 /* resumo */
 .ap-sum { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; align-items: center; padding: 8px 10px; background: #101114; border: 2px solid #050506; border-radius: 11px; }
@@ -167,6 +176,8 @@ body.tq button.ap-chip::after { content: ''; position: absolute; inset: -8px -2p
 .ap-alt .icon { flex: none; width: 14px; height: 14px; color: var(--w); }
 .ap-alt small { display: block; font-size: .72rem; font-weight: 600; color: var(--bone-2); }
 .ap-alt small i { font-style: normal; color: var(--r); }
+.ap-alt.is-offer { border-color: var(--w); }
+.ap-alt.is-offer span > i { font-style: normal; font-weight: 600; color: var(--bone-2); }
 .ap-loading { display: flex; align-items: center; gap: 8px; padding: 18px 4px; color: var(--bone-2); }
 
 /* botoes do rodape */
@@ -209,6 +220,7 @@ body.tq button.ap-chip::after { content: ''; position: absolute; inset: -8px -2p
 .ap-panel.is-sheet .ap-x { width: 42px; height: 42px; }
 .ap-panel.is-sheet .ap-mini { min-width: 38px; height: 38px; }
 .ap-panel.is-sheet .ap-opts .ap-mini { min-width: 36px; height: 36px; }
+.ap-panel.is-sheet .ap-count .ap-mini { min-width: 36px; height: 36px; }
 .ap-panel.is-sheet .ap-check { width: 38px; height: 38px; }
 .ap-panel.is-sheet .ap-btn { min-height: 46px; }
 .ap-panel.is-sheet .ap-btn.is-main { min-height: 50px; }
