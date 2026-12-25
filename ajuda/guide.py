@@ -460,6 +460,7 @@ def dynamic_sections():
             block('Criar o draft', bullets(
                 'No menu [[Jogar mais]], em Draft, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
+                'Enquanto espera, quem criou pode mudar em [[Ajustes]] os lugares, o nível dos bots, o tempo e o tamanho de cada confronto.',
                 'Em [[Selado]] ninguém passa pacote: cada um abre seis, só seus, e monta o deck.',
                 'Quando todos sentarem, quem criou usa [[Começar o draft]].',
             )),
@@ -484,6 +485,9 @@ def dynamic_sections():
             block('Montar o deck', bullets(
                 'O deck tem no mínimo %d cartas. Uma boa medida é 17 terrenos e 23 das cartas que você pegou. Os terrenos básicos são grátis.' % MIN_DECK,
                 'Clique ou arraste para pôr e tirar. [[Montar para mim]] faz um deck inteiro, e [[Desfazer]] volta ao que era.',
+                'Já sabe as suas cores? Marque os símbolos delas em cima da pilha e só aparece o que dá para jogar com essas cores. Dá para filtrar também por tipo e por nome.',
+                'Os terrenos básicos entram sozinhos, nas cores das suas cartas. Para escolher na mão, mexa nos números ou desligue [[Automático]].',
+                '[[Completar com as melhores]] fecha o deck sem tirar nada do que você já escolheu.',
                 '[[Montar para mim]] mostra as duplas de cores que cabem nas suas cartas; escolha uma.',
                 'Terminou, use [[Pronto para jogar]]. Enquanto faltar alguém, [[Voltar a mexer]] reabre o seu deck.',
                 'O que ficar de fora é o seu sideboard: dá para trocar cartas entre um jogo e outro.',

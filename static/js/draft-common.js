@@ -50,6 +50,12 @@
                     : /Artifact/.test(t) ? 'artifact' : /Enchantment/.test(t) ? 'enchantment' : 'other';
             },
         },
+        // So na montagem: o servidor manda a funcao de cada carta
+        role: {
+            label: 'Função', keys: ['creature', 'removal', 'trick', 'other', 'fixer', 'land'],
+            names: { creature: 'Criaturas', removal: 'Remoção', trick: 'Truques', other: 'Outras', fixer: 'Mana', land: 'Terrenos' },
+            of: card => isLand(card) ? 'land' : GROUPS.role.names[card.role] ? card.role : 'other',
+        },
     };
 
     const colorRank = card => { const c = colorsOf(card); return c.length > 1 ? 5 : c.length ? COLORS.indexOf(c[0]) : 6; };
@@ -65,6 +71,12 @@
         g.keys.forEach(key => { out[key] = []; });
         list.forEach(card => out[g.of(card)].push(card));
         return g.keys.map(key => ({ key: key, name: g.names[key], cards: out[key].sort(byCost) }));
+    }
+
+    /* Da para pagar esta carta so com estas cores? Hibrido vale por qualquer um dos lados; terreno sempre cabe */
+    function castable(card, colors) {
+        const symbols = String(card.mana_cost || '').split(' // ')[0].match(/\{[^}]+\}/g) || [];
+        return symbols.every(symbol => { const own = COLORS.filter(c => symbol.indexOf(c) !== -1); return !own.length || /[2P]/.test(symbol) || own.some(c => colors.indexOf(c) !== -1); });
     }
 
     /* Curva: quantas magicas de cada custo, sem os terrenos */
@@ -276,7 +288,7 @@
     });
 
     window.Draft = {
-        esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, split, suggestBasics, byCost, byRarity,
+        esc, icon, put, face, zoom, remember, cards, group, castable, GROUPS, curve, counts, split, suggestBasics, byCost, byRarity,
         isLand, isCreature, colorsOf, hidePreview, settle, dialog, closeDialog, closeZoom, colorBar, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
     };
 })();

@@ -176,7 +176,7 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = os.environ.get('DJANGO_STATIC_ROOT', BASE_DIR / 'staticfiles')
 
 # Muda a cada alteracao de CSS/JS/icones para furar o cache do navegador
-ASSET_VERSION = '20261225t-lote22'
+ASSET_VERSION = '20261225v-lote24'
 
 # Fotos de perfil (fora do repositorio)
 MEDIA_URL = '/media/'

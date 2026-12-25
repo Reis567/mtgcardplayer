@@ -147,20 +147,21 @@ def _rate(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
 
 
 # ------------------------------------------------------------------ montagem do deck
-def _fill(cards, count, for_bot=False):
+def _fill(cards, count, for_bot=False, start=()):
     """As `count` melhores de `cards`, olhando curva e criaturas: (escolhidas, nota do conjunto).
 
     Os limites de remocao, copia repetida e custo 4 valem so no deck de gente. Bot contra bot, com a mesma pilha
     de colecao, a montagem com eles nao ganhou mais jogos: o bot monta sem eles (tests: DeckForBotTests).
+    `start`: cartas que ja estao no deck (contam em `count`) e so entram na conta de curva e criaturas.
     """
     left = sorted(cards, key=lambda item: -item[1].score)
-    taken = []
+    taken, fixed = [], list(start)
     total = 0.0
     creatures = cheap = heavy = tricks = others = fixers = small = bodiless = fours = 0
     names = Counter()
-    while left and len(taken) < count:
+    while fixed or (left and len(taken) < count):
         best, best_value = None, None
-        for index, (_, sheet) in enumerate(left):
+        for index, (_, sheet) in enumerate(() if fixed else left):
             value = sheet.score - (25 if for_bot and not sheet.bot_ok else 0)
             if sheet.cmc <= 2 and small >= 9:
                 value -= 3 * (small - 8)
@@ -188,10 +189,10 @@ def _fill(cards, count, for_bot=False):
                 value -= 10 * (fixers - 1)
             if best_value is None or value > best_value:
                 best, best_value = index, value
-        item = left.pop(best)
+        item = fixed.pop(0) if fixed else left.pop(best)
         sheet = item[1]
         taken.append(item)
-        total += best_value
+        total += best_value or 0
         names[sheet.name] += 1
         creatures += sheet.creature
         bodiless += not sheet.creature
@@ -244,10 +245,13 @@ def best_colors(pool, count=4):
         cards = [item for item in spells if item[1].castable(colors)]
         taken, value = _fill(cards, SPELLS)
         sheets = [sheet for _, sheet in taken]
+        strongest = {}            # sem repetir: duas copias da mesma carta nao dizem nada de novo
+        for token, sheet in sorted(taken, key=lambda item: -item[1].score):
+            strongest.setdefault(sheet.name, token)
         rows.append((value, {
             'colors': colors, 'playables': len(cards), 'creatures': sum(sheet.creature for sheet in sheets),
             'removal': sum(sheet.role == REMOVAL for sheet in sheets), 'missing': max(0, SPELLS - len(taken)),
-            'best': [token for token, _ in sorted(taken, key=lambda item: -item[1].score)[:3]]}))
+            'best': list(strongest.values())[:3]}))
     rows.sort(key=lambda row: -row[0])
     return [dict(row, first=index == 0) for index, (_, row) in enumerate(rows[:count])]
 
@@ -330,6 +334,27 @@ def _splash(taken, spells, lands, colors):
         return taken, ''
     out = {old[0] for _, old in best[2]}
     return [item for item in taken if item[0] not in out] + [new for new, _ in best[2]], best[1]
+
+
+def complete_build(main, pool):
+    """Fecha o deck mantendo tudo o que a pessoa ja separou: completa nas cores que mais aproveitam essas cartas."""
+    by_token = dict(pool)
+    chosen = [(token, by_token[token]) for token in main if token in by_token]
+    spells = [item for item in chosen if not item[1].land]
+    lands = [item for item in chosen if item[1].land]
+    if len(spells) < SPELLS:
+        inside = {token for token, _ in chosen}
+        rest = [item for item in pool if item[0] not in inside and not item[1].land and not item[1].basic]
+        best = None
+        for colors in PAIRS:
+            taken, value = _fill([item for item in rest if item[1].castable(colors)], SPELLS, start=spells)
+            key = (sum(item[1].castable(colors) for item in spells), value)
+            if best is None or key > best[0]:
+                best = (key, taken)
+        spells = best[1]
+    count = max(0, DECK_SIZE - len(spells) - len(lands))
+    return {'main': [token for token, _ in spells] + [token for token, _ in lands],
+            'basics': split_basics([item[1] for item in spells], count, [item[1] for item in lands])}
 
 
 def finish_build(main, pool, for_bot=False):

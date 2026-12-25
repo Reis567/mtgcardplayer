@@ -40,6 +40,7 @@ MIN_PACKS, MAX_PACKS = 3, 5
 PICK_SECONDS = {'relaxed': 120, 'normal': 60, 'fast': 30, 'none': 0}
 MODES = ('draft', 'sealed')
 SEALED_PACKS = 6
+SEALED_BUILD = (900, 1500, 2400, 0)
 GRACE = 1.5              # folga da rede: o clique no ultimo segundo ainda vale
 AUTO_SECONDS = 4         # quem esta no automatico
 MISSES_TO_AUTO = 3
@@ -74,6 +75,12 @@ def _int_between(value, low, high, name):
     return value
 
 
+def _time_to_build(mode, pick_seconds):
+    if not pick_seconds:
+        return 0
+    return 1500 if mode == 'sealed' else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
+
+
 def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pick_seconds=60, best_of=3, fill_bots=True,
                  bot_level='bom', build_seconds=None, mode='draft'):
     """Cria o draft e senta quem criou. DraftError (ValueError) com texto em portugues se algo nao valer."""
@@ -92,7 +99,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     if bot_level not in LEVELS:
         raise DraftError('Nível de bot desconhecido.')
     if build_seconds is None:
-        build_seconds = 0 if not pick_seconds else 1500 if mode == 'sealed' else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
+        build_seconds = _time_to_build(mode, pick_seconds)
     build_seconds = _int_between(build_seconds, 0, 3600, 'Tempo de montagem')
     try:
         config = boosters.check_config(kind, config or {}, seats=seats, packs=packs)
@@ -339,6 +346,56 @@ def set_fill_bots(event, player, value):
             raise DraftError('O draft já começou.', 'started')
         event.fill_bots = bool(value)
         _touch(event, 'fill_bots')
+
+
+def configure(event, player, data):
+    """O anfitriao acerta a mesa enquanto espera: lugares, nivel dos bots, tempo e tamanho do confronto.
+    So muda o que veio no pedido."""
+    with transaction.atomic():
+        event = _locked(event)
+        if event.host_id != getattr(player, 'pk', None):
+            raise DraftError('Só quem comanda a mesa pode mudar isso.', 'forbidden')
+        if event.status != event.WAITING:
+            raise DraftError('O draft já começou.', 'started')
+        changed = []
+        if data.get('seats') is not None:
+            seats = _int_between(data['seats'], MIN_SEATS, MAX_SEATS, 'Lugares')
+            sitting = list(event.places.order_by('position'))
+            if seats < len(sitting):
+                raise DraftError('Já tem mais gente sentada do que isso.')
+            try:
+                boosters.check_config(event.kind, event.config, seats=seats, packs=event.packs)
+            except ValueError as problem:
+                raise DraftError(str(problem)) from None
+            for index, seat in enumerate(sitting):      # sem buracos: quem estava num lugar que sumiu continua sentado
+                if seat.position != index:
+                    seat.position = index
+                    seat.save(update_fields=['position'])
+            event.seats = seats
+            changed.append('seats')
+        if data.get('bot_level') is not None:
+            if data['bot_level'] not in LEVELS:
+                raise DraftError('Nível de bot desconhecido.')
+            event.bot_level = data['bot_level']
+            changed.append('bot_level')
+        if data.get('best_of') is not None:
+            if data['best_of'] not in (1, 3):
+                raise DraftError('Melhor de: escolha 1 ou 3.')
+            event.best_of = data['best_of']
+            changed.append('best_of')
+        if data.get('pick_seconds') is not None and event.mode != 'sealed':
+            if data['pick_seconds'] not in PICK_SECONDS.values():
+                raise DraftError('Tempo por escolha desconhecido.')
+            event.pick_seconds = data['pick_seconds']
+            event.build_seconds = _time_to_build(event.mode, event.pick_seconds)
+            changed += ['pick_seconds', 'build_seconds']
+        if data.get('build_seconds') is not None and event.mode == 'sealed':
+            if data['build_seconds'] not in SEALED_BUILD:
+                raise DraftError('Tempo de montagem desconhecido.')
+            event.build_seconds = data['build_seconds']
+            changed.append('build_seconds')
+        if changed:
+            _touch(event, *changed)
 
 
 # ---------------------------------------------------------------- comecar
@@ -852,6 +909,18 @@ def auto_build(seat, colors=None):
         return mine
 
 
+def complete_build(seat):
+    """"Completar para mim": o que a pessoa separou fica, e o servidor fecha as 40 cartas. Nao marca pronto."""
+    with transaction.atomic():
+        event, mine = _building(seat)
+        built = bots.complete_build(mine.build.get('main', []), _pool(mine))
+        mine.build = {'main': built['main'], 'basics': built['basics'], 'auto': True, 'rev': None}
+        mine.deck_ready = False
+        mine.save(update_fields=['build', 'deck_ready'])
+        _touch(event)
+        return mine
+
+
 def problems(seat):
     total = len(seat.build.get('main', [])) + sum(seat.build.get('basics', {}).values())
     if total >= MIN_DECK:
@@ -1066,6 +1135,14 @@ def state_for(event, player):
         state['build'] = {'main': build.get('main', []), 'basics': build.get('basics') or dict.fromkeys(ratings.COLORS, 0),
                           'saved': bool(build), 'auto': bool(build.get('auto')), 'rev': build.get('rev')}
         state['me']['problems'] = problems(mine)
+        if event.status == event.BUILDING:      # para agrupar por funcao e marcar as mais fortes na montagem
+            sheets = ratings.sheets({card['id'] for card in state['pool']})
+            for card in state['pool']:
+                sheet = sheets.get(card['id'])
+                if sheet:
+                    card['role'], card['score'] = 'creature' if sheet.creature else sheet.role, round(sheet.score)
+                    if sheet.land:
+                        card['makes'] = sheet.makes
     return state
 
 

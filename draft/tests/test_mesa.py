@@ -11,7 +11,7 @@ from django.utils import timezone
 from draft import bots, live, meus, ratings, service
 from draft.models import DraftEvent, DraftPack, DraftPick
 
-from .base import card, table
+from .base import card, player, table
 from .test_bots import KILL, pool_of, sheet
 from .test_service import Base
 
@@ -322,3 +322,47 @@ class DecksTests(Mesa):
         self.assertEqual(bad.status_code, 400)
         good = self.client.post('/draft/decks/jogar/', '{"deck": "%s"}' % meus.decks_of(ana)[0]['id'], content_type='application/json')
         self.assertIn('/game/', good.json()['url'])
+
+
+class TableSettingsTests(Mesa):
+    def test_anfitriao_ajusta_a_mesa_na_espera(self):
+        event, (ana, beto) = table(seats=4, start=False)
+        service.configure(event, ana, {'seats': 6, 'bot_level': 'hard', 'best_of': 1, 'pick_seconds': 30})
+        event.refresh_from_db()
+        self.assertEqual((event.seats, event.bot_level, event.best_of, event.pick_seconds, event.build_seconds), (6, 'hard', 1, 30, 480))
+        for bad in ({'seats': 1}, {'seats': 9}, {'bot_level': 'deus'}, {'best_of': 2}, {'pick_seconds': 7}, {'seats': 'x'}):
+            with self.assertRaises(service.DraftError):
+                service.configure(event, ana, bad)
+        self.refused('forbidden', service.configure, event, beto, {'seats': 3})
+        event.refresh_from_db()
+        self.assertEqual(event.seats, 6)
+
+    def test_menos_lugares_nao_tira_ninguem(self):
+        event, (ana, beto) = table(seats=4, start=False)
+        caio = player('Caio')
+        service.join(event, caio)
+        with self.assertRaises(service.DraftError):
+            service.configure(event, ana, {'seats': 2})
+        service.leave(event, beto)
+        service.configure(event, ana, {'seats': 2})
+        self.assertEqual(sorted(event.places.values_list('position', flat=True)), [0, 1])
+        service.start(event, ana)
+        self.refused('started', service.configure, event, ana, {'seats': 5})
+
+
+class CompleteBuildTests(Mesa):
+    def test_completa_sem_tirar_o_que_a_pessoa_separou(self):
+        event, (ana, beto) = table(seats=2)
+        self.run_draft(event, [ana, beto])
+        seat = self.seat(event, ana)
+        pool = service._pool(seat)
+        chosen = [token for token, sheet in pool if not sheet.land][:9]
+        service.save_build(seat, chosen, {})
+        service.complete_build(self.seat(event, ana))
+        seat = self.seat(event, ana)
+        self.assertTrue(set(chosen) <= set(seat.build['main']))
+        self.assertEqual(len(seat.build['main']), len(set(seat.build['main'])))
+        self.assertEqual(len(seat.build['main']) + sum(seat.build['basics'].values()), 40)
+        self.assertFalse(seat.deck_ready)
+        state = service.state_for(event, ana)
+        self.assertTrue(all('role' in card and 'score' in card for card in state['pool']))

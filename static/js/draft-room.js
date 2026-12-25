@@ -139,7 +139,7 @@
             data.cards.forEach((item, i) => { tips.cards[item.token] = { why: item.why, rank: i + 1 }; });
             markTips();
             drawConfirm();
-        } else if (action === 'advice') showAdvice(data.pairs || []);
+        } else if (action === 'advice') { build.pairs = data.pairs || []; if (build.wantAdvice) showAdvice(build.pairs); else if (phase === 'building') paintBuild(); build.wantAdvice = false; }
         else if (action === 'again') location.href = '/draft/' + data.id + '/';
         else if (action === 'nudge') UI.toast('Chamamos ' + data.nickname + '.', 'ok');
     }
@@ -237,53 +237,92 @@
 
     /* ==================== Sala de espera ==================== */
     const SKELETON = {};
-    SKELETON.waiting = '<main class="page"><div class="page-head"><div data-r="head"></div></div>' +
-        '<div class="dw"><div class="dw-table" data-r="table"></div><aside class="stack dw-side"><div data-r="action"></div><div data-r="invite"></div><div data-r="rules"></div></aside></div></main>';
+    SKELETON.waiting = '<main class="page dw"><a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a>' +
+        '<section class="panel dw-hero"><div class="dw-art" data-r="art"></div><div class="dw-what" data-r="what"></div><div class="dw-go" data-r="action"></div></section>' +
+        '<ol class="dw-steps" data-r="steps"></ol>' +
+        '<div class="dw-cols"><section class="panel dw-people"><div data-r="count"></div><ul class="dw-seats" data-r="seats"></ul><div data-r="invite"></div></section>' +
+        '<aside class="dw-side"><div data-r="settings"></div><div class="dw-foot" data-r="foot"></div></aside></div></main>';
 
     function part(name) { return $('[data-r="' + name + '"]'); }
 
-    function drawWaiting() {
-        const e = state.event, mine = state.me, host = state.seats.find(s => s.is_host);
-        const people = state.seats.length, empty = Math.max(0, e.seats - people);
-        put(part('head'), '<a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a><h1>' + esc(e.name) + '</h1><p class="d-kind">' + D.kindLine(e) + '</p>');
+    const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+    const minutes = seconds => Math.round(seconds / 60) + ' minutos';
+    const LEVEL_NAMES = { noob: 'Iniciante', medio: 'Médio', bom: 'Bom', hard: 'Difícil' };
 
-        let seats = '';
-        const offset = mine ? mine.position : 0;
-        for (let i = 0; i < e.seats; i++) {
-            // Quem esta olhando fica embaixo; os lugares seguem em sentido horario
-            const angle = Math.PI / 2 + (i - offset) * 2 * Math.PI / e.seats;
-            const x = 50 + 40 * Math.cos(angle), y = 50 + 38 * Math.sin(angle);
-            const seat = state.seats.find(s => s.position === i);
-            seats += '<div class="dw-seat ' + (seat ? '' : 'is-empty') + (seat && mine && seat.position === mine.position ? ' is-me' : '') + '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%">' +
-                (seat ? UI.avatar(seat, 'lg') + '<b>' + nick(seat) + '</b><small>' + (seat.is_bot ? icon('robot') + ' Bot' : seat.is_host ? icon('crown-simple') + ' Anfitrião' : seat.online ? '<i class="dot dot-on"></i> Aqui' : '<i class="dot"></i> Fora') + '</small>'
-                    : '<span class="avatar avatar-lg avatar-empty">' + icon(e.fill_bots ? 'robot' : 'plus') + '</span><b>' + 'Livre' + '</b><small>' + (e.fill_bots ? 'ou um bot' : 'chame alguém') + '</small>') + '</div>';
-        }
-        put(part('table'), '<div class="dw-oval"></div><div class="dw-center">' + wrapper(e, 0) + '</div>' + seats);
+    /* Com quem o draft comeca, se comecar agora */
+    function lineup(people, bots) {
+        const others = people - 1, who = [];
+        if (others) who.push(plural(others, 'pessoa', 'pessoas'));
+        if (bots) who.push(plural(bots, 'bot', 'bots'));
+        return 'Começa com você' + (who.length > 1 ? ', ' + who.join(' e ') : who.length ? ' e ' + who[0] : '') + '.';
+    }
+
+    /* Um ajuste do anfitriao: botoes lado a lado. data-set vai como esta para o servidor */
+    function choice(title, key, value, options) {
+        return '<div class="dw-set"><h3 id="dw-' + key + '">' + title + '</h3><div class="d-seg" role="group" aria-labelledby="dw-' + key + '">' + options.map(o =>
+            '<button type="button" data-set="' + key + '" data-value="' + o[0] + '" aria-pressed="' + (o[0] === value) + '">' + o[1] + '</button>').join('') + '</div></div>';
+    }
+
+    function drawWaiting(prev) {
+        const e = state.event, mine = state.me, host = state.seats.find(s => s.is_host), sealed = e.mode === 'sealed';
+        const people = state.seats.length, empty = Math.max(0, e.seats - people), bots = e.fill_bots ? empty : 0;
+        const enough = people + bots >= 2;
+
+        put(part('art'), e.art ? '<img src="' + esc(e.art) + '" alt="" onerror="this.remove()">' : icon(D.KIND_ICONS[e.kind] || 'cards-three'));
+        put(part('what'), '<p class="d-kind">' + icon(D.KIND_ICONS[e.kind] || 'cards-three') + '<span>' + esc(e.kind_label || 'Draft') + '</span></p><h1>' + esc(e.label || e.name) + '</h1>' +
+            (e.label && e.label !== e.name ? '<p class="dw-name">' + esc(e.name) + '</p>' : ''));
 
         let action;
         if (!mine) {
-            action = '<div class="panel stack"><h2>' + (empty ? 'Tem lugar para você' : 'Mesa cheia') + '</h2><p class="muted m0">' + (empty ? 'Sente-se para abrir os pacotes junto com ' + (host ? nick(host) : 'o grupo') + '.' : 'Todos os lugares já foram ocupados.') + '</p>' +
-                (empty ? '<button class="btn btn-primary btn-lg btn-block" data-do="join">' + icon('armchair') + ' Sentar à mesa</button>' : '') + '</div>';
+            action = empty ? '<button class="btn btn-primary btn-lg btn-block" data-do="join">' + icon('armchair') + ' Sentar à mesa</button><p>' + (host ? nick(host) + ' está chamando. ' : '') + (empty === 1 ? 'Falta 1 lugar.' : 'Há ' + empty + ' lugares livres.') + '</p>'
+                : '<p class="dw-wait">' + icon('users-three') + '<span><b>Mesa cheia</b>Todos os lugares já foram ocupados.</span></p>';
         } else if (mine.is_host) {
-            const enough = people >= 2 || e.fill_bots;
-            action = '<div class="panel stack"><button class="btn btn-primary btn-lg btn-block" data-do="start"' + (enough ? '' : ' disabled') + '>' + icon('play') + (e.mode === 'sealed' ? ' Abrir os pacotes' : ' Começar o draft') + '</button>' +
-                (empty ? '<label class="switch"><input type="checkbox" data-bots' + (e.fill_bots ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Completar com bots<small>' +
-                    (e.fill_bots ? empty + (empty === 1 ? ' lugar vira bot' : ' lugares viram bots') + ' ao começar' : 'Só quem está sentado joga') + '</small></span></label>' : '') +
-                (enough ? '' : '<p class="small muted m0">Precisa de pelo menos duas pessoas, ou ligue os bots.</p>') +
-                '<div class="row"><button class="btn btn-quiet btn-sm grow" data-do="leave">Levantar da mesa</button><button class="btn btn-quiet btn-sm grow" data-do="cancel">Cancelar o draft</button></div></div>';
+            action = '<button class="btn btn-primary btn-lg btn-block" data-do="start"' + (enough ? '' : ' disabled') + '>' + icon('play') + (sealed ? ' Abrir os pacotes' : ' Começar o draft') + '</button>' +
+                '<p>' + (enough ? lineup(people, bots) : 'Falta gente: chame alguém ou ligue os bots.') + '</p>';
         } else {
-            action = '<div class="panel stack"><div class="row">' + icon('hourglass', 'icon-lg d-brass') + '<div><b>Você está sentado</b><div class="small muted">' + nick(host) + ' começa quando todos chegarem.</div></div></div>' +
-                '<button class="btn btn-quiet btn-sm" data-do="leave">Levantar da mesa</button></div>';
+            action = '<p class="dw-wait">' + icon('hourglass') + '<span><b>Você está na mesa</b>' + nick(host) + ' começa quando todos chegarem.</span></p>';
         }
         put(part('action'), action);
 
-        put(part('invite'), empty ? '<div class="panel stack"><h3>' + icon('link', 'd-brass') + ' Chamar pelo link</h3><div class="row d-link"><input class="input" readonly value="' + esc(location.origin + location.pathname) + '" aria-label="Link do draft"><button class="btn btn-icon" data-do="copy" aria-label="Copiar link" title="Copiar link">' + icon('copy') + '</button></div></div>' : '');
-        put(part('rules'), '<div class="panel"><ul class="d-facts">' +
-            '<li>' + icon('cards-three') + (e.mode === 'sealed' ? 'Selado: ' + e.packs + ' pacotes só seus' : e.packs + ' pacotes para cada um') + '</li>' +
-            '<li>' + icon('timer') + (e.mode === 'sealed' ? (e.build_seconds ? Math.round(e.build_seconds / 60) + ' minutos para montar' : 'Sem limite para montar') : timeText(e.pick_seconds)) + '</li>' +
-            '<li>' + icon('trophy') + (e.best_of === 1 ? 'Torneio com uma partida por rodada' : 'Torneio com melhor de ' + e.best_of + ' por rodada') + '</li>' +
-            (e.fill_bots && empty ? '<li>' + icon('robot') + 'Bots de nível ' + (LEVELS[e.bot_level] || 'bom') + '</li>' : '') + '</ul>' +
-            '<button type="button" class="btn btn-sm btn-block" data-do="help" style="margin-top:14px">' + icon('question') + (e.mode === 'sealed' ? ' Como funciona o selado' : ' Como funciona um draft') + '</button></div>');
+        const steps = [
+            sealed ? ['Abrir', plural(e.packs, 'pacote só seu', 'pacotes só seus')] : ['Escolher', e.packs + ' pacotes, ' + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por carta' : 'sem pressa')],
+            ['Montar', 'deck de 40 cartas, ' + (e.build_seconds ? 'em até ' + minutes(e.build_seconds) : 'sem limite de tempo')],
+            ['Jogar', 'torneio, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of) + ' por rodada'],
+        ];
+        put(part('steps'), steps.map((s, i) => '<li><i>' + (i + 1) + '</i><span><b>' + s[0] + '</b>' + s[1] + '</span></li>').join(''));
+
+        put(part('count'), '<div class="dw-head"><h2>Na mesa <span class="num">' + people + ' de ' + e.seats + '</span></h2>' + (mine && mine.is_host && empty ?
+            '<label class="switch"><input type="checkbox" data-bots' + (e.fill_bots ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Completar com bots</span></label>' : '') + '</div>');
+
+        // Os lugares sao sorteados no comeco: aqui so importa quem veio, na ordem em que chegou
+        const known = prev && prev.event.status === 'waiting' ? new Set(prev.seats.map(s => s.player_id)) : null;
+        const order = state.seats.slice().sort((a, b) => b.is_host - a.is_host || a.position - b.position);
+        let seats = order.map(seat => {
+            const self = mine && seat.position === mine.position;
+            return '<li class="dw-seat' + (self ? ' is-me' : '') + (seat.online ? '' : ' is-off') + '" data-player="' + esc(seat.player_id) + '">' + UI.avatar(seat, 'md') + '<span><b>' + nick(seat) + '</b><small>' +
+                (self ? 'Você' + (seat.is_host ? ', anfitrião' : '') : (seat.is_host ? 'Anfitrião, ' : '') + (seat.online ? 'na sala' : 'fora da tela')) + '</small></span>' + (seat.is_host ? icon('crown-simple', 'd-brass') : '') + '</li>';
+        }).join('');
+        for (let i = 0; i < empty; i++) seats += '<li class="dw-seat is-empty"><span class="avatar avatar-empty">' + icon(e.fill_bots ? 'robot' : 'user-plus') + '</span><span><b>' + (e.fill_bots ? 'Livre ou bot' : 'Lugar livre') + '</b><small>' +
+            (e.fill_bots ? 'Bot ' + (LEVELS[e.bot_level] || 'bom') + ' se ninguém sentar' : 'Esperando alguém') + '</small></span></li>';
+        if (put(part('seats'), seats) && known) root.querySelectorAll('.dw-seat[data-player]').forEach(el => el.classList.toggle('is-new', !known.has(el.dataset.player)));
+
+        put(part('invite'), empty ? '<div class="dw-invite d-link"><label for="dw-link">Chame a turma com o link</label><input id="dw-link" class="input" readonly value="' + esc(location.origin + location.pathname) + '">' +
+            '<button class="btn" data-do="copy">' + icon('copy') + ' Copiar</button>' + (navigator.share && D.touch.matches ? '<button class="btn" data-do="share">' + icon('share-network') + ' Enviar</button>' : '') + '</div>' : '');
+
+        const focus = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.set ? document.activeElement.dataset : null;
+        const changed = put(part('settings'), mine && mine.is_host ? '<section class="panel dw-sets"><h2>Ajustes</h2>' +
+            '<div class="dw-set"><h3>Lugares</h3><div class="dw-step"><button type="button" class="btn btn-icon btn-sm" data-set="seats" data-value="' + (e.seats - 1) + '" data-side="less" aria-label="Um lugar a menos"' + (e.seats <= Math.max(2, people) ? ' disabled' : '') + '>' + icon('minus') + '</button><b class="num" aria-live="polite">' + e.seats +
+            '</b><button type="button" class="btn btn-icon btn-sm" data-set="seats" data-value="' + (e.seats + 1) + '" data-side="more" aria-label="Um lugar a mais"' + (e.seats >= 8 ? ' disabled' : '') + '>' + icon('plus') + '</button></div></div>' +
+            (bots ? choice('Nível dos bots', 'bot_level', e.bot_level, Object.keys(LEVEL_NAMES).map(k => [k, LEVEL_NAMES[k]])) : '') +
+            (sealed ? choice('Tempo para montar', 'build_seconds', e.build_seconds, [[900, '15 min'], [1500, '25 min'], [2400, '40 min'], [0, 'Livre']])
+                : choice('Tempo por carta', 'pick_seconds', e.pick_seconds, [[30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Livre']])) +
+            choice('Cada confronto', 'best_of', e.best_of, [[1, 'Uma partida'], [3, 'Melhor de 3']]) + '</section>' : '');
+        if (changed && focus) { const again = root.querySelector('[data-set="' + focus.set + '"]' + (focus.side ? '[data-side="' + focus.side + '"]' : '[aria-pressed="true"]')); if (again) again.focus({ preventScroll: true }); }
+
+        // Sozinho, levantar da mesa ja cancela o draft: fica um botao so
+        put(part('foot'), '<button type="button" class="btn btn-ghost btn-sm" data-do="help">' + icon('question') + (sealed ? ' Como funciona o selado' : ' Como funciona um draft') + '</button>' +
+            (mine && people > 1 ? '<button type="button" class="btn btn-quiet btn-sm" data-do="leave">' + icon('sign-out') + ' Sair da mesa</button>' : '') +
+            (mine && mine.is_host ? '<button type="button" class="btn btn-quiet btn-sm" data-do="cancel">' + icon('x-circle') + ' Cancelar o draft</button>' : ''));
     }
 
     /* ==================== Escolhas ==================== */
@@ -559,7 +598,12 @@
         clock.hidden = false;
         const text = seconds >= 60 ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : String(seconds);
         put(clock, icon('timer') + '<b class="num">' + text + '</b>');
-        clock.classList.toggle('is-low', seconds <= 10);
+        clock.classList.toggle('is-low', seconds <= (phase === 'building' ? 60 : 10));
+        if (phase === 'building' && !(me() && me().deck_ready)) [300, 60].forEach(mark => {
+            if (seconds > mark || seconds < mark - 5 || build.warned === mark) return;
+            build.warned = mark;
+            UI.toast((mark === 60 ? 'Falta 1 minuto' : 'Faltam 5 minutos') + ' para montar. Se o tempo acabar, o servidor fecha o deck.', 'info', 6000);
+        });
         if (bar && phase === 'drafting' && state.pack.seconds) bar.style.transform = 'scaleX(' + Math.min(1, left / 1000 / state.pack.seconds).toFixed(4) + ')';
         if (seconds === 0 && Date.now() - (tick.asked || 0) > 3000) { tick.asked = Date.now(); if (tick.zero) fetchState(); tick.zero = true; }
         if (seconds > 0) tick.zero = false;
@@ -567,7 +611,8 @@
     setInterval(tick, 250);
 
     /* ==================== Montar o deck ==================== */
-    const build = { main: [], basics: zero(), dirty: false, timer: 0, inflight: '', undo: [], loaded: false, tab: 'main' };
+    const build = { main: [], basics: zero(), dirty: false, timer: 0, inflight: '', undo: [], loaded: false, tab: 'main', colors: [], kinds: [], find: '', pairs: null, asked: false,
+        autoLands: load('terrenos', null), full: pref('inteiras', false), warned: 0 };
     function zero() { return { W: 0, U: 0, B: 0, R: 0, G: 0 }; }
     const snap = () => JSON.stringify({ main: build.main.slice().sort(), basics: build.basics });
     const snapOf = value => JSON.stringify({ main: (value.main || []).slice().sort(), basics: Object.assign(zero(), value.basics) });
@@ -578,7 +623,9 @@
     SKELETON.building = '<header class="dh"><a class="btn btn-quiet btn-icon" href="/draft/" aria-label="Sair da tela (o deck fica guardado)" title="Sair da tela (o deck fica guardado)">' + icon('arrow-left') + '</a>' +
         '<div class="dh-title" data-r="title"></div><div class="dh-tools" data-r="tools"></div><div class="dh-clock" data-r="clock" hidden></div><button type="button" class="btn btn-quiet btn-icon dh-menu" data-do="menu" aria-label="Opções do draft" title="Opções do draft">' + icon('dots-three-vertical') + '</button></header>' +
         '<div class="db-tabs" role="tablist" data-r="tabs"></div>' +
-        '<main class="db-main"><section class="db-zone" data-zone="main" data-r="main" aria-label="No deck"></section><section class="db-zone" data-zone="side" data-r="side" aria-label="Fora do deck"></section></main>' +
+        '<main class="db-main"><section class="db-zone" data-zone="main" aria-label="No deck"><div class="db-zone-head" data-r="mainhead"></div><div class="db-body" data-r="main"></div></section>' +
+        '<section class="db-zone" data-zone="side" aria-label="Fora do deck"><div class="db-zone-head" data-r="sidehead"></div><div class="db-filter"><div class="db-chips" data-r="chips"></div>' +
+        '<label class="input-icon">' + icon('magnifying-glass') + '<input type="search" class="input" data-find placeholder="Nome ou tipo" aria-label="Buscar nas suas cartas"></label></div><div class="db-body" data-r="side"></div></section></main>' +
         '<aside class="db-side" data-r="panel"></aside><footer class="db-ready" data-r="ready"></footer>';
 
     function drawBuilding(prev) {
@@ -589,11 +636,11 @@
             const draft = load('build', null);     // rascunho que nao chegou ao servidor
             if (draft) { build.main = draft.main; build.basics = Object.assign(zero(), draft.basics); build.dirty = true; clean(); pushBuild(true); }
             else if (server) adopt(server);
-            // Primeira vez: nada escolhido ainda, tudo na parte de baixo
-            if (window.innerWidth <= 760 && !build.main.length) build.tab = 'side';
+            // Terrenos sozinhos ate a pessoa mexer neles
+            if (build.autoLands === null) build.autoLands = !basicsTotal();
         } else if (server) {
             if (snapOf(server) === snap()) saved();
-            else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { build.auto = false; build.tab = 'main'; UI.toast('Deck montado. Se não gostar, toque em Desfazer.', 'ok'); } }
+            else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { const kind = build.auto; build.auto = false; build.tab = 'main'; UI.toast(kind === 'complete' ? 'Deck completo, com as suas cartas dentro. Confira o que entrou.' : 'Deck montado. Se não gostar, toque em Desfazer.', 'ok'); } }
         }
         paintBuild(prev);
     }
@@ -605,11 +652,20 @@
         if (me() && me().deck_ready) return;
         if (!keep) { build.undo.push({ main: build.main.slice(), basics: { ...build.basics } }); if (build.undo.length > 40) build.undo.shift(); save('undo', build.undo); }
         edit();
+        if (build.autoLands && !keep) build.basics = autoBasics();
         build.dirty = true;
         save('build', { main: build.main, basics: build.basics });
         paintBuild();
         clearTimeout(build.timer);
         build.timer = setTimeout(pushBuild, 450);
+    }
+    /* 17 terrenos ao todo (ou o que o deck pronto ja usa), repartidos pelas cores das cartas */
+    function autoBasics() {
+        const main = mainCards(), own = main.filter(D.isLand).length, now = basicsTotal() + own;
+        const need = Math.max(0, (now >= 16 && now <= 18 ? now : 17) - own), out = D.suggestBasics(main, main.length + need);
+        // So cartas sem cor ate aqui: valem as cores marcadas no filtro
+        if (main.length && !D.COLORS.some(c => out[c])) build.colors.forEach((c, i) => { out[c] = Math.floor(need / build.colors.length) + (i < need % build.colors.length ? 1 : 0); });
+        return out;
     }
     function pushBuild(force) {
         clearTimeout(build.timer);
@@ -622,59 +678,153 @@
         build.timer = setTimeout(() => { build.inflight = ''; pushBuild(true); }, 5000);
     }
 
-    function stack(cards, where) {
-        const locked = me() && me().deck_ready;
-        return D.group(cards, buildBy).map(g => '<div class="db-col ' + (g.cards.length ? '' : 'is-empty') + '"><h3>' + esc(g.name) + ' <span class="num">' + (g.cards.length || '') + '</span></h3><div class="db-pile">' +
-            g.cards.map(card => '<div class="db-card dc" tabindex="0" role="button" ' + (locked ? '' : 'draggable="true" ') + 'data-card="' + esc(card.token) + '" data-move="' + esc(card.token) + '" aria-label="' + esc(card.name) + (where === 'main' ? ', tirar do deck' : ', pôr no deck') + '">' + D.face(card) + '</div>').join('') + '</div></div>').join('');
+    const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const KINDS = { creature: ['Criaturas', card => D.isCreature(card)], spell: ['Mágicas', card => !D.isCreature(card) && !D.isLand(card)], removal: ['Remoção', card => card.role === 'removal'] };
+    // Terreno passa se ajuda alguma cor marcada (ou se nao gera cor nenhuma)
+    const inColors = card => !build.colors.length || (D.isLand(card) ? !card.makes || build.colors.some(c => card.makes.indexOf(c) !== -1) : D.castable(card, build.colors));
+    const fits = card => inColors(card) && (!build.kinds.length || build.kinds.some(k => KINDS[k][1](card))) && plain(card.name + ' ' + card.type_line).indexOf(plain(build.find).trim()) !== -1;
+    /* As mais fortes da pilha, pela conta do servidor: so aparecem com as dicas ligadas */
+    function strong() {
+        if (!tipsOn) return new Set();
+        const list = state.pool.filter(card => !D.isLand(card)).sort((a, b) => (b.score || 0) - (a.score || 0));
+        return new Set(list.slice(0, Math.max(6, Math.round(list.length / 6))).map(card => card.token));
     }
-    function rows(cards, where) {
+
+    function stack(cards, where, stars) {
+        const locked = me() && me().deck_ready, groups = D.group(cards, buildBy).filter(g => g.cards.length || (buildBy === 'cost' && !build.full));
+        return groups.map(g => '<div class="db-col ' + (g.cards.length ? '' : 'is-empty') + '"><h3>' + esc(g.name) + ' <span class="num">' + (g.cards.length || '') + '</span></h3><div class="db-pile">' +
+            g.cards.map(card => '<div class="db-card dc" tabindex="0" role="button" ' + (locked ? '' : 'draggable="true" ') + 'data-card="' + esc(card.token) + '" data-move="' + esc(card.token) + '" aria-label="' + esc(card.name) + (where === 'main' ? ', tirar do deck' : ', pôr no deck') + '">' + D.face(card) +
+                (stars.has(card.token) ? '<span class="db-star" title="Uma das mais fortes da sua pilha">' + icon('star') + '</span>' : '') + '</div>').join('') + '</div></div>').join('');
+    }
+    function rows(cards, where, stars) {
         return D.group(cards, buildBy).filter(g => g.cards.length).map(g => '<h3>' + esc(g.name) + ' <span class="num">' + g.cards.length + '</span></h3>' + g.cards.map(card =>
-            row(card, '<button type="button" class="btn btn-icon btn-sm" data-move="' + esc(card.token) + '" aria-label="' + (where === 'main' ? 'Tirar do deck' : 'Pôr no deck') + '">' + icon(where === 'main' ? 'minus' : 'plus') + '</button>')).join('')).join('');
+            row(card, (stars.has(card.token) ? '<span class="db-star" title="Uma das mais fortes da sua pilha">' + icon('star') + '</span>' : '') +
+                '<button type="button" class="btn btn-icon btn-sm" data-move="' + esc(card.token) + '" aria-label="' + (where === 'main' ? 'Tirar do deck' : 'Pôr no deck') + '">' + icon(where === 'main' ? 'minus' : 'plus') + '</button>')).join('')).join('');
+    }
+
+    /* Deck vazio: por onde comecar. As combinacoes vem do servidor, com esta pilha */
+    function firstSteps() {
+        if (!build.pairs) return '<div class="db-start"><p class="db-empty">Vendo quais cores rendem mais com as suas cartas.</p></div>';
+        return '<div class="db-start"><h3>Comece pelas cores</h3><p>Estas são as combinações mais fortes da sua pilha. Veja as cartas e escolha você, ou deixe o servidor montar. Tudo pode ser desfeito.</p><div class="db-pairs">' + build.pairs.map(p =>
+            '<article class="db-pair"><div class="db-pair-art">' + p.best.map(token => { const card = D.cards.get(token); return card ? '<span data-card="' + esc(token) + '">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<small>' + esc(D.short(card)) + '</small></span>' : ''; }).join('') + '</div>' +
+            '<h4>' + p.colors.split('').map(c => UI.mana('{' + c + '}', 'mana-lg')).join('') + ' ' + p.colors.split('').map(c => NAMES[c]).join(' e ') + (p.first ? '<em>Sugestão</em>' : '') + '</h4>' +
+            '<p>' + (p.missing ? (p.missing === 1 ? 'Falta 1 carta' : 'Faltam ' + p.missing + ' cartas') + ' para fechar o deck' : p.playables + ' cartas para escolher') + '. No deck: ' + plural(p.creatures, 'criatura', 'criaturas') + ' e ' + plural(p.removal, 'remoção', 'remoções') + '.</p>' +
+            '<div class="row"><button type="button" class="btn btn-sm grow" data-see="' + p.colors + '">Ver as cartas</button><button type="button" class="btn btn-sm grow" data-use="' + p.colors + '">Montar assim</button></div></article>').join('') + '</div></div>';
+    }
+
+    /* Como o deck esta: o que ja ha contra o que costuma funcionar em 40 cartas */
+    function checkup(main, lands, done) {
+        const c = D.counts(main), spells = main.filter(card => !D.isLand(card)), have = D.COLORS.filter(x => build.basics[x]);
+        main.filter(D.isLand).forEach(card => String(card.makes || '').split('').forEach(x => { if (have.indexOf(x) === -1 && D.COLORS.indexOf(x) !== -1) have.push(x); }));
+        const cheap = spells.filter(card => (card.cmc || 0) <= 2).length, removal = spells.filter(card => card.role === 'removal').length, lost = have.length ? spells.filter(card => !D.castable(card, have)).length : 0;
+        const line = (name, value, ok, note) => '<li class="' + (ok ? 'is-ok' : done ? 'is-off' : '') + '">' + icon(ok ? 'check-circle' : done ? 'warning-circle' : 'circle') + '<span>' + name + '<small>' + note + '</small></span><b class="num">' + value + '</b></li>';
+        return '<ul class="db-check">' +
+            line('Criaturas', c.creatures, c.creatures >= 14 && c.creatures <= 18, 'o comum é de 14 a 18') +
+            line('Custo até 2', cheap, cheap >= 5, 'pelo menos 5, para não ficar parado') +
+            line('Remoção', removal, removal >= 2, 'tira criatura do caminho') +
+            line('Terrenos', c.lands + lands, c.lands + lands >= 16 && c.lands + lands <= 18, 'o comum é 17') +
+            (lost ? line('Sem mana para jogar', lost, false, 'o deck não tem terreno dessa cor') : '') + '</ul>';
+    }
+
+    /* ---------- Movimento: a carta voa de um lado para o outro e as vizinhas se ajeitam ---------- */
+    function places() {
+        const out = new Map();
+        if (!D.calm.matches) root.querySelectorAll('.db-body [data-move].db-card').forEach(el => { const r = el.getBoundingClientRect(); if (r.width) out.set(el.dataset.move, { x: r.left, y: r.top, w: r.width, zone: el.closest('.db-zone').dataset.zone }); });
+        return out;
+    }
+    function glide(old) {
+        if (!old.size) return;
+        const ease = 'cubic-bezier(.2, .8, .2, 1)', spots = [];
+        root.querySelectorAll('.db-body .db-card').forEach(el => { const r = el.getBoundingClientRect(); if (r.width) spots.push({ el: el, r: r, was: old.get(el.dataset.move), zone: el.closest('.db-zone').dataset.zone }); });
+        let flying = 0;
+        spots.forEach(s => {
+            if (!s.was) { s.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); return; }
+            const dx = s.was.x - s.r.left, dy = s.was.y - s.r.top;
+            if (s.was.zone === s.zone) {
+                if (Math.abs(dx) + Math.abs(dy) > 1) s.el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }], { duration: 220, easing: ease });
+                return;
+            }
+            // Atravessa a tela por cima de tudo: as duas areas rolam e cortariam a carta no caminho
+            const wait = Math.min(flying++, 30) * 16, ghost = s.el.cloneNode(true);
+            ghost.removeAttribute('data-card'); ghost.removeAttribute('data-move'); ghost.className = 'dc db-ghost'; ghost.setAttribute('aria-hidden', 'true'); ghost.tabIndex = -1;
+            ghost.style.cssText = 'left:' + s.r.left + 'px;top:' + s.r.top + 'px;width:' + s.r.width + 'px';
+            root.appendChild(ghost);
+            s.el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 300 + wait });
+            const run = ghost.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + (s.was.w / s.r.width).toFixed(3) + ')' }, { transform: 'translate(' + dx * .4 + 'px,' + (dy * .4 - 18) + 'px) scale(1.06)', offset: .55 }, { transform: 'none' }], { duration: 300, delay: wait, easing: ease, fill: 'backwards' });
+            run.onfinish = run.oncancel = () => ghost.remove();
+        });
     }
 
     function paintBuild() {
         if (phase !== 'building') return;
         const small = window.innerWidth <= 760;
-        const server = state.build, main = mainCards(), on = new Set(build.main), side = state.pool.filter(card => !on.has(card.token));
+        const main = mainCards(), on = new Set(build.main), side = state.pool.filter(card => !on.has(card.token));
         const lands = basicsTotal(), total = main.length + lands, missing = MIN - total, mine = me(), ready = !!(mine && mine.deck_ready);
+        if (!main.length && !build.asked && !ready) { build.asked = true; send({ type: 'advice' }); }
+        const stars = strong(), shown = side.filter(fits), old = places();
         root.classList.toggle('is-ready', ready);
+        root.classList.toggle('is-bare', !main.length);
         root.dataset.tab = build.tab;
 
         put(part('title'), '<b>Monte o seu deck</b><small>' + (build.dirty ? 'Guardando' : 'Guardado') + '</small>');
+        const press = (act, name, text, on_, title) => '<button type="button" class="btn btn-sm d-lamp" data-do="' + act + '" aria-pressed="' + on_ + '" title="' + title + '">' + icon(name) + '<span class="wide"> ' + text + '</span></button>';
         put(part('tools'), '<div class="d-seg" role="group" aria-label="Agrupar por">' + Object.keys(D.GROUPS).map(key => '<button type="button" data-buildby="' + key + '" aria-pressed="' + (buildBy === key) + '">' + D.GROUPS[key].label + '</button>').join('') + '</div>' +
-            '<button type="button" class="btn btn-sm" data-do="undo" title="Desfazer a última mudança"' + (build.undo.length && !ready ? '' : ' disabled') + '>' + icon('arrow-counter-clockwise') + '<span class="wide"> Desfazer</span></button>' +
-            '<button type="button" class="btn btn-sm" data-do="auto"' + (ready ? ' disabled' : '') + '>' + icon('magic-wand') + ' Montar para mim</button>');
-        put(part('tabs'), [['main', 'Deck', total], ['side', 'Fora', side.length], ['info', 'Terrenos e curva', null]].map(t => '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (build.tab === t[0]) + '">' + t[1] + (t[2] == null ? '' : ' <span class="num">' + t[2] + '</span>') + '</button>').join(''));
+            (small ? '' : press('full', 'grid-four', 'Cartas inteiras', build.full, 'Mostrar cada carta inteira, sem empilhar')) +
+            press('stars', 'lightbulb', 'Dicas', tipsOn, 'Marca as cartas mais fortes da sua pilha. É uma conta com o texto e o custo da carta, não estatística de partidas') +
+            '<button type="button" class="btn btn-sm" data-do="undo" title="Desfazer a última mudança (Ctrl+Z)"' + (build.undo.length && !ready ? '' : ' disabled') + '>' + icon('arrow-counter-clockwise') + '<span class="wide"> Desfazer</span></button>' +
+            '<button type="button" class="btn btn-sm db-auto" data-do="auto"' + (ready ? ' disabled' : '') + '>' + icon('magic-wand') + ' Montar para mim</button>');
+        put(part('tabs'), [['main', 'Deck', total], ['side', 'Sua pilha', side.length], ['info', 'Terrenos', null]].map(t => '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (build.tab === t[0]) + '">' + t[1] + (t[2] == null ? '' : ' <span class="num">' + t[2] + '</span>') + '</button>').join(''));
 
-        const zone = (name, title, list, empty) => {
-            const host = part(name), body = host.querySelector('.db-body'), at = body ? [body.scrollLeft, body.scrollTop] : null;
-            const changed = put(host, '<div class="db-zone-head"><h2>' + title + '</h2>' + (name === 'main' && lands ? '<span class="db-lands">' + D.COLORS.filter(c => build.basics[c]).map(c => '<span><b class="num">' + build.basics[c] + '</b>' + UI.mana('{' + c + '}') + '</span>').join('') + '</span>' : '') + '</div>' +
-                '<div class="db-body ' + (small ? 'is-rows' : '') + '">' + (list.length ? (small ? rows(list, name) : stack(list, name)) : '<p class="db-empty">' + empty + '</p>') + '</div>');
-            if (changed && at) { const b = host.querySelector('.db-body'); b.scrollLeft = at[0]; b.scrollTop = at[1]; }
+        put(part('mainhead'), '<h2>No deck <span class="num">' + total + '</span></h2>' + (lands ? '<span class="db-lands">' + D.COLORS.filter(c => build.basics[c]).map(c => '<span title="' + D.BASICS[c] + '"><b class="num">' + build.basics[c] + '</b>' + UI.mana('{' + c + '}') + '</span>').join('') + '</span>' : '') +
+            (main.length && !ready ? '<button type="button" class="btn btn-quiet btn-sm" data-do="empty">' + icon('broom') + ' Esvaziar</button>' : ''));
+        const hidden = side.length - shown.length;
+        put(part('sidehead'), '<h2>Sua pilha <span class="num">' + side.length + '</span></h2>' + (hidden ? '<span class="db-hidden">' + plural(hidden, 'escondida', 'escondidas') + ' pelo filtro <button type="button" class="btn btn-quiet btn-sm" data-do="unfilter">' + icon('x') + ' Limpar</button></span>' : ''));
+        put(part('chips'), D.COLORS.map(c => '<button type="button" class="db-chip" data-color="' + c + '" aria-pressed="' + (build.colors.indexOf(c) !== -1) + '" title="Mostrar só o que dá para jogar com as cores marcadas" aria-label="' + NAMES[c] + '">' + UI.mana('{' + c + '}') + '<span class="num">' + side.filter(card => !D.isLand(card) && D.colorsOf(card).indexOf(c) !== -1).length + '</span></button>').join('') + '<span class="db-chips-gap"></span>' +
+            Object.keys(KINDS).map(k => '<button type="button" class="db-chip" data-kind="' + k + '" aria-pressed="' + (build.kinds.indexOf(k) !== -1) + '">' + KINDS[k][0] + '</button>').join(''));
+
+        let changed = false;
+        const zone = (name, list, empty) => {
+            const host = part(name), at = [host.scrollLeft, host.scrollTop], groups = D.group(list, buildBy).filter(g => g.cards.length).length;
+            host.className = 'db-body ' + (!list.length ? 'is-empty' : small ? 'is-rows' : build.full ? 'is-full' : '');
+            host.style.setProperty('--n', buildBy === 'cost' ? 7 : Math.max(1, groups));
+            if (put(host, list.length ? (small ? rows(list, name, stars) : stack(list, name, stars)) : empty)) { changed = true; host.scrollLeft = at[0]; host.scrollTop = at[1]; }
         };
-        zone('main', 'No deck <span class="num">' + total + '/' + MIN + '</span>', main, small ? 'Nada aqui ainda. Em "Fora", toque no + das cartas que você quer jogar.' : 'Clique nas cartas de baixo ou arraste para cá. Se preferir, use "Montar para mim".');
-        zone('side', 'Fora do deck <span class="num">' + side.length + '</span>', side, 'Todas as cartas estão no deck.');
+        zone('main', main, ready ? '' : firstSteps());
+        zone('side', shown, '<p class="db-empty">' + (side.length ? 'Nenhuma carta da pilha passa por esse filtro.' : 'Todas as cartas estão no deck.') + '</p>');
+        if (changed) {
+            if (build.follow) { const el = root.querySelector('.db-body [data-move="' + CSS.escape(build.follow) + '"]'); if (el && el.getBoundingClientRect().width && !small) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+            glide(old);
+        }
+        build.follow = '';
 
-        const c = D.counts(main), sugg = D.suggestBasics(main, MIN), need = Math.max(0, MIN - main.length);
-        const same = D.COLORS.every(color => sugg[color] === build.basics[color]);
-        const suggestion = D.COLORS.filter(color => sugg[color]).map(color => sugg[color] + ' ' + UI.mana('{' + color + '}')).join(' ');
-        put(part('panel'), '<div class="db-count ' + (missing > 0 ? '' : 'is-ok') + '"><b class="num">' + total + '</b><span>de 40 cartas<small>' + (missing > 0 ? (missing === 1 ? 'Falta 1' : 'Faltam ' + missing) : total > MIN ? 'Dá para jogar. Com 40, as boas aparecem mais.' : 'No ponto') + '</small></span></div>' +
-            '<div class="db-block">' + D.curve(main) + D.split(c, c.lands + lands) + '</div>' +
-            '<div class="db-block"><h3>Terrenos básicos</h3><div class="db-basics">' + D.COLORS.map(color => '<div class="db-basic"><span>' + UI.mana('{' + color + '}', 'mana-lg') + D.BASICS[color] + '</span><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="-1" aria-label="Menos ' + D.BASICS[color] + '"' + (build.basics[color] && !ready ? '' : ' disabled') + '>' + icon('minus') + '</button><b class="num">' + build.basics[color] + '</b><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="1" aria-label="Mais ' + D.BASICS[color] + '"' + (ready ? ' disabled' : '') + '>' + icon('plus') + '</button></div>').join('') + '</div>' +
-            (suggestion && !ready && !(total === MIN && server && server.auto && !build.dirty) ? (same ? '<p class="small muted m0">Do jeito que as suas cores pedem.</p>' : '<button type="button" class="btn btn-sm btn-block" data-do="basics">Completar com ' + suggestion + '</button>' + (need > 19 ? '<p class="small muted m0">São muitos terrenos: o comum é 17. Ponha mais mágicas.</p>' : need < 15 && need > 0 ? '<p class="small muted m0">São poucos terrenos: o comum é 17. Tire algumas mágicas.</p>' : '')) : '') + '</div>' +
-            '<div class="db-block"><h3>Na mesa</h3><div class="db-people">' + state.seats.map(seat => '<div>' + UI.avatar(seat, 'xs') + '<span>' + (seat === mine ? 'Você' : nick(seat)) + '</span>' + (seat.deck_ready ? '<em class="is-done">' + icon('check-circle') + ' Pronto</em>' : '<em>Montando</em>') + '</div>').join('') + '</div></div>');
+        const count = part('panel').querySelector('.db-count b'), before = count ? count.textContent : '', bars = [...part('panel').querySelectorAll('.d-curve i')].map(el => el.style.height);
+        const auto = build.autoLands, status = !main.length ? 'Escolha 23 cartas. ' + (auto ? 'Os 17 terrenos entram sozinhos.' : 'Os outros 17 são terrenos.') : missing > 0 ? (missing === 1 ? 'Falta 1' : 'Faltam ' + missing) : total > MIN ? plural(total - MIN, 'a mais', 'a mais') + '. Dá para jogar, mas com 40 as boas aparecem mais.' : 'No ponto';
+        put(part('panel'), '<div class="db-count ' + (total === MIN ? 'is-ok' : '') + '"><b class="num">' + total + '</b><span>de 40 cartas<small>' + status + '</small></span><i class="db-meter"><u style="width:' + Math.min(100, total / MIN * 100) + '%"></u></i></div>' +
+            '<div class="db-block">' + D.curve(main) + (main.length ? checkup(main, lands, missing <= 0) : '') + '</div>' +
+            '<div class="db-block"><div class="db-block-head"><h3>Terrenos básicos</h3><label class="switch"><input type="checkbox" data-autolands' + (auto ? ' checked' : '') + (ready ? ' disabled' : '') + '><span class="switch-track"></span><span class="switch-text">Automático</span></label></div>' +
+            '<div class="db-basics">' + D.COLORS.map(color => '<div class="db-basic' + (build.basics[color] ? ' is-on' : '') + '" title="' + D.BASICS[color] + '"><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="1" aria-label="Mais ' + D.BASICS[color] + '"' + (ready ? ' disabled' : '') + '>' + icon('plus') + '</button><span>' + UI.mana('{' + color + '}', 'mana-lg') + '<b class="num">' + build.basics[color] + '</b></span><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="-1" aria-label="Menos ' + D.BASICS[color] + '"' + (build.basics[color] && !ready ? '' : ' disabled') + '>' + icon('minus') + '</button></div>').join('') + '</div>' +
+            '<p class="small muted m0">' + (auto ? 'Acompanham as cores das cartas que você põe. Mexer aqui desliga o automático.' : 'Você está escolhendo na mão.') + '</p></div>' +
+            '<div class="db-block"><h3>Na mesa</h3><div class="db-people">' + state.seats.map(seat => '<span class="db-who ' + (seat.deck_ready ? 'is-done' : '') + '" title="' + (seat === mine ? 'Você' : nick(seat)) + ': ' + (seat.deck_ready ? 'pronto' : 'montando') + '">' + UI.avatar(seat, 'sm') + icon(seat.deck_ready ? 'check-circle' : 'hourglass') + '</span>').join('') +
+            '</div><p class="small muted m0">' + (() => { const slow = state.seats.filter(seat => !seat.deck_ready && seat !== mine); return slow.length ? 'Ainda montando: ' + slow.map(nick).join(', ') + '.' : 'Todos os outros já estão prontos.'; })() + '</p></div>');
+        if (!D.calm.matches) {
+            const now = part('panel').querySelector('.db-count b');
+            if (before && now.textContent !== before) now.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+            part('panel').querySelectorAll('.d-curve i').forEach((el, i) => { if (bars[i] && bars[i] !== el.style.height) el.animate([{ height: bars[i] }, { height: el.style.height }], { duration: 240, easing: 'ease-out' }); });
+        }
 
         const slow = state.seats.filter(seat => !seat.deck_ready);
         put(part('ready'), ready
             ? '<div class="db-wait">' + icon('check-circle') + '<span><b>Seu deck está pronto.</b><small>' + (slow.length ? 'Falta: ' + slow.map(nick).join(', ') + '.' : esc(state.event.note || 'Preparando o torneio.')) + '</small></span></div><button type="button" class="btn" data-do="unready">' + icon('pencil-simple') + ' Voltar a mexer</button>'
-            : '<button type="button" class="btn btn-primary btn-lg btn-block" data-do="ready"' + (missing > 0 ? ' disabled' : '') + '>' + icon('check') + (missing > 0 ? ' Faltam ' + missing + ' cartas' : ' Pronto para jogar') + '</button>');
+            : (missing > 0 && main.length ? '<button type="button" class="btn btn-block" data-do="complete">' + icon('magic-wand') + ' Completar com as melhores</button>' : '') +
+                '<button type="button" class="btn btn-primary btn-lg btn-block" data-do="ready"' + (missing > 0 ? ' disabled' : '') + '>' + icon('check') + (missing > 0 ? (missing === 1 ? ' Falta 1 carta' : ' Faltam ' + missing + ' cartas') : ' Pronto para jogar') + '</button>');
     }
 
     function move(token, to) {
         const inMain = build.main.indexOf(token) !== -1;
         const target = to || (inMain ? 'side' : 'main');
         if ((target === 'main') === inMain) return;
-        D.hidePreview();
+        D.settle();
+        build.follow = token;
         change(() => { if (inMain) build.main = build.main.filter(t => t !== token); else build.main.push(token); });
     }
 
@@ -828,6 +978,7 @@
             const old = () => { field.select(); try { document.execCommand('copy'); ok(); } catch (e) { UI.toast('Selecione o link e copie.', 'info'); } };
             if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(ok, old); else old();
         },
+        share: () => navigator.share({ title: state.event.name, text: 'Vem jogar: ' + state.event.name, url: location.origin + location.pathname }).catch(() => { /* fechou sem enviar */ }),
         open: openPack,
         pick: () => pick(selected),
         look: () => look(selected),
@@ -836,8 +987,19 @@
         sheet: () => root.classList.toggle('is-sheet'),
         'sheet-close': closeSheet,
         undo: () => { const last = build.undo.pop(); if (!last) return; save('undo', build.undo); change(() => { build.main = last.main; build.basics = Object.assign(zero(), last.basics); clean(); }, true); },
-        basics: () => change(() => { build.basics = D.suggestBasics(mainCards(), MIN); }),
-        auto: () => guard('auto', () => send({ type: 'advice' })),
+        auto: () => guard('auto', () => { build.wantAdvice = true; send({ type: 'advice' }); }),
+        complete: () => guard('complete', () => {
+            build.undo.push({ main: build.main.slice(), basics: { ...build.basics } }); save('undo', build.undo);
+            if (build.dirty) { build.inflight = ''; pushBuild(true); }      // o servidor completa em cima do que esta na tela
+            clearTimeout(build.timer);
+            build.dirty = false; build.inflight = ''; save('build', null);
+            build.auto = 'complete';
+            send({ type: 'complete' });
+        }),
+        empty: () => change(() => { setAutoLands(true); build.main = []; build.basics = zero(); }),
+        full: () => { build.full = !build.full; setPref('inteiras', build.full); paintBuild(); },
+        stars: () => { tipsOn = !tipsOn; setPref('dica', tipsOn); paintBuild(); },
+        unfilter: () => { build.colors = []; build.kinds = []; build.find = ''; $('[data-find]').value = ''; paintBuild(); },
         ready: () => guard('ready', () => { if (build.dirty) { build.inflight = ''; pushBuild(true); } send({ type: 'ready', ready: true }); }),
         unready: () => guard('unready', () => send({ type: 'ready', ready: false })),
     };
@@ -852,11 +1014,12 @@
     }
 
     root.addEventListener('click', event => {
-        const el = event.target.closest('[data-do],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic]');
+        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use]');
         if (endDeal()) return;                       // clicar durante a revelacao so apressa a revelacao
         if (!el || el.disabled) return;
         const d = el.dataset;
         if (d.do) ACTIONS[d.do]();
+        else if (d.set) { if (el.getAttribute('aria-pressed') !== 'true') send({ type: 'configure', [d.set]: d.set === 'bot_level' ? d.value : Number(d.value) }); }
         else if (d.nudge) send({ type: 'nudge', position: Number(d.nudge) });
         else if (d.push) send({ type: 'push', position: Number(d.push) });
         else if (d.pick) { if (D.touch.matches && selected === d.pick) look(d.pick); else select(d.pick); }
@@ -864,7 +1027,10 @@
         else if (d.poolby) { poolBy = d.poolby; save('poolBy', poolBy); drawPool(); }
         else if (d.buildby) { buildBy = d.buildby; save('buildBy', buildBy); paintBuild(); }
         else if (d.tab) { build.tab = d.tab; paintBuild(); }
-        else if (d.basic) change(() => { build.basics[d.basic] = Math.max(0, Math.min(40, build.basics[d.basic] + Number(d.by))); });
+        else if (d.color || d.kind) { const list = d.color ? build.colors : build.kinds, value = d.color || d.kind, at = list.indexOf(value); if (at === -1) list.push(value); else list.splice(at, 1); paintBuild(); }
+        else if (d.see) { build.colors = d.see.split(''); build.kinds = []; build.tab = 'side'; part('side').scrollTop = 0; paintBuild(); }
+        else if (d.use) useAuto(d.use);
+        else if (d.basic) change(() => { setAutoLands(false); build.basics[d.basic] = Math.max(0, Math.min(40, build.basics[d.basic] + Number(d.by))); });
         else if (d.look) look(d.look);
     });
     root.addEventListener('dblclick', event => {
@@ -873,11 +1039,20 @@
         // As duas metades do clique duplo precisam ter caido na mesma carta
         if (el.dataset.pick === selected) pick(el.dataset.pick);
     });
-    root.addEventListener('change', event => { if (event.target.matches('[data-bots]')) send({ type: 'fill_bots', value: event.target.checked }); });
+    function setAutoLands(value) { build.autoLands = value; save('terrenos', value); }
+    root.addEventListener('change', event => {
+        if (event.target.matches('[data-bots]')) send({ type: 'fill_bots', value: event.target.checked });
+        if (event.target.matches('[data-autolands]')) { setAutoLands(event.target.checked); if (build.autoLands) change(() => { /* so refaz os terrenos */ }); else paintBuild(); }
+    });
+    root.addEventListener('input', event => { if (event.target.matches('[data-find]')) { build.find = event.target.value; paintBuild(); } });
     root.addEventListener('focusin', event => { if (event.target.matches('.d-link input')) event.target.select(); });
     document.addEventListener('keydown', event => {
         if (document.querySelector('.modal.is-open')) return;
         const el = event.target;
+        if (phase === 'building' && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); if (!(me() && me().deck_ready)) ACTIONS.undo(); return; }
+            if (event.key === '/') { event.preventDefault(); $('[data-find]').focus(); return; }
+        }
         if (event.key === 'Escape') { closeSheet(); endDeal(); return; }
         if (event.key !== 'Enter' && event.key !== ' ') return;
         if (el.dataset && (el.dataset.move || el.dataset.look) && el.tagName === 'DIV') { event.preventDefault(); if (el.dataset.move) move(el.dataset.move); else look(el.dataset.look); return; }
