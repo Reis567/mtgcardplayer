@@ -417,3 +417,20 @@ class OutrosModulosTests(FontesBase):
         preview = build_preview(found['spell'], {}, found['pool'], full['sources'])
         self.assertFalse(preview['plan']['payable'])
         self.assertEqual(preview['plan']['taps'], [])
+
+    def test_fonte_com_custo_so_para_quem_pede(self):
+        from engine.assist import table as assist_table
+        self.real(self.a, 'Dimir Signet')
+        gate = self.real(self.a, 'Mystic Gate')
+        found = assist_table.gather(self.game, self.a)
+        self.assertEqual([(source.id, [option.mana for option in source.options]) for source in found['sources']],
+                         [(str(gate.id), [('C',)])])
+        self.assertEqual((found['unrecognized'], found['partial']), (['Dimir Signet'], ['Mystic Gate']))
+        self.assertEqual(len(assist_table.gather(self.game, self.a, paid=True)['sources']), 2)
+
+    def test_o_bot_nao_ativa_uma_pedra_com_a_outra_sem_mana(self):
+        from engine.bot.mana import Wallet
+        self.real(self.a, 'Dimir Signet')
+        self.real(self.a, 'Dimir Signet')
+        spell = self.in_hand(self.a, 'Opt', '{U}', 'Instant', colors='U')
+        self.assertIsNone(Wallet(self.game, self.a).payable(spell))

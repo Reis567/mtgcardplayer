@@ -212,17 +212,21 @@ def _recent_arrivals(game, game_player, seated):
     return names, uncertain
 
 
-def gather(game, game_player, obj=None, amounts=None, steps=False):
+def gather(game, game_player, obj=None, amounts=None, steps=False, paid=None):
     """Tudo o que a previa precisa, lido do banco agora.
 
     amounts: {id da fonte: quantidade} que o jogador informou no lugar da contagem da mesa.
     steps: quem chama sabe executar o que vai alem de virar (o mesmo `steps` de build_preview). Sem isso
     a ficha que se sacrifica, a carta da mao e a fonte que da vida nem aparecem: quem so vira a fonte
     ganharia a mana sem pagar o resto.
+    paid: quem chama entende fonte com custo de ativacao em mana (Signet, terreno de filtro): olha `option.cost`
+    ou deixa a conta inteira com build_preview. Sem dizer nada, vale o mesmo que `steps`. O bot, que tem a
+    lista propria dele (ExtraMana), tomaria a pedra de {1} por uma fonte de graca.
     Devolve dict com: spell (ou None), pool, life, sources, rules, warnings, unrecognized,
     identity e rev (impressao digital desses dados: se mudar, a previa ficou velha).
     """
     from game.models import GameObject
+    paid = steps if paid is None else paid
     seat = game_player.seat_position
     table = game.table_state or {}
     pool = clean_pool((table.get('mana') or {}).get(str(seat)))
@@ -494,8 +498,9 @@ def gather(game, game_player, obj=None, amounts=None, steps=False):
                     if used:
                         notes.append('mana a mais: %s' % ', '.join(dict.fromkeys(used)))
         options = dedupe(options)
-        if not steps and options:
-            only_tap = [option for option in options if not (option.after or option.no_tap or option.gain)]
+        if options and not (steps and paid):
+            only_tap = [option for option in options if (steps or not (option.after or option.no_tap or option.gain))
+                        and (paid or not option.cost)]
             if len(only_tap) < len(options):
                 unknown = unknown or ['pede mais do que virar']
             options = only_tap
