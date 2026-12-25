@@ -99,8 +99,12 @@ class Checker:
         return game
 
 
-def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=False, max_steps=6000):
+def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=False, max_steps=6000,
+              on_step=None):
     """Uma partida so de bots. levels: ['hard', 'noob', ...] (2 a 4). decks: lista paralela (None = sorteado).
+
+    LABORATORIO: on_step(game), se vier, e chamado com as maos ja mantidas e depois de cada passo, fora de
+    transacao (quem mede de fora olha a mesa aqui; uma jobs.JobStop levantada ali encerra a simulacao).
 
     Devolve um dicionario com o resultado, os problemas encontrados e alguns numeros."""
     from game.models import Game, GameAction
@@ -123,6 +127,8 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
         result['decks'] = [gp.deck.name for gp in game.players.select_related('deck').all()]
         result['mulligans'] = setup.opening_hands(game, rng)
         checker = Checker(game) if check else None
+        if on_step is not None:          # LABORATORIO
+            on_step(Game.objects.get(id=game.id))
         idle = 0
         slowest, slow = 0.0, 0          # CEREBRO: tempo por passo (a decisao mais lenta e quantas passaram de 1 s)
         while result['steps'] < max_steps:
@@ -138,6 +144,8 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
                 current = checker.check('passo %d' % result['steps'])
             else:
                 current = Game.objects.get(id=game.id)
+            if on_step is not None:      # LABORATORIO
+                on_step(current)
             if status == 'over' or current.status == 'finished':
                 result['ended'] = 'vitoria'
                 break

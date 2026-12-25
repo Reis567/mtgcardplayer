@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}Torneios - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/torneio.css' %}">{% endblock %}
+{% block content %}
+<main class="page tn">
+    <header class="page-head">
+        <div>
+            <h1>Torneios</h1>
+            <p>Todo draft termina num torneio curto: em cada rodada você enfrenta alguém com campanha parecida com a sua, e ninguém é eliminado.</p>
+        </div>
+        <a class="btn btn-primary" href="/draft/">{% icon 'cards-three' %} Jogar um draft</a>
+    </header>
+
+    {% if live %}
+    <section class="tn-block">
+        <h2 class="tn-h">Em andamento</h2>
+        <div class="tn-list">
+            {% for t in live %}
+            <a class="tn-card is-live" href="{{ t.get_absolute_url }}">
+                <span class="tn-card-main">
+                    <strong>{{ t.name }}</strong>
+                    <small>Rodada {{ t.current_round }} de {{ t.rounds_total }}, melhor de {{ t.best_of }}{% if t.mine and not t.mine.dropped %}. Você está jogando.{% endif %}</small>
+                </span>
+                <span class="avatar-stack">{% for e in t.people %}{% avatar e.player 'sm' %}{% endfor %}</span>
+                <span class="btn btn-sm {% if t.mine and not t.mine.dropped %}btn-primary{% endif %}">{% if t.mine and not t.mine.dropped %}Entrar{% else %}Acompanhar{% endif %}</span>
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if done %}
+    <section class="tn-block">
+        <h2 class="tn-h">Encerrados</h2>
+        <div class="tn-list">
+            {% for t in done %}
+            <a class="tn-card" href="{{ t.get_absolute_url }}">
+                <span class="tn-card-main">
+                    <strong>{{ t.name }}</strong>
+                    <small>{{ t.finished_at|date:"d/m/Y" }}, {{ t.people|length }} jogadores{% if t.mine.final_rank %}. Você ficou em {{ t.mine.final_rank }}º.{% endif %}</small>
+                </span>
+                <span class="tn-champ">{% icon 'trophy' %}{% for e in t.champions %}{% avatar e.player 'sm' %}<b class="truncate">{{ e.name }}</b>{% endfor %}</span>
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if not live and not done %}
+    <div class="panel empty">
+        {% icon 'trophy' %}
+        <h3>Nenhum torneio ainda</h3>
+        <p>Abra um draft, chame a turma e monte o deck. Quando todos estiverem prontos, o torneio começa sozinho.</p>
+        <a class="btn btn-primary" href="/draft/">{% icon 'cards-three' %} Jogar um draft</a>
+    </div>
+    {% endif %}
+</main>
+{% endblock %}

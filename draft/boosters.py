@@ -11,6 +11,7 @@ em que ele faz falta (no lugar em que o pacote trazia o terreno).
 import datetime
 import math
 import random
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
@@ -48,9 +49,10 @@ RECIPES = {
     'stx': {COMMON: 9, UNCOMMON: 3, RARE: 1, 'bonus': 1}, 'bro': {COMMON: 9, UNCOMMON: 3, RARE: 1, 'bonus': 1},
     'mom': {COMMON: 9, UNCOMMON: 3, RARE: 1, 'bonus': 1}, 'woe': {COMMON: 9, UNCOMMON: 3, RARE: 1, 'bonus': 1},
     'otj': {COMMON: 6, UNCOMMON: 3, RARE: 1, 'bonus': 1, 'wild': 1, 'foil': 1},
-    'csp': {COMMON: 11, UNCOMMON: 3, RARE: 1, 'snow': 1}, 'mh1': {COMMON: 10, UNCOMMON: 3, RARE: 1, 'snow': 1},
+    'csp': {COMMON: 10, UNCOMMON: 3, RARE: 1, 'snow': 1}, 'mh1': {COMMON: 10, UNCOMMON: 3, RARE: 1, 'snow': 1},
     'khm': {COMMON: 10, UNCOMMON: 3, RARE: 1, 'snow': 1},
 }
+BONUS_WEIGHT = {COMMON: 8, UNCOMMON: 8, RARE: 2, MYTHIC: 1}       # duas em tres sao incomuns; mitica, 1 em 15
 BONUS_SETS = {'tsp': 'tsb', 'stx': 'sta', 'bro': 'brr', 'mom': 'mul', 'woe': 'wot', 'otj': 'otp'}
 MASTERS_SETS = {'mma', 'mm2', 'mm3', 'ema', 'ima', 'a25', 'uma', 'dmr', 'rvr', 'inr'}
 # Pacote sempre com pelo menos uma destas
@@ -77,16 +79,24 @@ def bucket_of(colors, type_line=''):
     return colors if len(colors) == 1 else 'M' if colors else 'C'
 
 
+def _printing(row):
+    """Ordem de preferencia entre impressoes da mesma carta: a moldura comum e, nela, o menor numero da colecao."""
+    digits = re.sub(r'\D', '', row['collector_number'] or '')
+    return bool(row['is_variant']), int(digits) if digits else 10 ** 6, row['id']
+
+
 def read_set(code):
     """As cartas que saem em pacote desta colecao, uma impressao de cada."""
-    fields = ('id', 'oracle_id', 'name', 'rarity', 'colors', 'type_line', 'mana_cost', 'layout', 'is_variant', 'released_at', 'booster')
-    rows = list(Card.objects.filter(set_code=code, digital=False).order_by('is_variant', 'id').values(*fields))
+    fields = ('id', 'oracle_id', 'name', 'rarity', 'colors', 'type_line', 'mana_cost', 'layout', 'is_variant', 'released_at', 'booster',
+              'collector_number')
+    rows = sorted(Card.objects.filter(set_code=code, digital=False).values(*fields), key=_printing)
     if any(row['booster'] for row in rows):
         rows = [row for row in rows if row['booster']]
     else:
         dates = Counter(row['released_at'] for row in rows if not row['is_variant'])
         main = dates.most_common(1)[0][0] if dates else None
-        rows = [row for row in rows if not row['is_variant'] and row['released_at'] == main]
+        rows = [row for row in rows if row['released_at'] == main and (
+            not row['is_variant'] or (row['type_line'] or '').startswith('Basic Snow'))]
     found, seen = [], set()
     for row in rows:
         key = str(row['oracle_id'] or row['name'])
@@ -105,7 +115,8 @@ def read_bonus(code):
     else:
         rows = Card.objects.filter(set_code=BONUS_SETS[code], digital=False)
     found, seen = [], set()
-    for row in rows.order_by('is_variant', 'id').values('id', 'oracle_id', 'name', 'rarity', 'colors', 'type_line', 'mana_cost', 'layout'):
+    fields = ('id', 'oracle_id', 'name', 'rarity', 'colors', 'type_line', 'mana_cost', 'layout', 'is_variant', 'collector_number')
+    for row in sorted(rows.values(*fields), key=_printing):
         key = str(row['oracle_id'] or row['name'])
         if key not in seen and catalog.fits_pack(row):
             seen.add(key)
@@ -181,7 +192,7 @@ class SetBox:
         for _ in range(self.recipe.get('bonus', 0)):
             options = [row for row in self.bonus if row.key not in used]
             if options:
-                add(rng.choice(options))
+                add(rng.choices(options, [BONUS_WEIGHT.get(row.rarity, 1) for row in options])[0])
         for _ in range(self.recipe.get('snow', 0)):
             add(rng.choice(self.snow))
         # Nada de lugar vazio: numa colecao com folha curta, completa com o que houver

@@ -44,6 +44,7 @@ AWAY_TO_AUTO = 300       # sem limite de tempo: fora do ar por isso, o servidor 
 HOST_GRACE = 120
 CLOCK_EVERY = 4          # de quanto em quanto o relogio e gravado
 WAITING_HOURS = 24       # mesa que nunca comecou some da lista
+STUCK_DAYS = 14
 MIN_DECK = 40
 MIN_PACK = 12
 LEVELS = ('noob', 'medio', 'bom', 'hard')
@@ -93,6 +94,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     except ValueError as problem:
         raise DraftError(str(problem)) from None
     name = ' '.join(str(name or '').split())[:80] or f'Draft de {host.nickname}'
+    sweep()
     with transaction.atomic():
         event = DraftEvent.objects.create(
             name=name, host=host, kind=kind, config=config, seats=seats, packs=packs, pick_seconds=pick_seconds,
@@ -248,6 +250,8 @@ def start(event, player, rng=None):
         if people < 2 and not event.fill_bots:
             raise DraftError('Falta gente: espere mais alguém ou complete a mesa com bots.')
         return event.seats if event.fill_bots else people
+    if event.status == event.DRAFTING and event.host_id == getattr(player, 'pk', None):
+        return event            # clique duplo ou reenvio
     count = check(event)
     # Abrir pacotes le o catalogo: fora da transacao, para nao segurar a vez de gravar de quem esta jogando
     try:
@@ -260,6 +264,8 @@ def start(event, player, rng=None):
         raise DraftError('Não há cartas suficientes para esta mesa. Crie outro draft com menos lugares ou outro tema.', 'not_ready')
     with transaction.atomic():
         event = _locked(event)
+        if event.status == event.DRAFTING and event.host_id == player.pk:
+            return event
         if check(event) != count:
             raise DraftError('A mesa mudou enquanto os pacotes eram abertos. Tente de novo.', 'retry')
         seats = list(event.places.select_related('player'))
@@ -531,6 +537,9 @@ def tick(event, now=None, online=None, away=None):
     people = [seat for seat in seats if not seat.player.is_bot and not seat.left]
     if not any(str(seat.player_id) in online for seat in people):
         return False
+    # O relogio parou (reinicio, ou so havia gente assistindo): o tempo parado nao conta contra ninguem
+    if event.status != event.WAITING and event.clock_at and (now - event.clock_at).total_seconds() > CLOCK_EVERY + 2:
+        return resume(pk, now)
     expired = event.status == event.DRAFTING and any(seat.pick_deadline and seat.pick_deadline <= limit for seat in people)
     build_over = event.status == event.BUILDING and event.build_deadline and event.build_deadline <= limit
     all_ready = event.status == event.BUILDING and all(seat.deck_ready for seat in seats)
@@ -771,12 +780,15 @@ def tournament_finished(event):
 
 
 def sweep(now=None):
-    """Mesas de espera esquecidas saem da lista."""
-    limit = (now or timezone.now()) - timedelta(hours=WAITING_HOURS)
-    old = DraftEvent.objects.filter(status=DraftEvent.WAITING, created_at__lt=limit)
-    if not old.exists():
-        return 0
-    return old.update(status=DraftEvent.CANCELLED, note='Ninguém começou este draft a tempo.', finished_at=timezone.now())
+    """Drafts esquecidos saem da lista: mesa que nunca comecou e draft que ninguem abre ha duas semanas."""
+    now = now or timezone.now()
+    waiting = DraftEvent.objects.filter(status=DraftEvent.WAITING, created_at__lt=now - timedelta(hours=WAITING_HOURS))
+    stuck = DraftEvent.objects.filter(status__in=(DraftEvent.DRAFTING, DraftEvent.BUILDING), clock_at__lt=now - timedelta(days=STUCK_DAYS))
+    total = 0
+    for found, note in ((waiting, 'Ninguém começou este draft a tempo.'), (stuck, 'Ninguém voltou para terminar este draft.')):
+        if found.exists():
+            total += found.update(status=DraftEvent.CANCELLED, note=note, finished_at=now)
+    return total
 
 
 # ---------------------------------------------------------------- o que cada um ve

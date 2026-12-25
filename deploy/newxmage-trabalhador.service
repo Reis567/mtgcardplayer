@@ -1,0 +1,54 @@
+# New XMage: o trabalhador (Laboratorio de decks e partidas entre bots do torneio).
+#
+# Instalar, uma vez, no servidor (como root):
+#   1. Troque CAMINHO_DO_APP, CAMINHO_DO_VENV e USUARIO pelos mesmos do servico da mesa (Daphne), e copie
+#      para ca as linhas Environment/EnvironmentFile dele: os dois precisam do MESMO DJANGO_DB_PATH.
+#        systemctl cat <servico-da-mesa>
+#   2. cp deploy/newxmage-trabalhador.service /etc/systemd/system/
+#   3. systemctl daemon-reload && systemctl enable --now newxmage-trabalhador
+#   4. journalctl -u newxmage-trabalhador -n 20      deve dizer "Trabalhador de pe"
+#
+# A CADA PUBLICACAO, depois do migrate:  systemctl restart newxmage-trabalhador
+# (ele carrega o codigo ao subir; a partida em curso volta para a fila e e refeita). Sem ele de pe o
+# site funciona normal: a pagina diz que o trabalho esta na fila.
+#
+# Desligar por um tempo: systemctl stop newxmage-trabalhador. Nada se perde.
+
+[Unit]
+Description=New XMage - trabalhador (simulacoes em prioridade baixa)
+After=network.target
+
+[Service]
+Type=simple
+User=USUARIO
+WorkingDirectory=CAMINHO_DO_APP
+Environment=DJANGO_SETTINGS_MODULE=mtg_cards.settings
+Environment=PYTHONUNBUFFERED=1
+# Environment=DJANGO_DB_PATH=...        (igual ao da mesa)
+# Environment=DJANGO_MEDIA_ROOT=...     (igual ao da mesa)
+ExecStart=CAMINHO_DO_VENV/bin/python manage.py trabalhador
+
+# Sai sozinho quando a memoria cresce (--max-rss 300) ou quando uma partida prende: sobe outro
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# A mesa vem sempre primeiro: o trabalhador so usa a sobra, e no maximo metade de UM nucleo
+Nice=15
+CPUSchedulingPolicy=batch
+CPUWeight=10
+CPUQuota=50%
+IOSchedulingClass=idle
+
+# Teto de memoria (medido: perto de 100 MB). Passou, o sistema derruba SO este processo
+MemoryHigh=320M
+MemoryMax=350M
+MemorySwapMax=64M
+OOMScoreAdjust=800
+
+NoNewPrivileges=yes
+# Sem PrivateTmp: a trava de "um trabalhador so" mora no /tmp e vale tambem para quem rodar a mao
+
+[Install]
+WantedBy=multi-user.target

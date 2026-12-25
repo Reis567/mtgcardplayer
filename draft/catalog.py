@@ -35,13 +35,13 @@ BANNED = {
     'Jihad', 'Imprison', 'Crusade',
 }
 BAD_LAYOUTS = {'token', 'double_faced_token', 'emblem', 'art_series', 'planar', 'scheme', 'vanguard', 'front_card', 'host', 'augment'}
-_BAD_TYPE = re.compile(r'\b(Conspiracy|Dungeon|Stickers|Attraction|Contraption|Token|Emblem|Plane|Phenomenon|Scheme|Vanguard|Hero|Card)\b')
+_BAD_TYPE = re.compile(r'\b(Conspiracy|Dungeon|Stickers|Attraction|Contraption|Token|Emblem|Plane|Phenomenon|Scheme|Vanguard|Card)\b|^Hero$')
 
 
 def fits_pack(row):
     """A impressao e uma carta de verdade de pacote? row: dict com name, layout, type_line e mana_cost."""
     front = (row['type_line'] or '').split(' // ')[0]
-    if row['name'] in BANNED or row['layout'] in BAD_LAYOUTS or _BAD_TYPE.search(front) or not front:
+    if row['name'] in BANNED or row['layout'] in BAD_LAYOUTS or _BAD_TYPE.search(front.split('\u2014')[0].strip()) or not front:
         return False
     if row['layout'] == 'meld' and not row['mana_cost'] and 'Land' not in front:
         return False              # o resultado da fusao nao e carta: e o verso das duas partes
@@ -158,10 +158,16 @@ def build_cards(today=None, reads=True, progress=None):
                 usable=not sheet.basic, bot_ok=sheet.bot_ok, tribes=_bars(own, 200), cares=_bars(cares, 300)))
         if progress:
             progress(min(start + 400, len(ids)), len(ids))
-    # Troca de uma vez, em transacao: quem abre pacote ve o catalogo velho inteiro ou o novo inteiro
-    with transaction.atomic():
-        DraftCard.objects.all().delete()
-        DraftCard.objects.bulk_create(made, batch_size=500)
+    # Em pedacos pequenos, cada um na sua transacao: a mesa de quem esta jogando nunca espera por isto mais que um instante.
+    # Quem abrir pacote no meio ve parte das notas novas e parte das antigas, o que nao faz diferenca.
+    fields = [field.name for field in DraftCard._meta.concrete_fields if field.name not in ('id', 'oracle_id')]
+    for start in range(0, len(made), 250):
+        DraftCard.objects.bulk_create(made[start:start + 250], update_conflicts=True, unique_fields=['oracle_id'], update_fields=fields)
+        time.sleep(0.01)
+    fresh = {row.oracle_id for row in made}
+    old = [pk for pk, oracle in DraftCard.objects.values_list('pk', 'oracle_id') if oracle not in fresh]
+    for start in range(0, len(old), 500):
+        DraftCard.objects.filter(pk__in=old[start:start + 500]).delete()
     return len(made)
 
 
@@ -171,7 +177,7 @@ def _bars(names, limit):
 
 
 # ---------------------------------------------------------------- anos e tribos
-FLOOR = 34.0              # abaixo disto a carta nao entra em pacote montado por nos (se houver outras)
+FLOOR = 36.0              # abaixo disto a carta nao entra em pacote montado por nos (se houver outras)
 
 
 def year_counts():
