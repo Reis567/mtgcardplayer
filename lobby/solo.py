@@ -7,6 +7,7 @@ o mulligan deles e engine/bot/setup.py; aqui fica so o formulario e a conferenci
 from urllib.parse import quote
 
 from django.conf import settings
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.views import View
@@ -23,6 +24,85 @@ SPEEDS = (
     ('normal', 'Normal', 'Ritmo de gente jogando.'),
     ('fast', 'Rápido', 'Para testar o deck sem esperar.'),
 )
+# "Passo a passo" e um ritmo so da tela (static/js/bot.js): o bot para depois de cada jogada e espera o
+# jogador mandar a proxima. Para o servidor a partida nasce no ritmo normal.
+STEP = 'step'
+STEP_NOTE = 'O bot para depois de cada jogada e espera você mandar a próxima.'
+
+# Lista do deck, para ver antes de comecar: grupos na ordem em que se le um deck
+GROUPS = (
+    ('creature', 'Criaturas'), ('planeswalker', 'Planeswalkers'), ('instant', 'Mágicas instantâneas'), ('sorcery', 'Feitiços'),
+    ('artifact', 'Artefatos'), ('enchantment', 'Encantamentos'), ('battle', 'Batalhas'), ('land', 'Terrenos'), ('other', 'Outras'),
+)
+
+
+def _group_of(type_line):
+    kind = (type_line or '').split('//')[0].lower()
+    if 'creature' in kind:
+        return 'creature'
+    if 'land' in kind:
+        return 'land'
+    for key in ('planeswalker', 'instant', 'sorcery', 'artifact', 'enchantment', 'battle'):
+        if key in kind:
+            return key
+    return 'other'
+
+
+def _bot_reads(card):
+    '''Como o bot le esta carta: ('ok' | 'part' | 'no', motivo, frases que ele deixa). 'part' = joga, mas nao aplica todo o texto.'''
+    try:
+        from engine.bot.cards import read_card
+        info = read_card(card)
+    except Exception:
+        return 'ok', '', []
+    if not getattr(info, 'playable', True):
+        return 'no', getattr(info, 'why_not', '') or 'o bot não sabe jogar', []
+    unread = [str(text).replace('~', card.name)[:200] for text in (getattr(info, 'unread', None) or [])]
+    if unread:
+        return 'part', 'joga, mas deixa para você aplicar', unread[:4]
+    return 'ok', '', []
+
+
+def deck_list(deck):
+    '''O deck em grupos (criaturas, magicas, terrenos...) e quanto dele um bot sabe jogar.'''
+    groups = {key: [] for key, _ in GROUPS}
+    played = partly = total = 0
+    costs = []
+    for row in deck.cards.select_related('card').order_by('card__cmc', 'card__name'):
+        card = row.card
+        state, why, left = _bot_reads(card)
+        group = _group_of(card.type_line)
+        total += row.quantity
+        if state != 'no':
+            played += row.quantity
+        if state == 'part':
+            partly += row.quantity
+        if group != 'land':
+            costs.extend([card.cmc or 0] * row.quantity)
+        groups[group].append({'name': card.name, 'qty': row.quantity, 'cost': card.mana_cost or '', 'bot': state, 'why': why, 'left': left})
+    commanders = [card for card in (deck.commander, deck.partner_commander if deck.partner_commander_id else None) if card]
+    return {
+        'id': str(deck.id), 'name': deck.name, 'owner': deck.owner.nickname, 'colors': deck.color_identity or '',
+        'commanders': [{'name': card.name, 'cost': card.mana_cost or '', 'type': card.type_line or '', 'image': card.image_normal or ''}
+                       for card in commanders],
+        'total': total + len(commanders), 'main': total, 'bot_plays': played, 'bot_partly': partly,
+        'average': round(sum(costs) / len(costs), 2) if costs else 0,
+        'groups': [{'key': key, 'name': name, 'count': sum(item['qty'] for item in groups[key]), 'cards': groups[key]}
+                   for key, name in GROUPS if groups[key]],
+    }
+
+
+class SoloDeckView(View):
+    '''A lista de um deck valido da mesa, para o jogador ver antes de por um bot para joga-lo.'''
+
+    def get(self, request, deck_id):
+        player = get_current_player(request)
+        if not player:
+            return JsonResponse({'error': 'Entre com o seu perfil.'}, status=403)
+        deck = Deck.visible().filter(is_valid=True, id=deck_id).select_related('commander', 'partner_commander', 'owner').first()
+        if deck is None:
+            return JsonResponse({'error': 'Este deck não está mais disponível.'}, status=404)
+        return JsonResponse(deck_list(deck))
 
 
 def bot_avatar(level):
@@ -71,12 +151,13 @@ class SoloNewView(View):
             'player': player,
             'decks': decks,
             'setup': {
-                'deck': chosen, 'bots': bots, 'speed': speed if speed in {key for key, _, _ in SPEEDS} else 'normal',
+                'deck': chosen, 'bots': bots, 'speed': speed if speed in {key for key, _, _ in SPEEDS} or speed == STEP else 'normal',
                 'max_bots': MAX_BOTS, 'default_level': DEFAULT_LEVEL,
                 'levels': [{'key': key, 'name': LEVEL_NAMES[key], 'note': LEVEL_NOTES[key], 'avatar': bot_avatar(key)}
                            for key in LEVELS],
             },
             'speeds': SPEEDS,
+            'step': {'key': STEP, 'name': 'Passo a passo', 'note': STEP_NOTE},
             'limits': LIMITS,
             'error': error,
             'notice': notice,
@@ -107,7 +188,7 @@ class SoloNewView(View):
         sent = [{'level': level, 'deck': str(parse_uuid(bot_decks[index]) or '')} for index, level in enumerate(levels)]
 
         def again(error):
-            return self._page(request, player, chosen=str(chosen) if chosen else None, bots=sent, speed=speed, error=error)
+            return self._page(request, player, chosen=str(chosen) if chosen else None, bots=sent, speed=request.POST.get('speed') or speed, error=error)
 
         valid = Deck.visible().filter(is_valid=True)
         deck = valid.filter(id=chosen).first() if chosen else None
@@ -117,9 +198,12 @@ class SoloNewView(View):
             return again('Escolha pelo menos um oponente.')
         if len(all_levels) > MAX_BOTS:
             return again('Escolha de 1 a %d oponentes.' % MAX_BOTS)
+        step = speed == STEP
+        if step:
+            speed = 'normal'   # o passo a passo e da tela: ela liga ao abrir a mesa
         if speed not in {key for key, _, _ in SPEEDS}:
             speed = 'normal'
-            return again('Ritmo desconhecido. Escolha Devagar, Normal ou Rápido.')
+            return again('Ritmo desconhecido. Escolha Devagar, Normal, Rápido ou Passo a passo.')
         bots = []
         for index, entry in enumerate(sent):
             if entry['level'] not in LEVELS:
