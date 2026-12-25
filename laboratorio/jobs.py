@@ -40,7 +40,7 @@ class Handler:
 def handler(kind, seconds=180, on_fail=None):
     """Registra quem executa este tipo de trabalho.
 
-    seconds   limite de cada parte; lab.beat() levanta jobs.TimeLimit quando passa
+    seconds   limite de cada parte, em segundos de processador; lab.beat() levanta jobs.TimeLimit quando passa
     on_fail   on_fail(job), no banco principal, quando o trabalho falha de vez
     """
     def register(run):
