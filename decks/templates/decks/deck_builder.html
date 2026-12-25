@@ -1969,9 +1969,20 @@
         if (mode === 'montar') renderDeck();
         if (push) window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    /* Montando a mao, as obrigatorias (e as da pasta) ja entram na lista, travadas */
+    function placeMust() {
+        var names = {}, added = 0;
+        cards().forEach(function (card) { names[card.name] = card.id; });
+        Object.keys(st.must).forEach(function (id) {
+            var card = known[id], here = card && names[card.name];
+            if (!card || (!here && total() >= SIZE)) return;
+            if (!here) { put(card, 1); added += 1; }
+            st.locks[here || id] = true;
+        });
+        if (added) { changed(); UI.toast(plural(added, 'carta sua já entrou, travada.', 'cartas suas já entraram, travadas.'), 'success'); }
+    }
     function choose(way) {
-        if (way === 'sugestoes') { show('sugestoes', way, true); return; }
-        if (way === 'guiada') { show('montar', way, true); return; }
+        if (way === 'sugestoes' || way === 'guiada') { placeMust(); show(way === 'guiada' ? 'montar' : way, way, true); return; }
         var amount = total();
         if (!amount) { show('montar', way, true); autoBuild('new'); return; }
         confirmNew(function () { show('montar', way, true); autoBuild('new'); });

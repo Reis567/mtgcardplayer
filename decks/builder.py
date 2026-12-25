@@ -236,7 +236,7 @@ def _folder(player, folder_id):
     return (folder, list(service.cards_in(folder)[:300])) if folder else (None, [])
 
 
-def folder_payload(player, folder_id, merged, leading=()):
+def folder_payload(player, folder_id, merged, leading=(), scorer=None, plan=None):
     """Cartas da pasta que cabem no deck, para comecar por elas: {id, name, cards, outside, banned}, ou None."""
     folder, rows = _folder(player, folder_id)
     if folder is None:
@@ -253,8 +253,9 @@ def folder_payload(player, folder_id, merged, leading=()):
         elif status.get(card.id) in ('banned', 'not_legal'):
             banned += 1
         else:
-            fits.append(_fallback_payload(card))
-    return {'id': str(folder.id), 'name': folder.name, 'cards': fits, 'outside': outside, 'banned': banned}
+            fits.append((card, 1))
+    return {'id': str(folder.id), 'name': folder.name, 'cards': add_land_sources(card_payloads(fits, scorer, plan), merged['identity']),
+            'outside': outside, 'banned': banned}
 
 
 def folder_leaders(player, folder_id):
@@ -290,19 +291,22 @@ def _fallback_payload(card):
 
 
 def deck_payload(deck, scorer, plan=None):
-    """Cartas de um deck salvo, no formato que o construtor usa.
+    """Cartas de um deck salvo, no formato que o construtor usa."""
+    return card_payloads([(row.card, row.quantity) for row in deck.cards.select_related('card')], scorer, plan)
+
+
+def card_payloads(rows, scorer, plan=None):
+    """[(Card, quantidade)] no formato que o construtor usa, com a impressao que o jogador escolheu.
 
     Com o plano, cada carta leva tambem o numero de uso com o comandante ("71% dos decks").
     """
-    rows = list(deck.cards.select_related('card'))
-    records = synergy.lookup(scorer.index, [dc.card.name for dc in rows]) if scorer else {}
+    records = synergy.lookup(scorer.index, [card.name for card, _ in rows]) if scorer else {}
     used = {}
     if plan is not None:
         for record, use, gain, decks, tag in plan.pool():
             used[record[synergy.R_ID]] = (record, use, gain, decks, tag)
     cards = []
-    for deck_card in rows:
-        card = deck_card.card
+    for card, quantity in rows:
         record = records.get(card.name.lower()) or records.get(card.name.split(' // ')[0].lower())
         hit = used.get(record[synergy.R_ID]) if record else None
         if hit:
@@ -319,7 +323,7 @@ def deck_payload(deck, scorer, plan=None):
             payload = _fallback_payload(card)
         # mantem a impressao que o jogador ja tinha
         payload.update(id=card.id, img=card.image_normal or payload.get('img') or '')
-        payload['qty'] = deck_card.quantity
+        payload['qty'] = quantity
         cards.append(payload)
     return cards
 
@@ -375,13 +379,14 @@ class DeckBuilderView(View):
             return render(request, 'decks/deck_builder.html', context)
 
         merged = deckplan.merge_entries(entry, partner)
-        folder = folder_payload(player, request.GET.get('pasta'), merged, [e['name'] for e in (entry, partner) if e]) if not deck else None
         themes = synergy.commander_themes(merged)
         scorer = make_scorer(merged, {})
         commander_card = Card.objects.filter(id=entry['id']).first()
         theme = (request.GET.get('theme') or '').strip().lower()
         # O que ja esta guardado sai na hora; o que falta e pedido a fonte em segundo plano
         plan = make_plan(entry, partner, {'theme': theme}, wait=0.0)
+        folder = None if deck else folder_payload(player, request.GET.get('pasta'), merged,
+                                                  [e['name'] for e in (entry, partner) if e], scorer, plan)
         config = {
             'commander': commander_payload(entry),
             'partner': commander_payload(partner) if partner else None,

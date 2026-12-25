@@ -4,7 +4,6 @@ Sem rede: as paginas de tema e de nivel saem da pagina gravada da Atraxa, com os
 proprio teste (cards/tests_usage.py traz a fonte de mentira e o catalogo pequeno).
 """
 import copy
-import sys
 import types
 from unittest import mock
 
@@ -19,6 +18,11 @@ from . import builder
 from .tests_builder import ATRAXA, PIR, TOOTHY, BuilderCase
 
 PAGE = 'commanders/atraxa-praetors-voice'
+
+
+def cards_of(*ids):
+    found = recorded.Card.objects.in_bulk(ids)
+    return [(found[card_id], '') for card_id in ids]
 
 
 class ManaTests(SimpleTestCase):
@@ -191,7 +195,7 @@ class ListTests(QuestionCase):
     def test_toda_magica_diz_por_que_entrou(self):
         for card in self.auto()['cards']:
             if card['g'] != 'land':
-                self.assertTrue(card['why'], card['name'])
+                self.assertGreater(len(card.get('reason') or ''), 10, card['name'])
 
     def test_travadas_ficam_e_o_resto_completa(self):
         first = self.auto()
@@ -248,7 +252,7 @@ class EntryTests(QuestionCase):
         self.assertEqual(commanders.suggest('zzzzqqq'), [])
 
     def test_busca_pelo_estilo_diz_o_motivo(self):
-        found = commanders.suggest_why('marcadores')
+        found = commanders.suggest_why('proliferar')
         self.assertTrue(found)
         self.assertTrue(all(why for _, why in found))
 
@@ -260,18 +264,38 @@ class EntryTests(QuestionCase):
             self.assertEqual(self.client.get(reverse('deck_builder'), {'pasta': value}).status_code, 200)
             self.assertIsNone(self.page(ATRAXA, pasta=value).context['config']['folder'])
 
-    def test_pasta_entra_so_com_o_que_cabe(self):
+    def test_pasta_entra_so_com_o_que_cabe_e_travada(self):
+        from pastas import service
         red = next(card for card in self.synergy_index['cards'] if card[S.R_MASK] & S.COLOR_BITS['R'])
-        rows = [self.card('Sol Ring'), self.card(ATRAXA), recorded.Card.objects.get(id=red[S.R_ID])]
-        folder = types.SimpleNamespace(id='abc', name='Ideias', pk=1)
-        service = types.ModuleType('pastas.service')
-        asked = []
-        service.find = lambda player, folder_id: asked.append((player, folder_id)) or folder
-        service.cards_in = lambda found: rows
-        package = types.ModuleType('pastas')
-        package.service = service
-        with mock.patch.dict(sys.modules, {'pastas': package, 'pastas.service': service}):
-            data = self.page(ATRAXA, pasta='abc').context['config']['folder']
+        folder = service.create(self.profile, {'name': 'Ideias'})
+        service.put(folder, cards_of(self.card('Sol Ring').id, self.card(ATRAXA).id, red[S.R_ID]))
+        data = self.page(ATRAXA, pasta=str(folder.id)).context['config']['folder']
         self.assertEqual([card['name'] for card in data['cards']], ['Sol Ring'])
+        self.assertIn('ramp', data['cards'][0]['roles'])     # conta na funcao, como as outras da lista
         self.assertEqual((data['name'], data['outside']), ('Ideias', 1))
-        self.assertEqual(asked[0][0], self.profile)      # a permissao e conferida pela pasta, com quem esta logado
+        built = self.auto(keep=data['cards'][0]['id'])
+        self.assertIn('Sol Ring', self.names(built))
+        self.assertEqual(self.total(built), 99)
+
+    def test_pasta_privada_de_outro_nao_abre(self):
+        from pastas import service
+        folder = service.create(recorded.make_profile('Bia'), {'name': 'Segredo'})
+        service.put(folder, cards_of(self.card('Sol Ring').id))
+        self.assertIsNone(self.page(ATRAXA, pasta=str(folder.id)).context['config']['folder'])
+        self.assertNotContains(self.client.get(reverse('deck_builder'), {'pasta': str(folder.id)}), 'Segredo')
+
+    def test_pasta_sem_comandante_oferece_os_que_estao_nela(self):
+        from pastas import service
+        folder = service.create(self.profile, {'name': 'Ideias'})
+        service.put(folder, cards_of(self.card('Sol Ring').id, self.card(ATRAXA).id))
+        response = self.client.get(reverse('deck_builder'), {'pasta': str(folder.id)})
+        self.assertEqual([entry['name'] for entry in response.context['folder_leaders']], [ATRAXA])
+
+    def test_pagina_da_pasta_leva_ao_construtor(self):
+        from pastas import service
+        folder = service.create(self.profile, {'name': 'Ideias', 'commander': self.card(ATRAXA).id})
+        service.put(folder, cards_of(self.card('Sol Ring').id))
+        page = self.client.get(reverse('pasta', args=[folder.id])).content.decode()
+        button = page[page.index('id="ptBuilder"') - 200:page.index('id="ptBuilder"') + 40]
+        self.assertIn('?pasta=%s' % folder.id, button)
+        self.assertNotIn('hidden', button)
