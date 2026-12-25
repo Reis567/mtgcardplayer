@@ -16,6 +16,11 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
+        (NOVO, 'Draft por tema (lendas, voadores, artefatos, cemitério e mais nove), por cores e Caos, com uma coleção sorteada em cada pacote.', '/draft/'),
+        (NOVO, 'Escolha de que época são as cartas do draft, quais raridades saem e se quer [[Só cartas fortes]].', '/draft/'),
+        (NOVO, 'Escolha dupla, selado espelho, selado de 5 a 8 pacotes e torneio de todos contra todos.', '/draft/'),
+        (NOVO, 'Filtros por raridade, tipo, supertipo, custo, tribo e habilidade enquanto você escolhe as cartas e monta o deck do draft.', '/draft/'),
+        (MELHOR, 'Menu do topo mais curto: Mesas, Eventos, Decks, Cartas, Grupo e Ajuda.', ''),
         (NOVO, 'Draft: abram pacotes juntos, montem o deck na hora e joguem um torneio entre vocês. Lugar vazio pode virar bot.', '/draft/'),
         (NOVO, 'Drafts por coleção, por ano de lançamento, tribal, geral, só de comuns ou com as cartas dos decks do grupo.', '/ajuda/#draft'),
         (NOVO, 'Selado: cada um abre seis pacotes só seus e monta o deck. Bom para duas pessoas e para quem nunca fez draft.', '/draft/'),

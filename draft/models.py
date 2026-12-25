@@ -22,9 +22,10 @@ class DraftEvent(models.Model):
     OPEN = (WAITING, DRAFTING, BUILDING, PLAYING)
 
     SET, YEAR, GENERAL, TRIBAL, CUBE, PAUPER = 'set', 'year', 'general', 'tribal', 'cube', 'pauper'
+    THEME, COLORS, CHAOS = 'theme', 'colors', 'chaos'
     KIND_CHOICES = [
         (SET, 'Por coleção'), (YEAR, 'Por ano'), (GENERAL, 'Geral'), (TRIBAL, 'Tribal'),
-        (CUBE, 'Cubo do grupo'), (PAUPER, 'Só comuns'),
+        (CUBE, 'Cubo do grupo'), (PAUPER, 'Só comuns'), (THEME, 'Por tema'), (COLORS, 'Por cores'), (CHAOS, 'Caos'),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

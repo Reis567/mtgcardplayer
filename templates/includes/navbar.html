@@ -5,51 +5,54 @@
         </a>
 
         <div class="nav-links">
+            {# Seis entradas: onde se joga (Mesas, Eventos), com o que (Decks, Cartas), com quem (Grupo) e Ajuda. #}
             <a href="/lobby/" class="nav-link {% if active_page == 'dashboard' or active_page == 'lobby' %}is-active{% endif %}">{% icon 'sword' %} Mesas</a>
-            {# LABORATORIO: Decks virou menu; cada ferramenta de deck entra com a sua linha #}
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'decks' or active_page == 'lab' or active_page == 'deck_doctor' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'draft' or active_page == 'tournaments' or active_page == 'night' %}is-active{% endif %}">{% icon 'trophy' %} Eventos {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
-                    <a href="/decks/" class="menu-item {% if active_page == 'decks' %}is-active{% endif %}">{% icon 'stack' %}<span>Todos os decks<small>Os seus e os do grupo</small></span></a>
-                    <a href="{% url 'pastas' %}" class="menu-item {% if active_page == 'folders' %}is-active{% endif %}">{% icon 'folder' %}<span>Minhas pastas<small>Cartas guardadas para usar depois</small></span></a>
-                    <a href="/laboratorio/" class="menu-item {% if active_page == 'lab' %}is-active{% endif %}">{% icon 'flask' %}<span>Laboratório de decks<small>O deck joga sozinho contra os do grupo</small></span></a>
-                    {% url 'medico' as medico_url %}{% if medico_url %}<a href="{{ medico_url }}" class="menu-item {% if active_page == 'deck_doctor' %}is-active{% endif %}">{% icon 'heartbeat' %}<span>Médico do deck<small>Exames, partidas e trocas receitadas</small></span></a>{% endif %}
+                    <a href="/draft/" class="menu-item {% if active_page == 'draft' %}is-active{% endif %}"{% if active_page == 'draft' %} aria-current="page"{% endif %}>{% icon 'cards-three' %}<span>Draft e selado<small>Abram pacotes e montem o deck na hora</small></span></a>
+                    <a href="/torneios/" class="menu-item {% if active_page == 'tournaments' %}is-active{% endif %}"{% if active_page == 'tournaments' %} aria-current="page"{% endif %}>{% icon 'trophy' %}<span>Torneios<small>Rodadas, confrontos e classificação</small></span></a>
+                    <a href="/noite/" class="menu-item {% if active_page == 'night' %}is-active{% endif %}"{% if active_page == 'night' %} aria-current="page"{% endif %}>{% icon 'calendar' %}<span>Marcar uma noite<small>Dia, hora, quem vai e com que deck</small></span></a>
                 </div>
             </details>
-            <a href="/cards/" class="nav-link {% if active_page == 'cards' %}is-active{% endif %}">{% icon 'cards' %} Cartas</a>
-            <a href="/grupo/" class="nav-link {% if active_page == 'group' %}is-active{% endif %}">{% icon 'ranking' %} Grupo</a>
-
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'assistant' or active_page == 'commanders' or active_page == 'archetypes' or active_page == 'sets' or active_page == 'combos' %}is-active{% endif %}">{% icon 'compass' %} Descobrir {% icon 'caret-down' 'caret' %}</summary>
-                <div class="menu-panel">
-                    <a href="/cards/commanders/" class="menu-item {% if active_page == 'commanders' %}is-active{% endif %}">{% icon 'crown' %}<span>Comandantes<small>Explore comandantes por arquétipo</small></span></a>
-                    <a href="/cards/archetypes/" class="menu-item {% if active_page == 'archetypes' %}is-active{% endif %}">{% icon 'target' %}<span>Arquétipos<small>Cartas por tema e sinergia</small></span></a>
-                    <a href="/cards/assistant/" class="menu-item {% if active_page == 'assistant' %}is-active{% endif %}">{% icon 'magnifying-glass' %}<span>Cartas parecidas<small>Encontre substitutas para uma carta</small></span></a>
-                    <a href="/cards/colecoes/" class="menu-item {% if active_page == 'sets' %}is-active{% endif %}">{% icon 'archive' %}<span>Coleções<small>Das mais novas às antigas, com as mais usadas</small></span></a>
-                    {% has_combos as combos_ready %}{% if combos_ready %}<a href="/combos/" class="menu-item {% if active_page == 'combos' %}is-active{% endif %}">{% icon 'infinity' %}<span>Combos<small>Os do seu deck e os mais jogados</small></span></a>{% endif %}
+                <summary class="nav-link {% if active_page == 'decks' or active_page == 'builder' or active_page == 'manabase' or active_page == 'draft_decks' or active_page == 'handtest' or active_page == 'deck_doctor' or active_page == 'lab' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel menu-wide">
+                    <div class="menu-group">
+                        <div class="menu-label">Ter e montar</div>
+                        <a href="/decks/" class="menu-item {% if active_page == 'decks' %}is-active{% endif %}"{% if active_page == 'decks' %} aria-current="page"{% endif %}>{% icon 'stack' %}<span>Todos os decks<small>Os seus e os do grupo</small></span></a>
+                        <a href="/decks/builder/" class="menu-item {% if active_page == 'builder' %}is-active{% endif %}"{% if active_page == 'builder' %} aria-current="page"{% endif %}>{% icon 'magic-wand' %}<span>Construtor<small>Monte a partir do comandante</small></span></a>
+                        <a href="/decks/mana-base/" class="menu-item {% if active_page == 'manabase' %}is-active{% endif %}"{% if active_page == 'manabase' %} aria-current="page"{% endif %}>{% icon 'mountains' %}<span>Terrenos<small>Quantos e quais o deck pede</small></span></a>
+                        <a href="/draft/decks/" class="menu-item {% if active_page == 'draft_decks' %}is-active{% endif %}"{% if active_page == 'draft_decks' %} aria-current="page"{% endif %}>{% icon 'cards-three' %}<span>Decks de draft<small>Copie a lista ou jogue um amistoso</small></span></a>
+                    </div>
+                    <div class="menu-group">
+                        <div class="menu-label">Testar e melhorar</div>
+                        <a href="/decks/teste-de-mao/" class="menu-item {% if active_page == 'handtest' %}is-active{% endif %}"{% if active_page == 'handtest' %} aria-current="page"{% endif %}>{% icon 'hand' %}<span>Teste de mão<small>Mãos iniciais e mulligan</small></span></a>
+                        <a href="/medico/" class="menu-item {% if active_page == 'deck_doctor' %}is-active{% endif %}"{% if active_page == 'deck_doctor' %} aria-current="page"{% endif %}>{% icon 'heartbeat' %}<span>Médico do deck<small>O que falta e o que trocar</small></span></a>
+                        <a href="/laboratorio/" class="menu-item {% if active_page == 'lab' %}is-active{% endif %}"{% if active_page == 'lab' %} aria-current="page"{% endif %}>{% icon 'flask' %}<span>Laboratório<small>O deck joga sozinho contra os do grupo</small></span></a>
+                    </div>
                 </div>
             </details>
-
-            {# DRAFT: cada item so entra aqui quando a pagina dele existe. #}
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'draft' or active_page == 'tournaments' %}is-active{% endif %}">{% icon 'cards-three' %} Jogar mais {% icon 'caret-down' 'caret' %}</summary>
-                <div class="menu-panel">
-                    <a href="/noite/" class="menu-item">{% icon 'calendar' %}<span>Combinar uma noite<small>Dia, hora, quem vai e com que deck</small></span></a>
-                    <a href="/draft/" class="menu-item {% if active_page == 'draft' %}is-active{% endif %}">{% icon 'cards-three' %}<span>Draft<small>Abra pacotes e monte o deck com o grupo</small></span></a>
-                    <a href="/draft/decks/" class="menu-item {% if active_page == 'draft_decks' %}is-active{% endif %}">{% icon 'stack' %}<span>Meus decks de draft<small>Copie a lista ou jogue um amistoso</small></span></a>
-                    <a href="/torneios/" class="menu-item {% if active_page == 'tournaments' %}is-active{% endif %}">{% icon 'trophy' %}<span>Torneios<small>Rodadas e classificação dos drafts</small></span></a>
+                <summary class="nav-link {% if active_page == 'cards' or active_page == 'commanders' or active_page == 'archetypes' or active_page == 'combos' or active_page == 'sets' or active_page == 'assistant' or active_page == 'compare' or active_page == 'folders' %}is-active{% endif %}">{% icon 'cards' %} Cartas {% icon 'caret-down' 'caret' %}</summary>
+                <div class="menu-panel menu-wide">
+                    <div class="menu-group">
+                        <div class="menu-label">Procurar</div>
+                        <a href="/cards/" class="menu-item {% if active_page == 'cards' %}is-active{% endif %}"{% if active_page == 'cards' %} aria-current="page"{% endif %}>{% icon 'magnifying-glass' %}<span>Buscar cartas<small>Por nome, texto, cor e custo</small></span></a>
+                        <a href="/cards/commanders/" class="menu-item {% if active_page == 'commanders' %}is-active{% endif %}"{% if active_page == 'commanders' %} aria-current="page"{% endif %}>{% icon 'crown' %}<span>Comandantes<small>Por cor, estilo de jogo ou tribo</small></span></a>
+                        <a href="/cards/archetypes/" class="menu-item {% if active_page == 'archetypes' %}is-active{% endif %}"{% if active_page == 'archetypes' %} aria-current="page"{% endif %}>{% icon 'target' %}<span>Cartas por tema<small>Fichas, cemitério, tribos e outros</small></span></a>
+                        {% has_combos as combos_ready %}{% if combos_ready %}<a href="/combos/" class="menu-item {% if active_page == 'combos' %}is-active{% endif %}"{% if active_page == 'combos' %} aria-current="page"{% endif %}>{% icon 'infinity' %}<span>Combos<small>Os do seu deck e os mais jogados</small></span></a>{% endif %}
+                        <a href="/cards/colecoes/" class="menu-item {% if active_page == 'sets' %}is-active{% endif %}"{% if active_page == 'sets' %} aria-current="page"{% endif %}>{% icon 'archive' %}<span>Coleções<small>Das mais novas às antigas</small></span></a>
+                    </div>
+                    <div class="menu-group">
+                        <div class="menu-label">Comparar e guardar</div>
+                        <a href="/cards/assistant/" class="menu-item {% if active_page == 'assistant' %}is-active{% endif %}"{% if active_page == 'assistant' %} aria-current="page"{% endif %}>{% icon 'copy' %}<span>Cartas parecidas<small>Ache um substituto</small></span></a>
+                        <a href="/decks/compare/" class="menu-item {% if active_page == 'compare' %}is-active{% endif %}"{% if active_page == 'compare' %} aria-current="page"{% endif %}>{% icon 'scales' %}<span>Lado a lado<small>Compare duas ou mais cartas</small></span></a>
+                        <a href="{% url 'pastas' %}" class="menu-item {% if active_page == 'folders' %}is-active{% endif %}"{% if active_page == 'folders' %} aria-current="page"{% endif %}>{% icon 'folder' %}<span>Minhas pastas<small>Cartas guardadas para depois</small></span></a>
+                    </div>
                 </div>
             </details>
-
-            <details class="menu">
-                <summary class="nav-link {% if active_page == 'builder' or active_page == 'manabase' or active_page == 'compare' or active_page == 'handtest' %}is-active{% endif %}">{% icon 'wrench' %} Ferramentas {% icon 'caret-down' 'caret' %}</summary>
-                <div class="menu-panel">
-                    <a href="/decks/builder/" class="menu-item {% if active_page == 'builder' %}is-active{% endif %}">{% icon 'magic-wand' %}<span>Construtor de deck<small>Sugestões a partir do comandante</small></span></a>
-                    <a href="/decks/mana-base/" class="menu-item {% if active_page == 'manabase' %}is-active{% endif %}">{% icon 'mountains' %}<span>Base de mana<small>Calcule os terrenos do deck</small></span></a>
-                    <a href="/decks/compare/" class="menu-item {% if active_page == 'compare' %}is-active{% endif %}">{% icon 'scales' %}<span>Comparador<small>Cartas lado a lado</small></span></a>
-                    <a href="/decks/teste-de-mao/" class="menu-item {% if active_page == 'handtest' %}is-active{% endif %}">{% icon 'hand' %}<span>Teste de mão<small>Mãos iniciais, mulligan e números do deck</small></span></a>
-                </div>
-            </details>
+            <a href="/grupo/" class="nav-link {% if active_page == 'group' %}is-active{% endif %}">{% icon 'users-three' %} Grupo</a>
 
             {# PAGINAS: ajuda. Cada item so entra aqui quando a pagina dele existe. #}
             <details class="menu">

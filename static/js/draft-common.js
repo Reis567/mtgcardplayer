@@ -3,7 +3,7 @@
     'use strict';
 
     const esc = UI.escapeHtml, icon = UI.icon;
-    const KIND_ICONS = { set: 'archive', year: 'calendar', general: 'globe', tribal: 'paw-print', cube: 'cube', pauper: 'coins', legends: 'crown' };
+    const KIND_ICONS = { set: 'archive', year: 'calendar', general: 'globe', tribal: 'paw-print', cube: 'cube', pauper: 'coins', theme: 'sparkle', colors: 'palette', chaos: 'shuffle' };
     const COLORS = ['W', 'U', 'B', 'R', 'G'];
     const BASICS = { W: 'Planície', U: 'Ilha', B: 'Pântano', R: 'Montanha', G: 'Floresta' };
     const RARITY = { common: 'Comum', uncommon: 'Incomum', rare: 'Rara', mythic: 'Mítica', special: 'Especial', bonus: 'Bônus' };
@@ -50,6 +50,11 @@
                     : /Artifact/.test(t) ? 'artifact' : /Enchantment/.test(t) ? 'enchantment' : 'other';
             },
         },
+        rarity: {
+            label: 'Raridade', keys: ['mythic', 'rare', 'uncommon', 'common', 'special'],
+            names: { mythic: 'Míticas', rare: 'Raras', uncommon: 'Incomuns', common: 'Comuns', special: 'Especiais' },
+            of: card => GROUPS.rarity.names[card.rarity] ? card.rarity : 'special',
+        },
         // So na montagem: o servidor manda a funcao de cada carta
         role: {
             label: 'Função', keys: ['creature', 'removal', 'trick', 'other', 'fixer', 'land'],
@@ -77,6 +82,33 @@
     function castable(card, colors) {
         const symbols = String(card.mana_cost || '').split(' // ')[0].match(/\{[^}]+\}/g) || [];
         return symbols.every(symbol => { const own = COLORS.filter(c => symbol.indexOf(c) !== -1); return !own.length || /[2P]/.test(symbol) || own.some(c => colors.indexOf(c) !== -1); });
+    }
+
+    /* ---------- Filtros por carta: o mesmo painel na escolha e na montagem ---------- */
+    const typeOf = card => front(card).type_line;
+    const subtypes = card => { const t = typeOf(card); return /Creature/.test(t) && t.indexOf('\u2014') !== -1 ? t.split('\u2014')[1].trim().split(/\s+/) : []; };
+    const WORDS = { Flying: 'Voar', Trample: 'Atropelar', Haste: 'Ímpeto', Deathtouch: 'Toque mortífero', Lifelink: 'Vínculo com a vida', 'First strike': 'Iniciativa', 'Double strike': 'Golpe duplo', Vigilance: 'Vigilância', Menace: 'Ameaçar', Reach: 'Alcance', Ward: 'Salvaguarda', Flash: 'Lampejo', Defender: 'Defensor', Prowess: 'Destreza', Hexproof: 'Resistência a magia', Indestructible: 'Indestrutível', Kicker: 'Reforçar', Equip: 'Equipar', Cycling: 'Reciclar' };
+    const TYPES = { Creature: 'Criatura', Instant: 'Instantânea', Sorcery: 'Feitiço', Artifact: 'Artefato', Enchantment: 'Encantamento', Planeswalker: 'Planeswalker', Battle: 'Batalha', Land: 'Terreno' };
+    const FACETS = {
+        rarity: { label: 'Raridade', names: RARITY, order: ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'], of: card => [card.rarity] },
+        type: { label: 'Tipo', names: TYPES, order: Object.keys(TYPES), of: card => Object.keys(TYPES).filter(t => typeOf(card).split('\u2014')[0].indexOf(t) !== -1) },
+        super: { label: 'Supertipo', names: { Legendary: 'Lendária', Snow: 'Da neve', Basic: 'Básico', World: 'Mundial' }, order: ['Legendary', 'Snow', 'Basic', 'World'], of: card => typeOf(card).split('\u2014')[0].split(' ') },
+        cost: { label: 'Custo', names: { 0: '0', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6 ou mais' }, order: ['0', '1', '2', '3', '4', '5', '6'], of: card => isLand(card) ? [] : [String(Math.min(6, Math.floor(card.cmc || 0)))] },
+        tribe: { label: 'Tribo', names: {}, of: subtypes },
+        word: { label: 'Habilidade', names: WORDS, of: card => String(card.keywords || '').split(',').map(w => w.trim()).filter(w => WORDS[w]) },
+    };
+    const passes = (card, facets) => Object.keys(facets).every(key => !facets[key].length || FACETS[key].of(card).some(value => facets[key].indexOf(value) !== -1));
+    const facetCount = facets => Object.keys(facets).reduce((sum, key) => sum + facets[key].length, 0);
+    /* So o que existe nestas cartas, com a quantidade de cada. names: tribos em portugues */
+    function facetPanel(list, facets, names) {
+        return Object.keys(FACETS).map(key => {
+            const f = FACETS[key], n = {}, label = value => (key === 'tribe' ? (names || {})[value] : f.names[value]) || value;
+            list.forEach(card => new Set(f.of(card)).forEach(value => { if (key === 'tribe' || f.names[value]) n[value] = (n[value] || 0) + 1; }));
+            (facets[key] || []).forEach(value => { n[value] = n[value] || 0; });
+            const values = Object.keys(n).sort((a, b) => f.order ? f.order.indexOf(a) - f.order.indexOf(b) : n[b] - n[a] || label(a).localeCompare(label(b)));
+            if (!values.length) return '';
+            return '<div class="df-row"><h4>' + f.label + '</h4><div class="df-chips">' + values.map(value => '<button type="button" class="df-chip" data-facet="' + key + '" data-value="' + esc(value) + '" aria-label="' + f.label + ' ' + esc(label(value)) + ', ' + n[value] + (n[value] === 1 ? ' carta' : ' cartas') + '" aria-pressed="' + ((facets[key] || []).indexOf(value) !== -1) + '">' + (key === 'cost' && value !== '6' ? UI.mana('{' + value + '}') : esc(label(value))) + '<span class="num">' + n[value] + '</span></button>').join('') + '</div></div>';
+        }).join('');
     }
 
     /* Curva: quantas magicas de cada custo, sem os terrenos */
@@ -269,8 +301,8 @@
     }
 
     function kindLine(event) {
-        const kind = event.kind_label || 'Draft', own = event.kind === 'pauper' ? '' : event.label || '';
-        const label = !own ? kind : own.indexOf(kind) === 0 ? own : kind + ': ' + own;
+        const kind = event.kind_label || 'Draft', own = event.label || '';
+        const label = event.kind === 'pauper' ? (kind.indexOf(',') === -1 ? own : kind.split(',')[0] + ': ' + own) : !own ? kind : own.indexOf(kind) === 0 ? own : kind + ': ' + own;
         return icon(KIND_ICONS[event.kind] || 'cards-three') + '<span>' + esc(label) + '</span>';
     }
 
@@ -288,7 +320,7 @@
     });
 
     window.Draft = {
-        esc, icon, put, face, zoom, remember, cards, group, castable, GROUPS, curve, counts, split, suggestBasics, byCost, byRarity,
+        esc, icon, put, face, zoom, remember, cards, group, castable, passes, facetCount, facetPanel, GROUPS, curve, counts, split, suggestBasics, byCost, byRarity,
         isLand, isCreature, colorsOf, hidePreview, settle, dialog, closeDialog, closeZoom, colorBar, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
     };
 })();

@@ -564,3 +564,30 @@ class SecretTests(Base):
         self.assertEqual(len(tokens), len(set(tokens)))
         self.assertTrue(all(len(tok) >= 12 for tok in tokens))
         self.assertNotEqual(tokens, sorted(tokens))
+
+
+class EventTypeTests(Base):
+    def test_escolha_dupla_passa_o_pacote_na_segunda(self):
+        event, (ana, beto) = table(seats=2, start=False)
+        event.config = {**event.config, 'double': True}
+        event.save(update_fields=['config'])
+        service.start(event, ana)
+        before = everything(event)
+        self.pick_first(event, ana)
+        again = self.state(event, ana)['pack']
+        self.assertEqual((again['pick'], len(again['cards'])), (2, 13))
+        self.pick_first(event, ana)
+        self.assertIsNone(self.state(event, ana)['pack'])
+        self.assertEqual(everything(event), before)
+        self.run_draft(event, (ana, beto))
+        self.assertEqual(event.status, 'building')
+        self.assertEqual(self.seat(event, ana).picks.count(), self.seat(event, beto).picks.count())
+
+    def test_selado_espelho_abre_o_mesmo_para_todos(self):
+        host = player('Caio')
+        event = service.create_event(host, kind='set', config={'sets': ['tst'], 'same': True}, seats=3, packs=5, mode='sealed')
+        self.assertEqual(event.packs, 5)
+        service.start(event, host)
+        pools = [sorted(seat.picks.values_list('card_id', flat=True)) for seat in DraftSeat.objects.filter(event=event)]
+        self.assertEqual(len(pools), 3)
+        self.assertTrue(pools[0] and pools[0] == pools[1] == pools[2])

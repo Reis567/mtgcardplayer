@@ -4,7 +4,7 @@ from fractions import Fraction
 
 from django.test import SimpleTestCase
 
-from .suico import FLOOR, pairings, rounds_for, standings
+from .suico import FLOOR, circle, full_rounds, pairings, rounds_for, standings
 
 
 def m(a, b, a_wins, b_wins, draws=0, winner=None):
@@ -167,3 +167,21 @@ class PairingTests(SimpleTestCase):
             return True
         return any(frozenset((first, other)) not in met and self.solvable([p for p in rest if p != other], met, byes)
                    for other in rest)
+
+
+class CircleTests(SimpleTestCase):
+    def test_todos_contra_todos_uma_vez(self):
+        for count in range(2, 9):
+            players, met, free = list(range(count)), [], []
+            for number in range(1, full_rounds(count) + 1):
+                pairs = circle(players, number, random.Random(7))
+                self.assertEqual(sorted(p for pair in pairs for p in pair if p is not None), players)
+                met += [frozenset(pair) for pair in pairs if pair[1] is not None]
+                free += [pair[0] for pair in pairs if pair[1] is None]
+            self.assertEqual((len(met), len(set(met))), (count * (count - 1) // 2,) * 2)
+            self.assertEqual(sorted(free), players if count % 2 else [])
+
+    def test_quem_enfrentaria_o_desistente_folga(self):
+        pairs = circle([1, 2, 3, 4, 5, 6], 2, random.Random(1), playing={1, 2, 3, 4, 5})
+        self.assertEqual(sorted(p for pair in pairs for p in pair if p), [1, 2, 3, 4, 5])
+        self.assertEqual(sum(pair[1] is None for pair in pairs), 1)

@@ -46,7 +46,7 @@ class NightsView(View):
             'nights': [service.dress(night, player, now) for night in service.upcoming(now)],
             'form': form or {'kind': 'commander', 'day': tomorrow, 'hour': '21:00', 'seats': '4', 'draft_kind': 'general'},
             'today': horario.local(now).date().isoformat(), 'draft_kinds': kinds, 'draft_sets': sets, 'error': error,
-            'answers': Answer.CHOICES, 'active_page': 'lobby',
+            'answers': Answer.CHOICES, 'active_page': 'night',
         }, status=status)
 
     def get(self, request):
@@ -83,7 +83,7 @@ class NightView(View):
             'day': here.date().isoformat(), 'hour': here.strftime('%H:%M'),
             'today': horario.local(timezone.now()).date().isoformat(),
             'seat_choices': range(service.SEATS[night.kind][0], service.SEATS[night.kind][1] + 1),
-            'answers': Answer.CHOICES, 'active_page': 'lobby',
+            'answers': Answer.CHOICES, 'active_page': 'night',
         })
 
 

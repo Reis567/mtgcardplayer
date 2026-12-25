@@ -31,6 +31,30 @@ def rounds_for(count):
     return 4
 
 
+def full_rounds(count):
+    """Rodadas de um todos contra todos (com numero impar, cada um folga uma vez)."""
+    return max(1, count - 1 + count % 2) if count >= 2 else 0
+
+
+def circle(players, number, rng, playing=None):
+    """A rodada `number` do todos contra todos, pelo metodo do circulo. A tabela so depende de `rng` (a semente do torneio).
+
+    playing: quem continua. O adversario de quem desistiu folga."""
+    order = list(players)
+    rng.shuffle(order)
+    if len(order) % 2:
+        order.append(None)
+    turn = (number - 1) % (len(order) - 1)
+    spin = order[1:]
+    order = order[:1] + spin[turn:] + spin[:turn]
+    pairs = []
+    for index in range(len(order) // 2):
+        pair = [p for p in (order[index], order[-1 - index]) if p is not None and (playing is None or p in playing)]
+        if pair:
+            pairs.append((pair[0], pair[1]) if len(pair) == 2 else (pair[0], None))
+    return sorted(pairs, key=lambda pair: pair[1] is None)
+
+
 def _tally(players, history):
     rows = {p: {'id': p, 'points': 0, 'wins': 0, 'losses': 0, 'draws': 0, 'byes': 0, 'rounds': 0,
                 'game_points': 0, 'games': 0, 'opponents': []} for p in players}

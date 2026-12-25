@@ -30,7 +30,7 @@ from django.utils import timezone
 from accounts.models import PlayerProfile
 from cards.models import Card
 
-from . import boosters, bots, bridge, live, ratings
+from . import boosters, bots, bridge, live, ratings, tribes
 from .models import DraftEvent, DraftPack, DraftPick, DraftSeat
 
 log = logging.getLogger('draft')
@@ -40,6 +40,7 @@ MIN_PACKS, MAX_PACKS = 3, 5
 PICK_SECONDS = {'relaxed': 120, 'normal': 60, 'fast': 30, 'none': 0}
 MODES = ('draft', 'sealed')
 SEALED_PACKS = 6
+SEALED_CHOICES = (5, 6, 7, 8)
 SEALED_BUILD = (900, 1500, 2400, 0)
 GRACE = 1.5              # folga da rede: o clique no ultimo segundo ainda vale
 AUTO_SECONDS = 4         # quem esta no automatico
@@ -90,7 +91,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     seats = _int_between(seats, MIN_SEATS, MAX_SEATS, 'Lugares')
     if mode not in MODES:
         raise DraftError('Jeito de jogar desconhecido.')
-    packs = SEALED_PACKS if mode == 'sealed' else _int_between(packs, MIN_PACKS, MAX_PACKS, 'Pacotes')
+    packs = (packs if packs in SEALED_CHOICES else SEALED_PACKS) if mode == 'sealed' else _int_between(packs, MIN_PACKS, MAX_PACKS, 'Pacotes')
     pick_seconds = _int_between(pick_seconds, 0, 600, 'Tempo por escolha')
     if 0 < pick_seconds < 10:
         raise DraftError('Tempo por escolha: o mínimo é 10 segundos.')
@@ -442,7 +443,10 @@ def start(event, player, rng=None):
     # Abrir pacotes le o catalogo: fora da transacao, para nao segurar a vez de gravar de quem esta jogando
     try:
         opener = boosters.Opener(event, rng)
-        rounds = [[[card.pk for card in opener.open(number)] for _ in range(count)] for number in range(1, event.packs + 1)]
+        if event.mode == 'sealed' and event.config.get('same'):         # espelho: a mesma pilha para todos
+            rounds = [[[card.pk for card in opener.open(number)]] * count for number in range(1, event.packs + 1)]
+        else:
+            rounds = [[[card.pk for card in opener.open(number)] for _ in range(count)] for number in range(1, event.packs + 1)]
     except boosters.NotReady as problem:
         raise DraftError(str(problem), 'not_ready') from None
     if min(len(cards) for opened in rounds for cards in opened) < MIN_PACK:
@@ -508,6 +512,10 @@ def pick_limit(event, left, size):
     return max(8, round(event.pick_seconds * (0.3 + 0.7 * share)))
 
 
+def doubled(event):
+    return event.mode != 'sealed' and event.config.get('double') is True
+
+
 class Table:
     """A mesa de um draft carregada para uma transacao: lugares, pacotes da rodada e pilhas."""
 
@@ -555,8 +563,10 @@ class Table:
             self._pools[seat.position].append((pack.pack_number, number, card_id, seen))
         self.picks.append(pick)
         self.clock += 1
-        pack.arrived = self.clock
-        pack.holder = (pack.holder + (1 if self.event.pack_number % 2 else -1)) % self.count
+        # Escolha dupla: depois da primeira carta o pacote continua na mao
+        if not doubled(self.event) or number % 2 == 0:
+            pack.arrived = self.clock
+            pack.holder = (pack.holder + (1 if self.event.pack_number % 2 else -1)) % self.count
         # token novo a cada mao: o antigo nao serve para mais nada e ninguem segue uma carta pela mesa
         pack.cards = [[token(), pk] for position, (_, pk) in enumerate(pack.cards) if position != index]
         self.dirty_packs.add(pack)
@@ -1107,7 +1117,7 @@ def card_dict(card, tok):
         'colors': ratings.ordered((card.colors or '').replace(',', '')) or ('' if 'Land' in kind else ratings.cost_colors(card.mana_cost)),
         'rarity': card.rarity, 'power': card.power or '', 'toughness': card.toughness or '',
         'image': card.image_normal or card.image_small or '', 'image_large': card.image_large or card.image_normal or '',
-        'back_image': card.back_face_image_normal or '', 'back_name': card.back_face_name or '', 'set_code': card.set_code,
+        'back_image': card.back_face_image_normal or '', 'back_name': card.back_face_name or '', 'set_code': card.set_code, 'keywords': card.keywords or '',
     }
 
 
@@ -1117,7 +1127,9 @@ def _millis(moment):
 
 def event_face(event):
     """O rosto do draft para listas: tipo, nome da colecao ou das tribos, arte e o torneio."""
-    return {'kind_label': ('Selado, ' + event.get_kind_display().lower()) if event.mode == 'sealed' else event.get_kind_display(), 'label': boosters.config_label(event.kind, event.config),
+    way = ('Selado espelho' if event.config.get('same') else 'Selado') if event.mode == 'sealed' else 'Escolha dupla' if doubled(event) else ''
+    kind = event.get_kind_display()
+    return {'kind_label': f'{way}, {kind.lower()}' if way else kind, 'extras': boosters.config_extras(event.kind, event.config), 'label': boosters.config_label(event.kind, event.config),
             'art': boosters.config_art(event.kind, event.config), 'tournament_url': bridge.tournament_url(event)}
 
 
@@ -1180,7 +1192,10 @@ def state_for(event, player):
             'selected': mine.selected or None, 'deadline': _millis(mine.pick_deadline),
             'seconds': pick_limit(event, len(front.cards), front.size),
         }
-        state['pack']['back'], state['pack']['gone'] = _wheel(rows, front, len(seats), cards)
+        state['pack']['back'], state['pack']['gone'] = _wheel(rows, front, len(seats), doubled(event))
+    if event.status in (event.DRAFTING, event.BUILDING):          # nomes das tribos em portugues, para os filtros
+        found = {word for card in state['pool'] + (state['pack'] or {}).get('cards', []) for word in _subtypes(card['type_line'])}
+        state['tribes'] = {word: tribes.label(word) for word in found}
     if event.status in (event.BUILDING, event.PLAYING, event.FINISHED):
         build = mine.build or {}
         state['build'] = {'main': build.get('main', []), 'basics': build.get('basics') or dict.fromkeys(ratings.COLORS, 0),
@@ -1197,18 +1212,27 @@ def state_for(event, player):
     return state
 
 
-def _wheel(rows, pack, seats, cards):
+def _subtypes(type_line):
+    front = type_line.split(' // ')[0]
+    return front.split('\u2014')[1].split() if 'Creature' in front and '\u2014' in front else []
+
+
+def _wheel(rows, pack, seats, double=False):
     """(quantas cartas o pacote tera quando voltar, nomes do que levaram desde que ele passou por aqui).
 
     So usa o que o jogador ja viu com os proprios olhos: a foto do mesmo pacote uma volta atras.
     """
     left = len(pack.cards)
     number = pack.size - left + 1
-    before = next((row for row in rows if row.pack_number == pack.pack_number and row.pick_number == number - seats), None)
+    if double and number % 2 == 0:         # segunda carta da vez: nada mudou desde a primeira
+        return max(0, left + 1 - 2 * seats), []
+    seats = seats * 2 if double else seats
+    mine = [row for row in rows if row.pack_number == pack.pack_number and number - seats <= row.pick_number <= number - seats + double]
+    before = mine[0] if mine and mine[0].pick_number == number - seats else None
     gone = []
     if before is not None:
         missing = list(before.seen)
-        for pk in [before.card_id, *(pk for _, pk in pack.cards)]:
+        for pk in [*(row.card_id for row in mine), *(pk for _, pk in pack.cards)]:
             if pk in missing:
                 missing.remove(pk)
         names = dict(Card.objects.filter(pk__in=missing).values_list('id', 'name'))
@@ -1242,7 +1266,7 @@ def record_for(event, player):
                 step = 1 if row.pack_number % 2 else -1
                 picks.append({
                     **card_dict(row.card, row.token), 'pack_number': row.pack_number, 'pick_number': row.pick_number, 'auto': row.auto,
-                    'from': '' if event.mode == 'sealed' else names.get((seat.position - step * (row.pick_number - 1)) % len(seats), ''),
+                    'from': '' if event.mode == 'sealed' else names.get((seat.position - step * ((row.pick_number - 1) // (2 if doubled(event) else 1))) % len(seats), ''),
                     'seen': [pk for pk in row.seen if pk in seen]})
             entry['picks'] = picks
             if seat.build:

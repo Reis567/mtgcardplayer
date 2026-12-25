@@ -18,15 +18,19 @@
     const $ = selector => form.querySelector(selector);
     const sets = options.sets || [], years = (options.years || []).slice().sort((a, b) => a.year - b.year), tribes = options.tribes || [];
 
-    const pick = { sets: sets.length ? [sets[0].code] : [], slot: 0, split: false, search: '', from: 0, to: 0, tribes: [], random: 4, tribeSearch: '' };
+    const pick = { sets: sets.length ? [sets[0].code] : [], slot: 0, split: false, search: '', from: 0, to: 0, tribes: [], random: 4, tribeSearch: '', theme: 'legends', colors: ['U', 'B'], eras: {}, mix: 'normal', strong: false };
+    const firstYear = (years[0] || {}).year, lastYear = (years[years.length - 1] || {}).year;
+    // Carta antiga e bem mais fraca: onde a epoca nao e o assunto, comeca em 2003
+    const era = () => pick.eras[kind()] || (pick.eras[kind()] = { from: ['general', 'chaos'].indexOf(kind()) !== -1 ? firstYear : Math.max(firstYear, Math.min(2003, lastYear)), to: lastYear });
+    const FILTERED = ['general', 'theme', 'tribal', 'colors', 'pauper', 'year', 'chaos'];
     if (years.length) {
         const best = years.filter(y => y.year >= 1996 && y.year <= 1999);
         pick.from = (best[0] || years[0]).year; pick.to = (best[best.length - 1] || years[0]).year;
     }
     const kind = () => (form.elements.kind && form.elements.kind.value) || 'general';
     const kindInfo = () => (options.kinds || []).find(k => k.kind === kind()) || { kind: kind(), label: 'Draft', hint: '' };
-    const sealed = () => form.elements.mode.value === 'sealed';
-    const packs = () => sealed() ? 6 : Number(form.elements.packs.value);
+    const sealed = () => ['sealed', 'mirror'].indexOf(form.elements.mode.value) !== -1;
+    const packs = () => sealed() ? Number(form.elements.sealed_packs.value) : Number(form.elements.packs.value);
     const setOf = code => sets.find(s => s.code === code);
     const tribeOf = key => tribes.find(t => t.key === key);
     const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -50,6 +54,21 @@
             '<label class="row"><b>Quantas</b><select class="select" data-random>' + [2, 3, 4, 5, 6].map(n => '<option' + (n === pick.random ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label><button type="button" class="btn" data-draw>' + icon('dice-five') + ' Sortear para mim</button></div><p class="muted" data-r="tribeline"></p><div class="dn-tiles" data-r="tiles"></div>',
         general: () => '<div class="dn-any">' + icon('globe') + '<div><h2>Cartas de toda a história do jogo</h2><p>Cada pacote mistura épocas e coleções, com as cores equilibradas. É só criar.</p></div></div>',
     };
+    PANELS.theme = () => '<h2>Qual tema?</h2><div class="dn-themes">' + (options.themes || []).map(t => '<button type="button" class="dn-theme" data-theme="' + t.key + '" aria-pressed="' + (pick.theme === t.key) + '">' + icon(t.icon) + '<span><b>' + esc(t.label) + '</b><small>' + esc(t.hint) + '</small></span></button>').join('') + '</div>';
+    PANELS.colors = () => '<h2>Quais cores?</h2><div class="dn-colors" role="group" aria-label="Cores">' + D.COLORS.map(c => '<button type="button" class="dn-color" data-mana="' + c + '" aria-pressed="' + (pick.colors.indexOf(c) !== -1) + '">' + UI.mana('{' + c + '}') + '<b>' + COLOR_NAMES[c] + '</b></button>').join('') + '</div><p class="hint">Marque duas ou três. Cartas sem cor também entram.</p>';
+    const COLOR_NAMES = { W: 'Branco', U: 'Azul', B: 'Preto', R: 'Vermelho', G: 'Verde' };
+    const SPANS = () => [['Desde sempre', firstYear, lastYear], ['De 2003 para cá', 2003, lastYear], ['Últimos 10 anos', lastYear - 9, lastYear], ['Últimos 5 anos', lastYear - 4, lastYear], ['Anos 90', 1993, 1999]];
+    /* Epoca, raridade e forca: o mesmo bloco em todo tipo montado por nos */
+    function refine() {
+        const k = kind();
+        if (FILTERED.indexOf(k) === -1 || !years.length) return '';
+        const e = era(), sel = side => '<select class="select" data-era="' + side + '" aria-label="' + (side === 'from' ? 'Do ano' : 'Até o ano') + '">' + years.map(y => '<option' + (y.year === e[side] ? ' selected' : '') + '>' + y.year + '</option>').join('') + '</select>';
+        const mix = (options.mixes || []).find(m => m.key === pick.mix) || {};
+        return '<div class="dn-refine">' + (k === 'year' ? '' : '<div class="dn-line"><h3>' + (k === 'chaos' ? 'Coleções de que época' : 'Cartas de que época') + '</h3><div class="row row-wrap">' + SPANS().map(s => '<button type="button" class="chip' + (e.from === s[1] && e.to === s[2] ? ' is-on' : '') + '" data-eras="' + s[1] + '-' + s[2] + '">' + s[0] + '</button>').join('') +
+            '<span class="row dn-from">' + sel('from') + '<b>até</b>' + sel('to') + '</span></div>' + (k === 'chaos' ? '' : '<p class="hint">Vale o ano em que a carta saiu pela primeira vez. As antigas são bem mais fracas.</p>') + '</div>') +
+            (k === 'pauper' || k === 'chaos' ? '' : '<div class="dn-line"><h3>Raridades</h3><div class="row row-wrap">' + (options.mixes || []).map(m => '<button type="button" class="chip' + (pick.mix === m.key ? ' is-on' : '') + '" data-mix="' + m.key + '">' + esc(m.label) + '</button>').join('') + '</div><p class="hint">' + esc(mix.hint || '') + '</p></div>') +
+            (k === 'chaos' ? '' : '<label class="switch"><input type="checkbox" data-strong' + (pick.strong ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Só cartas fortes<small>Tira as que quase ninguém poria no deck. É a nossa conta com o texto e o custo.</small></span></label>') + '</div>';
+    }
     function panel() {
         const make = PANELS[kind()];
         const info = kindInfo();
@@ -58,6 +77,9 @@
     }
 
     function paint() {
+        put($('[data-r="refine"]'), refine());
+        form.querySelectorAll('[data-theme]').forEach(el => el.setAttribute('aria-pressed', el.dataset.theme === pick.theme));
+        form.querySelectorAll('[data-mana]').forEach(el => el.setAttribute('aria-pressed', pick.colors.indexOf(el.dataset.mana) !== -1));
         const k = kind(), tiles = $('[data-r="tiles"]');
         const top = tiles ? tiles.scrollTop : 0;
         if (k === 'set') {
@@ -89,7 +111,21 @@
     }
 
     function config() {
+        const k = kind(), out = base(), e = era();
+        if (FILTERED.indexOf(k) !== -1) {
+            if (k !== 'year' && (e.from !== firstYear || e.to !== lastYear)) { out.from = e.from; out.to = e.to; }
+            if (k !== 'chaos') { if (k !== 'pauper' && pick.mix !== 'normal') out.mix = pick.mix; if (pick.strong) out.strong = true; }
+        }
+        const mode = form.elements.mode.value, rounds = form.elements.rounds.value;
+        if (mode === 'double') out.double = true;
+        if (mode === 'mirror') out.same = true;
+        if (rounds) out.rounds = rounds;
+        return out;
+    }
+    function base() {
         const k = kind();
+        if (k === 'theme') return { theme: pick.theme };
+        if (k === 'colors') return { colors: pick.colors.slice() };
         if (k === 'set') return { sets: pick.sets.slice() };
         if (k === 'year') return { from: pick.from, to: pick.to };
         if (k === 'tribal') return pick.tribes.length ? { tribes: pick.tribes.slice() } : { random: pick.random };
@@ -100,6 +136,9 @@
         if (k === 'set') return pick.sets.filter((c, i, all) => all.indexOf(c) === i).map(c => (setOf(c) || {}).name || '').join(', ');
         if (k === 'year') return pick.from === pick.to ? String(pick.from) : pick.from + ' a ' + pick.to;
         if (k === 'tribal') return pick.tribes.length ? pick.tribes.map(t => (tribeOf(t) || {}).label).join(', ') : 'Tribos sorteadas';
+        if (k === 'theme') return ((options.themes || []).find(t => t.key === pick.theme) || {}).label || 'Por tema';
+        if (k === 'colors') return pick.colors.map(c => COLOR_NAMES[c]).join(', ') || 'Por cores';
+        if (k === 'chaos') return 'Coleções sorteadas';
         return k === 'general' ? 'Toda a história' : kindInfo().label;
     }
     function art() {
@@ -111,6 +150,7 @@
         const k = kind();
         if (k === 'set' && !pick.sets[0]) return 'Escolha uma coleção.';
         if (k === 'tribal' && pick.tribes.length === 1) return 'Escolha pelo menos duas tribos.';
+        if (k === 'colors' && (pick.colors.length < 2 || pick.colors.length > 3)) return 'Marque duas ou três cores.';
         const most = options.cube && options.cube.max_seats;
         if (k === 'cube' && most && Number(form.elements.seats.value) > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
         return '';
@@ -127,9 +167,12 @@
         $('[data-r="time"]').textContent = sealed() ? (seconds ? 'Cada um tem 25 minutos para montar o deck.' : 'Sem limite para montar o deck.') :
             seg.parentElement.title + (seconds ? ' As escolhas levam no máximo ' + Math.round(most * packs() / 60) + ' minutos.' : '');
         $('[data-r="packs"]').hidden = sealed();
+        $('[data-r="sealedpacks"]').hidden = !sealed();
+        const many = Number(form.elements.seats.value), way = form.elements.rounds.value;
+        $('[data-r="rounds"]').textContent = way === 'one' || many === 2 ? 'Uma rodada.' : way === 'all' ? (many - 1 + many % 2) + ' rodadas com a mesa cheia.' : '3 rodadas' + (many <= 4 ? ', todos contra todos.' : '.');
         $('[data-r="level"]').hidden = !form.elements.fill_bots.checked;
         $('[data-r="barname"]').textContent = label();
-        $('[data-r="barline"]').textContent = (sealed() ? 'Selado, ' : 'Draft, ') + form.elements.seats.value + ' lugares';
+        $('[data-r="barline"]').textContent = ({ sealed: 'Selado, ', mirror: 'Selado espelho, ', double: 'Escolha dupla, ' }[form.elements.mode.value] || 'Draft, ') + form.elements.seats.value + ' lugares';
     }
 
     form.addEventListener('change', event => {
@@ -137,6 +180,8 @@
         if (el.name === 'kind') panel();
         else if (el.matches('[data-split]')) { pick.split = el.checked; pick.slot = 0; paint(); }
         else if (el.name === 'mode') panel();
+        else if (el.matches('[data-strong]')) { pick.strong = el.checked; paint(); }
+        else if (el.dataset.era) { const e = era(); e[el.dataset.era] = Number(el.value); if (e.from > e.to) { if (el.dataset.era === 'from') e.to = e.from; else e.from = e.to; } paint(); }
         else if (el.matches('[data-random]')) { pick.random = Number(el.value); paint(); }
         else if (el.dataset.year) { pick[el.dataset.year] = Number(el.value); if (pick.from > pick.to) { if (el.dataset.year === 'from') pick.to = pick.from; else pick.from = pick.to; } paint(); }
         else paint();
@@ -148,10 +193,14 @@
     });
     form.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches('[data-search]')) event.preventDefault(); });
     form.addEventListener('click', event => {
-        const el = event.target.closest('[data-set],[data-slot],[data-tribe],[data-draw],[data-span]');
+        const el = event.target.closest('[data-set],[data-slot],[data-tribe],[data-draw],[data-span],[data-theme],[data-mana],[data-eras],[data-mix]');
         if (!el) return;
         const d = el.dataset;
-        if (d.set) { pick.sets[pick.slot] = d.set; if (pick.split && pick.slot < pick.sets.length - 1) pick.slot++; }
+        if (d.theme) pick.theme = d.theme;
+        else if (d.mana) { const at = pick.colors.indexOf(d.mana); if (at === -1) pick.colors.push(d.mana); else pick.colors.splice(at, 1); pick.colors.sort((a, b) => D.COLORS.indexOf(a) - D.COLORS.indexOf(b)); }
+        else if (d.eras) { const span = d.eras.split('-').map(Number); pick.eras[kind()] = { from: Math.max(firstYear, span[0]), to: Math.min(lastYear, span[1]) }; }
+        else if (d.mix) pick.mix = d.mix;
+        else if (d.set) { pick.sets[pick.slot] = d.set; if (pick.split && pick.slot < pick.sets.length - 1) pick.slot++; }
         else if (d.slot) pick.slot = Number(d.slot);
         else if (d.tribe) {
             const at = pick.tribes.indexOf(d.tribe);
@@ -206,7 +255,7 @@
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({
                 name: f.name.value, kind: kind(), config: config(), seats: Number(f.seats.value), packs: packs(),
-                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: f.mode.value, bot_level: f.bot_level.value, test: f.test.checked,
+                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: sealed() ? 'sealed' : 'draft', bot_level: f.bot_level.value, test: f.test.checked,
             }),
         }).then(r => r.json().catch(() => ({}))).then(data => {
             if (data.url) { location.href = data.url; return; }

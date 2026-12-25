@@ -271,6 +271,8 @@ details[open] > .nav-link .caret { transform: rotate(180deg); }
 .menu-item span { display: block; line-height: 1.25; }
 .menu-item small { display: block; color: var(--bone-3); font-size: .78rem; font-weight: 500; margin-top: 2px; }
 .menu-item.is-active { background: var(--brass-wash); }
+.menu-wide { display: grid; grid-template-columns: repeat(2, minmax(250px, 1fr)); gap: 4px 10px; min-width: 560px; }
+.menu-wide .menu-label { letter-spacing: 0; text-transform: none; font-size: .82rem; }
 .menu-item-danger > .icon { color: var(--blood); }
 .menu-sep { height: 2px; background: var(--line); margin: 6px 4px; opacity: .6; }
 .menu-label { padding: 8px 12px 4px; font-size: .68rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--bone-3); }
@@ -399,6 +401,7 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
     .nav-links { gap: 2px; }
     .nav .nav-link { padding-left: 10px; padding-right: 10px; }
     .nav .nav-link > .icon:not(.caret) { display: none; }
+    .menu-wide { left: -150px; }
     .nav-user-name { display: none; }
     .nav-user { padding: 4px; }
 }
@@ -418,6 +421,7 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
     }
     .nav.is-open .nav-links { display: flex; }
     .nav .nav-link { padding: 12px; }
+    .nav-links .menu-wide { display: block; min-width: 0; }
     .nav-links .menu-panel { position: static; box-shadow: none; border: 0; background: none; padding: 0 0 6px 18px; animation: none; }
 }
 

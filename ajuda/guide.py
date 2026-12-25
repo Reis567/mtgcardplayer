@@ -458,7 +458,9 @@ def dynamic_sections():
         'intro': 'Abrir pacotes, montar o deck na hora e jogar um torneio curto, todo mundo junto. Não precisa ter deck nem saber as cartas antes.',
         'blocks': [
             block('Criar o draft', bullets(
-                'No menu [[Jogar mais]], em Draft, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
+                'No menu [[Eventos]], em Draft e selado, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
+                'Em quase todo tipo dá para escolher a época das cartas, as raridades e [[Só cartas fortes]]. As cartas dos anos 90 são bem mais fracas, por isso tribal, tema, cores e comuns começam em 2003.',
+                '[[Escolha dupla]]: leve duas cartas antes de passar o pacote. [[Selado espelho]]: todo mundo abre as mesmas cartas.',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
                 'Enquanto espera, quem criou pode mudar em [[Ajustes]] os lugares, o nível dos bots, o tempo e o tamanho de cada confronto.',
                 'Para experimentar, ligue [[Só teste]]: o draft não entra no histórico, só aparece para quem está nele e é apagado um dia depois de terminar.',

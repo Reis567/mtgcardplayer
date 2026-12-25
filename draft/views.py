@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 KIND_ICONS = {
     'set': 'archive', 'year': 'calendar', 'general': 'globe', 'tribal': 'paw-print', 'cube': 'cube',
-    'pauper': 'coins', 'legends': 'crown',
+    'pauper': 'coins', 'theme': 'sparkle', 'colors': 'palette', 'chaos': 'shuffle',
 }
 SEAT_CHOICES = (2, 3, 4, 5, 6, 7, 8)
 PACK_CHOICES = (3, 4, 5)
@@ -44,7 +44,9 @@ def _face(event):
 
 def _line(event, face):
     """'Tribal: Elfos e Zumbis', sem dizer duas vezes a mesma coisa (igual a kindLine em draft-common.js)."""
-    kind, label = face.get('kind_label') or 'Draft', '' if event.kind == DraftEvent.PAUPER else face.get('label') or ''
+    kind, label = face.get('kind_label') or 'Draft', face.get('label') or ''
+    if event.kind == DraftEvent.PAUPER:          # 'Selado, Comuns de 2003 a 2026'
+        return label if ',' not in kind else f"{kind.split(',')[0]}: {label}"
     return kind if not label else label if label.startswith(kind) else f'{kind}: {label}'
 
 
@@ -100,7 +102,7 @@ class DraftHomeView(View):
         return render(request, 'draft/home.html', {
             'active_page': 'draft', 'options': options, 'kinds': kinds,
             'first_kind': 'general' if 'general' in names else names[0] if names else '',
-            'seat_choices': SEAT_CHOICES, 'pack_choices': PACK_CHOICES, 'time_choices': TIME_CHOICES,
+            'seat_choices': SEAT_CHOICES, 'pack_choices': PACK_CHOICES, 'sealed_choices': service.SEALED_CHOICES, 'time_choices': TIME_CHOICES,
             'decks_count': DraftSeat.objects.filter(player=player, deck__isnull=False, event__test=False).count(),
             'invites': _items(events.filter(status=DraftEvent.WAITING, previous__places__player=player).exclude(id__in=mine_ids).distinct(), player),
             'mine': _items(going.filter(id__in=mine_ids), player),
@@ -124,11 +126,14 @@ class DraftCreateView(View):
                        (('seats', 4), ('packs', 3), ('pick_seconds', 60), ('best_of', 3))}
         except (ValueError, TypeError):
             return JsonResponse({'error': 'Não entendi as opções do draft. Recarregue a página.'}, status=400)
-        if data.get('mode') == 'sealed':          # o selado tem sempre seis pacotes, quem sabe disso e o servico
+        if data.get('mode') == 'sealed':          # o selado tem as proprias quantidades
+            sealed_packs = numbers['packs'] if numbers['packs'] in service.SEALED_CHOICES else service.SEALED_PACKS
             numbers['packs'] = PACK_CHOICES[0]
         if numbers['seats'] not in SEAT_CHOICES or numbers['packs'] not in PACK_CHOICES or numbers['best_of'] not in (1, 3) \
                 or numbers['pick_seconds'] not in [choice['value'] for choice in TIME_CHOICES]:
             return JsonResponse({'error': 'Alguma opção do draft não vale. Recarregue a página.'}, status=400)
+        if data.get('mode') == 'sealed':
+            numbers['packs'] = sealed_packs
         config = data.get('config')
         name = ' '.join(str(data.get('name') or '').split())[:60] or f'Draft de {player.nickname}'
         try:

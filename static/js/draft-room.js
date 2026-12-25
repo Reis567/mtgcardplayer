@@ -270,7 +270,7 @@
 
         put(part('art'), e.art ? '<img src="' + esc(e.art) + '" alt="" onerror="this.remove()">' : icon(D.KIND_ICONS[e.kind] || 'cards-three'));
         put(part('what'), '<p class="d-kind">' + icon(D.KIND_ICONS[e.kind] || 'cards-three') + '<span>' + esc(e.kind_label || 'Draft') + '</span>' + (e.test ? '<span class="chip chip-kind">' + icon('flask') + ' Teste</span>' : '') + '</p><h1>' + esc(e.label || e.name) + '</h1>' +
-            (e.label && e.label !== e.name ? '<p class="dw-name">' + esc(e.name) + '</p>' : ''));
+            (e.extras && e.extras.length ? '<p class="dw-name">' + esc(e.extras.join('. ')) + '.</p>' : '') + (e.label && e.label !== e.name ? '<p class="dw-name">' + esc(e.name) + '</p>' : ''));
 
         let action;
         if (!mine) {
@@ -284,10 +284,10 @@
         }
         put(part('action'), action);
 
-        const steps = [
-            sealed ? ['Abrir', plural(e.packs, 'pacote só seu', 'pacotes só seus')] : ['Escolher', e.packs + ' pacotes, ' + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por carta' : 'sem pressa')],
+        const cfg = e.config || {}, steps = [
+            sealed ? ['Abrir', cfg.same ? e.packs + ' pacotes, iguais para todos' : plural(e.packs, 'pacote só seu', 'pacotes só seus')] : ['Escolher', e.packs + ' pacotes, ' + (cfg.double ? 'duas cartas por vez, ' : '') + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por carta' : 'sem pressa')],
             ['Montar', 'deck de 40 cartas, ' + (e.build_seconds ? 'em até ' + minutes(e.build_seconds) : 'sem limite de tempo')],
-            ['Jogar', 'torneio, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of) + ' por rodada'],
+            ['Jogar', 'torneio, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of) + ' por rodada' + (cfg.rounds === 'all' ? ', todos contra todos' : cfg.rounds === 'one' ? ', uma rodada só' : '')],
         ];
         put(part('steps'), steps.map((s, i) => '<li><i>' + (i + 1) + '</i><span><b>' + s[0] + '</b>' + s[1] + '</span></li>').join(''));
 
@@ -329,16 +329,17 @@
     /* ==================== Escolhas ==================== */
     SKELETON.drafting = '<header class="dh"><a class="btn btn-quiet btn-icon" href="/draft/" aria-label="Sair da tela (o draft continua)" title="Sair da tela (o draft continua)">' + icon('arrow-left') + '</a>' +
         '<div class="dh-title" data-r="title"></div><div class="dh-ring" data-r="ring"></div><div class="dh-clock" data-r="clock" hidden></div><div class="dh-gap" data-r="gap" hidden></div>' +
-        '<button type="button" class="btn dh-pool" data-do="sheet" data-r="poolbtn"></button><button type="button" class="btn btn-quiet btn-icon dh-menu" data-do="menu" aria-label="Opções do draft" title="Opções do draft">' + icon('dots-three-vertical') + '</button></header>' +
-        '<div class="d-bar"><i data-r="bar"></i></div>' +
+        '<button type="button" class="btn btn-icon dh-filter" data-do="filters" aria-label="Filtros" title="Destacar cartas por cor, raridade, tipo, tribo ou habilidade">' + icon('funnel') + '</button><button type="button" class="btn dh-pool" data-do="sheet" data-r="poolbtn"></button><button type="button" class="btn btn-quiet btn-icon dh-menu" data-do="menu" aria-label="Opções do draft" title="Opções do draft">' + icon('dots-three-vertical') + '</button></header>' +
+        '<div class="d-bar"><i data-r="bar"></i></div><div class="df-pop" data-r="filters" hidden></div>' +
         '<main class="d-main"><section class="d-pack" data-r="pack" aria-label="Pacote"></section><footer class="d-confirm" data-r="confirm"></footer></main>' +
         '<aside class="d-pool" data-r="pool" aria-label="Cartas que você já escolheu"></aside><div class="d-scrim" data-do="sheet-close"></div><div class="sr-only" aria-live="polite" data-r="live"></div>';
 
     function drawDrafting(prev) {
         const e = state.event, pack = state.pack;
-        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? 'Escolha ' + pack.pick + ' de ' + pack.total : 'Esperando pacote') + '</small>');
+        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? ((state.event.config || {}).double ? '' : 'Escolha ') + pack.pick + ' de ' + pack.total + ((state.event.config || {}).double && pack.cards.length > 1 ? (pack.pick % 2 ? ', leve duas' : ', leve mais uma') : '') : 'Esperando pacote') + '</small>');
         drawRing();
         drawPool();
+        drawFilters();
         noticeAuto(prev);
 
         const key = pack ? pack.number + '-' + pack.pick : '';
@@ -452,6 +453,7 @@
         host.scrollTop = 0;
         fit();
         markSelected();
+        dim();
         if (tipsOn) askTips();
         clearTimeout(dealTimer);
         if (dealing) dealTimer = setTimeout(endDeal, last * 55 + 420 + 520 + 700);
@@ -518,7 +520,8 @@
         const tip = tipsOn && tips && tips.key === packKey ? tips.cards : null;
         const best = tip && Object.keys(tip).find(token => tip[token].rank === 1), said = tip && (selected ? tip[selected] : tip[best]);
         const size = '<button type="button" class="btn btn-icon d-cols" data-do="cols" aria-label="Mudar o tamanho das cartas" title="Mudar o tamanho das cartas">' + icon('magnifying-glass-plus') + '</button>';
-        const lamp = '<button type="button" class="btn btn-icon d-lamp" data-do="tips" aria-pressed="' + !!tipsOn + '" aria-label="Dica do servidor" title="' + (tipsOn ? 'Esconder as dicas' : 'Mostrar dicas') + '">' + icon('lightbulb') + '</button>';
+        const lamp = '<button type="button" class="btn btn-icon d-lamp" data-do="tips" aria-pressed="' + !!tipsOn + '" aria-label="Dica do servidor" title="' + (tipsOn ? 'Esconder as dicas' : 'Mostrar dicas') + '">' + icon('lightbulb') + '</button>' +
+            '<button type="button" class="btn btn-icon dh-filter is-low" data-do="filters" aria-label="Filtros" aria-expanded="' + filtersOpen + '" aria-pressed="' + (filtering() > 0) + '">' + icon('funnel') + (filtering() ? '<span class="num">' + filtering() + '</span>' : '') + '</button>';
         const back = state.pack.back && state.pack.pick <= state.seats.length ? '<small class="d-comeback">Este pacote volta para você com ' + state.pack.back + (state.pack.back === 1 ? ' carta.' : ' cartas.') + '</small>' : '';
         put(bar, size + lamp + (card
             ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (said ? esc(said.why) : UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
@@ -557,6 +560,29 @@
         const grid = $('.d-grid.is-gone');
         if (grid) grid.classList.remove('is-gone');
     }
+
+    /* ---------- Filtros na escolha: nada some do pacote, o que nao passa fica apagado ---------- */
+    let filtersOpen = false;
+    const filtering = () => build.colors.length + D.facetCount(build.facets);
+    const passesPick = card => inColors(card) && D.passes(card, build.facets);
+    function drawFilters() {
+        const box = part('filters'), n = filtering();
+        root.querySelectorAll('.dh-filter').forEach(el => {
+            put(el, icon('funnel') + (n ? '<span class="num">' + n + '</span>' : ''));
+            el.setAttribute('aria-pressed', !!n);
+            el.setAttribute('aria-expanded', filtersOpen);
+        });
+        box.hidden = !filtersOpen;
+        if (!filtersOpen) return;
+        const list = (state.pack && !opening ? state.pack.cards : []).concat(state.pool);
+        put(box, '<div class="df-head"><h3>Destacar cartas</h3>' + (n ? '<button type="button" class="btn btn-quiet btn-sm" data-do="unfilter">' + icon('x') + ' Limpar</button>' : '') + '<button type="button" class="btn btn-quiet btn-icon btn-sm" data-do="filters" aria-label="Fechar">' + icon('x') + '</button></div><p class="df-note">Só destaca: as outras ficam apagadas, e você ainda pode levar qualquer uma. Vale até você limpar.</p>' +
+            '<div class="df-row"><h4>Cores que uso</h4><div class="df-chips">' + D.COLORS.map(c => '<button type="button" class="df-chip" data-color="' + c + '" aria-label="' + NAMES[c] + '" aria-pressed="' + (build.colors.indexOf(c) !== -1) + '">' + UI.mana('{' + c + '}') + '</button>').join('') + '</div></div>' + D.facetPanel(list, build.facets, state.tribes));
+    }
+    function dim() {
+        const on = filtering() > 0;
+        root.querySelectorAll('[data-pick]').forEach(el => { const card = D.cards.get(el.dataset.pick); el.classList.toggle('is-dim', on && !!card && !passesPick(card)); });
+    }
+    function refilter() { if (phase === 'drafting') { drawFilters(); dim(); } else paintBuild(); }
 
     /* ---------- Pilha ja escolhida ---------- */
     function row(card, extra) {
@@ -612,7 +638,7 @@
     setInterval(tick, 250);
 
     /* ==================== Montar o deck ==================== */
-    const build = { main: [], basics: zero(), dirty: false, timer: 0, inflight: '', undo: [], loaded: false, tab: 'main', colors: [], kinds: [], find: '', pairs: null, asked: false,
+    const build = { main: [], basics: zero(), dirty: false, timer: 0, inflight: '', undo: [], loaded: false, tab: 'main', colors: [], kinds: [], facets: {}, more: false, find: '', pairs: null, asked: false,
         autoLands: load('terrenos', null), full: pref('inteiras', false), warned: 0 };
     function zero() { return { W: 0, U: 0, B: 0, R: 0, G: 0 }; }
     const snap = () => JSON.stringify({ main: build.main.slice().sort(), basics: build.basics });
@@ -626,7 +652,7 @@
         '<div class="db-tabs" role="tablist" data-r="tabs"></div>' +
         '<main class="db-main"><section class="db-zone" data-zone="main" aria-label="No deck"><div class="db-zone-head" data-r="mainhead"></div><div class="db-body" data-r="main"></div></section>' +
         '<section class="db-zone" data-zone="side" aria-label="Fora do deck"><div class="db-zone-head" data-r="sidehead"></div><div class="db-filter"><div class="db-chips" data-r="chips"></div>' +
-        '<label class="input-icon">' + icon('magnifying-glass') + '<input type="search" class="input" data-find placeholder="Nome ou tipo" aria-label="Buscar nas suas cartas"></label></div><div class="db-body" data-r="side"></div></section></main>' +
+        '<label class="input-icon">' + icon('magnifying-glass') + '<input type="search" class="input" data-find placeholder="Nome ou tipo" aria-label="Buscar nas suas cartas"></label></div><div class="df-inline" data-r="facets" hidden></div><div class="db-body" data-r="side"></div></section></main>' +
         '<aside class="db-side" data-r="panel"></aside><footer class="db-ready" data-r="ready"></footer>';
 
     function drawBuilding(prev) {
@@ -683,7 +709,7 @@
     const KINDS = { creature: ['Criaturas', card => D.isCreature(card)], spell: ['Mágicas', card => !D.isCreature(card) && !D.isLand(card)], removal: ['Remoção', card => card.role === 'removal'] };
     // Terreno passa se ajuda alguma cor marcada (ou se nao gera cor nenhuma)
     const inColors = card => !build.colors.length || (D.isLand(card) ? !card.makes || build.colors.some(c => card.makes.indexOf(c) !== -1) : D.castable(card, build.colors));
-    const fits = card => inColors(card) && (!build.kinds.length || build.kinds.some(k => KINDS[k][1](card))) && plain(card.name + ' ' + card.type_line).indexOf(plain(build.find).trim()) !== -1;
+    const fits = card => inColors(card) && D.passes(card, build.facets) && (!build.kinds.length || build.kinds.some(k => KINDS[k][1](card))) && plain(card.name + ' ' + card.type_line).indexOf(plain(build.find).trim()) !== -1;
     /* As mais fortes da pilha, pela conta do servidor: so aparecem com as dicas ligadas */
     function strong() {
         if (!tipsOn) return new Set();
@@ -781,7 +807,10 @@
         const hidden = side.length - shown.length;
         put(part('sidehead'), '<h2>Sua pilha <span class="num">' + side.length + '</span></h2>' + (hidden ? '<span class="db-hidden">' + plural(hidden, 'escondida', 'escondidas') + ' pelo filtro <button type="button" class="btn btn-quiet btn-sm" data-do="unfilter">' + icon('x') + ' Limpar</button></span>' : ''));
         put(part('chips'), D.COLORS.map(c => '<button type="button" class="db-chip" data-color="' + c + '" aria-pressed="' + (build.colors.indexOf(c) !== -1) + '" title="Mostrar só o que dá para jogar com as cores marcadas" aria-label="' + NAMES[c] + '">' + UI.mana('{' + c + '}') + '<span class="num">' + side.filter(card => !D.isLand(card) && D.colorsOf(card).indexOf(c) !== -1).length + '</span></button>').join('') + '<span class="db-chips-gap"></span>' +
-            Object.keys(KINDS).map(k => '<button type="button" class="db-chip" data-kind="' + k + '" aria-pressed="' + (build.kinds.indexOf(k) !== -1) + '">' + KINDS[k][0] + '</button>').join(''));
+            Object.keys(KINDS).map(k => '<button type="button" class="db-chip" data-kind="' + k + '" aria-pressed="' + (build.kinds.indexOf(k) !== -1) + '">' + KINDS[k][0] + '</button>').join('') +
+            '<button type="button" class="db-chip db-more" data-do="more" aria-expanded="' + build.more + '" aria-pressed="' + !!D.facetCount(build.facets) + '">' + icon('funnel') + ' Mais filtros' + (D.facetCount(build.facets) ? '<span class="num">' + D.facetCount(build.facets) + '</span>' : '') + '</button>');
+        part('facets').hidden = !build.more;
+        if (build.more) put(part('facets'), D.facetPanel(side, build.facets, state.tribes));
 
         let changed = false;
         const zone = (name, list, empty) => {
@@ -1000,7 +1029,9 @@
         empty: () => change(() => { setAutoLands(true); build.main = []; build.basics = zero(); }),
         full: () => { build.full = !build.full; setPref('inteiras', build.full); paintBuild(); },
         stars: () => { tipsOn = !tipsOn; setPref('dica', tipsOn); paintBuild(); },
-        unfilter: () => { build.colors = []; build.kinds = []; build.find = ''; $('[data-find]').value = ''; paintBuild(); },
+        unfilter: () => { build.colors = []; build.kinds = []; build.facets = {}; build.find = ''; if ($('[data-find]')) $('[data-find]').value = ''; refilter(); },
+        more: () => { build.more = !build.more; paintBuild(); },
+        filters: () => { filtersOpen = !filtersOpen; drawFilters(); },
         ready: () => guard('ready', () => { if (build.dirty) { build.inflight = ''; pushBuild(true); } send({ type: 'ready', ready: true }); }),
         unready: () => guard('unready', () => send({ type: 'ready', ready: false })),
     };
@@ -1015,7 +1046,7 @@
     }
 
     root.addEventListener('click', event => {
-        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use]');
+        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use],[data-facet]');
         if (endDeal()) return;                       // clicar durante a revelacao so apressa a revelacao
         if (!el || el.disabled) return;
         const d = el.dataset;
@@ -1028,8 +1059,9 @@
         else if (d.poolby) { poolBy = d.poolby; save('poolBy', poolBy); drawPool(); }
         else if (d.buildby) { buildBy = d.buildby; save('buildBy', buildBy); paintBuild(); }
         else if (d.tab) { build.tab = d.tab; paintBuild(); }
-        else if (d.color || d.kind) { const list = d.color ? build.colors : build.kinds, value = d.color || d.kind, at = list.indexOf(value); if (at === -1) list.push(value); else list.splice(at, 1); paintBuild(); }
-        else if (d.see) { build.colors = d.see.split(''); build.kinds = []; build.tab = 'side'; part('side').scrollTop = 0; paintBuild(); }
+        else if (d.color || d.kind) { const list = d.color ? build.colors : build.kinds, value = d.color || d.kind, at = list.indexOf(value); if (at === -1) list.push(value); else list.splice(at, 1); refilter(); }
+        else if (d.facet) { const list = build.facets[d.facet] || (build.facets[d.facet] = []), at = list.indexOf(d.value); if (at === -1) list.push(d.value); else list.splice(at, 1); refilter(); }
+        else if (d.see) { build.colors = d.see.split(''); build.kinds = []; build.facets = {}; build.tab = 'side'; part('side').scrollTop = 0; paintBuild(); }
         else if (d.use) useAuto(d.use);
         else if (d.basic) change(() => { setAutoLands(false); build.basics[d.basic] = Math.max(0, Math.min(40, build.basics[d.basic] + Number(d.by))); });
         else if (d.look) look(d.look);
@@ -1054,7 +1086,7 @@
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); if (!(me() && me().deck_ready)) ACTIONS.undo(); return; }
             if (event.key === '/') { event.preventDefault(); $('[data-find]').focus(); return; }
         }
-        if (event.key === 'Escape') { closeSheet(); endDeal(); return; }
+        if (event.key === 'Escape') { closeSheet(); endDeal(); if (filtersOpen && phase === 'drafting') { filtersOpen = false; drawFilters(); } return; }
         if (event.key !== 'Enter' && event.key !== ' ') return;
         if (el.dataset && (el.dataset.move || el.dataset.look) && el.tagName === 'DIV') { event.preventDefault(); if (el.dataset.move) move(el.dataset.move); else look(el.dataset.look); return; }
         if (phase !== 'drafting' || event.key !== 'Enter') return;

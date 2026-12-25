@@ -60,11 +60,11 @@ def create_from_draft(event):
         from draft.models import DraftSeat
         seats = DraftSeat.objects.filter(event=event).select_related('player', 'deck').order_by('position')
         return create(event.name, event.host, [(seat.player, seat.deck) for seat in seats],
-                      best_of=event.best_of, draft_id=event.id)
+                      best_of=event.best_of, draft_id=event.id, rounds=event.config.get('rounds'))
 
 
-def create(name, host, entries, *, best_of=3, draft_id=None, seed=None):
-    """entries: [(PlayerProfile, Deck)] na ordem dos lugares."""
+def create(name, host, entries, *, best_of=3, draft_id=None, seed=None, rounds=None):
+    """entries: [(PlayerProfile, Deck)] na ordem dos lugares. rounds: 'one' (uma so), 'all' (todos contra todos) ou o suico."""
     entries = list(entries)
     if not 2 <= len(entries) <= 8:
         raise TournamentError('O torneio é para 2 a 8 jogadores.')
@@ -79,7 +79,7 @@ def create(name, host, entries, *, best_of=3, draft_id=None, seed=None):
     with transaction.atomic():
         t = Tournament.objects.create(
             name=(name or 'Torneio')[:100], host=host, draft_id=draft_id, best_of=best_of,
-            rounds_total=suico.rounds_for(len(entries)),
+            rounds_total={'one': 1, 'all': suico.full_rounds(len(entries))}.get(rounds, suico.rounds_for(len(entries))),
             seed=seed if seed is not None else random.SystemRandom().randrange(1, 2 ** 31))
         total, used = {}, {}
         for player, _ in entries:
@@ -268,7 +268,11 @@ def _open_round(t, now):
     rnd = Round.objects.create(tournament=t, number=t.current_round, started_at=now)
     rng = random.Random('%s:%s' % (t.seed, rnd.number))
     by_id = {e.id: e for e in active}
-    pairs = pairings([e.id for e in active], history(t), rng)
+    everyone = list(t.entrants.order_by('position').values_list('id', flat=True))
+    if t.rounds_total > suico.rounds_for(len(everyone)):          # todos contra todos: a tabela ja nasce pronta
+        pairs = suico.circle(everyone, rnd.number, random.Random(t.seed), playing=set(by_id))
+    else:
+        pairs = pairings([e.id for e in active], history(t), rng)
     for table, (a, b) in enumerate(pairs, 1):
         a, b = by_id[a], by_id.get(b)
         match = Match(round=rnd, table=table, a=a, b=b, started_at=now)

@@ -275,3 +275,40 @@ class RatingTests(TestCase):
 
     def test_dados_datas(self):
         self.assertIsInstance(catalog.release_of('nada'), (type(None), datetime.date))
+
+
+class FilterTests(TestCase):
+    """Epoca, raridade, forca e os tipos novos."""
+    @classmethod
+    def setUpTestData(cls):
+        make_catalog()
+
+    def test_tudo_nao_guarda_nada(self):
+        years = [row['year'] for row in boosters.options()['years']]
+        clean = boosters.check_config('general', {'from': years[0], 'to': years[-1], 'mix': 'normal', 'strong': False}, 2, 1)
+        self.assertEqual(set(clean) - {'art'}, {'label'})
+
+    def test_epoca_so_deixa_passar_os_anos_pedidos(self):
+        years = sorted(set(DraftCard.objects.filter(usable=True).values_list('year', flat=True)))
+        config = {'from': years[1], 'to': years[-1]}
+        self.assertFalse(boosters.pool_of('general', config).filter(year__lt=years[1]).exists())
+        self.assertFalse(boosters.pool_of('pauper', config).filter(year__lt=years[1]).exists())
+
+    def test_raridades(self):
+        rares = boosters.pool_of('general', {'mix': 'rares'}).values_list('rarity', flat=True)
+        self.assertLessEqual(set(rares), {'rare', 'mythic'})
+        self.assertLessEqual(set(boosters.pool_of('general', {'mix': 'uncommon'}).values_list('rarity', flat=True)), {'common', 'uncommon'})
+
+    def test_so_as_cores_escolhidas(self):
+        for colors in boosters.pool_of('colors', {'colors': ['R', 'G']}).values_list('colors', flat=True):
+            self.assertLessEqual(set(colors), {'R', 'G'})
+
+    def test_pedidos_errados(self):
+        for kind, config in (('theme', {}), ('theme', {'theme': ['x']}), ('colors', {'colors': ['R']}), ('colors', {'colors': 'WUBR'}),
+                             ('general', {'mix': 'ouro'}), ('general', {'from': 'x'})):
+            with self.assertRaises(ValueError, msg=f'{kind} {config}'):
+                boosters.check_config(kind, config, 2, 1)
+
+    def test_regras_do_evento_ficam_guardadas(self):
+        clean = boosters.check_config('general', {'double': True, 'same': 'sim', 'rounds': 'all'}, 2, 1)
+        self.assertEqual((clean.get('double'), clean.get('same'), clean.get('rounds')), (True, None, 'all'))
