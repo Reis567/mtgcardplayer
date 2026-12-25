@@ -379,19 +379,19 @@ const PD = (function () {
     const boxOf = el => { const box = el.getBoundingClientRect(); return box.width > 2 && box.height > 2 && getComputedStyle(el).visibility !== 'hidden' ? box : null; };
     const touching = (a, b) => a.left < b.right + GAP && a.right > b.left - GAP && a.top < b.bottom + GAP && a.bottom > b.top - GAP;
 
-    function around(self, other) {
+    function around(self, other, loose) {
         const found = [];
         const add = el => { if (!el || el === self || self.contains(el)) return; const box = boxOf(el); if (box) found.push(box); };
         document.querySelectorAll(KEEP_CLEAR).forEach(add);
         const area = document.getElementById(`playerArea-${mySeat}`);
-        if (area) area.querySelectorAll('button, [role="button"], input, .ap-row > *, .mg-tag, .pd-tag').forEach(el => { if (!el.closest('.card') || el.matches('.mg-tag, .pd-tag')) add(el); });
+        if (area) area.querySelectorAll('button, [role="button"], input, .ap-row > *, .mg-tag, .pd-tag').forEach(el => { if (!el.closest('.card') || (!loose && el.matches('.mg-tag, .pd-tag'))) add(el); });
         if (other) add(other);
         return found;
     }
 
-    function settle(node, side, other) {
+    function settle(node, side, other, loose) {
         if (!node || !node.getClientRects().length) return true;
-        const wide = one(), hard = around(node, other);
+        const wide = one(), hard = around(node, other, loose);
         const size = { w: node.offsetWidth, h: node.offsetHeight };
         const now = node.getBoundingClientRect();
         const inside = now.left >= 2 && now.top >= 2 && now.right <= innerWidth - 2 && now.bottom <= innerHeight - 2;
@@ -431,8 +431,13 @@ const PD = (function () {
                 if (settle(tray, 'left', null)) { fits = true; break; }
             }
             if (!fits && !folded && !trayAsked) { folded = trayAuto = true; paintTray(); settle(tray, 'left', null); }
+            else if (!fits) settle(tray, 'left', null, true);
         }
-        if (taxBox && !settle(taxBox, 'right', tray) && !taxFold && !taxAsked) { taxFold = taxAuto = true; paintTax(); settle(taxBox, 'right', tray); }
+        if (taxBox && !settle(taxBox, 'right', tray)) {
+            if (!taxFold && !taxAsked) { taxFold = taxAuto = true; paintTax(); settle(taxBox, 'right', tray); }
+            // aberto a mao num lugar apertado: pode tapar etiqueta de carta, nunca um controle
+            else settle(taxBox, 'right', tray, true);
+        }
     }
 
     function drawTags() {
