@@ -649,6 +649,8 @@ _COPY_WORDS = {'haste': 'a ficha tem ímpeto', 'nonlegendary': 'a ficha não é 
 _FIRST = re.compile(r'You may ((?:pay|discard|sacrifice|exile|tap) [^.]+)', re.I)
 _IF_YOU_DO = re.compile(r'(?:If|When) you do, ', re.I)
 # "You may draw a card unless that player pays {1}": o jogador diz se foi pago
+# "That player may pay {2}. If the player doesn't, you create a Treasure token": o mesmo, em duas frases
+_MAY_PAY = re.compile(r"^(?:That player|They) may pay ((?:\{[^{}]+\})+)\. If (?:the player doesn't|that player doesn't|they don't), ([^.]+)\.", re.I)
 _UNLESS = re.compile(r'(.+) unless ((?:that player|they|any player|an opponent|its controller) pays? (?:\{[^{}]+\})+)', re.I)
 _COSTS = {'a card': 'descartar uma carta', 'a creature': 'sacrificar uma criatura', 'another creature': 'sacrificar outra criatura',
           'a land': 'sacrificar um terreno'}
@@ -948,6 +950,9 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
     first = ''        # custo opcional da frase anterior, a espera do "If you do"
     # "Choose a color. Add one mana of that color...": as duas frases sao uma escolha so
     text = _CHOOSE_COLOR.sub('Add one mana of the chosen color', text or '')
+    text = _MAY_PAY.sub(r'\2 unless that player pays \1.', text)
+    asked = 0         # condicoes que nao sao "unless that player pays"
+    unpaid = False
     for position, sentence in enumerate(sentences(text)):
         linked = False
         timing = next((label for pattern, label in TIMING + EXTRA_NOTES if pattern.fullmatch(sentence)), None)
@@ -956,6 +961,7 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             continue
         if any(pattern.fullmatch(sentence) for pattern in CONDITIONS):
             conditional = True
+            asked += 1
             notes.append('condição do texto: \u201c%s\u201d' % sentence)
             continue
         if effects and effects[-1].kind == EXILE_TOP:
@@ -999,6 +1005,7 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             sentence = _IF_YOU_DO.sub('', sentence)
             if first:
                 conditional = True
+                asked += 1
                 notes.append('antes, com você: %s' % first)
             first = ''
             sentence = sentence[:1].upper() + sentence[1:]
@@ -1007,7 +1014,7 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             continue
         unless = _UNLESS.fullmatch(sentence)
         if unless:
-            conditional = True
+            conditional = unpaid = True
             notes.append('só se não for pago: \u201cunless %s\u201d' % unless.group(2))
             sentence = unless.group(1)
         if effects and _THEN.match(sentence):
@@ -1015,6 +1022,7 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             sentence = sentence[:1].upper() + sentence[1:]
         if position == 0 and _IF.match(sentence):
             conditional = True
+            asked += 1
             sentence = _IF.sub('', sentence)
         found = _clauses(sentence, _it_after(effects, it), that_player, event_amount) if known else None
         if found is None:
@@ -1031,7 +1039,8 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
     kinds = [effect.kind for effect in effects]
     if len(set(kinds)) != len(kinds) or kinds.count(MANA) > 1:
         effects = []   # o mesmo tipo duas vezes na mesma habilidade: melhor nao somar por conta propria
-    return {'effects': effects, 'notes': notes, 'conditional': conditional and bool(effects)}
+    return {'effects': effects, 'notes': notes, 'conditional': conditional and bool(effects),
+            'unpaid': unpaid and not asked and bool(effects)}
 
 
 _RECUR_TO = {'hand': 'voltar %s para a mão', 'battlefield': 'pôr %s no campo', 'tapped': 'pôr %s no campo, virada',

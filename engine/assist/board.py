@@ -593,7 +593,7 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
         extra['ev'] = int(ev)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
-        fx=entries(trigger.effects), cond=trigger.conditional, check=trigger.check,
+        fx=entries(trigger.effects), cond=trigger.conditional, unpaid=trigger.unpaid and not trigger.check, check=trigger.check,
         notes=list(trigger.notes), modes=modes,
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
@@ -927,8 +927,8 @@ def drop_old(table, turn, seat=None, modules=None, carry=None):
     return changed
 
 
-def close_reminder(table, seat, ident, whole, remember, expect=None):
-    """Fecha um lembrete do assento (um disparo ou todos). Devolve o lembrete como estava, ou None.
+def close_reminder(table, seat, ident, whole, remember, expect=None, times=1):
+    """Fecha um lembrete do assento (`times` disparos ou todos). Devolve o lembrete como estava, ou None.
 
     expect: quantos disparos a tela mostrava; se ja nao for isso, o pedido e um reenvio e nada muda.
     """
@@ -940,7 +940,7 @@ def close_reminder(table, seat, ident, whole, remember, expect=None):
     if expect is not None and not whole and int(found.get('n') or 1) != expect:
         return None
     before = dict(found)
-    left = 0 if whole else int(found.get('n') or 1) - 1
+    left = 0 if whole else int(found.get('n') or 1) - times
     if left > 0:
         found['n'] = left
     else:

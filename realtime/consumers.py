@@ -4934,6 +4934,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return refuse('target', 'Escolha o alvo do efeito.')
             if not effects and suggestion is None:
                 return refuse('nothing', 'Este lembrete não tem efeito que a mesa saiba aplicar.')
+            # varios disparos iguais de uma vez (cinco criaturas entraram, Soul Warden): so quando nenhum mira uma carta
+            times = to_int(data.get('times'), 1, 1, 99)
+            if times > to_int(reminder.get('n'), 1, 1, 99):
+                return refuse('gone', 'A quantidade de disparos mudou. Confira de novo.', reminders=my_reminders())
+            if times > 1 and (suggestion is not None or reminder.get('hit') == 2
+                              or any(isinstance(effect.get('target'), str) for effect in effects)):
+                return refuse('times', 'Aplique um disparo de cada vez.')
             target = my_permanent(reminder.get('obj'))
             needs_card = (assist_effects.COUNTER, assist_effects.LEVEL, assist_effects.UNTAP_SELF, assist_effects.TRANSFORM,
                           assist_effects.SAC_SELF)
@@ -4958,8 +4965,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     drawn += to_int(effect.get('amount'), 0, 0, 999)
                 elif effect.get('kind') == assist_effects.LOSE:
                     per = str(effect.get('per') or '')
-                    times = 1 if not per else (board.measure(game, game_player, per, target) or 0) + (drawn if per == 'hand' else 0)
-                    lost += to_int(effect.get('amount'), 0, 0, 999) * times
+                    scale = 1 if not per else (board.measure(game, game_player, per, target) or 0) + (drawn if per == 'hand' else 0)
+                    lost += to_int(effect.get('amount'), 0, 0, 999) * scale * times
             if lost and game_player.life - lost <= 0 and data.get('lethal_ok') is not True:
                 return refuse('lethal', 'Este efeito leva a sua vida a zero.')
             if any(effect.get('kind') == assist_effects.MANA and len(effect.get('options') or []) > 1 for effect in effects) \
@@ -4969,14 +4976,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             done = []
             try:
                 with transaction.atomic():
-                    for effect in effects:
+                    for effect in effects * times:
                         read = assist_effects.Effect.from_dict(effect)
                         said = effect.get('said') or assist_effects.describe(read)
                         if isinstance(effect.get('target'), str):
                             hit = GameObject.objects.filter(id=effect['target'], game=game).select_related('card').first()
                             said = effect.get('said') or assist_effects.describe_on(read, public_name(hit) if hit else 'o alvo')
                         apply_effect(effect, target, pick, reminder.get('name', 'Efeito'))
-                        done.append(said)
+                        if len(done) < len(effects):
+                            done.append(said)
                     if suggestion is not None:
                         counter = str(suggestion.get('counter') or '')
                         old, new = change_counter(target, counter, delta=amount)
@@ -4987,9 +4995,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             done.append(f"{'pôr' if amount > 0 else 'tirar'} {abs(amount)} marcador{many} "
                                         f"{assist_effects.counter_name(counter)}")
                     flush_counters()
-                    update_table(self.game_id, lambda saved: board.close_reminder(saved, seat, ident, False, False))
+                    update_table(self.game_id, lambda saved: board.close_reminder(saved, seat, ident, False, False, times=times))
                     what = 'a sugestão de marcador' if suggestion is not None else ('o pedido' if reminder.get('ask') else 'o gatilho')
-                    log_line('manual', f"{nick} aplicou {what} de {reminder.get('name', 'uma carta')}: {', '.join(done)}",
+                    log_line('manual', f"{nick} aplicou {what} de {reminder.get('name', 'uma carta')}{f' {times} vezes' if times > 1 else ''}: {', '.join(done)}",
                              {'assist': True, 'reminder': reminder.get('m'), 'card': reminder.get('name', ''), 'applied': done})
             except AutopayAbort as failed:
                 log.warning('lembrete nao aplicado na partida %s, assento %s: falhou "%s"', self.game_id, seat, failed)

@@ -1831,6 +1831,69 @@ class BoostedTokenTests(AssistentesBase):
         self.assertEqual(self.tokens(), 4)
 
 
+class ManyTimesTests(AssistentesBase):
+    """Disparos iguais aplicados num toque so, com um desfazer."""
+
+    def apply(self, item, **extra):
+        return self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), **extra})
+
+    def soldiers(self, count):
+        self.act(self.b, 'create_token', {'token_name': 'Soldier', 'token_type': 'Creature \u2014 Soldier', 'count': count})
+        return next(item for item in self.reminders())
+
+    def test_soul_warden_cinco_vezes_e_um_desfazer(self):
+        self.permanent(self.a, 'Soul Warden')
+        item = self.soldiers(5)
+        self.assertEqual(item['n'], 5)
+        self.assertEqual(self.apply(item, times=6)['code'], 'gone')          # a tela mostrava mais do que ha
+        self.assertTrue(self.apply(item, times=5)['success'])
+        self.assertEqual((self.life(), self.reminders()), (45, []))
+        self.assertTrue(any('Soul Warden 5 vezes' in line for line in self.log()))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.life(), self.reminders()[0]['n']), (40, 5))
+
+    def test_tres_de_cinco(self):
+        self.permanent(self.a, 'Soul Warden')
+        self.assertTrue(self.apply(self.soldiers(5), times=3)['success'])
+        self.assertEqual((self.life(), self.reminders()[0]['n']), (43, 2))
+
+    def test_com_alvo_de_carta_e_um_de_cada_vez(self):
+        self.permanent(self.a, 'Ivy Lane Denizen')
+        for _ in range(2):
+            self.play(self.a, self.in_hand(self.a, 'Elvish Visionary', colors='G'))      # verde
+        item = next(row for row in self.reminders() if row['name'] == 'Ivy Lane Denizen')
+        target = GameObject.objects.filter(game=self.game, card__name='Elvish Visionary', zone='battlefield').first()
+        self.assertEqual(item['n'], 2)
+        self.assertEqual(self.apply(item, times=2, targets={'0': str(target.id)})['code'], 'times')
+        self.assertTrue(self.apply(item, targets={'0': str(target.id)})['success'])
+
+    def test_vida_que_acaba_conta_todos(self):
+        reaper = self.permanent(self.a, 'Midnight Reaper')
+        GamePlayer.objects.filter(id=self.a.id).update(life=2)
+        for _ in range(3):
+            bear = self.permanent(self.a, 'Elvish Visionary')
+            self.play(self.a, bear, zone='graveyard')
+        item = next(row for row in self.reminders() if row['obj'] == str(reaper.id))
+        self.assertEqual(item['n'], 3)
+        self.assertEqual(self.apply(item, times=3)['code'], 'lethal')
+        self.assertTrue(self.apply(item)['success'])
+        self.assertEqual(self.life(), 1)
+
+
+class UnpaidTests(AssistentesBase):
+    def test_smothering_tithe_nao_pagou(self):
+        self.permanent(self.a, 'Smothering Tithe')
+        for _ in range(3):
+            self.assertTrue(self.act(self.b, 'draw_card')['success'])
+        (tithe,) = self.reminders()
+        self.assertEqual((tithe['unpaid'], tithe['n']), (True, 3))
+        self.act(self.a, 'reminder_done', {'id': tithe['id'], 'n': 3})                    # um deles foi pago
+        result = self.act(self.a, 'reminder_apply', {'id': tithe['id'], 'key': self.new_key(), 'times': 2})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.a, token_name='Treasure').count(), 2)
+        self.assertEqual(self.reminders(), [])
+
+
 class BoostedCounterTests(AssistentesBase):
     """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
 

@@ -1151,6 +1151,9 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual([effect.kind for effect in study.effects], [E.DRAW])       # "unless": o jogador diz se foi pago
         tithe = self.one('Smothering Tithe')
         self.assertEqual((tithe.event, tithe.scope), (T.DRAW, T.OPPONENTS))
+        self.assertEqual((effects(tithe), tithe.conditional, tithe.unpaid), ([(E.TOKEN, 1)], True, True))
+        self.assertTrue(self.one('Rhystic Study').unpaid)
+        self.assertFalse(self.one("Vanquisher's Banner").unpaid)
         remora = self.one('Mystic Remora')
         self.assertEqual((remora.event, remora.scope), (T.CAST, T.OPPONENTS))
         thing = T.describe_thing('Creature \u2014 Elf')

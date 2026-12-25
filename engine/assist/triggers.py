@@ -199,6 +199,7 @@ class Trigger:
     first: bool = False       # CAST: "their first noncreature spell each turn": um lembrete por jogador por turno
     zone: str = ''            # CAST e ENTERS: de onde a carta tem de ter saido ('hand')
     level: int = 0            # so existe com a Classe neste nivel ou acima
+    unpaid: bool = False      # a unica condicao do efeito e "unless that player pays": o jogador diz se pagou
     beyond: bool = False      # DRAW: menos a primeira compra da etapa de compra de quem compra
 
     @property
@@ -789,7 +790,7 @@ def every_trigger(name, type_line, oracle_text):
                 modes = E.read_modes(effect_text, [item.text for item in every[place + 1:]], **how)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,
-                    effects=tuple(read['effects']), conditional=read['conditional'], word=line.word, modes=modes,
+                    effects=tuple(read['effects']), conditional=read['conditional'], unpaid=bool(read.get('unpaid')), word=line.word, modes=modes,
                     notes=tuple(read['notes']) + ((note,) if note else ()), **fields))
             break
     return tuple(found)

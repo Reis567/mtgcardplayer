@@ -1307,6 +1307,19 @@ const AS = (function () {
             <button type="button" class="as-more" data-act="rem-more" data-id="${esc(item.id)}" aria-expanded="${open}"${open ? '' : ' hidden'}>${open ? 'ver menos' : 'ver tudo'}</button>`;
     }
 
+    // "destruir o alvo (criatura)" -> "Destruir: criatura"
+    function aimTitle(said) {
+        const parts = /^(.+) o alvo \((.+)\)$/.exec(said || '');
+        return parts ? `${parts[1].charAt(0).toUpperCase()}${parts[1].slice(1)}: ${parts[2]}` : `Alvo: ${said}`;
+    }
+
+    // Disparos iguais que um toque aplica juntos: nenhum mira carta, abre janela ou pede conferencia
+    function timesOf(item) {
+        const many = Number(item.n) || 1;
+        if (many < 2 || item.ctr || item.modes || (item.cond && !item.unpaid) || item.check || item.hit === 2 || !applyLabel(item)) return 1;
+        return (item.fx || []).some(effect => effect.card || effect.client || effect.hand || picks(effect) || choosesMana(effect)) ? 1 : many;
+    }
+
     // Vida que aplicar o lembrete tira de mim
     function lifeLost(item) {
         const aimed = reminderTargets(item) || {};
@@ -1314,8 +1327,8 @@ const AS = (function () {
             || (effect.kind === 'player_lose' && aimed[position] === mySeat)).reduce((sum, effect) => sum + Number(effect.amount), 0);
     }
 
-    function wouldDie(item) {
-        const lost = lifeLost(item);
+    function wouldDie(item, times) {
+        const lost = lifeLost(item) * (times || 1);
         const me = (gameState.players || []).find(player => player.seat_position === mySeat);
         return !!(lost && me && me.life - lost <= 0);
     }
@@ -1327,7 +1340,7 @@ const AS = (function () {
         if (!applyLabel(item) || reminderTargets(item) === null || (item.fx || []).some(choosesMana)) return false;
         if (item.ask || (item.fx || []).some(effect => picks(effect) && !effect.card)) return false;
         if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
-        return !wouldDie(item);
+        return !wouldDie(item, timesOf(item));
     }
 
     function reminderHtml(item) {
@@ -1376,7 +1389,7 @@ const AS = (function () {
                 const picked = (remTargets[item.id] || {})[position];
                 const attrs = `data-id="${esc(item.id)}" data-effect="${position}"`;
                 if (!cards.length && !choices.length) extra += `<p class="as-cond">${remCards[item.id] ? 'Não há carta que possa ser o alvo agora.' : 'Vendo quem pode ser o alvo...'}</p>`;
-                else extra += `<div class="as-pick is-cards"><span class="ap-dim">Alvo: ${esc(effect.text)}</span>${choices.length ? playerChips(choices, picked, 'rem-target', attrs) : ''}${cards.length ? cardChips(cards, picked, 'rem-target', attrs) : ''}</div>`;
+                else extra += `<div class="as-pick is-cards"><span class="ap-dim">${esc(aimTitle(effect.text))}</span>${choices.length ? playerChips(choices, picked, 'rem-target', attrs) : ''}${cards.length ? cardChips(cards, picked, 'rem-target', attrs) : ''}</div>`;
                 return;
             }
             if (!choices.length) extra += '<p class="as-cond">Não há jogador que possa ser o alvo.</p>';
@@ -1387,7 +1400,9 @@ const AS = (function () {
             }
         });
         const ready = reminderTargets(item) !== null;
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Falta escolher"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}${(item.fx || []).some(effect => effect.kind === 'search') ? ', e abrir a busca' : ''}</span></button>`);
+        const times = timesOf(item);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}" data-times="${times}"${ready ? '' : ' disabled title="Falta escolher"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : item.unpaid ? `Não pagou${times > 1 ? ` (${times} vezes)` : ''}` : times > 1 ? `Aplicar ${times} vezes` : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}${(item.fx || []).some(effect => effect.kind === 'search') ? ', e abrir a busca' : ''}</span></button>`);
+        if (times > 1) acts.push(`<button type="button" class="ap-btn" data-act="rem-apply" data-id="${esc(item.id)}" data-times="1"${ready ? '' : ' disabled'}>Só uma</button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
@@ -1399,9 +1414,9 @@ const AS = (function () {
         if (scry && !apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-scry" data-id="${esc(item.id)}" data-kind="${esc(scry.kind)}" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>${scry.kind === 'scry' ? 'Vidência' : 'Surveil'} ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
         const many = Number(item.n) > 1;
-        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
-        acts.push(`<button type="button" class="ap-btn as-ghost" data-act="rem-skip" data-id="${esc(item.id)}">${hit ? 'Não conectou' : (many ? 'Ignorar todos' : 'Ignorar')}</button>`);
-        const cond = (item.cond || item.check) && !ctr ? '<p class="as-cond">O texto tem uma condição: confira antes de aplicar.</p>'
+        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${item.unpaid ? (many ? 'Pagou (um)' : 'Pagou') : hit ? (many ? 'Conectou (um)' : (apply ? 'Já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
+        if (!item.unpaid || many) acts.push(`<button type="button" class="ap-btn as-ghost" data-act="rem-skip" data-id="${esc(item.id)}">${hit ? 'Não conectou' : (many ? 'Ignorar todos' : 'Ignorar')}</button>`);
+        const cond = item.unpaid ? '' : (item.cond || item.check) && !ctr ? '<p class="as-cond">O texto tem uma condição: confira antes de aplicar.</p>'
             : (item.check ? '<p class="as-cond">O texto tem uma condição: confira.</p>' : '');
         return `<li class="as-rem${later ? ' is-later' : ''}" data-obj="${esc(item.obj)}">
             ${pic(item.img)}
@@ -1435,11 +1450,12 @@ const AS = (function () {
 
     let lastSend = null;
 
-    function applyReminder(id) {
+    function applyReminder(id, times) {
         const item = reminders().find(entry => entry.id === id);
         if (!item || !online()) return;
         const send = lethalOk => {
             const data = { id, key: newKey(), lethal_ok: lethalOk };
+            if (times > 1) data.times = times;
             if (item.modes) data.mode = remMode[id];
             if (item.ctr && item.ctr.ask) data.amount = amountOf(`rem:${id}`, item.ctr.x || 1);
             if ((item.fx || []).some(choosesMana)) data.pick = remMana[id];
@@ -1455,7 +1471,7 @@ const AS = (function () {
         if (reminderTargets(item) === null) return showToast((item.fx || []).some(choosesMana) ? 'Escolha a mana.' : 'Escolha o alvo do efeito.');
         const apply = applyLabelFor(item);
         const fatal = () => {
-            const lost = lifeLost(item);
+            const lost = lifeLost(item) * (times || 1);
             const me = (gameState.players || []).find(player => player.seat_position === mySeat);
             asking = true;
             askConfirm('Ficar sem vida?', `Este efeito tira ${lost} de vida: você fica com ${me.life - lost} e sai da partida.`, 'Aplicar assim mesmo', true)
@@ -1463,7 +1479,7 @@ const AS = (function () {
         };
         // Um toque aplica (o botão já diz o que vai acontecer, e um desfazer devolve). A pergunta fica
         // para o que tem condição a conferir e para o que tira a minha última vida.
-        if (!item.cond && !item.check) return wouldDie(item) ? fatal() : send(false);
+        if ((!item.cond || item.unpaid) && !item.check) return wouldDie(item, times) ? fatal() : send(false);
         asking = true;
         askConfirm('Aplicar o gatilho?', `${item.name}: ${apply}. O texto tem uma condição: confira antes.`, 'Aplicar')
             .then(ok => {
@@ -1475,7 +1491,7 @@ const AS = (function () {
 
     function applyAll() {
         if (!online()) return;
-        sorted().filter(quickApply).slice(0, 30).forEach(item => applyReminder(item.id));
+        sorted().filter(quickApply).slice(0, 30).forEach(item => applyReminder(item.id, timesOf(item)));
     }
 
     function dismissAll() {
@@ -1620,7 +1636,7 @@ const AS = (function () {
                 const fallback = (reminders().find(item => `rem:${item.id}` === el.dataset.key) || { ctr: {} }).ctr.x || 1;
                 amounts[el.dataset.key] = Math.max(1, Math.min(99, amountOf(el.dataset.key, fallback) + Number(el.dataset.step)));
                 paint();
-            } else if (act === 'rem-apply') applyReminder(el.dataset.id);
+            } else if (act === 'rem-apply') applyReminder(el.dataset.id, Number(el.dataset.times) || 1);
             else if (act === 'rem-target') {
                 remTargets[el.dataset.id] = Object.assign({}, remTargets[el.dataset.id], { [el.dataset.effect]: el.dataset.card || Number(el.dataset.seat) });
                 paint();
