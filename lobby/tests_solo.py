@@ -86,6 +86,63 @@ class SoloEntryTests(TableTestCase):
         for size in hands[1:]:
             self.assertTrue(4 <= size <= 7, hands)
 
+    def test_pausar_e_soltar_em_silencio_nao_escreve_no_registro(self):
+        # o "passo a passo" da tela pausa e solta os bots a cada jogada: com `quiet` o registro nao enche
+        from engine.bot import actions
+        from game.models import GameAction
+        self.post(deck=str(self.deck.id), bot_level=['medio'], bot_deck=[''])
+        game = Game.objects.get()
+        seat = game.players.get(seat_position=0)
+
+        def control(**data):
+            game.refresh_from_db()
+            return actions.handle(None, 'bot_control', data, game, seat)
+
+        before = GameAction.objects.filter(game=game).count()
+        self.assertTrue(control(op='pause', quiet=True)['success'])
+        game.refresh_from_db()
+        self.assertTrue(game.table_state['bot']['paused'])
+        self.assertTrue(control(op='resume', quiet=True)['success'])
+        game.refresh_from_db()
+        self.assertFalse(game.table_state['bot']['paused'])
+        self.assertEqual(GameAction.objects.filter(game=game).count(), before)
+        # sem `quiet` continua escrevendo, como antes
+        control(op='pause')
+        self.assertEqual(GameAction.objects.filter(game=game).count(), before + 1)
+
+    def test_lista_do_deck_vem_em_grupos_e_diz_quanto_o_bot_joga(self):
+        self.login(self.ana)
+        response = self.client.get(reverse('solo_deck', args=[self.other.id]))
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['name'], 'Deck da Bia')
+        self.assertEqual(data['commanders'][0]['name'], self.other.commander.name)
+        self.assertEqual(data['main'], sum(row.quantity for row in self.other.cards.all()))
+        self.assertEqual(data['total'], self.other.card_count())
+        self.assertEqual(sum(group['count'] for group in data['groups']), data['main'])
+        self.assertTrue(0 <= data['bot_plays'] <= data['main'])
+        for group in data['groups']:
+            for card in group['cards']:
+                self.assertIn(card['bot'], ('ok', 'part', 'no'))
+                self.assertEqual(bool(card['left']), card['bot'] == 'part')
+                self.assertEqual(bool(card['why']), card['bot'] != 'ok')
+        # deck que nao existe ou nao vale: 404 com a frase pronta
+        import uuid
+        missing = self.client.get(reverse('solo_deck', args=[uuid.uuid4()]))
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn('error', missing.json())
+
+    def test_passo_a_passo_e_aceito_e_a_partida_nasce_no_ritmo_normal(self):
+        response = self.client.get(self.url) if False else None
+        self.login(self.ana)
+        page = self.client.get(self.url)
+        self.assertContains(page, 'value="step"')
+        self.assertContains(page, 'Passo a passo')
+        self.assertContains(page, 'O que cada nível faz')
+        self.post(deck=str(self.deck.id), speed='step', bot_level=['medio'], bot_deck=[''])
+        game = Game.objects.get()
+        self.assertEqual(game.table_state['bot']['speed'], 'normal')
+
     def test_tres_oponentes_cabem(self):
         self.post(deck=str(self.deck.id), bot_level=['noob', 'medio', 'hard'], bot_deck=['', '', ''])
         game = Game.objects.get()

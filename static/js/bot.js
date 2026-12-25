@@ -46,6 +46,15 @@ const BT = (function () {
     let dismissed = '';      // ataque (id) cujo painel o jogador recolheu
     let waiting = '';        // comando mandado, esperando a mesa responder: 'pause' | 'pass' | ...
     let waitingAt = 0;
+    let plays = [];          // jogadas dos bots que esta aba ja viu, da mais velha para a mais nova
+    let playsReady = false;  // ja leu o que estava guardado desta partida
+    let playsBox = null;     // painel "Jogadas" aberto: { root, shade, rect, seat }
+    let doneTodo = new Set();   // pendencias (id da jogada) que o jogador ja deu por feitas
+    let myTurnSeen = 0;      // numero do meu ultimo turno (para o resumo "enquanto voce esperava")
+    let lifeAtPass = null;   // a minha vida quando passei a vez
+    let wasMine = null;      // a vez era minha no ultimo estado
+    let stepMode = null;     // ritmo "passo a passo" (null = ainda nao leu o que estava guardado)
+    let stepGo = null;       // um passo solto, esperando acabar: { top, key, whole, at }
 
     // ---------------------------------------------------------------- leitura do estado
     function bot() {
@@ -336,12 +345,73 @@ const BT = (function () {
         const turn = active ? ' is-turn' : '';
         const one = (cls, icon, what, tip) => `<span class="cf-mark bt-mark ${cls}${turn}" title="${esc((active ? 'Na vez: ' : '') + tip + '. ' + about)}">${UI.icon(icon)}<b>${esc(level)}</b><i class="bt-mark-st">${what}</i></span>`;
         if (humanOut()) return one('is-paused', 'pause', 'parado', 'você foi eliminado e os bots não continuam sem você');
+        if (stepMode && state.paused) return active ? one('is-live', 'play', 'passo a passo', 'esperando você mandar o próximo passo') : plain;
         if (state.paused) return one('is-paused', 'pause', 'pausado', 'os bots estão pausados');
         if (combat) return one('is-live', 'sword', 'atacando', 'esperando os bloqueios');
         if (thinking) return one('is-live', 'robot', 'jogando<i class="bt-dots"><i></i><i></i><i></i></i>', STAGES[info.stage] || 'jogando');
         if (active) return one('is-live', 'play', 'na vez', 'vai jogar');
         return plain;
     });
+
+    // Mana aberta do bot: fontes desviradas em campo (terrenos e permanentes com "{T}: Add"). Importa para
+    // saber se o Bom ou o Hard podem responder fora da vez. A tela nao sabe do enjoo de invocacao.
+    function openMana(seat) {
+        let open = 0, total = 0;
+        fieldOf(seat).forEach(card => {
+            const text = String(card.oracle_text || '');
+            const land = /\bLand\b/.test(card.type_line || '');
+            const source = land ? (!text || /\bBasic\b/.test(card.type_line || '') || /\bAdd\b/.test(text)) : /\{T\}[^.:]*: Add\b/.test(text);
+            if (!source) return;
+            total += 1;
+            if (!card.is_tapped) open += 1;
+        });
+        return { open, total };
+    }
+
+    // No cabecalho do assento do bot, junto dos contadores de zona (biblioteca, mao, cemiterio, exilio)
+    function seatMana() {
+        gameState.players.forEach(player => {
+            if (!isBotSeat(player.seat_position)) return;
+            const area = document.getElementById(`playerArea-${player.seat_position}`);
+            const row = area && area.querySelector('.player-zones-mini');
+            if (!row) return;
+            let el = row.querySelector('.bt-mana');
+            if (!player.is_alive || !playing()) { if (el) el.remove(); return; }
+            if (!el) {
+                // depois dos quatro contadores da mesa (ela os atualiza pela ordem) e antes do relogio
+                el = document.createElement('span');
+                el.className = 'mini-zone bt-mana';
+                row.insertBefore(el, row.querySelector('.mini-clock'));
+            }
+            const mana = openMana(player.seat_position);
+            const sig = mana.open + '/' + mana.total;
+            if (el.dataset.sig === sig) return;
+            el.dataset.sig = sig;
+            el.classList.toggle('is-open', mana.open > 0);
+            el.title = `Mana aberta de ${player.nickname}: ${plural(mana.open, 'fonte desvirada', 'fontes desviradas')} de ${mana.total} (terrenos e permanentes que geram mana)`;
+            el.innerHTML = `${UI.icon('drop')}<b>${mana.open}</b><i>/${mana.total}</i>`;
+        });
+    }
+
+    // Celular: na faixa de jogadores cabem poucas letras e "Bot Médio 2" virava "Bot …". O que distingue
+    // um bot do outro e o nivel: a faixa mostra "Médio 2", com o robo do avatar dizendo que e bot.
+    function stripNames() {
+        const strip = document.getElementById('tqStrip');
+        if (!strip || !bot()) return;
+        strip.querySelectorAll('.tq-chip[data-seat]').forEach(chip => {
+            const seat = Number(chip.dataset.seat);
+            const player = isBotSeat(seat) ? findPlayerBySeat(seat) : null;
+            const name = chip.querySelector('.tq-chip-name');
+            if (!player || !name) return;
+            const short = String(player.nickname || '').replace(/^Bot\s+/i, '') || player.nickname;
+            if (name.textContent !== short) name.textContent = short;
+        });
+    }
+    (function watchStrip() {
+        const strip = document.getElementById('tqStrip');
+        if (!strip || typeof MutationObserver === 'undefined') return;
+        new MutationObserver(() => { try { stripNames(); } catch (err) { console.error(err); } }).observe(strip, { childList: true });
+    })();
 
     // Classes no assento do bot: o nome nao encolhe (bt-seat) e o "Na vez" da mesa sai quando a etiqueta do bot ja diz (bt-turn)
     function seatClasses() {
@@ -454,6 +524,70 @@ const BT = (function () {
         paintStart();
     }
 
+    // ---------------------------------------------------------------- passo a passo
+    // Um quarto ritmo, so da tela: os bots ficam pausados e cada "Proximo passo" solta UMA jogada (uma
+    // linha do registro) e pausa de novo. O servidor so conhece pausar e continuar; quem conta e a tela.
+    function loadStep() {
+        try { stepMode = sessionStorage.getItem(playsStore('step')) === '1' || sessionStorage.getItem('bt-step-next') === '1'; } catch (err) { stepMode = false; }
+        try { if (sessionStorage.getItem('bt-step-next')) { sessionStorage.removeItem('bt-step-next'); sessionStorage.setItem(playsStore('step'), stepMode ? '1' : '0'); } } catch (err) { /* sem sessionStorage */ }
+    }
+
+    function setStep(on) {
+        stepMode = !!on;
+        stepGo = null;
+        try { sessionStorage.setItem(playsStore('step'), stepMode ? '1' : '0'); } catch (err) { /* so nesta aba */ }
+        const state = bot();
+        if (state && state.started && canAct()) {
+            if (stepMode && activeBot() && !state.paused && !pendingBlock()) control('pause', { quiet: true });
+            if (!stepMode && state.paused) control('resume', { quiet: true });
+        }
+        paintDock();
+        paintBots();
+    }
+
+    // A ultima jogada de bot (comando meu, como pausar e soltar, nao conta como passo)
+    function feedTop() {
+        const top = ((bot() || {}).feed || []).find(item => !item.control);
+        return top ? String(top.id) : '';
+    }
+
+    function turnKey() {
+        return gameState.turn_number + ':' + gameState.active_player_seat;
+    }
+
+    // Solta uma jogada (ou o turno inteiro do bot da vez)
+    function stepNext(whole) {
+        const state = bot();
+        if (!stepMode || !state || !activeBot() || stepGo || !canAct()) return;
+        stepGo = { top: feedTop(), key: turnKey(), whole: !!whole, at: Date.now() };
+        if (state.paused) control('resume', { quiet: true });
+        paintDock();
+        paintBots();
+    }
+
+    // A cada estado: o passo acabou (linha nova, ou a vez passou)? Pausa de novo. Vez de bot solta: pausa.
+    function stepWatch() {
+        const state = bot();
+        if (stepMode === null) loadStep();
+        if (!stepMode || !state || !state.started || IS_SPECTATOR || !canAct() || !activeBot() || pendingBlock()) {
+            stepGo = null;
+            // na minha vez os bots ficam soltos: bot pausado nao anula, nao responde e nao aplica gatilho
+            if (stepMode && state && state.started && state.paused && !IS_SPECTATOR && canAct() && !activeBot()
+                && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true });
+            return;
+        }
+        if (stepGo) {
+            const moved = stepGo.key !== turnKey();
+            const line = !stepGo.whole && stepGo.top !== feedTop();
+            if (!moved && !line && Date.now() - stepGo.at < 20000) {
+                if (state.paused && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true });
+                return;
+            }
+            stepGo = null;
+        }
+        if (!state.paused && !(waiting === 'pause' && Date.now() - waitingAt < 1500)) control('pause', { quiet: true });
+    }
+
     // ---------------------------------------------------------------- controles (doca)
     function dockHtml() {
         const state = bot();
@@ -476,9 +610,11 @@ const BT = (function () {
             html += `<button type="button" class="bt-btn is-alert" data-bt="block" title="Escolher os bloqueadores">${UI.icon('shield')}<span>Bloquear</span><b>${total}</b></button>`;
         } else if (active && state.started) {
             // (antes de comecar quem fala e o cartao da mao inicial)
-            const stage = state.paused ? 'pausado' : (STAGES[info && info.stage] || 'jogando');
-            html += `<span class="bt-live${state.paused ? ' is-paused' : ''}" title="${esc(active.nickname + ': ' + stage)}">${UI.icon('robot')}<span class="bt-live-tx"><b>${esc(active.nickname)}</b><small>${esc(stage)}${state.paused || !state.started ? '' : '<i class="bt-dots"><i></i><i></i><i></i></i>'}</small></span></span>`;
-        } else if (state.paused) {
+            const stepping = stepMode && !humanOut();
+            const stage = stepping ? (stepGo ? (STAGES[info && info.stage] || 'jogando') : 'passo a passo') : state.paused ? 'pausado' : (STAGES[info && info.stage] || 'jogando');
+            const moving = stepping ? !!stepGo : !state.paused && state.started;
+            html += `<span class="bt-live${(state.paused && !stepping) || (stepping && !stepGo) ? ' is-paused' : ''}" title="${esc(active.nickname + ': ' + stage)}">${UI.icon('robot')}<span class="bt-live-tx"><b>${esc(active.nickname)}</b><small>${esc(stage)}${moving ? '<i class="bt-dots"><i></i><i></i><i></i></i>' : ''}</small></span></span>`;
+        } else if (state.paused && !stepMode) {
             html += `<span class="bt-live is-paused" title="Os bots estão pausados">${UI.icon('pause')}<span class="bt-live-tx"><b>Bots pausados</b><small>não jogam até você soltar</small></span></span>`;
         }
         if (!spectator && canAct()) {
@@ -488,7 +624,13 @@ const BT = (function () {
                     ? `<button type="button" class="bt-btn is-attack is-kept" data-bt="attack" title="Voltar ao ataque que você estava montando">${UI.icon('sword')}<span>Atacar</span><b>${fight.chosen.size}</b></button>`
                     : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
             }
-            if (state.started && (active || state.paused)) {
+            if (stepMode && state.started) {
+                // passo a passo: no lugar de pausar/continuar, soltar uma jogada ou o turno inteiro do bot
+                if (active) {
+                    html += `<button type="button" class="bt-btn is-main" data-bt="step" ${stepGo ? 'disabled' : ''} title="Soltar a próxima jogada de ${esc(active.nickname)} e parar de novo">${UI.icon('play')}<span>Próximo passo</span></button>`;
+                    html += `<button type="button" class="bt-btn is-step-turn" data-bt="step-turn" ${stepGo ? 'disabled' : ''} title="Deixar ${esc(active.nickname)} jogar o turno inteiro e parar no próximo bot">${UI.icon('fast-forward')}<span>Turno todo</span></button>`;
+                }
+            } else if (state.started && (active || state.paused)) {
                 html += state.paused
                     ? `<button type="button" class="bt-btn is-main" data-bt="pause" title="Soltar os bots: eles voltam a jogar">${UI.icon('play')}<span>Continuar</span></button>`
                     : `<button type="button" class="bt-btn" data-bt="pause" title="Pausar os bots: eles param onde estão até você soltar">${UI.icon('pause')}<span>Pausar</span></button>`;
@@ -497,8 +639,17 @@ const BT = (function () {
                 html += `<button type="button" class="bt-btn" data-bt="pass" title="Forçar o bot a passar o turno">${UI.icon('skip-forward')}<span>Forçar a passar</span></button>`;
             }
         }
-        html += `<button type="button" class="bt-btn is-icon" data-bt="bots" title="Bots: níveis, ritmo, últimas jogadas e o que eles não fazem" aria-label="Bots">${UI.icon('robot')}</button>`;
+        html += playsButton();
+        html += `<button type="button" class="bt-btn is-icon" data-bt="bots" title="Bots: níveis, ritmo e o que eles não fazem" aria-label="Bots">${UI.icon('robot')}</button>`;
         return html;
+    }
+
+    // "Jogadas": rever o que os bots fizeram, turno a turno. Com pendencia para mim, o botao chama.
+    function playsButton() {
+        if (!bot().started) return '';
+        const todo = pendingTodo().length;
+        if (todo) return `<button type="button" class="bt-btn is-todo" data-bt="plays" title="O bot deixou ${plural(todo, 'coisa', 'coisas')} para você fazer à mão: veja qual">${UI.icon('hand-pointing')}<span>A fazer</span><b>${todo}</b></button>`;
+        return `<button type="button" class="bt-btn is-plays" data-bt="plays" title="Jogadas dos bots, turno a turno: o que cada um jogou, em quem e o combate">${UI.icon('clock-counter-clockwise')}<span>Jogadas</span></button>`;
     }
 
     function paintDock() {
@@ -539,9 +690,9 @@ const BT = (function () {
             dock.innerHTML = html;
         }
         // No celular a doca so aparece quando ha o que fazer com ela (o painel "Bots" fica no menu "...")
-        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"]');
+        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"], .bt-btn.is-todo');
         // (eliminado, no celular: o cartao "Voce foi eliminado" ja traz os mesmos botoes)
-        dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || humanOut());
+        dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || !!playsBox || humanOut());
     }
 
     function onDockClick(e) {
@@ -552,6 +703,9 @@ const BT = (function () {
         if (act === 'pause') togglePause();
         else if (act === 'pass') forcePass();
         else if (act === 'bots') openBots(el);
+        else if (act === 'plays') openPlays(el);
+        else if (act === 'step') stepNext(false);
+        else if (act === 'step-turn') stepNext(true);
         else if (act === 'undo') undoLast();
         else if (act === 'close-game') soloClose();
         else if (act === 'attack') {
@@ -606,13 +760,18 @@ const BT = (function () {
         const can = canAct() && state.started;
         const controls = IS_SPECTATOR ? '' : `
             <div class="bt-ctl">
-                <button type="button" class="bt-btn${state.paused ? ' is-main' : ''}" data-bt="pause" ${can ? '' : 'disabled'}>${UI.icon(state.paused ? 'play' : 'pause')}<span>${state.paused ? 'Continuar' : 'Pausar os bots'}</span></button>
+                ${stepMode
+                    ? `<button type="button" class="bt-btn is-main" data-bt="step" ${can && active && !stepGo ? '' : 'disabled'}>${UI.icon('play')}<span>Próximo passo</span></button>`
+                    : `<button type="button" class="bt-btn${state.paused ? ' is-main' : ''}" data-bt="pause" ${can ? '' : 'disabled'}>${UI.icon(state.paused ? 'play' : 'pause')}<span>${state.paused ? 'Continuar' : 'Pausar os bots'}</span></button>`}
                 <button type="button" class="bt-btn" data-bt="pass" ${can && active ? '' : 'disabled'}>${UI.icon('skip-forward')}<span>Forçar a passar</span></button>
             </div>
             <div class="bt-speed" role="radiogroup" aria-label="Ritmo dos bots">
                 <span>Ritmo</span>
-                ${SPEEDS.map(([key, label]) => `<button type="button" role="radio" aria-checked="${state.speed === key}" class="${state.speed === key ? 'is-on' : ''}" data-speed="${key}" ${canAct() ? '' : 'disabled'}>${label}</button>`).join('')}
-            </div>`;
+                ${SPEEDS.map(([key, label]) => `<button type="button" role="radio" aria-checked="${!stepMode && state.speed === key}" class="${!stepMode && state.speed === key ? 'is-on' : ''}" data-speed="${key}" ${canAct() ? '' : 'disabled'}>${label}</button>`).join('')}
+                <button type="button" role="radio" aria-checked="${!!stepMode}" class="is-step${stepMode ? ' is-on' : ''}" data-speed="step" ${canAct() ? '' : 'disabled'} title="Os bots param depois de cada jogada e esperam você mandar a próxima">Passo a passo</button>
+            </div>
+            ${stepMode ? `<p class="bt-note">${UI.icon('info')}<span>Passo a passo: cada bot para depois de cada jogada. "Próximo passo" solta uma; "Turno todo" deixa o bot terminar o turno.</span></p>` : ''}
+            ${counterRow()}`;
         const last = state.last ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver o último combate</button>` : '';
         return `
             <div class="bt-head">
@@ -623,13 +782,24 @@ const BT = (function () {
                 <div class="bt-bots">${rows}</div>
                 ${controls}
                 ${state.stopped ? `<p class="bt-note">${UI.icon('info')}<span>Você saiu da partida: os bots pararam.</span></p>` : ''}
-                <div class="bt-sec"><h4>Últimas jogadas dos bots</h4>${last}</div>
-                ${feedRows(14)}
+                <div class="bt-sec"><h4>Últimas jogadas dos bots</h4><span class="bt-sec-acts">${last}<button type="button" class="bt-link" data-bt="plays">${UI.icon('clock-counter-clockwise')}Rever por turno</button></span></div>
+                ${feedRows(4)}
                 <details class="bt-limits"><summary>${UI.icon('info')}O que o bot ainda não faz</summary>
                     <ul>${(state.limits || []).map(text => `<li>${esc(text)}</li>`).join('')}</ul>
                     <p>Ele não olha a sua mão nem o seu grimório. O que ele não aplica aparece no registro para você resolver à mão.</p>
                 </details>
             </div>`;
+    }
+
+    // "Bots podem anular": so aparece quando o servidor manda o campo (bot.counter); so o Bom e o Hard anulam
+    function counterRow() {
+        const state = bot();
+        if (!state || typeof state.counter !== 'boolean') return '';
+        const able = gameState.players.some(player => player.is_alive && isBotSeat(player.seat_position) && ['bom', 'hard'].includes(String(botSeat(player.seat_position).level || '')));
+        const note = !able ? 'Nesta mesa nenhum bot anula: só o Bom e o Hard sabem.'
+            : state.counter ? 'O Bom e o Hard podem anular uma carta que você conjurar (ou a de outro bot).' : 'Nenhum bot anula mágica nesta partida.';
+        return `<div class="bt-opt"><span class="bt-opt-tx"><b>Bots podem anular</b><small>${note}</small></span>
+            <button type="button" class="bt-switch${state.counter ? ' is-on' : ''}" role="switch" aria-checked="${state.counter}" data-bt="counter" ${canAct() ? '' : 'disabled'} aria-label="Bots podem anular mágicas"><i></i><span>${state.counter ? 'Ligado' : 'Desligado'}</span></button></div>`;
     }
 
     function openBots(anchor) {
@@ -675,15 +845,305 @@ const BT = (function () {
             const again = root.querySelector('.bt-body');
             if (again) again.scrollTop = scroll;
         }
+        placePop(botsBox);
+    }
+
+    function onBotsClick(e) {
+        const el = e.target.closest('button');
+        if (!el || el.disabled) return;
+        if (el.dataset.speed === 'step') setStep(true);
+        else if (el.dataset.speed) { if (stepMode) setStep(false); setSpeed(el.dataset.speed); }
+        else if (el.dataset.bt === 'step') stepNext(false);
+        else if (el.dataset.bt === 'counter') control('counter', { on: !bot().counter });
+        else if (el.dataset.bt === 'close') closeBots();
+        else if (el.dataset.bt === 'pause') togglePause();
+        else if (el.dataset.bt === 'pass') forcePass();
+        else if (el.dataset.bt === 'last') { closeBots(); openResult((bot() || {}).last, true); }
+        else if (el.dataset.bt === 'plays') { const rect = botsBox.rect; closeBots(); openPlays(rect ? { getBoundingClientRect: () => rect } : null); }
+    }
+
+    // ---------------------------------------------------------------- jogadas dos bots, turno a turno
+    // O servidor manda so as ultimas linhas (bot.feed). A tela guarda o que ja viu nesta aba (e na
+    // sessao do navegador, para sobreviver a um recarregar), e com isso da para rever o turno que
+    // passou: quem jogou o que, com a carta em imagem, o alvo e o combate.
+    const PLAYS_MAX = 400;
+
+    function playsStore(suffix) {
+        return 'bt-' + suffix + '-' + (typeof gameId !== 'undefined' ? gameId : '');
+    }
+
+    function loadPlays() {
+        playsReady = true;
+        try {
+            const kept = JSON.parse(sessionStorage.getItem(playsStore('plays')) || '[]');
+            if (Array.isArray(kept)) plays = kept.filter(item => item && item.id);
+            const done = JSON.parse(sessionStorage.getItem(playsStore('done')) || '[]');
+            if (Array.isArray(done)) doneTodo = new Set(done.map(String));
+        } catch (err) { plays = []; }
+    }
+
+    function savePlays() {
+        try {
+            sessionStorage.setItem(playsStore('plays'), JSON.stringify(plays.slice(-PLAYS_MAX)));
+            sessionStorage.setItem(playsStore('done'), JSON.stringify([...doneTodo].slice(-80)));
+        } catch (err) { /* sem espaco: fica so na memoria desta aba */ }
+    }
+
+    // Junta o que chegou no estado com o que a tela ja guardava. Devolve as linhas novas (da mais velha para a mais nova).
+    function syncPlays() {
+        const state = bot();
+        if (!state) return [];
+        if (!playsReady) loadPlays();
+        const feed = state.feed || [];
+        const ids = new Set(feed.map(item => String(item.id)));
+        let changed = false;
+        if (!feed.length) {
+            changed = plays.length > 0;
+            plays = [];
+        } else {
+            // Desfeito: o que eu guardava de mais novo que a linha mais velha do servidor e ele nao manda mais
+            const oldest = String(feed[feed.length - 1].id);
+            const at = plays.findIndex(item => item.id === oldest);
+            const newest = Number(feed[0].turn) || 0;
+            const kept = plays.filter((item, index) => (at >= 0 ? index < at || ids.has(item.id) : (Number(item.turn) || 0) <= newest && true));
+            changed = kept.length !== plays.length;
+            plays = kept;
+        }
+        const known = new Set(plays.map(item => item.id));
+        const fresh = [];
+        feed.slice().reverse().forEach(item => {
+            const id = String(item.id);
+            if (known.has(id)) return;
+            const live = Number(item.turn) === Number(gameState.turn_number);
+            const play = {
+                id, text: String(item.text || ''), turn: Number(item.turn) || 0, seat: item.seat === null || item.seat === undefined ? null : Number(item.seat),
+                owner: live ? Number(gameState.active_player_seat) : null, card: item.card || '', card_id: item.card_id || '', image: item.image || '',
+                marks: item.marks || [], todo: item.todo || [], unread: item.unread || [], problem: !!item.problem, control: item.control || '',
+                counter: item.counter || null, trigger: item.trigger || null, countered: !!item.countered,
+            };
+            plays.push(play);
+            fresh.push(play);
+        });
+        if (fresh.length || changed) {
+            if (plays.length > PLAYS_MAX) plays = plays.slice(-PLAYS_MAX);
+            savePlays();
+        }
+        return fresh;
+    }
+
+    const COMBAT_LINE = /^Combate: /;
+
+    // Rodada 4 (contrato "cerebro -> tela"): anulacao (item.counter), jogada de bot anulada
+    // (item.countered) e gatilho de permanente de bot (item.trigger: aplicado sozinho ou deixado para mim)
+    function counterOf(item) {
+        return item && item.counter && typeof item.counter === 'object' ? item.counter : null;
+    }
+
+    function counterMine(item) {
+        const info = counterOf(item);
+        return !!info && !IS_SPECTATOR && Number(info.spell_seat) === mySeat;
+    }
+
+    function triggerOf(item) {
+        return item && item.trigger && typeof item.trigger === 'object' ? item.trigger : null;
+    }
+
+    function isProblem(item) {
+        const trigger = triggerOf(item);
+        return !!item.problem || !!(trigger && trigger.capped);
+    }
+
+    // "Bot Hard anulou Craw Wurm com Counterspell" + o resto da linha do servidor (para onde a carta foi)
+    function counterHtml(item) {
+        const info = counterOf(item);
+        const who = findPlayerBySeat(Number(info.by));
+        const text = String(item.text || '');
+        const cut = text.indexOf(': ');
+        const rest = cut >= 0 ? text.slice(cut + 2) : '';
+        const cost = (text.slice(0, cut >= 0 ? cut : text.length).match(/ por ((?:\{[^{}\s]{1,7}\})+)$/) || [])[1] || '';
+        return `<span><b>${esc(who ? who.nickname : 'Bot')} anulou ${esc(info.spell || 'a mágica')}</b> com ${esc(info.with || item.card || 'uma anulação')}${cost ? ' ' + richText(cost) : ''}</span>
+            ${rest ? `<small class="bt-after">${richText(rest.charAt(0).toUpperCase() + rest.slice(1))}${counterMine(item) ? '. Desfazer volta a sua jogada e a anulação.' : ''}</small>` : ''}`;
+    }
+
+    function tagsHtml(item) {
+        const trigger = triggerOf(item);
+        return (counterOf(item) ? `<i class="bt-tag is-counter">${UI.icon('prohibit')}anulação</i>` : '')
+            + (item.countered ? `<i class="bt-tag is-counter">${UI.icon('prohibit')}anulada</i>` : '')
+            + (trigger ? `<i class="bt-tag">${UI.icon('lightning')}${trigger.applied ? 'gatilho' : 'gatilho para você'}</i>` : '');
+    }
+
+    // Os turnos que tiveram jogada de bot, do mais novo para o mais velho: { turn, owner, items }
+    function playTurns(seat) {
+        const turns = [];
+        plays.forEach(item => {
+            if (item.control) return;
+            let group = turns.length ? turns[turns.length - 1] : null;
+            if (!group || group.turn !== item.turn) { group = { turn: item.turn, owner: null, items: [] }; turns.push(group); }
+            group.items.push(item);
+        });
+        turns.forEach(group => {
+            const seen = group.items.find(item => item.owner !== null && item.owner !== undefined);
+            const plain = group.items.find(item => !OFF_TURN.test(item.text) && !COMBAT_LINE.test(item.text) && !/^No fim do turno de /.test(item.text));
+            const combat = group.items.find(item => COMBAT_LINE.test(item.text));
+            const attacker = combat ? gameState.players.slice().sort((a, b) => b.nickname.length - a.nickname.length).find(player => combat.text.startsWith('Combate: ' + player.nickname + ' atacou ')) : null;
+            if (seen) group.owner = seen.owner;
+            else if (plain && plain.seat !== null) group.owner = plain.seat;
+            else if (attacker) group.owner = attacker.seat_position;
+            else group.owner = IS_SPECTATOR ? null : mySeat;
+        });
+        const wanted = seat === null || seat === undefined ? turns : turns.map(group => group.owner === seat ? group
+            : Object.assign({}, group, { items: group.items.filter(item => item.seat === seat) })).filter(group => group.items.length);
+        return wanted.reverse();
+    }
+
+    // O que o bot deixou para eu fazer a mao e ainda nao dei por feito
+    function pendingTodo() {
+        if (IS_SPECTATOR) return [];
+        return plays.filter(item => (item.todo || []).length && !doneTodo.has(item.id)).slice(-6);
+    }
+
+    function markDone(id) {
+        doneTodo.add(String(id));
+        savePlays();
+        if (feedBox) [...feedBox.children].forEach(node => { if (node.dataset.id === String(id)) dropTick(node); });
+        paintDock();
+        paintPlays();
+    }
+
+    // {1}{W} em simbolos de mana
+    function richText(text) {
+        return esc(text).replace(/(?:\{[^{}\s]{1,7}\})+/g, cost => (typeof renderManaCostSymbols === 'function' ? `<span class="bt-cost">${renderManaCostSymbols(cost)}</span>` : cost));
+    }
+
+    function bigOf(image) {
+        return String(image || '').replace('/small/', '/normal/');
+    }
+
+    function isLastCombat(item) {
+        const last = (bot() || {}).last;
+        return !!last && COMBAT_LINE.test(item.text) && Number(item.turn) === Number(last.turn)
+            && item.text.startsWith(`Combate: ${last.attacker_name} atacou ${last.defender_name}`);
+    }
+
+    // O que a mesa abre para eu fazer a pendencia num toque (so quando a frase e para mim)
+    function todoGo(text) {
+        const player = me();
+        if (!player || !String(text).startsWith(player.nickname + ' ')) return null;
+        if (/\b(buscar|procurar|busca)\b.*\bbiblioteca\b/i.test(text)) return ['library', 'Abrir a biblioteca'];
+        return null;
+    }
+
+    function todoHtml(item, withDone) {
+        const open = withDone && !doneTodo.has(item.id) && !IS_SPECTATOR;
+        return (item.todo || []).map(text => {
+            const go = open ? todoGo(text) : null;
+            return `<span class="bt-todo${doneTodo.has(item.id) ? ' is-done' : ''}${go ? ' has-go' : ''}">${UI.icon(doneTodo.has(item.id) ? 'check' : 'hand-pointing')}<span>${esc(text)}</span>${open ? `<span class="bt-todo-acts">${go ? `<button type="button" class="bt-todo-ok is-go" data-todo="${go[0]}">${esc(go[1])}</button>` : ''}<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}">Feito</button></span>` : ''}</span>`;
+        }).join('');
+    }
+
+    function playHtml(item, group) {
+        let text = item.text;
+        const who = item.seat !== null ? findPlayerBySeat(item.seat) : null;
+        const combat = COMBAT_LINE.test(text);
+        // o cabecalho do turno ja diz quem jogou
+        if (who && group && item.seat === group.owner && text.startsWith(who.nickname + ' ')) text = text.slice(who.nickname.length + 1);
+        else if (who && group && item.seat === group.owner && text.startsWith(who.nickname + ': ')) text = text.slice(who.nickname.length + 2);
+        if (combat) text = text.slice('Combate: '.length);
+        text = text.charAt(0).toUpperCase() + text.slice(1);
+        const info = counterOf(item);
+        const trigger = triggerOf(item);
+        const marks = (item.marks || []).slice(0, 8).map((mark, index) => mark.image
+            ? `<img class="bt-pic is-mark${!IS_SPECTATOR && Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" loading="lazy" data-big="${esc(bigOf(mark.image))}">`
+            : `<span class="bt-pic is-mark is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
+        const unread = (item.unread || []).length
+            ? `<details class="bt-unread"><summary>${UI.icon('book-open')}Texto que o bot não aplicou (confira)</summary>${item.unread.map(line => `<p>${esc(line)}</p>`).join('')}</details>` : '';
+        const pic = item.image
+            ? `<img class="bt-pic is-play" src="${esc(item.image)}" alt="" loading="lazy" data-big="${esc(bigOf(item.image))}">`
+            : `<span class="bt-pic is-play is-blank">${UI.icon(combat ? 'sword' : (isProblem(item) ? 'warning' : 'robot'))}</span>`;
+        const again = isLastCombat(item) ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver a conta deste combate</button>` : '';
+        const tags = tagsHtml(item);
+        // gatilho aplicado: a frase da carta, para dar para conferir o que o bot leu
+        const why = trigger && trigger.applied && trigger.text ? `<small class="bt-trig">${esc(trigger.text)}</small>` : '';
+        return `<li class="bt-play${combat ? ' is-combat' : ''}${isProblem(item) ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}${info ? ' is-counter' : ''}${counterMine(item) ? ' is-mine' : ''}${item.countered ? ' is-countered' : ''}">
+            ${pic}
+            <span class="bt-play-tx">${tags ? `<span class="bt-tags">${tags}</span>` : ''}<span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon(info ? 'prohibit' : 'arrow-right')}${marks}</span>` : ''}${why}${todoHtml(item, false)}${unread}${again}</span></li>`;
+    }
+
+    const FEED_SIZE = 40;   // quantas linhas o servidor manda (engine/bot/actions.py)
+
+    function playsHtml() {
+        const seat = playsBox.seat;
+        const turns = playTurns(seat);
+        const bots = gameState.players.filter(player => isBotSeat(player.seat_position));
+        const tabs = bots.length > 1 ? `<div class="bt-tabs" role="tablist" aria-label="De qual bot">
+            <button type="button" role="tab" aria-selected="${seat === null}" class="${seat === null ? 'is-on' : ''}" data-seat="">Todos</button>
+            ${bots.map(player => `<button type="button" role="tab" aria-selected="${seat === player.seat_position}" class="${seat === player.seat_position ? 'is-on' : ''}" data-seat="${player.seat_position}">${avatarHtml(player, 'xs')}<span>${esc(String(player.nickname).replace(/^Bot\s+/i, ''))}</span></button>`).join('')}
+        </div>` : '';
+        const pending = pendingTodo();
+        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão${pending.length > 1 ? `<button type="button" class="bt-link" data-bt="done-all">${UI.icon('check')}Tudo feito</button>` : ''}</h4>
+            ${pending.map(item => `<div class="bt-pending-row">${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : ''}<span class="bt-pending-tx">${todoHtml(item, true)}<small>Turno ${item.turn} · ${esc(item.card || item.text.slice(0, 60))}</small></span></div>`).join('')}</div>` : '';
+        const body = turns.length ? turns.map(group => {
+            const owner = group.owner !== null ? findPlayerBySeat(group.owner) : null;
+            const mine = owner && !IS_SPECTATOR && owner.seat_position === mySeat;
+            const count = group.items.filter(item => !COMBAT_LINE.test(item.text)).length;
+            const fought = group.items.some(item => COMBAT_LINE.test(item.text));
+            return `<section class="bt-turn${Number(group.turn) === Number(gameState.turn_number) ? ' is-now' : ''}">
+                <header>${owner ? avatarHtml(owner, 'sm') : ''}<b>${owner ? (mine ? 'Sua vez' : (seat !== null && seat !== undefined && owner.seat_position !== seat ? 'Na vez de ' : '') + esc(owner.nickname)) : 'Turno'}</b><span>Turno ${group.turn}${Number(group.turn) === Number(gameState.turn_number) ? ' · agora' : ''}</span>
+                    <small>${mine ? 'o que os bots fizeram na sua vez' : plural(count, 'jogada', 'jogadas') + (fought ? ' · atacou' : '')}</small></header>
+                <ul>${group.items.map(item => playHtml(item, group)).join('')}</ul></section>`;
+        }).join('') : `<p class="bt-empty">${plays.length ? 'Este bot ainda não fez nada.' : 'Os bots ainda não fizeram nada.'}</p>`;
+        const short = (bot().feed || []).length >= FEED_SIZE && plays.filter(item => !item.control).length <= FEED_SIZE;
+        return `
+            <div class="bt-head">
+                <div class="bt-title"><div class="bt-kicker">Partida contra a máquina</div><h3>Jogadas dos bots</h3></div>
+                <button type="button" class="bt-x" data-bt="close" aria-label="Fechar">${UI.icon('x')}</button>
+            </div>
+            ${tabs}
+            <div class="bt-body">${todo}${body}
+                ${short ? `<p class="bt-plays-note">${UI.icon('info')}<span>Daqui para trás a mesa só guarda as últimas jogadas; o registro da partida tem todas.</span></p>` : ''}
+            </div>`;
+    }
+
+    function openPlays(anchor, seat) {
+        if (!bot()) return;
+        if (playsBox) { closePlays(); return; }
+        closeBots();
+        hideContextMenu();
+        const root = document.createElement('div');
+        root.className = 'bt-panel is-plays';
+        root.id = 'btPlays';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-label', 'Jogadas dos bots');
+        const shade = document.createElement('div');
+        shade.className = 'bt-shade';
+        shade.addEventListener('click', closePlays);
+        root.addEventListener('click', onPlaysClick);
+        playsBox = { root, shade, rect: anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null, seat: seat === undefined ? null : seat };
+        document.body.appendChild(shade);
+        document.body.appendChild(root);
+        paintPlays();
+        paintDock();
+    }
+
+    function closePlays() {
+        if (!playsBox) return;
+        playsBox.root.remove();
+        playsBox.shade.remove();
+        playsBox = null;
+        paintDock();
+    }
+
+    // Abre para cima do botao que chamou (ele fica embaixo, na faixa da mao) ou para baixo, o que couber
+    function placePop(box) {
+        const root = box.root;
         const sheet = sheetMode();
         root.classList.toggle('is-sheet', sheet);
-        botsBox.shade.classList.toggle('is-sheet', sheet);
+        box.shade.classList.toggle('is-sheet', sheet);
         if (sheet) {
             root.style.left = root.style.top = '';
             return;
         }
-        const rect = botsBox.rect;
-        // Abre para cima do botao (ele fica embaixo, na faixa da mao) ou para baixo, o que couber
+        const rect = box.rect;
         const width = root.offsetWidth || 420;
         const height = root.offsetHeight || 500;
         const left = rect ? rect.left + rect.width / 2 - width / 2 : window.innerWidth - width - 12;
@@ -693,14 +1153,40 @@ const BT = (function () {
         root.style.top = Math.round(top) + 'px';
     }
 
-    function onBotsClick(e) {
+    function paintPlays() {
+        if (!playsBox) return;
+        if (!bot() || !playing()) { closePlays(); return; }
+        const root = playsBox.root;
+        const html = playsHtml();
+        if (root.dataset.sig !== html) {
+            const body = root.querySelector('.bt-body');
+            const scroll = body ? body.scrollTop : 0;
+            const opened = [...root.querySelectorAll('details[open]')].map(el => el.closest('li') ? el.closest('li').innerText.slice(0, 80) : '');
+            root.dataset.sig = html;
+            root.innerHTML = html;
+            root.querySelectorAll('details').forEach(el => { if (el.closest('li') && opened.includes(el.closest('li').innerText.slice(0, 80))) el.open = true; });
+            const again = root.querySelector('.bt-body');
+            if (again) again.scrollTop = scroll;
+        }
+        placePop(playsBox);
+    }
+
+    function onPlaysClick(e) {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
-        if (el.dataset.speed) setSpeed(el.dataset.speed);
-        else if (el.dataset.bt === 'close') closeBots();
-        else if (el.dataset.bt === 'pause') togglePause();
-        else if (el.dataset.bt === 'pass') forcePass();
-        else if (el.dataset.bt === 'last') { closeBots(); openResult((bot() || {}).last, true); }
+        if (el.dataset.done) markDone(el.dataset.done);
+        else if (el.dataset.bt === 'done-all') plays.filter(item => (item.todo || []).length && !doneTodo.has(item.id)).forEach(item => markDone(item.id));
+        else if (el.dataset.todo === 'library') {
+            // a biblioteca inteira, para buscar a carta (a pendencia continua ate o "Feito")
+            closePlays();
+            sendAction('view_library');
+        } else if (el.dataset.seat !== undefined) {
+            playsBox.seat = el.dataset.seat === '' ? null : Number(el.dataset.seat);
+            paintPlays();
+            const body = playsBox.root.querySelector('.bt-body');
+            if (body) body.scrollTop = 0;
+        } else if (el.dataset.bt === 'close') closePlays();
+        else if (el.dataset.bt === 'last') { closePlays(); openResult((bot() || {}).last, true); }
     }
 
     // ---------------------------------------------------------------- avisos das jogadas dos bots
@@ -717,27 +1203,17 @@ const BT = (function () {
             return;
         }
         const feed = state.feed || [];
+        const news = syncPlays();
+        if (news.length) { paintDock(); paintPlays(); }
         if (seenFeed === null) {
             // Primeiro estado desta pagina: o que ja aconteceu nao e novidade
             seenFeed = new Set(feed.map(item => item.id));
             return;
         }
         const fresh = feed.filter(item => !seenFeed.has(item.id)).reverse();
-        if (!fresh.length) return;
+        if (!fresh.length) { roundTick(); return; }
         fresh.forEach(item => seenFeed.add(item.id));
-        if (!feedBox) {
-            feedBox = document.createElement('div');
-            feedBox.className = 'bt-ticker';
-            feedBox.setAttribute('role', 'log');
-            feedBox.setAttribute('aria-live', 'polite');
-            feedBox.addEventListener('click', e => {
-                const item = e.target.closest('.bt-tick');
-                if (!item) return;
-                if (e.target.closest('[data-bt="ok"]')) dropTick(item);
-                else if (!e.target.closest('details')) { dropTick(item); if (!botsBox) openBots(); }
-            });
-            document.body.appendChild(feedBox);
-        }
+        ensureTicker();
         const ms = FEED_MS[state.speed] || FEED_MS.normal;
         fresh.forEach(item => {
             // Combate resolvido tem a propria janela; comandos meus (pausar, forcar) eu ja vi acontecer
@@ -748,32 +1224,141 @@ const BT = (function () {
             // jogada do bot dentro do meu combate (resposta ao ataque, truque): o resumo do combate ja traz
             // (se ficou algo para eu fazer a mao, o aviso continua aparecendo, ao lado do painel)
             if (inMine && OFF_TURN.test(item.text || '') && Number(item.turn) === Number(last.turn) && !(item.todo || []).length && !(item.unread || []).length && !item.problem) return;
-            const mine = hitsMe(item);
-            const sticky = mine || (item.todo || []).length > 0 || item.problem;
+            const info = counterOf(item);
+            const mine = hitsMe(item) || counterMine(item);
+            const todo = (item.todo || []).length > 0;
+            const problem = isProblem(item);
+            // Nenhum aviso fica preso: o que pede algo de mim dura mais e, quando sai, continua em "A fazer"
+            const long = mine || todo || problem;
             const node = document.createElement('div');
-            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (item.problem ? ' is-problem' : '') + (sticky ? ' is-sticky' : '');
-            const marks = (item.marks || []).slice(0, 4).map(mark => mark.image
-                ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(String(mark.image).replace('/small/', '/normal/'))}">`
+            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '') + (info ? ' is-counter' : '') + (todo ? ' has-todo' : '');
+            node.dataset.id = String(item.id);
+            const marks = (item.marks || []).slice(0, 4).map((mark, index) => mark.image
+                ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}${info && index === 0 ? ' is-countered' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(bigOf(mark.image))}">`
                 : `<span class="bt-pic is-mini is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
-            const todo = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}${esc(text)}</span>`).join('');
+            const todoBits = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}<span>${esc(text)}</span></span>`).join('');
             node.innerHTML = `
-                ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(String(item.image).replace('/small/', '/normal/'))}">` : `<span class="bt-pic is-blank">${UI.icon(item.problem ? 'warning' : 'robot')}</span>`}
-                <span class="bt-tick-tx"><span>${esc(feedText(item))}</span>${marks ? `<span class="bt-marks">${marks}</span>` : ''}${todo}
-                    ${(item.unread || []).length ? `<small>${UI.icon('book-open')}Tem texto que o bot não aplica: veja em Bots.</small>` : ''}</span>
-                ${sticky ? `<button type="button" class="bt-x" data-bt="ok" aria-label="Entendi">${UI.icon('check')}</button>` : ''}`;
+                ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : `<span class="bt-pic is-blank">${UI.icon(problem ? 'warning' : (combatLine ? 'sword' : (info ? 'prohibit' : 'robot')))}</span>`}
+                <span class="bt-tick-tx">${info ? counterHtml(item) : `<span>${richText(feedText(item))}</span>`}${marks ? `<span class="bt-marks">${info ? UI.icon('prohibit') : ''}${marks}</span>` : ''}${todoBits}
+                    ${(item.todo || []).length > 1 ? `<small class="bt-more">e mais ${item.todo.length - 1}: toque para ver</small>` : ''}
+                    ${(item.unread || []).length ? `<small>${UI.icon('book-open')}Tem texto que o bot não aplica: toque para ver.</small>` : ''}</span>
+                ${long ? `<button type="button" class="bt-x" data-bt="ok" aria-label="${todo ? 'Feito' : 'Entendi'}" title="${todo ? 'Já fiz' : 'Entendi'}">${UI.icon('check')}</button>` : ''}`;
             feedBox.appendChild(node);
-            if (!sticky) setTimeout(() => dropTick(node), ms + ((item.unread || []).length ? 2500 : 0));
+            setTimeout(() => dropTick(node), long ? Math.round(ms * 2.3) : ms + ((item.unread || []).length ? 2500 : 0));
+            glowPlay(item);
         });
-        placeTicker(fresh.length ? fresh[fresh.length - 1].seat : null);
-        // Nunca mais que dois na tela: tres ja alcancam o cabecalho do assento: os mais antigos que somem sozinhos saem primeiro
-        let extra = feedBox.children.length - 2;
-        [...feedBox.children].forEach(node => {
-            if (extra > 0 && !node.classList.contains('is-sticky')) { node.remove(); extra -= 1; }
-        });
-        [...feedBox.children].forEach(node => {
-            if (extra > 0) { node.remove(); extra -= 1; }
-        });
+        trimTicker(fresh.length ? fresh[fresh.length - 1].seat : null);
+        roundTick();
+    }
+
+    function ensureTicker() {
+        if (!feedBox) {
+            feedBox = document.createElement('div');
+            feedBox.className = 'bt-ticker';
+            feedBox.setAttribute('role', 'log');
+            feedBox.setAttribute('aria-live', 'polite');
+            feedBox.addEventListener('click', e => {
+                const item = e.target.closest('.bt-tick');
+                if (!item) return;
+                if (e.target.closest('[data-bt="ok"]')) {
+                    // "feito": a pendencia sai tambem do botao "A fazer"
+                    if (item.querySelector('.bt-todo') && item.dataset.id) markDone(item.dataset.id);
+                    dropTick(item);
+                } else if (!e.target.closest('details')) { dropTick(item); if (!playsBox) openPlays(); }
+            });
+            document.body.appendChild(feedBox);
+        }
+    }
+
+    // Nunca mais que dois avisos na tela (tres ja alcancam o cabecalho do assento): sai sempre o mais
+    // velho. O que e novo sempre aparece; o que saiu continua em "Jogadas" (e em "A fazer", se pedia algo).
+    function trimTicker(seat) {
+        if (!feedBox) return;
+        placeTicker(seat);
+        while (feedBox.children.length > 2) feedBox.firstElementChild.remove();
         placeTicker(null);
+    }
+
+    // A vez voltou para mim: um aviso so com o resumo do que os bots fizeram enquanto eu esperava
+    function roundTick() {
+        const state = bot();
+        if (!state || IS_SPECTATOR || !canAct()) return;
+        const mine = isMyTurn();
+        const turn = Number(gameState.turn_number);
+        const player = me();
+        if (wasMine === null) {
+            // primeiro estado desta pagina: nada a resumir
+            wasMine = mine;
+            if (mine) myTurnSeen = turn;
+            lifeAtPass = player ? Number(player.life) : null;
+            return;
+        }
+        if (wasMine && !mine && player) lifeAtPass = Number(player.life);
+        if (!wasMine && mine && turn !== myTurnSeen) {
+            const since = plays.filter(item => !item.control && item.turn > myTurnSeen && item.turn < turn);
+            const by = {};
+            since.forEach(item => {
+                if (item.seat === null || COMBAT_LINE.test(item.text)) return;
+                by[item.seat] = (by[item.seat] || 0) + 1;
+            });
+            const hit = since.filter(item => COMBAT_LINE.test(item.text) && player && item.text.includes(' atacou ' + player.nickname + '.')).length;
+            const parts = Object.keys(by).map(seat => { const who = findPlayerBySeat(Number(seat)); return who ? `${esc(who.nickname)} <b>${by[seat]}</b>` : ''; }).filter(Boolean);
+            const life = player && lifeAtPass !== null && Number(player.life) !== lifeAtPass ? `Sua vida: <b>${lifeAtPass}</b> ${UI.icon('arrow-right')} <b class="${Number(player.life) < lifeAtPass ? 'is-down' : ''}">${Number(player.life)}</b>` : '';
+            if (since.length && (parts.length || hit)) {
+                ensureTicker();
+                const node = document.createElement('div');
+                node.className = 'bt-tick is-round';
+                node.innerHTML = `<span class="bt-pic is-blank">${UI.icon('clock-counter-clockwise')}</span>
+                    <span class="bt-tick-tx"><span><b>Enquanto você esperava</b></span>
+                        <span class="bt-round">${parts.length ? 'Jogadas: ' + parts.join(' · ') : ''}${hit ? `${parts.length ? '<br>' : ''}${plural(hit, 'ataque', 'ataques')} em você` : ''}${life ? '<br>' + life : ''}</span>
+                        <small>${UI.icon('cursor-click')}Toque para rever turno a turno.</small></span>`;
+                feedBox.appendChild(node);
+                setTimeout(() => dropTick(node), 9000);
+                trimTicker(mySeat);
+            }
+        }
+        if (mine) myTurnSeen = turn;
+        wasMine = mine;
+    }
+
+    // ---------------------------------------------------------------- destaque na mesa: a carta que o bot jogou e o alvo
+    // O aviso diz o nome; a mesa mostra ONDE: a carta que acabou de entrar pisca com contorno amarelo e
+    // o alvo fica com contorno tracejado (vermelho quando e carta minha). Some sozinho em poucos segundos.
+    const glow = new Map();   // id da carta em campo -> { cls, until }
+
+    function glowPlay(item) {
+        const ms = 4500;
+        const combat = COMBAT_LINE.test(item.text || '');
+        const seat = item.seat === null || item.seat === undefined ? null : Number(item.seat);
+        let card = '';
+        if (!combat && !item.countered && !counterOf(item)) {
+            if (item.card_id) card = String(item.card_id);
+            else if (item.card && seat !== null) {
+                // (o servidor manda o nome: entre copias iguais, a que entrou por ultimo e ainda nao esta marcada)
+                const same = fieldOf(seat).filter(one => one.name === item.card && !glow.has(String(one.id)));
+                if (same.length) card = String(same[same.length - 1].id);
+            }
+            if (card) glow.set(card, { cls: ['bt-just'], until: Date.now() + ms });
+        }
+        (item.marks || []).forEach(mark => {
+            if (!mark.id || String(mark.id) === card) return;
+            // combate entre bots: as marcas sao os atacantes; nos outros casos, o alvo do efeito
+            const mine = !IS_SPECTATOR && Number(mark.seat) === mySeat;
+            glow.set(String(mark.id), { cls: combat ? ['bt-just'] : (mine ? ['bt-hit', 'bt-hit-mine'] : ['bt-hit']), until: Date.now() + ms + 1500 });
+        });
+        paintGlow();
+        setTimeout(paintGlow, ms + 60);
+        setTimeout(paintGlow, ms + 1560);
+    }
+
+    function paintGlow() {
+        const now = Date.now();
+        document.querySelectorAll('.card.bt-just, .card.bt-hit').forEach(el => el.classList.remove('bt-just', 'bt-hit', 'bt-hit-mine'));
+        glow.forEach((info, id) => {
+            if (info.until <= now) { glow.delete(id); return; }
+            const el = fieldCardEl(id);
+            if (el) info.cls.forEach(cls => el.classList.add(cls));
+        });
     }
 
     // Os avisos aparecem no assento do bot que jogou (canto de baixo, sobre o fim da fileira de
@@ -819,10 +1404,7 @@ const BT = (function () {
         feedBox.style.right = right + 'px';
         feedBox.style.bottom = bottom + 'px';
         // Medido, e nao presumido: se a pilha de avisos alcanca o cabecalho do assento, os mais antigos saem
-        while (feedBox.children.length > 1 && feedBox.offsetHeight > spot.room) {
-            const nodes = [...feedBox.children];
-            (nodes.find(node => !node.classList.contains('is-sticky')) || nodes[0]).remove();
-        }
+        while (feedBox.children.length > 1 && feedBox.offsetHeight > spot.room) feedBox.firstElementChild.remove();
     }
 
     function dropTick(node) {
@@ -1165,7 +1747,7 @@ const BT = (function () {
             ${picHtml(unit)}
             <div class="bt-unit-tx">
                 <b>${unit.commander ? UI.icon('crown') : ''}${esc(unit.name)}</b>
-                <span class="bt-kws">${kwHtml(unit) || '<i class="bt-kw is-none">sem palavra-chave de combate</i>'}</span>
+                <span class="bt-kws">${kwHtml(unit)}${options.note || ''}</span>
                 ${ptNoteHtml(unit)}
             </div>
             <button type="button" class="bt-ptbtn${editing ? ' is-on' : ''}${unit.ptNote ? ' is-guess' : ''}" data-act="edit" data-id="${esc(unit.id)}" title="${unit.ptNote ? esc('O número é palpite (' + unit.ptNote.split(':')[0] + '). Clique e ponha o valor certo.') : 'Poder/resistência. Clique para ajustar à mão (efeitos que a mesa não conhece).'}">${ptHtml(unit)}${UI.icon('pencil-simple')}</button>
@@ -1270,14 +1852,18 @@ const BT = (function () {
                         ${ptHtml(blocker)}</button>`;
                 }).join('') : `<p class="bt-empty">Você não tem outra criatura no campo para bloquear.</p>`) + `</div>`;
             }
-            const side = `<button type="button" class="bt-add${picking ? ' is-on' : ''}" data-act="pick" data-atk="${esc(attacker.id)}" ${free.length || picking ? '' : 'disabled'}>${UI.icon(picking ? 'caret-up' : 'shield')}<span>${group.length ? 'Mais um' : 'Bloquear'}</span></button>`;
+            // Sem criatura minha nao ha o que escolher: a linha fica so com o atacante e o dano que passa.
+            // Atacante sem bloqueio: o "passa: voce leva N" vai na propria linha (com muitos atacantes o painel fica na metade)
+            const side = view.mine.length ? `<button type="button" class="bt-add${picking ? ' is-on' : ''}" data-act="pick" data-atk="${esc(attacker.id)}" ${free.length || picking ? '' : 'disabled'}>${UI.icon(picking ? 'caret-up' : 'shield')}<span>${group.length ? 'Mais um' : 'Bloquear'}</span></button>` : '';
+            const note = group.length ? '' : verdict;
+            if (!group.length) verdict = '';
             return `<li class="bt-atk${group.length ? ' is-blocked' : ''}">
-                ${unitRow(attacker, fight.units[attacker.id], { side })}
+                ${unitRow(attacker, fight.units[attacker.id], { side, note })}
                 ${chips ? `<div class="bt-chips">${chips}</div>` : ''}
                 ${group.filter(blocker => fight.editing === blocker.id).map(blocker => ptEditor(blocker, fight.units[blocker.id])).join('')}
                 ${group.filter(blocker => blocker.ptNote).map(blocker => `<p class="bt-fine is-guess">${UI.icon('warning')}<span><b>${esc(blocker.name)}</b>: ${esc(blocker.ptNote)}. Enquanto o número for palpite, a conta não a dá por morta por dano.</span></p>`).join('')}
                 ${problem ? `<p class="bt-warn">${UI.icon('warning')}<span>${esc(problem.replace(/\.$/, ''))}. Do jeito que está, esse bloqueio não vale: escolha mais uma criatura ou tire esta. Se um efeito seu permite, confirme assim mesmo.</span></p>` : ''}
-                <div class="bt-verdicts">${verdict}</div>
+                ${verdict ? `<div class="bt-verdicts">${verdict}</div>` : ''}
                 ${chooser}
             </li>`;
         }).join('');
@@ -2017,6 +2603,11 @@ const BT = (function () {
         mine.className = 'bt-end-acts';
         mine.innerHTML = soloActionsHtml();
         acts.parentNode.insertBefore(mine, acts);
+        if (againAt && Date.now() - againAt < 8000) {
+            // vim do "Jogar de novo" do cartao de eliminado: a partida nova abre sem mais um clique
+            const form = mine.querySelector('form.bt-again');
+            if (form) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+        }
     }
 
     // A linha "Encerrar a partida" da janela de configuracoes fala em "mesa inteira" e "para todos":
@@ -2031,6 +2622,17 @@ const BT = (function () {
         const row = button.closest('.settings-row');
         const note = row ? row.querySelector('small') : null;
         if (note) note.textContent = 'Termina a partida contra a máquina, sem vencedor. A mesa pede confirmação antes.';
+    }
+
+    // "Jogar de novo" do cartao de eliminado: encerra esta partida (ja nao ha o que jogar nela) e, quando
+    // a mesa confirma o encerramento, pede a partida nova ao servidor (o mesmo "de novo" da tela de fim).
+    let againAt = 0;
+    function againNow() {
+        if (againAt && Date.now() - againAt < 8000) return;
+        againAt = Date.now();
+        sendAction('close_game');
+        paintOut();
+        setTimeout(paintOut, 8100);
     }
 
     // Fui eliminado (vida, ou 21 de um comandante) e ainda ha mais de um bot vivo: ninguem venceu, os bots
@@ -2055,6 +2657,7 @@ const BT = (function () {
                 if (!el || el.disabled) return;
                 if (el.dataset.out === 'undo') undoLast();
                 else if (el.dataset.out === 'close') soloClose();
+                else if (el.dataset.out === 'again') againNow(el);
             });
             document.body.appendChild(box);
         }
@@ -2062,11 +2665,12 @@ const BT = (function () {
             <div class="bt-start-ico">${UI.icon('skull')}</div>
             <div class="bt-start-tx">
                 <b>Você foi eliminado</b>
-                <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Encerre a partida para jogar outra${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
+                <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Jogue de novo com o mesmo deck e os mesmos bots (esta partida é encerrada)${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
             </div>
             <div class="bt-start-acts">
                 ${canUndo() ? `<button type="button" class="bt-btn" data-out="undo" title="${esc(undoTip())}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>` : ''}
-                <button type="button" class="bt-btn is-main" data-out="close">${UI.icon('flag')}<span>Encerrar a partida</span></button>
+                <button type="button" class="bt-btn" data-out="close" title="Encerrar sem abrir outra partida">${UI.icon('flag')}<span>Encerrar</span></button>
+                <button type="button" class="bt-btn is-main" data-out="again" ${againAt && Date.now() - againAt < 8000 ? 'disabled' : ''} title="Encerra esta partida e abre outra com o mesmo deck e os mesmos bots">${UI.icon('arrow-clockwise')}<span>${againAt && Date.now() - againAt < 8000 ? 'Abrindo a mesa' : 'Jogar de novo'}</span></button>
             </div>`;
         if (box.dataset.sig !== html) {
             box.dataset.sig = html;
@@ -2083,6 +2687,7 @@ const BT = (function () {
             if (state && state.last && state.last.id) markLast(state.last.id);
             closeFight(true);
             closeBots();
+            closePlays();
             if (feedBox) feedBox.innerHTML = '';
             return;
         }
@@ -2103,6 +2708,7 @@ const BT = (function () {
         if (fight && fight.kind === 'result' && fight.last && state.last && state.last.id !== fight.last.id && !fight.byHand) closeFight(true);
         if (fight && fight.kind === 'result' && !state.last) closeFight(true);   // o combate foi desfeito
         if (fight && fight.busy && Date.now() - (fight.busyAt || 0) > 6000) fight.busy = false;
+        stepWatch();
         if (fight) fight.askedSig = null;   // a mesa mudou: a previa do servidor e pedida de novo
         if (feedBox && feedBox.children.length) placeTicker(null);
         if (!fight && pendingBlock()) openBlock(false);
@@ -2131,17 +2737,22 @@ const BT = (function () {
         paintDock();
         paintStart();
         paintBots();
+        paintPlays();
         paintEnd();
         paintOut();
         soloLabels();
         soloUndoLabels();
         seatClasses();
+        seatMana();
+        stripNames();
         paintWho();
         if (fight && !minimized) paintFight();
         markField();
         showFeed();
+        if (glow.size) paintGlow();
         // Enquanto um ataque espera os meus bloqueios, os avisos de jogada saem da frente dos atacantes
-        if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock());
+        // (e, eliminado, do cartao "Voce foi eliminado")
+        if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock() || humanOut());
     });
 
     const handleMessageBase = handleMessage;
@@ -2173,14 +2784,15 @@ const BT = (function () {
     // Teclas, antes dos atalhos da mesa: Esc recolhe/fecha, Enter confirma. Com um painel de combate
     // aberto os atalhos do jogo nao valem (nada acontece na mesa por engano no meio do combate).
     document.addEventListener('keydown', function (e) {
-        if ((!fight || minimized) && !botsBox) return;
+        if ((!fight || minimized) && !botsBox && !playsBox) return;
         if (cfDialogNow) return;
         const field = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
         if (field && !field.closest('.bt-panel')) return;
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            if (botsBox) closeBots();
+            if (playsBox) closePlays();
+            else if (botsBox) closeBots();
             else if (fight.kind !== 'result') minimize();
             else closeFight();
             return;
@@ -2197,11 +2809,13 @@ const BT = (function () {
 
     document.addEventListener('mousedown', function (e) {
         if (botsBox && !sheetMode() && !botsBox.root.contains(e.target) && !e.target.closest('#btDock, .cf-dialog')) closeBots();
+        if (playsBox && !sheetMode() && !playsBox.root.contains(e.target) && !e.target.closest('#btDock, .cf-dialog, .bt-ticker')) closePlays();
     }, true);
 
     window.addEventListener('resize', function () {
         paintDock();
         paintBots();
+        paintPlays();
         if (fight && !minimized) paintFight();
     });
 
@@ -2222,8 +2836,14 @@ const BT = (function () {
             tile.innerHTML = UI.icon('robot') + '<span>Bots</span>';
             tile.addEventListener('click', () => { TQ.closeSheet(); openBots(); });
             grid.insertBefore(tile, grid.firstChild);
+            const seen = document.createElement('button');
+            seen.type = 'button';
+            seen.className = 'tq-tile is-bots is-plays';
+            seen.innerHTML = UI.icon('clock-counter-clockwise') + '<span>Jogadas dos bots</span>';
+            seen.addEventListener('click', () => { TQ.closeSheet(); openPlays(); });
+            grid.insertBefore(seen, tile.nextSibling);
         };
     }
 
-    return { openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();
