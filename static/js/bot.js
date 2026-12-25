@@ -1069,6 +1069,8 @@ const BT = (function () {
             <span class="bt-play-tx">${tags ? `<span class="bt-tags">${tags}</span>` : ''}<span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon(info ? 'prohibit' : 'arrow-right')}${marks}</span>` : ''}${why}${todoHtml(item, false)}${unread}${again}</span></li>`;
     }
 
+    const FEED_SIZE = 40;   // quantas linhas o servidor manda (engine/bot/actions.py)
+
     function playsHtml() {
         const seat = playsBox.seat;
         const turns = playTurns(seat);
@@ -1086,11 +1088,11 @@ const BT = (function () {
             const count = group.items.filter(item => !COMBAT_LINE.test(item.text)).length;
             const fought = group.items.some(item => COMBAT_LINE.test(item.text));
             return `<section class="bt-turn${Number(group.turn) === Number(gameState.turn_number) ? ' is-now' : ''}">
-                <header>${owner ? avatarHtml(owner, 'sm') : ''}<b>${owner ? esc(mine ? 'Sua vez' : owner.nickname) : 'Turno'}</b><span>Turno ${group.turn}${Number(group.turn) === Number(gameState.turn_number) ? ' · agora' : ''}</span>
+                <header>${owner ? avatarHtml(owner, 'sm') : ''}<b>${owner ? (mine ? 'Sua vez' : (seat !== null && seat !== undefined && owner.seat_position !== seat ? 'Na vez de ' : '') + esc(owner.nickname)) : 'Turno'}</b><span>Turno ${group.turn}${Number(group.turn) === Number(gameState.turn_number) ? ' · agora' : ''}</span>
                     <small>${mine ? 'o que os bots fizeram na sua vez' : plural(count, 'jogada', 'jogadas') + (fought ? ' · atacou' : '')}</small></header>
                 <ul>${group.items.map(item => playHtml(item, group)).join('')}</ul></section>`;
         }).join('') : `<p class="bt-empty">${plays.length ? 'Este bot ainda não fez nada.' : 'Os bots ainda não fizeram nada.'}</p>`;
-        const short = (bot().feed || []).length >= 14 && plays.filter(item => !item.control).length <= 14;
+        const short = (bot().feed || []).length >= FEED_SIZE && plays.filter(item => !item.control).length <= FEED_SIZE;
         return `
             <div class="bt-head">
                 <div class="bt-title"><div class="bt-kicker">Partida contra a máquina</div><h3>Jogadas dos bots</h3></div>
