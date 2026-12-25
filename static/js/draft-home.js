@@ -103,7 +103,7 @@
     }
     function summary() {
         put($('[data-r="pack"]'), '<div class="dpack"><div class="dpack-top"></div><div class="dpack-body">' + (art() ? '<img src="' + esc(art()) + '" alt="">' : '<span class="dpack-mark">' + icon(D.KIND_ICONS[kind()] || 'cards-three') + '</span>') +
-            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + packs() + ' pacotes para cada um</div></div>');
+            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + packs() + ' pacotes</div></div>');
         put($('[data-r="problem"]'), problem() ? '<p class="small muted m0">' + problem() + '</p>' : '');
         $('[type="submit"]').disabled = !!problem();
     }

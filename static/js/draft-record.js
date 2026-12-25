@@ -4,12 +4,20 @@
     const D = window.Draft, esc = D.esc, icon = D.icon, put = D.put;
     const root = document.getElementById('draft-record');
     const record = JSON.parse(document.getElementById('draft-data').textContent);
-    const seats = record.seats.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || a.position - b.position);
-    let at = Math.max(0, seats.findIndex(seat => record.me && seat.position === record.me.position)), view = 'picks';
+    // Torneio em andamento: so o proprio lugar tem o que mostrar
+    const seats = record.seats.filter(seat => record.open !== false || seat.position === record.mine).sort((a, b) => (a.place || 99) - (b.place || 99) || a.position - b.position);
+    let at = Math.max(0, seats.findIndex(seat => seat.position === record.mine)), view = 'picks';
     seats.forEach(seat => { D.remember(seat.picks); if (seat.deck) { D.remember(seat.deck.main); D.remember(seat.deck.side); } });
 
-    const place = seat => seat.place ? seat.place + 'º lugar' : 'Sem colocação';
+    const place = seat => seat.place ? seat.place + 'º lugar' : '';
     const score = seat => seat.wins == null ? '' : ', ' + seat.wins + (seat.wins === 1 ? ' vitória' : ' vitórias') + (seat.losses ? ' e ' + seat.losses + (seat.losses === 1 ? ' derrota' : ' derrotas') : '');
+
+    function look(token) {
+        const card = D.cards.get(token);
+        if (!card) return;
+        const others = (card.seen || []).filter(name => name !== card.name);
+        D.zoom(card, [], others.length ? 'Ficaram no pacote: ' + others.map(name => name.split(' // ')[0]).join(', ') + '.' : '');
+    }
 
     function picks(seat) {
         if (!seat.picks || !seat.picks.length) return '<div class="empty">' + icon('eye-slash') + '<h3>As escolhas de ' + esc(seat.nickname) + ' aparecem quando o torneio acabar</h3></div>';
@@ -26,7 +34,7 @@
         const seen = new Map();
         list.forEach(card => { const key = String(card.id || card.name); if (seen.has(key)) seen.get(key).qty++; else seen.set(key, { card: card, qty: 1 }); });
         return [...seen.values()].map(({ card, qty }) => '<div class="d-row" data-card="' + esc(card.token) + '" tabindex="0" role="button"><span class="d-row-art">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="" loading="lazy">' : '') +
-            '</span><span class="d-row-name">' + (qty > 1 ? qty + 'x ' : '') + esc(card.name) + '</span><span class="d-row-cost">' + UI.mana(String(card.mana_cost || '').split('//')[0]) + '</span></div>').join('');
+            '</span><span class="d-row-name">' + (qty > 1 ? qty + 'x ' : '') + esc(D.short(card)) + '</span><span class="d-row-cost">' + UI.mana(String(card.mana_cost || '').split('//')[0]) + '</span></div>').join('');
     }
     function deck(seat) {
         if (!seat.deck) return '<div class="empty">' + icon('eye-slash') + '<h3>O deck de ' + esc(seat.nickname) + ' aparece quando o torneio acabar</h3></div>';
@@ -38,8 +46,9 @@
             (side.length ? '<details><summary><b>Ficaram fora: ' + side.length + '</b></summary><br>' + lines(side.slice().sort(D.byCost)) + '</details>' : '') + '</aside></div>';
     }
     function paint() {
+        if (!seats.length) { put(root, '<div class="empty panel">' + icon('eye-slash') + '<h3>As escolhas e os decks aparecem quando o torneio acabar</h3></div>'); return; }
         const seat = seats[at];
-        put(root, '<div class="dr-who" role="group" aria-label="Jogador">' + seats.map((s, i) => '<button type="button" data-seat="' + i + '" class="' + (s.place === 1 ? 'is-first' : '') + '" aria-pressed="' + (i === at) + '">' + UI.avatar(s, 'sm') + '<span><b>' + esc(s.nickname) + '</b><small>' + place(s) + '</small></span></button>').join('') + '</div>' +
+        put(root, (seats.length < 2 ? '' : '<div class="dr-who" role="group" aria-label="Jogador">' + seats.map((s, i) => '<button type="button" data-seat="' + i + '" class="' + (s.place === 1 ? 'is-first' : '') + '" aria-pressed="' + (i === at) + '">' + UI.avatar(s, 'sm') + '<span><b>' + esc(s.nickname) + '</b><small>' + place(s) + '</small></span></button>').join('') + '</div>') +
             '<div class="row row-between row-wrap" style="margin-bottom:20px"><div><h2>' + esc(seat.nickname) + '</h2><span class="muted">' + place(seat) + score(seat) + '</span></div><div class="d-seg"><button type="button" data-view="picks" aria-pressed="' + (view === 'picks') + '">Escolhas</button><button type="button" data-view="deck" aria-pressed="' + (view === 'deck') + '">Deck</button></div></div>' +
             (view === 'picks' ? picks(seat) : deck(seat)));
     }
@@ -48,8 +57,8 @@
         if (!el) return;
         if (el.dataset.seat) { at = Number(el.dataset.seat); paint(); }
         else if (el.dataset.view) { view = el.dataset.view; paint(); }
-        else D.zoom(D.cards.get(el.dataset.card), []);
+        else look(el.dataset.card);
     });
-    root.addEventListener('keydown', event => { const el = event.target; if (event.key === 'Enter' && el.dataset.card && el.tagName === 'DIV') D.zoom(D.cards.get(el.dataset.card), []); });
+    root.addEventListener('keydown', event => { const el = event.target; if (event.key === 'Enter' && el.dataset.card && el.tagName === 'DIV') look(el.dataset.card); });
     paint();
 })();

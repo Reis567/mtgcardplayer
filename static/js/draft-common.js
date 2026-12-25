@@ -27,11 +27,13 @@
         return text + (card.image ? '<img src="' + esc(card.image) + '" alt="' + esc(card.name) + '" draggable="false" onerror="this.remove()">' : '');
     }
 
+    const short = card => String(card.name || '').split(' // ')[0];
+
     /* ---------- Grupos: por custo, cor, tipo ou ordem de escolha ---------- */
     const GROUPS = {
         cost: {
             label: 'Custo', keys: ['1', '2', '3', '4', '5', '6', 'land'],
-            names: { 1: '0 e 1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6 ou mais', land: 'Terrenos' },
+            names: { 1: 'Custo 0-1', 2: 'Custo 2', 3: 'Custo 3', 4: 'Custo 4', 5: 'Custo 5', 6: 'Custo 6+', land: 'Terrenos' },
             of: card => isLand(card) ? 'land' : String(Math.min(6, Math.max(1, Math.floor(card.cmc || 0)))),
         },
         color: {
@@ -69,7 +71,7 @@
     function curve(list) {
         const buckets = group(list.filter(card => !isLand(card)), 'cost').slice(0, 6);
         const top = Math.max(4, ...buckets.map(b => b.cards.length));
-        return '<div class="d-curve" role="img" aria-label="Curva de mana: ' + buckets.map(b => b.cards.length + ' de custo ' + b.name).join(', ') + '">' +
+        return '<div class="d-curve" role="img" aria-label="Curva de mana: ' + buckets.map(b => b.cards.length + ' de ' + b.name.toLowerCase()).join(', ') + '">' +
             buckets.map(b => '<span class="d-curve-col"><b>' + (b.cards.length || '') + '</b><i style="height:' + Math.round(b.cards.length / top * 100) + '%"></i><small>' +
                 (b.key === '1' ? '0-1' : b.key === '6' ? '6+' : b.key) + '</small></span>').join('') + '</div>';
     }
@@ -121,7 +123,13 @@
         }
         const faces = [card.image_large || card.image, card.back_image].filter(Boolean);
         if (!faces.length) return;
-        box.innerHTML = faces.map(src => '<img src="' + esc(src) + '" alt="">').join('');
+        // A imagem que ja esta na tela entra na hora; a grande troca quando chegar
+        box.innerHTML = faces.map((src, i) => '<img src="' + esc(i || !card.image ? src : card.image) + '" alt="">').join('');
+        if (card.image_large && card.image_large !== card.image) {
+            const big = new Image(), target = box.firstChild;
+            big.onload = () => { if (document.contains(target)) target.src = big.src; };
+            big.src = card.image_large;
+        }
         const width = Math.min(340, (window.innerHeight - 40) / 1.394, (window.innerWidth - 40) / faces.length - 10);
         const total = width * faces.length + 12 * (faces.length - 1), height = width * 1.394;
         const r = el.getBoundingClientRect();
@@ -149,7 +157,7 @@
     document.documentElement.addEventListener('mouseleave', hidePreview);
 
     /* ---------- Carta ampliada (toque): imagem grande, verso e as acoes que a tela mandar ---------- */
-    function zoom(card, actions) {
+    function zoom(card, actions, note) {
         hidePreview();
         const before = document.activeElement;
         const el = document.createElement('div');
@@ -158,7 +166,7 @@
         el.setAttribute('aria-modal', 'true');
         el.setAttribute('aria-label', card.name);
         const large = card.image_large || card.image;
-        el.innerHTML = '<div class="d-zoom-box"><div class="d-zoom-card dc">' + face({ ...card, image: large }) + '</div>' +
+        el.innerHTML = '<div class="d-zoom-box"><div class="d-zoom-card dc">' + face({ ...card, image: large }) + '</div>' + (note ? '<p class="d-zoom-note">' + esc(note) + '</p>' : '') +
             '<div class="d-zoom-actions">' +
             (card.back_image ? '<button type="button" class="btn" data-z="flip">' + icon('arrows-clockwise') + ' Ver o verso</button>' : '') +
             (actions || []).map((a, i) => '<button type="button" class="btn ' + (a.primary ? 'btn-primary' : '') + '" data-z="' + i + '">' + icon(a.icon) + ' ' + esc(a.label) + '</button>').join('') +
@@ -199,6 +207,6 @@
 
     window.Draft = {
         esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, suggestBasics, byCost, byRarity,
-        isLand, isCreature, colorsOf, hidePreview, kindLine, KIND_ICONS, COLORS, BASICS, RARITY, touch, calm,
+        isLand, isCreature, colorsOf, hidePreview, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
     };
 })();

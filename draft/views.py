@@ -66,7 +66,6 @@ class DraftHomeView(View):
     def get(self, request):
         player = get_current_player(request)
         events = DraftEvent.objects.all()
-        # Sentado = lugar meu que eu nao abandonei
         seated = Q(places__player=player)
         going = events.filter(status__in=DraftEvent.OPEN)
         mine_ids = list(going.filter(seated).values_list('id', flat=True))
@@ -132,7 +131,9 @@ class DraftRecordView(View):
         event = get_object_or_404(DraftEvent, id=event_id)
         if event.status in (DraftEvent.WAITING, DraftEvent.CANCELLED):
             return redirect('draft_room', event_id=event.id)
-        record = service.record_for(event, get_current_player(request))
+        player = get_current_player(request)
+        record = service.record_for(event, player)
+        record['mine'] = next((seat['position'] for seat in record['seats'] if str(seat['player_id']) == str(player.id)), None)
         response = render(request, 'draft/record.html', {
             'active_page': 'draft', 'event': event, 'record': record, 'head': record['event'],
             'icon_name': KIND_ICONS.get(event.kind, 'cards-three'),

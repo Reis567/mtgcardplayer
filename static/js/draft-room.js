@@ -104,6 +104,8 @@
     }
 
     function refused(data) {
+        if (data.code === 'gone') { gone = true; showGone(); return; }
+        if (data.code === 'login') { gone = true; UI.toast('Sua sessão expirou. Entre de novo para continuar.', 'error', 4000); setTimeout(() => location.reload(), 1800); return; }
         const wasPick = !!sent;
         clearSent();
         build.inflight = ''; build.auto = false;
@@ -148,8 +150,8 @@
     // Passar para a esquerda e passar para o lugar seguinte (sentido horario, visto de cima)
     const step = () => state.direction === 'right' ? -1 : 1;
 
-    const TIMES = { 0: 'sem limite de tempo' };
-    const timeText = seconds => TIMES[seconds] || (seconds + ' segundos por escolha');
+    const TIMES = { 0: 'Sem limite de tempo' };
+    const timeText = seconds => TIMES[seconds] || ('Até ' + (seconds >= 120 && seconds % 60 === 0 ? seconds / 60 + ' minutos' : seconds + ' segundos') + ' por escolha');
 
     /* O pacote fechado: bloco chapado com a arte do tipo, a tarja e o numero */
     function wrapper(event, number, extra) {
@@ -210,7 +212,7 @@
 
     /* ==================== Escolhas ==================== */
     SKELETON.drafting = '<header class="dh"><a class="btn btn-quiet btn-icon" href="/draft/" aria-label="Sair da tela (o draft continua)" title="Sair da tela (o draft continua)">' + icon('arrow-left') + '</a>' +
-        '<div class="dh-title" data-r="title"></div><div class="dh-ring" data-r="ring"></div><div class="dh-clock" data-r="clock" hidden></div>' +
+        '<div class="dh-title" data-r="title"></div><div class="dh-ring" data-r="ring"></div><div class="dh-clock" data-r="clock" hidden></div><div class="dh-gap" data-r="gap" hidden></div>' +
         '<button type="button" class="btn dh-pool" data-do="sheet" data-r="poolbtn"></button></header>' +
         '<div class="d-bar"><i data-r="bar"></i></div>' +
         '<main class="d-main"><section class="d-pack" data-r="pack" aria-label="Pacote"></section><footer class="d-confirm" data-r="confirm"></footer></main>' +
@@ -219,7 +221,7 @@
     function drawDrafting(prev) {
         const e = state.event, pack = state.pack;
         const number = pack ? pack.number : (state.pack_number || Math.min(e.packs, 1 + Math.floor(state.pool.length / 15)));
-        put(part('title'), '<b>' + (pack ? 'Pacote ' + number + ' de ' + e.packs : esc(e.name)) + '</b><small>' + (pack ? 'Escolha ' + pack.pick + ' de ' + pack.total : D.kindLine(e)) + '</small>');
+        put(part('title'), '<b>' + (pack ? 'Pacote ' + number + ' de ' + e.packs : esc(e.name)) + '</b><small>' + (pack ? 'Escolha ' + pack.pick + ' de ' + pack.total : 'Esperando pacote') + '</small>');
         drawRing();
         drawPool();
         noticeAuto(prev);
@@ -245,7 +247,7 @@
         const last = autos.length ? autos[autos.length - 1] : null;
         const id = last ? last.token : '';
         if (seenAuto === null || !prev) { seenAuto = id; return; }
-        if (id && id !== seenAuto) UI.toast('O tempo acabou: ' + last.name + ' foi para a sua pilha.', 'info', 4500);
+        if (id && id !== seenAuto) UI.toast('O tempo acabou: ' + D.short(last) + ' foi para a sua pilha.', 'info', 4500);
         seenAuto = id;
     }
 
@@ -312,7 +314,7 @@
             // A rara ocupa o primeiro lugar e vira por ultimo; as outras viram de tras para a frente
             const wait = rare && i < 3 ? last * 55 + 420 + i * 260 : (last - i) * 55;
             return '<button type="button" class="dc ' + (rare ? 'is-rare' : '') + '" role="option" aria-selected="false" data-card="' + esc(card.token) + '" data-pick="' + esc(card.token) + '" aria-label="' + esc(card.name) + ', ' + (D.RARITY[card.rarity] || '') + '"' +
-                (dealing ? ' style="--wait:' + wait + 'ms"' : '') + '>' + D.face(card) + (dealing ? '<span class="dc-back">' + icon(D.KIND_ICONS[state.event.kind] || 'cards-three') + '</span>' : '') +
+                (dealing ? ' style="--wait:' + wait + 'ms"' : '') + '>' + D.face(card) + (dealing ? '<span class="dc-back">' + icon('cards-three') + '</span>' : '') +
                 (card.back_image ? '<span class="dc-two" title="Tem verso">' + icon('arrows-clockwise') + '</span>' : '') + '</button>';
         }).join('') + '</div>');
         host.scrollTop = 0;
@@ -336,16 +338,16 @@
         if (!grid) return;
         const n = grid.children.length, small = window.innerWidth <= 760;
         const gap = small ? 10 : 14, W = host.clientWidth - (small ? 24 : 40), H = host.clientHeight - (small ? 24 : 32);
-        if (small) { const cols = Math.min(wide, n); grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--w:' + Math.min(230, Math.floor((W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px'; return; }
-        const min = 172, max = 270;
+        if (small) { const cols = Math.min(wide, n); grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--cw:' + Math.min(230, Math.floor((W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px'; return; }
+        const min = 158, fair = 190, max = 270;
         let best = { w: 0, cols: 1 };
         for (let cols = 1; cols <= n; cols++) {
             const rows = Math.ceil(n / cols);
             const w = Math.min(max, (W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows) / 1.394);
             if (w > best.w + .5) best = { w: w, cols: cols };
         }
-        if (best.w < min) { best.cols = Math.max(1, Math.floor((W + gap) / (min + gap))); best.w = Math.min(max, (W - gap * (best.cols - 1)) / best.cols); }
-        grid.style.cssText = '--n:' + n + ';--cols:' + best.cols + ';--w:' + Math.floor(best.w) + 'px;--gap:' + gap + 'px';
+        if (best.w < min) { best.cols = Math.max(1, Math.round((W + gap) / (fair + gap))); best.w = Math.min(max, (W - gap * (best.cols - 1)) / best.cols); }
+        grid.style.cssText = '--n:' + n + ';--cols:' + best.cols + ';--cw:' + Math.floor(best.w) + 'px;--gap:' + gap + 'px';
     }
 
     function markSelected() {
@@ -364,9 +366,9 @@
         const card = selected && D.cards.get(selected);
         const mobile = '<button type="button" class="btn btn-icon d-cols" data-do="cols" aria-label="Mudar o tamanho das cartas" title="Mudar o tamanho das cartas">' + icon(wide === 2 ? 'magnifying-glass-minus' : 'magnifying-glass-plus') + '</button>';
         put(bar, card
-            ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(card.name) + '</b><small>' + (UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
+            ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
               '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (sent ? ' Escolhendo' : ' Escolher') + '</button>'
-            : mobile + '<p class="d-tip"><span class="for-mouse">Clique para marcar, clique duplo para escolher. Passe o mouse para ver grande.</span><span class="for-touch">Toque na carta que você quer levar.</span></p>');
+            : mobile + (state.me && state.me.auto ? '<p class="d-tip"><b>Você ficou longe e o tempo está escolhendo por você.</b> Marque uma carta para voltar.</p>' : '<p class="d-tip"><span class="for-mouse">Clique para marcar, clique duplo para escolher. Passe o mouse para ver grande.</span><span class="for-touch">Toque na carta que você quer levar.</span></p>'));
     }
 
     function select(token) {
@@ -401,7 +403,7 @@
     function row(card, extra) {
         return '<div class="d-row ' + (card.auto ? 'is-auto' : '') + '" data-card="' + esc(card.token) + '" data-look="' + esc(card.token) + '" tabindex="0" role="button" aria-label="' + esc(card.name) + '">' +
             '<span class="d-row-art">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="" loading="lazy">' : '') + '</span>' +
-            '<span class="d-row-name">' + esc(card.name) + '</span>' + (card.auto ? '<span class="d-row-auto" title="Escolhida pelo tempo">' + icon('timer') + '</span>' : '') +
+            '<span class="d-row-name">' + esc(D.short(card)) + '</span>' + (card.auto ? '<span class="d-row-auto" title="Escolhida pelo tempo">' + icon('timer') + '</span>' : '') +
             '<span class="d-row-cost">' + UI.mana(String(card.mana_cost || '').split('//')[0]) + '</span>' + (extra || '') + '</div>';
     }
     function drawPool() {
@@ -410,7 +412,7 @@
         part('poolbtn').setAttribute('aria-label', 'Ver as ' + pool.length + ' cartas que você já escolheu');
         const groups = poolBy === 'order' ? [{ key: 'o', name: 'Da última para a primeira', cards: pool.slice().reverse() }] : D.group(pool, poolBy).filter(g => g.cards.length);
         const scroll = part('pool').querySelector('.d-pool-list'), top = scroll ? scroll.scrollTop : 0;
-        const changed = put(part('pool'), '<div class="d-pool-head"><div class="row row-between"><h2>Sua pilha <span class="num dim">' + pool.length + '</span></h2>' +
+        const changed = put(part('pool'), '<div class="d-pool-head"><div class="d-pool-kind">' + D.kindLine(state.event) + '</div><div class="row row-between"><h2>Sua pilha <span class="num dim">' + pool.length + '</span></h2>' +
             '<button type="button" class="btn btn-quiet btn-icon btn-sm d-sheet-x" data-do="sheet-close" aria-label="Fechar">' + icon('x') + '</button></div>' +
             D.curve(pool) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + c.lands + '</b> terrenos</span></p>' +
             '<div class="d-seg" role="group" aria-label="Agrupar por">' + [['cost', 'Custo'], ['color', 'Cor'], ['order', 'Ordem']].map(o => '<button type="button" data-poolby="' + o[0] + '" aria-pressed="' + (poolBy === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
@@ -426,13 +428,15 @@
         const clock = $('[data-r="clock"]'), bar = $('[data-r="bar"]');
         if (!clock) return;
         const deadline = phase === 'building' ? state.build_deadline : state.pack && state.pack.deadline;
+        const gap = $('[data-r="gap"]');
+        if (gap) gap.hidden = !!deadline;
         if (!deadline) { clock.hidden = true; if (bar) bar.style.transform = 'scaleX(0)'; return; }
         const left = Math.max(0, deadline - (Date.now() + skew)), seconds = Math.ceil(left / 1000);
         clock.hidden = false;
         const text = seconds >= 60 ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : String(seconds);
         put(clock, icon('timer') + '<b class="num">' + text + '</b>');
         clock.classList.toggle('is-low', seconds <= 10);
-        if (bar && phase === 'drafting' && state.event.pick_seconds) bar.style.transform = 'scaleX(' + Math.min(1, left / 1000 / state.event.pick_seconds).toFixed(4) + ')';
+        if (bar && phase === 'drafting' && state.pack.seconds) bar.style.transform = 'scaleX(' + Math.min(1, left / 1000 / state.pack.seconds).toFixed(4) + ')';
         if (seconds === 0 && Date.now() - (tick.asked || 0) > 3000) { tick.asked = Date.now(); if (tick.zero) fetchState(); tick.zero = true; }
         if (seconds > 0) tick.zero = false;
     }
@@ -507,7 +511,7 @@
     function paintBuild() {
         if (phase !== 'building') return;
         const small = window.innerWidth <= 760;
-        const main = mainCards(), on = new Set(build.main), side = state.pool.filter(card => !on.has(card.token));
+        const server = state.build, main = mainCards(), on = new Set(build.main), side = state.pool.filter(card => !on.has(card.token));
         const lands = basicsTotal(), total = main.length + lands, missing = MIN - total, mine = me(), ready = !!(mine && mine.deck_ready);
         root.classList.toggle('is-ready', ready);
         root.dataset.tab = build.tab;
@@ -533,12 +537,12 @@
         put(part('panel'), '<div class="db-count ' + (missing > 0 ? '' : 'is-ok') + '"><b class="num">' + total + '</b><span>de 40 cartas<small>' + (missing > 0 ? (missing === 1 ? 'Falta 1' : 'Faltam ' + missing) : total > MIN ? 'Dá para jogar. Com 40, as boas aparecem mais.' : 'No ponto') + '</small></span></div>' +
             '<div class="db-block">' + D.curve(main) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + (c.lands + lands) + '</b> terrenos</span></p></div>' +
             '<div class="db-block"><h3>Terrenos básicos</h3><div class="db-basics">' + D.COLORS.map(color => '<div class="db-basic"><span>' + UI.mana('{' + color + '}', 'mana-lg') + D.BASICS[color] + '</span><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="-1" aria-label="Menos ' + D.BASICS[color] + '"' + (build.basics[color] && !ready ? '' : ' disabled') + '>' + icon('minus') + '</button><b class="num">' + build.basics[color] + '</b><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="1" aria-label="Mais ' + D.BASICS[color] + '"' + (ready ? ' disabled' : '') + '>' + icon('plus') + '</button></div>').join('') + '</div>' +
-            (suggestion && !ready ? (same ? '<p class="small muted m0">Do jeito que as suas cores pedem.</p>' : '<button type="button" class="btn btn-sm btn-block" data-do="basics">Completar com ' + suggestion + '</button>' + (need > 19 ? '<p class="small muted m0">São muitos terrenos: o comum é 17. Ponha mais mágicas.</p>' : need < 15 && need > 0 ? '<p class="small muted m0">São poucos terrenos: o comum é 17. Tire algumas mágicas.</p>' : '')) : '') + '</div>' +
+            (suggestion && !ready && !(total === MIN && server && server.auto && !build.dirty) ? (same ? '<p class="small muted m0">Do jeito que as suas cores pedem.</p>' : '<button type="button" class="btn btn-sm btn-block" data-do="basics">Completar com ' + suggestion + '</button>' + (need > 19 ? '<p class="small muted m0">São muitos terrenos: o comum é 17. Ponha mais mágicas.</p>' : need < 15 && need > 0 ? '<p class="small muted m0">São poucos terrenos: o comum é 17. Tire algumas mágicas.</p>' : '')) : '') + '</div>' +
             '<div class="db-block"><h3>Na mesa</h3><div class="db-people">' + state.seats.map(seat => '<div>' + UI.avatar(seat, 'xs') + '<span>' + (seat === mine ? 'Você' : nick(seat)) + '</span>' + (seat.deck_ready ? '<em class="is-done">' + icon('check-circle') + ' Pronto</em>' : '<em>Montando</em>') + '</div>').join('') + '</div></div>');
 
         const slow = state.seats.filter(seat => !seat.deck_ready);
         put(part('ready'), ready
-            ? '<div class="db-wait">' + icon('check-circle') + '<span><b>Seu deck está pronto.</b><small>' + (slow.length ? 'Falta ' + slow.map(nick).join(', ') + '.' : 'Preparando o torneio.') + '</small></span></div><button type="button" class="btn" data-do="unready">' + icon('pencil-simple') + ' Voltar a mexer</button>'
+            ? '<div class="db-wait">' + icon('check-circle') + '<span><b>Seu deck está pronto.</b><small>' + (slow.length ? 'Falta ' + slow.map(nick).join(', ') + '.' : esc(state.event.note || 'Preparando o torneio.')) + '</small></span></div><button type="button" class="btn" data-do="unready">' + icon('pencil-simple') + ' Voltar a mexer</button>'
             : '<button type="button" class="btn btn-primary btn-lg btn-block" data-do="ready"' + (missing > 0 ? ' disabled' : '') + '>' + icon('check') + (missing > 0 ? ' Faltam ' + missing + ' cartas' : ' Pronto para jogar') + '</button>');
     }
 
@@ -594,12 +598,12 @@
         const e = state.event, status = e.status;
         const back = '<a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a>';
         if (status === 'cancelled') {
-            put(part('body'), back + '<div class="empty panel">' + icon('x-circle') + '<h3>Este draft foi cancelado</h3><a class="btn btn-primary" href="/draft/">Abrir outro draft</a></div>');
+            put(part('body'), back + '<div class="empty panel">' + icon('x-circle') + '<h3>Este draft foi cancelado</h3>' + (e.note ? '<p>' + esc(e.note) + '</p>' : '') + '<a class="btn btn-primary" href="/draft/">Abrir outro draft</a></div>');
             return;
         }
         const over = status === 'finished';
         put(part('body'), back + '<h1>' + esc(e.name) + '</h1><p class="d-kind">' + D.kindLine(e) + '</p><div class="panel d-after">' + icon('trophy') + '<h2>' + (over ? 'Torneio encerrado' : 'Decks prontos. Hora de jogar!') + '</h2><p class="muted">' +
-            (over ? 'As escolhas e os decks de todos já estão abertos.' : 'Todo mundo joga contra todo mundo que dá, sempre com quem está na mesma pontuação.') + '</p><div class="row row-wrap d-after-go">' +
+            (over ? 'As escolhas e os decks de todos já estão abertos.' : 'A cada rodada você enfrenta alguém com pontuação parecida com a sua. Ninguém é eliminado.') + '</p><div class="row row-wrap d-after-go">' +
             (e.tournament_url ? '<a class="btn btn-lg ' + (over ? '' : 'btn-primary') + '" href="' + esc(e.tournament_url) + '">' + icon('sword') + (over ? ' Classificação' : ' Ir para o torneio') + '</a>' : over ? '' : '<span class="muted">' + icon('circle-notch', 'icon-spin') + ' Preparando a primeira rodada</span>') +
             (over ? '<a class="btn btn-lg btn-primary" href="/draft/' + ID + '/historico/">' + icon('scroll') + ' Ver as escolhas e os decks</a>' : '') + '</div></div>');
         // Quem estava montando vai direto; quem abriu a pagina depois escolhe

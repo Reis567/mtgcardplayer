@@ -11,7 +11,7 @@
             {% if event.status != 'finished' %}<a class="btn btn-primary" href="{% url 'draft_room' event.id %}">Voltar ao draft</a>{% endif %}
         </div>
     </div>
-    {% if event.status != 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'lock' %}<span>Por enquanto você vê só as suas escolhas. As dos outros abrem quando o torneio acabar.</span></div>{% endif %}
+    {% if event.status != 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'lock' %}<span>As escolhas e os decks dos outros abrem quando o torneio acabar.</span></div>{% endif %}
     <div id="draft-record"></div>
 </main>
 {{ record|json_script:'draft-data' }}
