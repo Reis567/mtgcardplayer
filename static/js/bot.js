@@ -49,6 +49,7 @@ const BT = (function () {
     let plays = [];          // jogadas dos bots que esta aba ja viu, da mais velha para a mais nova
     let playsReady = false;  // ja leu o que estava guardado desta partida
     let playsBox = null;     // painel "Jogadas" aberto: { root, shade, rect, seat }
+    let mutedTodo = new Set();  // frases de gatilho que o jogador pediu para nao avisar mais
     let doneTodo = new Set();   // pendencias (id da jogada) que o jogador ja deu por feitas
     let myTurnSeen = 0;      // numero do meu ultimo turno (para o resumo "enquanto voce esperava")
     let lifeAtPass = null;   // a minha vida quando passei a vez
@@ -571,6 +572,8 @@ const BT = (function () {
     function stepWatch() {
         const state = bot();
         if (stepMode === null) loadStep();
+        // "Turno todo" e o bot me atacou no meio: o pedido continua valendo depois dos meus bloqueios
+        if (stepGo && stepGo.whole && pendingBlock() && stepGo.key === turnKey() && canAct()) { stepGo.at = Date.now(); return; }
         if (!stepMode || !state || !state.started || IS_SPECTATOR || !canAct() || !activeBot() || pendingBlock()) {
             stepGo = null;
             // na minha vez os bots ficam soltos: bot pausado nao anula, nao responde e nao aplica gatilho
@@ -881,13 +884,16 @@ const BT = (function () {
             if (Array.isArray(kept)) plays = kept.filter(item => item && item.id);
             const done = JSON.parse(sessionStorage.getItem(playsStore('done')) || '[]');
             if (Array.isArray(done)) doneTodo = new Set(done.map(String));
+            const muted = JSON.parse(sessionStorage.getItem(playsStore('muted')) || '[]');
+            if (Array.isArray(muted)) mutedTodo = new Set(muted.map(String));
         } catch (err) { plays = []; }
     }
 
     function savePlays() {
         try {
             sessionStorage.setItem(playsStore('plays'), JSON.stringify(plays.slice(-PLAYS_MAX)));
-            sessionStorage.setItem(playsStore('done'), JSON.stringify([...doneTodo].slice(-80)));
+            sessionStorage.setItem(playsStore('done'), JSON.stringify([...doneTodo].slice(-200)));
+            sessionStorage.setItem(playsStore('muted'), JSON.stringify([...mutedTodo]));
         } catch (err) { /* sem espaco: fica so na memoria desta aba */ }
     }
 
@@ -1008,7 +1014,7 @@ const BT = (function () {
     // O que o bot deixou para eu fazer a mao e ainda nao dei por feito
     function pendingTodo() {
         if (IS_SPECTATOR) return [];
-        return plays.filter(item => openTodo(item).length).slice(-6);
+        return plays.filter(item => openTodo(item).length);
     }
 
     // uma linha pode trazer varias coisas a fazer ("3 gatilhos para voce aplicar"): cada uma tem o seu "Feito"
@@ -1018,20 +1024,61 @@ const BT = (function () {
     }
 
     function openTodo(item) {
-        return (item.todo || []).filter((text, index) => !todoDone(item, index));
+        return (item.todo || []).filter((text, index) => !todoDone(item, index) && !isMuted(item, text));
+    }
+
+    // O mesmo gatilho dispara toda rodada (Smothering Tithe a cada compra): da para pedir que ele nao avise mais.
+    // So vale para gatilho que o bot deixou; o que pede algo diretamente de mim continua avisando.
+    function canMute(item) {
+        const trigger = triggerOf(item);
+        return !!trigger && trigger.applied === false && !trigger.capped;
+    }
+
+    function isMuted(item, text) {
+        return canMute(item) && mutedTodo.has(String(text));
+    }
+
+    // As pendencias, com a mesma frase repetida numa linha so: { text, keys, item (a mais nova), mute }
+    function pendingGroups() {
+        const groups = new Map();
+        pendingTodo().forEach(item => (item.todo || []).forEach((text, index) => {
+            if (todoDone(item, index) || isMuted(item, text)) return;
+            const group = groups.get(text) || { text, keys: [] };
+            group.keys.push(`${item.id}#${index}`);
+            group.item = item;
+            group.mute = canMute(item);
+            groups.delete(text);
+            groups.set(text, group);
+        }));
+        return [...groups.values()];
     }
 
     function pendingCount() {
-        return pendingTodo().reduce((sum, item) => sum + openTodo(item).length, 0);
+        return pendingGroups().length;
     }
 
-    function markDone(id) {
-        doneTodo.add(String(id));
+    // some da tela o aviso que ja nao pede nada
+    function settleTodo() {
         savePlays();
-        const play = plays.find(item => item.id === String(id).split('#')[0]);
-        if (feedBox && play && !openTodo(play).length) [...feedBox.children].forEach(node => { if (node.dataset.id === play.id) dropTick(node); });
+        if (feedBox) {
+            [...feedBox.children].forEach(node => {
+                const play = node.classList.contains('has-todo') ? plays.find(item => item.id === node.dataset.id) : null;
+                if (play && !openTodo(play).length) dropTick(node);
+            });
+        }
         paintDock();
         paintPlays();
+    }
+
+    // uma chave ("id" ou "id#n") ou varias separadas por espaco
+    function markDone(keys) {
+        String(keys).split(' ').forEach(key => doneTodo.add(key));
+        settleTodo();
+    }
+
+    function setMuted(text, on) {
+        if (on) mutedTodo.add(String(text)); else mutedTodo.clear();
+        settleTodo();
     }
 
     // {1}{W} em simbolos de mana
@@ -1057,13 +1104,21 @@ const BT = (function () {
         return null;
     }
 
-    function todoHtml(item, withDone) {
+    // as pendencias dentro da linha da jogada (so texto: o "Feito" fica no bloco do alto)
+    function todoHtml(item) {
         return (item.todo || []).map((text, index) => {
-            const done = todoDone(item, index);
-            const open = withDone && !done && !IS_SPECTATOR;
-            const go = open ? todoGo(text) : null;
-            return `<span class="bt-todo${done ? ' is-done' : ''}${go ? ' has-go' : ''}">${UI.icon(done ? 'check' : 'hand-pointing')}<span>${richText(text)}</span>${open ? `<span class="bt-todo-acts">${go ? `<button type="button" class="bt-todo-ok is-go" data-todo="${go[0]}">${esc(go[1])}</button>` : ''}<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}#${index}">Feito</button></span>` : ''}</span>`;
+            const off = todoDone(item, index) || isMuted(item, text);
+            return `<span class="bt-todo${off ? ' is-done' : ''}${off && !todoDone(item, index) ? ' is-muted' : ''}">${UI.icon(todoDone(item, index) ? 'check' : 'hand-pointing')}<span>${richText(text)}</span></span>`;
         }).join('');
+    }
+
+    function pendingRow(group, index) {
+        const item = group.item;
+        const go = todoGo(group.text);
+        const times = group.keys.length;
+        return `<div class="bt-pending-row">${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : ''}<span class="bt-pending-tx">
+            <span class="bt-todo${go ? ' has-go' : ''}">${UI.icon('hand-pointing')}<span>${richText(group.text)}</span><span class="bt-todo-acts">${go ? `<button type="button" class="bt-todo-ok is-go" data-todo="${go[0]}">${esc(go[1])}</button>` : ''}<button type="button" class="bt-todo-ok" data-done="${esc(group.keys.join(' '))}">Feito</button></span></span>
+            <small>${times > 1 ? `<b>${times} vezes</b> · a última no turno ${item.turn}` : `Turno ${item.turn} · ${esc(item.card || item.text.slice(0, 60))}`}${group.mute ? `<button type="button" class="bt-link" data-mute="${index}">Não avisar mais</button>` : ''}</small></span></div>`;
     }
 
     function playHtml(item, group) {
@@ -1091,7 +1146,7 @@ const BT = (function () {
         const why = trigger && trigger.applied && trigger.text ? `<small class="bt-trig">${richText(trigger.text)}</small>` : '';
         return `<li class="bt-play${combat ? ' is-combat' : ''}${isProblem(item) ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}${info ? ' is-counter' : ''}${counterMine(item) ? ' is-mine' : ''}${item.countered ? ' is-countered' : ''}">
             ${pic}
-            <span class="bt-play-tx">${tags ? `<span class="bt-tags">${tags}</span>` : ''}<span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon(info ? 'prohibit' : 'arrow-right')}${marks}</span>` : ''}${why}${todoHtml(item, false)}${unread}${again}</span></li>`;
+            <span class="bt-play-tx">${tags ? `<span class="bt-tags">${tags}</span>` : ''}<span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon(info ? 'prohibit' : 'arrow-right')}${marks}</span>` : ''}${why}${todoHtml(item)}${unread}${again}</span></li>`;
     }
 
     const FEED_SIZE = 40;   // quantas linhas o servidor manda (engine/bot/actions.py)
@@ -1104,9 +1159,10 @@ const BT = (function () {
             <button type="button" role="tab" aria-selected="${seat === null}" class="${seat === null ? 'is-on' : ''}" data-seat="">Todos</button>
             ${bots.map(player => `<button type="button" role="tab" aria-selected="${seat === player.seat_position}" class="${seat === player.seat_position ? 'is-on' : ''}" data-seat="${player.seat_position}">${avatarHtml(player, 'xs')}<span>${esc(String(player.nickname).replace(/^Bot\s+/i, ''))}</span></button>`).join('')}
         </div>` : '';
-        const pending = pendingTodo();
-        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão${pendingCount() > 1 ? `<button type="button" class="bt-link" data-bt="done-all">${UI.icon('check')}Tudo feito</button>` : ''}</h4>
-            ${pending.map(item => `<div class="bt-pending-row">${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : ''}<span class="bt-pending-tx">${todoHtml(item, true)}<small>Turno ${item.turn} · ${esc(item.card || item.text.slice(0, 60))}</small></span></div>`).join('')}</div>` : '';
+        const pending = pendingGroups();
+        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão${pending.length > 1 ? `<button type="button" class="bt-link" data-bt="done-all">${UI.icon('check')}Tudo feito</button>` : ''}</h4>
+            ${pending.map(pendingRow).join('')}</div>` : '';
+        const muted = mutedTodo.size && !IS_SPECTATOR ? `<p class="bt-plays-note">${UI.icon('info')}<span>${plural(mutedTodo.size, 'gatilho sem aviso', 'gatilhos sem aviso')} (só na lista de jogadas). <button type="button" class="bt-link" data-bt="unmute">Voltar a avisar</button></span></p>` : '';
         const body = turns.length ? turns.map(group => {
             const owner = group.owner !== null ? findPlayerBySeat(group.owner) : null;
             const mine = owner && !IS_SPECTATOR && owner.seat_position === mySeat;
@@ -1124,7 +1180,7 @@ const BT = (function () {
                 <button type="button" class="bt-x" data-bt="close" aria-label="Fechar">${UI.icon('x')}</button>
             </div>
             ${tabs}
-            <div class="bt-body">${todo}${body}
+            <div class="bt-body">${todo}${muted}${body}
                 ${short ? `<p class="bt-plays-note">${UI.icon('info')}<span>Daqui para trás a mesa só guarda as últimas jogadas; o registro da partida tem todas.</span></p>` : ''}
             </div>`;
     }
@@ -1200,7 +1256,9 @@ const BT = (function () {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
         if (el.dataset.done) markDone(el.dataset.done);
-        else if (el.dataset.bt === 'done-all') plays.filter(item => openTodo(item).length).forEach(item => markDone(item.id));
+        else if (el.dataset.mute !== undefined) { const group = pendingGroups()[Number(el.dataset.mute)]; if (group) setMuted(group.text, true); }
+        else if (el.dataset.bt === 'unmute') setMuted('', false);
+        else if (el.dataset.bt === 'done-all') markDone(pendingTodo().map(item => item.id).join(' '));
         else if (el.dataset.todo === 'library') {
             // a biblioteca inteira, para buscar a carta (a pendencia continua ate o "Feito")
             closePlays();
@@ -1255,9 +1313,12 @@ const BT = (function () {
             const info = counterOf(item);
             const mine = hitsMe(item) || counterMine(item);
             const todo = (item.todo || []).length > 0;
+            if (todo && item.todo.every(text => isMuted(item, text))) return;   // "Nao avisar mais"
             const problem = isProblem(item);
             // Nenhum aviso fica preso: o que pede algo de mim dura mais e, quando sai, continua em "A fazer"
-            const long = mine || todo || problem;
+            // (o mesmo gatilho de novo passa rapido: ja esta contado em "A fazer")
+            const again = todo && canMute(item) && item.todo.every(text => plays.some(play => play.id !== String(item.id) && (play.todo || []).includes(text)));
+            const long = mine || (todo && !again) || problem;
             const node = document.createElement('div');
             node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '') + (info ? ' is-counter' : '') + (todo ? ' has-todo' : '');
             node.dataset.id = String(item.id);
