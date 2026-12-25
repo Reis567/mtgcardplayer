@@ -232,6 +232,15 @@ class ListTests(QuestionCase):
         self.assertEqual(again['gc']['have'], first['check']['gc']['have'])
         self.assertAlmostEqual(again['cost'], first['check']['cost'], places=1)
 
+    def test_carta_que_quase_todos_jogam_nao_e_acusada_de_sem_apoio(self):
+        plan = self.plan(ATRAXA)
+        with mock.patch.object(deckbuild.Builder, 'lacking', return_value=['nada']):
+            built = deckbuild.build(plan)
+            accused = {row['id'] for row in deckbuild.report(built)['orphans']}
+        score = {item['record'][S.R_ID]: built.score(item) for item in built.items}
+        self.assertTrue(any(value >= deckbuild.SURE_SCORE for value in score.values()))
+        self.assertFalse([card for card in accused if score[card] >= deckbuild.SURE_SCORE])
+
     def test_raio_x_de_lista_vazia(self):
         check = self.api('deck_builder_check', ATRAXA)['check']
         self.assertEqual((check['mana']['lands'], check['wins'], check['orphans']), (0, [], []))
