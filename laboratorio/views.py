@@ -38,8 +38,8 @@ class LabView(View):
         wanted = as_uuids([chosen.get('deck') or request.GET.get('deck') or ''])
         current = wanted[0] if wanted else None
         mine = [deck for deck in decks if deck.owner_id == player.id]
-        if current is None and mine:
-            current = mine[0].pk
+        if current is None and decks:
+            current = (mine or decks)[0].pk
         picked = set(chosen['foes']) if 'foes' in chosen else {deck.pk for deck in decks if deck.pk != current}
         if 'foes' not in chosen and len(picked) > service.MAX_OPPONENTS:
             picked = {deck.pk for deck in _spread(decks, current)[:service.MAX_OPPONENTS]}
