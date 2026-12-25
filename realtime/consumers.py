@@ -4126,9 +4126,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if not fresh and not turned:
                     return
                 turn = game.turn_number
+                # a vez que acabou era de um bot: o que disparou nela segue para o turno seguinte
+                carry = board.carried_from(held['flags'], (held['ctx'] or {}).get('active')) if turned else None
 
                 def change(table):
-                    board.drop_old(table, turn)
+                    board.drop_old(table, turn, carry=carry)
                     board.merge_reminders(table, fresh, turn)
                 update_table(self.game_id, change)
         except Exception:
@@ -4270,6 +4272,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             return board.shown_reminders(table, seat, game.turn_number)
 
         module = ASSISTENTES_MODULE[action]
+        if game_player.player.is_bot:
+            enabled = {}     # bot nao tem tela: nem previa, nem sugestao, nem lembrete
         if module is not None and not enabled.get(module):
             return refuse('off', 'Esse módulo do Assistente de Jogo está desligado nas suas configurações.')
         confirming = action in ASSISTENTES_UNDO
@@ -4447,7 +4451,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         if reminder.get('saga'):
                             done.append(f"capítulo {new}")
                         else:
-                            done.append(f"{'pôr' if amount > 0 else 'tirar'} {abs(amount)} {counter}")
+                            many = '' if abs(amount) == 1 else 'es'
+                            done.append(f"{'pôr' if amount > 0 else 'tirar'} {abs(amount)} marcador{many} "
+                                        f"{assist_effects.counter_name(counter)}")
                     update_table(self.game_id, lambda saved: board.close_reminder(saved, seat, ident, False, False))
                     what = 'a sugestão de marcador' if suggestion is not None else 'o gatilho'
                     log_line('manual', f"{nick} aplicou {what} de {reminder.get('name', 'uma carta')}: {', '.join(done)}",
