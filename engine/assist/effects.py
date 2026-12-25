@@ -183,6 +183,13 @@ COUNTER_NAMES = {
     'fade': 'de desvanecimento', 'age': 'de idade', 'charge': 'de carga', 'oil': 'de óleo',
     'quest': 'de missão', 'verse': 'de verso', 'storage': 'de armazenamento', 'defense': 'de defesa',
     'stun': 'de atordoamento', 'shield': 'de escudo', 'depletion': 'de esgotamento',
+    'divinity': 'de divindade', 'fate': 'de destino', 'ice': 'de gelo', 'page': 'de página',
+    'spore': 'de esporo', 'blood': 'de sangue', 'gold': 'de ouro', 'wish': 'de desejo', 'egg': 'de ovo',
+    'brick': 'de tijolo', 'study': 'de estudo', 'bounty': 'de recompensa', 'finality': 'de finalidade',
+    'flying': 'de voar', 'trample': 'de atropelar', 'lifelink': 'de vínculo com a vida',
+    'deathtouch': 'de toque mortífero', 'hexproof': 'de resistência a magia', 'vigilance': 'de vigilância',
+    'indestructible': 'de indestrutível', 'menace': 'de ameaçar', 'reach': 'de alcance',
+    'first strike': 'de iniciativa', 'double strike': 'de golpe duplo',
 }
 
 

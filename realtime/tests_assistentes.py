@@ -584,6 +584,10 @@ class CounterActionTests(AssistentesBase):
         self.assertEqual((suggestion['ctr']['counter'], suggestion['ctr']['amount']), ('loyalty', 3))
         self.assertTrue(self.act(self.a, 'reminder_apply', {'id': suggestion['id'], 'key': self.new_key()})['success'])
         self.assertEqual(self.counters(jace), {'loyalty': 3})
+        # ASSIST-2: a linha da sugestao aplicada tambem diz o marcador em portugues
+        self.assertTrue(any('sugestão de marcador de Jace Beleren: pôr 3 marcadores de lealdade' in text
+                            for text in self.log()), self.log())
+        self.assertFalse(any('loyalty' in text for text in self.log()), self.log())
 
     def test_saga_capitulo_ao_entrar_e_na_fase_principal(self):
         saga = self.in_hand(self.a, 'History of Benalia')

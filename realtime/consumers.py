@@ -4266,7 +4266,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         if reminder.get('saga'):
                             done.append(f"capítulo {new}")
                         else:
-                            done.append(f"{'pôr' if amount > 0 else 'tirar'} {abs(amount)} {counter}")
+                            many = '' if abs(amount) == 1 else 'es'
+                            done.append(f"{'pôr' if amount > 0 else 'tirar'} {abs(amount)} marcador{many} "
+                                        f"{assist_effects.counter_name(counter)}")
                     update_table(self.game_id, lambda saved: board.close_reminder(saved, seat, ident, False, False))
                     what = 'a sugestão de marcador' if suggestion is not None else 'o gatilho'
                     log_line('manual', f"{nick} aplicou {what} de {reminder.get('name', 'uma carta')}: {', '.join(done)}",
