@@ -2535,6 +2535,11 @@ const BT = (function () {
         mine.className = 'bt-end-acts';
         mine.innerHTML = soloActionsHtml();
         acts.parentNode.insertBefore(mine, acts);
+        if (againAt && Date.now() - againAt < 8000) {
+            // vim do "Jogar de novo" do cartao de eliminado: a partida nova abre sem mais um clique
+            const form = mine.querySelector('form.bt-again');
+            if (form) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+        }
     }
 
     // A linha "Encerrar a partida" da janela de configuracoes fala em "mesa inteira" e "para todos":
@@ -2549,6 +2554,17 @@ const BT = (function () {
         const row = button.closest('.settings-row');
         const note = row ? row.querySelector('small') : null;
         if (note) note.textContent = 'Termina a partida contra a máquina, sem vencedor. A mesa pede confirmação antes.';
+    }
+
+    // "Jogar de novo" do cartao de eliminado: encerra esta partida (ja nao ha o que jogar nela) e, quando
+    // a mesa confirma o encerramento, pede a partida nova ao servidor (o mesmo "de novo" da tela de fim).
+    let againAt = 0;
+    function againNow() {
+        if (againAt && Date.now() - againAt < 8000) return;
+        againAt = Date.now();
+        sendAction('close_game');
+        paintOut();
+        setTimeout(paintOut, 8100);
     }
 
     // Fui eliminado (vida, ou 21 de um comandante) e ainda ha mais de um bot vivo: ninguem venceu, os bots
@@ -2573,6 +2589,7 @@ const BT = (function () {
                 if (!el || el.disabled) return;
                 if (el.dataset.out === 'undo') undoLast();
                 else if (el.dataset.out === 'close') soloClose();
+                else if (el.dataset.out === 'again') againNow(el);
             });
             document.body.appendChild(box);
         }
@@ -2580,11 +2597,12 @@ const BT = (function () {
             <div class="bt-start-ico">${UI.icon('skull')}</div>
             <div class="bt-start-tx">
                 <b>Você foi eliminado</b>
-                <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Encerre a partida para jogar outra${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
+                <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Jogue de novo com o mesmo deck e os mesmos bots (esta partida é encerrada)${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
             </div>
             <div class="bt-start-acts">
                 ${canUndo() ? `<button type="button" class="bt-btn" data-out="undo" title="${esc(undoTip())}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>` : ''}
-                <button type="button" class="bt-btn is-main" data-out="close">${UI.icon('flag')}<span>Encerrar a partida</span></button>
+                <button type="button" class="bt-btn" data-out="close" title="Encerrar sem abrir outra partida">${UI.icon('flag')}<span>Encerrar</span></button>
+                <button type="button" class="bt-btn is-main" data-out="again" ${againAt && Date.now() - againAt < 8000 ? 'disabled' : ''} title="Encerra esta partida e abre outra com o mesmo deck e os mesmos bots">${UI.icon('arrow-clockwise')}<span>${againAt && Date.now() - againAt < 8000 ? 'Abrindo a mesa' : 'Jogar de novo'}</span></button>
             </div>`;
         if (box.dataset.sig !== html) {
             box.dataset.sig = html;
@@ -2665,7 +2683,8 @@ const BT = (function () {
         showFeed();
         if (glow.size) paintGlow();
         // Enquanto um ataque espera os meus bloqueios, os avisos de jogada saem da frente dos atacantes
-        if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock());
+        // (e, eliminado, do cartao "Voce foi eliminado")
+        if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock() || humanOut());
     });
 
     const handleMessageBase = handleMessage;
