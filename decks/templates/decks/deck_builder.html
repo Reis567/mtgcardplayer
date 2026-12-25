@@ -742,20 +742,6 @@
     function money(value) { return 'US$ ' + Number(value).toFixed(value >= 100 ? 0 : 2); }
     function cards() { return Object.keys(deck).map(function (id) { return deck[id]; }); }
     function total() { return cards().reduce(function (sum, card) { return sum + card.qty; }, 0); }
-    function categoryOf(card) {
-        if (card.g === 'land') return 'land';
-        var roles = card.roles || [];
-        for (var i = 0; i < ROLES.length; i++) if (roles.indexOf(ROLES[i]) !== -1) return ROLES[i];
-        return 'synergy';
-    }
-    function counts() {
-        var result = {};
-        cards().forEach(function (card) {
-            var cat = categoryOf(card);
-            result[cat] = (result[cat] || 0) + card.qty;
-        });
-        return result;
-    }
 
     /* --------------------------------------------------------- rascunho */
     function readDraft() {
@@ -903,7 +889,7 @@
         if (usage.theme !== st.theme) st.theme = usage.theme || '';
         renderUsage();
         renderTune();
-        if (st.mode === 'montar') renderDeck();
+        if (st.mode === 'montar') { renderDeck(); renderSteps(); renderStepHead(); }
     }
     /* Tres estados: dados de uso de verdade, esperando a fonte, ou so a heuristica local (com "tentar de novo") */
     function renderUsage() {
@@ -1105,13 +1091,14 @@
         jump.innerHTML = st.sections.map(function (s) {
             return '<a class="chip" href="#sug-' + s.id + '">' + UI.icon(s.icon) + E(s.name) + '</a>';
         }).join('');
+        var marks = ruler(stats());
         body.innerHTML = st.sections.map(function (s) {
             var limit = st.shown[s.id] || 18;
             var visible = s.cards.slice(0, limit);
             var rest = s.cards.length - visible.length;
             return '<section class="shelf" id="sug-' + s.id + '"><div class="shelf-head">' +
                 '<span class="shelf-icon">' + UI.icon(s.icon) + '</span><h2>' + E(s.name) + '</h2>' +
-                '<span class="chip">' + UI.icon('target') + ' Leve umas ' + s.target + '</span>' +
+                goalChip(s.id, marks[s.id]) +
                 '<span class="tiny dim">' + (s.known ? s.known + ' com número de uso' : s.total + ' opções nas cores do deck') + '</span>' +
                 '<p>' + E(s.desc) + '</p></div>' +
                 (visible.length ? '<div class="pick-grid">' + visible.map(function (card) { return tile(card, true); }).join('') + '</div>'
@@ -1122,14 +1109,42 @@
     }
 
     /* Modo montar */
+    /* Os passos leem da mesma regua do resumo (ruler): mesma contagem, mesma cota, mesmo veredito */
+    function goalChip(id, m) {
+        if (!m) return '';
+        var text = id === 'land' ? 'Leve umas ' + m.goal
+            : ROLES.indexOf(id) === -1 ? 'O espaço que sobrar'
+            : m.goal ? 'Leve ao menos ' + m.goal : '';
+        return text ? '<span class="chip">' + UI.icon('target') + ' ' + text + '</span>' : '';
+    }
+    function stepLine(cat, m, s) {
+        var ref = st.usage && st.usage.reference;
+        var usual = (st.usage && st.usage.usual) || {};
+        if (cat.id === 'land') {
+            if (m.over) return m.n + ' terrenos é demais. O comum fica entre 35 e 38.';
+            if (m.low) return (m.goal - m.n === 1 ? 'Falta 1' : 'Faltam ' + (m.goal - m.n)) +
+                (m.average ? ' para os ' + m.goal + ' que os decks de ' + ref.name + ' levam em média.' : ' para chegar a ' + m.goal + '.');
+            return (m.average ? 'Os decks de ' + ref.name + ' levam ' + m.goal + ' em média.' : 'Dentro do comum, de 33 a 38.') + ' Pode seguir.';
+        }
+        if (ROLES.indexOf(cat.id) === -1) {
+            var free = SIZE - s.total;
+            return 'Sem cota: é o espaço que sobra dos terrenos e das funções. ' +
+                (free > 0 ? 'Ainda ' + (free === 1 ? 'cabe 1 carta' : 'cabem ' + free + ' cartas') + ' no deck.'
+                 : free === 0 ? 'O deck está completo.' : 'O deck passou de ' + SIZE + '.');
+        }
+        var average = usual[cat.id] && ref ? ' Um deck médio de ' + ref.name + ' leva ' + usual[cat.id] + '.' : '';
+        if (m.over) return m.n + ' cartas de ramp. Sobra pouco espaço para o plano do deck.';
+        if (!m.goal) return 'Sem mínimo aqui: leve só se fizer falta.' + average;
+        return (m.low ? (m.goal - m.n === 1 ? 'Falta 1' : 'Faltam ' + (m.goal - m.n)) + ' para o mínimo de ' + m.goal + '.'
+                      : 'Mínimo de ' + m.goal + ' batido. Pode seguir.') + average;
+    }
     function renderSteps() {
-        var have = counts();
+        var marks = ruler(stats());
         $('steps').innerHTML = CATS.map(function (cat) {
-            var n = have[cat.id] || 0;
-            var done = n >= cat.target;
-            return '<button type="button" class="step' + (!st.search && st.step === cat.id ? ' is-active' : '') + (done ? ' is-done' : '') +
-                '" data-step="' + cat.id + '"><span class="step-ico">' + UI.icon(done ? 'check' : cat.icon) + '</span>' +
-                '<span class="step-txt"><b>' + E(cat.name) + '</b><small>' + n + ' de ' + cat.target + '</small></span></button>';
+            var m = marks[cat.id];
+            return '<button type="button" class="step' + (!st.search && st.step === cat.id ? ' is-active' : '') + (m.done ? ' is-done' : '') +
+                '" data-step="' + cat.id + '"><span class="step-ico">' + UI.icon(m.done ? 'check' : cat.icon) + '</span>' +
+                '<span class="step-txt"><b>' + E(cat.name) + '</b><small>' + E(m.short) + '</small></span></button>';
         }).join('');
     }
     function renderStepHead() {
@@ -1142,13 +1157,13 @@
         }
         var index = CATS.map(function (cat) { return cat.id; }).indexOf(st.step);
         var cat = CATS[index];
-        var n = counts()[cat.id] || 0;
-        var left = cat.target - n;
+        var s = stats();
+        var m = ruler(s)[cat.id];
+        var go = m.done || (!m.goal && m.n > 0);
         var next = CATS[index + 1];
         head.innerHTML = '<div><h2>' + E(cat.name) + '</h2><p>' + E(cat.desc) + '</p>' +
-            '<span class="step-left' + (left <= 0 ? ' is-ok' : '') + '">' +
-            (left > 0 ? 'Faltam ' + left + ' para a meta de ' + cat.target + '.' : 'Meta de ' + cat.target + ' batida. Pode seguir.') + '</span></div>' +
-            (next ? '<button type="button" class="btn ' + (left <= 0 ? 'btn-primary' : 'btn-ghost') + '" data-step="' + next.id + '">Próximo: ' + E(next.name) + ' ' + UI.icon('arrow-right') + '</button>'
+            '<span class="step-left' + (m.done ? ' is-ok' : '') + '">' + E(stepLine(cat, m, s)) + '</span></div>' +
+            (next ? '<button type="button" class="btn ' + (go ? 'btn-primary' : 'btn-ghost') + '" data-step="' + next.id + '">Próximo: ' + E(next.name) + ' ' + UI.icon('arrow-right') + '</button>'
                   : '<button type="button" class="btn ' + (total() >= SIZE ? 'btn-primary' : 'btn-ghost') + '" data-act="review">' + UI.icon('stack') + ' Revisar a lista</button>');
     }
     function renderExtra() {
@@ -1303,6 +1318,41 @@
         s.avg = s.spells ? s.manaSum / s.spells : 0;
         return s;
     }
+    /* A regua unica do construtor. Resumo, alertas e passos leem daqui, para nunca dizerem coisas diferentes:
+       funcoes pela cota deste comandante (floorOf), terrenos pela media dos decks dele, e "Sinergia" sem cota
+       (as cartas do plano: as sem funcao de apoio e as que os decks dele destacam). */
+    var LOW_TEXT = { ramp: 'Pouco ramp', draw: 'Pouca compra de cartas', removal: 'Pouca remoção', wipe: 'Pouca limpeza de mesa', protection: 'Pouca proteção' };
+    function ruler(s) {
+        var ref = st.usage && st.usage.reference;
+        var usual = (st.usage && st.usage.usual) || {};
+        var marks = {};
+        CATS.forEach(function (cat) {
+            var m = { n: 0, goal: 0, low: false, over: false, average: false };
+            if (cat.id === 'land') {
+                m.n = s.lands;
+                m.average = !!(ref && ref.lands);
+                m.goal = m.average ? ref.lands : cat.target;
+                m.low = m.n < (m.average ? Math.min(33, ref.lands - 1) : 33);
+                m.over = m.n > 41;
+                m.done = !m.low && !m.over;
+                m.short = m.n + ' de ' + m.goal;
+            } else if (ROLES.indexOf(cat.id) !== -1) {
+                m.n = s.roles[cat.id] || 0;
+                m.goal = floorOf(cat.id);
+                m.low = m.n < m.goal;
+                // So reclama de ramp bem acima do que os decks dele levam de verdade (a lista pronta segue esses decks)
+                m.over = cat.id === 'ramp' && m.n > Math.max(24, (usual.ramp || 0) + 6);
+                m.done = !m.over && (m.goal ? !m.low : m.n > 0);
+                m.short = m.goal ? m.n + ' de ' + m.goal : plural(m.n, 'carta', 'cartas');
+            } else {
+                m.n = s.plan;
+                m.done = s.total >= SIZE;
+                m.short = plural(m.n, 'carta', 'cartas');
+            }
+            marks[cat.id] = m;
+        });
+        return marks;
+    }
     /* Quantos terrenos precisam dar uma cor, pela parte dela nos simbolos de mana das cartas */
     function sourceNeed(share, lands) {
         var base = share >= .3 ? 14 : share >= .15 ? 10 : share >= .06 ? 7 : 0;
@@ -1319,16 +1369,15 @@
         var notes = [];
         if (s.total < 60) return notes;
         var ref = st.usage && st.usage.reference;
-        var low = ref && ref.lands ? Math.min(33, ref.lands - 1) : 33;
-        if (s.lands < low) notes.push('Só ' + s.lands + ' terrenos. ' + (ref && ref.lands ? 'Os decks de ' + ref.name + ' levam ' + ref.lands + ' em média.' : 'O comum fica entre 35 e 38.'));
-        if (s.lands > 41) notes.push(s.lands + ' terrenos é demais. O comum fica entre 35 e 38.');
-        var ramp = s.roles.ramp || 0, draw = s.roles.draw || 0, removal = s.roles.removal || 0, wipe = s.roles.wipe || 0;
-        // So reclama de excesso bem acima do que os decks dele levam de verdade (a lista pronta segue esses decks)
-        var usual = (st.usage && st.usage.usual) || {};
-        if (ramp > Math.max(24, (usual.ramp || 0) + 6)) notes.push(ramp + ' cartas de ramp. Sobra pouco espaço para o plano do deck.');
-        if (ramp < floorOf('ramp') - 2) notes.push('Pouco ramp: ' + ramp + '. O mínimo saudável aqui é ' + floorOf('ramp') + '.');
-        if (draw < floorOf('draw') - 2) notes.push('Pouca compra de cartas: ' + draw + '. O mínimo saudável aqui é ' + floorOf('draw') + '.');
-        if (removal + wipe < floorOf('removal')) notes.push('Poucas respostas: ' + plural(removal, 'remoção', 'remoções') + ' e ' + plural(wipe, 'limpeza', 'limpezas') + '.');
+        var marks = ruler(s);
+        if (marks.land.low) notes.push('Só ' + s.lands + ' terrenos. ' + (ref && ref.lands ? 'Os decks de ' + ref.name + ' levam ' + ref.lands + ' em média.' : 'O comum fica entre 35 e 38.'));
+        if (marks.land.over) notes.push(s.lands + ' terrenos é demais. O comum fica entre 35 e 38.');
+        ROLES.forEach(function (role) {
+            var m = marks[role];
+            if (!m) return;
+            if (m.over) notes.push(m.n + ' cartas de ramp. Sobra pouco espaço para o plano do deck.');
+            if (m.low) notes.push(LOW_TEXT[role] + ': ' + m.n + '. O mínimo saudável aqui é ' + m.goal + '.');
+        });
         if (s.creatures < 8 && (!ref || ref.creatures >= 16)) notes.push('Só ' + plural(s.creatures, 'criatura', 'criaturas') + '. ' + (ref ? 'Os decks de ' + ref.name + ' levam ' + ref.creatures + ' em média.' : 'A maioria dos decks leva de 20 a 30.'));
         if (ref && ref.avg && s.avg > ref.avg + .5) notes.push('Lista mais pesada que o normal: custo médio ' + dec(s.avg) + ', contra ' + dec(ref.avg) + ' nos decks de ' + ref.name + '.');
         else if (!ref && s.avg > 3.9) notes.push('Custo médio alto: ' + dec(s.avg) + '. Acima de 3,5 o deck demora para andar.');
@@ -1382,16 +1431,17 @@
 
         /* Cotas por funcao */
         var usual = (st.usage && st.usage.usual) || {};
+        var marks = ruler(s);
         var roles = ROLES.map(function (role) {
             var cat = CAT_BY_ID[role] || { name: role, icon: 'tag' };
-            var n = s.roles[role] || 0;
-            var floor = floorOf(role);
-            var ok = n >= floor;
+            var n = marks[role] ? marks[role].n : 0;
+            var floor = marks[role] ? marks[role].goal : 0;
+            var ok = !(marks[role] && marks[role].low);
             var hint = (cat.desc || '') + (usual[role] && ref ? ' Um deck médio de ' + ref.name + ' leva ' + usual[role] + '.' : '');
             return '<div class="sum-role ' + (!floor ? '' : ok ? 'is-ok' : 'is-low') + '" title="' + E(hint) + '"><span>' + UI.icon(cat.icon) + E(cat.name) + '</span>' +
                 meter(n, Math.max(cat.target || floor, floor)) + '<b>' + n + '</b><em>' + (!floor ? '' : ok ? 'mín. ' + floor : 'faltam ' + (floor - n)) + '</em></div>';
         }).join('') +
-            '<div class="sum-role" title="Cartas que fazem o que o comandante pede"><span>' + UI.icon(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.icon : 'sparkle') + E(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.name : 'Sinergia') + '</span><span></span><b>' + s.plan + '</b><em></em></div>' +
+            '<div class="sum-role" title="Cartas que fazem o que o comandante pede. Não tem cota: é o espaço que sobra dos terrenos e das funções."><span>' + UI.icon(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.icon : 'sparkle') + E(CAT_BY_ID.synergy ? CAT_BY_ID.synergy.name : 'Sinergia') + '</span><span></span><b>' + (marks.synergy ? marks.synergy.n : s.plan) + '</b><em></em></div>' +
             '<p class="sum-foot">Uma carta que faz duas coisas conta nas duas.</p>';
 
         /* Cores: simbolos de mana das cartas contra os terrenos que dao cada cor */
