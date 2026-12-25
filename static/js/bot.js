@@ -25,9 +25,9 @@ const BT = (function () {
     const KW_OTHER = /^(ward|protection|hexproof|shroud|flash|changeling|devoid)\b/;
     const LEVEL_NOTES = {
         noob: 'Joga quase ao acaso, esquece de atacar e bloqueia mal.',
-        medio: 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer.',
+        medio: 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
         bom: 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave.',
-        hard: 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados e checagem de letal.',
+        hard: 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados, checagem de letal e relógio da corrida.',
     };
     const STAGES = {
         start: 'começando o turno', main1: 'jogando cartas', attack: 'decidindo o ataque', combat: 'decidindo o ataque',
@@ -704,7 +704,11 @@ const BT = (function () {
             // Combate resolvido tem a propria janela; comandos meus (pausar, forcar) eu ja vi acontecer
             const combatLine = !!item.combat || /^Combate: /.test(item.text || '');
             const last = state.last;
-            if (item.control || (combatLine && last && !IS_SPECTATOR && (Number(last.attacker_seat) === mySeat || Number(last.defender_seat) === mySeat))) return;
+            const inMine = last && !IS_SPECTATOR && (Number(last.attacker_seat) === mySeat || Number(last.defender_seat) === mySeat);
+            if (item.control || (combatLine && inMine)) return;
+            // jogada do bot dentro do meu combate (resposta ao ataque, truque): o resumo do combate ja traz
+            // (se ficou algo para eu fazer a mao, o aviso continua aparecendo, ao lado do painel)
+            if (inMine && OFF_TURN.test(item.text || '') && Number(item.turn) === Number(last.turn) && !(item.todo || []).length && !(item.unread || []).length && !item.problem) return;
             const mine = hitsMe(item);
             const sticky = mine || (item.todo || []).length > 0 || item.problem;
             const node = document.createElement('div');
@@ -748,8 +752,20 @@ const BT = (function () {
             feedBox.style.bottom = top ? Math.max(8, Math.round(window.innerHeight - top) + 8) + 'px' : '';
             return;
         }
-        feedBox.style.right = Math.max(8, Math.round(document.documentElement.clientWidth - rect.right) + 10) + 'px';
-        feedBox.style.bottom = Math.max(8, Math.round(window.innerHeight - rect.bottom) + 10) + 'px';
+        let right = Math.max(8, Math.round(document.documentElement.clientWidth - rect.right) + 10);
+        const bottom = Math.max(8, Math.round(window.innerHeight - rect.bottom) + 10);
+        // Painel de combate aberto por cima desse canto: o aviso passa para o lado dele (nao fica escondido atras)
+        if (fight && !minimized && fight.root.getClientRects().length) {
+            const panel = fight.root.getBoundingClientRect();
+            const width = feedBox.offsetWidth || 330;
+            const view = document.documentElement.clientWidth;
+            const box = { left: view - right - width, right: view - right, bottom: window.innerHeight - bottom };
+            if (box.right > panel.left && box.left < panel.right && box.bottom > panel.top && box.bottom - 200 < panel.bottom) {
+                right = panel.left - 10 - width >= 8 ? Math.round(view - panel.left + 10) : Math.max(8, Math.round(view - panel.right - 10 - width));
+            }
+        }
+        feedBox.style.right = right + 'px';
+        feedBox.style.bottom = bottom + 'px';
     }
 
     function dropTick(node) {
@@ -937,6 +953,7 @@ const BT = (function () {
         root.classList.toggle('is-sheet', sheet);
         fight.shade.classList.toggle('is-sheet', sheet);
         placeFight(sheet);
+        if (feedBox && feedBox.children.length) placeTicker(null);
         root.setAttribute('aria-label', fight.kind === 'block' ? 'Bloqueio' : fight.kind === 'attack' ? 'Declarar ataque' : 'Resultado do combate');
     }
 
@@ -1030,6 +1047,7 @@ const BT = (function () {
         fight.cornerBy = 'hand';
         try { sessionStorage.setItem(cornerKey(), corner.join('|')); } catch (err) {}
         placeFight(false);
+        if (feedBox && feedBox.children.length) placeTicker(null);
     }
 
     function cornerTools() {
@@ -1407,6 +1425,33 @@ const BT = (function () {
         };
     }
 
+    // O Bom e o Hard jogam fora da vez deles dentro do meu combate: remocao em resposta ao meu ataque
+    // (o atacante some do resumo) e truque de combate (a conta muda). Essas linhas do registro vem para
+    // dentro do resumo, que e onde o jogador procura por que o combate saiu diferente da previa.
+    const OFF_TURN = /^(Em resposta ao ataque|No combate), /;
+
+    function offTurnLines(last) {
+        const state = bot();
+        const feed = (state && state.feed) || [];
+        const head = `Combate: ${last.attacker_name} atacou ${last.defender_name}`;
+        const out = [];
+        let seen = false;
+        for (const item of feed) {   // da mais nova para a mais velha
+            const text = String(item.text || '');
+            if (!seen) {
+                seen = Number(item.turn) === Number(last.turn) && text.indexOf(head) === 0;
+                continue;
+            }
+            if (Number(item.turn) !== Number(last.turn) || /^Combate: /.test(text)) break;
+            if (OFF_TURN.test(text)) out.push(item);
+        }
+        return out.reverse();
+    }
+
+    function offTurnHtml(last) {
+        return offTurnLines(last).map(item => `<p class="bt-note is-offturn">${item.image ? `<img class="bt-pic is-mini" src="${esc(item.image)}" alt="" data-big="${esc(String(item.image).replace('/small/', '/normal/'))}">` : UI.icon('lightning')}<span>${esc(item.text)}</span></p>`).join('');
+    }
+
     function resultTitle(last) {
         if (!IS_SPECTATOR && Number(last.attacker_seat) === mySeat) return `Você atacou ${last.defender_name}`;
         if (!IS_SPECTATOR && Number(last.defender_seat) === mySeat) return `${last.attacker_name} atacou você`;
@@ -1474,7 +1519,8 @@ const BT = (function () {
             </div>
             <div class="bt-body">
                 ${resultSumHtml(last)}
-                <ul class="bt-res">${rows}</ul>
+                ${offTurnHtml(last)}
+                ${(last.rows || []).length ? `<ul class="bt-res">${rows}</ul>` : `<p class="bt-note">${UI.icon('info')}<span>Nenhum atacante sobrou no combate.</span></p>`}
                 ${botDead.length ? `<p class="bt-note">${UI.icon('skull')}<span>Do bot morreram e já saíram do campo: <b>${esc(botDead.join(', '))}</b>.</span></p>` : ''}
                 ${mineDead.length ? `<div class="bt-dead">
                     <div class="bt-sec"><h4>Suas criaturas que morreram</h4>${stillThere.length > 1 ? `<span class="bt-sec-acts"><button type="button" class="bt-link" data-act="move-all">${stillThere.some(item => item.is_commander) ? 'Mover todas (comandante para a zona de comando)' : 'Mover todas para o cemitério'}</button></span>` : ''}</div>
@@ -1622,6 +1668,7 @@ const BT = (function () {
                     <small>${plural(rows, 'atacante', 'atacantes')}</small>
                 </div>
                 ${resultSumHtml(last)}
+                ${offTurnHtml(last)}
                 <ul class="bt-res">${resultRowsHtml(last)}</ul>
             </section>`;
     }

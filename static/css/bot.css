@@ -455,6 +455,8 @@ body.bt-ended .winner-more { margin-top: 12px; }
 }
 
 .bt-ticker.is-off { display: none; }
+.bt-note.is-offturn { align-items: center; color: var(--bone); }
+.bt-note.is-offturn .bt-pic { flex: none; }
 /* opcao de bloqueio que sozinha nao vale (ameacar) e conta de um bloqueio fora da regra */
 .bt-opt-tx small.is-warn { color: var(--w); white-space: normal; }
 .bt-verdict.is-void { color: var(--w); }
