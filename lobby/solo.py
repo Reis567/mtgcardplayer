@@ -4,12 +4,16 @@ O jogador escolhe o deck dele, de 1 a 3 bots, o nivel e o deck de cada um (ou so
 partida comeca direto na mesa, sem sala de espera. Quem cria a partida, senta os bots e faz
 o mulligan deles e engine/bot/setup.py; aqui fica so o formulario e a conferencia do que veio dele.
 """
+from datetime import timedelta
 from urllib.parse import quote
 
 from django.conf import settings
+from django.contrib import messages
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
+from django.utils import timezone
 from django.views import View
 
 from accounts.views import get_current_player, parse_uuid
@@ -231,5 +235,49 @@ class SoloNewView(View):
             game = create_solo_game(player, deck, bots, speed=speed, **extra)
         except SoloError as problem:
             return again(str(problem))
+        opening_hands(game)
+        return redirect('game_play', game_id=game.id)
+
+
+# NOITE: "Jogar agora", a primeira partida em um toque
+QUICK_REPEAT = 20       # segundos em que um segundo toque volta para a partida que acabou de nascer
+
+
+def quick_deck(player):
+    """O deck com que "Jogar agora" senta o jogador: o proprio mexido por ultimo; sem deck, o que o grupo mais joga."""
+    valid = Deck.visible().filter(is_valid=True).select_related('commander', 'owner')
+    return valid.filter(owner=player).order_by('-updated_at').first() or valid.annotate(
+        used=Count('gameplayer', filter=Q(gameplayer__game__kind='normal', gameplayer__game__status='finished')),
+    ).order_by('-used', '-updated_at').first()
+
+
+class QuickPlayView(View):
+    """Um toque e o jogador ja esta na mesa: o deck de quick_deck contra um bot Medio com deck sorteado do grupo."""
+
+    def get(self, request):
+        return redirect('lobby_list')
+
+    def post(self, request):
+        from engine.bot.setup import SoloError, create_solo_game, opening_hands
+        from game.models import Game
+
+        player = get_current_player(request)
+        if not player:
+            return redirect('login')
+        # Toque duplo: a partida que acabou de nascer, nao outra igual
+        fresh = Game.objects.filter(
+            kind='solo', players__player=player, turn_number=1, created_at__gte=timezone.now() - timedelta(seconds=QUICK_REPEAT),
+        ).exclude(status='finished').order_by('-created_at').first()
+        if fresh:
+            return redirect('game_play', game_id=fresh.id)
+        deck = quick_deck(player)
+        if deck is None:
+            messages.error(request, 'Ainda não há deck pronto no grupo. Monte ou importe o primeiro.')
+            return redirect('lobby_list')
+        try:
+            game = create_solo_game(player, deck, [{'level': DEFAULT_LEVEL, 'deck': None}])
+        except SoloError as problem:
+            messages.error(request, str(problem))
+            return redirect('lobby_list')
         opening_hands(game)
         return redirect('game_play', game_id=game.id)

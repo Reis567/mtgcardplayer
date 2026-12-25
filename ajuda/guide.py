@@ -161,6 +161,7 @@ def static_sections():
             'blocks': [
                 block('Carta sua no campo', bullets(
                     '[[Ver carta]], [[Virar]] ou [[Desvirar]], [[Transformar]] (duas faces).',
+                    'Ler em português: abra a carta e toque em EN/PT. A escolha vale para todas as cartas neste aparelho. Se a impressão for antiga, aparece um aviso: vale o texto em inglês.',
                     'Atacar um jogador (criaturas e veículos) e [[Tirar do ataque]].',
                     '[[Esconder (virar para baixo)]] e [[Mostrar a face (virar para cima)]]: virada para baixo, só você vê qual é a carta.',
                     '[[Anexar a uma carta...]] para auras e equipamentos, e [[Anotar na carta...]] para um recado curto que todos veem.',
