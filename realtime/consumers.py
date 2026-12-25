@@ -672,6 +672,34 @@ def clock_turn_change(game_id, old_seat):
         fresh.save(update_fields=['table_state'])
 
 
+def solo_abandoned(game, game_player):
+    """PAGINAS: na partida contra a maquina, o jogador desistir e abandonar a partida.
+
+    Com um bot so, a desistencia ja termina a partida com o bot vencedor (_check_winner). Com
+    mais de um bot vivo ninguem ganhou e os bots param (engine/bot/turn.py): a partida ficaria
+    aberta para sempre. Aqui ela encerra sem vencedor, com o mesmo registro do "Encerrar
+    partida", sem depender de mais ninguem. Devolve o apelido de quem saiu, ou None.
+    """
+    if game.kind != 'solo' or game.status == 'finished' or game_player.player.is_bot:
+        return None
+    if game.players.filter(is_alive=True, player__is_bot=False).exists():
+        return None
+    from game.models import GameAction
+    from lobby.models import Lobby
+    nickname = game_player.player.nickname
+    game.status = 'finished'
+    game.finished_at = timezone.now()
+    save_game(game)
+    replay_frame(game, 'end')
+    Lobby.objects.filter(game_id=game.id).exclude(status='finished').update(status='finished')
+    GameAction.objects.create(
+        game=game, action_type='game_end', player=game_player,
+        data={'manual': True, 'by': nickname, 'abandoned': True},
+        display_text=f'{nickname} abandonou a partida contra a máquina',
+        turn_number=game.turn_number, phase=game.current_phase)
+    return nickname
+
+
 def save_game(game):
     """Grava a partida sem tocar em table_state.
 
@@ -1327,6 +1355,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         try:
             profile = PlayerProfile.objects.filter(id=self.player_id, active=True).first()
             if profile is None or not Game.objects.filter(id=self.game_id).exists():
+                return None
+            # PAGINAS: partida contra a maquina nao tem plateia: so quem joga nela conecta
+            if Game.objects.filter(id=self.game_id, kind='solo').exists():
                 return None
         except Exception:
             return None
@@ -2704,6 +2735,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 )
 
                 self._check_winner(game)
+                # PAGINAS: contra a maquina, desistir com mais de um bot vivo encerra a partida
+                left = solo_abandoned(game, game_player)
+                if left:
+                    return {'success': True, 'broadcast_closed': True, 'by': left}
                 return {'success': True}
 
             # ========== NEW LIBRARY MANIPULATION ACTIONS ==========

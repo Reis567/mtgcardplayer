@@ -88,6 +88,79 @@
         return match ? decodeURIComponent(match[1]) : '';
     }
 
+    /* PAGINAS: confirmacao na propria tela, no lugar do confirm() do navegador.
+       UI.confirm({title, text, ok, cancel, danger, icon}) devolve uma promessa (true/false).
+       `text` aceita varias linhas (uma por paragrafo). */
+    function confirmDialog(options) {
+        options = options || {};
+        return new Promise(function (resolve) {
+            var before = document.activeElement;
+            var modal = document.createElement('div');
+            modal.className = 'modal ui-confirm is-open' + (options.danger ? ' is-danger' : '');
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            var paragraphs = String(options.text || '').split('\n').filter(function (line) { return line.trim(); });
+            modal.innerHTML =
+                '<div class="modal-box">' +
+                '<div class="modal-head"><h3>' + icon(options.icon || (options.danger ? 'warning' : 'question')) +
+                '<span>' + escapeHtml(options.title || 'Confirmar') + '</span></h3></div>' +
+                (paragraphs.length ? '<div class="modal-body">' + paragraphs.map(function (line) {
+                    return '<p>' + escapeHtml(line) + '</p>';
+                }).join('') + '</div>' : '') +
+                '<div class="modal-foot">' +
+                '<button type="button" class="btn btn-ghost" data-answer="no">' + escapeHtml(options.cancel || 'Cancelar') + '</button>' +
+                '<button type="button" class="btn ' + (options.danger ? 'btn-danger' : 'btn-primary') + '" data-answer="yes">' +
+                escapeHtml(options.ok || 'Confirmar') + '</button>' +
+                '</div></div>';
+
+            function close(answer) {
+                document.removeEventListener('keydown', onKey, true);
+                modal.remove();
+                if (before && before.focus) { try { before.focus(); } catch (error) { /* o elemento saiu da tela */ } }
+                resolve(answer);
+            }
+            function onKey(event) {
+                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(false); }
+                else if (event.key === 'Tab') {
+                    // O foco fica dentro da janela
+                    var buttons = modal.querySelectorAll('button');
+                    var first = buttons[0], last = buttons[buttons.length - 1];
+                    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+                    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+                }
+            }
+            modal.addEventListener('click', function (event) {
+                var button = event.target.closest('[data-answer]');
+                if (button) close(button.dataset.answer === 'yes');
+                else if (event.target === modal) close(false);
+            });
+            document.addEventListener('keydown', onKey, true);
+            document.body.appendChild(modal);
+            // Acao que nao tem volta: o foco comeca em "Cancelar"
+            modal.querySelector(options.danger ? '[data-answer="no"]' : '[data-answer="yes"]').focus();
+        });
+    }
+
+    /* Formulario com data-confirm="texto" (e data-confirm-title, -ok, -danger, -icon): so e
+       enviado depois da confirmacao na tela. */
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!form || !form.hasAttribute || !form.hasAttribute('data-confirm')) return;
+        if (form.dataset.confirmed === '1') { form.dataset.confirmed = ''; return; }
+        event.preventDefault();
+        event.stopPropagation();
+        var submitter = event.submitter;
+        confirmDialog({
+            title: form.dataset.confirmTitle, text: form.dataset.confirm, ok: form.dataset.confirmOk,
+            danger: form.hasAttribute('data-confirm-danger'), icon: form.dataset.confirmIcon,
+        }).then(function (yes) {
+            if (!yes) return;
+            form.dataset.confirmed = '1';
+            if (form.requestSubmit) form.requestSubmit(submitter && submitter.form === form ? submitter : undefined);
+            else form.submit();
+        });
+    }, true);
+
     /* Menus <details>: fecha ao clicar fora, ao escolher um item ou com Esc */
     document.addEventListener('click', function (event) {
         document.querySelectorAll('details.menu[open]').forEach(function (menu) {
@@ -99,5 +172,5 @@
         document.querySelectorAll('details.menu[open]').forEach(function (menu) { menu.removeAttribute('open'); });
     });
 
-    window.UI = { escapeHtml: escapeHtml, icon: icon, avatar: avatar, initials: initials, mana: mana, pips: pips, art: art, toast: toast, csrfToken: csrfToken };
+    window.UI = { escapeHtml: escapeHtml, icon: icon, avatar: avatar, initials: initials, mana: mana, pips: pips, art: art, toast: toast, csrfToken: csrfToken, confirm: confirmDialog };
 })();

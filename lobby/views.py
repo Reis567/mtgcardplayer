@@ -3,7 +3,9 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
+from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 
@@ -32,13 +34,15 @@ def watchable_games(player, now=None):
     sem mao de ninguem. A partida em que o jogador esta sentado fica de fora: ela ja aparece
     no alto do inicio, com "Voltar para a partida".
     """
+    from game.history import SOLO_KIND
     from game.models import Game
     from game.stats import format_duration, last_plays
 
     now = now or timezone.now()
+    # PAGINAS: partida contra a maquina nao tem plateia: nunca entra nesta lista
     games = list(Game.objects.filter(
         status__in=('active', 'mulligans', 'paused'), created_at__gte=now - timedelta(days=LIVE_GAME_DAYS),
-    ).exclude(players__player=player).select_related('lobby').prefetch_related(
+    ).exclude(kind=SOLO_KIND).exclude(players__player=player).select_related('lobby').prefetch_related(
         'players__player', 'players__deck__commander').order_by('-created_at')[:40])
     plays = last_plays(games)
     recent = []
@@ -46,7 +50,7 @@ def watchable_games(player, now=None):
         seats = list(game.players.all())
         last = plays.get(game.id) or game.created_at
         # Partida so de perfis ocultos ou de teste nao aparece para a turma
-        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.active for seat in seats):
+        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.listed for seat in seats):
             continue
         game.seats = seats
         game.last_play = last
@@ -57,6 +61,30 @@ def watchable_games(player, now=None):
         recent.append(game)
     recent.sort(key=lambda game: game.last_play, reverse=True)
     return recent[:HOME_WATCH_GAMES]
+
+
+def open_seats_of(player):
+    """PAGINAS: salas ainda abertas (sem partida) em que o jogador esta sentado, da mais nova para a mais antiga."""
+    seats = list(LobbyPlayer.objects.filter(
+        player=player, lobby__status__in=('waiting', 'ready'), lobby__game__isnull=True,
+    ).select_related('lobby', 'deck').annotate(total=Count('lobby__players')).order_by('-joined_at')[:3])
+    for seat in seats:
+        seat.lobby.total = seat.total
+    return seats
+
+
+def broadcast_lobby(lobby):
+    """PAGINAS: avisa quem esta na sala que ela mudou por fora do WebSocket (formulario da pagina)."""
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        from realtime import consumers
+        state = build_lobby_state(lobby)
+        for seated in state['players']:
+            seated['online'] = consumers._lobby_online.get(consumers._lobby_key(lobby.id, seated['id']), 0) > 0
+        async_to_sync(get_channel_layer().group_send)(f'lobby_{lobby.id}', {'type': 'lobby_update', 'data': state})
+    except Exception as error:  # o aviso nao pode derrubar a mudanca
+        print(f'[lobby] Aviso da sala falhou: {error}')
 
 
 def decks_for(player):
@@ -70,11 +98,18 @@ class LobbyListView(View):
     """Home: abrir ou entrar em uma mesa, decks do jogador, atalhos e placar."""
 
     def get(self, request):
+        from game.history import SOLO_KIND, counted_q, purge_finished_tests
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
         if not player:
             return redirect('login')
+
+        # PAGINAS: partida de teste nao fica guardada: as encerradas ha mais de 24 h somem aqui
+        try:
+            purge_finished_tests()
+        except Exception as error:  # a faxina nao pode derrubar a home
+            print(f'[faxina] {error}')
 
         # Mesa nao some porque alguem saiu da pagina ou a conexao caiu: o link de convite
         # tem de continuar valendo. So as esquecidas sao apagadas (vazias ha mais de 2 h,
@@ -107,6 +142,13 @@ class LobbyListView(View):
         # Clique duplo ou mesa esquecida deixam partidas abertas: todas precisam ter como encerrar
         more_live = len(my_seats) > HOME_LIVE_GAMES
         my_seats = my_seats[:HOME_LIVE_GAMES]
+        # PAGINAS: as contra a maquina vem a parte, como "Continuar contra a maquina", com os
+        # bots no lugar do nome da mesa. So as do proprio jogador chegam aqui (consulta acima).
+        for seat in my_seats:
+            seat.is_solo = seat.game.kind == SOLO_KIND
+            seat.bots = [gp.player for gp in seat.game.players.all() if gp.player.is_bot] if seat.is_solo else []
+        table_seats = [seat for seat in my_seats if not seat.is_solo]
+        solo_seats = [seat for seat in my_seats if seat.is_solo]
         watch_games = watchable_games(player, now)   # REPLAY: partidas dos outros, para assistir
 
         own = Deck.visible().filter(owner=player)
@@ -120,19 +162,22 @@ class LobbyListView(View):
 
         # Placar: so quem ja terminou alguma partida (perfis ocultos e de teste ficam de fora).
         # Partida encerrada a mao, sem vencedor, nao entra: nao e derrota de ninguem.
-        decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False)
-        ranking = list(PlayerProfile.objects.filter(active=True).annotate(
+        # So partidas que contam (game/history.py): teste e contra a maquina nao entram no placar
+        decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False) & counted_q(
+            'gameplayer__game__')
+        ranking = list(PlayerProfile.people().annotate(
             played=Count('gameplayer', filter=decided),
             won=Count('gameplayer', filter=decided & Q(gameplayer__has_won=True)),
         ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
         me = next((row for row in ranking if row.id == player.id), None)
 
-        recent_games = list(Game.objects.filter(status='finished', winner__player__active=True).select_related(
+        recent_games = list(Game.objects.counted().filter(
+            status='finished', winner__player__active=True, winner__player__is_bot=False).select_related(
             'winner__player', 'winner__deck__commander').prefetch_related('players__player').order_by(
             F('finished_at').desc(nulls_last=True), '-created_at')[:4])
         for game in recent_games:
             game.when = game.finished_at or game.created_at
-            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.active]
+            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.listed]
 
         hero_art = next((deck.commander.image_normal for deck in my_decks
                          if deck.commander and deck.commander.image_normal), '')
@@ -143,6 +188,8 @@ class LobbyListView(View):
             'player': player,
             'has_decks': has_decks,
             'my_seats': my_seats,
+            'table_seats': table_seats,
+            'solo_seats': solo_seats,
             'more_live': more_live,
             'watch_games': watch_games,   # REPLAY
             'my_decks': my_decks,
@@ -174,9 +221,32 @@ class LobbyCreateView(View):
         except (TypeError, ValueError):
             max_players = 4
         max_players = min(max(max_players, 2), 6)
+        # PAGINAS: partida de teste (nao entra em historico nem estatistica)
+        kind = 'test' if request.POST.get('kind') == 'test' else 'normal'
 
-        lobby = Lobby.objects.create(name=name, max_players=max_players)
-        LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=0)
+        # PAGINAS: "Levar para a mesa" na pagina do deck: a sala ja nasce com o deck escolhido.
+        # Vale a mesma regra de escolher deck dentro da sala: qualquer deck visivel e valido,
+        # seja de quem for.
+        deck = None
+        if request.POST.get('deck_id'):
+            deck = Deck.visible().filter(id=parse_uuid(request.POST.get('deck_id'))).first()
+            if deck is None:
+                messages.error(request, 'Esse deck não está mais disponível.')
+                return redirect('deck_list')
+            ask = reverse('deck_detail', args=[deck.id]) + '?levar=1'
+            if not deck.is_valid:
+                return redirect(ask)        # a pagina do deck explica o que falta
+            seats = open_seats_of(player) if request.POST.get('where') != 'new' else []
+            if seats:
+                newest = seats[0]
+                age = (timezone.now() - newest.lobby.created_at).total_seconds()
+                if newest.deck_id == deck.id and newest.lobby.total == 1 and age < 15:
+                    # O mesmo pedido chegou duas vezes (clique duplo): e a sala que acabou de nascer
+                    return redirect('lobby_detail', lobby_id=newest.lobby_id)
+                return redirect(ask)        # ja esta numa sala aberta: a pagina pergunta para onde levar
+
+        lobby = Lobby.objects.create(name=name, max_players=max_players, kind=kind)
+        LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=0, deck=deck)
         return redirect('lobby_detail', lobby_id=lobby.id)
 
 
@@ -236,6 +306,14 @@ class LobbyDetailView(View):
             messages.error(request, 'Essa mesa não existe mais. Abra outra ou entre em uma das abertas.')
             return redirect('lobby_list')
         lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()
+        if (lobby_player is None and request.POST.get('sit') == '1' and lobby.status == 'waiting'
+                and not lobby.game_id and lobby.player_count() < lobby.max_players):
+            # PAGINAS: "levar o deck para esta sala" depois de perder o lugar: senta de novo antes
+            taken = set(lobby.players.values_list('seat_position', flat=True))
+            seat = 0
+            while seat in taken:
+                seat += 1
+            lobby_player = LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=seat)
         if lobby_player is None:
             # Perdeu o lugar (ficou fora tempo demais): a pagina da mesa senta de novo
             return redirect('lobby_detail', lobby_id=lobby.id)
@@ -256,6 +334,22 @@ class LobbyDetailView(View):
         elif action == 'leave':
             lobby_player.delete()  # a mesa fica: o link de convite continua valendo
             return redirect('lobby_list')
+
+        elif action == 'set_kind':
+            # PAGINAS: qualquer um sentado liga ou desliga "partida de teste" ate a partida comecar
+            kind = 'test' if request.POST.get('kind') == 'test' else 'normal'
+            changed = Lobby.objects.filter(
+                id=lobby.id, status='waiting', game__isnull=True, kind__in=('normal', 'test')).update(kind=kind)
+            if changed:
+                lobby.kind = kind
+                broadcast_lobby(lobby)
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                lobby.refresh_from_db(fields=['kind'])
+                return JsonResponse({'ok': bool(changed), 'kind': lobby.kind,
+                                     'error': '' if changed else 'A partida desta mesa já começou.'},
+                                    status=200 if changed else 409)
+            if not changed:
+                messages.error(request, 'A partida desta mesa já começou.')
 
         elif action == 'start_game':
             from lobby.start import start_game

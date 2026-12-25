@@ -323,7 +323,8 @@ def digests(games, table):
 
     result, missing = {}, []
     for game in games:
-        if game.status != 'finished' or not game.winner_id:
+        # Partida de teste ou contra a maquina nao entra em soma nenhuma (game/history.py)
+        if game.status != 'finished' or not game.winner_id or not game.counts_for_history:
             continue
         cached = _digest_cache.get(game.id)
         if cached and cached[0] == _stamp(game):
@@ -584,15 +585,16 @@ def group_averages():
     from .models import Game, GamePlayer
 
     done = Q(status='finished', winner__isnull=False)
-    mark = Game.objects.aggregate(total=Count('id', filter=done), last=Max('created_at', filter=done),
-                                  ended=Max('finished_at', filter=done), turns=Max('turn_number', filter=done))
+    counted = Game.objects.counted()     # so partidas que contam (game/history.py)
+    mark = counted.aggregate(total=Count('id', filter=done), last=Max('created_at', filter=done),
+                             ended=Max('finished_at', filter=done), turns=Max('turn_number', filter=done))
     key = tuple(mark.values())
     if _group_cache.get('key') == key:
         return _group_cache['value']
 
-    games = list(Game.objects.filter(done).defer('table_state'))
+    games = list(counted.filter(done).defer('table_state'))
     table = {}
-    for seat in GamePlayer.objects.filter(game__in=games).select_related('player').defer(
+    for seat in GamePlayer.objects.counted().filter(game__in=games).select_related('player').defer(
             'counters', 'recent_action_ids'):
         table.setdefault(seat.game_id, []).append(seat)
     data = digests(games, table)
@@ -790,11 +792,12 @@ def group_overview():
     from .stats import COLOR_NAMES
 
     counts = Counter()
-    for status, has_winner in Game.objects.values_list('status', 'winner_id'):
+    counted = Game.objects.counted()     # so partidas que contam (game/history.py)
+    for status, has_winner in counted.values_list('status', 'winner_id'):
         counts['live' if status != 'finished' else ('done' if has_winner else 'none')] += 1
-    games = list(Game.objects.filter(status='finished', winner__isnull=False).order_by('-created_at'))
+    games = list(counted.filter(status='finished', winner__isnull=False).order_by('-created_at'))
     table = {}
-    for seat in GamePlayer.objects.filter(game__in=games).select_related(
+    for seat in GamePlayer.objects.counted().filter(game__in=games).select_related(
             'player', 'deck__commander').defer('counters', 'recent_action_ids', 'deck__raw_decklist',
                                                'deck__validation_errors', 'deck__commander__oracle_text'):
         table.setdefault(seat.game_id, []).append(seat)
@@ -844,7 +847,7 @@ def group_overview():
 
     ranking = []
     for person in players.values():
-        if not person['player'].active:
+        if not person['player'].listed:
             continue
         person['record'] = record(person['won'], person['games'])
         person['place'] = decimal(average(person['places']))

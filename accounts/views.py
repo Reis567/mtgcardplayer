@@ -80,7 +80,7 @@ def get_current_player(request):
     player_id = parse_uuid(request.session.get(PLAYER_SESSION_KEY))
     if not player_id:
         return None
-    return PlayerProfile.objects.filter(id=player_id, active=True).first()
+    return PlayerProfile.people().filter(id=player_id).first()
 
 
 def get_tab_id(request):
@@ -141,7 +141,7 @@ class ProfilePickerView(View):
     def get(self, request):
         if not has_table_access(request):
             return redirect('login')
-        profiles = PlayerProfile.objects.filter(active=True).annotate(deck_count=Count('decks'))
+        profiles = PlayerProfile.people().annotate(deck_count=Count('decks'))
         return render(request, 'accounts/profiles.html', {
             'profiles': profiles,
             'current': get_current_player(request),
@@ -151,7 +151,7 @@ class ProfilePickerView(View):
     def post(self, request):
         if not has_table_access(request):
             return redirect('login')
-        profile = get_object_or_404(PlayerProfile, id=parse_uuid(request.POST.get('profile_id')), active=True)
+        profile = get_object_or_404(PlayerProfile.people(), id=parse_uuid(request.POST.get('profile_id')))
         if not is_unlocked(request, profile):
             error = None
             wait = pin_locked_for(profile.id)
@@ -298,7 +298,21 @@ class ProfileDetailView(View):
 
         profile = get_object_or_404(PlayerProfile, slug=slug)
         current = get_current_player(request)
+        if profile.is_bot:
+            # PAGINAS: bot nao e jogador: nada de historico, decks ou numeros. Uma pagina curta
+            # dizendo o que ele e, para o endereco (digitado ou vindo de um link) nao dar erro.
+            from engine.bot import LEVEL_NAMES, LEVEL_NOTES
+            return render(request, 'accounts/profile_bot.html', {
+                'profile': profile,
+                'level_name': LEVEL_NAMES.get(profile.bot_level, ''),
+                'level_note': LEVEL_NOTES.get(profile.bot_level, ''),
+                'can_play': bool(current),
+                'active_page': 'lobby',
+            })
         history = player_history(profile)
+        if not (current and current.pk == profile.pk):
+            # PAGINAS: partida contra a maquina em andamento so aparece no perfil de quem joga nela
+            history['live'] = [seat for seat in history['live'] if seat.game.kind != 'solo']
         insights = player_insights(profile, history)
         self._card_links(insights.get('cards') or [], history['seats'])
         trend = insights.get('trend') or []
@@ -323,6 +337,18 @@ class ProfileDetailView(View):
         past = [seat for seat in history['seats'] if seat.result != 'live' and (not result or seat.result == result)]
         page = Paginator(past, HISTORY_PAGE).get_page(request.GET.get('pagina'))
 
+        # PAGINAS: "Tirar do historico" so para quem jogou aquela partida; no proprio perfil,
+        # as partidas ja tiradas (ainda nao apagadas) e o aviso com "Desfazer" da que acabou de sair
+        from game.history import KEEP_HOURS, removed_games
+        from game.views import pop_history_notice
+        for seat in page.object_list:
+            seat.can_remove = bool(current) and (
+                current.pk == profile.pk or any(other.pk == current.pk for other in seat.others))
+        is_me = bool(current and current.pk == profile.pk)
+        history_notice = pop_history_notice(request, current) if is_me else None
+        # So consulta as tiradas quando ha partida de teste encerrada deste jogador (raro)
+        removed = removed_games(profile) if is_me and history['off_record'] else []
+
         decks = Deck.visible().filter(owner=profile).select_related('commander', 'partner_commander')
         totals = history['totals']
         return render(request, 'accounts/profile_detail.html', {
@@ -336,7 +362,10 @@ class ProfileDetailView(View):
             'result': result,
             'filters': [(key, label, totals[key] if key else totals['games'] - totals['live'])
                         for key, label in HISTORY_FILTERS],
-            'is_me': bool(current and current.pk == profile.pk),
+            'is_me': is_me,
+            'history_notice': history_notice,
+            'removed': removed,
+            'keep_hours': KEEP_HOURS,
             'active_page': 'profile',
         })
 

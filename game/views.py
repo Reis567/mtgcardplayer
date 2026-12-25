@@ -79,6 +79,100 @@ def setup_game(game):
     )
 
 
+# PAGINAS: partida contra a maquina so abre para quem joga nela (mesa, resumo e replay)
+SOLO_STRANGER = 'Essa partida contra a máquina é de outro jogador.'
+
+
+def solo_stranger(request, game, seat):
+    """Resposta para quem tenta abrir a partida solo de outro jogador, ou None se pode abrir."""
+    from .history import closed_to
+    if not closed_to(game, seat):
+        return None
+    messages.error(request, SOLO_STRANGER)
+    return redirect('lobby_list')
+
+
+def solo_details(game, seats, my_seat):
+    """PAGINAS: o que o resumo de uma partida contra a maquina mostra a mais: quem era bot e
+    de que nivel, quem era o humano e com que deck, e se foi ele ou um bot que ganhou."""
+    from engine.bot import LEVEL_NAMES
+    for seat in seats:
+        seat.is_bot = seat.player.is_bot
+        seat.bot_level = LEVEL_NAMES.get(seat.player.bot_level, '') if seat.is_bot else ''
+    bots = sorted((seat for seat in seats if seat.is_bot), key=lambda seat: seat.seat_position)
+    human = my_seat or next((seat for seat in seats if not seat.is_bot), None)
+    winner = next((seat for seat in seats if seat.id == game.winner_id), None) if game.status == 'finished' else None
+    return {
+        'bots': bots,
+        'human': human,
+        'deck_id': human.deck_id if human else None,
+        'human_won': bool(winner and not winner.is_bot),
+        'bot_won': winner if winner and winner.is_bot else None,
+    }
+
+
+class SoloAgainView(View):
+    """PAGINAS: "Jogar de novo" do resumo da partida contra a maquina.
+
+    Cria outra partida com o mesmo deck do jogador e os mesmos oponentes (nivel e deck de
+    cada bot, na mesma ordem, no mesmo ritmo) e abre a mesa. A partida antiga nao muda.
+    """
+    DOUBLE_CLICK = 15     # segundos: um segundo envio nesse tempo cai na partida que acabou de nascer
+
+    def get(self, request, game_id):
+        return redirect('game_summary', game_id=game_id)
+
+    def post(self, request, game_id):
+        from datetime import timedelta
+        from django.urls import reverse
+        from decks.models import Deck
+        from engine.bot import LEVELS
+        from engine.bot.setup import SoloError, create_solo_game, opening_hands
+        from engine.bot.view import BOT_KEY
+        from .history import SOLO_KIND
+
+        player = get_current_player(request)
+        if not player:
+            return redirect('login')
+        game = get_object_or_404(Game, id=game_id, kind=SOLO_KIND)
+        seats = list(game.players.select_related('player', 'deck').order_by('seat_position'))
+        mine = next((seat for seat in seats if seat.player_id == player.id), None)
+        refused = solo_stranger(request, game, mine)
+        if refused:
+            return refused
+
+        # Clique duplo: a partida igual que este jogador acabou de abrir serve
+        fresh = Game.objects.filter(
+            kind=SOLO_KIND, created_at__gte=timezone.now() - timedelta(seconds=self.DOUBLE_CLICK),
+            players__player=player, players__deck_id=mine.deck_id,
+        ).exclude(status='finished').exclude(id=game.id).order_by('-created_at').first()
+        if fresh:
+            return redirect('game_play', game_id=fresh.id)
+
+        valid = {deck.id: deck for deck in Deck.visible().filter(is_valid=True, id__in=[seat.deck_id for seat in seats])}
+        choose = reverse('solo_new')
+        if mine.deck_id not in valid:
+            messages.error(request, 'O deck dessa partida não está mais disponível. Escolha outro para jogar.')
+            return redirect(choose)
+        bots, drawn = [], 0
+        for seat in seats:
+            if not seat.player.is_bot or seat.player.bot_level not in LEVELS:
+                continue
+            deck = valid.get(seat.deck_id)
+            drawn += deck is None
+            bots.append({'level': seat.player.bot_level, 'deck': deck})   # deck None = sorteado
+        speed = ((game.table_state or {}).get(BOT_KEY) or {}).get('speed') or 'normal'
+        try:
+            again = create_solo_game(player, valid[mine.deck_id], bots, speed=speed)
+        except SoloError as problem:
+            messages.error(request, str(problem))
+            return redirect('%s?deck=%s' % (choose, mine.deck_id))
+        opening_hands(again)
+        if drawn:
+            messages.success(request, 'Um deck de bot da partida anterior não está mais disponível: foi sorteado outro.')
+        return redirect('game_play', game_id=again.id)
+
+
 class GameView(View):
     """View principal do jogo"""
 
@@ -90,6 +184,10 @@ class GameView(View):
 
         game = get_object_or_404(Game, id=game_id)
         game_player = GamePlayer.objects.filter(game=game, player=player).first()
+
+        refused = solo_stranger(request, game, game_player)   # PAGINAS: solo nao tem plateia
+        if refused:
+            return refused
 
         if not game_player:
             # PENDENCIAS: quem nao esta sentado assiste. A pagina vai sem carta nenhuma: o que
@@ -516,6 +614,75 @@ class GameCloseView(View):
         return redirect(_safe_next(request, '/lobby/'))
 
 
+# PAGINAS: aviso com "Desfazer" que aparece logo depois de tirar uma partida do historico.
+# Fica na sessao ate a proxima pagina que sabe mostra-lo (perfil, resumo da partida, inicio).
+HISTORY_NOTICE_KEY = 'history_removed'
+
+
+def pop_history_notice(request, profile):
+    """A partida que este jogador acabou de tirar do historico, se ainda da para desfazer.
+
+    Devolve a partida (com .title e .purge_at) ou None; o aviso aparece uma vez so.
+    """
+    from lobby.models import Lobby
+    from .history import TEST_KIND, purge_time, removal_of
+
+    game_id = request.session.pop(HISTORY_NOTICE_KEY, None)
+    if not game_id or not profile:
+        return None
+    game = Game.objects.filter(id=game_id, kind=TEST_KIND).first()
+    mark = removal_of(game) if game else None
+    if not mark or mark.get('by') != str(profile.id):
+        return None
+    game.title = Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander'
+    game.purge_at = purge_time(game)
+    return game
+
+
+class GameHistoryView(View):
+    """PAGINAS: tirar uma partida encerrada do historico (ou devolver). So quem jogou nela.
+
+    Tirar = a partida vira 'test': sai do historico e das estatisticas de todos e e apagada
+    de vez um dia depois (game/history.py). Ate la, quem jogou nela pode devolver.
+    """
+
+    def post(self, request, game_id):
+        from .history import remove_from_history, restore_to_history
+
+        wants_json = ('application/json' in request.headers.get('Accept', '')
+                      or request.headers.get('x-requested-with') == 'XMLHttpRequest')
+        player = get_current_player(request)
+        if not player:
+            if wants_json:
+                return JsonResponse({'ok': False, 'error': 'Escolha um perfil para continuar.'}, status=401)
+            return redirect('login')
+
+        game = get_object_or_404(Game, id=game_id)
+        action = request.POST.get('action')
+        if action == 'restore':
+            ok, error = restore_to_history(game, player)
+            done = 'Partida de volta ao histórico e às estatísticas.'
+        elif action == 'remove':
+            ok, error = remove_from_history(game, player)
+            done = 'Partida fora do histórico e das estatísticas de todos.'
+        else:
+            ok, error, done = False, 'Pedido desconhecido.', ''
+
+        is_member = GamePlayer.objects.filter(game=game, player=player).exists()
+        if wants_json:
+            return JsonResponse({'ok': ok, 'error': error or '', 'kind': game.kind},
+                                status=200 if ok else (409 if is_member else 403))
+        if ok:
+            if action == 'remove':
+                request.session[HISTORY_NOTICE_KEY] = str(game.id)
+            else:
+                request.session.pop(HISTORY_NOTICE_KEY, None)
+            messages.success(request, done)
+        else:
+            messages.error(request, error)
+        return redirect(_safe_next(request, f'/game/{game.id}/resumo/'))
+
+
 EXIT_CAUSES = {'concede': 'Concedeu', 'life': 'Vida zerada', 'commander': 'Dano de comandante'}
 
 # (chave em stats.build_summary, rotulo, explicacao)
@@ -553,6 +720,9 @@ class GameSummaryView(View):
         game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
         seats = list(game.players.select_related(
             'player', 'deck__commander', 'deck__partner_commander', 'deck__owner'))
+        refused = solo_stranger(request, game, next((seat for seat in seats if seat.player_id == player.id), None))
+        if refused:   # PAGINAS: resumo de partida contra a maquina so para quem jogou
+            return refused
         rows = action_rows(game)
         summary = build_summary(game, seats, rows)
         story = match_story(game, seats, rows, summary['commander_owners'])
@@ -645,8 +815,22 @@ class GameSummaryView(View):
         winner = game.winner if finished and game.winner_id else None
         hero_seat = next((seat for seat in seats if winner and seat.id == winner.id), ranked[0] if ranked else None)
         closing = summary['closing']
+
+        # PAGINAS: o tipo da partida, quem a tirou do historico e o que este jogador pode fazer
+        from .history import KEEP_HOURS, can_remove, purge_time, removal_of, removed_at
+        removal = removal_of(game)
+        solo = solo_details(game, seats, my_seat) if game.kind == 'solo' else None
+        if request.session.get(HISTORY_NOTICE_KEY) == str(game.id):
+            request.session.pop(HISTORY_NOTICE_KEY, None)    # o aviso desta pagina e o bloco fixo dela
         return render(request, 'game/game_summary.html', {
             'game': game,
+            'solo': solo,
+            'can_remove': can_remove(game, my_seat),
+            'removal': removal,
+            'removal_at': removed_at(game) if removal else None,
+            'can_restore': bool(removal and my_seat and game.kind == 'test'),
+            'purge_at': purge_time(game, summary['last_play']) if finished and game.kind == 'test' else None,
+            'keep_hours': KEEP_HOURS,
             'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
             'seats': seats,
             'ranked': ranked,
@@ -703,6 +887,9 @@ class GameReplayView(View):
 
         game = get_object_or_404(Game.objects.select_related('winner__player'), id=game_id)
         seats = list(game.players.select_related('player', 'deck__commander'))
+        refused = solo_stranger(request, game, next((seat for seat in seats if seat.player_id == player.id), None))
+        if refused:   # PAGINAS: replay de partida contra a maquina so para quem jogou
+            return refused
         data = replay_data(game, seats, action_rows(game))
         finished = game.status == 'finished'
         winner = game.winner if finished and game.winner_id else None

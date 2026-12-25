@@ -18,6 +18,17 @@
     .match-meta > span { display: inline-flex; align-items: center; gap: 7px; }
     .match-meta .icon { color: var(--bone-3); }
     .match-outcome { display: flex; align-items: center; gap: 18px; padding: 24px 30px; }
+    /* PAGINAS: faixa da partida que nao conta para historico */
+    .match-kind { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin: 20px 30px 0; padding: 12px 16px; border: 2px dashed var(--brass); border-radius: var(--radius); background: var(--ink-1); }
+    .match-kind > .icon { width: 22px; height: 22px; color: var(--brass); flex: none; }
+    .match-kind .grow { flex: 1 1 260px; min-width: 0; }
+    .match-kind strong { display: block; color: var(--bone); }
+    .match-kind span { display: block; margin-top: 2px; color: var(--bone-2); font-size: .9rem; line-height: 1.45; }
+    /* PAGINAS: oponentes da partida contra a maquina, com o nivel de cada um */
+    .match-kind .solo-foes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .match-kind .solo-foe { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 4px 12px 4px 4px; border: var(--bw) solid var(--line); border-radius: 999px; background: var(--ink-3); color: var(--bone); font-size: .86rem; font-weight: 700; }
+    .match-kind .solo-foe em { margin: 0; font-style: normal; font-weight: 500; color: var(--bone-2); }
+    .match-kind .solo-foe .avatar { flex: none; margin: 0; }
     .match-outcome-text { min-width: 0; }
     .match-outcome-text strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: clamp(1.35rem, 2.6vw, 1.8rem); line-height: 1.2; color: var(--bone); overflow-wrap: anywhere; }
     .match-outcome-text span { display: block; margin-top: 4px; color: var(--bone-2); }
@@ -191,6 +202,8 @@
         .match-head .page-actions > .btn, .match-head .page-actions > form { flex: 1 1 auto; }
         .match-head .page-actions form .btn { width: 100%; }
         .match-outcome { padding: 18px; gap: 14px; }
+        .match-kind { margin: 16px 18px 0; }
+        .match-kind form, .match-kind form .btn { width: 100%; }
         .match-outcome .avatar-lg { --size: 58px; }
         .outcome-mark { width: 58px; height: 58px; }
         .match-stats .stat { padding: 13px 18px 15px; }
@@ -228,34 +241,78 @@
         {% if hero_art %}<img class="match-bg" src="{{ hero_art|art }}" alt="">{% endif %}
         <div class="match-head">
             <div class="grow">
-                <div class="eyebrow">Partida de Commander</div>
+                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% else %}Partida de Commander{% endif %}</div>
                 <h1>{{ title }}</h1>
                 <div class="match-meta">
                     {% if winner_seat %}<span class="chip chip-brass">{% icon 'trophy' %} Terminou com vencedor</span>
                     {% elif no_result %}<span class="chip">{% icon 'stop' %} Encerrada sem vencedor</span>
                     {% else %}<span class="chip chip-moss">{% icon 'play' %} Em andamento</span>{% endif %}
+                    {% kind_chip game.kind %}
                     <span>{% icon 'calendar' %} {{ game.created_at|date:"d/m/Y \à\s H:i" }}</span>
-                    <span>{% icon 'users' %} {{ seats|length }} jogador{{ seats|length|pluralize:"es" }}</span>
+                    {% if solo %}<span>{% icon 'robot' %} {{ solo.bots|length }} bot{{ solo.bots|length|pluralize }}</span>
+                    {% else %}<span>{% icon 'users' %} {{ seats|length }} jogador{{ seats|length|pluralize:"es" }}</span>{% endif %}
                 </div>
             </div>
             <div class="page-actions">
+                {# PAGINAS: contra a maquina, acabou: outra igual ou escolher outros oponentes #}
+                {% if solo and my_seat and finished %}
+                <form method="post" action="{% url 'game_solo_again' game.id %}" id="soloAgain">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary" title="Mesmo deck e mesmos oponentes">{% icon 'arrow-clockwise' %} Jogar de novo</button>
+                </form>
+                <a href="{% url 'solo_new' %}?deck={{ solo.deck_id }}" class="btn btn-ghost" id="soloChange" title="Escolher outros bots, com este deck">{% icon 'swap' %} Trocar oponentes</a>
+                {% endif %}
                 {# REPLAY: a partida turno a turno #}
                 <a href="{% url 'game_replay' game.id %}" class="btn btn-ghost">{% icon 'film-strip' %} Replay</a>
                 {% if my_seat and not finished %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'play' %} Voltar para a mesa</a>
-                {% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' %}
+                {% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' kind=game.kind %}
                 {% elif my_seat and winner_seat %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-ghost">{% icon 'eye' %} Ver a mesa como ficou</a>
                 {% endif %}
+                {# PAGINAS: quem jogou pode tirar a partida encerrada do historico #}
+                {% if can_remove %}
+                {% include 'game/_history_form.html' with game_id=game.id next=request.path label='Tirar do histórico' btn_class='btn-ghost' %}
+                {% endif %}
             </div>
         </div>
+
+        {# PAGINAS: partida que nao conta para historico: por que, ate quando existe e como voltar atras #}
+        {% if game.kind != 'normal' %}
+        <div class="match-kind" id="kindNotice">
+            {% if game.kind == 'solo' %}{% icon 'robot' %}{% else %}{% icon 'flask' %}{% endif %}
+            <div class="grow">
+                {% if removal %}
+                <strong>Fora do histórico</strong>
+                <span>{{ removal.name }} tirou esta partida do histórico{% if removal_at %} em {{ removal_at|date:"d/m/Y \à\s H:i" }}{% endif %}. Ela não conta para ninguém: nem vitória, nem derrota, nem placar.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}.{% endif %}</span>
+                {% elif game.kind == 'solo' %}
+                <strong>Partida contra a máquina</strong>
+                <span>{% if solo.human %}{{ solo.human.player.nickname }} com {{ solo.human.deck.name }}, contra {{ solo.bots|length }} bot{{ solo.bots|length|pluralize }}. {% endif %}Não entra no histórico nem nas estatísticas.</span>
+                <div class="solo-foes" id="soloFoes">
+                    {% for bot in solo.bots %}<span class="solo-foe" data-level="{{ bot.player.bot_level }}">{% avatar bot.player 'xs' %}{{ bot.player.nickname }}{% if bot.bot_level %} <em>nível {{ bot.bot_level }}</em>{% endif %}</span>{% endfor %}
+                </div>
+                {% else %}
+                <strong>Partida de teste</strong>
+                <span>Não entra no histórico nem nas estatísticas de ninguém.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}, {{ keep_hours }} horas depois de encerrada.{% elif not finished %} Depois de encerrada, fica {{ keep_hours }} horas e é apagada.{% endif %}</span>
+                {% endif %}
+            </div>
+            {% if can_restore %}
+            <form method="post" action="{% url 'game_history' game.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="restore">
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button type="submit" class="btn btn-primary btn-sm">{% icon 'arrow-counter-clockwise' %} Devolver ao histórico</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <div class="match-outcome">
             {% if winner_seat %}
             <span class="winner-face">{% avatar winner_seat.player 'lg' %}{% icon 'crown' %}</span>
             <div class="match-outcome-text">
-                <strong>{{ winner_seat.player.nickname }} venceu</strong>
-                <span>com {{ winner_seat.deck.name }}{% if winner_seat.deck.commander %} &middot; {{ winner_seat.deck.commander.name }}{% endif %}</span>
+                <strong id="outcomeTitle">{{ winner_seat.player.nickname }} venceu{% if solo.human_won %} a máquina{% endif %}</strong>
+                <span>{% if solo.bot_won and solo.bot_won.bot_level %}Bot de nível {{ solo.bot_won.bot_level }}, com{% else %}com{% endif %} {{ winner_seat.deck.name }}{% if winner_seat.deck.commander %} &middot; {{ winner_seat.deck.commander.name }}{% endif %}{% if solo %} &middot; em {{ game.turn_number }} turno{{ game.turn_number|pluralize }}{% endif %}</span>
             </div>
             {% elif no_result %}
             <span class="outcome-mark">{% icon 'stop' %}</span>
@@ -293,7 +350,7 @@
                     {% avatar seat.player 'md' %}
                     <div class="seat-who">
                         <a class="truncate" href="{% url 'profile_detail' seat.player.slug %}">{{ seat.player.nickname }}</a>
-                        <small>Assento {{ seat.seat_position|add:1 }}</small>
+                        <small>Assento {{ seat.seat_position|add:1 }}{% if seat.is_bot %} &middot; {% if seat.bot_level %}nível {{ seat.bot_level }}{% else %}bot{% endif %}{% endif %}</small>
                     </div>
                     <div class="seat-life {% if seat.life <= 0 %}is-zero{% endif %}">
                         <b>{{ seat.life }}</b>
@@ -511,6 +568,22 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if solo %}
+<script>
+/* PAGINAS: "Jogar de novo" vale uma vez por clique (o servidor tambem segura o clique duplo) */
+(function () {
+    var form = document.getElementById('soloAgain');
+    if (!form) return;
+    form.addEventListener('submit', function (event) {
+        if (form.dataset.sent) { event.preventDefault(); return; }
+        form.dataset.sent = '1';
+        var button = form.querySelector('button');
+        if (button) button.setAttribute('aria-disabled', 'true');
+    });
+    window.addEventListener('pageshow', function () { delete form.dataset.sent; var b = form.querySelector('button'); if (b) b.removeAttribute('aria-disabled'); });
+})();
+</script>
+{% endif %}
 <script>
 (function () {
     var DATA = JSON.parse(document.getElementById('matchData').textContent);

@@ -6,4 +6,6 @@ urlpatterns = [
     path('<uuid:game_id>/encerrar/', views.GameCloseView.as_view(), name='game_close'),
     path('<uuid:game_id>/resumo/', views.GameSummaryView.as_view(), name='game_summary'),
     path('<uuid:game_id>/replay/', views.GameReplayView.as_view(), name='game_replay'),   # REPLAY
+    path('<uuid:game_id>/historico/', views.GameHistoryView.as_view(), name='game_history'),   # PAGINAS
+    path('<uuid:game_id>/de-novo/', views.SoloAgainView.as_view(), name='game_solo_again'),   # PAGINAS
 ]

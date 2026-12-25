@@ -90,11 +90,12 @@ class Command(BaseCommand):
             return profile, 'atualizado'
         nickname = explicit.get(remote['slug'])
         if nickname:
-            profile = PlayerProfile.objects.filter(nickname__iexact=nickname).first()
+            profile = PlayerProfile.objects.filter(nickname__iexact=nickname, is_bot=False).first()
             if profile is None:
                 raise CommandError(f'--map: nao existe perfil com o apelido {nickname!r}')
             return profile, f'ligado ({nickname})'
-        profile = PlayerProfile.objects.filter(nickname__iexact=remote['name']).order_by('created_at').first()
+        # PAGINAS: perfil de bot nunca e ligado a uma pessoa do contador (ele ficaria ativo)
+        profile = PlayerProfile.objects.filter(nickname__iexact=remote['name'], is_bot=False).order_by('created_at').first()
         if profile:
             return profile, 'ligado pelo nome'
         return None, ''

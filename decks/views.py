@@ -425,6 +425,11 @@ class DeckDetailView(View):
             'insights': insights,
             'match_page': match_page,
             'open_matches': 'partidas' in request.GET,
+            # PAGINAS: botao de levar o deck para a mesa. O pedido cria a sala; se o jogador ja
+            # esta numa sala aberta, ele volta para ca com ?levar=1 e a pagina pergunta aonde levar
+            # (so nesse caso as salas sao consultadas). Deck fora das regras: a janela explica.
+            'open_seats': self._open_seats(player, deck) if request.GET.get('levar') == '1' else [],
+            'take_open': request.GET.get('levar') == '1' and not deck.is_archived,
             'avg_cmc': ('%.2f' % (total_cmc / spell_count)).replace('.', ',') if spell_count else None,
             'price': self._price(deck, deck_cards),
             'game_changers': game_changers,
@@ -439,6 +444,14 @@ class DeckDetailView(View):
             'color_distribution': color_distribution,
             'total_colored': total_colored,
         })
+
+    @staticmethod
+    def _open_seats(player, deck):
+        """PAGINAS: salas abertas em que o jogador esta sentado (para perguntar aonde levar o deck)."""
+        if deck.is_archived:
+            return []
+        from lobby.views import open_seats_of
+        return open_seats_of(player)
 
     @staticmethod
     def _price(deck, deck_cards):

@@ -23,6 +23,13 @@
     .start .progress { flex: 1; max-width: 260px; }
     .start.can-start { background: var(--g-wash); }
 
+    /* PAGINAS: partida de teste */
+    .lobby-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+    .lobby-title .chip-kind { font-size: .8rem; }
+    .start:has(+ .kind-row) { margin-bottom: 12px; }
+    .kind-row { display: flex; align-items: center; margin: 0 0 26px; padding: 14px 20px; }
+    .kind-row.is-on { border-color: var(--brass); border-style: dashed; }
+
     .deck-list { display: flex; flex-direction: column; gap: 6px; max-height: 390px; overflow: auto; margin: 0 -8px; padding: 2px 8px; }
     .deck-pick { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 12px 8px 8px; text-align: left; color: var(--bone); background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 12px; cursor: pointer; transition: box-shadow .14s var(--ease), background .14s, transform .14s var(--ease); }
     .deck-pick:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: var(--shadow-0); background: var(--ink-2); }
@@ -59,6 +66,7 @@
         .seat-empty .icon { width: 30px; height: 30px; }
         .start { flex-wrap: wrap; gap: 10px 14px; margin: 14px 0 18px; padding: 14px 16px; }
         .start .progress { flex-basis: 100%; max-width: none; }
+        .kind-row { margin-bottom: 18px; padding: 12px 16px; }
         .deck-pick { gap: 11px; }
         .deck-pick img, .deck-pick .deck-pick-noart { width: 58px; height: 44px; }
         .deck-pick b { font-size: 1rem; }
@@ -71,12 +79,12 @@
     <div class="page-head">
         <div>
             <a href="/lobby/" class="eyebrow">{% icon 'arrow-left' %} Mesas</a>
-            <h1>{{ lobby.name }}</h1>
+            <h1 class="lobby-title"><span>{{ lobby.name }}</span><span id="kindTag">{% kind_chip lobby.kind %}</span></h1>
         </div>
         <div class="page-actions">
             <span class="conn"><span class="dot dot-wait" id="wsStatus"></span><span id="wsText">Conectando</span></span>
             <button type="button" class="btn btn-ghost btn-sm" id="copyLink">{% icon 'link' %} Copiar convite</button>
-            <form method="post" id="leaveForm">
+            <form method="post" id="leaveForm" data-confirm="Seu lugar fica livre. O link de convite continua valendo se você quiser voltar." data-confirm-title="Sair desta mesa?" data-confirm-ok="Sair da mesa" data-confirm-danger data-confirm-icon="sign-out">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="leave">
                 <button type="submit" class="btn btn-danger btn-sm">{% icon 'sign-out' %} Sair da mesa</button>
@@ -87,6 +95,19 @@
     <div class="seats" id="playersGrid"></div>
 
     <div class="panel start" id="startSection"></div>
+
+    {# PAGINAS: partida de teste, ligada por qualquer um da mesa ate a partida comecar #}
+    {% if lobby.kind != 'solo' %}
+    <form method="post" class="panel kind-row {% if lobby.kind == 'test' %}is-on{% endif %}" id="kindForm">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="set_kind">
+        <label class="switch" for="kindSwitch">
+            <input type="checkbox" id="kindSwitch" name="kind" value="test" {% if lobby.kind == 'test' %}checked{% endif %}>
+            <span class="switch-track"></span>
+            <span class="switch-text">Partida de teste<small>Não entra no histórico nem nas estatísticas de ninguém, e é apagada um dia depois de encerrada. Qualquer um da mesa pode mudar até a partida começar.</small></span>
+        </label>
+    </form>
+    {% endif %}
 
     <div class="grid grid-2" style="align-items: start">
         <section class="panel">
@@ -209,8 +230,15 @@ function connectWS() {
 function handleMessage(data) {
     if (data.type === 'lobby_state' && data.data) {
         const before = currentState.players.filter(p => p.is_ready).length;
+        const kindBefore = currentState.kind;
         currentState = data.data;
         render();
+        // PAGINAS: todos ficam sabendo quando a mesa vira (ou deixa de ser) partida de teste
+        if (kindBefore && currentState.kind && kindBefore !== currentState.kind) {
+            UI.toast(currentState.kind === 'test'
+                ? 'Esta mesa agora é partida de teste: não vai para o histórico.'
+                : 'Esta mesa voltou a ser partida normal: conta para o histórico.', 'info', 4200);
+        }
         const after = currentState.players.filter(p => p.is_ready).length;
         if (currentState.can_start && after > before) UI.toast('Todos prontos. Pode iniciar a partida.', 'ok');
     } else if (data.type === 'chat') {
@@ -262,7 +290,7 @@ function render() {
         start.innerHTML = `
             ${UI.icon('seal-check', 'icon-lg')}
             <span class="grow"><strong>Todos prontos.</strong> <span class="muted">Qualquer um da mesa pode iniciar.</span></span>
-            <button type="button" class="btn btn-primary btn-lg btn-start" onclick="startGame()">${UI.icon('play')} Iniciar partida</button>`;
+            <button type="button" class="btn btn-primary btn-lg btn-start" onclick="startGame()">${UI.icon('play')} ${state.kind === 'test' ? 'Iniciar partida de teste' : 'Iniciar partida'}</button>`;
     } else {
         const need = total < state.min_players
             ? `Faltam jogadores: a mesa precisa de pelo menos ${state.min_players}.`
@@ -272,6 +300,8 @@ function render() {
             <span class="grow"><strong><span id="readyCount">${ready}</span> de <span id="totalPlayers">${total}</span> prontos.</strong> <span class="muted waiting-msg">${need}</span></span>
             <div class="progress"><span style="width: ${total ? Math.round(100 * ready / total) : 0}%"></span></div>`;
     }
+
+    renderKind(state.kind);
 
     const mine = me();
     const isReady = !!(mine && mine.is_ready);
@@ -288,6 +318,47 @@ function render() {
         ? UI.icon('x') + ' Cancelar pronto'
         : UI.icon('check') + (deckId ? ' Estou pronto' : ' Escolha um deck para ficar pronto');
 }
+
+// PAGINAS: etiqueta "Teste" ao lado do nome da mesa e o interruptor, iguais para todos
+function renderKind(kind) {
+    const tag = document.getElementById('kindTag');
+    if (kind === 'test') {
+        tag.innerHTML = '<span class="chip chip-kind" title="Partida de teste: não entra no histórico nem nas estatísticas">' + UI.icon('flask') + ' Teste</span>';
+    } else if (kind === 'normal') {
+        tag.innerHTML = '';
+    }
+    const form = document.getElementById('kindForm');
+    if (!form) return;
+    form.classList.toggle('is-on', kind === 'test');
+    const box = document.getElementById('kindSwitch');
+    if (!box.dataset.busy) box.checked = kind === 'test';
+}
+
+document.getElementById('kindSwitch')?.addEventListener('change', async (event) => {
+    const box = event.target;
+    const form = document.getElementById('kindForm');
+    const wanted = box.checked ? 'test' : 'normal';
+    box.dataset.busy = '1';
+    try {
+        const body = new URLSearchParams({action: 'set_kind', kind: wanted});
+        const response = await fetch(location.pathname, {
+            method: 'POST', body,
+            headers: {'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest'},
+        });
+        const data = await response.json();
+        if (!data.ok) UI.toast(data.error || 'Não deu para mudar. Tente de novo.', 'error');
+        // Conectado, a troca chega para todos (inclusive aqui) pelo estado da mesa
+        if (!wsConnected || !data.ok) currentState.kind = data.kind || currentState.kind;
+    } catch (error) {
+        // Sem resposta: o formulario comum faz a troca e recarrega a pagina
+        delete box.dataset.busy;
+        leaving = true;
+        form.submit();
+        return;
+    }
+    delete box.dataset.busy;
+    renderKind(currentState.kind);
+});
 
 function selectDeck(deckId) {
     const mine = me();
@@ -358,10 +429,8 @@ document.getElementById('chatForm').addEventListener('submit', (event) => {
     sendChat();
 });
 
-document.getElementById('leaveForm').addEventListener('submit', (event) => {
-    if (!confirm('Sair desta mesa?')) { event.preventDefault(); return; }
-    leaving = true;
-});
+// A confirmacao de sair e a janela da propria pagina (data-confirm no formulario)
+document.getElementById('leaveForm').addEventListener('submit', () => { leaving = true; });
 
 document.getElementById('copyLink').addEventListener('click', async () => {
     try {
