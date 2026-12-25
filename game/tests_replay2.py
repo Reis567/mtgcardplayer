@@ -191,6 +191,23 @@ class StepsTests(Replay2Base):
         self.assertEqual(self.ops(data, 2, 'comprou uma carta'), [['pl', 1, 'lib', 7], ['pl', 1, 'hand', 4]])
         self.assertNotIn('start', data['turns'][1])     # o turno 2 parte do retrato do turno 1
 
+    def test_sorteio_de_quem_comeca_refeito_vale_o_ultimo(self):
+        """O dono da mesa refaz o sorteio no turno 1: o registro fica com os dois, e quem comeca e o do ultimo."""
+        game = self.table.game
+        first, last = (self.a, self.b) if game.active_player_seat == self.b.seat_position else (self.b, self.a)
+        for chosen, text in ((first, 'sorteou quem começa'), (last, '(dono da mesa) refez o sorteio')):
+            GameAction.objects.create(
+                game=game, action_type='starting_player', player=self.a, turn_number=1, phase=game.current_phase,
+                data={'seat': chosen.seat_position, 'roll': 17, 'player': chosen.player.nickname},
+                display_text=f'{self.a.player.nickname} {text}: {chosen.player.nickname}, com 17')
+        Game.objects.filter(id=game.id).update(active_player_seat=last.seat_position)
+        self.act(last, 'draw_card')
+        self.act(last, 'next_turn')
+        data = self.exact(self.table)
+        self.assertEqual(data['turns'][0]['active'], last.seat_position)
+        self.assertEqual(self.ops(data, 1, 'refez o sorteio'), [['tbl', 'active', last.seat_position]])
+        self.assertEqual(data['turns'][1]['active'], first.seat_position)
+
     def test_carta_comprada_nunca_e_identificada(self):
         top = self.table.cards(self.a, 'library')[0]
         self.act(self.a, 'draw_card')

@@ -372,7 +372,8 @@ def replay_data(game, seats, rows):
                 active_of[turn] = active.seat_position
             entry[0], entry[3], entry[4] = None, 'turn', active.seat_position if active else None
         elif action_type == 'starting_player' and turn <= 1 and isinstance(data.get('seat'), int):
-            active_of.setdefault(1, data['seat'])
+            # O dono da mesa pode refazer o sorteio no turno 1: quem comeca e o do ultimo sorteio
+            active_of[1] = data['seat']
         elif action_type == 'concede' and seat:
             entry[3], entry[4] = 'out', seat.seat_position
             out.add(seat.id)
