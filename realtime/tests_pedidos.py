@@ -28,6 +28,7 @@ class ReadingTests(BonusBase):
     def test_o_que_nao_e_alvo_na_mesa_nao_vira_sugestao(self):
         for text in ('Counter target spell.', "Exile target player's graveyard.", 'Return target creature card from your graveyard to your hand.',
                      'Target creature you control gains hexproof until end of turn.', 'Untap target creature you control.',
+                     'Exile another target creature you own. Return it to the battlefield under your control.',
                      'Draw two cards.', 'Destroy all creatures.'):
             self.assertEqual(self.ops(text), [], text)
 

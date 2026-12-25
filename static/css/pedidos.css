@@ -85,7 +85,10 @@ body:not(.hand-open) .pd-tray { bottom: 58px; }
 
 .pd-row.is-wipe .pd-acts:empty { display: none; }
 
-/* imposto: um canto so, sem cobrir a mesa */
+/* imposto: uma pergunta por vez; o lugar exato quem escolhe e settle(), em pedidos.js */
+.pd-bars { display: flex; align-items: center; }
+.pd-bars .pd-bar { flex: 1; min-width: 0; }
+.pd-bars .pd-x { flex: none; align-self: center; margin-right: 6px; }
 .pd-tax { right: calc(var(--rail-w, 76px) + 16px); bottom: calc(var(--hand-h, 152px) + 18px); width: 350px; z-index: 1670; }
 body:not(.hand-open) .pd-tax { bottom: 58px; }
 .pd-tax ul { list-style: none; margin: 0; padding: 0 10px 10px; max-height: 290px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #50555f transparent; }
@@ -139,11 +142,11 @@ body.tq .card button.pd-tag { padding: 6px 7px; }
 /* um jogador por vez (celular): folha presa embaixo; os pedidos ficam acima da mao */
 body.tq-one .pd-ask { left: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: 86dvh; overflow-y: auto; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); z-index: 2500; }
 body.tq-one .pd-foot { flex-direction: column; align-items: stretch; gap: 8px; }
-body.tq-one .pd-tray { left: 8px; right: 8px; width: auto; bottom: var(--pd-lift, calc(var(--hand-h, 152px) + 10px)); z-index: 1400; }
+body.tq-one .pd-tray { left: 8px; right: 8px; width: auto; bottom: calc(var(--hand-h, 152px) + 10px); z-index: 1400; }
 body.tq-one .pd-tray ul { max-height: 42dvh; }
 body.tq-one .pd-modes { max-height: 40dvh; }
 body.tq-one .pd-grid { max-height: 46dvh; }
-body.tq-one .pd-tax { left: 8px; right: 8px; width: auto; bottom: var(--pd-lift, calc(var(--hand-h, 152px) + 10px)); z-index: 1390; }
+body.tq-one .pd-tax { left: 8px; right: 8px; width: auto; bottom: calc(var(--hand-h, 152px) + 10px); z-index: 1390; }
 body.tq-one .pd-tax ul { max-height: 30dvh; }
 /* pedido e imposto ao mesmo tempo no celular: o imposto espera embaixo, recolhido */
 body.tq-one.pd-has-tray .pd-tax { display: none; }
