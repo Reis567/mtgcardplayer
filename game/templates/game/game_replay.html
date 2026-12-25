@@ -27,7 +27,7 @@ static/css/replay.css e static/js/replay.js. Nao e a tela da mesa e nao fala com
                 <h1>{{ title }}</h1>
                 <div class="rp-meta">
                     {% if winner %}<span class="chip chip-brass">{% icon 'trophy' %} {{ winner.player.nickname }} venceu</span>
-                    {% elif no_result %}<span class="chip">{% icon 'stop' %} Encerrada sem vencedor</span>
+                    {% elif no_result %}<span class="chip">{% icon 'stop' %} {% if game.kind == 'draft' %}Empate{% else %}Encerrada sem vencedor{% endif %}</span>
                     {% else %}<span class="chip chip-moss">{% icon 'play' %} Em andamento</span>{% endif %}
                     <span>{% icon 'calendar' %} {{ game.created_at|date:"d/m/Y \à\s H:i" }}</span>
                     <span>{% icon 'users' %} {{ seats|length }} jogador{{ seats|length|pluralize:"es" }}</span>

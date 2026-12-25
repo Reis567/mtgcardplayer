@@ -35,7 +35,7 @@ def watchable_games(player, now=None):
     sem mao de ninguem. A partida em que o jogador esta sentado fica de fora: ela ja aparece
     no alto do inicio, com "Voltar para a partida".
     """
-    from game.history import SOLO_KIND
+    from game.history import DRAFT_KIND, SOLO_KIND   # MESA-LIMITADA: os jogos de um draft se veem pela pagina do torneio
     from game.models import Game
     from game.stats import format_duration, last_plays
 
@@ -43,7 +43,7 @@ def watchable_games(player, now=None):
     # PAGINAS: partida contra a maquina nao tem plateia: nunca entra nesta lista
     games = list(Game.objects.filter(
         status__in=('active', 'mulligans', 'paused'), created_at__gte=now - timedelta(days=LIVE_GAME_DAYS),
-    ).exclude(kind=SOLO_KIND).exclude(players__player=player).select_related('lobby').prefetch_related(
+    ).exclude(kind__in=(SOLO_KIND, DRAFT_KIND)).exclude(players__player=player).select_related('lobby').prefetch_related(
         'players__player', 'players__deck__commander').order_by('-created_at')[:40])
     plays = last_plays(games)
     recent = []

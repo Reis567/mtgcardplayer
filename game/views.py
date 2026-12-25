@@ -274,6 +274,8 @@ class GameView(View):
 
         if not game_player:
             return JsonResponse({'error': 'Not in game'}, status=403)
+        if game.is_limited:   # MESA-LIMITADA: jogo de torneio so muda pela mesa (WebSocket)
+            return JsonResponse({'error': 'Recarregue a página para jogar.'}, status=409)
 
         data = json.loads(request.body)
         action = data.get('action')
@@ -624,6 +626,13 @@ class GameCloseView(View):
             messages.error(request, error)
             return redirect(_safe_next(request, '/lobby/'))
 
+        if game.kind == 'draft':   # MESA-LIMITADA: jogo de torneio nao se encerra sem resultado
+            from realtime.consumers import LIMITED_NO_CLOSE
+            if wants_json:
+                return JsonResponse({'ok': False, 'error': LIMITED_NO_CLOSE}, status=409)
+            messages.error(request, LIMITED_NO_CLOSE)
+            return redirect(_safe_next(request, '/lobby/'))
+
         closed_now = close_game(game, game_player)
         if wants_json:
             return JsonResponse({'ok': True, 'closed_now': closed_now})
@@ -656,6 +665,9 @@ class GameDeleteView(View):
             messages.error(request, 'Só quem está na partida pode apagá-la.')
             return redirect(back)
         mode = delete_mode(game, seat)
+        if not mode and game.kind == 'draft':   # MESA-LIMITADA
+            messages.error(request, 'Jogo de torneio não pode ser apagado: ele faz parte do resultado do draft.')
+            return redirect(back)
         if not mode:
             messages.error(request, 'Essa partida já foi encerrada. Para tirá-la do histórico, abra o resumo dela.')
             return redirect(back)
@@ -690,7 +702,6 @@ def pop_history_notice(request, profile):
 
     Devolve a partida (com .title e .purge_at) ou None; o aviso aparece uma vez so.
     """
-    from lobby.models import Lobby
     from .history import TEST_KIND, purge_time, removal_of
 
     game_id = request.session.pop(HISTORY_NOTICE_KEY, None)
@@ -700,7 +711,7 @@ def pop_history_notice(request, profile):
     mark = removal_of(game) if game else None
     if not mark or mark.get('by') != str(profile.id):
         return None
-    game.title = Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander'
+    game.title = game.table_title
     game.purge_at = purge_time(game)
     return game
 
@@ -775,8 +786,8 @@ class GameSummaryView(View):
     """Pagina da partida: quem jogou, como terminou, numeros e o registro inteiro."""
 
     def get(self, request, game_id):
-        from lobby.models import Lobby
         from .insights import is_land, match_story
+        from .limited import match_url
         from .stats import (COUNTER_LABELS, LOG_GROUPS, RESULT_LIVE, RESULT_NONE, RESULT_WON,
                             action_rows, build_summary, format_duration, seat_result)
 
@@ -894,6 +905,7 @@ class GameSummaryView(View):
         return render(request, 'game/game_summary.html', {
             'game': game,
             'solo': solo,
+            'tournament_url': match_url(game),   # MESA-LIMITADA
             'can_remove': can_remove(game, my_seat),
             'removal': removal,
             'removal_at': removed_at(game) if removal else None,
@@ -901,7 +913,7 @@ class GameSummaryView(View):
             'purge_at': purge_time(game, summary['last_play']) if finished and game.kind in PURGE_KINDS else None,
             'keep_hours': KEEP_HOURS,
             'solo_keep_days': SOLO_KEEP_DAYS,
-            'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
+            'title': game.table_title,
             'seats': seats,
             'ranked': ranked,
             'my_seat': my_seat,
@@ -947,7 +959,6 @@ class GameReplayView(View):
     """
 
     def get(self, request, game_id):
-        from lobby.models import Lobby
         from .replay import replay_data
         from .stats import action_rows
 
@@ -967,7 +978,7 @@ class GameReplayView(View):
         winner = game.winner if finished and game.winner_id else None
         return render(request, 'game/game_replay.html', {
             'game': game,
-            'title': Lobby.objects.filter(game=game).values_list('name', flat=True).first() or 'Partida de Commander',
+            'title': game.table_title,
             'seats': seats,
             'my_seat': next((seat for seat in seats if seat.player_id == player.id), None),
             'finished': finished,

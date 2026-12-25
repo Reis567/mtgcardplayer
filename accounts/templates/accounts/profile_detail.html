@@ -224,14 +224,14 @@
                         {% if forloop.counter == 6 %}<details class="more-rows"><summary>{% icon 'caret-down' %} Ver as outras {{ history.live|length|add:-5 }} em andamento</summary>{% endif %}
                         <div class="list-item live-item">
                             <a class="grow" href="{% url 'game_summary' seat.game_id %}" title="Ver o resumo da partida">
-                                <span class="truncate" style="display: block; font-weight: 600">{{ seat.game.lobby.name|default:"Partida de Commander" }}{% kind_chip seat.game.kind %}</span>
+                                <span class="truncate" style="display: block; font-weight: 600">{{ seat.game.table_title }}{% kind_chip seat.game.kind %}</span>
                                 <span class="tiny dim truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; {{ seat.game.created_at|date:"d/m/Y H:i" }} &middot; turno {{ seat.game.turn_number }} &middot; {{ seat.table_size }} jogadores</span>
                             </a>
                             <span class="avatar-stack">{% for other in seat.others %}{% avatar other 'xs' %}{% endfor %}</span>
                             {% if seat.can_close %}
                             <span class="live-item-actions">
                                 <a href="{% url 'game_play' seat.game_id %}" class="btn btn-success btn-sm">{% icon 'play' %} Voltar</a>
-                                {% include 'game/_close_form.html' with game_id=seat.game_id next=request.path kind=seat.game.kind %}
+                                {% if seat.game.kind != 'draft' %}{% include 'game/_close_form.html' with game_id=seat.game_id next=request.path kind=seat.game.kind %}{% endif %}
                             </span>
                             {% elif player %}
                             {# REPLAY: quem nao esta nesta partida pode assistir (entra como espectador) #}

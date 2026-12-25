@@ -5,15 +5,27 @@ import uuid
 
 
 class Deck(models.Model):
-    """Deck de Commander"""
+    """Deck de Commander (format 'commander') ou deck de draft (format 'limited').
+
+    MESA-LIMITADA: o deck limitado nasce num draft (decks/limited.py), nao tem comandante e nao
+    aparece em nada do Commander: `Deck.visible()` e `Deck.commanders()` nunca o trazem.
+    """
+    COMMANDER, LIMITED = 'commander', 'limited'
+    FORMATS = [(COMMANDER, 'Commander'), (LIMITED, 'Limitado (draft)')]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(PlayerProfile, on_delete=models.CASCADE, related_name='decks')
     name = models.CharField(max_length=100)
 
+    format = models.CharField(max_length=10, choices=FORMATS, default=COMMANDER, db_index=True)
+
+    # MESA-LIMITADA: so o deck limitado fica sem comandante (a restricao do banco garante)
     commander = models.ForeignKey(
         Card,
         on_delete=models.PROTECT,
-        related_name='decks_as_commander'
+        related_name='decks_as_commander',
+        null=True,
+        blank=True
     )
     partner_commander = models.ForeignKey(
         Card,
@@ -38,11 +50,25 @@ class Deck(models.Model):
 
     class Meta:
         ordering = ['-updated_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(format='limited') | models.Q(commander__isnull=False),
+                name='deck_commander_so_falta_no_limitado'),
+        ]
+
+    @property
+    def is_limited(self):
+        return self.format == self.LIMITED
+
+    @classmethod
+    def commanders(cls):
+        """MESA-LIMITADA: todos os decks de Commander (arquivados tambem), nunca os de draft."""
+        return cls.objects.filter(format=cls.COMMANDER)
 
     @classmethod
     def visible(cls):
         """Decks que aparecem nas listas e podem ser escolhidos na mesa."""
-        return cls.objects.filter(is_archived=False)
+        return cls.commanders().filter(is_archived=False)
 
     def remove(self):
         """Exclui o deck. Se ja foi usado em partida, so arquiva (a partida guarda a copia).
@@ -87,7 +113,7 @@ class Deck(models.Model):
 
     def card_count(self):
         """Total de cartas no deck (incluindo comandante). As listas laterais nao contam."""
-        count = 1  # Comandante
+        count = 1 if self.commander_id else 0  # Comandante (o deck limitado nao tem)
         if self.partner_commander:
             count += 1
         count += sum(dc.quantity for dc in self.cards.all())
