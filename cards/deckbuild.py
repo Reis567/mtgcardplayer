@@ -659,8 +659,10 @@ def report(builder):
         for kind in builder.wins(record)[:1]:
             wins.setdefault(kind, []).append({'id': record[S.R_ID], 'name': record[S.R_NAME]})
     orphans = []
-    for record in spells:
-        lacking = builder.lacking(record, support)
+    for item in builder.items:
+        record = item['record']
+        # A que quase todos os decks dele jogam vale por outro motivo: o motor a mantem, a tela nao reclama dela
+        lacking = [] if builder.score(item) >= SURE_SCORE else builder.lacking(record, support)
         if lacking:
             orphans.append({'id': record[S.R_ID], 'name': record[S.R_NAME], 'text': 'a lista tem ' + ' e '.join(lacking)})
     against = []
