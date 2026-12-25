@@ -20,6 +20,7 @@ UPDATE_FIELDS = [
     'back_face_image_large',
     'oracle_id', 'released_at', 'edhrec_rank', 'commander_legal', 'keywords',
     'price_usd', 'game_changer', 'digital', 'is_variant',
+    'booster', 'collector_number', 'set_type',   # DRAFT
 ]
 
 VARIANT_FRAME_EFFECTS = {'showcase', 'extendedart', 'etched', 'inverted', 'shatteredglass', 'textless'}
@@ -453,6 +454,10 @@ class Command(BaseCommand):
             game_changer=bool(card_data.get('game_changer')),
             digital=bool(card_data.get('digital')),
             is_variant=_is_variant(card_data),
+            # DRAFT
+            booster=card_data.get('booster'),
+            collector_number=(card_data.get('collector_number') or '')[:12] or None,
+            set_type=(card_data.get('set_type') or '')[:20] or None,
         )
 
         if existing_pk is None:

@@ -12,6 +12,7 @@ urlpatterns = [
     path('ajuda/', include('ajuda.urls')),   # PAGINAS
     path('combos/', include('combos.urls')),   # PAGINAS
     path('torneios/', include('torneio.urls')),   # TORNEIO
+    path('draft/', include('draft.urls')),   # DRAFT
     path('', include('accounts.urls')),
 ]
 

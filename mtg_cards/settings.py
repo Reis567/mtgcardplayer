@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     'ajuda',   # PAGINAS: guia do app, regras rapidas e novidades (sem modelos)
     'combos',  # PAGINAS: combos conhecidos (comando import_combos)
     'torneio',  # TORNEIO: mini torneio suico depois do draft
+    'draft',   # DRAFT
 ]
 
 # Channels
