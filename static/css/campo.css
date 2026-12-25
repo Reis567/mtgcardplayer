@@ -1,0 +1,12 @@
+/* CAMPO: tamanho da carta pelo espaco da fileira e campo grande de um jogador (static/js/campo.js) */
+.player-battlefield.is-campo .battlefield-row { flex-basis: 0; }
+.player-battlefield.is-campo .battlefield-row .card { --ch: var(--campo); }
+.player-battlefield.is-campo .battlefield-row .cards-container { overflow: hidden; }
+.campo-big { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 22px; min-width: 24px; padding: 0 5px; color: var(--bone-2); background: transparent; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: .74rem; font-weight: 700; }
+.campo-big .icon { width: 13px; height: 13px; }
+.campo-big:hover, .campo-big:focus-visible { color: var(--bone); background: rgba(255, 255, 255, .1); }
+.campo-big[data-on="true"] { height: 26px; padding: 0 10px; color: #111216; background: var(--w); }
+#playersGrid.can-focus .player-info .name-text { cursor: pointer; }
+#playersGrid.has-focus { position: relative; }
+#playersGrid.has-focus > .player-area.is-focus { position: absolute; inset: 0; z-index: 30; grid-row: auto !important; grid-column: auto !important; width: auto; height: auto; background: var(--ink-1, #16181d); }
+#playersGrid.has-focus > .player-area:not(.is-focus) { visibility: hidden; }

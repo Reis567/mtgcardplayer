@@ -74,6 +74,15 @@ def static_sections():
                     'A sala abre a partir de uma hora antes. Quem confirmou tem o lugar guardado; quem não chegar não segura '
                     'a mesa e fica fora da partida.',
                 )),
+                block('Pedir algo na carta do outro', bullets(
+                    'Solte a sua carta em cima da dele. Nada muda até o dono aplicar.',
+                    'Limpa-mesa: em [[Resolver]], cada jogador recebe as próprias cartas marcadas, ajusta e confirma.',
+                    'Rhystic Study e parecidas perguntam se você paga: responda [[Paguei]] ou [[Pode]]. '
+                    'O alto-falante riscado para de perguntar sobre aquela carta.',
+                    'Resolver: instantânea e feitiço ficam marcados no campo; toque em [[Resolver]] e a carta vai para o lugar certo.',
+                    'Foi atacado? Escolha os bloqueadores, confira a conta e confirme. Se o texto de uma carta muda a conta, use [[Resolver à mão]].',
+                    'Ver um campo grande: clique no nome do jogador. ((Esc)) volta.',
+                )),
                 block('Como a partida começa', bullets(
                     'Cada jogador começa com 40 de vida e 7 cartas na mão, na fase Principal 1 do turno 1. '
                     'A mesa sorteia quem joga primeiro.',

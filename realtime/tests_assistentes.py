@@ -2096,11 +2096,12 @@ class BotReminderTests(BotTableBase):
         spell = self.put(self.bot, 'Harmonize', 'hand')
         self.lands(self.bot, 4)
         self.turn_of(self.bot)
+        hand = GameObject.objects.filter(game=self.game, owner=self.me, zone='hand').count()
         self.assertTrue(self.bot_until(lambda: self.zone(spell) == 'graveyard'))
         self.assertEqual(self.fresh_game().active_player_seat, 1)
-        found = [item for item in self.reminders() if item['name'] == 'Rhystic Study']
-        self.assertEqual(len(found), 1, self.reminders())
-        self.assertIn('Harmonize', found[0]['title'])
+        # PEDIDOS: o bot responde o imposto sozinho. Sem mana sobrando, o humano ja compra e nao fica lembrete repetido
+        self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.me, zone='hand').count(), hand + 1)
+        self.assertEqual([item for item in self.reminders() if item['name'] == 'Rhystic Study'], [])
 
     def test_comeco_do_turno_do_humano_depois_da_vez_do_bot(self):
         self.mine(self.me, 'Phyrexian Arena')

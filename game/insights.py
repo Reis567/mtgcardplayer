@@ -382,6 +382,12 @@ def ordinal(position):
     return f'{position}º'
 
 
+def standing_key(won, games, name):
+    """A ordem do placar, a mesma no inicio e na pagina do Grupo: mais vitorias; empate, melhor aproveitamento;
+    ainda empate, quem jogou mais."""
+    return (-won, -(won / games) if games else 0, -games, name.lower())
+
+
 def record(won, decided):
     """Vitorias em partidas com vencedor: porcentagem so quando a amostra aguenta."""
     return {
@@ -855,10 +861,7 @@ def group_overview():
         person['place_text'] = ' e '.join(ordinal(place) for place in sorted(person['places']))
         person['turn'] = clock(person['turn_seconds'] / person['turns']) if person['turns'] else None
         ranking.append(person)
-    # Empate em vitorias: aproveitamento, depois a melhor colocacao media, depois quem jogou mais
-    ranking.sort(key=lambda person: (-person['won'], -(person['won'] / person['games']),
-                                     average(person['places']) or 99, -person['games'],
-                                     person['player'].nickname.lower()))
+    ranking.sort(key=lambda person: standing_key(person['won'], person['games'], person['player'].nickname))
 
     commander_rows = sorted(commanders.values(), key=lambda entry: (-entry['games'], -entry['won'], entry['commander'].name))
     top_commander = commander_rows[0]['games'] if commander_rows else 0

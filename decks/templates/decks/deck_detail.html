@@ -303,7 +303,7 @@
                     <div class="stat"><span class="stat-value" data-type-total="Lands">{{ cards_by_type.Lands|length }}</span><span class="stat-label">Terrenos</span></div>
                     {% if history.totals.games %}
                     <a class="stat" href="#partidas" data-open-tab="matches" title="Ver as partidas deste deck"><span class="stat-value">{{ history.totals.games }}</span><span class="stat-label">Partida{{ history.totals.games|pluralize }}</span></a>
-                    <a class="stat" href="#partidas" data-open-tab="matches" title="Vitórias e aproveitamento nas partidas que terminaram com vencedor"><span class="stat-value">{{ history.totals.won }}{% if history.totals.solid %} <small>{{ history.totals.rate }}%</small>{% elif history.totals.decided %} <small>de {{ history.totals.decided }}</small>{% endif %}</span><span class="stat-label">Vitória{{ history.totals.won|pluralize }}</span></a>
+                    <a class="stat" href="#partidas" data-open-tab="matches" title="Vitórias e aproveitamento nas partidas que terminaram com vencedor"><span class="stat-value">{{ history.totals.won }}{% if history.totals.decided %} <small>de {{ history.totals.decided }}</small>{% endif %}</span><span class="stat-label">Vitória{{ history.totals.won|pluralize }}{% if history.totals.decided and history.totals.decided < history.totals.games %} (com vencedor){% endif %}</span></a>
                     {% endif %}
                 </div>
 

@@ -1,0 +1,17 @@
+/* FIM: fim da partida entre pessoas (static/js/fim.js) */
+.fim-box { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: min(560px, calc(100vw - 28px)); margin: 0 auto 14px; }
+.fim-box form { display: flex; margin: 0; }
+:root body .fim-box .fim-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; margin: 0; padding: 0 20px; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 10px; box-shadow: 2px 2px 0 #050506; font: inherit; font-size: .95rem; font-weight: 700; text-decoration: none; cursor: pointer; animation: none; }
+:root body .fim-box .fim-btn:hover { background: #3a3e4a; }
+:root body .fim-box .fim-btn.is-main { color: #111216; background: var(--w); }
+:root body .fim-box .fim-btn.is-main:hover { background: #ffd566; }
+:root body .fim-box .fim-btn .icon { width: 18px; height: 18px; color: var(--w); }
+:root body .fim-box .fim-btn.is-main .icon { color: #111216; }
+:root body .winner-overlay.has-fim > a#lobbyLink .icon { color: var(--bone-2); }
+.fim-note, .fim-tip { flex: 1 0 100%; margin: 0; text-align: center; }
+.fim-note { font-size: 1rem; }
+.fim-tip { color: var(--bone-2); font-size: .82rem; }
+/* o amarelo fica com o proximo passo: voltar ao lobby vira secundario */
+:root body .winner-overlay.has-fim > a#lobbyLink { min-height: 44px; color: var(--bone); background: transparent; border: 1.5px solid rgba(255, 255, 255, .22); box-shadow: none; }
+.winner-overlay.has-fim h1 { margin-bottom: 14px; }
+@media (max-width: 700px) { .fim-box form, .fim-box form .fim-btn, .fim-box > a.fim-btn { flex: 1 1 100%; } .winner-overlay.has-fim .winner-avatar .avatar { --size: 104px; } }

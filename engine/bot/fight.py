@@ -371,11 +371,11 @@ def refuse(error, code='combat'):
     return {'success': False, 'private': True, 'code': code, 'error': error}
 
 
-def read_blocks(game, game_player, data):
+def read_blocks(game, game_player, data, combat=None, seat=None):
     """Le o pedido de bloqueio. Devolve (recusa, None) ou (None, (combate, view, atacantes, bloqueios, ajustado))."""
-    state = bot_state(game.table_state)
-    combat = state.get('combat')
-    seat = game_player.seat_position
+    # DUELO: no ataque entre pessoas o combate ja vem pronto e conferido (game/duelo.py)
+    if combat is None:
+        combat, seat = bot_state(game.table_state).get('combat'), game_player.seat_position
     if not isinstance(combat, dict) or combat.get('id') != data.get('combat_id') or combat.get('defender_seat') != seat \
             or combat.get('turn') != game.turn_number:
         return refuse('Esse ataque já foi resolvido.', 'gone'), None
