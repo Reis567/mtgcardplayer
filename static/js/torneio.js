@@ -254,7 +254,7 @@
         var mineRow = state.standings.filter(function (r) { return r.entrant === state.me; })[0];
         var clean = top.length === 3 && !top.some(function (r) { return r.tied; });
         var order = clean ? [top[1], top[0], top[2]] : top.slice(0, 4);
-        return '<section class="tn-final"><h2>' + esc(names.length === 1 ? names[0] + ' venceu o torneio' : names.length > 3 ? 'Primeiro lugar dividido por ' + names.length : names.join(' e ') + ' dividem o primeiro lugar') + '</h2>' +
+        return '<section class="tn-final"><h2>' + esc(names.length === 1 ? names[0] + ' venceu o torneio' : names.length > 3 ? 'Primeiro lugar dividido por ' + names.length : names.join(', ').replace(/, ([^,]*)$/, ' e $1') + ' dividem o primeiro lugar') + '</h2>' +
             '<ol class="tn-podium">' + order.map(function (r) {
                 var e = who(r.entrant);
                 return '<li class="is-' + r.rank + '">' + face(r.entrant, r.rank === 1 ? 'xl' : 'lg') + '<strong>' + esc(e.name) + '</strong>' +
