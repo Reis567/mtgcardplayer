@@ -736,7 +736,7 @@ class BotTableBase(TransactionTestCase):
 
     def setUp(self):
         for store in (consumers._presence, consumers._game_conns, consumers._recent_cids, consumers._undo,
-                      consumers._autopay_keys, seats._bot_gp, runner._tasks, runner._no_bots, runner._poked):
+                      consumers._autopay_keys, consumers._card_cache, seats._bot_gp, runner._tasks, runner._no_bots, runner._poked):
             store.clear()
         self.human = PlayerProfile.objects.create(nickname='Humano-%s' % uuid.uuid4().hex[:6])
         self.deck = make_deck(self.human, 'Deck do humano')

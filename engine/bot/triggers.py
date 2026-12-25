@@ -601,6 +601,7 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
     from .actor import Actor
     from .brains import brain_for
     from .effects import Applier, fresh
+    from realtime import pedidos          # PEDIDOS: antes do imposto (um importa o outro)
     from realtime.imposto import is_tax   # PEDIDOS
 
     game = Game.objects.filter(id=game_id).first()

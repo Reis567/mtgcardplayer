@@ -60,6 +60,7 @@ REAL = {
     'Smothering Tithe': ('Enchantment', '{3}{G}', "Whenever an opponent draws a card, that player may pay {2}. If the player "
                          "doesn't, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of "
                          'any color.")', None, None),
+    'Carta sem leitura': ('Enchantment', '{3}{G}', 'Whenever an opponent draws a card, you venture into the unknown.', None, None),
     'Murder': ('Instant', '{1}{G}{G}', 'Destroy target creature.', None, None),
     'Dragon Fodder': ('Sorcery', '{1}{G}', 'Create two 1/1 red Goblin creature tokens.', None, None),
     'Grizzly Bears': ('Creature — Bear', '{1}{G}', '', '2', '2'),
@@ -276,22 +277,25 @@ class TriggerTableTests(BotTableBase):
         self.own(self.bot, 'Rhystic Study')
         self.own(self.bot, 'Sheoldred, the Apocalypse', is_tapped=True)
         self.own(self.bot, 'Smothering Tithe')
+        self.own(self.bot, 'Carta sem leitura')
         self.turn_of(self.bot)
         self.run_bot()
         # a compra do proprio bot: Sheoldred aplica (ganha 2); nada da Rhystic Study (ninguem conjurou)
         self.assertEqual(self.life(self.bot), 42)
         self.assertEqual(self.triggered(False), [])
-        # o humano compra duas cartas: Sheoldred tira 2 de vida por carta; o "pode pagar {2}" do Tithe fica para ele, numa linha so
+        # o humano compra duas cartas: Sheoldred tira 2 de vida por carta; o "pode pagar {2}" do Tithe
+        # vira a pergunta da mesa (PEDIDOS) e a frase que o bot nao le fica para ele, numa linha so
         Game.objects.filter(id=self.game.id).update(active_player_seat=0)
         for _ in range(2):
             self.assertTrue(self.act(self.me, 'draw_card')['success'])
         left = GameAction.objects.filter(game=self.game, data__trigger__applied=False)
         self.assertEqual([row.display_text for row in left],
-                         ['Bot Médio: gatilho para você aplicar (%s comprou carta): Smothering Tithe'
+                         ['Bot Médio: gatilho para você aplicar (%s comprou carta): Carta sem leitura'
                           % self.human.nickname])
         self.assertEqual(left[0].data['todo'],
-                         ["Bot Médio: Smothering Tithe — Whenever an opponent draws a card, that player may pay {2}. If the player doesn't, "
-                          'you create a Treasure token.'])
+                         ['Bot Médio: Carta sem leitura — Whenever an opponent draws a card, you venture into the unknown.'])
+        taxes = Game.objects.get(id=self.game.id).table_state['pedidos']['tax']
+        self.assertEqual([(item['src']['name'], item['n']) for item in taxes], [('Smothering Tithe', 2)])
         self.assertEqual(self.life(self.me), 36)
 
     def test_condicao_de_poder_e_conferida_na_carta_que_entrou(self):

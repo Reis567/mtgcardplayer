@@ -56,12 +56,14 @@ def _bot_reads(card):
     '''Como o bot le esta carta: ('ok' | 'part' | 'no', motivo, frases que ele deixa). 'part' = joga, mas nao aplica todo o texto.'''
     try:
         from engine.bot.cards import read_card
+        from engine.bot.triggers import still_unread
         info = read_card(card)
+        left = still_unread(info)       # sem os gatilhos que o bot aplica sozinho
     except Exception:
         return 'ok', '', []
     if not getattr(info, 'playable', True):
         return 'no', getattr(info, 'why_not', '') or 'o bot não sabe jogar', []
-    unread = [str(text).replace('~', card.name)[:200] for text in (getattr(info, 'unread', None) or [])]
+    unread = [str(text).replace('~', card.name)[:200] for text in left]
     if unread:
         return 'part', 'joga, mas deixa para você aplicar', unread[:4]
     return 'ok', '', []
