@@ -549,6 +549,18 @@ class DeckPlanTests(CatalogCase):
         self.assertEqual(deckplan.role_floors(plan, no_wipes, 63)['wipe'], 1)
         self.assertGreaterEqual(deckplan.role_floors(plan, no_wipes, 63)['ramp'], deckplan.ROLE_FLOORS_SOFT['ramp'])
 
+    def test_sem_limpeza_nos_decks_nem_nas_cores_o_piso_e_zero_e_a_lista_sai_sem(self):
+        # Verde puro (Wilson + Raised by Giants): os decks nao jogam limpeza e nao ha uma das de sempre nas cores
+        plan = self.plan("Atraxa, Praetors' Voice")
+        plan._pool = [row for row in plan.pool() if 'wipe' not in plan.roles_of(row[0], row[4])]
+        spells = self.spells(plan)
+        with mock.patch('cards.deckplan.role_fill', return_value=[]):
+            self.assertEqual(deckplan.role_floors(plan, spells, 63)['wipe'], 0)
+            self.assertEqual(plan.summary()['floors']['wipe'], 0)
+            items = deckplan.autobuild(plan)
+        self.check_list(plan, items)
+        self.assertFalse([item for item in items if 'wipe' in plan.roles_of(item['record'], item['tag'])])
+
     def test_deck_que_nao_usa_limpeza_ganha_no_maximo_uma_das_que_todo_mundo_joga(self):
         plan = self.plan("Atraxa, Praetors' Voice")
         plan._pool = [row for row in plan.pool() if 'wipe' not in plan.roles_of(row[0], row[4])]

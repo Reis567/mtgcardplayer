@@ -481,7 +481,21 @@ def role_floors(plan, spells, spell_total):
         # Limpeza e protecao: a segunda so entra por piso se um deck medio tem duas inteiras
         amount = int(amount) if role in ('wipe', 'protection') else int(round(amount))
         floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount))
+    if floors.get('wipe') and expected['wipe'] < 1 and not _wipe_at_hand(plan, spells):
+        # Os decks do comandante nao jogam limpeza e nas cores dele nao ha uma das que
+        # todo mundo joga (verde puro): a lista sai sem, e o piso diz isso
+        floors['wipe'] = 0
     return floors
+
+
+def _wipe_at_hand(plan, spells):
+    """Ha limpeza que a lista pronta aceitaria: uma que os decks do comandante jogam ou uma das de sempre nas cores."""
+    for item in spells:
+        if item['use'] >= FLOOR_MIN_USE and 'wipe' in plan.roles_of(item['record'], item['tag']):
+            return True
+    if getattr(plan, '_wipe_staple', None) is None:
+        plan._wipe_staple = bool(role_fill(plan, 'wipe', staples_only=True))
+    return plan._wipe_staple
 
 
 def expected_roles(plan, spells, spell_total):
