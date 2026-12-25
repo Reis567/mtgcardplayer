@@ -115,22 +115,38 @@ def safe_pass(game_id, actor, reason):
 
 
 def settle_losses(game, seat_states):
-    """Bot que ja perdeu pela regra (21 de dano de um comandante, 10 de veneno) sai da partida."""
+    """Quem ja perdeu pela regra (21 de dano de um mesmo comandante, 10 de veneno) sai da partida.
+
+    Vale igual para bot e para humano, com a mesma linha no registro. O humano sai pelo mesmo caminho
+    da vida a zero (fora da partida, fim de jogo se so sobrou um); isso e feito sem entrada propria no
+    desfazer, para o "desfazer" dele voltar a jogada que o levou ali (e nao so a derrota).
+    """
     damage = (game.table_state or {}).get('cmd_damage') or {}
-    for gp in game.players.select_related('player').all():
-        if str(gp.seat_position) not in seat_states or not gp.is_alive:
+    players = list(game.players.select_related('player').all())
+    for gp in players:
+        if not gp.is_alive:
             continue
         taken = damage.get(str(gp.seat_position)) or {}
-        why = ''
+        why = kind = ''
         if any(int(value or 0) >= COMMANDER_LETHAL for value in taken.values()):
-            why = 'recebeu 21 de dano de um comandante'
+            why, kind = 'recebeu 21 de dano de um comandante', 'commander'
         elif gp.poison_counters >= POISON_LETHAL:
-            why = 'chegou a 10 marcadores de veneno'
-        if why:
+            why, kind = 'chegou a 10 marcadores de veneno', 'poison'
+        if not why:
+            continue
+        if str(gp.seat_position) in seat_states:
             actor = Actor(game.id, gp)
             actor.say('%s %s e perdeu' % (actor.nick, why), data={'bot': True, 'seat': actor.seat})
             actor.act('concede', {})
             return True
+        judge = next((other for other in players if str(other.seat_position) in seat_states), None)
+        if judge is None:
+            continue
+        actor = Actor(game.id, judge)
+        actor.say('%s %s e perdeu' % (gp.player.nickname, why), data={
+            'bot': True, 'seat': actor.seat, 'loser': gp.seat_position, 'rule_loss': kind}, inner=True)
+        actor.inner('bot_tap', {'object_ids': [], 'lose': gp.seat_position})
+        return True
     return False
 
 

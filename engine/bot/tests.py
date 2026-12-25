@@ -1124,6 +1124,37 @@ class CombatProtocolTests(BotTableBase):
         self.assertIn('bloqueio confirmado fora da regra', line)
         self.assertNotIn('ajustados', line)
 
+    def test_um_bloqueador_so_contra_ameacar_tem_aviso_na_previa_e_no_registro(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        venom = GameObject.objects.create(
+            game=self.game, owner=self.bot, controller=self.bot, zone='battlefield',
+            card=make_card('Agente', 'Creature — Symbiote', '{2}{G}', 'Menace', '2', '3'))
+        self.turn_of(self.bot)
+        self.run_bot()
+        mine = self.put(self.me, 'Hill Giant', 'battlefield')
+        combat = self.state()['combat']
+        blocks = {str(venom.id): [str(mine.id)]}
+        # Sem forcar: a previa recusa o bloqueio com o motivo
+        plain = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': blocks})['preview']
+        self.assertIn('ameaçar', plain['problem'])
+        # Forcando: a conta vem, mas a linha avisa que um bloqueador sozinho nao vale
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': blocks, 'force': True})['preview']
+        self.assertEqual(seen['problem'], '')
+        self.assertTrue(seen['forced'])
+        self.assertFalse(seen['adjusted'])
+        self.assertIn('ameaçar', seen['rows'][0]['warning'])
+        self.assertTrue(seen['rows'][0]['died'])
+        done = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': blocks, 'force': True})
+        self.assertTrue(done['success'], done)
+        line = self.texts(action_type='damage')[-1]
+        self.assertIn('bloqueio confirmado fora da regra', line)
+        self.assertIn('ameaçar', line)
+        self.assertNotIn('ajustados', line)
+        last = self.state()['last']
+        self.assertEqual((last['forced'], last['adjusted']), (True, False))
+        self.assertIn('ameaçar', last['rows'][0]['warning'])
+
     def test_poder_ajustado_pelo_humano_entra_na_conta(self):
         attacker, = self.bot_swings('Hill Giant')
         self.run_bot()
@@ -1178,7 +1209,12 @@ class CombatProtocolTests(BotTableBase):
         self.turn_of(self.bot)
         self.run_bot()
         combat = self.state()['combat']
-        self.assertTrue(self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']['lethal'])
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertTrue(seen['lethal'])
+        # A previa diz POR QUE mata: nao e a vida (40 -> 37), e o dano de comandante (18 -> 21)
+        self.assertEqual(seen['lethal_by'], 'commander')
+        self.assertEqual(seen['life_after'], 37)
+        self.assertEqual((seen['lethal_commander']['id'], seen['lethal_commander']['total']), (str(commander.id), 21))
         self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
         me = GamePlayer.objects.get(id=self.me.id)
         self.assertEqual(me.life, 37)
@@ -1187,11 +1223,48 @@ class CombatProtocolTests(BotTableBase):
         self.assertEqual(game.status, 'finished')
         self.assertEqual(game.winner_id, self.bot.id)
         self.assertTrue(self.state()['last']['commander_loss'])
-        self.assertIn('chegou a 21 de dano do comandante', self.texts(action_type='damage')[-1])
+        self.assertEqual(self.state()['last']['lethal_by'], 'commander')
+        name = self.me.player.nickname
+        self.assertIn('%s recebeu 21 de dano de um comandante e perdeu' % name, self.texts(data__bot=True))
         # Desfazer o bloqueio devolve o humano a partida
         self.assertTrue(self.act(self.me, 'undo')['success'])
         self.assertTrue(GamePlayer.objects.get(id=self.me.id).is_alive)
         self.assertEqual(self.fresh_game().status, 'active')
+
+    def test_previa_diz_quando_o_letal_e_pela_vida(self):
+        self.bot_swings('Craw Wurm')
+        self.run_bot()
+        GamePlayer.objects.filter(id=self.me.id).update(life=5)
+        combat = self.state()['combat']
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertEqual((seen['lethal'], seen['lethal_by'], seen['lethal_commander']), (True, 'life', None))
+        GamePlayer.objects.filter(id=self.me.id).update(life=40)
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertEqual((seen['lethal'], seen['lethal_by']), (False, ''))
+
+    def test_humano_com_21_de_comandante_ou_10_de_veneno_posto_a_mao_tambem_perde(self):
+        name = self.me.player.nickname
+        commander = GameObject.objects.get(game=self.game, owner=self.bot, is_commander=True)
+        seats.change(self.game.id, lambda state: state.update(started=True))
+        # Veneno: o humano marca 10 em si mesmo; no passo seguinte dos bots ele sai da partida
+        self.assertTrue(self.act(self.me, 'poison', {'target_seat': 0, 'delta': 10})['success'])
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assertFalse(GamePlayer.objects.get(id=self.me.id).is_alive)
+        self.assertEqual(self.fresh_game().status, 'finished')
+        self.assertIn('%s chegou a 10 marcadores de veneno e perdeu' % name, self.texts(data__bot=True))
+        # O desfazer volta a jogada que o levou ali (o veneno), nao so a derrota
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        me = GamePlayer.objects.get(id=self.me.id)
+        self.assertTrue(me.is_alive)
+        self.assertEqual(me.poison_counters, 0)
+        self.assertEqual(self.fresh_game().status, 'active')
+        # Dano de comandante posto a mao (sem mexer na vida): a mesma regra e a mesma linha do bot
+        self.act(self.me, 'commander_damage', {'target_seat': 0, 'commander_id': str(commander.id), 'delta': 21,
+                                               'affect_life': False})
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assertFalse(GamePlayer.objects.get(id=self.me.id).is_alive)
+        self.assertIn('%s recebeu 21 de dano de um comandante e perdeu' % name, self.texts(data__bot=True))
+        self.assertEqual(self.fresh_game().winner_id, self.bot.id)
 
     def test_desfazer_o_bloqueio_volta_o_ataque_pendente(self):
         self.bot_swings('Craw Wurm')

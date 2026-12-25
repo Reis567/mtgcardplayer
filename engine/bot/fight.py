@@ -111,10 +111,23 @@ def summarize(view, attacker_seat, defender_seat, attackers, assign, outcome):
             **describe(attacker), 'blockers': [describe(blocker) for blocker in group],
             'to_player': outcome.unblocked.get(attacker.id, 0), 'died': attacker.id in outcome.dead,
             'blockers_died': [blocker.id for blocker in group if blocker.id in outcome.dead],
+            # Bloqueio que a regra nao aceita (um so contra ameacar, sem voar contra voar): a conta desta
+            # linha so vale se o humano confirmar assim mesmo
+            'warning': (block_problem(attacker, group) or '') if group else '',
         })
     taken = defender.commander_damage
-    lethal = outcome.player_damage >= defender.life or any(
-        int(taken.get(commander_id, 0)) + amount >= 21 for commander_id, amount in outcome.commander_damage.items())
+    # Por que este combate mata o defensor: vida a zero, ou 21 de um mesmo comandante (veneno o combate
+    # do bot nao poe; 'poison' fica reservado)
+    lethal_by, lethal_commander = '', None
+    if outcome.player_damage >= defender.life:
+        lethal_by = 'life'
+    for commander_id, amount in outcome.commander_damage.items():
+        total = int(taken.get(commander_id, 0)) + amount
+        if total >= 21 and (lethal_commander is None or total > lethal_commander['total']):
+            lethal_commander = {'id': commander_id, 'name': units[commander_id].name, 'total': total}
+    if lethal_commander is not None and not lethal_by:
+        lethal_by = 'commander'
+    lethal = bool(lethal_by)
     return {
         'attacker_seat': attacker_seat, 'defender_seat': defender_seat,
         'attacker_name': seats[attacker_seat].nickname, 'defender_name': defender.nickname,
@@ -124,7 +137,7 @@ def summarize(view, attacker_seat, defender_seat, attackers, assign, outcome):
         'lifelink': {str(seat): amount for seat, amount in outcome.lifelink.items() if amount > 0},
         'dead': [{'id': unit_id, 'name': units[unit_id].name, 'seat': units[unit_id].seat,
                   'by': outcome.killed_by.get(unit_id, '')} for unit_id in outcome.dead if unit_id in units],
-        'lethal': bool(lethal),
+        'lethal': bool(lethal), 'lethal_by': lethal_by, 'lethal_commander': lethal_commander,
     }
 
 
@@ -232,8 +245,6 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
         text += ' (poder/resistência ajustados à mão)'
     if forced:
         text += ' (bloqueio confirmado fora da regra: %s)' % '; '.join(forced[:3])
-    if lost:
-        text += ' %s chegou a %d de dano do comandante %s: pela regra, perdeu.' % (defender.nickname, lost[1], lost[0])
     mover.say(text, 'damage', {'bot': True, 'seat': mover.seat, 'combat': summary['id'],
                                'marks': [{'id': row['id'], 'name': row['name'], 'image': row['image'], 'seat': row['seat']}
                                          for row in rows][:6]}, inner=inner)
@@ -245,6 +256,9 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
             state['last'] = summary
     S.change(game_id, store)
     if lost:
+        # A mesma linha de quando e o bot que perde assim (turn.settle_losses)
+        mover.say('%s recebeu 21 de dano de um comandante e perdeu' % defender.nickname, 'manual',
+                  {'bot': True, 'seat': mover.seat, 'loser': defender_seat, 'rule_loss': 'commander'}, inner=inner)
         mover.ok('bot_tap', {'object_ids': [], 'lose': defender_seat}, inner=inner)
     return summary
 
