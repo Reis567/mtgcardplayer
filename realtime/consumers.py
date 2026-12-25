@@ -250,6 +250,7 @@ GAME_ACTIONS = frozenset([
     'named_counter', 'set_pref', 'mulligan', 'mulligan_keep', 'respond', 'declare_attack',  # CONFORTO
     'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm', 'mana_color',  # AUTOPAY
     'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury',  # BOT
+    'pt_adjust', 'pt_choice',  # BONUS
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -529,6 +530,7 @@ UNDOABLE = {
     'flip_card': 'transformar', 'mill': 'triturar', 'copy_object': 'criar cópia',
     'player_counter': 'marcador de jogador', 'face_down': 'virar para baixo',
     'commander_damage': 'dano de comandante', 'poison': 'veneno', 'set_title': 'título da mesa',
+    'pt_adjust': 'ajustar poder e resistência', 'pt_choice': 'escolher o tipo',   # BONUS
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
     'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
@@ -661,6 +663,9 @@ def release_links(game, object_id):
         loose = [child for child, host in links.items() if host == key]
         if loose or key in links:
             table['attach'] = {child: host for child, host in links.items() if key not in (child, host)}
+        for name in ('pt_manual', 'pt_choice'):
+            if key in _as_dict(table.get(name)):
+                table[name] = {card: value for card, value in table[name].items() if card != key}
         return loose
     loose = update_table(game.id, change) or []
     for child in GameObject.objects.filter(game=game, id__in=loose, zone='battlefield').select_related('card'):
@@ -1188,6 +1193,36 @@ def assistentes_after_undo(game, current):
     if board.keep_closed(table, current):
         game.table_state = table
         game.save(update_fields=['table_state'])
+
+
+def bonus_state(game, table, objects, cards, seat_of, players):
+    """BONUS: poder e resistencia de agora das criaturas do campo (engine/stats.py, a mesma conta do combate do bot)
+    e a escolha de tipo ou cor que o texto de um hino espera. Nenhuma consulta ao banco: tudo ja foi lido."""
+    from engine.bot.view import field_stats
+    try:
+        return field_stats(game, table, objects, cards, seat_of, players)
+    except Exception:
+        log.exception('bonus: falha ao calcular o poder das criaturas da partida %s', game.id)
+        return {}
+
+
+def bonus_perm(game_id, object_id):
+    from engine.bot.view import read_table
+    from game.models import Game
+    perm = read_table(Game.objects.get(id=game_id)).perm(object_id)
+    return perm if perm is not None and perm.is_creature else None
+
+
+def bonus_deaths(assist, pt):
+    """BONUS: "dano letal" do assistente com a resistencia de agora (anexos e hinos), nao so com a impressa."""
+    marked = assist.get('assist_eot')
+    for key, entry in (marked or {}).items():
+        now = pt.get(key)
+        if now and 't' in now and entry.get('dmg'):
+            entry.pop('dead', None)
+            if not now.get('un') and entry['dmg'] >= now['t']:
+                entry['dead'] = True
+    return assist
 
 
 @database_sync_to_async
@@ -1908,12 +1943,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             # AUTOPAY: a cor escolhida tambem so vale enquanto a carta esta no campo (ao voltar, escolhe-se de novo)
             saved_colors = _as_dict(table_now.get('mana_colors'))
             colors_gone = any(card_id not in on_field for card_id in saved_colors)
-            if len(attachments) != len(saved_links) or len(notes) != len(saved_notes) or colors_gone:
+            stale = any(key not in on_field for name in ('pt_manual', 'pt_choice') for key in _as_dict(table_now.get(name)))   # BONUS
+            if len(attachments) != len(saved_links) or len(notes) != len(saved_notes) or colors_gone or stale:
                 def prune(table):
                     table['attach'] = {c: h for c, h in (table.get('attach') or {}).items() if c in on_field and h in on_field}
                     table['notes'] = {c: t for c, t in (table.get('notes') or {}).items() if c in on_field}
                     if table.get('mana_colors'):
                         table['mana_colors'] = {c: m for c, m in _as_dict(table['mana_colors']).items() if c in on_field}
+                    for name in ('pt_manual', 'pt_choice'):   # BONUS
+                        if table.get(name):
+                            table[name] = {c: v for c, v in _as_dict(table[name]).items() if c in on_field}
                 update_table(game.id, prune)
             # PENDENCIAS: arte de ficha que ja nao existe sai do que e guardado
             saved_art = table_now.get('token_art') or {}
@@ -1922,6 +1961,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if any(key not in alive for key in saved_art):
                     update_table(game.id, lambda table: table.update(
                         token_art={k: v for k, v in (table.get('token_art') or {}).items() if k in alive}))
+
+            pt = bonus_state(game, table_now, objects, cards, seat_of, players)   # BONUS
 
             # Ações recentes
             recent_actions = []
@@ -1988,7 +2029,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 },
                 **conforto_state(game, table_now, on_field, players),  # CONFORTO
                 **autopay_state(game, table_now, players),  # AUTOPAY
-                **assistentes_state(game, table_now, objects, cards, seat_of),  # ASSISTENTES
+                **bonus_deaths(assistentes_state(game, table_now, objects, cards, seat_of), pt),  # ASSISTENTES, BONUS
+                'pt': pt,  # BONUS
                 **bot_public_state(game, table_now, players),  # BOT
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
@@ -2185,6 +2227,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             # ASSISTENTES: habilidades ativadas, lembretes de gatilho e marcadores, tambem em metodo proprio
             if action in ASSISTENTES_ACTIONS:
                 return self._assistentes_action(action, data, game, game_player)
+            if action in ('pt_adjust', 'pt_choice'):   # BONUS
+                return self._bonus_action(action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from engine.bot import actions as bot_actions
@@ -3773,6 +3817,65 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         return True
 
+    def _bonus_action(self, action, data, game, game_player):
+        """BONUS: numero que o jogador poe a mao numa criatura e tipo ou cor escolhida para um hino.
+
+        O ajuste e guardado como diferenca: marcador ou anexo que vier depois continua somando."""
+        from game.models import GameAction, GameObject
+        from engine.bot.view import read_table
+        obj = GameObject.objects.filter(id=data.get('object_id'), game=game, zone='battlefield').select_related(
+            'card').first() if _ID_RE.fullmatch(str(data.get('object_id') or '')) else None
+        if not obj:
+            return {'success': False, 'error': 'A carta não está no campo'}
+        if not can_touch(obj, game_player):
+            return NOT_YOURS
+        key, nick = str(obj.id), game_player.player.nickname
+
+        def log_line(text):
+            GameAction.objects.create(
+                game=game, action_type='manual', player=game_player, data={action: key},
+                display_text=text[:250], turn_number=game.turn_number, phase=game.current_phase)
+
+        def save(name, value):
+            def change(table):
+                saved = {card: item for card, item in _as_dict(table.get(name)).items() if card != key}
+                before = _as_dict(table.get(name)).get(key)
+                if value is not None:
+                    saved[key] = value
+                table[name] = saved
+                return before
+            return update_table(self.game_id, change)
+
+        if action == 'pt_choice':
+            value = clean_text(data.get('value'), 30).strip()
+            if value and not re.fullmatch(r"[A-Za-z][A-Za-z' -]*", value):
+                return {'success': False, 'error': 'Escreva o tipo em inglês, como está na carta'}
+            value = value[:1].upper() + value[1:]
+            if save('pt_choice', value or None) != (value or None):
+                names = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
+                log_line(f"{nick} escolheu {names.get(value, value)} para {public_name(obj)}" if value
+                         else f"{nick} apagou a escolha de {public_name(obj)}")
+            return {'success': True}
+
+        if data.get('clear'):
+            if save('pt_manual', None) is not None:
+                log_line(f"{nick} tirou o ajuste de poder e resistência de {public_name(obj)}")
+            return {'success': True}
+        perm = read_table(game).perm(key)
+        if perm is None or not perm.is_creature:
+            return {'success': False, 'error': 'Essa carta não é uma criatura agora'}
+        power = to_int(data.get('power'), None, 0, 999)
+        toughness = to_int(data.get('toughness'), None, -99, 999)
+        if power is None or toughness is None:
+            return {'success': False, 'error': 'Número inválido'}
+        entry = {'p': power - perm.raw[0], 't': toughness - perm.raw[1]}
+        if data.get('turn'):
+            entry['turn'] = game.turn_number
+        same = not entry['p'] and not entry['t'] and not perm.doubt
+        if save('pt_manual', None if same else entry) != (None if same else entry):
+            log_line(f"{nick} ajustou {public_name(obj)} para {power}/{toughness}" + (' neste turno' if data.get('turn') else ''))
+        return {'success': True}
+
     def _conforto_action(self, action, data, game, game_player):
         """CONFORTO: acoes do pacote conforto de jogo. Cada jogador so mexe no que e dele."""
         from game.models import Game, GamePlayer, GameObject, GameAction
@@ -4435,7 +4538,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if 'Creature' in types:
                     entry = update_table(self.game_id, lambda saved: board.add_end_of_turn(
                         saved, game.turn_number, object_id, damage=read.amount))
-                    toughness = board.body_of(chosen, entry)[1]
+                    now = bonus_perm(game.id, object_id)   # BONUS: a resistencia de agora, com anexos e hinos
+                    toughness = now.toughness if now is not None and not now.unknown else None
                     if toughness is not None and entry.get('dmg', 0) >= toughness:
                         told.append(f"{name} levou dano letal ({entry['dmg']} de {toughness})")
                 return

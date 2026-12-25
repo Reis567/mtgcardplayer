@@ -28,6 +28,7 @@ class Unit:
     can_block: bool = True
     image: str = ''
     unknown: frozenset = frozenset()     # 'power' / 'toughness' que o texto da carta define e a mesa nao sabe calcular
+    note: str = ''                       # BONUS: de quem e o bonus que a mesa nao calcula
 
     def has(self, keyword):
         return keyword in self.keywords

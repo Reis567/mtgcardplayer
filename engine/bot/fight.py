@@ -40,6 +40,8 @@ PT_NOTES = {
 
 def pt_note(unit):
     """Aviso da linha quando o poder ou a resistencia da criatura vem do texto e a mesa nao sabe calcular."""
+    if unit.unknown and unit.note:
+        return unit.note     # BONUS
     return PT_NOTES.get(tuple(stat for stat in ('power', 'toughness') if stat in unit.unknown), '')
 
 

@@ -183,9 +183,11 @@ const BT = (function () {
         const counters = card.counters || {};
         const plus = count(counters['+1/+1']) - count(counters['-1/-1']);
         const kw = keywordsOfText(card.oracle_text);
-        const power = Math.max(0, count(card.power) + plus);
+        const now = (gameState.pt || {})[id];   // BONUS: a conta do servidor, com anexos e hinos
+        const sized = now && now.p !== undefined;
+        const power = sized ? now.p : Math.max(0, count(card.power) + plus);
         return {
-            id, name: card.name || 'Criatura', power, toughness: count(card.toughness) + plus, kw,
+            id, name: card.name || 'Criatura', power, toughness: sized ? now.t : count(card.toughness) + plus, kw,
             seat: Number(card.controller_seat), tapped: !!card.is_tapped, canBlock: !card.is_tapped,
             canAttack: !card.is_tapped && !kw.has('defender'), commander: !!card.is_commander, token: !!card.is_token,
             image: card.image_small || '', big: card.image_normal || card.image_small || '', exact: false,

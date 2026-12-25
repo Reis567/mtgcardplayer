@@ -12741,7 +12741,7 @@
             function cardSig(card, ctx) {
                 return JSON.stringify([card.id, ctx.zone, ctx.mine, card.name, card.image_normal, card.is_tapped, card.is_transformed,
                     card.is_face_down, card.counters, card.power, card.toughness, watchersOf(card.id),
-                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id]]);
+                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id]]);   // BONUS: pt
             }
 
             function cardHtml(card, ctx) {
@@ -12749,7 +12749,8 @@
                 const image = card.image_normal || card.image_small || '';
                 const hasPt = card.power !== null && card.power !== undefined && card.power !== '' &&
                               card.toughness !== null && card.toughness !== undefined && card.toughness !== '';
-                const pt = hasPt ? `${card.power}/${card.toughness}` : '';
+                const now = ctx.zone === 'battlefield' && (gameState.pt || {})[card.id];   // BONUS: poder/resistencia de agora
+                const pt = now && now.nc ? '' : (now && now.p !== undefined ? `${now.p}/${now.t}${now.un ? '?' : ''}` : (hasPt ? `${card.power}/${card.toughness}` : ''));
                 const picture = (!image || isToken)
                     ? `<div class="tq-card-pic is-token">${UI.icon('sparkle')}<b>${escapeHtml(card.name || 'Ficha')}</b></div>`
                     : `<button type="button" class="tq-card-pic" onclick="TQ.zoom()" aria-label="Ampliar a carta"><img src="${escapeHtml(image)}" alt=""><i>${UI.icon('magnifying-glass-plus')}</i></button>`;
@@ -13525,7 +13526,7 @@
                 cancelGesture();
                 if (!e.isPrimary || !gameState) return;
                 const target = e.target;
-                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, button.bn-loose')) return;   // BONUS
+                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose')) return;   // BONUS
                 const cardEl = target.closest('.card[data-id]');
                 const pass = arrowMode || !!attachSource || document.body.classList.contains('as-aiming');   // nesses modos o toque escolhe o alvo, como o clique (ASSISTENTES: as-aiming)
                 const cur = {

@@ -108,7 +108,7 @@ def legal_targets(view, flt, me, how=''):
             continue
         if mine and perm.has('shroud'):
             continue
-        types = {'creature'} if perm.face_down else set(perm.info.types)
+        types = perm.types   # BONUS
         if flt.types and not (set(flt.types) & types):
             continue
         if any(word in types for word in flt.exclude):
@@ -723,7 +723,9 @@ class Brain:
 
     @staticmethod
     def attach_bonus(info):
-        return max(0.0, info.attach_power * 1.0 + info.attach_toughness * 0.6 + 0.9 * len(info.attach_keywords))
+        from engine.bonus import counted_boost   # BONUS: All That Glitters, Blackblade, Cranial Plating...
+        counted = 2.0 if (info.equip_cost or not info.attach_each) and counted_boost(info.name, info.type_line, info.text) else 0.0
+        return max(0.0, counted + info.attach_power * 1.0 + info.attach_toughness * 0.6 + 0.9 * len(info.attach_keywords))
 
     def equip_target(self, view, equipment):
         info = equipment.info
@@ -880,7 +882,7 @@ def legal_targets_all(view, flt, how):
     """Quem um efeito de 'todos' pega (nao mira: resistencia a magia nao salva)."""
     found = []
     for perm in view.field:
-        types = {'creature'} if perm.face_down else set(perm.info.types)
+        types = perm.types   # BONUS
         if flt is None:
             if not perm.is_token:
                 continue
