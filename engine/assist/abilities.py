@@ -43,6 +43,7 @@ ACTIVATED = 'activated'
 LOYALTY_ABILITY = 'loyalty'
 KEYWORD = 'keyword'
 
+_CARD_ID = re.compile(r'[0-9a-f-]{36}')
 _SYMBOLS = re.compile(r'(?:\{[^{}]+\})+')
 _PAY_LIFE = re.compile(r'Pay (\d+) life')
 _REMOVE = re.compile(r'Remove (%s|X) %s counters? from ~' % (NUMBER, E.COUNTER_KIND))
@@ -180,7 +181,9 @@ def read_abilities(name, type_line, oracle_text):
     walker = 'Planeswalker' in front_types(type_line)
 
     def add(line, kind, cost_text, effect_text, parts, word='', after='', simple=False, gate=None):
-        read = E.read(effect_text)
+        # "Remove a counter from ~: It deals 1 damage...": com o custo falando so da propria carta, "it" e ela
+        own_cost = '~' in cost_text and not any(part.kind == MANUAL for part in parts)
+        read = E.read(effect_text, it_is_self=own_cost)
         found.append(Ability(
             index=len(found), line=line.index, kind=kind, cost_text=cost_text, effect_text=effect_text,
             parts=tuple(parts), effects=tuple(read['effects']), notes=tuple(read['notes']),
@@ -279,7 +282,10 @@ def clean_ability_request(raw):
     targets = {}
     if isinstance(raw.get('targets'), dict):
         for key, value in list(raw['targets'].items())[:8]:
-            if isinstance(key, str) and key.isdigit() and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 20:
+            if not (isinstance(key, str) and key.isdigit()) or isinstance(value, bool):
+                continue
+            # assento (jogador) ou id de carta
+            if isinstance(value, int) and 0 <= value < 20 or isinstance(value, str) and _CARD_ID.fullmatch(value):
                 targets[key] = value
     request['targets'] = targets
     return request
@@ -300,13 +306,14 @@ def _loyalty_now(perm):
 
 
 def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=None, blockers=(), no_life='',
-                  blocked='', players=(), seat=None):
+                  blocked='', players=(), seat=None, aims=None):
     """Previa de uma ativacao.
 
     perm     {'id', 'name', 'image', 'tapped', 'counters', 'loyalty' (impressa), 'warn' (enjoo...)}
     sources  fontes de mana do jogador (TableSource), como no Auto-Pay
     blocked  motivo pelo qual nada desta permanente pode ser ativado agora (Null Rod...)
     players  [(assento, vivo)] e seat (quem ativa): para o efeito que pede um jogador
+    aims     {posicao do efeito: [{'id', 'name', ...}]}: cartas que podem ser o alvo (board.aim_lists)
 
     Devolve um dicionario pronto para a tela. `sig` resume o que foi mostrado: a confirmacao so
     vale para a mesma previa.
@@ -394,13 +401,20 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
             entry['have'] = have
         if effect.kind == E.MANA and len(effect.options) > 1:
             entry['pick'] = min(request['mana_pick'].get(str(position), 0), len(effect.options) - 1)
-        if effect.who:
-            # efeito em um jogador: quem pode ser, e quem foi escolhido (um so possivel ja vem escolhido)
-            choices = E.player_choices(effect.who, seat, players)
+        if effect.who or effect.aim:
+            # efeito em um jogador ou em uma carta: quem pode ser, e quem foi escolhido. Um jogador so
+            # possivel ja vem escolhido; carta nunca (o jogador sempre aponta o alvo)
+            choices = E.player_choices(effect.who, seat, players) if effect.who else []
+            cards = list((aims or {}).get(position) or ())
             chosen = request['targets'].get(str(position))
-            if chosen not in choices:
-                chosen = choices[0] if len(choices) == 1 else None
+            if chosen not in choices and chosen not in [card['id'] for card in cards]:
+                chosen = choices[0] if len(choices) == 1 and not effect.aim else None
             entry.update(choices=choices, target=chosen)
+            if effect.aim:
+                entry['cards'] = cards
+                named = next((card['name'] for card in cards if card['id'] == chosen), None)
+                if named:
+                    entry['text'] = E.describe_on(effect, named)
         if effect.kind in E.CLIENT_KINDS:
             entry['client'] = True     # a tela abre a janela de sempre (vidência, proliferar)
         if effect.kind in E.HAND_KINDS:
@@ -414,10 +428,13 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
         effects.append(entry)
     if request['apply'] is None:
         # Sugestao: o que o texto manda fazer sem "you may" e sem condicao. O jogador desmarca o que nao quiser.
-        request['apply'] = [entry['i'] for entry in effects if not entry.get('optional') and not ability.conditional]
+        request['apply'] = [entry['i'] for entry in effects if not entry.get('optional') and not ability.conditional
+                            and not ability.effects[entry['i']].aim.startswith('up to')]
     # o que nao existe nao e pedido; o que e feito na tela (vidência, proliferar) ou a mao nao e do servidor
     request['apply'] = [item for item in request['apply'] if item < len(effects)
-                        and effects[item]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS]
+                        and effects[item]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS
+                        # sem nenhum alvo possivel agora, o efeito nao tem o que fazer
+                        and not (effects[item].get('aim') and not effects[item]['cards'] and not effects[item]['choices'])]
     request['targets'] = {str(entry['i']): entry['target'] for entry in effects if entry.get('target') is not None}
     out = {
         'object_id': str(perm['id']), 'index': ability.index, 'name': perm.get('name', ''), 'image': perm.get('image', ''),

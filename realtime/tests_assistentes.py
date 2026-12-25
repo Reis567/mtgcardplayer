@@ -233,7 +233,7 @@ class AbilityActionTests(AssistentesBase):
         self.lands(self.a, 'Island', 4)
         self.assertTrue(self.activate(self.a, ballista, self.ability(self.a, ballista, index=0, apply=[0]))['success'])
         self.assertEqual(self.counters(ballista), {'+1/+1': 3})
-        self.assertTrue(self.activate(self.a, ballista, self.ability(self.a, ballista, index=1))['success'])
+        self.assertTrue(self.activate(self.a, ballista, self.ability(self.a, ballista, index=1, apply=[]))['success'])
         self.assertEqual(self.counters(ballista), {'+1/+1': 2})
 
     def test_mana_como_efeito_vai_para_a_reserva(self):
@@ -1185,6 +1185,145 @@ class RoundFourEffectTests(AssistentesBase):
         self.assertIn('você pode jogar a carta exilada neste turno', preview['notes'])
         self.assertTrue(self.activate(self.a, breaker, preview, manual_ok=True)['success'])
         self.assertEqual(self.fresh(top).zone, 'exile')
+
+
+class AimedEffectTests(AssistentesBase):
+    """Efeito em uma carta escolhida: so vale o que o texto deixa, e carta de outro jogador vira pedido."""
+
+    def zone_of(self, obj):
+        found = GameObject.objects.filter(id=obj.id).first()
+        return found.zone if found else None
+
+    def table(self):
+        return Game.objects.get(id=self.game.id).table_state or {}
+
+    def aims(self, reminder, gp=None):
+        result = self.act(gp or self.a, 'reminder_targets', {'id': reminder['id']})
+        self.assertTrue(result['success'] and result['private'], result)
+        return result['cards']
+
+    def apply(self, reminder, gp=None, **extra):
+        return self.act(gp or self.a, 'reminder_apply', {'id': reminder['id'], 'key': self.new_key(), **extra})
+
+    def test_habilidade_so_oferece_o_que_o_texto_deixa_e_nunca_escolhe_sozinha(self):
+        key = self.permanent(self.a, 'Voltaic Key')
+        ring = self.permanent(self.a, 'Sol Ring', tapped=True)
+        self.permanent(self.a, 'Reclamation Sage')
+        self.lands(self.a, 'Island', 1)
+        preview = self.ability(self.a, key)
+        effect = preview['effects'][0]
+        self.assertEqual({card['name'] for card in effect['cards']}, {'Voltaic Key', 'Sol Ring'})
+        self.assertIsNone(effect['target'])
+        refused = self.activate(self.a, key, preview)
+        self.assertEqual(refused['code'], 'target')
+        self.assertFalse(self.fresh(key).is_tapped)
+        preview = self.ability(self.a, key, targets={'0': str(ring.id)})
+        self.assertEqual(preview['effects'][0]['text'], 'desvirar Sol Ring')
+        result = self.activate(self.a, key, preview)
+        self.assertTrue(result['success'], result)
+        self.assertEqual((self.fresh(key).is_tapped, self.fresh(ring).is_tapped), (True, False))
+
+    def test_alvo_fora_da_lista_e_ignorado(self):
+        assassin = self.permanent(self.a, 'Royal Assassin')
+        up = self.permanent(self.b, 'Reclamation Sage')
+        preview = self.ability(self.a, assassin, targets={'0': str(up.id)})       # desvirada: nao serve
+        self.assertIsNone(preview['effects'][0]['target'])
+        self.assertEqual(preview['effects'][0]['cards'], [])
+        self.assertEqual(preview['request']['apply'], [])                           # sem alvo, nada a aplicar
+
+    def test_a_carta_que_sai_para_pagar_nao_e_alvo_e_um_desfazer_volta_tudo(self):
+        bomb = self.permanent(self.a, 'Aether Spellbomb')
+        sage = self.permanent(self.a, 'Reclamation Sage')
+        self.lands(self.a, 'Island', 1)
+        preview = self.ability(self.a, bomb, targets={'0': str(sage.id)})
+        self.assertTrue(self.activate(self.a, bomb, preview)['success'])
+        self.assertEqual((self.zone_of(bomb), self.zone_of(sage)), ('graveyard', 'hand'))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.zone_of(bomb), self.zone_of(sage)), ('battlefield', 'battlefield'))
+
+    def test_carta_de_outro_humano_vira_pedido_para_ele(self):
+        self.turn_on(self.b, triggers=True)
+        ring = self.permanent(self.b, 'Sol Ring')
+        sage = self.in_hand(self.a, 'Reclamation Sage')
+        self.play(self.a, sage)
+        (mine,) = self.reminders(self.a)
+        self.assertEqual([card['name'] for card in self.aims(mine)['0']], ['Sol Ring'])
+        self.assertEqual(self.apply(mine)['code'], 'target')
+        result = self.apply(mine, targets={'0': str(ring.id)})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(result['told'], ['pedido enviado a %s: destruir Sol Ring' % self.b.player.nickname])
+        self.assertEqual(self.zone_of(ring), 'battlefield')              # so o dono mexe
+        self.assertEqual(self.reminders(self.a), [])
+        (ask,) = self.reminders(self.b)
+        self.assertEqual((ask['ask'], ask['fx'][0]['text']), (self.a.player.nickname, 'destruir Sol Ring'))
+        self.assertTrue(self.apply(ask, self.b)['success'])
+        self.assertEqual(self.zone_of(ring), 'graveyard')
+
+    def test_outro_humano_sem_o_modulo_so_ve_no_registro(self):
+        ring = self.permanent(self.b, 'Sol Ring')
+        self.play(self.a, self.in_hand(self.a, 'Reclamation Sage'))
+        (mine,) = self.reminders(self.a)
+        result = self.apply(mine, targets={'0': str(ring.id)})
+        self.assertIn('precisa resolver à mão: destruir Sol Ring', result['told'][0])
+        self.assertEqual((self.zone_of(ring), self.reminders(self.b)), ('battlefield', []))
+        self.assertTrue(any('escolheu Sol Ring' in line for line in self.log()))
+
+    def test_voltar_do_cemiterio_e_exilar_de_la(self):
+        old = GameObject.objects.create(game=self.game, card=self.make('Sol Ring'), owner=self.a, controller=self.a, zone='graveyard')
+        theirs = GameObject.objects.create(game=self.game, card=self.make('Voltaic Key'), owner=self.b, controller=self.b, zone='graveyard')
+        self.play(self.a, self.in_hand(self.a, 'Eternal Witness'))
+        (mine,) = self.reminders(self.a)
+        self.assertEqual([card['id'] for card in self.aims(mine)['0']], [str(old.id)])       # so do meu cemiterio
+        self.assertEqual(self.apply(mine, targets={'0': str(theirs.id)})['code'], 'target')
+        self.assertTrue(self.apply(mine, targets={'0': str(old.id)})['success'])
+        self.assertEqual(self.zone_of(old), 'hand')
+
+    def test_ate_um_alvo_deixa_aplicar_o_resto_sem_alvo(self):
+        self.play(self.a, self.in_hand(self.a, "Hazel's Brewmaster"))
+        (mine,) = self.reminders(self.a)
+        self.assertTrue(self.apply(mine)['success'])
+        self.assertTrue(GameObject.objects.filter(game=self.game, token_name='Food').exists())
+
+    def test_exilar_e_devolver_dispara_a_entrada_de_novo(self):
+        sage = self.permanent(self.a, 'Reclamation Sage')
+        self.play(self.a, self.in_hand(self.a, 'Restoration Angel'))
+        (mine,) = self.reminders(self.a)
+        self.assertTrue(self.apply(mine, targets={'0': str(sage.id)})['success'])
+        self.assertEqual(self.zone_of(sage), 'battlefield')
+        self.assertEqual([item['name'] for item in self.reminders(self.a)], ['Reclamation Sage'])
+
+    def test_marcador_no_alvo_e_aviso_de_indestrutivel(self):
+        big = self.permanent(self.b, 'Darksteel Colossus')
+        self.play(self.a, self.in_hand(self.a, 'Contagion Clasp'))
+        (clasp,) = self.reminders(self.a)
+        self.assertTrue(self.apply(clasp, targets={'0': str(big.id)})['success'])
+        self.assertEqual(self.counters(big), {'-1/-1': 1})
+        self.play(self.a, self.in_hand(self.a, 'Reclamation Sage'))
+        (sage,) = self.reminders(self.a)
+        warned = {card['name']: card['warn'] for card in self.aims(sage)['0']}
+        self.assertIn('indestrutível', warned['Darksteel Colossus'])
+
+    def test_dano_em_criatura_fica_marcado_ate_o_fim_do_turno_e_em_planeswalker_tira_lealdade(self):
+        ballista = self.permanent(self.a, 'Walking Ballista', counters={'+1/+1': 4})
+        sage = GameObject.objects.create(game=self.game, card=self.make('Reclamation Sage', power='2', toughness='1'),
+                                         owner=self.b, controller=self.b, zone='battlefield')
+        chandra = self.permanent(self.b, 'Chandra, Torch of Defiance')
+        index = self.act(self.a, 'ability_list', {'object_id': str(ballista.id)})['abilities'][1]['index']
+
+        def shoot(target):
+            preview = self.ability(self.a, ballista, index, targets={'0': target})
+            result = self.activate(self.a, ballista, preview)
+            self.assertTrue(result['success'], result)
+            return result['activated']['told']
+        self.assertEqual(shoot(str(sage.id)), ['Reclamation Sage levou dano letal (1 de 1)'])
+        self.assertEqual(self.zone_of(sage), 'battlefield')                # a mesa marca; quem enterra e o dono
+        self.assertEqual(self.state(self.a)['assist_eot'][str(sage.id)], {'dmg': 1, 'dead': True})
+        shoot(str(chandra.id))
+        self.assertEqual(self.counters(chandra), {'loyalty': 3})
+        shoot(self.b.seat_position)
+        self.assertEqual(GamePlayer.objects.get(id=self.b.id).life, 39)
+        self.pass_turn(self.a)
+        self.assertEqual(self.state(self.a).get('assist_eot'), {})
 
 
 class BotReminderTests(BotTableBase):

@@ -33,6 +33,7 @@ const AS = (function () {
     const seen = new Set();  // lembretes que o jogador ja viu na lista (o botao so chama atencao para os novos)
     const amounts = {};      // quantidade digitada em cada sugestao de marcador que pergunta
     const remTargets = {};   // jogador escolhido em cada lembrete cujo efeito pede um: {id: {posicao: assento}}
+    const remCards = {};     // cartas que podem ser o alvo de cada lembrete: {id: {posicao: [carta]}} (o servidor diz)
     const expanded = new Set();   // lembretes de texto longo que o jogador abriu inteiros
 
     // ---------------------------------------------------------------- leitura do estado
@@ -133,6 +134,7 @@ const AS = (function () {
     }
 
     function closeBox() {
+        stopAiming(false);
         if (!box) return;
         clearTimeout(box.timer);
         box.root.remove();
@@ -435,9 +437,92 @@ const AS = (function () {
             `<button type="button" class="ap-mini${seat === chosen ? ' is-on' : ''}" data-act="${act}" ${attrs} data-seat="${Number(seat)}" aria-pressed="${seat === chosen}">${esc(seatNick(seat))}</button>`).join('')}</div>`;
     }
 
+    // ---------------------------------------------------------------- escolher o alvo na mesa
+    // Efeito em uma carta ("destroy target artifact"): o servidor manda as cartas que podem ser o alvo. O painel
+    // mostra as miniaturas delas e o botao "Escolher na mesa", que esconde o painel e deixa tocar na carta.
+    let aiming = null;       // {ids: Set, pick: fn(id), text}
+
+    function cardChips(cards, chosen, act, attrs) {
+        const onField = cards.some(card => fieldOf(card.seat).some(entry => entry.id === card.id));
+        const now = cards.find(card => card.id === chosen);
+        const rows = cards.map(card => `<button type="button" class="as-aim${card.id === chosen ? ' is-on' : ''}${card.warn ? ' is-warn' : ''}" data-act="${act}" ${attrs} data-card="${esc(card.id)}" data-obj="${esc(card.id)}"
+            aria-pressed="${card.id === chosen}" title="${esc(card.name)}${card.warn ? ': ' + esc(card.warn) : ''}">
+            ${card.image ? `<img src="${esc(card.image)}" alt="" loading="lazy">` : '<i></i>'}
+            <b>${esc(card.name)}</b><span>${esc(card.seat === mySeat ? 'sua' : seatNick(card.seat))}</span></button>`).join('');
+        return `${onField ? `<button type="button" class="ap-mini as-aim-go" data-act="aim" data-for="${act}" ${attrs}>${UI.icon('crosshair')}Escolher na mesa</button>` : ''}
+            <div class="as-aims">${rows}</div>${now && now.warn ? `<span class="ap-warn">${esc(now.warn)}</span>` : ''}`;
+    }
+
+    function markAims() {
+        document.querySelectorAll('.card.as-can').forEach(el => el.classList.remove('as-can'));
+        if (!aiming) return;
+        document.querySelectorAll('.player-battlefield .card[data-id]').forEach(el => { if (aiming.ids.has(el.dataset.id)) el.classList.add('as-can'); });
+    }
+
+    function startAiming(cards, label, pick) {
+        if (!box || !cards.length) return;
+        stopAiming(false);
+        aiming = { ids: new Set(cards.map(card => card.id)), pick };
+        box.root.hidden = box.shade.hidden = true;
+        document.body.classList.add('as-aiming');
+        const banner = document.createElement('div');
+        banner.className = 'attach-banner as-aim-banner';
+        banner.innerHTML = `${UI.icon('crosshair')}<span></span><button type="button">Voltar</button>`;
+        banner.querySelector('span').textContent = `Toque na carta: ${label}`;
+        banner.querySelector('button').addEventListener('click', e => { e.stopPropagation(); stopAiming(true); });
+        document.body.appendChild(banner);
+        markAims();
+    }
+
+    function stopAiming(back) {
+        if (!aiming) return;
+        aiming = null;
+        document.body.classList.remove('as-aiming');
+        document.querySelectorAll('.as-aim-banner').forEach(el => el.remove());
+        markAims();
+        if (box) {
+            box.root.hidden = box.shade.hidden = false;
+            if (back) paint();
+        }
+    }
+
+    // So o toque em uma carta do campo e da escolha: o resto da tela (trocar de jogador, rolar) segue como sempre
+    document.addEventListener('click', function (e) {
+        if (!aiming || !e.target.closest) return;
+        const el = e.target.closest('.player-battlefield .card[data-id]');
+        if (!el) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!aiming.ids.has(el.dataset.id)) return showToast('Essa carta não pode ser o alvo deste efeito.');
+        const pick = aiming.pick;
+        stopAiming(false);
+        pick(el.dataset.id);
+    }, true);
+
+    // "destruir o alvo (artefato)" -> "destruir Sol Ring"
+    function onCard(label, name) {
+        return label.replace(/ (?:no alvo \([^)]*\)|a qualquer alvo)/, () => ` em ${name}`).replace(/o alvo \([^)]*\)/, () => name);
+    }
+
+    // Pede ao servidor as cartas que podem ser o alvo dos lembretes abertos na lista
+    let aimTimer = null;
+    function askReminderCards() {
+        clearTimeout(aimTimer);
+        aimTimer = setTimeout(() => {
+            if (!box || box.kind !== 'tray' || !online()) return;
+            reminders().filter(item => (item.fx || []).some(effect => effect.aim && !effect.card)).slice(0, 12)
+                .forEach(item => sendAction('reminder_targets', { id: item.id }));
+        }, 120);
+    }
+
+    function aimCards(item, position) {
+        return ((remCards[item.id] || {})[position]) || [];
+    }
+
     // Quem pode ser o jogador do efeito de um lembrete (a mesma conta que o servidor refaz ao aplicar)
     function reminderChoices(item, effect) {
         const alive = (gameState.players || []).filter(player => player.is_alive).map(player => player.seat_position);
+        if (!effect.who) return [];
         if (effect.who === 'that') return alive.includes(item.ev) ? [item.ev] : [];
         if (effect.who === 'opponent') return alive.filter(seat => seat !== mySeat);
         return alive;
@@ -448,13 +533,18 @@ const AS = (function () {
         const picked = remTargets[item.id] || {};
         const out = {};
         let missing = false;
+        let rest = 0;       // efeitos que se aplicam sem alvo, ou com o alvo ja escolhido
         (item.fx || []).forEach((effect, position) => {
-            if (!effect.who || effect.client || effect.hand) return;
+            if (effect.client || effect.hand) return;
+            if ((!effect.who && !effect.aim) || effect.card) { rest += 1; return; }
             const choices = reminderChoices(item, effect);
-            const chosen = choices.includes(picked[position]) ? picked[position] : (choices.length === 1 ? choices[0] : null);
-            if (chosen === null) missing = true; else out[position] = chosen;
+            const valid = choices.includes(picked[position]) || aimCards(item, position).some(card => card.id === picked[position]);
+            const chosen = valid ? picked[position] : (choices.length === 1 && !effect.aim ? choices[0] : null);
+            if (chosen !== null) { out[position] = chosen; rest += 1; }
+            // "up to one", "you may": sem alvo escolhido, so este efeito fica de fora
+            else if (!effect.aim || !(effect.optional || /^up to/.test(effect.aim))) missing = true;
         });
-        return missing ? null : out;
+        return missing || !rest ? null : out;
     }
 
     // ---------------------------------------------------------------- busca guiada na biblioteca
@@ -601,7 +691,14 @@ const AS = (function () {
                 extra = `<div class="ap-opts">${effect.options.map((option, position) =>
                     `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
             }
-            if (Array.isArray(effect.choices)) {
+            if (effect.aim) {
+                const cards = effect.cards || [];
+                const asks = applied.has(effect.i) && (effect.target === null || effect.target === undefined);
+                const attrs = `data-effect="${Number(effect.i)}"`;
+                extra = cards.length || effect.choices.length
+                    ? `${asks ? '<span class="as-ask">Escolha o alvo:</span>' : ''}${effect.choices.length ? playerChips(effect.choices, effect.target, 'picktarget', attrs) : ''}${cards.length ? cardChips(cards, effect.target, 'picktarget', attrs) : ''}`
+                    : '<span class="ap-dim">não há carta que possa ser o alvo agora</span>';
+            } else if (Array.isArray(effect.choices)) {
                 // efeito em um jogador: quem? (um so possivel ja vem escolhido)
                 const asks = applied.has(effect.i) && (effect.target === null || effect.target === undefined);
                 extra = effect.choices.length
@@ -668,7 +765,7 @@ const AS = (function () {
     function missingTarget() {
         const preview = box.preview;
         const applied = new Set((box.request && box.request.apply) || []);
-        return !!preview && (preview.effects || []).some(effect => Array.isArray(effect.choices) && effect.choices.length
+        return !!preview && (preview.effects || []).some(effect => Array.isArray(effect.choices) && (effect.choices.length || (effect.cards || []).length)
             && applied.has(effect.i) && (effect.target === null || effect.target === undefined));
     }
 
@@ -685,7 +782,7 @@ const AS = (function () {
         const canEdit = preview && preview.mana && !preview.mana.manual && !box.request.mana_by_hand;
         return `${head(box.image, box.name, cost)}<div class="ap-body">${abilityBody()}</div>
             <div class="ap-foot">
-                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : (missingTarget() ? 'Escolha o jogador do efeito' : 'Confirmar e ativar')}</span>${box.busy || missingTarget() ? '' : '<kbd>Enter</kbd>'}</button>
+                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : (missingTarget() ? 'Escolha o alvo do efeito' : 'Confirmar e ativar')}</span>${box.busy || missingTarget() ? '' : '<kbd>Enter</kbd>'}</button>
                 ${canEdit ? `<button type="button" class="ap-btn" data-act="edit" ${lock} aria-pressed="${box.edit}">${box.edit ? 'Ver o resumo' : 'Alterar pagamento'}</button>` : ''}
                 ${box.back ? `<button type="button" class="ap-btn" data-act="back" ${lock}>Outra habilidade</button>` : ''}
                 <button type="button" class="ap-btn" data-act="close" title="Cancelar (Esc)">Cancelar</button>
@@ -767,7 +864,8 @@ const AS = (function () {
                 else if (effect.kind === 'search') startSearch(effect, done.name || box_name);
                 else if (effect.kind === 'proliferate') proliferate();
             });
-            if ((done.hand || []).length) showToast(`Agora é com você: ${done.hand.join(' e ')}.`);
+            const said = (done.told || []).concat((done.hand || []).length ? [`Agora é com você: ${done.hand.join(' e ')}`] : []);
+            if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
             return;
         }
         box.busy = false;
@@ -1024,6 +1122,25 @@ const AS = (function () {
         });
     }
 
+    // O que vale so ate o fim do turno (dano marcado): uma etiqueta na carta, que some sozinha na virada
+    function drawTurnTags() {
+        document.querySelectorAll('.as-eot').forEach(el => el.remove());
+        const cards = (gameState && gameState.assist_eot) || {};
+        Object.keys(cards).forEach(id => {
+            const el = document.querySelector(`.player-battlefield .card[data-id="${id}"]`);
+            if (!el) return;
+            const entry = cards[id];
+            const parts = [];
+            if (Number(entry.dmg) > 0) parts.push(`<b class="${entry.dead ? 'is-dead' : ''}">${Number(entry.dmg)} de dano</b>`);
+            if (!parts.length) return;
+            const span = document.createElement('span');
+            span.className = 'as-eot';
+            span.title = 'Até o fim do turno';
+            span.innerHTML = parts.join('');
+            el.appendChild(span);
+        });
+    }
+
     function toggleTray() {
         if (box && box.kind === 'tray') {
             closeBox();
@@ -1033,6 +1150,7 @@ const AS = (function () {
         openBox('tray', {});
         reminders().forEach(item => { if (isNow(item)) seen.add(item.id); });
         drawPill();
+        askReminderCards();
     }
 
     function applyLabel(item) {
@@ -1046,6 +1164,12 @@ const AS = (function () {
         const targets = reminderTargets(item) || {};
         return (item.fx || []).map((effect, position) => {
             if (effect.client || effect.hand || effect.kind === 'scry') return null;
+            if (effect.card) return effect.text;
+            if (effect.aim && targets[position] === undefined) return effect.optional || /^up to/.test(effect.aim) ? null : effect.text;
+            if (typeof targets[position] === 'string') {
+                const card = aimCards(item, position).find(entry => entry.id === targets[position]);
+                return onCard(effect.text, card ? card.name : 'o alvo');
+            }
             if (!effect.who || targets[position] === undefined) return effect.text;
             const nick = seatNick(targets[position]);
             const amount = Number(effect.amount);
@@ -1089,6 +1213,7 @@ const AS = (function () {
         if (!isNow(item) || item.hit === 2 || item.cond || item.check) return false;
         if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
         if (!applyLabel(item) || reminderTargets(item) === null) return false;
+        if ((item.fx || []).some(effect => effect.aim)) return false;
         if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
         return !wouldDie(item);
     }
@@ -1124,8 +1249,16 @@ const AS = (function () {
         }
         const apply = applyLabel(item);
         (item.fx || []).forEach((effect, position) => {
-            if (!effect.who || effect.client || effect.hand) return;
+            if ((!effect.who && !effect.aim) || effect.card || effect.client || effect.hand) return;
             const choices = reminderChoices(item, effect);
+            if (effect.aim) {
+                const cards = aimCards(item, position);
+                const picked = (remTargets[item.id] || {})[position];
+                const attrs = `data-id="${esc(item.id)}" data-effect="${position}"`;
+                if (!cards.length && !choices.length) extra += `<p class="as-cond">${remCards[item.id] ? 'Não há carta que possa ser o alvo agora.' : 'Vendo quem pode ser o alvo...'}</p>`;
+                else extra += `<div class="as-pick is-cards"><span class="ap-dim">Alvo: ${esc(effect.text)}</span>${choices.length ? playerChips(choices, picked, 'rem-target', attrs) : ''}${cards.length ? cardChips(cards, picked, 'rem-target', attrs) : ''}</div>`;
+                return;
+            }
             if (!choices.length) extra += '<p class="as-cond">Não há jogador que possa ser o alvo.</p>';
             else if (choices.length > 1 || effect.who !== 'that') {
                 const picked = (remTargets[item.id] || {})[position];
@@ -1134,7 +1267,7 @@ const AS = (function () {
             }
         });
         const ready = reminderTargets(item) !== null;
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o jogador"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item))}</span></button>`);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o alvo"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item) || 'escolha o alvo')}</span></button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
@@ -1192,7 +1325,7 @@ const AS = (function () {
             sendAction('reminder_apply', data);
         };
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
-        if (reminderTargets(item) === null) return showToast('Escolha o jogador do efeito.');
+        if (reminderTargets(item) === null) return showToast('Escolha o alvo do efeito.');
         const apply = applyLabelFor(item);
         const fatal = () => {
             const lost = lifeLost(item);
@@ -1230,7 +1363,8 @@ const AS = (function () {
     }
 
     function onReminderResult(action, result) {
-        if (result.success && (result.hand || []).length) showToast(`Agora é com você: ${result.hand.join(' e ')}.`);
+        const said = !result.success ? [] : (result.told || []).concat((result.hand || []).length ? [`Agora é com você: ${result.hand.join(' e ')}`] : []);
+        if (said.length) showToast(said.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
         if (Array.isArray(result.reminders)) {
             gameState.assist_rem = result.reminders;
             drawPill();
@@ -1244,12 +1378,35 @@ const AS = (function () {
     }
 
     // ---------------------------------------------------------------- cliques dos paineis
+    // Alvo de um efeito da habilidade: escolher a carta tambem marca o efeito ("up to one" comeca desmarcado)
+    function pickTarget(index, value) {
+        const apply = (box.request.apply || []).filter(item => item !== index).concat(index).sort((a, b) => a - b);
+        change({ targets: Object.assign({}, box.request.targets, { [index]: value }), apply });
+    }
+
+    function aimFrom(el) {
+        const index = Number(el.dataset.effect);
+        const field = cards => cards.filter(card => fieldOf(card.seat).some(entry => entry.id === card.id));
+        if (box.kind === 'ability') {
+            const effect = ((box.preview || {}).effects || []).find(entry => entry.i === index);
+            if (effect) startAiming(field(effect.cards || []), effect.text, id => pickTarget(index, id));
+        } else if (box.kind === 'tray') {
+            const item = reminders().find(entry => entry.id === el.dataset.id);
+            if (!item) return;
+            startAiming(field(aimCards(item, index)), (item.fx[index] || {}).text || 'o alvo', id => {
+                remTargets[item.id] = Object.assign({}, remTargets[item.id], { [index]: id });
+                paint();
+            });
+        }
+    }
+
     function onClick(e) {
         const el = e.target.closest('[data-act]');
         if (!el || !box || el.disabled) return;
         const act = el.dataset.act;
         if (act === 'close') return closeBox();
         if (act === 'help') { box.help = !box.help; return paint(); }
+        if (act === 'aim') return aimFrom(el);
         if (box.kind === 'list') {
             if (act === 'pick') openAbility(box.id, Number(el.dataset.index), { name: box.name, image: box.image, back: true });
         } else if (box.kind === 'ability') {
@@ -1271,7 +1428,7 @@ const AS = (function () {
                 const now = (box.request.apply || []).filter(item => item !== index);
                 change({ apply: now.length === (box.request.apply || []).length ? now.concat(index).sort((a, b) => a - b) : now });
             } else if (act === 'picktarget') {
-                change({ targets: Object.assign({}, box.request.targets, { [el.dataset.effect]: Number(el.dataset.seat) }) });
+                pickTarget(Number(el.dataset.effect), el.dataset.card || Number(el.dataset.seat));
             } else if (act === 'pickmana') {
                 const picks = Object.assign({}, box.request.mana_pick);
                 picks[el.dataset.effect] = Number(el.dataset.option);
@@ -1322,7 +1479,7 @@ const AS = (function () {
                 paint();
             } else if (act === 'rem-apply') applyReminder(el.dataset.id);
             else if (act === 'rem-target') {
-                remTargets[el.dataset.id] = Object.assign({}, remTargets[el.dataset.id], { [el.dataset.effect]: Number(el.dataset.seat) });
+                remTargets[el.dataset.id] = Object.assign({}, remTargets[el.dataset.id], { [el.dataset.effect]: el.dataset.card || Number(el.dataset.seat) });
                 paint();
             }
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
@@ -1440,6 +1597,7 @@ const AS = (function () {
         if (box.kind === 'tray') {
             if (!reminders().length) return closeBox();
             reminders().forEach(item => { if (isNow(item)) seen.add(item.id); });
+            askReminderCards();
             return paint();
         }
         if (box.kind === 'prolif') return box.busy ? null : paint();
@@ -1458,7 +1616,9 @@ const AS = (function () {
     cfAfterRender.push(function () {
         watchSheet();
         tidyBadges();
+        drawTurnTags();
         drawPill();
+        markAims();
         mark(null);
         decorateSheet();
     });
@@ -1472,7 +1632,10 @@ const AS = (function () {
                 if (action === 'ability_list' || action === 'ability_preview' || action === 'ability_confirm') onAbilityResult(action, data.result);
                 else if (action === 'counter_list' || action === 'counter_apply') onCounterResult(action, data.result);
                 else if (action === 'proliferate') onProlifResult(data.result);
-                else if (action === 'reminder_done' || action === 'reminder_apply') onReminderResult(action, data.result);
+                else if (action === 'reminder_targets') {
+                    if (data.result.success) remCards[data.result.id] = data.result.cards || {};
+                    if (data.result.success && box && box.kind === 'tray' && !aiming) paint();
+                } else if (action === 'reminder_done' || action === 'reminder_apply') onReminderResult(action, data.result);
             } else if (data && data.type === 'game_state') onState();
         } catch (err) { console.error(err); }
     };
@@ -1487,6 +1650,7 @@ const AS = (function () {
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
+            if (aiming) return stopAiming(true);
             closeBox();
             return;
         }

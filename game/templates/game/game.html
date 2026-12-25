@@ -13493,7 +13493,7 @@
                 const target = e.target;
                 if (!target || !target.closest || target.closest('.tq-sheet, .context-menu')) return;
                 const cardEl = target.closest('.card[data-id]');
-                const pass = arrowMode || !!attachSource;   // nesses modos o toque escolhe o alvo, como o clique
+                const pass = arrowMode || !!attachSource || document.body.classList.contains('as-aiming');   // nesses modos o toque escolhe o alvo, como o clique (ASSISTENTES: as-aiming)
                 const cur = {
                     id: e.pointerId, at: Date.now(), target,
                     x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
@@ -13582,7 +13582,7 @@
                 }
                 if (e.type === 'dragstart') { stop(); return; }
                 if (Date.now() < eatClickUntil) { stop(); return; }
-                if (arrowMode || attachSource || !target) return;
+                if (arrowMode || attachSource || document.body.classList.contains('as-aiming') || !target) return;   // ASSISTENTES: as-aiming
                 const cardEl = target.closest('.card[data-id]');
                 if (cardEl && zonePick.checked && cardEl.closest('#zoneViewerCards')) { stop(); return; }
                 if (cardEl && (cardCtx(cardEl) || cardEl.closest('#scryModal'))) stop();

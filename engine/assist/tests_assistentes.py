@@ -10,6 +10,7 @@ realtime/tests_assistentes.py.
 from django.test import SimpleTestCase
 
 from . import abilities as A
+from . import aims as AIM
 from . import counters as K
 from . import effects as E
 from . import triggers as T
@@ -18,6 +19,18 @@ from .sources import read_card
 
 # nome -> (linha de tipo, texto, lealdade)
 CARDS = {
+    # ----- rodada 4: efeito em uma carta escolhida (texto Oracle do banco)
+    'Reclamation Sage': ('Creature \u2014 Elf Shaman', 'When this creature enters, you may destroy target artifact or enchantment.', ''),
+    'Eternal Witness': ('Creature \u2014 Human Shaman', 'When this creature enters, you may return target card from your graveyard to your hand.', ''),
+    'Banishing Light': ('Enchantment', 'When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield.', ''),
+    'Restoration Angel': ('Creature \u2014 Angel', 'Flash\nFlying\nWhen this creature enters, you may exile target non-Angel creature you control, then return that card to the battlefield under your control.', ''),
+    'Voltaic Key': ('Artifact', '{1}, {T}: Untap target artifact.', ''),
+    'Royal Assassin': ('Creature \u2014 Human Assassin', '{T}: Destroy target tapped creature.', ''),
+    'Aether Spellbomb': ('Artifact', "{U}, Sacrifice this artifact: Return target creature to its owner's hand.\n{1}, Sacrifice this artifact: Draw a card.", ''),
+    'Academy Ruins': ('Legendary Land', '{T}: Add {C}.\n{1}{U}, {T}: Put target artifact card from your graveyard on top of your library.', ''),
+    'Contagion Clasp': ('Artifact', 'When this artifact enters, put a -1/-1 counter on target creature.\n{4}, {T}: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)', ''),
+    "Hazel's Brewmaster": ('Creature \u2014 Squirrel Warlock', 'Menace\nWhenever this creature enters or attacks, exile up to one target card from a graveyard and create a Food token.\nFoods you control have all activated abilities of all creature cards exiled with this creature.', ''),
+    'Darksteel Colossus': ('Artifact Creature \u2014 Golem', 'Trample\nIndestructible\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner\'s library instead.', ''),
     # ----- rodada 4: efeitos novos (texto Oracle do banco)
     'Impact Tremors': ('Enchantment', 'Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.', ''),
     'Zulaport Cutthroat': ('Creature \u2014 Human Rogue Ally', 'Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.', ''),
@@ -290,7 +303,7 @@ class AbilityReadingTests(SimpleTestCase):
         self.assertEqual(grow.effects[0].counter, '+1/+1')
         self.assertEqual(kinds(shoot), [A.REMOVE_COUNTER])
         self.assertEqual((shoot.parts[0].amount, shoot.parts[0].counter), (1, '+1/+1'))
-        self.assertEqual(shoot.effects, ())     # dano em alvo: a mesa so anuncia
+        self.assertEqual([(effect.kind, effect.who) for effect in shoot.effects], [(E.PLAYER_LOSE, E.ANY_TARGET)])   # "it" e a Ballista
 
     def test_lealdade(self):
         plus, minus, last = abilities('Jace Beleren')
@@ -319,13 +332,16 @@ class AbilityReadingTests(SimpleTestCase):
         self.assertEqual(abilities('Sword of Fire and Ice')[0].word, 'Equip')
         self.assertEqual(len(abilities('Sword of Fire and Ice')), 1)
 
-    def test_efeito_com_alvo_nao_e_oferecido_para_aplicar(self):
+    def test_efeito_com_alvo_e_lido_com_o_alvo_do_texto(self):
         first, second, third = abilities('Deathrite Shaman')
-        self.assertEqual((first.effects, second.effects, third.effects), ((), (), ()))
+        self.assertEqual([(effect.kind, effect.aim) for effect in first.effects],
+                         [(E.EXILE, 'target land card from a graveyard'), (E.MANA, '')])
+        self.assertEqual([effect.kind for effect in second.effects], [E.EXILE, E.OPP_LOSE])
+        self.assertEqual([effect.kind for effect in third.effects], [E.EXILE, E.GAIN])
         ball = abilities('Crystal Ball')[0]
         self.assertEqual(effects(ball), [(E.SCRY, 2)])
         staff = abilities('Staff of Domination')
-        self.assertEqual([effects(item) for item in staff], [[(E.UNTAP_SELF, 1)], [(E.GAIN, 1)], [], [], [(E.DRAW, 1)]])
+        self.assertEqual([effects(item) for item in staff], [[(E.UNTAP_SELF, 1)], [(E.GAIN, 1)], [(E.UNTAP, 1)], [(E.TAP, 1)], [(E.DRAW, 1)]])
         self.assertEqual(kinds(staff[0]), [A.MANA])
 
     def test_nivel_de_criatura(self):
@@ -451,8 +467,16 @@ class EffectReadingTests(SimpleTestCase):
             'Draw cards equal to the number of creatures you control.',
             'You gain 1 life for each creature you control.',
             'Draw a card. If it entered from your library, draw two cards instead.',
-            'Put a +1/+1 counter on target creature.',
             'Put a +1/+1 counter on each creature an opponent controls.',
+            'Put a +1/+1 counter on target attacking creature.',     # a mesa nao sabe quem ataca
+            'Destroy target creature with flying.',
+            'Destroy target spell.',
+            'Destroy target creature. Its controller loses 2 life.',
+            'Exile target creature you control. Return it to the battlefield at the beginning of the next end step.',
+            'Return target creature card from an opponent\u2019s graveyard to the battlefield.',
+            'Exile target creature an opponent controls, then return it to the battlefield under its owner\'s control.',
+            'Tap target untapped artifact or creature.',             # o adjetivo vale para os dois?
+            '~ deals 2 damage to target permanent.',
             'Draw a card. You gain 1 life. Draw a card.',       # duas compras: nao somar por conta propria
             'You may draw a card unless that player pays {1}.',
             'Create a Food token or a Treasure token.',
@@ -461,13 +485,59 @@ class EffectReadingTests(SimpleTestCase):
             'Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."',
             'Create a Treasure token and exile the top card of that player\u2019s library.',
             'Discard a card.',                                   # so a parte que e a mao: nada a aplicar
-            '~ deals 2 damage to target creature.',            # criatura: a mesa nao marca dano
             'That player loses 1 life.',                         # sem o acontecimento, "aquele" nao e ninguem
             'Target player loses X life.',
             'Each opponent loses life equal to the number of creatures you control.',
-            'Untap target permanent.',
         ):
             self.assertEqual(self.read(text), [], text)
+
+    def test_efeito_em_uma_carta_escolhida(self):
+        def one(text, **how):
+            (effect,) = E.read(text, **how)['effects']
+            return effect
+        kill = one('Destroy target artifact or enchantment.')
+        self.assertEqual((kill.kind, kill.aim), (E.DESTROY, 'target artifact or enchantment'))
+        self.assertEqual(E.describe(kill), 'destruir o alvo (artefato ou encantamento)')
+        self.assertEqual(E.describe_on(kill, 'Sol Ring'), 'destruir Sol Ring')
+        self.assertEqual(E.Effect.from_dict(kill.as_dict()), kill)
+        light = one('Exile target nonland permanent an opponent controls until ~ leaves the battlefield.')
+        self.assertEqual((light.kind, light.word), (E.EXILE, 'until'))
+        self.assertEqual(one('Return target creature to its owner\'s hand.').kind, E.BOUNCE)
+        back = one('You may return target permanent card with mana value 3 or less from your graveyard to the battlefield.')
+        self.assertEqual((back.kind, back.dest, back.optional), (E.RECUR, 'battlefield', True))
+        self.assertEqual(one('Put target artifact card from your graveyard on top of your library.').dest, 'top')
+        self.assertEqual(one('Exile another target creature you control, then return it to the battlefield under its owner\'s control.').kind, E.BLINK)
+        counter = one('Put a -1/-1 counter on target creature.')
+        self.assertEqual((counter.kind, counter.counter, counter.amount), (E.COUNTER_ON, '-1/-1', 1))
+        hurt = one('It deals 3 damage to target creature or planeswalker an opponent controls.', it_is_self=True)
+        self.assertEqual((hurt.kind, hurt.amount), (E.HIT, 3))
+        self.assertEqual(E.read('It deals 3 damage to target creature.')['effects'], [])      # "it" nao e a carta
+        # depois de um alvo (ou de uma ficha), "it" nao e mais a propria carta
+        self.assertEqual(E.read('Tap target creature. Put a stun counter on it.', it_is_self=True)['effects'], [])
+        self.assertEqual(E.read('Create a Food token and put a +1/+1 counter on it.', it_is_self=True)['effects'], [])
+        bolt = one('~ deals 1 damage to any target.')
+        self.assertEqual((bolt.kind, bolt.who, bolt.aim), (E.PLAYER_LOSE, E.ANY_TARGET, 'target creature, planeswalker, or battle'))
+
+    def test_quem_pode_ser_o_alvo(self):
+        def ok(text, type_line, **facts):
+            aim = AIM.read_aim(text)
+            self.assertIsNotNone(aim, text)
+            return AIM.fits(aim, AIM.make_facts(type_line, **facts))
+        self.assertTrue(ok('target nonartifact, nonblack creature', 'Creature \u2014 Bear', colors='G'))
+        self.assertFalse(ok('target nonartifact, nonblack creature', 'Artifact Creature \u2014 Golem'))
+        self.assertFalse(ok('target nonartifact, nonblack creature', 'Creature \u2014 Zombie', colors='B'))
+        self.assertFalse(ok('target nonbasic land', 'Basic Land \u2014 Island'))
+        self.assertTrue(ok('target Forest', 'Land \u2014 Forest Plains'))
+        self.assertFalse(ok('target tapped creature', 'Creature \u2014 Bear'))
+        self.assertTrue(ok('target tapped creature', 'Creature \u2014 Bear', tapped=True))
+        self.assertFalse(ok('target creature an opponent controls', 'Creature \u2014 Bear', mine=True))
+        self.assertFalse(ok('target nontoken creature', 'Creature Token \u2014 Bear', token=True))
+        self.assertTrue(ok('target Angel or Human creature card from your graveyard', 'Creature \u2014 Human Shaman'))
+        self.assertFalse(ok('target permanent card from your graveyard', 'Instant'))
+        self.assertTrue(ok('target historic card from your graveyard', 'Enchantment \u2014 Saga'))
+        low = 'target creature card with mana value 3 or less from your graveyard'
+        self.assertEqual([ok(low, 'Creature', mana_value=value) for value in (3, 4)], [True, False])
+        self.assertTrue(ok('target creature with power 2 or less', 'Creature', power=None))     # poder *: fica, com aviso
 
     def test_efeitos_da_rodada_4_sem_alvo(self):
         def read(text):

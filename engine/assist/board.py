@@ -12,10 +12,12 @@ Tres partes:
 """
 import hashlib
 import json
+import re
 import time
 import uuid
 
 from . import abilities as A
+from . import aims as AIM
 from . import counters as K
 from . import effects as E
 from . import triggers as T
@@ -25,6 +27,7 @@ from .table import SICK_WARN, TOKEN_WARN, _recent_arrivals, gather
 MODULES = ('abilities', 'triggers', 'counters')
 FLAGS_SECONDS = 30
 REMINDERS_KEPT = 40
+AIMS_KEPT = 150       # cartas na lista de alvos de um efeito
 DONE_KEPT = 120
 PHASES = ('upkeep', 'draw', 'main1', 'combat_begin', 'main2', 'end')
 PHASE_NAMES = {
@@ -228,6 +231,161 @@ def counter_rows(obj):
             row['label'] = 'Saga: capítulo %d' % (lore + 1)
         rows.append(row)
     return info, rows
+
+
+# ---------------------------------------------------------------- alvos
+def end_of_turn(table, turn):
+    """{id: {'p', 't', 'kw', 'dmg'}}: o que vale so ate o fim deste turno (dano marcado, bonus). Vence sozinho."""
+    saved = table.get('assist_eot') if isinstance(table.get('assist_eot'), dict) else {}
+    cards = saved.get('cards')
+    return cards if saved.get('turn') == turn and isinstance(cards, dict) else {}
+
+
+def add_end_of_turn(table, turn, object_id, *, power=0, toughness=0, keywords=(), damage=0):
+    """Soma um bonus, palavras ou dano marcado ate o fim do turno. Muda `table`."""
+    cards = dict(end_of_turn(table, turn))
+    old = cards.get(str(object_id)) or {}
+    entry = {'p': int(old.get('p') or 0) + power, 't': int(old.get('t') or 0) + toughness,
+             'dmg': min(9999, int(old.get('dmg') or 0) + damage),
+             'kw': list(dict.fromkeys(list(old.get('kw') or []) + list(keywords)))[:12]}
+    cards[str(object_id)] = {key: value for key, value in entry.items() if value}
+    table['assist_eot'] = {'turn': turn, 'cards': cards}
+    return cards[str(object_id)]
+
+
+def shown_end_of_turn(table, turn, objects, cards):
+    """end_of_turn das cartas que estao no campo, com `dead` quando o dano marcado ja alcanca a resistencia."""
+    saved = end_of_turn(table, turn)
+    if not saved:
+        return {}
+    out = {}
+    for obj in objects:
+        entry = saved.get(str(obj.id))
+        if obj.zone != 'battlefield' or not isinstance(entry, dict):
+            continue
+        entry = dict(entry)
+        if entry.get('dmg'):
+            toughness = body_of(obj, entry, cards.get(obj.card_id) if obj.card_id else None)[1]
+            if toughness is not None and entry['dmg'] >= toughness:
+                entry['dead'] = True
+        out[str(obj.id)] = entry
+    return out
+
+
+def body_of(obj, bonus=None, card=None):
+    """(poder, resistencia) como estao agora: impressos + marcadores + ate o fim do turno. None no que nao for numero."""
+    card = card if card is not None else (obj.card if obj.card_id else None)
+    if obj.is_face_down:
+        printed = ('2', '2')
+    elif card is not None and obj.is_transformed and card.is_double_faced():
+        printed = (card.back_face_power, card.back_face_toughness)
+    elif card is not None:
+        printed = (card.power, card.toughness)
+    else:
+        printed = (obj.token_power, obj.token_toughness)
+    counters = obj.counters or {}
+    out = []
+    for position, raw in enumerate(printed):
+        raw = str(raw if raw is not None else '')
+        if not raw.lstrip('-').isdigit():
+            out.append(None)
+            continue
+        total = int(raw)
+        for kind, amount in counters.items():
+            shape = _SIZE_COUNTER.fullmatch(str(kind))
+            if shape:
+                total += int(shape.group(position + 1)) * int(amount or 0)
+        total += int((bonus or {}).get('pt'[position]) or 0)
+        out.append(total)
+    return tuple(out)
+
+
+_SIZE_COUNTER = re.compile(r'([+-]\d)/([+-]\d)')
+
+
+def _aim_warning(effect, obj, info, mine, unknown):
+    """O que o jogador precisa saber antes de escolher esta carta. '' = nada."""
+    if obj.is_face_down:
+        return ''
+    said = []
+    first = [line.split('(')[0] for line in (info['text'] or '').split('\n')]
+    words = {word.strip().lower() for word in (info['keywords'] or '').split(',')}
+    for line in first:
+        # so a linha que e uma lista de palavras-chave ("Flying, hexproof"), nunca texto corrido
+        if re.fullmatch(r"[A-Za-z' ,\u2014{}0-9-]+", line.strip()) and len(line) < 80:
+            words |= {word.strip().lower().split(' ')[0].split('\u2014')[0] for word in line.split(',')}
+    counters = obj.counters or {}
+    if 'shroud' in words:
+        said.append('tem manto: não pode ser alvo')
+    if not mine and ('hexproof' in words or counters.get('hexproof')):
+        said.append('tem resistência a magia: você não pode escolhê-la')
+    if not mine and 'ward' in words:
+        said.append('tem ward: confira o custo')
+    if effect.kind == E.DESTROY and ('indestructible' in words or counters.get('indestructible')):
+        said.append('é indestrutível: não é destruída')
+    if effect.kind == E.DESTROY and counters.get('shield'):
+        said.append('tem marcador de escudo: tire o escudo em vez de destruir')
+    if obj.is_commander and effect.kind in (E.DESTROY, E.EXILE, E.BOUNCE):
+        said.append('é comandante')
+    if unknown:
+        said.append('confira o valor: a mesa não sabe calcular')
+    return '; '.join(said)
+
+
+def aim_choices(game, game_player, effect, source=None, leaves=False):
+    """Cartas que podem ser o alvo de `effect` agora: [{id, name, image, seat, warn}].
+
+    source: a permanente de onde vem o efeito ("another" a tira da lista); leaves: ela sai do campo
+    para pagar o custo, entao nao pode ser o alvo."""
+    from game.models import Game, GameObject
+    aim = AIM.read_aim(effect.aim)
+    if aim is None:
+        return []
+    found = GameObject.objects.filter(game_id=game.id, zone=aim.zone).select_related('card', 'controller', 'owner')
+    table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+    bonus = end_of_turn(table, game.turn_number)
+    out = []
+    for obj in found.order_by('zone_position', 'id'):
+        if source is not None and obj.id == source.id and (aim.other or leaves):
+            continue
+        if aim.zone == AIM.GRAVE and obj.is_token:
+            continue
+        holder = obj.controller if aim.zone == AIM.FIELD else obj.owner
+        mine = holder.id == game_player.id
+        info = face(obj)
+        power, toughness = body_of(obj, bonus.get(str(obj.id)))
+        facts = AIM.make_facts('Creature' if obj.is_face_down else info['type_line'], '' if obj.is_face_down else info['colors'],
+                               tapped=obj.is_tapped, token=obj.is_token, commander=obj.is_commander, mine=mine,
+                               owned=obj.owner_id == game_player.id, power=power, toughness=toughness,
+                               mana_value=0 if obj.is_face_down or not obj.card_id else int(obj.card.cmc or 0))
+        if effect.kind == E.BLINK and not (obj.owner_id == game_player.id and not obj.is_token):
+            continue     # so a minha carta volta certo para o meu campo; ficha exilada nao volta
+        if not AIM.fits(aim, facts):
+            continue
+        unknown = bool(aim.limit) and facts[aim.limit[0]] is None
+        hidden = obj.is_face_down and not mine
+        out.append({'id': str(obj.id), 'name': 'Carta virada para baixo' if hidden else info['name'],
+                    'image': '' if hidden else info['image'], 'seat': holder.seat_position,
+                    'warn': _aim_warning(effect, obj, info, mine, unknown)})
+    # as que o texto quer costumam ser as dos outros (destruir) ou as minhas (marcador, desvirar)
+    away = effect.kind in (E.DESTROY, E.EXILE, E.BOUNCE, E.TAP, E.HIT, E.PLAYER_LOSE)
+    out.sort(key=lambda item: ((item['seat'] == game_player.seat_position) == away, item['seat']))
+    return out[:AIMS_KEPT]
+
+
+def aim_lists(game, game_player, effects, source=None, leaves=False):
+    """{posicao do efeito: aim_choices} dos efeitos que pedem uma carta."""
+    return {position: aim_choices(game, game_player, effect, source, leaves)
+            for position, effect in enumerate(effects) if effect.aim}
+
+
+def ask_reminder(game, seat, asker, obj, said, effect, source_name):
+    """Pedido para o dono de uma carta: outro jogador escolheu ela como alvo, e so ele mexe nela."""
+    info = face(obj)
+    entry = dict(effect.as_dict(), card=str(obj.id), said=said)
+    return _reminder('triggers', seat, game.turn_number, obj.id, info, '%s usou %s' % (asker, source_name),
+                     '%s escolheu a sua carta como alvo: %s.' % (asker, said), 'ask|%s|%s' % (effect.kind, asker), False,
+                     fx=[entry], ask=asker)
 
 
 def controlled(game, game_player, word, skip=None):
@@ -653,7 +811,7 @@ def shown_reminders(table, seat, turn):
                 effect = E.Effect.from_dict(raw)
                 if effect is None:
                     continue
-                entry = dict(raw, text=E.describe(effect))
+                entry = dict(raw, text=raw.get('said') or E.describe(effect))
                 if effect.kind in E.CLIENT_KINDS:
                     entry['client'] = True
                 if effect.kind in E.HAND_KINDS:
@@ -902,4 +1060,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'carried_from', 'controlled', 'count_events']
+           'aim_choices', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
