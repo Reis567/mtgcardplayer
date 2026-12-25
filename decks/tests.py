@@ -1408,7 +1408,10 @@ class BoardMigrationTests(TransactionTestCase):
         executor = MigrationExecutor(connection)
         executor.migrate([('decks', '0002_deck_archive')])
         # Os outros apps ficam como estão hoje; só o decks volta para antes das listas
-        before = [('decks', '0002_deck_archive')] + [node for node in latest if node[0] != 'decks']
+        # (quem depende das listas, como o draft e o torneio, sai junto)
+        graph, boards = executor.loader.graph, ('decks', '0003_deck_boards')
+        before = [('decks', '0002_deck_archive')] + [node for node in latest
+                                                     if node[0] != 'decks' and boards not in graph.forwards_plan(node)]
         old = executor.loader.project_state(before).apps
         owner = old.get_model('accounts', 'PlayerProfile').objects.create(nickname='Ana')
         OldCard = old.get_model('cards', 'Card')

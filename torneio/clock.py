@@ -7,6 +7,7 @@ Comeca junto com o servidor (mtg_cards/asgi.py); comandos do manage.py nao o lig
 """
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -23,7 +24,8 @@ _wake = threading.Event()
 
 def start():
     global _thread
-    if os.environ.get('TORNEIO_CLOCK') == '0':
+    # Nos testes o fio leria e travaria o banco de quem esta sendo testado (realtime/test_origem importa o asgi)
+    if os.environ.get('TORNEIO_CLOCK') == '0' or 'test' in sys.argv[1:2]:
         return
     with _guard:
         if _thread is None or not _thread.is_alive():
