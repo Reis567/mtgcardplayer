@@ -1697,6 +1697,243 @@ class PaidSourceTests(AssistentesBase):
         self.assertFalse(self.ability(self.a, witness)['payable'])
 
 
+class MoreTriggerTests(AssistentesBase):
+    """Os gatilhos novos da rodada 4 nascendo de jogadas de verdade."""
+
+    def names(self, gp=None):
+        return sorted(item['name'] for item in self.reminders(gp))
+
+    def apply_all(self):
+        for item in self.reminders():
+            result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+            self.assertTrue(result['success'], result)
+
+    def token(self, gp, **extra):
+        made = self.act(gp, 'create_token', dict({'token_name': 'Soldier', 'token_type': 'Creature \u2014 Soldier'}, **extra))
+        self.assertTrue(made['success'], made)
+        return GameObject.objects.get(id=made['token_ids'][0])
+
+    def test_ficha_criada_e_que_sai(self):
+        self.permanent(self.a, 'Mirkwood Bats')
+        self.permanent(self.a, "Nadier's Nightblade")
+        self.token(self.b)
+        self.assertEqual(self.names(), [])
+        mine = self.token(self.a)
+        self.assertEqual(self.names(), ['Mirkwood Bats'])
+        self.assertEqual(self.reminders()[0]['title'], 'Você criou Soldier')
+        self.apply_all()
+        self.assertEqual(self.life(self.b), 39)
+        self.play(self.a, mine, zone='exile')                      # exilar: saiu do campo, nao foi sacrificio
+        self.assertEqual(self.names(), ["Nadier's Nightblade"])
+        self.apply_all()
+        self.assertEqual((self.life(), self.life(self.b)), (41, 38))
+
+    def test_terreno_para_o_cemiterio_e_carta_que_sai_dele(self):
+        self.permanent(self.a, 'Titania, Protector of Argoth')
+        self.permanent(self.a, 'Teval, the Balanced Scale')
+        (land,) = self.lands(self.a, 'Forest', 1)
+        self.play(self.a, land, zone='graveyard')
+        self.assertEqual(self.names(), ['Titania, Protector of Argoth'])
+        self.play(self.a, land, zone='hand')
+        self.assertEqual(self.names(), ['Teval, the Balanced Scale', 'Titania, Protector of Argoth'])
+
+    def test_bowmasters_nao_conta_a_compra_da_etapa_de_compra(self):
+        self.permanent(self.a, 'Orcish Bowmasters')
+        self.pass_turn(self.a)
+        self.assertTrue(self.act(self.b, 'draw_card')['success'])  # a carta do turno de B
+        self.assertEqual(self.names(), [])
+        self.assertTrue(self.act(self.b, 'draw_card')['success'])
+        self.assertTrue(self.act(self.b, 'draw_card')['success'])
+        self.assertEqual([(item['name'], item['n']) for item in self.reminders()], [('Orcish Bowmasters', 2)])
+
+    def test_primeira_magica_do_turno_lembra_uma_vez(self):
+        self.permanent(self.a, 'Esper Sentinel')
+        self.play(self.b, self.in_hand(self.b, 'Soul Warden'))     # de criatura: nao conta
+        self.assertEqual(self.names(), [])
+        self.play(self.b, self.in_hand(self.b, 'Mind Stone'))
+        self.play(self.b, self.in_hand(self.b, 'Skullclamp'))
+        (sentinel,) = self.reminders()
+        self.assertEqual((sentinel['name'], sentinel['n']), ('Esper Sentinel', 1))
+
+    def test_oponente_joga_terreno_e_procura(self):
+        self.permanent(self.a, 'Burgeoning')
+        self.permanent(self.a, 'Archivist of Oghma')
+        self.permanent(self.b, 'Forest')
+        self.assertEqual(self.names(), [])
+        self.play(self.b, self.in_hand(self.b, 'Island'))
+        self.assertEqual(self.names(), ['Burgeoning'])
+        self.act(self.b, 'view_library')
+        self.act(self.b, 'view_library')                            # abriu de novo na mesma busca
+        self.assertEqual([(item['name'], item['n']) for item in self.reminders()], [('Burgeoning', 1), ('Archivist of Oghma', 1)])
+        self.act(self.a, 'view_library')
+        self.assertEqual(len(self.reminders()), 2)
+
+    def test_classe_so_dispara_no_nivel(self):
+        wizard = self.permanent(self.a, 'Wizard Class')
+        self.lands(self.a, 'Island', 8)
+        self.assertTrue(self.act(self.a, 'draw_card')['success'])
+        self.assertEqual(self.names(), [])
+        result = self.activate(self.a, wizard, self.ability(self.a, wizard, 0))
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.counters(wizard), {'level': 2})
+        (leveled,) = self.reminders()
+        self.assertEqual((leveled['title'], leveled['fx'][0]['text']), ('Chegou ao nível 2', 'comprar 2 cartas'))
+        cards = self.hand()
+        self.apply_all()
+        self.assertEqual(self.hand(), cards + 2)
+
+
+class BoostedTokenTests(AssistentesBase):
+    """Parallel Lives, Primal Vigor, Ojer Taq: a mesa cria a quantidade certa de fichas e avisa."""
+
+    def enter(self, name='Regisaur Alpha'):
+        """Regisaur Alpha entra e o gatilho dele cria um Dinosaur 3/3."""
+        self.play(self.a, self.in_hand(self.a, name))
+        item = next(row for row in self.reminders() if row['name'] == name)
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        return self.tokens(), result.get('told') or []
+
+    def tokens(self):
+        return GameObject.objects.filter(game=self.game, controller=self.a, is_token=True, zone='battlefield').count()
+
+    def test_parallel_lives_dobra_e_o_do_oponente_nao(self):
+        self.permanent(self.b, 'Parallel Lives')
+        self.assertEqual(self.enter(), (1, []))
+        self.permanent(self.a, 'Parallel Lives')
+        self.assertEqual(self.enter(), (3, ['Parallel Lives: 1 ficha virou 2']))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.tokens(), 1)
+
+    def test_primal_vigor_do_oponente_vale_e_multiplica_com_ojer_taq(self):
+        self.permanent(self.b, 'Primal Vigor')
+        self.permanent(self.a, 'Ojer Taq, Deepest Foundation')
+        count, told = self.enter()
+        self.assertEqual(count, 6)
+        self.assertTrue(told[0].endswith('1 ficha virou 6'), told)
+
+    def test_ficha_a_mais_so_avisa(self):
+        self.permanent(self.a, 'Chatterfang, Squirrel General')
+        self.permanent(self.a, 'Academy Manufactor')                # so de Clue, Food e Treasure: nem avisa
+        self.assertEqual(self.enter(), (1, ['Chatterfang, Squirrel General muda as fichas criadas: faça essa parte à mão']))
+
+    def test_habilidade_e_copia(self):
+        krenko = self.permanent(self.a, 'Krenko, Mob Boss')
+        self.permanent(self.a, 'Mondrak, Glory Dominus')
+        result = self.activate(self.a, krenko, self.ability(self.a, krenko))
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.tokens(), 2)
+        self.permanent(self.a, 'Molten Echoes')
+        self.play(self.a, self.in_hand(self.a, 'Elvish Visionary'))
+        item = next(row for row in self.reminders() if row['name'] == 'Molten Echoes')
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.tokens(), 4)
+
+
+class ManyTimesTests(AssistentesBase):
+    """Disparos iguais aplicados num toque so, com um desfazer."""
+
+    def apply(self, item, **extra):
+        return self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), **extra})
+
+    def soldiers(self, count):
+        self.act(self.b, 'create_token', {'token_name': 'Soldier', 'token_type': 'Creature \u2014 Soldier', 'count': count})
+        return next(item for item in self.reminders())
+
+    def test_soul_warden_cinco_vezes_e_um_desfazer(self):
+        self.permanent(self.a, 'Soul Warden')
+        item = self.soldiers(5)
+        self.assertEqual(item['n'], 5)
+        self.assertEqual(self.apply(item, times=6)['code'], 'gone')          # a tela mostrava mais do que ha
+        self.assertTrue(self.apply(item, times=5)['success'])
+        self.assertEqual((self.life(), self.reminders()), (45, []))
+        self.assertTrue(any('Soul Warden 5 vezes' in line for line in self.log()))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.life(), self.reminders()[0]['n']), (40, 5))
+
+    def test_tres_de_cinco(self):
+        self.permanent(self.a, 'Soul Warden')
+        self.assertTrue(self.apply(self.soldiers(5), times=3)['success'])
+        self.assertEqual((self.life(), self.reminders()[0]['n']), (43, 2))
+
+    def test_com_alvo_de_carta_e_um_de_cada_vez(self):
+        self.permanent(self.a, 'Ivy Lane Denizen')
+        for _ in range(2):
+            self.play(self.a, self.in_hand(self.a, 'Elvish Visionary', colors='G'))      # verde
+        item = next(row for row in self.reminders() if row['name'] == 'Ivy Lane Denizen')
+        target = GameObject.objects.filter(game=self.game, card__name='Elvish Visionary', zone='battlefield').first()
+        self.assertEqual(item['n'], 2)
+        self.assertEqual(self.apply(item, times=2, targets={'0': str(target.id)})['code'], 'times')
+        self.assertTrue(self.apply(item, targets={'0': str(target.id)})['success'])
+
+    def test_vida_que_acaba_conta_todos(self):
+        reaper = self.permanent(self.a, 'Midnight Reaper')
+        GamePlayer.objects.filter(id=self.a.id).update(life=2)
+        for _ in range(3):
+            bear = self.permanent(self.a, 'Elvish Visionary')
+            self.play(self.a, bear, zone='graveyard')
+        item = next(row for row in self.reminders() if row['obj'] == str(reaper.id))
+        self.assertEqual(item['n'], 3)
+        self.assertEqual(self.apply(item, times=3)['code'], 'lethal')
+        self.assertTrue(self.apply(item)['success'])
+        self.assertEqual(self.life(), 1)
+
+
+class UnpaidTests(AssistentesBase):
+    def test_smothering_tithe_nao_pagou(self):
+        self.permanent(self.a, 'Smothering Tithe')
+        for _ in range(3):
+            self.assertTrue(self.act(self.b, 'draw_card')['success'])
+        (tithe,) = self.reminders()
+        self.assertEqual((tithe['unpaid'], tithe['n']), (True, 3))
+        self.act(self.a, 'reminder_done', {'id': tithe['id'], 'n': 3})                    # um deles foi pago
+        result = self.act(self.a, 'reminder_apply', {'id': tithe['id'], 'key': self.new_key(), 'times': 2})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.a, token_name='Treasure').count(), 2)
+        self.assertEqual(self.reminders(), [])
+
+
+class LooseEquipmentTests(AssistentesBase):
+    """Equipamento solto nao pede o que nao tem em quem fazer; preso, um toque resolve."""
+
+    def test_soulcleaver_so_lembra_equipada(self):
+        blade = self.permanent(self.a, "Tarrian's Soulcleaver")
+        bear = self.permanent(self.a, 'Elvish Visionary')
+        self.play(self.a, self.permanent(self.a, 'Mind Stone'), zone='graveyard')
+        self.assertEqual(self.reminders(), [])
+        self.assertTrue(self.act(self.a, 'attach', {'object_id': str(blade.id), 'target_id': str(bear.id)})['success'])
+        self.play(self.a, self.permanent(self.a, 'Mind Stone'), zone='graveyard')
+        (item,) = self.reminders()
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(bear), {'+1/+1': 1})
+
+    def test_helm_of_the_host_copia_a_equipada(self):
+        helm = self.permanent(self.a, 'Helm of the Host')
+        bear = self.permanent(self.a, 'Elvish Visionary')
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        item = next(row for row in self.reminders() if row['name'] == 'Helm of the Host')
+        self.assertTrue(item['host'])                               # a tela so mostra com ela equipada
+        refused = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertEqual(refused['code'], 'host')
+        self.assertTrue(self.act(self.a, 'attach', {'object_id': str(helm.id), 'target_id': str(bear.id)})['success'])
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.a, is_token=True, token_name='Elvish Visionary').count(), 1)
+
+
+class NothingToSacrificeTests(AssistentesBase):
+    def test_grave_pact_nao_pede_a_quem_nao_tem_criatura(self):
+        self.turn_on(self.b, triggers=True)
+        self.permanent(self.a, 'Grave Pact')
+        self.play(self.a, self.permanent(self.a, 'Elvish Visionary'), zone='graveyard')
+        (pact,) = self.reminders()
+        result = self.act(self.a, 'reminder_apply', {'id': pact['id'], 'key': self.new_key()})
+        self.assertEqual(result['told'], [f'{self.b.player.nickname} não tem o que sacrificar'])
+        self.assertEqual(self.reminders(self.b), [])
+
+
 class BoostedCounterTests(AssistentesBase):
     """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
 

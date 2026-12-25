@@ -15,6 +15,7 @@ from . import counters as K
 from . import effects as E
 from . import triggers as T
 from .plan import TableSource
+from .reader import nickname
 from .sources import read_card
 
 # nome -> (linha de tipo, texto, lealdade)
@@ -379,6 +380,92 @@ CARDS = {
         '{1}, {T}: Add {R}{G}.', ''),
     'Fire-Lit Thicket': ('Land',
         '{T}: Add {C}.\n{R/G}, {T}: Add {R}{R}, {R}{G}, or {G}{G}.', ''),
+    'Loran of the Third Path': ('Legendary Creature \u2014 Human Artificer',
+        'Vigilance\nWhen Loran enters, destroy up to one target artifact or enchantment.\n{T}: You and target opponent each draw a card.', ''),
+    'Orcish Bowmasters': ('Creature \u2014 Orc Archer',
+        'Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.', ''),
+    'Mirkwood Bats': ('Creature \u2014 Bat',
+        'Flying\nWhenever you create or sacrifice a token, each opponent loses 1 life.', ''),
+    'Teval, the Balanced Scale': ('Legendary Creature \u2014 Spirit Dragon',
+        'Flying\nWhenever Teval attacks, mill three cards. Then you may return a land card from your graveyard to the battlefield tapped.\nWhenever one or more cards leave your graveyard, create a 2/2 black Zombie Druid creature token.', ''),
+    "Nadier's Nightblade": ('Creature \u2014 Elf Warrior',
+        'Whenever a token you control leaves the battlefield, each opponent loses 1 life and you gain 1 life.', ''),
+    'Disciple of the Vault': ('Creature \u2014 Human Cleric',
+        'Whenever an artifact is put into a graveyard from the battlefield, you may have target opponent lose 1 life.', ''),
+    'Marionette Apprentice': ('Creature \u2014 Human Artificer',
+        'Fabricate 1 (When this creature enters, put a +1/+1 counter on it or create a 1/1 colorless Servo artifact creature token.)\nWhenever another creature or artifact you control is put into a graveyard from the battlefield, each opponent loses 1 life.', ''),
+    'Titania, Protector of Argoth': ('Legendary Creature \u2014 Elemental',
+        'When Titania enters, return target land card from your graveyard to the battlefield.\nWhenever a land you control is put into a graveyard from the battlefield, create a 5/3 green Elemental creature token.', ''),
+    'Esper Sentinel': ('Artifact Creature \u2014 Human Soldier',
+        "Whenever an opponent casts their first noncreature spell each turn, draw a card unless that player pays {X}, where X is this creature's power.", ''),
+    'Zenith Chronicler': ('Artifact Creature \u2014 Phyrexian Construct',
+        'Whenever a player casts their first multicolored spell each turn, each other player draws a card.', ''),
+    'Trouble in Pairs': ('Enchantment',
+        'If an opponent would begin an extra turn, that player skips that turn instead.\nWhenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn, you draw a card.', ''),
+    "Kaya's Ghostform": ('Enchantment \u2014 Aura',
+        'Enchant creature or planeswalker you control\nWhen enchanted permanent dies or is put into exile, return that card to the battlefield under your control.', ''),
+    'Terrasymbiosis': ('Enchantment',
+        'Whenever you put one or more +1/+1 counters on a creature you control, you may draw that many cards. Do this only once each turn.', ''),
+    'Simic Ascendancy': ('Enchantment',
+        '{1}{G}{U}: Put a +1/+1 counter on target creature you control.\nWhenever one or more +1/+1 counters are put on a creature you control, put that many growth counters on this enchantment.\nAt the beginning of your upkeep, if this enchantment has twenty or more growth counters on it, you win the game.', ''),
+    'Burgeoning': ('Enchantment',
+        'Whenever an opponent plays a land, you may put a land card from your hand onto the battlefield.', ''),
+    'Archivist of Oghma': ('Creature \u2014 Halfling Cleric',
+        'Flash\nWhenever an opponent searches their library, you gain 1 life and draw a card.', ''),
+    'Up the Beanstalk': ('Enchantment',
+        'When this enchantment enters and whenever you cast a spell with mana value 5 or greater, draw a card.', ''),
+    'Tome of Legends': ('Artifact \u2014 Book',
+        'This artifact enters with a page counter on it.\nWhenever your commander enters or attacks, put a page counter on this artifact.\n{1}, {T}, Remove a page counter from this artifact: Draw a card.', ''),
+    'Wizard Class': ('Enchantment \u2014 Class',
+        '(Gain the next level as a sorcery to add its ability.)\nYou have no maximum hand size.\n{2}{U}: Level 2\nWhen this Class becomes level 2, draw two cards.\n{4}{U}: Level 3\nWhenever you draw a card, put a +1/+1 counter on target creature you control.', ''),
+    'Party Dude': ('Enchantment \u2014 Class',
+        '(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, each player creates a Food token.\n{1}{G}: Level 2\nWhenever an artifact an opponent controls is put into a graveyard from the battlefield, draw a card.\n{4}{G}: Level 3\nWhenever one or more of your opponents are attacked, up to one target attacking creature gets +X/+X until end of turn, where X is the number of cards in your hand.', ''),
+    "Vanquisher's Banner": ('Artifact',
+        'As this artifact enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1.\nWhenever you cast a creature spell of the chosen type, draw a card.', ''),
+    'Bred for the Hunt': ('Enchantment',
+        'Whenever a creature you control with a +1/+1 counter on it deals combat damage to a player, you may draw a card.', ''),
+    'Scrap Trawler': ('Artifact Creature \u2014 Construct',
+        'Whenever this creature dies or another artifact you control is put into a graveyard from the battlefield, return to your hand target artifact card in your graveyard with lesser mana value.', ''),
+    'Angel of Mercy': ('Creature \u2014 Angel',
+        'Flying\nWhen this creature enters, you gain 3 life.', ''),
+    'Witch-king of Angmar': ('Legendary Creature \u2014 Wraith Noble',
+        'Flying\nWhenever one or more creatures deal combat damage to you, each opponent sacrifices a creature of their choice that dealt combat damage to you this turn. The Ring tempts you.\nDiscard a card: Witch-king of Angmar gains indestructible until end of turn. Tap him.', ''),
+    'Luminous Broodmoth': ('Creature \u2014 Insect',
+        "Flying\nWhenever a creature you control without flying dies, return it to the battlefield under its owner's control with a flying counter on it.", ''),
+    'Carpet of Flowers': ('Enchantment',
+        "At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of any one color, where X is the number of Islands target opponent controls.", ''),
+    'Horizon Explorer': ('Creature \u2014 Insect Scout',
+        'Lands you control enter untapped.\nWhenever you attack a player, create a Lander token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.")', ''),
+    'Parallel Lives': ('Enchantment',
+        'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.', ''),
+    'Mondrak, Glory Dominus': ('Legendary Creature \u2014 Phyrexian Horror',
+        'If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n{1}{W/P}{W/P}, Sacrifice two other artifacts and/or creatures: Put an indestructible counter on Mondrak. ({W/P} can be paid with either {W} or 2 life.)', ''),
+    'Chatterfang, Squirrel General': ('Legendary Creature \u2014 Squirrel Warrior',
+        "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn.", ''),
+    'Academy Manufactor': ('Artifact Creature \u2014 Assembly-Worker',
+        'If you would create a Clue, Food, or Treasure token, instead create one of each.', ''),
+    'Molten Echoes': ('Enchantment',
+        "As this enchantment enters, choose a creature type.\nWhenever a nontoken creature you control of the chosen type enters, create a token that's a copy of that creature. That token gains haste. Exile it at the beginning of the next end step.", ''),
+    'Regisaur Alpha': ('Creature \u2014 Dinosaur',
+        'Other Dinosaurs you control have haste.\nWhen this creature enters, create a 3/3 green Dinosaur creature token with trample.', ''),
+    'Ivy Lane Denizen': ('Creature \u2014 Elf Warrior',
+        'Whenever another green creature you control enters, put a +1/+1 counter on target creature.', ''),
+    'Midnight Reaper': ('Creature \u2014 Zombie Knight',
+        'Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.', ''),
+    'Amulet of Vigor': ('Artifact',
+        'Whenever a permanent you control enters tapped, untap it.', ''),
+    'Anim Pakal, Thousandth Moon': ('Legendary Creature \u2014 Human Soldier',
+        'Whenever you attack with one or more non-Gnome creatures, put a +1/+1 counter on Anim Pakal, then create X 1/1 colorless Gnome artifact creature tokens that are tapped and attacking, where X is the number of +1/+1 counters on Anim Pakal.', ''),
+    'Nalfeshnee': ('Creature \u2014 Beast Demon',
+        'Flying\nWhenever you cast a spell from exile, copy it. You may choose new targets for the copy. If it\'s a permanent spell, the copy gains haste and "At the beginning of the end step, sacrifice this permanent." (A copy of a permanent spell becomes a token.)', ''),
+    'City of Traitors': ('Land',
+        'When you play another land, sacrifice this land.\n{T}: Add {C}{C}.', ''),
+    'Kambal, Profiteering Mayor': ('Legendary Creature \u2014 Human Advisor',
+        "Whenever one or more tokens your opponents control enter, for each of them, create a tapped token that's a copy of it. This ability triggers only once each turn.\nWhenever one or more tokens you control enter, each opponent loses 1 life and you gain 1 life.", ''),
+    'Helm of the Host': ('Legendary Artifact \u2014 Equipment',
+        "At the beginning of combat on your turn, create a token that's a copy of equipped creature, except the token isn't legendary. That token gains haste.\nEquip {5}", ''),
+    "Tarrian's Soulcleaver": ('Legendary Artifact \u2014 Equipment',
+        'Equipped creature has vigilance.\nWhenever another artifact or creature is put into a graveyard from the battlefield, put a +1/+1 counter on equipped creature.\nEquip {2}', ''),
 }
 
 
@@ -1068,6 +1155,9 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual([effect.kind for effect in study.effects], [E.DRAW])       # "unless": o jogador diz se foi pago
         tithe = self.one('Smothering Tithe')
         self.assertEqual((tithe.event, tithe.scope), (T.DRAW, T.OPPONENTS))
+        self.assertEqual((effects(tithe), tithe.conditional, tithe.unpaid), ([(E.TOKEN, 1)], True, True))
+        self.assertTrue(self.one('Rhystic Study').unpaid)
+        self.assertFalse(self.one("Vanquisher's Banner").unpaid)
         remora = self.one('Mystic Remora')
         self.assertEqual((remora.event, remora.scope), (T.CAST, T.OPPONENTS))
         thing = T.describe_thing('Creature \u2014 Elf')
@@ -1158,7 +1248,6 @@ class TriggerReadingTests(SimpleTestCase):
             'Whenever this creature deals combat damage to a creature, draw a card.',
             'Whenever this creature is dealt damage, draw a card.',
             'Whenever this creature becomes blocked, it gets +2/+2 until end of turn.',
-            'Whenever you cast your first spell each turn, draw a card.',      # a primeira de que tipo? fica de fora
             'Whenever a creature you control becomes tapped, you gain 1 life.',
             'When this creature is turned face up, draw a card.',
             'Whenever you tap a land for mana, add {G}.',
@@ -1310,6 +1399,91 @@ class TriggerReadingTests(SimpleTestCase):
             'Landfall \u2014 Whenever a land you control enters, add one mana of any color.')], [T.ENTERS])
 
 
+class MoreTriggerReadingTests(SimpleTestCase):
+    """Gatilhos que a rodada 4 ganhou: cemiterio, ficha criada, primeira magica, dois num so, apelido, Classe."""
+
+    def events(self, name):
+        return [item.event for item in triggers(name)]
+
+    def test_apelido_da_carta(self):
+        (loran,) = triggers('Loran of the Third Path')
+        self.assertEqual((loran.event, effects(loran)), (T.ENTERS_SELF, [(E.DESTROY, 1)]))
+        self.assertEqual(nickname('Angel of Mercy', CARDS['Angel of Mercy'][1]), '')       # Angel e tipo, nao apelido
+        self.assertEqual(nickname('Loran of the Third Path', 'When this creature enters, draw a card.'), '')
+
+    def test_vai_para_o_cemiterio_e_sai_do_campo(self):
+        self.assertEqual(self.events('Disciple of the Vault'), [T.GRAVE])
+        self.assertEqual(self.events('Scrap Trawler'), [T.DIES_SELF, T.GRAVE])
+        self.assertEqual(self.events("Nadier's Nightblade"), [T.LEAVES])
+        (blade,) = triggers("Nadier's Nightblade")
+        me = {'id': 'blade', 'seat': 0, 'host': None}
+        token = {'kind': 'leaves', 'to': 'exile', 'seat': 0, 'id': 't', 'thing': T.describe_thing('Creature \u2014 Soldier', is_token=True)}
+        self.assertTrue(T.match(blade, token, me))
+        self.assertFalse(T.match(blade, dict(token, seat=1), me))
+        self.assertFalse(T.match(blade, dict(token, thing=T.describe_thing('Creature \u2014 Soldier')), me))
+        (vault,) = triggers('Disciple of the Vault')
+        gone = {'kind': 'leaves', 'to': 'graveyard', 'seat': 1, 'id': 'x', 'thing': T.describe_thing('Artifact')}
+        self.assertTrue(T.match(vault, gone, me))
+        self.assertFalse(T.match(vault, dict(gone, to='exile'), me))
+
+    def test_dois_gatilhos_na_mesma_frase(self):
+        self.assertEqual(self.events('Orcish Bowmasters'), [T.ENTERS_SELF, T.DRAW])
+        enters, draw = triggers('Orcish Bowmasters')
+        self.assertEqual((draw.scope, draw.beyond, enters.effect_text), (T.OPPONENTS, True, draw.effect_text))
+        me = {'id': 'orc', 'seat': 0, 'host': None}
+        drew = {'kind': 'draw', 'seat': 1, 'count': 1}
+        self.assertTrue(T.match(draw, drew, me))
+        self.assertFalse(T.match(draw, dict(drew, usual=True), me))
+        self.assertEqual(self.events('Up the Beanstalk'), [T.ENTERS_SELF, T.CAST])
+        trouble = [item for item in triggers('Trouble in Pairs')]
+        self.assertEqual([(item.event, item.scope, item.nth, effects(item)) for item in trouble], [
+            (T.ATTACKED, T.YOU, 0, [(E.DRAW, 1)]), (T.DRAW, T.OPPONENTS, 2, [(E.DRAW, 1)]), (T.CAST, T.OPPONENTS, 2, [(E.DRAW, 1)])])
+
+    def test_cada_outro_jogador_e_em_relacao_a_quem_conjurou(self):
+        (zenith,) = triggers('Zenith Chronicler')
+        self.assertEqual((zenith.event, zenith.first, zenith.scope, zenith.effects), (T.CAST, True, T.EACH, ()))
+
+    def test_comandante_tipo_escolhido_e_etapas(self):
+        for item in triggers('Tome of Legends')[:2]:
+            self.assertTrue(item.filter.allows(T.describe_thing('Creature', commander=True)))
+            self.assertFalse(item.filter.allows(T.describe_thing('Creature')))
+        self.assertTrue(triggers("Vanquisher's Banner")[0].check)
+        self.assertEqual([item.phase for item in triggers('Carpet of Flowers')], ['main1', 'main2'])
+
+    def test_dano_com_o_que_a_mesa_nao_ve(self):
+        (jitte,) = triggers("Umezawa's Jitte")
+        self.assertEqual((jitte.event, effects(jitte)), (T.HIT_ATTACHED, [(E.COUNTER, 2)]))
+        self.assertIn('isso a mesa não vê', jitte.notes[-1])
+        self.assertTrue(triggers('Fynn, the Fangbearer')[0].check)                # "with deathtouch": o jogador confere
+        self.assertEqual(self.events('Witch-king of Angmar')[0], T.HIT_ME)
+        self.assertIn('exilada', triggers("Kaya's Ghostform")[0].notes[-1])
+
+    def test_menos_um_tipo_do_exilio_e_outro_terreno(self):
+        (pakal,) = triggers('Anim Pakal, Thousandth Moon')
+        self.assertEqual((pakal.event, pakal.once), (T.ATTACKS, True))
+        self.assertTrue(pakal.filter.allows(T.describe_thing('Creature \u2014 Human Soldier')))
+        self.assertFalse(pakal.filter.allows(T.describe_thing('Artifact Creature \u2014 Gnome')))
+        me = {'id': 'x', 'seat': 0, 'host': None}
+        (fish,) = triggers('Nalfeshnee')
+        cast = {'kind': 'cast', 'seat': 0, 'id': 'y', 'from': 'exile', 'thing': T.describe_thing('Sorcery')}
+        self.assertTrue(T.match(fish, cast, me))
+        self.assertFalse(T.match(fish, dict(cast, **{'from': 'hand'}), me))
+        (city,) = triggers('City of Traitors')
+        land = {'kind': 'enters', 'seat': 0, 'id': 'y', 'from': 'hand', 'thing': T.describe_thing('Land')}
+        self.assertTrue(T.match(city, land, me))
+        self.assertFalse(T.match(city, dict(land, id='x'), me))              # ela mesma entrando
+        self.assertFalse(T.match(city, dict(land, **{'from': ''}), me))      # posta no campo, nao jogada
+        self.assertEqual([(item.event, item.scope) for item in triggers('Kambal, Profiteering Mayor')],
+                         [(T.ENTERS, T.OPPONENTS), (T.ENTERS, T.YOU)])
+
+    def test_gatilho_de_nivel_de_classe_fica_fora_de_read_triggers(self):
+        self.assertEqual([item for item in triggers('Wizard Class')], [])
+        raw = CARDS['Wizard Class']
+        every = T.every_trigger('Wizard Class', raw[0], raw[1])
+        self.assertEqual([(item.event, item.level, item.nth, effects(item)) for item in every],
+                         [(T.LEVELED, 2, 2, [(E.DRAW, 2)]), (T.DRAW, 3, 0, [(E.COUNTER_ON, 1)])])
+
+
 class CounterReadingTests(SimpleTestCase):
     def test_entra_com_marcadores(self):
         (three,) = [item for item in suggestions('Triskelion') if item.when == K.ENTERS]
@@ -1388,3 +1562,15 @@ class CounterReadingTests(SimpleTestCase):
     def test_entra_virada_com_marcadores(self):
         (slumber,) = [item for item in suggestions('Arixmethes, Slumbering Isle') if item.when == K.ENTERS]
         self.assertEqual((slumber.counter, slumber.amount), ('slumber', 5))
+
+    def test_quantidade_de_fichas(self):
+        def boosts(name):
+            return [(item.times, item.who, item.kinds) for item in K.read_token_boosts(name, CARDS[name][0], CARDS[name][1])]
+        self.assertEqual(boosts('Parallel Lives'), [(2, 'you', ())])
+        self.assertEqual(boosts('Mondrak, Glory Dominus'), [(2, 'you', ())])
+        self.assertEqual(boosts('Doubling Season'), [(2, 'you', ())])
+        self.assertEqual(boosts('Primal Vigor'), [(2, 'any', ())])
+        self.assertEqual(boosts('Ojer Taq, Deepest Foundation'), [(3, 'you', ('creature',))])
+        self.assertEqual(boosts('Chatterfang, Squirrel General'), [(0, 'you', ())])                    # ficha a mais: so avisa
+        self.assertEqual(boosts('Academy Manufactor'), [(0, 'you', ('clue', 'food', 'treasure'))])
+        self.assertEqual(boosts('Regisaur Alpha'), [])

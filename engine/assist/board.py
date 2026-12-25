@@ -108,7 +108,7 @@ def face(obj, card=None):
 def thing(obj, info):
     if obj.is_face_down:
         return dict(FACE_DOWN_THING)
-    return T.describe_thing(info['type_line'], is_token=obj.is_token, colors=info['colors'])
+    return T.describe_thing(info['type_line'], is_token=obj.is_token, colors=info['colors'], commander=obj.is_commander)
 
 
 def hints(objects, cards, seat_of, seat_flags):
@@ -429,6 +429,26 @@ def count_boosts(game):
             for boost in K.read_boosts(info['name'], info['type_line'], info['text'])]
 
 
+def token_total(game, seat, amount, described):
+    """Quantas fichas `seat` cria de verdade: (quantidade, [quem multiplicou], [quem muda de outro jeito]).
+
+    described: nome e tipo da ficha, para os efeitos que so valem para um tipo dela."""
+    words = set(re.findall(r'[a-z]+', described.lower()))
+    total, names, others = amount, [], []
+    for owner, obj, name, boost in [(owner, obj, info['name'], boost) for obj, info, owner in field(game)
+                                    for boost in K.read_token_boosts(info['name'], info['type_line'], info['text'])]:
+        if boost.who == 'you' and owner != seat or boost.who == 'opponents' and owner == seat:
+            continue
+        if boost.kinds and not words & set(boost.kinds):
+            continue
+        if boost.times:
+            total *= boost.times
+            names.append(name)
+        else:
+            others.append(name)
+    return total, names, others
+
+
 def boosted(boosts, by, counter, amount, obj=None, seat=None):
     """Quantos marcadores entram de verdade, e por causa de quem: (quantidade, [nomes], certo?).
 
@@ -471,7 +491,8 @@ def ask_reminder(game, seat, asker, obj, said, effect, source_name):
 def ask_player(game, seat, asker, info, object_id, effect, source_name):
     """Pedido para outro jogador fazer a parte dele de um efeito ("each player draws a card")."""
     own = E.own_part(effect)
-    text = '%s usou %s: %s.' % (asker, source_name, E.describe(effect))
+    said = E.describe(effect)
+    text = said[:1].upper() + said[1:] + '.'       # quem usou o que ja esta no titulo
     made = _reminder('triggers', seat, game.turn_number, object_id, info, '%s usou %s' % (asker, source_name), text,
                      'people|%s|%s' % (effect.word, asker), False, fx=[own.as_dict()], ask=asker)
     made['n'] = effect.amount if effect.word == 'sacrifice' else 1
@@ -573,7 +594,7 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
         extra['ev'] = int(ev)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
-        fx=entries(trigger.effects), cond=trigger.conditional, check=trigger.check,
+        fx=entries(trigger.effects), cond=trigger.conditional, unpaid=trigger.unpaid and not trigger.check, check=trigger.check, host=trigger.needs_host,
         notes=list(trigger.notes), modes=modes,
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
@@ -608,8 +629,10 @@ def phase_reminders(game, seat_flags, only_seat=None, only_obj=None, after_phase
             continue
         perm = {'id': str(obj.id), 'seat': seat, 'host': None}
         mine = seat_flags[seat]
-        for trigger in T.read_triggers(info['name'], info['type_line'], info['text']):
+        for trigger in T.every_trigger(info['name'], info['type_line'], info['text']):
             if trigger.event != T.PHASE or trigger.phase not in phases:
+                continue
+            if trigger.level > max(1, int((obj.counters or {}).get('level') or 1)):
                 continue
             if not T.match(trigger, {'kind': T.PHASE, 'phase': trigger.phase, 'active': active}, perm):
                 continue
@@ -676,6 +699,9 @@ def enter_reminders(game, obj, info, seat, seat_flags, x=0):
     return out
 
 
+_BURST = (T.ENTERS, T.DIES, T.LEAVES, T.GRAVE, T.CREATED, T.GRAVE_OUT, T.SEARCH)
+
+
 def event_reminders(game, events, seat_flags):
     """Lembretes que os acontecimentos de UMA jogada geram, para todos os assentos que ligaram."""
     from game.models import Game
@@ -709,11 +735,15 @@ def event_reminders(game, events, seat_flags):
         defender = event.get('defender')
         for obj, info, seat, perm in candidates:
             is_self = str(event.get('id')) == perm['id']
-            for trigger in T.read_triggers(info['name'], info['type_line'], info['text']):
+            for trigger in T.every_trigger(info['name'], info['type_line'], info['text']):
                 if trigger.event == T.PHASE or not T.match(trigger, event, perm):
                     continue
+                if trigger.level > max(1, int((obj.counters or {}).get('level') or 1)):
+                    continue      # a Classe ainda nao chegou neste nivel
                 if perm.get('spell') and trigger.event != T.CAST_SELF:
                     continue
+                if trigger.needs_host and not perm.get('host'):
+                    continue      # equipamento solto: o gatilho nao tem em quem agir
                 stable = trigger.once
                 tag = kind
                 extra = {'amount': event.get('amount'), 'subject': (event['id'], name or 'essa carta') if event.get('id') else None}
@@ -725,6 +755,8 @@ def event_reminders(game, events, seat_flags):
                     happened = defender
                     extra['hit'] = 1 if event.get('sure') else 2
                     whom = _nick(defender, seat_flags, seat)
+                    if trigger.event == T.HIT_ME:
+                        happened = who        # "that player" e quem atacou
                     if trigger.once:
                         title = ('Dano de combate em %s' if event.get('sure') else 'Atacou %s: se o dano passar') % whom
                     elif event.get('sure'):
@@ -754,9 +786,18 @@ def event_reminders(game, events, seat_flags):
                     tag = 'sacrifice'
                 if trigger.event == T.COUNTERS_SELF:
                     stable = False
-                if trigger.nth:
+                if trigger.nth and trigger.event != T.LEVELED:
                     stable = True
                     tag = '%s|%s|%d' % (kind, who, trigger.nth)
+                if trigger.first:
+                    stable = True         # um por jogador por turno: o primeiro que a mesa viu
+                    tag = 'first|%s' % who
+                if trigger.event == T.SEARCH:
+                    tag = 'search|%s' % who
+                if trigger.event in _BURST and trigger.once:
+                    # "one or more creatures die": enquanto o lembrete esta aberto nao soma; fechado, um novo pode nascer
+                    stable = False
+                    extra['burst'] = True
                 if trigger.event in T.HIT_EVENTS + (T.CAST_SELF, T.LOSE_LIFE, T.DISCARD, T.COUNTERS_SELF, T.COUNTERS,
                                                     T.TAPPED_SELF, T.UNTAPPED_SELF, T.SACRIFICE):
                     pass
@@ -770,6 +811,18 @@ def event_reminders(game, events, seat_flags):
                     title = 'Saiu do campo'
                 elif trigger.event == T.ENTERS:
                     title = 'Entrou: %s' % name
+                elif trigger.event == T.CREATED:
+                    title = 'Você criou %s' % (name or 'uma ficha')
+                elif trigger.event == T.LEAVES:
+                    title = 'Saiu do campo: %s' % name
+                elif trigger.event == T.GRAVE:
+                    title = 'Foi para o cemitério: %s' % name
+                elif trigger.event == T.GRAVE_OUT:
+                    title = 'Saiu do seu cemitério: %s' % name
+                elif trigger.event == T.SEARCH:
+                    title = '%s procurou na biblioteca' % _nick(who, seat_flags, seat)
+                elif trigger.event == T.LEVELED:
+                    title = 'Chegou ao nível %d' % trigger.nth
                 elif trigger.event == T.DIES:
                     title = 'Morreu: %s' % name
                 elif trigger.event == T.CAST:
@@ -877,8 +930,8 @@ def drop_old(table, turn, seat=None, modules=None, carry=None):
     return changed
 
 
-def close_reminder(table, seat, ident, whole, remember, expect=None):
-    """Fecha um lembrete do assento (um disparo ou todos). Devolve o lembrete como estava, ou None.
+def close_reminder(table, seat, ident, whole, remember, expect=None, times=1):
+    """Fecha um lembrete do assento (`times` disparos ou todos). Devolve o lembrete como estava, ou None.
 
     expect: quantos disparos a tela mostrava; se ja nao for isso, o pedido e um reenvio e nada muda.
     """
@@ -890,7 +943,7 @@ def close_reminder(table, seat, ident, whole, remember, expect=None):
     if expect is not None and not whole and int(found.get('n') or 1) != expect:
         return None
     before = dict(found)
-    left = 0 if whole else int(found.get('n') or 1) - 1
+    left = 0 if whole else int(found.get('n') or 1) - times
     if left > 0:
         found['n'] = left
     else:
@@ -962,7 +1015,7 @@ def _shown_effects(raws):
 # sempre; e bot_control pode forcar o bot a passar o turno. A mesa e comparada antes e depois.
 COMBAT_ACTIONS = frozenset(['bot_attack', 'bot_block', 'bot_bury'])
 TURN_ACTIONS = frozenset(['next_turn', 'next_phase', 'bot_control'])
-WATCHED = frozenset(['move_card', 'autopay_confirm', 'create_token', 'copy_object', 'draw_card', 'next_turn',
+WATCHED = frozenset(['view_library', 'move_card', 'autopay_confirm', 'create_token', 'copy_object', 'draw_card', 'next_turn',
                      'next_phase', 'declare_attack', 'change_life', 'add_counter', 'tap_card']) | COMBAT_ACTIONS | TURN_ACTIONS
 
 
@@ -1098,10 +1151,17 @@ def after(action, data, result, ctx, game, game_player):
         turned = ctx is not None and game.turn_number != ctx.get('turn')
         if turned and GameAction.objects.filter(game_id=game.id, turn_number=game.turn_number, action_type='draw',
                                                 data__auto=True).exists():
-            events.append({'kind': 'draw', 'seat': game.active_player_seat, 'count': 1})
+            events.append({'kind': 'draw', 'seat': game.active_player_seat, 'count': 1, 'usual': True})
         return game, events, turned
     if action == 'draw_card':
-        return game, [{'kind': 'draw', 'seat': seat, 'count': 1}], False
+        # a compra da etapa de compra feita a mao: a primeira do turno, na vez dele, ate a primeira fase principal
+        seen = (game.table_state or {}).get('assist_seen') or {}
+        first = seen.get('turn') != game.turn_number or not int((seen.get('draw') or {}).get(str(seat)) or 0)
+        usual = first and game.active_player_seat == seat and game.current_phase in ('untap', 'upkeep', 'draw', 'main1')
+        return game, [{'kind': 'draw', 'seat': seat, 'count': 1, 'usual': usual}], False
+    if action == 'view_library':
+        whole = not data.get('count') and data.get('target_seat') in (None, seat)
+        return game, [{'kind': 'search', 'seat': seat}] if whole else [], False
     if action == 'change_life':
         if ctx and isinstance(result.get('new_life'), int) and result['new_life'] > ctx['life']:
             events.append({'kind': 'gain_life', 'seat': ctx['seat'], 'amount': result['new_life'] - ctx['life']})
@@ -1121,7 +1181,8 @@ def after(action, data, result, ctx, game, game_player):
                 'by': seat}
         if action == 'add_counter':
             counter = data.get('counter_type') if isinstance(data.get('counter_type'), str) else ''
-            events.append(dict(base, kind='counter', counter=(counter or '+1/+1').strip()[:30], amount=1))
+            events.append(dict(base, kind='counter', counter=(counter or '+1/+1').strip()[:30], amount=1,
+                               total=int((obj.counters or {}).get(counter) or 0)))
         else:
             events.append(dict(base, kind='tapped' if result.get('is_tapped') else 'untapped'))
         return game, events, False
@@ -1133,7 +1194,7 @@ def after(action, data, result, ctx, game, game_player):
             if info['type_line'] == 'Emblem':
                 continue      # emblema nao e permanente: nada "entrou no campo"
             events.append({'kind': 'enters', 'seat': obj.controller.seat_position, 'id': str(obj.id),
-                           'name': info['name'], 'thing': thing(obj, info)})
+                           'name': info['name'], 'thing': thing(obj, info), 'made': True})
         return game, events, False
     if action == 'declare_attack':
         if data.get('target_seat') is None or not result.get('attacking'):
@@ -1157,6 +1218,9 @@ def after(action, data, result, ctx, game, game_player):
         return game, [], False
     if old_zone == new_zone:
         return game, [], False
+    if old_zone == 'graveyard' and not ctx['obj'].is_token:
+        events.append({'kind': 'grave_out', 'seat': ctx['obj'].owner.seat_position, 'id': str(ctx['obj'].id),
+                       'name': ctx['info']['name'], 'thing': ctx['thing']})
     if new_zone == 'battlefield':
         info = face(obj)
         what = thing(obj, info)
@@ -1166,11 +1230,11 @@ def after(action, data, result, ctx, game, game_player):
         # `put`: um efeito pos a carta no campo ("put a land card from your hand"), ninguem a conjurou
         own_cast = not data.get('put') and old_zone in ('hand', 'command') and ctx['obj'].owner_id == game_player.id and not obj.is_face_down
         if own_cast and 'land' not in types:
-            events.append({'kind': 'cast', 'seat': seat, 'id': str(obj.id), 'name': name, 'thing': what})
+            events.append({'kind': 'cast', 'seat': seat, 'id': str(obj.id), 'name': name, 'thing': what, 'from': old_zone})
         if permanent:
             x = data.get('x') if action == 'autopay_confirm' and isinstance(data.get('x'), int) else 0
             events.append({'kind': 'enters', 'seat': obj.controller.seat_position, 'id': str(obj.id), 'name': name,
-                           'thing': what, 'x': x})
+                           'thing': what, 'x': x, 'from': '' if data.get('put') else old_zone})
     elif old_zone == 'battlefield':
         what = ctx['thing']
         name = 'uma carta virada para baixo' if ctx['face_down'] else ctx['info']['name']
@@ -1183,7 +1247,7 @@ def after(action, data, result, ctx, game, game_player):
     elif old_zone in ('hand', 'command') and new_zone == 'stack' and ctx['obj'].owner_id == game_player.id:
         info = ctx['info']
         if 'land' not in [item.lower() for item in ctx['thing']['types']]:
-            events.append({'kind': 'cast', 'seat': seat, 'id': str(ctx['obj'].id), 'name': info['name'], 'thing': ctx['thing'],
+            events.append({'kind': 'cast', 'seat': seat, 'id': str(ctx['obj'].id), 'name': info['name'], 'thing': ctx['thing'], 'from': old_zone,
                            'spell': {'obj': ctx['obj'], 'info': info, 'seat': seat}})
     elif old_zone == 'hand' and new_zone == 'graveyard' and ctx['obj'].owner_id == game_player.id:
         # da mao para o cemiterio: descarte (reciclar tambem e descartar)

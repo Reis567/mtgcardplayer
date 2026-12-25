@@ -28,7 +28,7 @@
 .as-pill.is-quiet b { color: var(--bone-2); }
 body.tq-phone .as-pill, body.tq .as-pill { height: 34px; }
 /* celular: logo abaixo do cabecalho da area (em baixo ficam os terrenos) */
-body.tq-phone .as-pill { bottom: auto; top: var(--as-top, 60px); right: 6px; }
+body.tq-phone .as-pill { bottom: auto; top: var(--as-top, 60px); right: var(--as-right, 6px); }
 /* celular: so o sino e o numero, para caber ao lado dos outros controles da area */
 body.tq-phone .as-pill { padding: 0 10px 0 8px; }
 body.tq-phone .as-pill span { display: none; }

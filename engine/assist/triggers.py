@@ -71,7 +71,14 @@ COUNTERS = 'counters'
 TAPPED_SELF = 'tapped_self'
 UNTAPPED_SELF = 'untapped_self'
 SACRIFICE = 'sacrifice'
-HIT_EVENTS = (HIT_SELF, HIT_ATTACHED, HIT)
+LEAVES = 'leaves'          # outra permanente sai do campo
+GRAVE = 'grave'            # outra permanente vai do campo para o cemiterio (artefato, terreno...)
+CREATED = 'created'        # um jogador cria ficha
+HIT_ME = 'hit_me'          # criatura causa dano de combate a quem controla a permanente
+GRAVE_OUT = 'grave_out'    # carta sai do cemiterio de um jogador
+SEARCH = 'search'          # um jogador procura na propria biblioteca
+LEVELED = 'leveled'        # a propria Classe chegou ao nivel `nth` (marcador 'level')
+HIT_EVENTS = (HIT_SELF, HIT_ATTACHED, HIT, HIT_ME)
 
 YOU = 'you'
 OPPONENTS = 'opponents'
@@ -122,6 +129,8 @@ def _word_allows(word, thing):
         return not thing.get('is_token')
     if low == 'legendary':
         return 'legendary' in types
+    if low == 'commander':
+        return bool(thing.get('commander'))
     if low == 'historic':
         return 'legendary' in types or 'artifact' in types or 'Saga' in thing.get('subtypes', ())
     if low in _COLOR_WORDS:
@@ -130,12 +139,14 @@ def _word_allows(word, thing):
         return not (thing.get('colors') or '')
     if low == 'multicolored':
         return len(thing.get('colors') or '') > 1
+    if word.startswith('non-') and word[4:5].isupper():      # "non-Gnome creature"
+        return word[4:] not in thing.get('subtypes', ())
     # Subtipo ("Dragon", "Elf", "Equipment"), no singular
     return word in thing.get('subtypes', ())
 
 
 _KNOWN_LOWER = set(_CARD_TYPES) | {'non' + item for item in _CARD_TYPES} | set(_COLOR_WORDS) | {
-    'permanent', 'token', 'nontoken', 'legendary', 'historic', 'colorless', 'multicolored'}
+    'permanent', 'commander', 'token', 'nontoken', 'legendary', 'historic', 'colorless', 'multicolored'}
 
 
 def read_filter(phrase):
@@ -148,6 +159,9 @@ def read_filter(phrase):
         words = []
         for word in chunk.split():
             if word in ('a', 'an'):
+                continue
+            if word.startswith('non-') and word[4:5].isupper():
+                words.append(word)
                 continue
             if word[0].isupper():
                 words.append(word[:-1] if word.endswith('s') and len(word) > 3 and not word.endswith('ss') else word)
@@ -182,6 +196,16 @@ class Trigger:
     counter: str = ''         # COUNTERS_SELF e COUNTERS: de que marcador a condicao fala ('' = qualquer)
     modes: tuple = ()         # "Choose one \u2014": ((texto do modo, leitura de effects.read), ...)
     versus: str = ''          # HIT: 'opponents' = o jogador que leva o dano e oponente de quem controla
+    first: bool = False       # CAST: "their first noncreature spell each turn": um lembrete por jogador por turno
+    zone: str = ''            # CAST e ENTERS: de onde a carta tem de ter saido ('hand')
+    level: int = 0            # so existe com a Classe neste nivel ou acima
+    unpaid: bool = False      # a unica condicao do efeito e "unless that player pays": o jogador diz se pagou
+    beyond: bool = False      # DRAW: menos a primeira compra da etapa de compra de quem compra
+
+    @property
+    def needs_host(self):
+        """Tudo o que o efeito faz e na criatura equipada ou encantada: sem ela, o gatilho nao faz nada."""
+        return bool(self.effects) and all(effect.word == 'host' for effect in self.effects)
 
     @property
     def counters_only(self):
@@ -190,7 +214,7 @@ class Trigger:
 
 
 _OBJECT = r"((?:[A-Za-z][A-Za-z'-]*)(?: [A-Za-z][A-Za-z'-]*){0,3}?(?:,? or (?:an? )?[A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*)?)*)"
-_WITH = r'( with [^,]+?)?'
+_WITH = r'( with(?:out)? [^,]+?| of the chosen type)?'
 _SELF_EVENTS = {
     'enters': ENTERS_SELF, 'enters the battlefield': ENTERS_SELF, 'attacks': ATTACKS_SELF, 'dies': DIES_SELF,
     'leaves the battlefield': LEAVES_SELF, 'is put into a graveyard from the battlefield': GRAVE_SELF,
@@ -241,6 +265,26 @@ def _self(match):
     return found
 
 
+@_rule(r'Whenever ~ enters or deals combat damage to %s' % r'(?:a player|an opponent)')
+def _enters_or_hits(match):
+    return [{'event': ENTERS_SELF, 'scope': YOU}, {'event': HIT_SELF, 'scope': YOU}]
+
+
+@_rule(r'Whenever ~ attacks or becomes the target of a spell')
+def _attacks_or_target(match):
+    return [{'event': ATTACKS_SELF, 'scope': YOU, 'note': 'também dispara quando vira alvo de mágica: isso a mesa não vê'}]
+
+
+@_rule(r'Whenever ~ attacks for the first time each turn')
+def _attacks_first(match):
+    return [{'event': ATTACKS_SELF, 'scope': YOU, 'note': 'só no primeiro ataque do turno'}]
+
+
+@_rule(r'When(?:ever)? ~ dies or is put into exile from the battlefield')
+def _dies_or_exiled(match):
+    return [{'event': LEAVES_SELF, 'scope': YOU, 'check': True, 'note': 'só se morreu ou foi exilada'}]
+
+
 @_rule(r'When ~ enters(?: the battlefield)? and at the beginning of your (upkeep|end step)')
 def _enters_and_phase(match):
     return [{'event': ENTERS_SELF, 'scope': YOU}, {'event': PHASE, 'scope': YOU, 'phase': _PHASE_WORDS[match.group(1)]}]
@@ -284,6 +328,105 @@ def _dies(match):
     return _object_rule(match, DIES, DIES_SELF, (another, phrase, whose, qualifier))
 
 
+_OTHERS = r'(another |an? |one or more other |one or more )%s( you control| an opponent controls)?%s'
+
+
+@_rule(r"Whenever " + _OTHERS % (_OBJECT, _WITH) + r" (?:is|are) put into (?:a|an opponent's|your) graveyard from the battlefield")
+def _grave(match):
+    another, phrase, whose, qualifier = match.groups()
+    if not whose and 'into a graveyard' not in match.group(0):
+        whose = ' you control' if 'into your' in match.group(0) else ' an opponent controls'
+    return _object_rule(match, GRAVE, GRAVE_SELF, (another, phrase, whose, qualifier))
+
+
+@_rule(r'Whenever ~ dies or another %s( you control)?%s is put into a graveyard from the battlefield' % (_OBJECT, _WITH))
+def _grave_or_self(match):
+    phrase, whose, qualifier = match.groups()
+    others = _object_rule(match, GRAVE, GRAVE_SELF, ('another', phrase, whose, qualifier))
+    return [{'event': DIES_SELF, 'scope': YOU}] + others if others else []
+
+
+@_rule(r'Whenever ' + _OTHERS % (_OBJECT, _WITH) + r' leaves? the battlefield( without dying)?')
+def _leaves(match):
+    another, phrase, whose, qualifier, alive = match.groups()
+    found = _object_rule(match, LEAVES, LEAVES_SELF, (another, phrase, whose, qualifier))
+    if found and alive:
+        found[0].update(check=True, note='só se não morreu')
+    return found
+
+
+@_rule(r'Whenever ' + _OTHERS % (_OBJECT, _WITH) + r' enters or (dies|attacks)')
+def _enters_or(match):
+    another, phrase, whose, qualifier, also = match.groups()
+    groups = (another, phrase, whose, qualifier)
+    return _object_rule(match, ENTERS, ENTERS_SELF, groups) + (
+        _object_rule(match, DIES, DIES_SELF, groups) if also == 'dies' else _object_rule(match, ATTACKS, ATTACKS_SELF, groups))
+
+
+@_rule(r'Whenever ' + _OTHERS % (_OBJECT, _WITH) + r' enters?(?: the battlefield)? (tapped|untapped)')
+def _enters_tapped(match):
+    another, phrase, whose, qualifier, how = match.groups()
+    found = _object_rule(match, ENTERS, ENTERS_SELF, (another, phrase, whose, qualifier))
+    if found:
+        found[0].update(check=True, note='só se entrou %s' % ('virada' if how == 'tapped' else 'desvirada'))
+    return found
+
+
+@_rule(r'Whenever your commander enters or attacks')
+def _commander(match):
+    mine = Filter(alternatives=(('commander',),))
+    return [{'event': ENTERS, 'scope': YOU, 'filter': mine}, {'event': ATTACKS, 'scope': YOU, 'filter': mine}]
+
+
+@_rule(r'Whenever (?:a |an )?(.+?) you control of the chosen type (enters or attacks|enters|attacks)')
+def _chosen_type(match):
+    words = match.group(1).split(' ', 1)
+    another = words[0] == 'another'
+    flt = read_filter(words[1] if another and len(words) > 1 else match.group(1))
+    if flt is None:
+        return []
+    flt = Filter(alternatives=flt.alternatives, another=another)
+    return [{'event': event, 'scope': YOU, 'filter': flt, 'check': True, 'note': 'só se for do tipo escolhido'}
+            for event, word in ((ENTERS, 'enters'), (ATTACKS, 'attacks')) if word in match.group(2)]
+
+
+@_rule(r'Whenever you (create or sacrifice|create) (a|one or more) (creature |artifact )?tokens?')
+def _created(match):
+    also, many, kind = match.groups()
+    flt = Filter(alternatives=((kind.strip(), 'token'),) if kind else (('token',),))
+    found = [{'event': CREATED, 'scope': YOU, 'filter': flt, 'once': many != 'a'}]
+    if also != 'create':
+        found.append({'event': SACRIFICE, 'scope': YOU, 'filter': flt, 'check': True, 'note': 'só se foi sacrifício'})
+    return found
+
+
+@_rule(r'Whenever (one or more )?(creature |land |artifact )?cards? leaves? your graveyard')
+def _grave_out(match):
+    kind = (match.group(2) or '').strip()
+    return [{'event': GRAVE_OUT, 'scope': YOU, 'once': bool(match.group(1)),
+             'filter': Filter(alternatives=((kind,),)) if kind else Filter()}]
+
+
+@_rule(r'Whenever (an opponent|a player) searches their library')
+def _searches(match):
+    return [{'event': SEARCH, 'scope': _who(match.group(1)), 'once': True, 'note': 'só se foi mesmo uma busca'}]
+
+
+@_rule(r'Whenever (you play|an opponent plays|a player plays) a land')
+def _plays_land(match):
+    return [{'event': ENTERS, 'scope': _who(match.group(1)), 'zone': 'hand', 'filter': Filter(alternatives=(('land',),))}]
+
+
+@_rule(r'When ~ becomes level (\d+)')
+def _leveled(match):
+    return [{'event': LEVELED, 'scope': YOU, 'nth': int(match.group(1))}]
+
+
+@_rule(r'Whenever (a creature|one or more creatures) deals? combat damage to you')
+def _hit_me(match):
+    return [{'event': HIT_ME, 'scope': EACH, 'once': match.group(1) != 'a creature'}]
+
+
 @_rule(r'Whenever ~ or another %s( you control)?%s dies' % (_OBJECT, _WITH))
 def _dies_or_self(match):
     phrase, whose, qualifier = match.groups()
@@ -299,6 +442,44 @@ def _attacks(match):
     return _object_rule(match, ATTACKS, ATTACKS_SELF, (another, phrase, whose, qualifier))
 
 
+@_rule(r'Whenever (another player|a player) attacks with (?:two|three|five) or more creatures')
+def _someone_attacks_many(match):
+    return [{'event': ATTACKS, 'scope': OPPONENTS if match.group(1).startswith('another') else EACH, 'once': True, 'check': True,
+             'filter': Filter(alternatives=(('creature',),)), 'note': 'só se atacou com essa quantidade de criaturas'}]
+
+
+@_rule(r'Whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn')
+def _trouble(match):
+    return _attacks_me_many(match) + [{'event': DRAW, 'scope': OPPONENTS, 'nth': 2}, {'event': CAST, 'scope': OPPONENTS, 'nth': 2}]
+
+
+@_rule(r'Whenever you attack a player')
+def _attack_a_player(match):
+    return [{'event': ATTACKS, 'scope': YOU, 'once': True, 'filter': Filter(alternatives=(('creature',),)),
+             'note': 'dispara uma vez para cada jogador atacado'}]
+
+
+@_rule(r'Whenever an opponent attacks you with (?:two|three) or more creatures')
+def _attacks_me_many(match):
+    return [{'event': ATTACKED, 'scope': YOU, 'once': True, 'check': True, 'note': 'só se atacou com essa quantidade de criaturas'}]
+
+
+@_rule(r'Whenever you attack with one or more (non-[A-Z][a-z]+ creatures|[A-Z][a-z]+)')
+def _you_attack_kind(match):
+    flt = read_filter(match.group(1))
+    return [] if flt is None else [{'event': ATTACKS, 'scope': YOU, 'filter': flt, 'once': True}]
+
+
+@_rule(r'Whenever you cast a spell from exile')
+def _cast_from_exile(match):
+    return [{'event': CAST, 'scope': YOU, 'zone': 'exile'}]
+
+
+@_rule(r'When you play another land')
+def _another_land(match):
+    return [{'event': ENTERS, 'scope': YOU, 'zone': 'hand', 'filter': Filter(alternatives=(('land',),), another=True)}]
+
+
 @_rule(r'Whenever you attack(?: with one or more creatures)?')
 def _you_attack(match):
     return [{'event': ATTACKS, 'scope': YOU, 'filter': Filter(alternatives=(('creature',),)), 'once': True}]
@@ -307,6 +488,11 @@ def _you_attack(match):
 @_rule(r'Whenever (?:a creature|one or more creatures) attacks? you(?: or a planeswalker you control)?')
 def _attacked(match):
     return [{'event': ATTACKED, 'scope': YOU, 'once': 'one or more' in match.group(0)}]
+
+
+@_rule(r'When (?:equipped|enchanted) (?:creature|permanent) dies or is put into exile')
+def _attached_gone(match):
+    return [{'event': ATTACHED_DIES, 'scope': YOU, 'note': 'também dispara se ela for exilada: isso a mesa não vê aqui'}]
 
 
 @_rule(r'When(?:ever)? (?:equipped|enchanted|fortified) (?:creature|permanent) (attacks|dies)')
@@ -322,6 +508,28 @@ def _cast(match):
         return []
     scope = YOU if who.startswith('you') else (OPPONENTS if who.startswith('an opponent') else EACH)
     return [{'event': CAST, 'scope': scope, 'filter': flt, 'check': bool(qualifier)}]
+
+
+_FIRST_WORDS = r'(?:([A-Za-z][A-Za-z ,-]*?) )?'
+
+
+@_rule(r'Whenever (you cast|an opponent casts|a player casts) (?:your|their) first %sspell each turn' % _FIRST_WORDS)
+def _cast_first(match):
+    who, phrase = match.groups()
+    flt = read_filter(phrase)
+    return [] if flt is None else [{'event': CAST, 'scope': _who(who), 'filter': flt, 'first': True, 'note': 'confira se é mesmo a primeira do turno'}]
+
+
+@_rule(r'Whenever (you cast|an opponent casts|a player casts) (?:an? )?%sspell from (?:your|their) hand' % _FIRST_WORDS)
+def _cast_from_hand(match):
+    who, phrase = match.groups()
+    flt = read_filter(phrase)
+    return [] if flt is None else [{'event': CAST, 'scope': _who(who), 'filter': flt, 'zone': 'hand'}]
+
+
+@_rule(r'Whenever an opponent draws a card except the first one they draw in each of their draw steps')
+def _draw_beyond(match):
+    return [{'event': DRAW, 'scope': OPPONENTS, 'beyond': True}]
 
 
 @_rule(r'Whenever (you draw|an opponent draws|a player draws) a card')
@@ -354,19 +562,22 @@ def _hit_self(match):
     return [{'event': HIT_SELF, 'scope': YOU}]
 
 
-@_rule(r'Whenever (?:equipped|enchanted) creature deals (?:combat )?damage to %s' % _HIT_PLAYER)
+@_rule(r'Whenever (?:equipped|enchanted) creature deals (?:combat damage(?= *,)|(?:combat )?damage to (?:%s|a player or battle))' % _HIT_PLAYER)
 def _hit_attached(match):
-    return [{'event': HIT_ATTACHED, 'scope': YOU}]
+    found = {'event': HIT_ATTACHED, 'scope': YOU}
+    if ' damage to ' not in match.group(0):
+        found['note'] = 'também dispara com dano de combate em criatura: isso a mesa não vê'
+    return [found]
 
 
-@_rule(r'Whenever (another |an? |one or more other |one or more )%s you control deals? combat damage to %s' % (_OBJECT, _HIT_PLAYER))
+@_rule(r'Whenever (another |an? |one or more other |one or more )%s you control( with [^,]+?)? deals? combat damage to %s' % (_OBJECT, _HIT_PLAYER))
 def _hit(match):
-    another, phrase = match.groups()
+    another, phrase, qualifier = match.groups()
     flt = read_filter(phrase)
     if flt is None:
         return []
     another = another.strip().lower()
-    return [{'event': HIT, 'scope': YOU, 'once': another.startswith('one or more'),
+    return [{'event': HIT, 'scope': YOU, 'once': another.startswith('one or more'), 'check': bool(qualifier),
              'filter': Filter(alternatives=flt.alternatives, another=another in ('another', 'one or more other'))}]
 
 
@@ -381,15 +592,15 @@ def _cast_self(match):
     return [{'event': CAST_SELF, 'scope': YOU}]
 
 
-_NTH = {'second': 2, 'third': 3}
+_NTH = {'second': 2, 'third': 3, 'fourth': 4, 'fifth': 5}
 
 
-@_rule(r'Whenever (you cast|an opponent casts|a player casts) (?:your|their) (second|third) spell each turn')
+@_rule(r'Whenever (you cast|an opponent casts|a player casts) (?:your|their) (second|third|fourth|fifth) spell each turn')
 def _cast_nth(match):
     return [{'event': CAST, 'scope': _who(match.group(1)), 'nth': _NTH[match.group(2)]}]
 
 
-@_rule(r'Whenever (you draw|an opponent draws|a player draws) (?:your|their) (second|third) card each turn')
+@_rule(r'Whenever (you draw|an opponent draws|a player draws) (?:your|their) (second|third|fourth|fifth) card each turn')
 def _draw_nth(match):
     return [{'event': DRAW, 'scope': _who(match.group(1)), 'nth': _NTH[match.group(2)]}]
 
@@ -409,6 +620,11 @@ def _discard(match):
     return [{'event': DISCARD, 'scope': _who(match.group(1)), 'filter': flt, 'once': once}]
 
 
+@_rule(r'Whenever you cycle or discard (a|another) card')
+def _cycle_or_discard(match):
+    return [{'event': DISCARD, 'scope': YOU}]
+
+
 # ---- entra desvirada, marcadores, virar e desvirar, sacrificio
 @_rule(r'When ~ enters untapped')
 def _enters_untapped(match):
@@ -421,6 +637,22 @@ _COUNTER_WORD = r"(\+1/\+1|-1/-1|[a-z]+)"
 @_rule(r'Whenever (one or more|an?) %s counters? (?:is|are) put on ~' % _COUNTER_WORD)
 def _counters_self(match):
     return [{'event': COUNTERS_SELF, 'scope': YOU, 'counter': match.group(2), 'once': match.group(1) == 'one or more'}]
+
+
+@_rule(r'Whenever you put one or more %s counters on ~' % _COUNTER_WORD)
+def _counters_self_by_you(match):
+    return [{'event': COUNTERS_SELF, 'scope': YOU, 'counter': match.group(1), 'once': True}]
+
+
+@_rule(r'Whenever one or more %s counters are put on (a|another) %s you control' % (_COUNTER_WORD, _OBJECT))
+def _counters_any(match):
+    found = _counters(match)
+    return [dict(item, versus='any') for item in found]
+
+
+@_rule(r'Whenever you put one or more counters on a permanent or player')
+def _counters_all(match):
+    return [{'event': COUNTERS, 'scope': EACH, 'once': True, 'note': 'marcador em jogador a mesa não acompanha aqui'}]
 
 
 @_rule(r'Whenever you put one or more %s counters on (a|another) %s you control' % (_COUNTER_WORD, _OBJECT))
@@ -456,6 +688,11 @@ def _you_attack_many(match):
              'check': True, 'note': 'só se atacou com essa quantidade de criaturas'}]
 
 
+@_rule(r'At the beginning of each of your main phases')
+def _every_main(match):
+    return [{'event': PHASE, 'scope': YOU, 'phase': phase} for phase in ('main1', 'main2')]
+
+
 @_rule(r'At the beginning of each of your (precombat|postcombat) main phases')
 def _each_main(match):
     return [{'event': PHASE, 'scope': YOU, 'phase': 'main1' if match.group(1) == 'precombat' else 'main2'}]
@@ -467,9 +704,9 @@ _IT_IS_SELF = (ENTERS_SELF, ATTACKS_SELF, PHASE, GAIN_LIFE, DRAW, HIT_SELF, CAST
 # acontecimentos de UMA carta que nao e esta: "it" / "that creature" no efeito e ela
 _IT_IS_CARD = (ENTERS, ATTACKS, HIT, ATTACHED_ATTACKS, HIT_ATTACHED)
 # acontecimentos com quantidade: "that much life", "that many cards"
-_HAS_AMOUNT = (GAIN_LIFE, LOSE_LIFE)
+_HAS_AMOUNT = (GAIN_LIFE, LOSE_LIFE, COUNTERS, COUNTERS_SELF)
 # acontecimentos que tem um jogador: "that player" no efeito e ele (quem comprou, quem levou o dano...)
-_NAMES_PLAYER = (DRAW, CAST, LOSE_LIFE, DISCARD) + HIT_EVENTS
+_NAMES_PLAYER = (SEARCH, DRAW, CAST, LOSE_LIFE, DISCARD) + HIT_EVENTS
 _REMINDER = re.compile(r'\s*\([^()]*\)')
 # Gatilho que so existe com a carta FORA do campo (Bloodghast, Vengevine, Squee: "return this card
 # from your graveyard"; suspender: "if this card is suspended"). No campo ele nao acontece, entao
@@ -483,17 +720,46 @@ _GONE = (DIES_SELF, LEAVES_SELF, GRAVE_SELF, CAST_SELF)
 _NEVER_ON_FIELD = ('Instant', 'Sorcery')
 
 
-@lru_cache(maxsize=4096)
+# "When ~ enters and whenever an opponent draws...": dois gatilhos com o mesmo efeito
+_TWO = re.compile(r'^When(?:ever)? (~ enters|~ attacks|you cast this spell) and (when(?:ever)? .+)$', re.S)
+_TWO_FIRST = {'~ enters': ENTERS_SELF, '~ attacks': ATTACKS_SELF, 'you cast this spell': CAST_SELF}
+_CLASS_LEVEL = re.compile(r'^(?:\{[^{}]+\})+: Level (\d+)$')
+
+
+def _split_two(body):
+    match = _TWO.match(body)
+    if not match:
+        return body, None
+    return match.group(2)[:1].upper() + match.group(2)[1:], _TWO_FIRST[match.group(1)]
+
+
+def _same_words(body):
+    """A condicao com as palavras que as regras conhecem: "creatures your opponents control" = "an opponent controls"."""
+    head, comma, rest = body.partition(', ')
+    return re.sub(r' your opponents control\b', ' an opponent controls', head) + comma + rest
+
+
 def read_triggers(name, type_line, oracle_text):
     """Gatilhos da face que a mesa sabe acompanhar. Devolve tupla de Trigger."""
+    return tuple(item for item in every_trigger(name, type_line, oracle_text) if not item.level)
+
+
+@lru_cache(maxsize=4096)
+def every_trigger(name, type_line, oracle_text):
+    """read_triggers mais os que so existem com a Classe em certo nivel (Trigger.level: quem chama confere)."""
     found = []
     if any(kind in _NEVER_ON_FIELD for kind in front_types(type_line)):
         return ()   # magica instantanea ou feitico nao fica no campo: gatilho dela e de outra zona
     every = lines(oracle_text, name)
+    level = 0
     for place, line in enumerate(every):
-        if line.chapters or line.gated or line.level:
-            continue   # capitulo de Saga e do modulo de marcadores; nivel a mesa nao confere
-        body = line.body
+        reached = _CLASS_LEVEL.match(line.text) if 'Class' in subtypes(type_line) else None
+        if reached:
+            level = int(reached.group(1))
+            continue
+        if line.chapters or line.level or (line.gated and not level):
+            continue   # capitulo de Saga e do modulo de marcadores; carta de nivel a mesa nao confere
+        body, also = _split_two(_same_words(line.body))
         if '"' in body.split(', ')[0]:
             continue
         for pattern, build in _RULES:
@@ -503,17 +769,23 @@ def read_triggers(name, type_line, oracle_text):
             effect_text = body[match.end():].strip()
             effect_text = effect_text[:1].upper() + effect_text[1:]
             off_field = bool(_OFF_FIELD.search(body)) and not _BOTH_PLACES.search(body)
-            for fields in build(match):
+            built = build(match)
+            if also and built:
+                built = [{'event': also, 'scope': YOU}] + built
+            for fields in built:
                 if off_field and fields['event'] not in _FROM_FIELD:
                     continue
                 fields = dict(fields)
                 note = fields.pop('note', None)
+                fields['level'] = level
                 names_player = fields['event'] in _NAMES_PLAYER or (fields['event'] == PHASE and fields.get('scope') != YOU)
                 how = {'it_is_self': fields['event'] in _IT_IS_SELF, 'that_player': names_player,
                        'it_is_card': fields['event'] in _IT_IS_CARD and not fields.get('once'),
                        'just_gone': fields['event'] in (DIES_SELF, GRAVE_SELF),
                        'event_amount': fields['event'] in _HAS_AMOUNT}
                 read = E.read(effect_text, **how)
+                if names_player and fields.get('scope') != YOU and 'each other player' in effect_text.lower():
+                    read = dict(read, effects=[], conditional=False)     # "other" e em relacao a quem fez, nao ao dono da carta
                 if fields['event'] in (DIES_SELF, LEAVES_SELF, GRAVE_SELF):
                     # "for each +1/+1 counter on it": quantos ela tinha ao sair, que o lembrete guarda
                     read = dict(read, effects=[E.replace(effect, per='had:' + effect.per[8:]) if effect.per.startswith('counter:')
@@ -523,15 +795,15 @@ def read_triggers(name, type_line, oracle_text):
                 modes = E.read_modes(effect_text, [item.text for item in every[place + 1:]], **how)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,
-                    effects=tuple(read['effects']), conditional=read['conditional'], word=line.word, modes=modes,
+                    effects=tuple(read['effects']), conditional=read['conditional'], unpaid=bool(read.get('unpaid')), word=line.word, modes=modes,
                     notes=tuple(read['notes']) + ((note,) if note else ()), **fields))
             break
     return tuple(found)
 
 
-def describe_thing(type_line, is_token=False, colors=''):
+def describe_thing(type_line, is_token=False, colors='', commander=False):
     """O objeto de um acontecimento, no formato que Filter.allows entende."""
-    return {'types': front_types(type_line), 'subtypes': subtypes(type_line), 'is_token': bool(is_token),
+    return {'types': front_types(type_line), 'subtypes': subtypes(type_line), 'is_token': bool(is_token), 'commander': bool(commander),
             'colors': ''.join(color for color in 'WUBRG' if color in (colors or '').upper())}
 
 
@@ -565,21 +837,35 @@ def match(trigger, event, perm):
         wanted = {ENTERS: 'enters', DIES: 'dies', ATTACKS: 'attacks'}[trigger.event]
         if kind != wanted or not scope_ok():
             return False
-        if trigger.filter.another and is_self:
+        if trigger.filter.another and is_self or trigger.zone and trigger.zone != event.get('from'):
             return False
         return trigger.filter.allows(event.get('thing') or {})
+    if trigger.event in (LEAVES, GRAVE, CREATED, GRAVE_OUT):
+        wanted = {LEAVES: 'leaves', GRAVE: 'leaves', CREATED: 'enters', GRAVE_OUT: 'grave_out'}[trigger.event]
+        if kind != wanted or not scope_ok() or trigger.filter.another and is_self:
+            return False
+        if trigger.event == GRAVE and event.get('to') != 'graveyard' or trigger.event == CREATED and not event.get('made'):
+            return False
+        return trigger.filter.allows(event.get('thing') or {})
+    if trigger.event == HIT_ME:
+        return kind == 'hit' and event.get('defender') == perm['seat']
+    if trigger.event == SEARCH:
+        return kind == 'search' and scope_ok()
+    if trigger.event == LEVELED:
+        return kind == 'counter' and is_self and event.get('counter') == 'level' and event.get('total') == trigger.nth
+
     def nth_ok():
         # "second spell each turn": so quando a mesa contou e esta e a segunda
         return not trigger.nth or int(event.get('first') or 0) <= trigger.nth <= int(event.get('last') or 0)
 
     if trigger.event == CAST:
         # a propria permanente sendo conjurada ainda nao esta no campo: o gatilho dela nao ve
-        return (kind == 'cast' and not is_self and scope_ok() and nth_ok()
+        return (kind == 'cast' and not is_self and scope_ok() and nth_ok() and trigger.zone in ('', event.get('from'))
                 and trigger.filter.allows(event.get('thing') or {}))
     if trigger.event == CAST_SELF:
         return kind == 'cast' and is_self
     if trigger.event == DRAW:
-        return kind == 'draw' and scope_ok() and nth_ok()
+        return kind == 'draw' and scope_ok() and nth_ok() and not (trigger.beyond and event.get('usual'))
     if trigger.event == LOSE_LIFE:
         return kind == 'lose_life' and scope_ok()
     if trigger.event == DISCARD:
@@ -599,6 +885,10 @@ def match(trigger, event, perm):
             return False
         if trigger.event == COUNTERS_SELF:
             return is_self
+        if trigger.versus == 'any':
+            return mine and not (trigger.filter.another and is_self) and trigger.filter.allows(event.get('thing') or {})
+        if trigger.scope == EACH:
+            return event.get('by') == perm['seat']
         # "you put ... on a creature you control": quem pos e quem controla sao o dono do gatilho
         return (mine and event.get('by') == perm['seat'] and not (trigger.filter.another and is_self)
                 and trigger.filter.allows(event.get('thing') or {}))
@@ -618,7 +908,7 @@ def match(trigger, event, perm):
     return False
 
 
-__all__ = ['Trigger', 'Filter', 'read_triggers', 'read_filter', 'match', 'describe_thing', 'PHASE_ORDER',
+__all__ = ['every_trigger', 'LEAVES', 'GRAVE', 'CREATED', 'HIT_ME', 'GRAVE_OUT', 'SEARCH', 'LEVELED', 'Trigger', 'Filter', 'read_triggers', 'read_filter', 'match', 'describe_thing', 'PHASE_ORDER',
            'PHASE', 'ENTERS_SELF', 'ENTERS', 'CAST', 'DRAW', 'ATTACKS_SELF', 'ATTACKS', 'ATTACKED',
            'ATTACHED_ATTACKS', 'ATTACHED_DIES', 'DIES_SELF', 'DIES', 'LEAVES_SELF', 'GRAVE_SELF', 'GAIN_LIFE',
            'LOSE_LIFE', 'HIT_SELF', 'HIT_ATTACHED', 'HIT', 'HIT_EVENTS', 'CAST_SELF', 'DISCARD', 'COUNTERS_SELF',
