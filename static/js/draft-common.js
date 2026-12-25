@@ -81,6 +81,12 @@
         return { creatures: creatures, lands: lands, spells: list.length - creatures - lands };
     }
 
+    /* Uma linha: criaturas, magicas e terrenos */
+    function split(c, lands) {
+        const part = (n, one, many) => '<span><b class="num">' + n + '</b> ' + (n === 1 ? one : many) + '</span>';
+        return '<p class="d-split">' + part(c.creatures, 'criatura', 'criaturas') + part(c.spells, 'mágica', 'mágicas') + part(lands, 'terreno', 'terrenos') + '</p>';
+    }
+
     /* Quantos basicos de cada cor completam o deck, na proporcao dos simbolos de mana das cartas */
     function suggestBasics(main, size) {
         const need = Math.max(0, (size || 40) - main.length);
@@ -270,7 +276,7 @@
     });
 
     window.Draft = {
-        esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, suggestBasics, byCost, byRarity,
+        esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, split, suggestBasics, byCost, byRarity,
         isLand, isCreature, colorsOf, hidePreview, settle, dialog, closeDialog, closeZoom, colorBar, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
     };
 })();
