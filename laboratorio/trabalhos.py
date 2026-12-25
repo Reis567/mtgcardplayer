@@ -96,6 +96,7 @@ def play_experiment_game(row, number, lab):
     from .collect import Collector, causes
     from .lists import sandbox_rows, seating
     from .models import ExperimentGame
+    from .sandbox import steady_ids
     started = time.monotonic()
     seat, foes = seating(row, number)
     entries = [row.lists['opponents'][index] for index in foes]
@@ -103,7 +104,7 @@ def play_experiment_game(row, number, lab):
     order = list(foes)
     order.insert(seat, None)            # assento -> indice do adversario
     rows, deck_ids, lands = sandbox_rows(entries)
-    with lab.sandbox(rows=rows):
+    with lab.sandbox(rows=rows), steady_ids('%d-%d' % (row.seed, number)):
         watch = Collector(seat, lands, lab.beat)
         decks = [Deck.objects.get(pk=pk) for pk in deck_ids]
         clock = {}
