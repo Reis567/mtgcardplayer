@@ -267,7 +267,7 @@
         }), function (row, i) { return i >= KEEP[0] && i <= KEEP[1]; }) + '<p class="lb-axis">Terrenos na primeira mão de 7</p>'
             + fact(pct(r.mulls[0], r.games), 'Primeira mão boa', 'de 2 a 5 terrenos') + fact(pct(keep, r.games), 'Boa até o mulligan grátis', 'primeira ou segunda mão');
         var at = function (turn) { return r.turns[turn - 1]; };
-        get('ritmoMana').innerHTML = '<div class="lb-scroll"><table class="table"><thead><tr><th>Turno</th><th>Terrenos em campo</th><th>Terreno em todos os turnos</th><th>Mana disponível</th><th>Mana gasta</th></tr></thead><tbody>'
+        get('ritmoMana').innerHTML = '<div class="lb-scroll"><table class="table"><thead><tr><th>Turno</th><th>Terrenos</th><th>Sem faltar</th><th>Mana</th><th>Gasta</th></tr></thead><tbody>'
             + r.turns.slice(0, 8).map(function (row, i) {
                 return '<tr><td>' + (i + 1) + '</td><td>' + dec(row.lands / r.games) + '</td><td>' + pct(row.onCurve, r.games) + '</td><td>' + dec(row.ready / r.games) + '</td><td>' + dec(row.spent / r.games) + '</td></tr>';
             }).join('') + '</tbody></table></div>';
@@ -289,10 +289,10 @@
         holder.querySelectorAll('[data-main]').forEach(function (el) { el.hidden = false; });
     }
 
-    /* O ponto bom: todas as quantidades cuja media nao da para separar da melhor. */
+    /* O ponto bom: todas as quantidades a menos de 2% da melhor (ou que nao da para separar dela). */
     function curve(id, rows, now, names) {
         var best = rows.reduce(function (x, y) { return y.mean > x.mean ? y : x; });
-        var close = rows.filter(function (row) { return best.mean - row.mean <= Math.max(0.01 * best.mean, 2.6 * Math.sqrt(best.error * best.error + row.error * row.error)); });
+        var close = rows.filter(function (row) { return best.mean - row.mean <= Math.max(0.02 * best.mean, 2.6 * Math.sqrt(best.error * best.error + row.error * row.error)); });
         var low = now + close[0].step, high = now + close[close.length - 1].step, inside = now >= low && now <= high;
         var floor = Math.min.apply(null, rows.map(function (row) { return row.mean; })) * 0.92;
         get(id).innerHTML = columns(rows.map(function (row) {

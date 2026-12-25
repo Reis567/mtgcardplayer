@@ -327,4 +327,4 @@ def queue():
     for experiment in Experiment.objects.filter(status__in=(Experiment.QUEUED, Experiment.RUNNING)).select_related('owner', 'job').defer(
             'lists').order_by('created_at')[:20]:
         rows.append({'x': experiment, 'p': progress(experiment)})
-    return {'rows': rows, 'tournament': busy, 'people': len({row['x'].owner_id for row in rows})}
+    return {'rows': rows, 'tournament': busy}

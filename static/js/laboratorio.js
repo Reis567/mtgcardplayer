@@ -188,7 +188,7 @@
             get('labGamesNote').textContent = note;
             var games = total(size, count), key = mode + '-' + value('level'), pace = data.pace[key] || data.fallback[mode], minutes = games * pace / 60;
             get('labTime').textContent = games ? 'Até ' + games + ' partidas, ' + (minutes < 1 ? '' : 'cerca de ') + spell(minutes) + (data.pace[key] ? '' : ' (estimativa)') + '.' +
-                (data.slug === 'confronto' || data.slug === 'todos' ? '' : ' Para antes se já der para concluir.') + (data.people ? ' Há mais gente na fila: pode demorar ' + (data.people > 1 ? 'algumas vezes' : 'o dobro') + '.' : '') : '';
+                (data.slug === 'confronto' || data.slug === 'todos' ? '' : ' Para antes se já der para concluir.') + (data.people ? ' Há mais gente na fila: pode demorar ' + (data.people > 1 ? 'algumas vezes mais' : 'o dobro') + '.' : '') : '';
             options.forEach(function (option, i) { option.box.querySelector('.lb-option-head span').textContent = option.without ? 'Jogar sem elas' : options.length > 1 ? 'Opção ' + (i + 1) : 'Entra'; });
             if (get('labAddOption')) {
                 get('labAddOption').disabled = options.length >= data.maxOptions;
@@ -226,6 +226,10 @@
         form.addEventListener('submit', function (event) {
             event.preventDefault();
             problem('');
+            if (options.some(function (option) { return !option.without && !option.picker.chosen.length; })) {
+                problem('Escolha o que entra no lugar, ou use "Comparar com jogar sem" e tire a opção vazia.');
+                return;
+            }
             button.disabled = true;
             var sent = new FormData(form);
             if (select) sent.delete('foes');

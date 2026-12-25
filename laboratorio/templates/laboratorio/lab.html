@@ -23,7 +23,7 @@
 
     {% if queue.rows or queue.tournament %}
     <div class="lb-title"><h2>Na fila agora</h2><p>Joga uma partida de cada pessoa por vez.{% if queue.tournament %} O torneio passa na frente.{% endif %}</p></div>
-    <div class="lb-list" id="labQueue">{% for row in queue.rows %}<a class="panel panel-tight lb-item" href="{% url 'lab_experiment' row.x.id %}"><span><b>{{ row.x.plan.title|default:row.x.deck_name }}</b><small>{{ row.x.owner.nickname }} · {{ row.x.get_status_display }}</small></span><span class="lb-item-end">{{ row.p.done }} de {{ row.p.total }}<small>{% if row.p.eta %}falta {{ row.p.eta }}{% elif row.p.idle %}parado{% else %}esperando a vez{% endif %}</small></span></a>{% endfor %}</div>
+    <div class="lb-list" id="labQueue">{% for row in queue.rows %}<a class="panel panel-tight lb-item" href="{% url 'lab_experiment' row.x.id %}"><span><b>{{ row.x.plan.title|default:row.x.deck_name }}</b><small>{% if row.x.plan.title and row.x.kind != 'matrix' %}{{ row.x.deck_name }} · {% endif %}{{ row.x.owner.nickname }} · {{ row.x.get_kind_display }}</small></span><span class="lb-item-end">{{ row.p.done }} de {{ row.p.total }}<small>{% if row.p.eta %}falta {{ row.p.eta }}{% elif row.p.idle %}parado{% elif row.p.done %}jogando{% else %}esperando a vez{% endif %}</small></span></a>{% endfor %}</div>
     {% endif %}
     {% if mine %}
     <div class="lb-title"><h2>Seus testes</h2></div>

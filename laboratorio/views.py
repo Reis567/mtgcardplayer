@@ -62,7 +62,8 @@ class LabView(View):
         decks = list(usable_decks().order_by('name'))
         wanted = as_uuids([request.GET.get('deck') or ''])
         deck = next((deck for deck in decks if wanted and deck.pk == wanted[0]), None)
-        experiments = list(Experiment.objects.select_related('owner', 'deck').defer('lists')[:60])
+        experiments = list(Experiment.objects.exclude(status__in=(Experiment.QUEUED, Experiment.RUNNING)).select_related(
+            'owner', 'deck').defer('lists')[:60])          # os abertos aparecem na fila
         for experiment in experiments:
             experiment.level_text = level_name(experiment.level)
             experiment.title = experiment.plan.get('title', '')
@@ -104,7 +105,7 @@ class NewView(View):
         data = {'slug': slug, 'max': most, 'pace': report.pace(), 'fallback': report.PACE, 'seats': {'duel': 2, 'trio': 3, 'table': 4},
                 'out': cards['out'], 'into': cards['into'], 'maxOut': {'troca': service.MAX_PACK, 'combinacoes': service.MAX_OUT, 'dupla': 2}.get(slug, 0),
                 'maxIn': {'troca': service.MAX_PACK, 'combinacoes': service.MAX_IN, 'dupla': 2}.get(slug, 0), 'maxOptions': service.MAX_OPTIONS,
-                'screens': service.SCREENS, 'people': report.queue()['people'], 'deckApi': reverse('lab_deck'), 'cardApi': reverse('lab_cards')}
+                'screens': service.SCREENS, 'people': len({row['x'].owner_id for row in report.queue()['rows']} - {player.id}), 'deckApi': reverse('lab_deck'), 'cardApi': reverse('lab_cards')}
         return render(request, 'laboratorio/new.html', {
             'player': player, 'decks': decks, **split(decks, player), 'current': current, 'slug': slug, 'kind': kind, 'test': SLUGS[slug], 'tests': TESTS,
             'levels': [(key, LEVEL_NAMES[key], LEVEL_NOTES[key]) for key in LEVELS], 'sizes': sizes, 'middle': sizes[1], 'max_foes': most,

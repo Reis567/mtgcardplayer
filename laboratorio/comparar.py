@@ -145,9 +145,10 @@ def _swap(experiment, plan, games, final):
     else:
         if better:
             top = max(better, key=lambda row: row['delta'])
-            say = 'good', '%s ganha%s mais do que a lista de agora.' % (_and([row['name'] for row in better]), 'm' if len(better) > 1 else '')
+            say = 'good', 'Vale trocar: com %s o deck ganha mais (%s pontos quando a troca aparece).' % (top['name'], top['text'])
             if len(better) > 1:
-                say = 'good', say[1] + ' Entre elas o teste não separa; a maior diferença foi a de %s.' % top['name']
+                say = 'good', 'Vale trocar: %s ganham mais do que a lista de agora. Entre elas o teste não separa; a maior diferença foi a de %s.' % (
+                    _and([row['name'] for row in better]), top['name'])
         elif not final:
             say = 'wait', _early(versus[0])
         elif len(worse) == len(versus):
@@ -194,8 +195,8 @@ def _amount(experiment, plan, games, final):
     elif not final:
         say = 'wait', _early({})
     elif worse:
-        say = 'good', 'A quantidade de agora está boa: com %s %s o deck ganha menos. %s ficou na sorte.' % (
-            _and([str(row['name']) for row in worse]), what, 'De %d a %d' % (min(open_rows), max(open_rows)) if len(open_rows) > 1 else 'O resto')
+        say = 'good', 'A quantidade de agora está boa: com %s %s o deck ganha menos. %s, a diferença cabe na sorte.' % (
+            _and([str(row['name']) for row in worse]), what, 'Entre %d e %d' % (min(open_rows), max(open_rows)) if len(open_rows) > 1 else 'No resto')
     else:
         say = 'flat', 'De %d a %d %s, a diferença cabe na sorte: mexer na quantidade não é o que vai mudar este deck.' % (rows[0]['name'], rows[-1]['name'], what)
     blocks = max((len(wins[arm]) for arm in range(plan.size)), default=0)
@@ -306,7 +307,7 @@ def _companions(plan, games, least=14):
         if len(mine) >= least:
             rate = sum(mine) / len(mine)
             extra = rate - (single[one] + single[two] - total)
-            if extra > 0.05:
+            if extra > 2 * math.sqrt(0.25 / len(mine)):             # menos que isto e o balanco normal da sorte
                 names = plan.row.plan['cards']
                 out.append({'one': names[str(plan.pool[one])][0], 'two': names[str(plan.pool[two])][0], 'pks': [plan.pool[one], plan.pool[two]],
                             'games': len(mine), 'rate_text': pct(rate), 'extra': extra, 'extra_text': points(extra), 'in': [one, two]})
