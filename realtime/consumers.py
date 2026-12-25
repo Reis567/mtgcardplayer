@@ -4050,7 +4050,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             found = assist_table.gather(game, game_player, obj, amounts=request['amounts'], steps=True)
             preview = build_preview(found['spell'], request, found['pool'], found['sources'],
                                     rules=found['rules'], life=found['life'], identity=found['identity'],
-                                    blockers=found['blockers'], no_life=found['no_life'], steps=True)
+                                    blockers=found['blockers'], no_life=found['no_life'], steps=True, needs=found['needs'])
             preview.update(rev=found['rev'], warnings=found['warnings'], unrecognized=found['unrecognized'],
                            cost_warnings=found['cost_warnings'], partial=found['partial'],
                            alt_costs=found['alt_costs'], held=found['held'], zone=obj.zone, req=req,
@@ -4059,7 +4059,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         obj, found, preview = read_preview()
         if preview is None:
-            return refuse('gone', 'Essa carta não está mais na sua mão nem na zona de comando.', req=req)
+            return refuse('gone', 'Essa carta não está mais num lugar de onde você possa conjurá-la.', req=req)
 
         if action == 'autopay_preview':
             return {'success': True, 'private': True, 'preview': preview, 'req': req}
@@ -4102,10 +4102,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if row:
                     move['row'] = row
                 step('move_card', move)
-                if face.is_back:
+                cost = preview['cost']
+                if face.is_back or cost['alt'] == 'disturb':
                     step('flip_card', {'object_id': object_id})
                 names = [tap['name'] for tap in plan['taps']]
                 text = f"{nick} pagou {plan['mana_used']} por {face.name} com o Auto-Pay"
+                how = list(cost['chosen']) + ([f"Delve {cost['delve']['value']}"] if cost['delve'] and cost['delve']['value'] else [])
+                if obj.zone == 'graveyard':
+                    how.insert(0, 'do cemitério')
+                if how:
+                    text += f" ({', '.join(how)})"
 
                 def listed(taps):
                     # Fontes iguais juntas ("3 Island"): a linha diz tudo sem ser cortada
@@ -4115,12 +4121,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     parts = [name if amount == 1 else f'{amount} {name}' for name, amount in counted.items()]
                     rest = sum(list(counted.values())[12:])
                     return ', '.join(parts[:12]) + (f' e mais {rest}' if rest else '')
-                turned = [tap for tap in plan['taps'] if not tap.get('after')]
+                turned = [tap for tap in plan['taps'] if not tap.get('after') and not tap.get('helper')]
+                helped = [tap for tap in plan['taps'] if tap.get('helper')]
                 gone = [tap for tap in plan['taps'] if tap.get('after') == 'sacrifice']
                 exiled = [tap for tap in plan['taps'] if tap.get('after') == 'exile']
                 done_parts = []
                 if turned:
                     done_parts.append('virou ' + listed(turned))
+                if helped:
+                    done_parts.append(('convocou com ' if helped[0]['helper'] == 'convoke' else 'improvisou com ') + listed(helped))
                 if gone:
                     done_parts.append('sacrificou ' + listed(gone))
                 if exiled:

@@ -49,8 +49,6 @@ class TableSource:
     needs_color: bool = False  # gera "a cor escolhida" e a mesa ainda nao sabe qual: a tela pergunta
     chosen: str = ''           # a cor escolhida que a mesa guardou para esta carta
     amount: object = None      # quantidade que o jogador informou no lugar da contagem da mesa
-    object: str = ''           # id da permanente que e virada, quando `id` e composto (convocar: 'cv:<id>')
-    helper: str = ''           # 'convoke' | 'improvise': nao e mana, e a permanente virada para pagar ESTA magica
 
 
 @dataclass
@@ -78,6 +76,8 @@ _ALT_HINTS = (
 )
 _ALT_EVERYONE = re.compile(r'any player|each player|its controller|^(?:[a-z]+ )?spells have ', re.I)
 _TRIGGER_START = re.compile(r'^(?:when|whenever|at the beginning) ', re.I)
+# Opcoes que nao geram mana: a permanente e virada para pagar ESTA magica (Convoke, Improvise)
+HELPERS = {'convocar': 'convoke', 'improvisar': 'improvise'}
 # Categorias que a mesa nao sabe conferir ("Commander spells you cast...")
 _UNSUPPORTED_WHAT = ('Commander', 'Premium')
 
@@ -314,14 +314,15 @@ class _Costing:
 
 
 def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4000, identity=None,
-                  blockers=(), no_life='', steps=False):
+                  blockers=(), no_life='', steps=False, needs=None):
     """Previa do pagamento.
 
     spell    {'object_id', 'name', 'image', 'faces': [Face], 'colors': [cores de cada face],
               'notes': [avisos de custo de cada face], 'tax': imposto do comandante}
              e, opcionais: 'options' [CostOption de cada face] (custos que o jogador escolhe),
              'reducers' [{'name', 'amount'} de cada face] (a propria carta custa menos pela mesa),
-             'delve' (cartas do cemiterio que podem ser exiladas), 'zone', 'has_commander'
+             'delve' (cartas do cemiterio que podem ser exiladas), 'zone', 'has_commander',
+             'alt_faces' {chave da opcao: (linha de tipo, cores)} (Bestow e Aura, Disturb e o verso)
     request  o que a tela pediu (face, x, phyrexian, adjust, sources, choices, prefer, extras, delve)
     pool     reserva do jogador
     sources  lista de TableSource (todas as reconhecidas, viradas ou nao)
@@ -333,6 +334,8 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     steps    quem chama sabe executar o que vai alem de virar (sacrificar a fonte, exilar a carta da
              mao, ganhar vida): `after`, `no_tap` e `gain` de cada linha de plan['taps']. Sem isso
              essas opcoes nao entram em plano nenhum.
+    needs    {cor: simbolos} que as OUTRAS cartas da mao pedem: entre fontes igualmente versateis, fica em pe a
+             da cor que ainda vai fazer falta
 
     Vida PAGA (mana phyrexiana, "{T}, Pay 1 life") so se paga tendo essa vida; dano (Ancient Tomb,
     City of Brass) pode levar a zero, e ai a previa marca `lethal`.
@@ -376,6 +379,12 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             if option.kind == 'add':
                 symbols.extend(C.parse_cost(option.cost).symbols * count)
     request['extras'] = extras
+    # Como a magica e por esse custo: Bestow nao e criatura, Prototype tem as cores do prototipo. Vale para as
+    # regras de custo e para a mana de uso restrito.
+    type_line = face.type_line
+    if alt is not None and alt.key in (spell.get('alt_faces') or {}):
+        type_line, colors = spell['alt_faces'][alt.key]
+        colors = tuple(colors)
     printed = cost
     if alt is not None or extras:
         cost = C.ManaCost(''.join(symbol.text for symbol in symbols), tuple(symbols))
@@ -410,7 +419,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
         out['manual'] = {'code': 'effect', 'text': 'Na mesa: %s. Esse efeito muda a mana que as fontes geram e o Auto-Pay não o calcula. O pagamento é manual.' % names}
 
     # ---- custo final
-    applied = [rule for rule in rules if rule_applies(rule, face.type_line, colors)]
+    applied = [rule for rule in rules if rule_applies(rule, type_line, colors)]
     rules_total = sum(rule.amount for rule in applied)
     tax = int(spell.get('tax') or 0)
     x = request['x'] if cost.x_count else 0
@@ -478,14 +487,15 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     by_id = {source.id: source for source in sources}
     wants_colorless = any('C' in symbol.colors for symbol in cost.symbols)
     for source in sources:
-        if source.helper and (not steps or face_index != 0 or out['manual']):
+        helps = bool(source.options) and all(option.pattern in HELPERS for option in source.options)
+        if helps and (not steps or face_index != 0 or out['manual']):
             continue     # convocar/improvisar: so para a face que tem a palavra, e so para quem executa os passos
         allowed = [(index, option) for index, option in enumerate(source.options)
-                   if spell_allows(option.spend, face.type_line, colors)
-                   and (steps or not (option.after or option.gain or option.no_tap))]
-        if source.helper and wants_colorless:
-            # ajuda que so paga generico entra como {C}; num custo que pede {C} de verdade ela nao serve
-            allowed = [(index, option) for index, option in allowed if option.mana != ('C',)]
+                   if spell_allows(option.spend, type_line, colors)
+                   and (steps or not (option.after or option.gain or option.no_tap))
+                   # ajuda que so paga generico entra como {C}; num custo que pede {C} de verdade ela nao serve
+                   and (option.pattern not in HELPERS
+                        or (steps and face_index == 0 and not (wants_colorless and option.mana == ('C',))))]
         blocked = source.blocked
         if not blocked and not allowed:
             if source.needs_color:
@@ -509,11 +519,11 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             'auto': source.auto and not source.tapped and any(not option.explicit for _, option in allowed),
             'options': [{'i': index, 'mana': list(option.mana), 'damage': option.damage, 'life': option.life,
                          'notes': list(option.notes), 'spend': spend_label(option.spend), 'cost': option.cost_text,
-                         'after': option.after, 'gain': option.gain, 'explicit': option.explicit}
+                         'after': option.after, 'gain': option.gain, 'explicit': option.explicit,
+                         'helper': HELPERS.get(option.pattern, '')}
                         for index, option in allowed],
             'blocked': blocked, 'zone': source.zone,
             'needs_color': source.needs_color, 'chosen': source.chosen,
-            'object': source.object or source.id, 'helper': source.helper,
         }
         if counted is not None:
             entry['count'] = {'amount': counted.count, 'note': counted.count_note, 'by_hand': source.amount is not None}
@@ -549,7 +559,8 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
         return free if free or not by_hand else allowed
 
     def flex_of(sid, allowed):
-        return flexibility([option for _, option in allowed], identity) + (3 if by_id[sid].kind == 'creature' else 0)
+        wanted = max((min(4, int((needs or {}).get(mana, 0))) for _, option in allowed for mana in option.mana), default=0)
+        return flexibility([option for _, option in allowed], identity) + (3 if by_id[sid].kind == 'creature' else 0) + wanted
 
     def as_choice(option):
         return Choice(mana=option.mana, life=option.life_loss, penalty=option.penalty, restricted=bool(option.spend))
@@ -654,7 +665,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
                 'mana': list(option.mana), 'damage': option.damage, 'life': option.life, 'notes': notes,
                 'warn': table_source.warn, 'cost': option.cost_text, 'after': option.after,
                 'no_tap': option.no_tap, 'gain': option.gain, 'zone': table_source.zone, 'explicit': option.explicit,
-                'object': table_source.object or sid, 'helper': table_source.helper,
+                'helper': HELPERS.get(option.pattern, ''),
             })
             gain += option.gain
             if option.damage:
@@ -662,7 +673,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             if option.life:
                 life_parts.append({'name': table_source.name, 'amount': option.life, 'kind': 'life'})
             for note in notes:
-                if table_source.helper:
+                if option.pattern in HELPERS:
                     break        # a linha do plano ja diz "convocar": nao repete no resumo
                 text = '%s: %s' % (table_source.name, note)
                 if text not in effects:

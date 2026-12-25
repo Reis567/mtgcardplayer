@@ -7531,6 +7531,8 @@
                     items.push({ label: `Reanimar (Campo)${countLabel}`, action: `moveZoneSelectionTo('battlefield'); hideContextMenu();` });
                     items.push({ label: `Exilar${countLabel}`, action: `moveMultipleFromZone('exile'); hideContextMenu();` });
                 } else {
+                    // AUTOPAY: Flashback, Escape, Disturb... pagos pelo painel, a partir do cemiterio
+                    if (AP.inGrave(cardId)) items.push({ label: 'Conjurar do cemitério (Auto-Pay)', icon: 'coins', action: `hideContextMenu(); AP.openFromGrave('${cardId}');` });
                     items.push({ label: 'Devolver para Mão', action: `moveCardFromZone('${cardId}', 'hand'); hideContextMenu();` });
                     items.push({ label: 'Reanimar (Campo)', action: `moveCardFromZone('${cardId}', 'battlefield'); hideContextMenu();` });
                     items.push({ label: 'Exilar', action: `moveCardFromZone('${cardId}', 'exile'); hideContextMenu();` });
@@ -7858,6 +7860,7 @@
                 } else if (zone === 'command') {
                     actions += `<button class="action-btn" onclick="moveCard('${objId}', 'battlefield')">Lançar</button>`;
                 } else if (zone === 'graveyard') {
+                    if (AP.inGrave(objId)) actions += `<button class="action-btn" onclick="closeModal(); AP.openFromGrave('${objId}')">Conjurar (Auto-Pay)</button>`;   // AUTOPAY
                     actions += `
                         <button class="action-btn" onclick="moveCard('${objId}', 'hand')">Mão</button>
                         <button class="action-btn" onclick="moveCard('${objId}', 'battlefield')">Reanimar</button>

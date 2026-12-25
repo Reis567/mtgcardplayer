@@ -11,9 +11,9 @@ from dataclasses import asdict, replace
 
 from . import costs as C
 from .plan import CostRule, TableSource, alt_cost_lines, clean_pool, read_cost_rules, unread_cost_lines
-from .sources import (BASIC_TYPES, COMBOS_MAX, Option, dedupe, is_land_type, land_subtypes, read_card, read_hand_card)
+from .sources import (BASIC_TYPES, Option, count_on_table, dedupe, is_land_type, land_subtypes, read_card, read_hand_card)
 
-CAST_ZONES = ('hand', 'command')
+CAST_ZONES = ('hand', 'command')     # do cemiterio so com um custo que permita (Flashback, Escape...): ver spell_of
 COMMANDER_TAX = 2
 SICK_WARN = 'entrou há pouco: confira o enjoo de invocação antes de usar'
 TOKEN_WARN = 'ficha de criatura: confira o enjoo de invocação antes de usar'
@@ -141,6 +141,14 @@ def _with_bonus(options, extras, multiplier):
 
 def _letters(text):
     return tuple(color for color in C.COLORS if color in (text or '').upper())
+
+
+def _face_colors(card):
+    """Cores da frente da carta. Em carta de duas faces o banco nao tem a cor de cada face: vale a do custo."""
+    found = _letters(card.colors)
+    if not found and card.back_face_name:
+        found = C.parse_cost((card.mana_cost or '').split(' // ')[0]).colors
+    return list(found)
 
 
 def object_face(obj):
@@ -436,6 +444,11 @@ def gather(game, game_player, obj=None, amounts=None, steps=False):
                     options.extend(Option(mana=(color,), pattern='terrenos_qualquer_cor') for color in C.COLORS)
         elif is_creature and creatures_any and "isn't a creature" not in text and str(item.id) not in attached:
             options.extend(Option(mana=(color,), pattern='criaturas_qualquer_cor') for color in C.COLORS)
+        if (found.tap_damage or found.tap_penalty) and not overwritten:
+            # A mana que OUTRA carta deu (Chromatic Lantern, Urborg) tambem vira esta: a City of Brass machuca igual
+            own = len(found.options)
+            options[own:] = [replace(option, damage=option.damage + found.tap_damage,
+                                     penalty=option.penalty + found.tap_penalty) for option in options[own:]]
         needs_color = found.needs_color and not overwritten
         # Ficha ou artefato que so existe para virar mana (Treasure, Gold, Lotus Petal): entra sozinha
         # quando o resto nao paga. Criatura, terreno ou carta com outro texto: so se o jogador escolher.
@@ -566,8 +579,13 @@ def gather(game, game_player, obj=None, amounts=None, steps=False):
     # ---- mana que sai da mao (Simian Spirit Guide): so por escolha do jogador
     hand = GameObject.objects.filter(game=game, zone='hand', owner=game_player, controller=game_player,
                                      is_token=False).select_related('card').order_by('zone_position', 'id')
+    needs = {color: 0 for color in C.COLORS}     # cores que o resto da mao pede (so quem joga ve a previa)
     for item in (hand if steps else ()):
         card = item.card
+        if card is not None and (obj is None or item.id != obj.id):
+            for symbol in C.parse_cost((card.mana_cost or '').split(' // ')[0]).symbols:
+                if symbol.kind == C.COLOR:
+                    needs[symbol.colors[0]] += 1
         if card is None or (obj is not None and item.id == obj.id) or ' from your hand: Add ' not in (card.oracle_text or ''):
             continue
         options = read_hand_card(card.oracle_text)
@@ -579,10 +597,16 @@ def gather(game, game_player, obj=None, amounts=None, steps=False):
     sources.sort(key=lambda source: (kind_order[source.kind], source.name, source.id))
 
     spell = spell_of(obj, game_player) if obj is not None else None
+    if spell is not None:
+        _complete_spell(spell, obj, game, game_player, field, faces, ctx, attached)
+        if steps and spell['helpers']:
+            _add_helpers(sources, spell['helpers'], field, faces, game_player, attached)
+            sources.sort(key=lambda source: (kind_order[source.kind], source.name, source.id))
     payload = {
         'spell': None if spell is None else {
             'id': spell['object_id'], 'zone': obj.zone, 'tax': spell['tax'],
             'faces': [(f.name, f.mana_cost, f.type_line) for f in spell['faces']], 'colors': spell['colors'],
+            'reducers': spell['reducers'], 'delve': spell['delve'], 'has_commander': spell['has_commander'],
         },
         'pool': pool, 'life': game_player.life,
         'sources': [asdict(source) for source in sources],
@@ -597,7 +621,7 @@ def gather(game, game_player, obj=None, amounts=None, steps=False):
         'partial': partial, 'alt_costs': alt_costs, 'identity': identity, 'rev': rev,
         'blockers': blockers, 'no_life': no_life, 'held': held,
         'no_activate': no_activate,   # ASSISTENTES: o assistente de habilidades tambem respeita o Null Rod
-        'boosters': boosters, 'ask_color': ask_color,
+        'boosters': boosters, 'ask_color': ask_color, 'needs': needs,
     }
 
 
@@ -633,26 +657,211 @@ def _opponent_land_colors(game, game_player, field, faces, nonbasic_type, lanter
     return colors
 
 
+_PLURALS = {'Elves': 'Elf', 'Allies': 'Ally', 'Equipment': 'Equipment', 'Plains': 'Plains'}
+_COST_LESS = re.compile(r'^This spell costs \{(\d+|X)\} less to cast(?: for each (?P<each>[^.]+)|, where X is (?P<x>[^.]+)'
+                        r'| if you control an? (?P<own>[A-Z][a-z]+))\.$')
+_GRAVE_TYPES = {'creature': ('Creature',), 'land': ('Land',), 'artifact': ('Artifact',), 'enchantment': ('Enchantment',),
+                'instant and sorcery': ('Instant', 'Sorcery')}
+_COLOR_NAMES = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
+
+
+def _reduction(what, game, game_player, field, faces, ctx, grave, attached):
+    """Quantas vezes a carta custa menos: (quantidade, de onde veio) ou None se a frase nao for conhecida."""
+    entries = ctx['field']
+    if what in ('creature on the battlefield', 'creature your opponents control'):
+        amount = sum(1 for item in entries if item['creature'] and (what.endswith('battlefield') or not item['mine']))
+        where = 'no campo' if what.endswith('battlefield') else 'dos oponentes'
+        return amount, '%d criatura%s %s' % (amount, '' if amount == 1 else 's', where)
+    match = re.fullmatch(r'(creature|land|artifact|enchantment|instant and sorcery) card in your graveyard', what)
+    if match:
+        kinds = _GRAVE_TYPES[match.group(1)]
+        amount = sum(1 for type_line in grave if any(kind in re.split(r'\u2014| - ', type_line)[0] for kind in kinds))
+        return amount, '%d carta%s do seu cemitério' % (amount, '' if amount == 1 else 's')
+    match = re.fullmatch(r'your devotion to (white|blue|black|red|green)', what)
+    if match:
+        amount = ctx['devotion'][_COLOR_NAMES[match.group(1)]]
+        return amount, 'sua devoção: %d' % amount
+    if what in ('the greatest power among creatures you control', 'the total power of creatures you control'):
+        powers = []
+        for item in field:
+            if item.controller_id != game_player.id:
+                continue
+            if item.is_face_down:
+                powers.append(2)
+            elif _field_entry(item, faces[item.id], True, str(item.id) in attached)['creature']:
+                powers.append(max(0, _power(item) or 0))
+        amount = (max(powers) if powers else 0) if 'greatest' in what else sum(powers)
+        return amount, '%s %d, só o impresso e os marcadores' % ('maior poder' if 'greatest' in what else 'poder total', amount)
+    return count_on_table(what, ctx)
+
+
+def cost_reducers(text, count):
+    """O quanto a propria carta custa a menos pelo que ha na mesa: ([{'name', 'amount'}], palavras calculadas).
+
+    count(frase) devolve (quantidade, explicacao) ou None. A frase que nao e conhecida continua como aviso.
+    """
+    found, known, unread = [], set(), False
+    for raw in (text or '').split('\n'):
+        line = re.sub(r'\s*\([^()]*\)', '', raw).strip()
+        amount = None
+        match = re.fullmatch(r'Affinity for ([A-Za-z]+)', line)
+        if match:
+            word = match.group(1)
+            if word[0].isupper():
+                word = _PLURALS.get(word) or (word[:-1] if word.endswith('s') else '')
+            counted = count(word + ' you control') if word else None
+            if counted is not None:
+                known.add('Affinity')
+                amount, name = counted[0], 'Affinity: %s' % counted[1]
+        elif line == 'Undaunted':
+            amount, name = count('opponents')
+            known.add('Undaunted')
+            name = 'Undaunted: %s' % name
+        else:
+            match = _COST_LESS.match(line)
+            if match:
+                if match.group('own'):
+                    counted = count(match.group('own') + ' you control')
+                    counted = counted and (1 if counted[0] else 0, counted[1])
+                else:
+                    each = match.group('each')
+                    counted = count(each or match.group('x')) if (match.group(1) == 'X') == (each is None) else None
+                if counted is not None:
+                    known.add('self')
+                    amount = counted[0] * (1 if match.group(1) == 'X' else int(match.group(1)))
+                    name = 'Texto da carta: %s' % counted[1]
+                else:
+                    unread = True
+            elif line.startswith('This spell costs'):
+                unread = True
+        if amount:
+            found.append({'name': name, 'amount': amount})
+    if unread:
+        known.discard('self')
+    return found, known
+
+
+def _complete_spell(spell, obj, game, game_player, field, faces, ctx, attached):
+    """O que o custo da carta depende da mesa: redutores, cemiterio (Delve), comandante, Convoke e Improvise."""
+    from game.models import GameObject
+    texts = spell['texts']
+    grave = None
+    if any('graveyard' in text or 'Delve' in text for text in texts):
+        grave = [(card_type or '').split(' // ')[0] for card_type in GameObject.objects.filter(
+            game=game, zone='graveyard', owner=game_player, is_token=False).exclude(id=obj.id).values_list('card__type_line', flat=True)]
+    rivals = game.players.exclude(id=game_player.id).filter(life__gt=0).count() if any('Undaunted' in text for text in texts) else 0
+
+    def count(what):
+        if what == 'opponents':
+            return rivals, '%d oponente%s' % (rivals, '' if rivals == 1 else 's')
+        return _reduction(what, game, game_player, field, faces, ctx, grave or (), attached)
+
+    lines = [re.sub(r'\s*\([^()]*\)', '', raw).strip() for raw in texts[0].split('\n')]
+    helpers = {word.lower() for word in ('Convoke', 'Improvise') if word in lines}
+    delve = 'Delve' in lines
+    reducers = []
+    notes = []
+    for index, text in enumerate(texts):
+        found, known = cost_reducers(text, count)
+        reducers.append(found)
+        skip = {option.keyword for option in spell['options'][index]} | known
+        if index == 0:
+            skip |= {word.capitalize() for word in helpers} | ({'Delve'} if delve else set())
+        notes.append(C.cost_notes(text, skip=tuple(skip)))
+    spell.update(reducers=reducers, notes=notes, helpers=helpers, delve=len(grave or ()) if delve else 0,
+                 has_commander=any(item.is_commander and item.controller_id == game_player.id and not item.is_face_down
+                                   for item in field))
+
+
+def _creature_colors(item):
+    if item.is_face_down:
+        return ()
+    card = item.card
+    if card is None:
+        return _letters(item.token_colors)      # a ficha guarda as letras: 'WG'
+    if item.is_transformed and card.is_double_faced():
+        return tuple(C.parse_cost(card.back_face_mana_cost or '').colors) or tuple(_face_colors(card))
+    return tuple(_face_colors(card))
+
+
+def _add_helpers(sources, helpers, field, faces, game_player, attached):
+    """Convoke e Improvise: cada criatura (ou artefato) desvirada minha paga {1} (ou a cor dela).
+
+    Entra como mais uma opcao da permanente, para ela nao ser virada duas vezes no mesmo plano. O
+    enjoo de invocacao nao impede: se a mana da criatura estava em duvida, so a ajuda entra sozinha.
+    """
+    known = {source.id: source for source in sources if source.zone == 'battlefield'}
+    for item in field:
+        if item.controller_id != game_player.id or item.is_tapped:
+            continue
+        name, type_line, _, image = faces.get(item.id) or ('Carta virada para baixo', 'Creature', '', '')
+        front = re.split(r'\u2014| - ', type_line)[0]
+        creature = item.is_face_down or _field_entry(item, faces[item.id], True, str(item.id) in attached)['creature']
+        options = []
+        if 'convoke' in helpers and creature:
+            options = [Option(mana=(color,), spend='spell', pattern='convocar', penalty=1)
+                       for color in _creature_colors(item) or ('C',)]
+        elif 'improvise' in helpers and 'Artifact' in front:
+            options = [Option(mana=('C',), spend='spell', pattern='improvisar', penalty=1)]
+        if not options:
+            continue
+        source = known.get(str(item.id))
+        if source is None:
+            sources.append(TableSource(id=str(item.id), name=name, options=options, image=image,
+                                       kind='creature' if creature else 'artifact'))
+            continue
+        if source.blocked or not source.options:
+            # a mana dela nao pode ser usada agora, mas virar para ajudar pode
+            source.options, source.blocked, source.auto, source.warn = options, '', True, ''
+            continue
+        if source.warn:
+            source.notes = list(source.notes) + ['para usar a mana dela: %s' % source.warn]
+            source.options = [replace(option, explicit=True) for option in source.options] + options
+            source.auto, source.warn = True, ''
+            continue
+        ready = {option.mana for option in source.options
+                 if not (option.cost or option.after or option.life_loss or option.spend or option.explicit or option.penalty)}
+        generic = any(ready)
+        source.options = list(source.options) + [option for option in options if option.mana not in ready
+                                                 and not (option.mana == ('C',) and generic)]
+
+
 def spell_of(obj, game_player):
     """A carta que o jogador quer conjurar, no formato de plan.build_preview (None se nao for dele)."""
     card = obj.card
     if card is None or obj.is_token:
         return None
-    if obj.zone not in CAST_ZONES or game_player.id not in (obj.owner_id, obj.controller_id):
+    if obj.zone == 'graveyard':
+        if obj.owner_id != game_player.id or not any(
+                option.zone == 'graveyard' for option in C.cost_options(card.oracle_text, card.mana_cost)):
+            return None
+    elif obj.zone not in CAST_ZONES or game_player.id not in (obj.owner_id, obj.controller_id):
         return None
     faces = C.spell_faces(card.name, card.mana_cost, card.type_line, card.layout or 'normal',
                           card.back_face_name or '', card.back_face_mana_cost or '', card.back_face_type_line or '',
                           card.back_face_oracle_text or '')
-    colors = [list(_letters(card.colors))] + [list(face.cost.colors) for face in faces[1:]]
+    colors = [_face_colors(card)] + [list(face.cost.colors) for face in faces[1:]]
     texts = [card.oracle_text or ''] + [card.back_face_oracle_text or '' for _ in faces[1:]]
     tax = COMMANDER_TAX * int(obj.commander_cast_count or 0) if obj.is_commander and obj.zone == 'command' else 0
+    options = [C.cost_options(text, face.mana_cost) for text, face in zip(texts, faces)]
+    front_type = faces[0].type_line
+    alt_faces = {'bestow': ('Enchantment \u2014 Aura', colors[0])}
+    for option in options[0]:
+        if option.key == 'prototype':
+            alt_faces['prototype'] = (front_type, list(C.parse_cost(option.cost).colors))
+        elif option.key == 'disturb':
+            # a cor do verso vem do indicador de cor, que o banco nao guarda: vale a da frente
+            alt_faces['disturb'] = (card.back_face_type_line or front_type, colors[0])
     return {
         'object_id': str(obj.id),
         'name': card.name,
         'image': card.image_normal or card.image_small or '',
         'faces': faces,
         'colors': colors,
-        'notes': [C.cost_notes(text) for text in texts],
+        'notes': [C.cost_notes(text, skip=tuple(option.keyword for option in found)) for text, found in zip(texts, options)],
+        'texts': texts,
+        'options': options,
+        'alt_faces': alt_faces,
         'tax': tax,
         'zone': obj.zone,
     }

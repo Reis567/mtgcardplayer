@@ -264,7 +264,7 @@ _ALT_KEYWORDS = (
 )
 _GRAVE_KEYWORDS = (
     ('Flashback', 'exile a carta depois de resolver'),
-    ('Disturb', 'entra transformada: vire a carta você mesmo'),
+    ('Disturb', 'entra transformada; se fosse para o cemitério, exile-a'),
     ('Harmonize', 'exile a carta depois de resolver; virar uma criatura reduz o custo (use o ajuste do genérico)'),
     ('Mayhem', 'só se você a descartou neste turno'),
 )
@@ -431,7 +431,8 @@ def cost_notes(oracle_text, skip=()):
         if _SPREE.match(_plain(line)) and 'Spree' in skip:
             continue
         plain = re.sub(r'\([^()]*\)', '', line)
-        if _ALTERNATIVE_TEXT.search(plain) and 'you may' in plain.lower():
+        if _ALTERNATIVE_TEXT.search(plain) and 'you may' in plain.lower() and 'this spell' in plain.lower():
+            # (sem "this spell" a linha fala de OUTRAS magicas: Rishkar's Expertise, Bolas's Citadel)
             if 'rather' not in skip:
                 add('alternative', 'A carta tem um custo alternativo no texto.')
         elif _SELF_MODIFIER.search(plain) and plain.lower().startswith('this spell costs'):
