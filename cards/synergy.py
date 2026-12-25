@@ -259,7 +259,11 @@ _TEAM_PUMP = re.compile(
     r"(?:^|[.,:;\u2014\n] ?|\bother |\band |\bturn, )creatures you control (get|gain|have)[^.\n]{0,60}\+(\d+|x)/\+(\d+|x)", re.M)
 _TRIBAL_WIPE = re.compile(r"of the chosen (creature )?type|of a type chosen|share a creature type")
 _ONESHOT_LINE = re.compile(r"^[^\n]*(sacrifice ~[^:\n]{0,40}:|^when(ever)? ~ (enters|dies|leaves the battlefield)|^when ~ is put into a graveyard)[^\n]*$", re.M)
-_HITS_CREATURE = re.compile(r"target [^.]{0,50}\bcreature|any target|\bfights?\b|sacrifices an? [^.]{0,30}creature")
+# So o que a carta TIRA da mesa conta como alvo: "put a +1/+1 counter on target creature" num modo nao faz dela remocao de criatura
+_HITS_CREATURE = re.compile(
+    r"(destroy|exile|damage to|return|put|tap) (up to (one|two|three|x) )?(other |another )?target [^.\n]{0,50}\bcreature"
+    r"|any target|\bfights?\b|target creature (gets -|[^.\n]{0,40}loses all)|sacrifices an? [^.]{0,30}creature"
+    r"|damage [^.\n]{0,80}to (another |up to one )?target creature")
 _HITS_OTHER = re.compile(r"target [^.]{0,50}\b(artifact|enchantment)|(destroy|exile) (all|each) [^.]{0,30}(artifacts?|enchantments?)")
 _HITS_ANY = re.compile(r"target (nonland |noncreature )?permanent|target [^.]{0,30}\bor (nonland )?permanent|sacrifices an? [^.]{0,30}permanent")
 _RITUAL = re.compile(_RITUAL_TEXT, re.M)
