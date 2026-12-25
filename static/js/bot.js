@@ -1663,7 +1663,7 @@ const BT = (function () {
             ${picHtml(unit)}
             <div class="bt-unit-tx">
                 <b>${unit.commander ? UI.icon('crown') : ''}${esc(unit.name)}</b>
-                <span class="bt-kws">${kwHtml(unit) || '<i class="bt-kw is-none">sem palavra-chave de combate</i>'}</span>
+                <span class="bt-kws">${kwHtml(unit)}${options.note || ''}</span>
                 ${ptNoteHtml(unit)}
             </div>
             <button type="button" class="bt-ptbtn${editing ? ' is-on' : ''}${unit.ptNote ? ' is-guess' : ''}" data-act="edit" data-id="${esc(unit.id)}" title="${unit.ptNote ? esc('O número é palpite (' + unit.ptNote.split(':')[0] + '). Clique e ponha o valor certo.') : 'Poder/resistência. Clique para ajustar à mão (efeitos que a mesa não conhece).'}">${ptHtml(unit)}${UI.icon('pencil-simple')}</button>
@@ -1768,14 +1768,18 @@ const BT = (function () {
                         ${ptHtml(blocker)}</button>`;
                 }).join('') : `<p class="bt-empty">Você não tem outra criatura no campo para bloquear.</p>`) + `</div>`;
             }
-            const side = `<button type="button" class="bt-add${picking ? ' is-on' : ''}" data-act="pick" data-atk="${esc(attacker.id)}" ${free.length || picking ? '' : 'disabled'}>${UI.icon(picking ? 'caret-up' : 'shield')}<span>${group.length ? 'Mais um' : 'Bloquear'}</span></button>`;
+            // Sem criatura minha nao ha o que escolher: a linha fica so com o atacante e o dano que passa.
+            // Atacante sem bloqueio: o "passa: voce leva N" vai na propria linha (com muitos atacantes o painel fica na metade)
+            const side = view.mine.length ? `<button type="button" class="bt-add${picking ? ' is-on' : ''}" data-act="pick" data-atk="${esc(attacker.id)}" ${free.length || picking ? '' : 'disabled'}>${UI.icon(picking ? 'caret-up' : 'shield')}<span>${group.length ? 'Mais um' : 'Bloquear'}</span></button>` : '';
+            const note = group.length ? '' : verdict;
+            if (!group.length) verdict = '';
             return `<li class="bt-atk${group.length ? ' is-blocked' : ''}">
-                ${unitRow(attacker, fight.units[attacker.id], { side })}
+                ${unitRow(attacker, fight.units[attacker.id], { side, note })}
                 ${chips ? `<div class="bt-chips">${chips}</div>` : ''}
                 ${group.filter(blocker => fight.editing === blocker.id).map(blocker => ptEditor(blocker, fight.units[blocker.id])).join('')}
                 ${group.filter(blocker => blocker.ptNote).map(blocker => `<p class="bt-fine is-guess">${UI.icon('warning')}<span><b>${esc(blocker.name)}</b>: ${esc(blocker.ptNote)}. Enquanto o número for palpite, a conta não a dá por morta por dano.</span></p>`).join('')}
                 ${problem ? `<p class="bt-warn">${UI.icon('warning')}<span>${esc(problem.replace(/\.$/, ''))}. Do jeito que está, esse bloqueio não vale: escolha mais uma criatura ou tire esta. Se um efeito seu permite, confirme assim mesmo.</span></p>` : ''}
-                <div class="bt-verdicts">${verdict}</div>
+                ${verdict ? `<div class="bt-verdicts">${verdict}</div>` : ''}
                 ${chooser}
             </li>`;
         }).join('');

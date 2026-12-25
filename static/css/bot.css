@@ -167,7 +167,8 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-opt-tx small.bt-ptnote { display: flex; color: var(--w); }
 .bt-res-unit small.bt-res-note { display: flex; align-items: center; gap: 4px; color: var(--w); }
 .bt-res-note .icon { flex: none; width: 10px; height: 10px; }
-.bt-kws { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.bt-kws { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; }
+.bt-kws:empty { display: none; }
 .bt-kw { padding: 1px 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: var(--bone); background: #2a2d36; border: 1.5px solid #050506; border-radius: 6px; white-space: nowrap; }
 .bt-kw.is-none { color: var(--bone-3); background: none; border-color: transparent; padding-left: 0; font-weight: 600; white-space: normal; }
 
