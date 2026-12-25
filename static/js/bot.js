@@ -401,7 +401,10 @@ const BT = (function () {
         }
         if (!spectator && canAct()) {
             if (isMyTurn() && state.started) {
-                html += `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
+                const kept = fight && fight.kind === 'attack' && minimized;
+                html += kept
+                    ? `<button type="button" class="bt-btn is-attack is-kept" data-bt="attack" title="Voltar ao ataque que você estava montando">${UI.icon('sword')}<span>Atacar</span><b>${fight.chosen.size}</b></button>`
+                    : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
             }
             if (state.started && (active || state.paused)) {
                 html += state.paused
@@ -466,8 +469,10 @@ const BT = (function () {
         if (act === 'pause') togglePause();
         else if (act === 'pass') forcePass();
         else if (act === 'bots') openBots(el);
-        else if (act === 'attack') openAttack();
-        else if (act === 'block') openBlock(true);
+        else if (act === 'attack') {
+            if (fight && fight.kind === 'attack' && minimized) restore();
+            else openAttack();
+        } else if (act === 'block') openBlock(true);
     }
 
     // ---------------------------------------------------------------- painel "Bots"
@@ -750,6 +755,7 @@ const BT = (function () {
 
     // ---------------------------------------------------------------- casca dos paineis de combate
     function openFight(kind, data) {
+        const from = fight && fight.corner ? fight.corner : null;
         closeFight(true);
         closeBots();
         hideContextMenu();
@@ -760,12 +766,14 @@ const BT = (function () {
         const shade = document.createElement('div');
         shade.className = 'bt-shade';
         shade.addEventListener('click', () => {
-            if (fight && fight.kind === 'block') minimize();
+            if (fight && fight.kind !== 'result') minimize();
             else closeFight();
         });
         root.addEventListener('click', onFightClick);
         root.addEventListener('change', onFightChange);
         fight = Object.assign({ kind, root, shade, pt: {}, error: '', busy: false }, data);
+        // O resumo do combate abre onde estava o painel de bloqueio ou de ataque que o gerou
+        if (kind === 'result' && from) fight.corner = from;
         minimized = false;
         document.body.appendChild(shade);
         document.body.appendChild(root);
@@ -787,11 +795,12 @@ const BT = (function () {
         }
     }
 
-    // Recolher o painel de bloqueio para olhar a mesa: o ataque continua esperando
+    // Recolher o painel para olhar a mesa: o ataque do bot continua esperando, o meu fica montado.
+    // Ao voltar, o painel reaparece no mesmo canto, com o que ja estava escolhido.
     function minimize() {
-        if (!fight || fight.kind !== 'block') return;
+        if (!fight || fight.kind === 'result') return;
         minimized = true;
-        dismissed = fight.combat.id;
+        if (fight.kind === 'block') dismissed = fight.combat.id;
         fight.root.hidden = true;
         fight.shade.hidden = true;
         paintDock();
@@ -881,8 +890,71 @@ const BT = (function () {
         root.setAttribute('aria-label', fight.kind === 'block' ? 'Bloqueio' : fight.kind === 'attack' ? 'Declarar ataque' : 'Resultado do combate');
     }
 
-    // No computador o painel fica no canto que menos cobre o meu assento e o do outro lado do combate
-    // (numa mesa de 4 o meu assento pode estar bem embaixo, a direita). Escolhe uma vez, ao abrir.
+    // ---- o canto do painel de combate (computador)
+    // O painel cobre um pedaco da mesa; o canto e o que cobre menos do que o jogador precisa ver agora.
+    // Numa mesa de 2 os assentos tem a largura toda e as cartas ficam a esquerda: sobra o lado direito,
+    // em cima (sobre o campo vazio do bot) ou embaixo (sobre as minhas zonas e a ponta da mao). Pesa
+    // mais cobrir os atacantes, depois as cartas dos dois lados do combate, a mao, as zonas e as faixas.
+    // Quem mudar o painel de canto pelos botoes do cabecalho fica com esse canto ate o fim da partida
+    // (vale para recolher e voltar, para o proximo painel e para recarregar a pagina).
+    function cornerKey() {
+        return 'bt-corner-' + gameId;
+    }
+
+    function savedCorner() {
+        try {
+            const raw = sessionStorage.getItem(cornerKey());
+            if (raw === null) return null;
+            const parts = raw.split('|');
+            return [parts[0] === 'is-left' ? 'is-left' : '', parts[1] === 'is-top' ? 'is-top' : ''];
+        } catch (err) { return null; }
+    }
+
+    function fightCover(corner) {
+        const root = fight.root;
+        const last = fight.last || {};
+        const other = fight.kind === 'block' ? Number(fight.combat.attacker_seat)
+            : fight.kind === 'attack' ? Number(fight.target)
+                : (Number(last.attacker_seat) === mySeat ? Number(last.defender_seat) : Number(last.attacker_seat));
+        const key = new Set(fight.kind === 'block' ? fight.combat.attackers.map(item => item.id)
+            : fight.kind === 'attack' ? Object.keys(fight.units || {}) : []);
+        const items = [];
+        const add = (el, weight) => {
+            if (el && el.getClientRects().length) items.push({ rect: el.getBoundingClientRect(), weight });
+        };
+        gameState.players.forEach(player => {
+            const seat = player.seat_position;
+            const area = document.getElementById(`playerArea-${seat}`);
+            if (!area || !area.getClientRects().length) return;
+            const party = seat === mySeat || seat === other;
+            area.querySelectorAll('.player-battlefield .card').forEach(card => add(card, key.has(card.dataset.id) ? 12 : party ? 5 : 2));
+            // da faixa do jogador o que nao pode sumir e o nome e a vida; os contadores da ponta pesam pouco
+            add(area.querySelector('.player-header'), 0.3);
+            area.querySelectorAll('.player-header .player-info, .player-header .life, .player-header .life-down, .player-header .life-up').forEach(el => add(el, party ? 8 : 3));
+        });
+        document.querySelectorAll('#myHand .card').forEach(card => add(card, 3));
+        add(document.querySelector('.my-zones-row'), 1.5);
+        const width = root.offsetWidth || 456;
+        const height = Math.max(root.offsetHeight || 0, 320);
+        const left = corner[0] === 'is-left' ? 12 : window.innerWidth - 12 - width;
+        const top = corner[1] === 'is-top' ? 112 : window.innerHeight - 12 - height;
+        // as cartas entram no campo pela esquerda: um painel desse lado tapa as proximas que chegarem
+        const growth = corner[0] === 'is-left' ? 40000 : 0;
+        return growth + items.reduce((sum, item) => sum + item.weight
+            * Math.max(0, Math.min(left + width, item.rect.right) - Math.max(left, item.rect.left))
+            * Math.max(0, Math.min(top + height, item.rect.bottom) - Math.max(top, item.rect.top)), 0);
+    }
+
+    function bestCorner() {
+        let best = null;
+        // (na ordem de preferencia quando empata: embaixo a direita, em cima a direita, e os da esquerda)
+        [['', ''], ['', 'is-top'], ['is-left', ''], ['is-left', 'is-top']].forEach(corner => {
+            const cover = fightCover(corner);
+            if (!best || cover < best.cover - 1500) best = { corner, cover };
+        });
+        return best.corner;
+    }
+
     function placeFight(sheet) {
         const root = fight.root;
         if (sheet) {
@@ -890,28 +962,31 @@ const BT = (function () {
             return;
         }
         if (fight.corner === undefined) {
-            const last = fight.last || {};
-            const other = fight.kind === 'block' ? Number(fight.combat.attacker_seat)
-                : fight.kind === 'attack' ? Number(fight.target)
-                    : (Number(last.attacker_seat) === mySeat ? Number(last.defender_seat) : Number(last.attacker_seat));
-            const areas = [mySeat, other].map(seat => document.getElementById(`playerArea-${seat}`))
-                .filter(el => el && el.getClientRects().length).map(el => el.getBoundingClientRect());
-            const width = root.offsetWidth || 456;
-            const height = Math.max(root.offsetHeight || 0, 420);
-            const covered = (left, top) => areas.reduce((sum, rect) => sum
-                + Math.max(0, Math.min(left + width, rect.right) - Math.max(left, rect.left))
-                * Math.max(0, Math.min(top + height, rect.bottom) - Math.max(top, rect.top)), 0);
-            const xs = { '': window.innerWidth - 12 - width, 'is-left': 12 };
-            const ys = { '': window.innerHeight - 12 - height, 'is-top': 112 };
-            let best = null;
-            [['', ''], ['is-left', ''], ['', 'is-top'], ['is-left', 'is-top']].forEach(corner => {
-                const area = covered(xs[corner[0]], ys[corner[1]]);
-                if (!best || area < best.area - 2000) best = { corner, area };
-            });
-            fight.corner = best.corner;
+            const saved = savedCorner();
+            fight.corner = saved || bestCorner();
+            fight.cornerBy = saved ? 'saved' : 'auto';
         }
         root.classList.toggle('is-left', fight.corner[0] === 'is-left');
         root.classList.toggle('is-top', fight.corner[1] === 'is-top');
+    }
+
+    // Botoes do cabecalho: passar o painel para o outro lado, ou para cima/baixo
+    function moveCorner(axis) {
+        if (!fight || sheetMode()) return;
+        const corner = (fight.corner || ['', '']).slice();
+        if (axis === 'side') corner[0] = corner[0] ? '' : 'is-left';
+        else corner[1] = corner[1] ? '' : 'is-top';
+        fight.corner = corner;
+        fight.cornerBy = 'hand';
+        try { sessionStorage.setItem(cornerKey(), corner.join('|')); } catch (err) {}
+        placeFight(false);
+    }
+
+    function cornerTools() {
+        return `<span class="bt-tools">
+                <button type="button" class="bt-x is-tool" data-act="side" aria-label="Passar o painel para o outro lado da tela" title="Passar o painel para o outro lado da tela (a mesa lembra o canto)">${UI.icon('arrows-left-right')}</button>
+                <button type="button" class="bt-x is-tool" data-act="rise" aria-label="Passar o painel para cima ou para baixo" title="Passar o painel para cima ou para baixo (a mesa lembra o canto)">${UI.icon('arrows-down-up')}</button>
+            </span>`;
     }
 
     // Selo nas cartas do campo enquanto o painel esta aberto: quem bloqueia e quem vai atacar
@@ -1076,6 +1151,7 @@ const BT = (function () {
             <div class="bt-head">
                 ${attackerPlayer ? avatarHtml(attackerPlayer, 'md') : ''}
                 <div class="bt-title"><div class="bt-kicker">Ataque do bot</div><h3>${esc(combat.attacker_name || 'O bot')} ataca você com ${plural(view.attackers.length, 'criatura', 'criaturas')}</h3></div>
+                ${cornerTools()}
                 <button type="button" class="bt-x" data-act="min" aria-label="Recolher para olhar a mesa" title="Recolher para olhar a mesa (o ataque continua esperando)">${UI.icon('minus')}</button>
             </div>
             <div class="bt-body">
@@ -1183,7 +1259,8 @@ const BT = (function () {
             <div class="bt-head">
                 ${target ? avatarHtml(target, 'md') : ''}
                 <div class="bt-title"><div class="bt-kicker">Seu ataque</div><h3>Atacar ${esc(target ? target.nickname : 'o bot')}</h3></div>
-                <button type="button" class="bt-x" data-act="close" aria-label="Fechar">${UI.icon('x')}</button>
+                ${cornerTools()}
+                <button type="button" class="bt-x" data-act="min" aria-label="Recolher para olhar a mesa" title="Recolher para olhar a mesa (o ataque fica montado)">${UI.icon('minus')}</button>
             </div>
             <div class="bt-body">
                 ${targetsHtml}
@@ -1324,6 +1401,7 @@ const BT = (function () {
             <div class="bt-head">
                 ${defender ? avatarHtml(iAttacked ? defender : (findPlayerBySeat(Number(last.attacker_seat)) || defender), 'md') : ''}
                 <div class="bt-title"><div class="bt-kicker">Combate resolvido · turno ${Number(last.turn) || 0}</div><h3>${esc(title)}</h3></div>
+                ${cornerTools()}
                 <button type="button" class="bt-x" data-act="close" aria-label="Fechar">${UI.icon('x')}</button>
             </div>
             <div class="bt-body">
@@ -1368,6 +1446,7 @@ const BT = (function () {
         const id = el.dataset.id;
         if (act === 'close') { closeFight(); return; }
         if (act === 'min') { minimize(); return; }
+        if (act === 'side' || act === 'rise') { moveCorner(act); return; }
         if (act === 'edit') fight.editing = fight.editing === id ? null : id;
         else if (act === 'pt') changePt(el.closest('.bt-edit').dataset.id, el.dataset.which, Number(el.dataset.step));
         else if (act === 'pt-reset') delete fight.pt[id];
@@ -1734,7 +1813,7 @@ const BT = (function () {
             e.preventDefault();
             e.stopPropagation();
             if (botsBox) closeBots();
-            else if (fight.kind === 'block') minimize();
+            else if (fight.kind !== 'result') minimize();
             else closeFight();
             return;
         }
@@ -1778,5 +1857,5 @@ const BT = (function () {
         };
     }
 
-    return { openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }) };
+    return { openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();

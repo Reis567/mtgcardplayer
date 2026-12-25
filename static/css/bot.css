@@ -106,6 +106,12 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
     color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506;
 }
 .bt-x:hover { background: #3a3e4a; }
+/* mudar o painel de canto: dois botoes pequenos, so no computador */
+.bt-tools { display: inline-flex; gap: 4px; flex: none; align-self: flex-start; }
+.bt-x.is-tool { width: 26px; height: 32px; color: var(--bone-2); background: transparent; border-color: #3a3f4a; box-shadow: none; }
+.bt-x.is-tool:hover { color: var(--bone); background: #2a2d36; }
+.bt-panel.is-sheet .bt-tools, .bt-panel.is-bots .bt-tools { display: none; }
+.bt-btn.is-kept b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; font-size: .7rem; color: #111216; background: var(--w); border-radius: 6px; }
 .bt-x .icon { width: 13px; height: 13px; }
 .bt-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 10px; }
 .bt-body > * + * { margin-top: 9px; }
