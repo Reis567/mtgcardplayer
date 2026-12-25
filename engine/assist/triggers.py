@@ -514,6 +514,10 @@ def read_triggers(name, type_line, oracle_text):
                        'just_gone': fields['event'] in (DIES_SELF, GRAVE_SELF),
                        'event_amount': fields['event'] in _HAS_AMOUNT}
                 read = E.read(effect_text, **how)
+                if fields['event'] in (DIES_SELF, LEAVES_SELF, GRAVE_SELF):
+                    # "for each +1/+1 counter on it": quantos ela tinha ao sair, que o lembrete guarda
+                    read = dict(read, effects=[E.replace(effect, per='had:' + effect.per[8:]) if effect.per.startswith('counter:')
+                                               else effect for effect in read['effects']])
                 if fields['event'] in _GONE and any(E.needs_field(effect) for effect in read['effects']):
                     read = dict(read, effects=[], conditional=False)     # a carta ja nao esta no campo quando dispara
                 modes = E.read_modes(effect_text, [item.text for item in every[place + 1:]], **how)

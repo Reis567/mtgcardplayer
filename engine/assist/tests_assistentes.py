@@ -349,6 +349,32 @@ CARDS = {
         'This land enters tapped unless you control a Forest.\n{T}: Add {G}.\n{2}{G}{G}, {T}: Add six {G}. Spend this mana only to cast creature spells or activate abilities of creatures.', ''),
     'Lotus Cobra': ('Creature \u2014 Snake',
         'Landfall \u2014 Whenever a land you control enters, add one mana of any color.', ''),
+    'Hardened Scales': ('Enchantment',
+        'If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.', ''),
+    'Doubling Season': ('Enchantment',
+        'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.', ''),
+    'Vorinclex, Monstrous Raider': ('Legendary Creature \u2014 Phyrexian Praetor',
+        'Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.', ''),
+    'Winding Constrictor': ('Creature \u2014 Snake',
+        'If one or more counters would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are put on that permanent instead.\nIf you would get one or more counters, you get that many plus one of each of those kinds of counters instead.', ''),
+    'Primal Vigor': ('Enchantment',
+        'If one or more tokens would be created, twice that many of those tokens are created instead.\nIf one or more +1/+1 counters would be put on a creature, twice that many +1/+1 counters are put on that creature instead.', ''),
+    'Steel Overseer': ('Artifact Creature \u2014 Construct',
+        '{T}: Put a +1/+1 counter on each artifact creature you control.', ''),
+    'Kalonian Hydra': ('Creature \u2014 Hydra',
+        'Trample\nThis creature enters with four +1/+1 counters on it.\nWhenever this creature attacks, double the number of +1/+1 counters on each creature you control.', ''),
+    'Fynn, the Fangbearer': ('Legendary Creature \u2014 Human Warrior',
+        'Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\nWhenever a creature you control with deathtouch deals combat damage to a player, that player gets two poison counters. (A player with ten or more poison counters loses the game.)', ''),
+    'Assemble the Legion': ('Enchantment',
+        'At the beginning of your upkeep, put a muster counter on this enchantment. Then create a 1/1 red and white Soldier creature token with haste for each muster counter on this enchantment.', ''),
+    'Arixmethes, Slumbering Isle': ('Legendary Creature \u2014 Kraken',
+        "Arixmethes enters tapped with five slumber counters on it.\nAs long as Arixmethes has a slumber counter on it, it's a land. (It's not a creature.)\nWhenever you cast a spell, you may remove a slumber counter from Arixmethes.\n{T}: Add {G}{U}.", ''),
+    'Toxrill, the Corrosive': ('Legendary Creature \u2014 Slug Horror',
+        "At the beginning of each end step, put a slime counter on each creature you don't control.\nCreatures you don't control get -1/-1 for each slime counter on them.\nWhenever a creature you don't control with a slime counter on it dies, create a 1/1 black Slug creature token.\n{U}{B}, Sacrifice a Slug: Draw a card.", ''),
+    "Lae'zel, Vlaakith's Champion": ('Legendary Creature \u2014 Gith Warrior',
+        'If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background (You can have a Background as a second commander.)', ''),
+    'Archfiend of Ifnir': ('Creature \u2014 Demon',
+        'Flying\nWhenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control.\nCycling {2} ({2}, Discard this card: Draw a card.)', ''),
 }
 
 
@@ -571,7 +597,6 @@ class EffectReadingTests(SimpleTestCase):
     def test_o_que_nao_e_so_efeito_simples_nao_e_lido(self):
         for text in (
             'Draw a card. If it entered from your library, draw two cards instead.',
-            'Put a +1/+1 counter on each creature an opponent controls.',
             'Put a +1/+1 counter on target attacking creature.',     # a mesa nao sabe quem ataca
             'Destroy target creature with flying.',
             'Destroy target spell.',
@@ -864,7 +889,8 @@ class EffectReadingTests(SimpleTestCase):
 
     def test_contador_da_propria_carta_que_ja_saiu_do_campo(self):
         (dies,) = [item for item in triggers('Hangarback Walker') if item.event == T.DIES_SELF]
-        self.assertEqual(dies.effects, ())
+        (thopters,) = dies.effects          # quantos ela tinha ao morrer: o lembrete guarda
+        self.assertEqual((thopters.kind, thopters.per), (E.TOKEN, 'had:+1/+1'))
 
     def test_it_e_a_carta_do_acontecimento(self):
         henge = triggers('The Great Henge')[0]
@@ -988,6 +1014,24 @@ class EffectReadingTests(SimpleTestCase):
         for text in ('Add {C}. If ~ has a luck counter on it, instead add one mana of any color.',
                      'Add an amount of {G} equal to ~\'s power.', 'Add five mana in any combination of colors.'):
             self.assertEqual(self.read(text), [], text)
+
+
+    # ---- marcadores em muitas, em jogador, e o que vem depois
+    def test_marcador_em_cada_e_em_jogador(self):
+        def one(effect):
+            return effect.kind, effect.aim, effect.dest
+        self.assertEqual(one(abilities('Steel Overseer')[0].effects[0]), (E.COUNTER_EACH, 'target artifact creature you control', ''))
+        self.assertEqual(one(triggers('Kalonian Hydra')[0].effects[0]), (E.COUNTER_EACH, 'target creature you control', 'double'))
+        self.assertEqual(one(triggers('Toxrill, the Corrosive')[0].effects[0]), (E.COUNTER_EACH, 'target creature an opponent controls', ''))
+        legion = triggers('Assemble the Legion')[0].effects
+        self.assertEqual([(item.kind, item.per) for item in legion], [(E.COUNTER, ''), (E.TOKEN, 'counter:muster')])
+        got = E.read('That player gets two poison counters.', that_player=True)['effects']
+        self.assertEqual([(item.kind, item.amount, item.word, item.who) for item in got], [(E.PLAYER_COUNTER, 2, 'poison', 'that')])
+        got = E.read('Put a +1/+1 counter on each creature you control. Those creatures gain vigilance until end of turn.')['effects']
+        self.assertEqual([(item.kind, item.aim, item.words) for item in got],
+                         [(E.COUNTER_EACH, '', ()), (E.PUMP, 'target creature you control', ('vigilance',))])
+        # "for each" depois de "and": vale para os dois lados? continua texto
+        self.assertEqual(self.read('Each opponent loses 1 life and you gain 1 life for each creature you control.'), [])
 
 
 class TriggerReadingTests(SimpleTestCase):
@@ -1316,3 +1360,27 @@ class CounterReadingTests(SimpleTestCase):
         self.assertEqual(K.proliferate_kinds({'+1/+1': 2, 'marker-red': 1, 'charge': 0, 'loyalty': 4}), ['+1/+1', 'loyalty'])
         self.assertEqual(K.proliferate_kinds({}), [])
         self.assertEqual(K.proliferate_kinds(None), [])
+
+    def test_efeitos_que_mudam_a_quantidade(self):
+        def boosts(name):
+            type_line, text, _ = CARDS[name]
+            return [(item.how, item.counter, item.aim, item.by, item.players) for item in K.read_boosts(name, type_line, text)]
+        self.assertEqual(boosts('Hardened Scales'), [('plus', '+1/+1', 'target creature you control', '', '')])
+        self.assertEqual(boosts('Doubling Season'), [('twice', '', 'target permanent you control', '', '')])
+        self.assertEqual(boosts('Primal Vigor'), [('twice', '+1/+1', 'target creature', '', '')])
+        self.assertEqual(boosts('Vorinclex, Monstrous Raider'),
+                         [('twice', '', 'target permanent', 'you', 'any'), ('half', '', 'target permanent', 'opponent', 'any')])
+        self.assertEqual(boosts('Winding Constrictor'),
+                         [('plus', '', 'target artifact or creature you control', '', ''), ('plus', '', '', '', 'me')])
+        self.assertEqual(boosts("Lae'zel, Vlaakith's Champion"), [('plus', '', 'target creature or planeswalker you control', 'you', 'me')])
+        self.assertEqual(boosts('Sol Ring'), [])
+
+    def test_a_ordem_dos_efeitos(self):
+        self.assertEqual(K.boosted(1, ['plus', 'twice']), 4)              # soma antes de dobrar
+        self.assertEqual(K.boosted(1, ['twice', 'plus'], bad=True), 3)    # -1/-1: dobra antes
+        self.assertEqual(K.boosted(3, ['half']), 1)
+        self.assertIsNone(K.boosted(3, ['half', 'twice']))                # quem escolhe e o jogador
+
+    def test_entra_virada_com_marcadores(self):
+        (slumber,) = [item for item in suggestions('Arixmethes, Slumbering Isle') if item.when == K.ENTERS]
+        self.assertEqual((slumber.counter, slumber.amount), ('slumber', 5))

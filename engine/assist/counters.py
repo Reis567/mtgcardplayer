@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
+from .aims import read_aim
 from .effects import COUNTER_KIND, counter_name
 from .reader import NUMBER, front_types, lines, number, subtypes
 
@@ -27,10 +28,10 @@ MAIN = 'main1'             # no comeco da fase principal de quem controla (Saga)
 ANYTIME = 'anytime'        # so pelo menu da carta (subir de nivel)
 
 _ENTERS_WITH = re.compile(
-    r'^~ enters(?: the battlefield)? with (%s|X|a number of) %s counters? on (?:it|him|her|them)'
+    r'^~ enters(?: the battlefield)?(?: tapped)? with (%s|X|a number of) %s counters? on (?:it|him|her|them)'
     r'(\.| for each [^.]+\.| if [^.]+\.|, where X is [^.]+\.| equal to [^.]+\.)$'
     % (NUMBER, COUNTER_KIND))
-_ENTERS_EXTRA = re.compile(r'^~ enters(?: the battlefield)? with [^.]*\bcounters?\b')
+_ENTERS_EXTRA = re.compile(r'^~ enters(?: the battlefield)?(?: tapped)? with [^.]*\bcounters?\b')
 _KEYWORD_ENTERS = {
     'Modular': '+1/+1', 'Fading': 'fade', 'Vanishing': 'time', 'Graft': '+1/+1',
 }
@@ -146,6 +147,79 @@ def saga_chapters(name, type_line, oracle_text):
     return dict(_saga_chapters(name, type_line, oracle_text))
 
 
+# ---------------------------------------------------------------- "um marcador a mais", "o dobro"
+@dataclass(frozen=True)
+class Boost:
+    """Hardened Scales, Doubling Season...: muda quantos marcadores sao postos."""
+    how: str               # 'plus' (mais um), 'twice' (o dobro) ou 'half' (metade, para baixo)
+    counter: str = ''      # so deste tipo ('' = qualquer)
+    aim: str = ''          # em que permanente ("target creature you control"); '' = nenhuma
+    by: str = ''           # 'you' = so os que voce poe; 'opponent' = so os que um oponente poe
+    players: str = ''      # 'me' = tambem nos seus; 'any' = tambem nos de qualquer jogador
+
+
+_HOW = {'twice that many': 'twice', 'that many plus one': 'plus', 'half that many': 'half'}
+_BOOST_PUT = re.compile(
+    r'If one or more (\+1/\+1 )?counters would be put on (.+?), (twice that many|that many plus one)'
+    r'(?: \+1/\+1| of each of those kinds of)? counters are put on (?:it|that creature|that permanent) instead\.')
+_BOOST_WHO = re.compile(
+    r'If (an effect|you|an opponent) would put one or more counters on (.+?), (?:it puts|put|they put) '
+    r'(twice that many|that many plus one|half that many)(?: of (?:those|each of those kinds of))?(?: counters)? on that permanent'
+    r'(?: or player)? instead(, rounded down)?\.')
+_BOOST_ME = re.compile(r'If you would get one or more counters, you get (twice that many|that many plus one) of each of those kinds of counters instead\.')
+_BY = {'an effect': '', 'you': 'you', 'an opponent': 'opponent'}
+
+
+def _boost_aim(text):
+    """'an artifact or creature you control' -> ('target artifact or creature you control', jogadores)."""
+    players = ''
+    if text == 'a permanent or player':
+        return 'target permanent', 'any'
+    if text.endswith(' or on yourself'):
+        text, players = text[:-len(' or on yourself')], 'me'
+    other = text.startswith('another ')
+    text = re.sub(r'^(?:another|an?) ', '', text)
+    aim = '%starget %s' % ('another ' if other else '', text)
+    return (aim if read_aim(aim) is not None else ''), players
+
+
+@lru_cache(maxsize=4096)
+def read_boosts(name, type_line, oracle_text):
+    """Efeitos da face que mudam a quantidade de marcadores postos. So a linha inteira conhecida."""
+    found = []
+    if 'counters' not in (oracle_text or ''):
+        return ()
+    for line in lines(oracle_text, name):
+        if line.level or line.gated or line.chapters:
+            continue
+        match = _BOOST_PUT.fullmatch(line.text)
+        if match:
+            aim, players = _boost_aim(match.group(2))
+            if aim:
+                found.append(Boost(_HOW[match.group(3)], '+1/+1' if match.group(1) else '', aim, '', players))
+            continue
+        match = _BOOST_WHO.fullmatch(line.text)
+        if match:
+            aim, players = _boost_aim(match.group(2))
+            if aim:
+                found.append(Boost(_HOW[match.group(3)], '', aim, _BY[match.group(1)], players))
+            continue
+        match = _BOOST_ME.fullmatch(line.text)
+        if match:
+            found.append(Boost(_HOW[match.group(1)], '', '', '', 'me'))
+    return tuple(found)
+
+
+def boosted(amount, hows, bad=False):
+    """`amount` marcadores depois dos efeitos `hows`. Quem controla a permanente escolhe a ordem: somar antes de
+    dobrar da mais, e e o que ele quer, menos num marcador ruim (`bad`: -1/-1), em que dobra primeiro.
+    None: ha metade junto com outro efeito, e a mesa nao escolhe a ordem pelo jogador."""
+    if 'half' in hows:
+        return None if len(set(hows)) > 1 else amount // (2 ** len(hows))
+    plus, twice = hows.count('plus'), 2 ** hows.count('twice')
+    return amount * twice + plus if bad else (amount + plus) * twice
+
+
 # ---------------------------------------------------------------- proliferar
 PLAYER_KINDS = (
     ('poison', 'veneno'), ('energy', 'energia'), ('experience', 'experiência'), ('rad', 'radiação'),
@@ -166,5 +240,5 @@ def proliferate_kinds(counters):
     return sorted(out)
 
 
-__all__ = ['Suggestion', 'read_counters', 'saga_chapters', 'unread_enters', 'proliferate_kinds', 'PLAYER_KINDS',
+__all__ = ['Boost', 'read_boosts', 'boosted', 'Suggestion', 'read_counters', 'saga_chapters', 'unread_enters', 'proliferate_kinds', 'PLAYER_KINDS',
            'ENTERS', 'UPKEEP', 'MAIN', 'ANYTIME']

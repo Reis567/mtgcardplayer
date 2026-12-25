@@ -1666,6 +1666,68 @@ class ManaEffectTests(AssistentesBase):
         self.assertEqual(self.pool(), {'U': 1})
 
 
+class BoostedCounterTests(AssistentesBase):
+    """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
+
+    def apply(self, item, gp=None, **extra):
+        return self.act(gp or self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), **extra})
+
+    def grow(self, target, *others):
+        for name in others:
+            self.permanent(self.a, name)
+        self.act(self.a, 'change_life', {'target_seat': self.a.seat_position, 'delta': 1})
+        item = next(row for row in self.reminders() if row['name'] == "Ajani's Pridemate")
+        result = self.apply(item)
+        self.assertTrue(result['success'], result)
+        return self.counters(target).get('+1/+1', 0), result['told']
+
+    def test_hardened_scales_poe_dois_e_avisa(self):
+        cat = self.permanent(self.a, "Ajani's Pridemate")
+        self.permanent(self.b, 'Hardened Scales')        # a do outro nao conta para a minha
+        self.assertEqual(self.grow(cat, 'Hardened Scales'), (2, ['Hardened Scales: 1 marcador virou 2']))
+
+    def test_soma_antes_de_dobrar(self):
+        cat = self.permanent(self.a, "Ajani's Pridemate")
+        self.assertEqual(self.grow(cat, 'Hardened Scales', 'Doubling Season')[0], 4)
+
+    def test_metade_de_um_oponente_sozinha_e_misturada(self):
+        cat = self.permanent(self.a, "Ajani's Pridemate")
+        self.permanent(self.b, 'Vorinclex, Monstrous Raider')
+        self.assertEqual(self.grow(cat)[0], 0)
+        count, told = self.grow(cat, 'Hardened Scales')
+        self.assertEqual(count, 1)
+        self.assertIn('confira', told[0])
+
+    def test_steel_overseer_e_um_desfazer(self):
+        boss = self.permanent(self.a, 'Steel Overseer')
+        walker = self.permanent(self.a, 'Hangarback Walker')
+        cat = self.permanent(self.a, "Ajani's Pridemate")
+        self.assertTrue(self.activate(self.a, boss, self.ability(self.a, boss))['success'])
+        self.assertEqual([self.counters(item).get('+1/+1', 0) for item in (boss, walker, cat)], [1, 1, 0])
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual([self.counters(item).get('+1/+1', 0) for item in (boss, walker, cat)], [0, 0, 0])
+
+    def test_marcador_posto_pelo_assistente_dispara_gatilho_de_marcador(self):
+        witness = self.permanent(self.a, 'Evolution Witness')
+        self.lands(self.a, 'Forest', 2)
+        self.assertTrue(self.activate(self.a, witness, self.ability(self.a, witness))['success'])
+        self.assertEqual(self.counters(witness)['+1/+1'], 2)
+        self.assertEqual([item['name'] for item in self.reminders()], ['Evolution Witness'])
+
+    def test_hangarback_morre_com_tres(self):
+        walker = self.permanent(self.a, 'Hangarback Walker', counters={'+1/+1': 3})
+        self.act(self.a, 'move_card', {'object_id': str(walker.id), 'zone': 'graveyard'})
+        (item,) = self.reminders()
+        self.assertTrue(self.apply(item)['success'])
+        self.assertEqual(GameObject.objects.filter(game=self.game, token_name='Thopter', zone='battlefield').count(), 3)
+
+    def test_proliferar_conta_os_efeitos_da_mesa(self):
+        cat = self.permanent(self.a, "Ajani's Pridemate", counters={'+1/+1': 1})
+        self.permanent(self.a, 'Doubling Season')
+        self.assertTrue(self.act(self.a, 'proliferate', {'key': self.new_key(), 'objects': [str(cat.id)]})['success'])
+        self.assertEqual(self.counters(cat)['+1/+1'], 3)
+
+
 class UntilEndOfTurnTests(AssistentesBase):
     """Bonus e palavras-chave ate o fim do turno: etiqueta que vence sozinha."""
 

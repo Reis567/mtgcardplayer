@@ -69,6 +69,7 @@ PUT = 'put'              # carta da propria mao para o campo (`dest`: 'battlefie
 SACRIFICE = 'sacrifice'  # sacrifica a permanente escolhida
 ATTACH = 'attach'        # anexa a propria permanente a carta escolhida
 SURVEIL = 'surveil'      # a tela abre a janela: topo ou cemiterio
+PLAYER_COUNTER = 'player_counter'    # marcador em jogador: `word` 'poison' ou 'rad'; `who` escolhido ou `dest` ('each', 'each_opp')
 PEOPLE = 'people'        # cada jogador (`dest`: 'each', 'each_opp' ou 'me') ou o escolhido (`who`) faz `word`: 'draw', 'mill',
                          # 'discard', 'sacrifice' (uma permanente `aim`, a escolha dele) ou 'exile_grave'
 THIS_IN_GRAVE = 'this card from your graveyard'    # `aim` da propria carta que acabou de ir para o cemiterio
@@ -455,6 +456,27 @@ def _people_give(match):
                   **_GROUPS[match.group(1).lower()])
 
 
+def _counter_each(match):
+    """"Put a +1/+1 counter on each artifact creature you control", "double the number of ... on each creature"."""
+    side = 'you control' if match.group('side') == 'you control' else 'an opponent controls'
+    aim = '%starget %s %s' % ('another ' if match.group('other') else '', match.group('what'), side)
+    if read_aim(aim) is None:
+        return None
+    double = 'n' not in match.re.groupindex
+    return Effect(COUNTER_EACH, 1 if double else number(match.group('n')), counter=match.group('kind').lower(), word='all', aim=aim,
+                  dest='double' if double else '')
+
+
+def _counter_chosen(match):
+    """"Put a +1/+1 counter on a creature you control": escolha entre as proprias, sem "target"."""
+    aim = '%starget %s you control' % ('another ' if match.group(3).lower() == 'another' else '', match.group(4))
+    return Effect(COUNTER_ON, _n(match), counter=match.group(2).lower(), aim=aim) if read_aim(aim) is not None else None
+
+
+def _player_counter(match):
+    return Effect(PLAYER_COUNTER, number(match.group(2)), word=match.group(3).lower(), **_GROUPS[match.group(1).lower()])
+
+
 def _patterns(target):
     return (
         (re.compile(r'destroy %s' % _AT, re.I), _aimed(DESTROY)),
@@ -523,6 +545,11 @@ def _patterns(target):
         (re.compile(r'(?i:put) (%s) %s counters? on each (other )?(creature|[A-Z][a-z]+) you control' % (NUMBER, COUNTER_KIND)),
          lambda m: Effect(COUNTER_EACH, _n(m), counter=m.group(2).lower(),
                           word=('other ' if m.group(3) else '') + m.group(4))),
+        (re.compile(r"(?i:put) (?P<n>%s) (?P<kind>%s) counters? on each (?P<other>other )?(?P<what>[A-Za-z -]+?) (?P<side>you control|you don't control|your opponents control|an opponent controls)"
+                    % (NUMBER, COUNTER_KIND)), _counter_each),
+        (re.compile(r'(?i:double) the number of (?P<kind>%s) counters on each (?P<other>other )?(?P<what>[A-Za-z -]+?) (?P<side>you control)' % COUNTER_KIND), _counter_each),
+        (re.compile(r'put (%s) %s counters? on %s you control' % (NUMBER, COUNTER_KIND, _CHOSEN)), _counter_chosen),
+        (re.compile(r'(target player|target opponent|each opponent|each player) gets? (%s) (poison|rad) counters?' % NUMBER, re.I), _player_counter),
         (re.compile(r'Level (\d+)'), lambda m: Effect(LEVEL, int(m.group(1)))),
         (re.compile(r'proliferate', re.I), lambda m: Effect(PROLIFERATE, 1)),
         (re.compile(r'sacrifice %s' % target, re.I), lambda m: Effect(SAC_SELF, 1)),
@@ -533,7 +560,9 @@ def _patterns(target):
         (re.compile(r'discard (%s) cards?' % NUMBER, re.I), lambda m: Effect(DISCARD, _n(m))),
         (re.compile(r'you become the monarch', re.I), lambda m: Effect(MONARCH, 1)),
         (_ENERGY, lambda m: Effect(NAMED, m.group(1).count('{E}'), word='energy')),
-        (re.compile(r'you get an experience counter', re.I), lambda m: Effect(NAMED, 1, word='experience')),
+        (re.compile(r'you get (%s) (experience|rad) counters?' % NUMBER, re.I), lambda m: Effect(NAMED, _n(m), word=m.group(2).lower())),
+        (re.compile(r'%s deals (\d+) damage to each opponent' % target, re.I), lambda m: Effect(OPP_LOSE, int(m.group(1)), word='damage')),
+        (re.compile(r'untap %s' % target, re.I), lambda m: Effect(UNTAP_SELF, 1)),
         (re.compile(r'(?:you )?draw (%s) cards?' % NUMBER, re.I), lambda m: Effect(DRAW, _n(m))),
         (re.compile(r'(?:you )?gain (\d+) life', re.I), lambda m: Effect(GAIN, int(m.group(1)))),
         (re.compile(r'(?:you )?lose (\d+) life', re.I), lambda m: Effect(LOSE, int(m.group(1)))),
@@ -597,12 +626,14 @@ _PLAY_EXILED = (
 _THAT_PLAYER = (
     (re.compile(r'(that player|they) %s' % _DOES, re.I), _people),
     (re.compile(r'(that player|they) %s' % _GIVES, re.I), _people_give),
+    (re.compile(r'(that player|they) gets? (%s) (poison|rad) counters?' % NUMBER, re.I), _player_counter),
     (re.compile(r'(?:that player|they) loses? (\d+) life', re.I), lambda m: Effect(PLAYER_LOSE, int(m.group(1)), who=THAT_PLAYER)),
     (re.compile(r'~ deals (\d+) damage to that player', re.I),
      lambda m: Effect(PLAYER_LOSE, int(m.group(1)), word='damage', who=THAT_PLAYER)),
 )
 _AND = re.compile(r',? and |, then |, ')
 _MAY = re.compile(r'^you may ', re.I)
+_THEN = re.compile(r'^Then (?=[a-z~])')
 _IF = re.compile(r'^if [^,]+, ', re.I)
 
 
@@ -776,6 +807,8 @@ def per_label(per):
     if kind == 'grave':
         said = _SEARCH_KINDS.get(what, {'permanent': 'permanente'}.get(what, ''))
         return 'para cada carta%s no seu cemitério' % (' de ' + said if said else '')
+    if kind == 'had':
+        return 'para cada marcador %s que ela tinha' % counter_name(what)
     if kind == 'counter':
         return 'para cada marcador %s nesta permanente' % counter_name(what)
     if kind == 'field':
@@ -784,12 +817,12 @@ def per_label(per):
 
 
 # o que "para cada" sabe multiplicar
-_SCALES = (MANA, DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP, PEOPLE)
+_SCALES = (PLAYER_COUNTER, MANA, DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP, PEOPLE)
 _WHERE_X = re.compile(r'(.*(?<![{A-Za-z])X(?![}A-Za-z]).*?),? where X is the number of (.+)', re.S)
 _FOR_EACH = re.compile(r'(.+?) for each (.+)', re.S)
 _EQUAL = re.compile(r'(.*\b)(?:(cards)|life|(damage)) equal to the number of ([^,]+?)((?: to | and |, then ).+)?', re.S)
 _DOUBLE = re.compile(r'double the number of %s counters on (~|it)' % COUNTER_KIND, re.I)
-_THAT_MUCH = re.compile(r'\bthat (?:much (life)|many (cards))\b')
+_THAT_MUCH = re.compile(r'\bthat (?:much (life)|many (cards|(?:\+1/\+1|-1/-1|[a-z]+) counters))\b')
 
 
 def _scaled(sentence, it, that_player, event_amount):
@@ -842,10 +875,22 @@ def _scaled(sentence, it, that_player, event_amount):
     return out
 
 
+_THOSE_GET = re.compile(r'(?:Those creatures|They) %s' % _GETS, re.I)
+
+
+def _each_aim(effect):
+    """O `aim` de "cada ...": o do efeito, ou o que as palavras simples de COUNTER_EACH dizem."""
+    if effect.aim:
+        return effect.aim
+    other = effect.word.startswith('other ')
+    aim = '%starget %s you control' % ('another ' if other else '', effect.word[6:] if other else effect.word)
+    return aim if read_aim(aim) is not None else ''
+
+
 _UNTIL_FIRST = re.compile(r'Until end of turn, ([^"]+)', re.I)
 
 
-def _clauses(sentence, it='', that_player=False, event_amount=False):
+def _clauses(sentence, it='', that_player=False, event_amount=False, deep=0):
     """Uma frase -> lista de Effect, ou None se algum pedaco nao for conhecido."""
     first = _UNTIL_FIRST.fullmatch(sentence)
     if first:
@@ -863,6 +908,16 @@ def _clauses(sentence, it='', that_player=False, event_amount=False):
         right = left and _one(sentence[cut.end():], _it_after([left], it), that_player)
         if right:
             return [left, right]
+    # "create a 1/1 black and green Insect creature token, then mill a card": o "and" de dentro nao separa
+    for cut in re.finditer(r', then |,? and |, ', sentence):
+        left = _one(sentence[:cut.start()], it, that_player)
+        rest = left and sentence[cut.end():]
+        if rest:
+            then = _it_after([left], it)
+            right = (cut.group() == ', then ' and _scaled(rest, then, that_player, event_amount)) or (
+                _clauses(rest, then, that_player, event_amount, deep=deep + 1) if deep < 2 and ' for each ' not in rest else None)
+            if right:
+                return [left] + right
     parts = [part for part in _AND.split(sentence) if part.strip()]
     if len(parts) < 2 or len(parts) > 3:
         return None
@@ -914,9 +969,16 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             token['token_abilities'] = '\n'.join(part for part in (token['token_abilities'], more) if part)
             effects[-1] = replace(effects[-1], token=tuple(sorted(token.items())))
             continue
-        if effects and effects[-1].kind == PUMP and effects[-1].word == 'all' and re.fullmatch(r'Untap (?:those creatures|them)', sentence):
-            effects.append(Effect(UNTAP, 1, word='all', aim=effects[-1].aim))
-            continue
+        if effects and effects[-1].kind in (PUMP, COUNTER_EACH) and (effects[-1].kind == COUNTER_EACH or effects[-1].word == 'all'):
+            # "Untap those creatures", "Those creatures gain vigilance until end of turn": as mesmas de antes
+            same = _each_aim(effects[-1])
+            gets = _THOSE_GET.fullmatch(sentence)
+            if same and re.fullmatch(r'Untap (?:those creatures|them)', sentence):
+                effects.append(Effect(UNTAP, 1, word='all', aim=same))
+                continue
+            if same and gets and set(_gains(gets)[1]) <= set(KEYWORDS):
+                effects.append(Effect(PUMP, 1, word='all', aim=same, size=_gains(gets)[0], words=_gains(gets)[1]))
+                continue
         if effects and effects[-1].kind == MANA:
             if _MANA_KEEPS.fullmatch(sentence):
                 notes.append('a mana fica na reserva até o fim do turno')
@@ -948,6 +1010,9 @@ def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amou
             conditional = True
             notes.append('só se não for pago: \u201cunless %s\u201d' % unless.group(2))
             sentence = unless.group(1)
+        if effects and _THEN.match(sentence):
+            sentence = _THEN.sub('', sentence)
+            sentence = sentence[:1].upper() + sentence[1:]
         if position == 0 and _IF.match(sentence):
             conditional = True
             sentence = _IF.sub('', sentence)
@@ -1150,6 +1215,15 @@ def describe(effect):
         return 'desvirar esta permanente'
     if effect.kind == TRANSFORM:
         return 'transformar esta permanente'
+    if effect.kind == COUNTER_EACH and effect.aim:
+        name = counter_name(effect.counter)
+        if effect.dest == 'double':
+            return 'dobrar os marcadores %s de cada %s' % (name, aim_label(effect.aim))
+        return 'pôr %d marcador%s %s em cada %s' % (amount, '' if amount == 1 else 'es', name, aim_label(effect.aim))
+    if effect.kind == PLAYER_COUNTER:
+        whom = {'each': 'cada jogador', 'each_opp': 'cada oponente'}.get(effect.dest) or {
+            ANY_PLAYER: 'um jogador', OPPONENT: 'um oponente', THAT_PLAYER: 'aquele jogador'}.get(effect.who, 'um jogador')
+        return '%s recebe %d marcador%s de %s' % (whom, amount, '' if amount == 1 else 'es', _PLAYER_COUNTERS[effect.word])
     if effect.kind == COUNTER_EACH:
         other = effect.word.startswith('other ')
         what = effect.word[6:] if other else effect.word
@@ -1178,9 +1252,12 @@ def describe(effect):
             return 'causar %d de dano %s' % (amount, 'àquele jogador' if effect.who == THAT_PLAYER else 'a ' + whom)
         return '%s perde %d de vida' % (whom, amount)
     if effect.kind == NAMED:
-        name = {'energy': 'de energia', 'experience': 'de experiência'}.get(effect.word, effect.word)
+        name = {'energy': 'de energia', 'experience': 'de experiência', 'rad': 'de radiação'}.get(effect.word, effect.word)
         return 'ganhar %d marcador%s %s' % (amount, '' if amount == 1 else 'es', name)
     return ''
+
+
+_PLAYER_COUNTERS = {'poison': 'veneno', 'rad': 'radiação'}
 
 
 def needs_field(effect):
@@ -1221,7 +1298,7 @@ def counter_name(kind):
     return COUNTER_NAMES.get(kind, kind)
 
 
-__all__ = ['MOST_OPTIONS', 'PEOPLE', 'own_part', 'PUT', 'SACRIFICE', 'ATTACH', 'SURVEIL', 'THIS_IN_GRAVE', 'FIXED', 'COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
+__all__ = ['replace', 'PLAYER_COUNTER', 'MOST_OPTIONS', 'PEOPLE', 'own_part', 'PUT', 'SACRIFICE', 'ATTACH', 'SURVEIL', 'THIS_IN_GRAVE', 'FIXED', 'COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
            'Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',

@@ -1039,6 +1039,7 @@ const AS = (function () {
             return;
         }
         if (result.success) {
+            tellAll(result.told);
             box.key = newKey();
             box.error = '';
             request('counter_list', { object_id: box.id });     // o que ainda vale depois deste marcador
@@ -1121,9 +1122,15 @@ const AS = (function () {
         paint();
     }
 
+    // Recados do servidor depois de confirmar ("Hardened Scales: 1 marcador virou 2")
+    function tellAll(lines) {
+        if ((lines || []).length) showToast(lines.map(line => line.charAt(0).toUpperCase() + line.slice(1)).join('. ') + '.');
+    }
+
     function onProlifResult(result) {
         if (!box || box.kind !== 'prolif' || result.req !== box.req) return;
         box.busy = false;
+        if (result.success) tellAll(result.told);
         if (result.success || result.code === 'duplicate') return closeBox();
         if (result.code === 'off') return failed(result);
         box.error = result.error || 'Não foi possível proliferar.';
@@ -1278,6 +1285,7 @@ const AS = (function () {
             if (effect.kind === 'people') return effect.text.replace(/um jogador|um oponente|aquele jogador/, nick === 'Você' ? 'você' : nick);
             const amount = Number(effect.amount);
             if (effect.kind === 'player_gain') return `${nick} ganha ${amount} de vida`;
+            if (effect.kind === 'player_counter') return effect.text.replace(/um jogador|um oponente|aquele jogador/, nick);
             if (effect.word === 'damage') return `causar ${amount} de dano a ${nick === 'Você' ? 'você' : nick}`;
             return `${nick} perde ${amount} de vida`;
         }).filter(Boolean).join(' e ');
@@ -1375,7 +1383,7 @@ const AS = (function () {
             else if (choices.length > 1 || effect.who !== 'that') {
                 const picked = (remTargets[item.id] || {})[position];
                 const chosen = choices.includes(picked) ? picked : (choices.length === 1 ? choices[0] : null);
-                extra += `<div class="as-pick"><span class="ap-dim">${effect.kind === 'people' ? 'Qual jogador' : effect.kind === 'player_gain' ? 'Quem ganha' : (effect.word === 'damage' ? 'Dano em quem' : 'Quem perde')}?</span>${playerChips(choices, chosen, 'rem-target', `data-id="${esc(item.id)}" data-effect="${position}"`)}</div>`;
+                extra += `<div class="as-pick"><span class="ap-dim">${effect.kind === 'people' ? 'Qual jogador' : effect.kind === 'player_gain' ? 'Quem ganha' : effect.kind === 'player_counter' ? 'Quem recebe' : (effect.word === 'damage' ? 'Dano em quem' : 'Quem perde')}?</span>${playerChips(choices, chosen, 'rem-target', `data-id="${esc(item.id)}" data-effect="${position}"`)}</div>`;
             }
         });
         const ready = reminderTargets(item) !== null;
