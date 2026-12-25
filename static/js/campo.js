@@ -89,8 +89,9 @@ const CAMPO = (function () {
         // cheia, ou sem ganho: fica como era, com fileiras iguais e a rolagem delas
         if (h <= old + 1) { clear(field); return; }
         const need = wants(rows, h, true);
+        // a margem de dentro ja e de cada fileira antes da divisao: contada aqui de novo, a vazia tomava altura da cheia
         field.classList.add('is-campo');
-        nodes.forEach((node, index) => { node.style.flexGrow = String(Math.round(need[index])); node.style.setProperty('--campo', Math.floor(h * rows[index].part) + 'px'); });
+        nodes.forEach((node, index) => { node.style.flexGrow = String(Math.max(1, Math.round(need[index] - rows[index].pad))); node.style.setProperty('--campo', Math.floor(h * rows[index].part) + 'px'); });
     }
 
     function run() {
