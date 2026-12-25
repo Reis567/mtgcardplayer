@@ -24,6 +24,7 @@
     </section>
     {% endif %}
 
+    <div id="draft-preparing" class="panel loading" hidden>{% icon 'circle-notch' %} Preparando as coleções. Leva cerca de um minuto, só na primeira vez.</div>
     <form id="draft-new" action="{% url 'draft_create' %}" method="post">
         {% csrf_token %}
         <div class="dn">
