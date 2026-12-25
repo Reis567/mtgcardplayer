@@ -42,6 +42,8 @@ def start_game(lobby_id):
         if lobby.status != 'waiting' or not lobby.can_start():
             return {'success': False, 'error': 'Nem todos os jogadores estão prontos'}
 
+        lobby.players.filter(reserved=True).delete()   # NOITE: quem confirmou e nao chegou fica de fora
+
         # Criar jogo
         # O tipo da mesa (normal, teste...) vai para a partida: e ele que decide se ela conta
         game_instance = GameModel.objects.create(status='setup', kind=lobby.kind)

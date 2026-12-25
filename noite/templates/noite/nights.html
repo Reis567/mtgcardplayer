@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}Combinar uma noite - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/noite.css' %}">{% endblock %}
+
+{% block content %}
+<main class="page page-narrow">
+    <div class="page-head">
+        <div>
+            <a href="/lobby/" class="eyebrow">{% icon 'arrow-left' %} Mesas</a>
+            <h1>Combinar uma noite</h1>
+        </div>
+    </div>
+
+    {% if nights %}
+    <section class="panel panel-flush night-list">
+        <div class="panel-head"><h2>{% icon 'calendar' %} Marcadas</h2></div>
+        <div class="list">
+            {% for night in nights %}
+            <a class="list-item" href="{% url 'night' night.id %}">
+                <span class="grow"><strong>{{ night.when }}</strong><span class="small muted" style="display: block">{{ night.title }}, marcada por {{ night.host.nickname }}</span></span>
+                <span class="small">{{ night.going|length }} de {{ night.seats }}</span>
+                {% if night.my_choice %}<span class="chip">{% for key, label in answers %}{% if key == night.my_choice %}{{ label }}{% endif %}{% endfor %}</span>{% else %}<span class="chip chip-brass">Responder</span>{% endif %}
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    <form method="post" class="panel night-form" id="nightForm">
+        {% csrf_token %}
+        {% if error %}<p class="night-error" role="alert">{% icon 'warning-circle' %} {{ error }}</p>{% endif %}
+        <div class="field">
+            <span class="label">O que vamos jogar</span>
+            <div class="seg">
+                <label><input type="radio" name="kind" value="commander" {% if form.kind != 'draft' %}checked{% endif %}><span>Commander</span></label>
+                {% if draft_kinds %}<label><input type="radio" name="kind" value="draft" {% if form.kind == 'draft' %}checked{% endif %}><span>Draft</span></label>{% endif %}
+            </div>
+        </div>
+        <div class="night-row">
+            <div class="field"><label class="label" for="nightDay">Dia</label><input class="input" type="date" id="nightDay" name="day" value="{{ form.day }}" min="{{ today }}" required></div>
+            <div class="field"><label class="label" for="nightHour">Hora de Brasília</label><input class="input" type="time" id="nightHour" name="hour" value="{{ form.hour }}" required></div>
+            <div class="field"><label class="label" for="nightSeats">Lugares</label>
+                <select class="select" id="nightSeats" name="seats">{% for n in "2345678"|make_list %}<option value="{{ n }}" {% if form.seats == n %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+        </div>
+        {% if draft_kinds %}
+        <div class="night-row night-draft" id="nightDraft" {% if form.kind != 'draft' %}hidden{% endif %}>
+            <div class="field"><label class="label" for="draftKind">Tipo de draft</label>
+                <select class="select" id="draftKind" name="draft_kind">{% for kind, label in draft_kinds %}<option value="{{ kind }}" {% if form.draft_kind == kind %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+            <div class="field" id="draftSetField" {% if form.draft_kind != 'set' %}hidden{% endif %}><label class="label" for="draftSet">Coleção</label>
+                <select class="select" id="draftSet" name="draft_set">{% for row in draft_sets %}<option value="{{ row.code }}" {% if form.draft_set == row.code %}selected{% endif %}>{{ row.name }}</option>{% endfor %}</select></div>
+        </div>
+        {% endif %}
+        <div class="field"><label class="label" for="nightNote">Recado</label><input class="input" type="text" id="nightNote" name="note" maxlength="160" value="{{ form.note }}" placeholder="Opcional"></div>
+        <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'calendar' %} Marcar a noite</button>
+    </form>
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/noite.js' %}"></script>{% endblock %}

@@ -12,6 +12,8 @@ from django.views import View
 from accounts.models import PlayerProfile
 from accounts.views import get_current_player, parse_uuid
 from decks.models import Deck
+from noite import service as noite_service
+from noite.models import Answer
 from .models import Lobby, LobbyPlayer
 from .state import build_lobby_state
 
@@ -129,6 +131,7 @@ class LobbyListView(View):
             lobby.free = max(lobby.max_players - len(seats), 0)
             lobby.empty_seats = range(lobby.free)
             lobby.is_full = lobby.free == 0
+            lobby.mine = any(seat.player_id == player.id for seat in seats)   # NOITE: cheia, mas com o meu lugar
             lobby.art = next((s.deck.commander.image_normal for s in seats
                               if s.deck and s.deck.commander and s.deck.commander.image_normal), '')
         # Mesas com lugar primeiro
@@ -197,6 +200,8 @@ class LobbyListView(View):
             'open_seats': sum(lobby.free for lobby in lobbies),
             'player': player,
             'has_decks': has_decks,
+            'noite': noite_service.home(player, now),   # NOITE
+            'answers': Answer.CHOICES,
             'quick': quick,
             'my_seats': my_seats,
             'table_seats': table_seats,
@@ -296,7 +301,14 @@ class LobbyDetailView(View):
             seat = 0
             while seat in taken:
                 seat += 1
-            lobby_player = LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=seat)
+            # NOITE: respondeu depois que a sala abriu: vem com o deck escolhido
+            lobby_player = LobbyPlayer.objects.create(
+                lobby=lobby, player=player, seat_position=seat, deck=noite_service.deck_for_lobby(lobby, player))
+        elif lobby_player.reserved:
+            # NOITE: chegou: o lugar guardado passa a ser dele e conta para o "todos prontos"
+            lobby_player.reserved = False
+            lobby_player.save(update_fields=['reserved'])
+            broadcast_lobby(lobby)
 
         return render(request, 'lobby/lobby_detail.html', {
             'lobby': lobby,
@@ -347,6 +359,15 @@ class LobbyDetailView(View):
             lobby_player.delete()  # a mesa fica: o link de convite continua valendo
             return redirect('lobby_list')
 
+        elif action == 'free_seat':
+            # NOITE: libera o lugar guardado de quem nao chegou (o de quem ja esta na sala, nunca)
+            freed, _ = lobby.players.filter(
+                player_id=parse_uuid(request.POST.get('player_id')), reserved=True, lobby__status='waiting').delete()
+            broadcast_lobby(lobby)
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'ok': bool(freed), 'state': build_lobby_state(lobby),
+                                     'error': '' if freed else 'Esse lugar já foi ocupado ou liberado.'})
+
         elif action == 'set_kind':
             # PAGINAS: qualquer um sentado liga ou desliga "partida de teste" ate a partida comecar
             kind = 'test' if request.POST.get('kind') == 'test' else 'normal'
@@ -371,3 +392,20 @@ class LobbyDetailView(View):
             messages.error(request, result['error'])
 
         return redirect('lobby_detail', lobby_id=lobby_id)
+
+
+class LobbyBalanceView(View):
+    """NOITE: numeros dos decks escolhidos na sala, so para quem esta sentado. ?perto=1: um deck meu mais perto dos outros."""
+
+    def get(self, request, lobby_id):
+        from . import balance
+        player = get_current_player(request)
+        lobby = Lobby.objects.filter(id=lobby_id).first()
+        if lobby is None or player is None or not lobby.players.filter(player=player).exists():
+            return JsonResponse({'error': 'Só quem está na sala vê isto.'}, status=403)
+        if request.GET.get('perto'):
+            try:
+                return JsonResponse(balance.nearest(lobby, player))
+            except ValueError as problem:
+                return JsonResponse({'error': str(problem)}, status=409)
+        return JsonResponse({'table': balance.table(lobby)})

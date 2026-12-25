@@ -2,6 +2,7 @@
 {% block title %}Início - New XMagé{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{% asset 'css/noite.css' %}">
 <style>
     /* Partida em andamento */
     .live { margin-bottom: 22px; padding: 0; overflow: hidden; background: var(--g-wash); }
@@ -243,6 +244,9 @@
     </section>
     {% endif %}
 
+    {# NOITE: a proxima noite combinada; sem nenhuma marcada, nao ocupa lugar #}
+    <div id="noiteHome" data-noite-live="{% url 'night_card' %}">{% include 'noite/_home.html' %}</div>
+
     <section class="panel play reveal">
         {% if hero_art %}<img class="play-bg" src="{{ hero_art|art }}" alt="">{% endif %}
         <div class="play-head">
@@ -312,12 +316,13 @@
                 <div class="block-title">
                     <h2>{% icon 'sword' %} Mesas abertas</h2>
                     {% if lobbies %}<span class="chip {% if open_seats %}chip-moss{% endif %}">{% if open_seats %}{{ open_seats }} lugar{{ open_seats|pluralize:"es" }} livre{{ open_seats|pluralize }}{% else %}todas lotadas{% endif %}</span>{% endif %}
+                    <a href="{% url 'nights' %}" class="btn btn-ghost btn-sm" id="planNight">{% icon 'calendar' %} Combinar uma noite</a>
                 </div>
 
                 {% if lobbies %}
                 <div class="stack">
                     {% for lobby in lobbies %}
-                    <{% if lobby.is_full or not has_decks %}div{% else %}a href="/lobby/{{ lobby.id }}/"{% endif %} class="table-card reveal {% if lobby.is_full %}is-full{% endif %}" style="--i: {{ forloop.counter0 }}">
+                    <{% if lobby.is_full and not lobby.mine or not has_decks %}div{% else %}a href="/lobby/{{ lobby.id }}/"{% endif %} class="table-card reveal {% if lobby.is_full and not lobby.mine %}is-full{% endif %}" style="--i: {{ forloop.counter0 }}">
                         <div class="table-art">
                             {% if lobby.art %}<img src="{{ lobby.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
                         </div>
@@ -331,11 +336,12 @@
                         </div>
                         <div class="table-cta">
                             <span class="table-free">{% if lobby.is_full %}Lotada ({{ lobby.max_players }}/{{ lobby.max_players }}){% else %}{{ lobby.free }} lugar{{ lobby.free|pluralize:"es" }} livre{{ lobby.free|pluralize }} de {{ lobby.max_players }}{% endif %}</span>
-                            {% if lobby.is_full %}<span class="chip">Sem lugar</span>
+                            {% if lobby.mine and has_decks %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Entrar</span>
+                            {% elif lobby.is_full %}<span class="chip">Sem lugar</span>
                             {% elif not has_decks %}<span class="chip">Precisa de deck</span>
                             {% else %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Sentar</span>{% endif %}
                         </div>
-                    </{% if lobby.is_full or not has_decks %}div{% else %}a{% endif %}>
+                    </{% if lobby.is_full and not lobby.mine or not has_decks %}div{% else %}a{% endif %}>
                     {% endfor %}
                 </div>
                 {% else %}
@@ -515,3 +521,4 @@
     </div>
 </main>
 {% endblock %}
+{% block extra_js %}<script src="{% asset 'js/noite.js' %}"></script>{% endblock %}

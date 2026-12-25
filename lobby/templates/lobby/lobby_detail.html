@@ -52,6 +52,28 @@
     .chat-form { display: flex; gap: 8px; padding: 12px; border-top: 2px solid var(--line); }
     .conn { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; color: var(--bone-3); }
 
+    /* NOITE: lugar guardado de quem ainda nao chegou e o quadro de equilibrio */
+    .seat.is-reserved .seat-art { opacity: .4; }
+    .seat.is-reserved { border-style: dashed; }
+    .seat-free { margin-top: 4px; }
+    .fair { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 0 0 26px; padding: 14px 20px; }
+    .fair[hidden] { display: none; }
+    .start:has(+ .fair:not([hidden])), .fair:has(+ .kind-row) { margin-bottom: 12px; }
+    .fair > .icon { color: var(--brass); flex: none; }
+    .fair-line { flex: 1; min-width: 240px; font-weight: 600; }
+    .fair-near { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; flex-basis: 100%; padding-top: 12px; border-top: 2px solid var(--line-soft); }
+    .fair-near[hidden] { display: none; }
+    .fair-near span { flex: 1; min-width: 200px; }
+    .fair details { flex-basis: 100%; }
+    .fair summary { cursor: pointer; color: var(--bone-2); font-size: .86rem; font-weight: 600; }
+    .fair table { width: 100%; margin: 12px 0 8px; border-collapse: collapse; font-size: .88rem; }
+    .fair th { padding: 6px 8px; color: var(--bone-2); font-size: .76rem; font-weight: 600; text-align: right; vertical-align: bottom; }
+    .fair td { padding: 8px; border-top: 2px solid var(--line-soft); text-align: right; font-variant-numeric: tabular-nums; }
+    .fair th:first-child, .fair td:first-child { padding-left: 0; text-align: left; }
+    .fair td small { display: block; color: var(--bone-3); }
+    .fair td.is-far { color: var(--brass); font-weight: 800; }
+    .fair .hint { margin: 0; }
+
     /* No celular os lugares ficam baixos e dois por linha: a escolha do deck aparece sem rolar tanto */
     @media (max-width: 720px) {
         .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -66,6 +88,11 @@
         .seat-empty .icon { width: 30px; height: 30px; }
         .start { flex-wrap: wrap; gap: 10px 14px; margin: 14px 0 18px; padding: 14px 16px; }
         .start .progress { flex-basis: 100%; max-width: none; }
+        .fair { margin-bottom: 18px; padding: 14px 16px; }
+        .fair > .btn, .fair-near .btn { width: 100%; }
+        .fair-line { min-width: 0; }
+        .fair th, .fair td { padding-left: 4px; padding-right: 4px; }
+        .fair th { font-size: .7rem; }
         .kind-row { margin-bottom: 18px; padding: 12px 16px; }
         .deck-pick { gap: 11px; }
         .deck-pick img, .deck-pick .deck-pick-noart { width: 58px; height: 44px; }
@@ -95,6 +122,15 @@
     <div class="seats" id="playersGrid"></div>
 
     <div class="panel start" id="startSection"></div>
+
+    {# NOITE: mesa equilibrada, so com dois decks ou mais escolhidos #}
+    <section class="panel fair" id="fair" aria-label="Equilíbrio da mesa" hidden>
+        {% icon 'scales' 'icon-lg' %}
+        <span class="fair-line" id="fairLine"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="fairFind">{% icon 'magnifying-glass' %} Achar um deck meu mais perto</button>
+        <div class="fair-near" id="fairNear" hidden></div>
+        <details><summary>Ver os números</summary><table id="fairTable"></table><p class="hint" id="fairRule"></p></details>
+    </section>
 
     {# PAGINAS: partida de teste, ligada por qualquer um da mesa ate a partida comecar #}
     {% if lobby.kind != 'solo' %}
@@ -230,6 +266,7 @@ function connectWS() {
 function handleMessage(data) {
     if (data.type === 'lobby_state' && data.data) {
         const before = currentState.players.filter(p => p.is_ready).length;
+        const waitedBefore = new Set(currentState.players.filter(p => p.reserved).map(p => p.id));
         const kindBefore = currentState.kind;
         currentState = data.data;
         render();
@@ -240,6 +277,8 @@ function handleMessage(data) {
                 : 'Esta mesa voltou a ser partida normal: conta para o histórico.', 'info', 4200);
         }
         const after = currentState.players.filter(p => p.is_ready).length;
+        currentState.players.filter(p => !p.reserved && waitedBefore.has(p.id) && p.id !== myPlayerId)
+            .forEach(p => UI.toast(p.nickname + ' chegou.', 'info'));   // NOITE
         if (currentState.can_start && after > before) UI.toast('Todos prontos. Pode iniciar a partida.', 'ok');
     } else if (data.type === 'chat') {
         addChatMsg(data.sender, data.message, data.sender_id);
@@ -260,14 +299,17 @@ function seatHtml(p) {
     const art = UI.art(p.commander_image);
     const color = /^#[0-9a-fA-F]{6}$/.test(p.avatar_color || '') ? p.avatar_color : '#c9a24b';
     return `
-        <div class="seat ${p.is_ready ? 'is-ready' : ''} ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(p.id)}" style="--player: ${color}">
+        <div class="seat ${p.is_ready ? 'is-ready' : ''} ${p.reserved ? 'is-reserved' : ''} ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(p.id)}" style="--player: ${color}">
             ${art ? `<div class="seat-art"><img src="${escapeHtml(art)}" alt=""></div>` : ''}
             <div class="seat-body">
                 ${UI.avatar(p, 'lg')}
                 <div class="seat-name">${escapeHtml(p.nickname)}</div>
-                <div class="seat-deck">${p.commander_name ? UI.icon('crown', 'icon-sm') + ' ' + escapeHtml(p.commander_name) : 'Escolhendo o deck'}</div>
-                ${p.online === false && !isMe ? '<div class="seat-away">' + UI.icon('warning-circle', 'icon-sm') + ' Sem conexão, lugar guardado</div>' : ''}
-                ${p.is_ready
+                <div class="seat-deck">${p.commander_name ? UI.icon('crown', 'icon-sm') + ' ' + escapeHtml(p.commander_name) : p.reserved ? 'Sem deck escolhido' : 'Escolhendo o deck'}</div>
+                ${p.online === false && !isMe && !p.reserved ? '<div class="seat-away">' + UI.icon('warning-circle', 'icon-sm') + ' Sem conexão, lugar guardado</div>' : ''}
+                ${p.reserved
+                    ? `<span class="chip ready-badge">${UI.icon('hourglass')} Ainda não chegou</span>
+                       <button type="button" class="btn btn-quiet btn-sm seat-free" data-free="${escapeHtml(p.id)}">Liberar lugar</button>`
+                    : p.is_ready
                     ? `<span class="chip chip-moss ready-badge ready">${UI.icon('check-circle')} Pronto</span>`
                     : `<span class="chip ready-badge waiting">${UI.icon('hourglass')} Aguardando</span>`}
             </div>
@@ -283,17 +325,21 @@ function render() {
     document.getElementById('playersGrid').innerHTML = html;
 
     const ready = state.players.filter(p => p.is_ready).length;
-    const total = state.players.length;
+    // NOITE: lugar guardado nao conta: a partida nao espera por quem faltou
+    const missing = state.players.filter(p => p.reserved).map(p => p.nickname);
+    const total = state.players.length - missing.length;
+    const names = missing.length > 1 ? missing.slice(0, -1).join(', ') + ' e ' + missing[missing.length - 1] : missing.join('');
     const start = document.getElementById('startSection');
     start.classList.toggle('can-start', !!state.can_start);
     if (state.can_start) {
         start.innerHTML = `
             ${UI.icon('seal-check', 'icon-lg')}
-            <span class="grow"><strong>Todos prontos.</strong> <span class="muted">Qualquer um da mesa pode iniciar.</span></span>
+            <span class="grow"><strong>Todos prontos.</strong> <span class="muted">${missing.length
+                ? `Se iniciar agora, ${escapeHtml(names)} ${missing.length > 1 ? 'ficam' : 'fica'} de fora.` : 'Qualquer um da mesa pode iniciar.'}</span></span>
             <button type="button" class="btn btn-primary btn-lg btn-start" onclick="startGame()">${UI.icon('play')} ${state.kind === 'test' ? 'Iniciar partida de teste' : 'Iniciar partida'}</button>`;
     } else {
         const need = total < state.min_players
-            ? `Faltam jogadores: a mesa precisa de pelo menos ${state.min_players}.`
+            ? (missing.length ? `Esperando ${escapeHtml(names)}.` : `Faltam jogadores: a mesa precisa de pelo menos ${state.min_players}.`)
             : 'A partida começa quando todos marcarem pronto.';
         start.innerHTML = `
             ${UI.icon('hourglass', 'icon-lg')}
@@ -302,6 +348,7 @@ function render() {
     }
 
     renderKind(state.kind);
+    loadFair();
 
     const mine = me();
     const isReady = !!(mine && mine.is_ready);
@@ -318,6 +365,74 @@ function render() {
         ? UI.icon('x') + ' Cancelar pronto'
         : UI.icon('check') + (deckId ? ' Estou pronto' : ' Escolha um deck para ficar pronto');
 }
+
+// NOITE: numeros dos decks escolhidos. Busca de novo so quando algum deck muda
+let fairKey = '';
+async function loadFair() {
+    const chosen = currentState.players.filter(p => p.deck_id);
+    const key = chosen.map(p => p.id + p.deck_id).sort().join();
+    if (key === fairKey) return;
+    fairKey = key;
+    const box = document.getElementById('fair');
+    document.getElementById('fairNear').hidden = true;
+    if (chosen.length < 2) { box.hidden = true; return; }
+    try {
+        const response = await fetch(location.pathname + 'equilibrio/', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+        const data = await response.json();
+        if (key !== fairKey) return;
+        const table = response.ok && data.table;
+        box.hidden = !table;
+        if (!table) return;
+        document.getElementById('fairLine').textContent = table.line;
+        document.getElementById('fairRule').textContent = table.rule;
+        document.getElementById('fairTable').innerHTML = '<thead><tr><th>Deck</th>' + table.columns.map(c => `<th>${escapeHtml(c)}</th>`).join('') + '</tr></thead><tbody>' +
+            table.rows.map(row => `<tr><td>${escapeHtml(row.nickname)}<small>${escapeHtml(row.commander)}</small></td>` +
+                row.cells.map(cell => `<td class="${cell.far ? 'is-far' : ''}">${escapeHtml(cell.text)}</td>`).join('') + '</tr>').join('') + '</tbody>';
+    } catch (error) {
+        if (key === fairKey) { fairKey = ''; box.hidden = true; }   // sem rede: tenta na proxima mudanca da sala
+    }
+}
+
+document.getElementById('fairFind').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const near = document.getElementById('fairNear');
+    button.disabled = true;
+    try {
+        const response = await fetch(location.pathname + 'equilibrio/?perto=1', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+        const data = await response.json();
+        near.hidden = false;
+        near.innerHTML = `<span>${escapeHtml(data.line || data.error || 'Não deu certo. Tente de novo.')}</span>` +
+            (data.deck && !data.current ? `<button type="button" class="btn btn-primary btn-sm" data-use="${escapeHtml(data.deck.id)}">${UI.icon('check')} Usar este deck</button>` : '');
+    } catch (error) {
+        UI.toast('Sem resposta do servidor. Tente de novo.', 'error');
+    }
+    button.disabled = false;
+});
+
+document.getElementById('fairNear').addEventListener('click', (event) => {
+    const use = event.target.closest('[data-use]');
+    if (!use) return;
+    if (me() && me().is_ready) { UI.toast('Você já está pronto. Cancele o pronto para trocar de deck.', 'info'); return; }
+    selectDeck(use.dataset.use);
+});
+
+document.getElementById('playersGrid').addEventListener('click', async (event) => {
+    const free = event.target.closest('[data-free]');
+    if (!free) return;
+    free.disabled = true;
+    try {
+        const response = await fetch(location.pathname, {
+            method: 'POST', body: new URLSearchParams({action: 'free_seat', player_id: free.dataset.free}),
+            headers: {'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest'},
+        });
+        const data = await response.json();
+        if (!data.ok) UI.toast(data.error || 'Não deu para liberar. Tente de novo.', 'error');
+        if (!wsConnected && data.state) { currentState = data.state; render(); }
+    } catch (error) {
+        UI.toast('Sem resposta do servidor. Tente de novo.', 'error');
+        free.disabled = false;
+    }
+});
 
 // PAGINAS: etiqueta "Teste" ao lado do nome da mesa e o interruptor, iguais para todos
 function renderKind(kind) {
