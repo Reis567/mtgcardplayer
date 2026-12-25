@@ -343,7 +343,8 @@ def read_triggers(name, type_line, oracle_text):
             for fields in build(match):
                 if off_field and fields['event'] not in _FROM_FIELD:
                     continue
-                read = E.read(effect_text, it_is_self=fields['event'] in _IT_IS_SELF)
+                names_player = fields['event'] in (DRAW, CAST) or (fields['event'] == PHASE and fields.get('scope') != YOU)
+                read = E.read(effect_text, it_is_self=fields['event'] in _IT_IS_SELF, that_player=names_player)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,
                     effects=tuple(read['effects']), conditional=read['conditional'], word=line.word,

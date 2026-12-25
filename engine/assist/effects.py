@@ -39,6 +39,13 @@ EXILE_TOP = 'exile_top'  # exila as `amount` cartas do topo da propria bibliotec
 DISCARD = 'discard'      # a mao: o jogador escolhe o que descarta
 MONARCH = 'monarch'
 NAMED = 'named'          # marcador do jogador (word: 'energy' | 'experience')
+PLAYER_LOSE = 'player_lose'   # um jogador escolhido perde N de vida (word='damage': leva N de dano)
+PLAYER_GAIN = 'player_gain'   # um jogador escolhido ganha N de vida
+# Quem pode ser o jogador de PLAYER_LOSE / PLAYER_GAIN (campo `who`):
+ANY_PLAYER = 'player'    # "target player": qualquer jogador vivo
+OPPONENT = 'opponent'    # "target opponent"
+ANY_TARGET = 'any'       # "any target": a mesa aplica quando o alvo e um jogador
+THAT_PLAYER = 'that'     # "that player": o jogador do acontecimento que disparou o gatilho
 CLIENT_KINDS = (SCRY, PROLIFERATE)
 HAND_KINDS = (DISCARD,)
 
@@ -54,6 +61,7 @@ class Effect:
     optional: bool = False   # "you may ..."
     word: str = ''           # variante do tipo (ver cada tipo)
     token: tuple = ()        # TOKEN: pares (campo, valor) do pedido de criar ficha
+    who: str = ''            # efeito em um jogador escolhido: ANY_PLAYER, OPPONENT, ANY_TARGET, THAT_PLAYER
 
     def as_dict(self):
         out = {'kind': self.kind, 'amount': self.amount}
@@ -67,6 +75,8 @@ class Effect:
             out['word'] = self.word
         if self.token:
             out['token'] = dict(self.token)
+        if self.who:
+            out['who'] = self.who
         return out
 
     @classmethod
@@ -83,7 +93,7 @@ class Effect:
         return cls(raw['kind'], amount, str(raw.get('counter') or ''),
                    tuple(tuple(option) for option in options if isinstance(option, (list, tuple))),
                    raw.get('optional') is True, str(raw.get('word') or ''),
-                   tuple(sorted((str(key), value) for key, value in token.items())))
+                   tuple(sorted((str(key), value) for key, value in token.items())), str(raw.get('who') or ''))
 
 
 def _n(match, group=1):
@@ -163,6 +173,14 @@ def _patterns(target):
         (re.compile(r'~ deals (\d+) damage to each opponent', re.I),
          lambda m: Effect(OPP_LOSE, int(m.group(1)), word='damage')),
         (re.compile(r'each opponent loses (\d+) life', re.I), lambda m: Effect(OPP_LOSE, int(m.group(1)))),
+        (re.compile(r'target (player|opponent) loses (\d+) life', re.I),
+         lambda m: Effect(PLAYER_LOSE, int(m.group(2)), who=m.group(1).lower())),
+        (re.compile(r'~ deals (\d+) damage to target (player|opponent)(?: or planeswalker)?', re.I),
+         lambda m: Effect(PLAYER_LOSE, int(m.group(1)), word='damage', who=m.group(2).lower())),
+        (re.compile(r'~ deals (\d+) damage to any target', re.I),
+         lambda m: Effect(PLAYER_LOSE, int(m.group(1)), word='damage', who=ANY_TARGET)),
+        (re.compile(r'target (player|opponent) gains (\d+) life', re.I),
+         lambda m: Effect(PLAYER_GAIN, int(m.group(2)), who=m.group(1).lower())),
         (re.compile(r'(?i:put) (%s) %s counters? on each (other )?(creature|[A-Z][a-z]+) you control' % (NUMBER, COUNTER_KIND)),
          lambda m: Effect(COUNTER_EACH, _n(m), counter=m.group(2).lower(),
                           word=('other ' if m.group(3) else '') + m.group(4))),
@@ -219,19 +237,26 @@ _PLAY_EXILED = (
     (re.compile(r'You may play that card until the end of your next turn', re.I),
      'você pode jogar a carta exilada até o fim do seu próximo turno'),
 )
+# "that player": so vale quando quem chama garante que o acontecimento tem um jogador (gatilho de
+# "an opponent draws", "a player casts", "each opponent's upkeep")
+_THAT_PLAYER = (
+    (re.compile(r'that player loses (\d+) life', re.I), lambda m: Effect(PLAYER_LOSE, int(m.group(1)), who=THAT_PLAYER)),
+    (re.compile(r'~ deals (\d+) damage to that player', re.I),
+     lambda m: Effect(PLAYER_LOSE, int(m.group(1)), word='damage', who=THAT_PLAYER)),
+)
 _AND = re.compile(r',? and |, then |, ')
 _MAY = re.compile(r'^you may ', re.I)
 _IF = re.compile(r'^if [^,]+, ', re.I)
 
 
-def _one(clause, it_is_self=False):
+def _one(clause, it_is_self=False, that_player=False):
     """Uma oracao -> Effect ou None."""
     clause = clause.strip()
     optional = False
     if _MAY.match(clause):
         optional = True
         clause = _MAY.sub('', clause)
-    for pattern, build in (_PATTERNS_IT if it_is_self else _PATTERNS):
+    for pattern, build in (_PATTERNS_IT if it_is_self else _PATTERNS) + (_THAT_PLAYER if that_player else ()):
         match = pattern.fullmatch(clause)
         if match:
             effect = build(match)
@@ -252,25 +277,26 @@ def _one(clause, it_is_self=False):
     return None
 
 
-def _clauses(sentence, it_is_self=False):
+def _clauses(sentence, it_is_self=False, that_player=False):
     """Uma frase -> lista de Effect, ou None se algum pedaco nao for conhecido."""
-    whole = _one(sentence, it_is_self)
+    whole = _one(sentence, it_is_self, that_player)
     if whole is not None:
         return [whole]
     parts = [part for part in _AND.split(sentence) if part.strip()]
     if len(parts) < 2 or len(parts) > 3:
         return None
-    found = [_one(part, it_is_self) for part in parts]
+    found = [_one(part, it_is_self, that_player) for part in parts]
     if any(item is None for item in found):
         return None
     return found
 
 
-def read(text, it_is_self=False):
+def read(text, it_is_self=False, that_player=False):
     """Texto de um efeito -> {'effects': [Effect], 'notes': [avisos de quando usar], 'conditional': bool}.
 
     'effects' vazio: o texto nao e so de efeitos simples; nada e oferecido para aplicar.
     it_is_self: "it" no texto e a propria permanente (gatilho de "quando esta carta...").
+    that_player: "that player" no texto e o jogador do acontecimento que disparou o gatilho.
     """
     effects = []
     notes = []
@@ -293,7 +319,7 @@ def read(text, it_is_self=False):
         if position == 0 and _IF.match(sentence):
             conditional = True
             sentence = _IF.sub('', sentence)
-        found = _clauses(sentence, it_is_self) if known else None
+        found = _clauses(sentence, it_is_self, that_player) if known else None
         if found is None:
             known = False
             continue
@@ -358,10 +384,31 @@ def describe(effect):
         return 'descartar %d carta%s (você escolhe, à mão)' % (amount, '' if amount == 1 else 's')
     if effect.kind == MONARCH:
         return 'virar o monarca'
+    if effect.kind in (PLAYER_LOSE, PLAYER_GAIN):
+        whom = {ANY_PLAYER: 'um jogador', OPPONENT: 'um oponente', ANY_TARGET: 'um jogador (qualquer alvo)',
+                THAT_PLAYER: 'aquele jogador'}.get(effect.who, 'um jogador')
+        if effect.kind == PLAYER_GAIN:
+            return '%s ganha %d de vida' % (whom, amount)
+        if effect.word == 'damage':
+            return 'causar %d de dano %s' % (amount, 'àquele jogador' if effect.who == THAT_PLAYER else 'a ' + whom)
+        return '%s perde %d de vida' % (whom, amount)
     if effect.kind == NAMED:
         name = {'energy': 'de energia', 'experience': 'de experiência'}.get(effect.word, effect.word)
         return 'ganhar %d marcador%s %s' % (amount, '' if amount == 1 else 'es', name)
     return ''
+
+
+def player_choices(who, seat, players, event_seat=None):
+    """Assentos que podem ser o jogador de um efeito com `who`.
+
+    players: [(assento, vivo)]; seat: quem aplica; event_seat: o jogador do acontecimento (THAT_PLAYER).
+    """
+    alive = [number for number, is_alive in players if is_alive]
+    if who == THAT_PLAYER:
+        return [event_seat] if event_seat in alive else []
+    if who == OPPONENT:
+        return [number for number in alive if number != seat]
+    return alive
 
 
 COUNTER_NAMES = {
@@ -385,5 +432,6 @@ def counter_name(kind):
 
 __all__ = ['Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
-           'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'CLIENT_KINDS', 'HAND_KINDS', 'NAMED_TOKENS', 'TIMING',
+           'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',
+           'THAT_PLAYER', 'player_choices', 'CLIENT_KINDS', 'HAND_KINDS', 'NAMED_TOKENS', 'TIMING',
            'CONDITIONS', 'COUNTER_KIND']

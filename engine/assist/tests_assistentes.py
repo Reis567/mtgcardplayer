@@ -141,6 +141,12 @@ CARDS = {
                          "owner's library.", ''),
     'Aetherflux Reservoir': ('Artifact', "Whenever you cast a spell, you gain 1 life for each spell you've cast this "
                                          'turn.\nPay 50 life: This artifact deals 50 damage to any target.', ''),
+    'Underworld Dreams': ('Enchantment', 'Whenever an opponent draws a card, this enchantment deals 1 damage to that '
+                                         'player.', ''),
+    'Sorin Markov': ('Legendary Planeswalker \u2014 Sorin',
+                     '+2: Sorin Markov deals 2 damage to any target and you gain 2 life.\n'
+                     "\u22123: Target opponent's life total becomes 10.\n"
+                     "\u22127: You control target player during that player's next turn.", '4'),
     'Necropotence': ('Enchantment', 'Skip your draw step.\nWhenever you discard a card, exile that card from your '
                                     'graveyard.\nPay 1 life: Exile the top card of your library face down. Put that card '
                                     'into your hand at the beginning of your next end step.', ''),
@@ -407,7 +413,9 @@ class EffectReadingTests(SimpleTestCase):
             'Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."',
             'Create a Treasure token and exile the top card of that player\u2019s library.',
             'Discard a card.',                                   # so a parte que e a mao: nada a aplicar
-            '~ deals 2 damage to any target.',
+            '~ deals 2 damage to target creature.',            # criatura: a mesa nao marca dano
+            'That player loses 1 life.',                         # sem o acontecimento, "aquele" nao e ninguem
+            'Target player loses X life.',
             'Each opponent loses life equal to the number of creatures you control.',
             'Untap target permanent.',
         ):
@@ -435,6 +443,35 @@ class EffectReadingTests(SimpleTestCase):
         found = E.read('Draw a card. This ability triggers only once each turn.')                                   # Morbid Opportunist
         self.assertEqual(([effect.kind for effect in found['effects']], found['conditional'], found['notes']),
                          ([E.DRAW], False, ['só uma vez por turno']))
+
+    def test_efeito_em_um_jogador_escolhido(self):
+        def read(text, **extra):
+            return [(effect.kind, effect.amount, effect.who, effect.word) for effect in E.read(text, **extra)['effects']]
+        self.assertEqual(read('Target opponent loses 2 life and you gain 2 life.'),
+                         [(E.PLAYER_LOSE, 2, E.OPPONENT, ''), (E.GAIN, 2, '', '')])
+        self.assertEqual(read('~ deals 50 damage to any target.'), [(E.PLAYER_LOSE, 50, E.ANY_TARGET, 'damage')])
+        self.assertEqual(read('~ deals 1 damage to target player or planeswalker.'),
+                         [(E.PLAYER_LOSE, 1, E.ANY_PLAYER, 'damage')])
+        self.assertEqual(read('Target player gains 3 life.'), [(E.PLAYER_GAIN, 3, E.ANY_PLAYER, '')])
+        # "that player" so vale quando o gatilho fala de um jogador
+        self.assertEqual(read('~ deals 1 damage to that player.'), [])
+        self.assertEqual(read('~ deals 1 damage to that player.', that_player=True),
+                         [(E.PLAYER_LOSE, 1, E.THAT_PLAYER, 'damage')])
+        reservoir = [item for item in abilities('Aetherflux Reservoir') if not item.simple_mana][0]
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in reservoir.effects],
+                         [(E.PLAYER_LOSE, 50, E.ANY_TARGET)])
+        dreams = triggers('Underworld Dreams')[0]
+        self.assertEqual((dreams.event, dreams.scope), (T.DRAW, T.OPPONENTS))
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in dreams.effects],
+                         [(E.PLAYER_LOSE, 1, E.THAT_PLAYER)])
+        # quem pode ser: vivos; oponente tira quem aplica; "aquele" e so o do acontecimento
+        players = [(0, True), (1, True), (2, False), (3, True)]
+        self.assertEqual(E.player_choices(E.ANY_PLAYER, 0, players), [0, 1, 3])
+        self.assertEqual(E.player_choices(E.ANY_TARGET, 0, players), [0, 1, 3])
+        self.assertEqual(E.player_choices(E.OPPONENT, 0, players), [1, 3])
+        self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, 3), [3])
+        self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, 2), [])       # ja saiu da partida
+        self.assertEqual(E.player_choices(E.THAT_PLAYER, 0, players, None), [])
 
     def test_fichas_lidas_pelo_servidor(self):
         def token(text):
@@ -566,7 +603,10 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual(arcanist.event, T.ATTACKS_SELF)
         artist = triggers('Blood Artist')
         self.assertEqual(sorted(item.event for item in artist), sorted([T.DIES_SELF, T.DIES]))
-        self.assertTrue(all(item.effects == () for item in artist))        # "target player loses": tem alvo
+        # "target player loses 1 life and you gain 1 life": o jogador e escolhido na hora de aplicar
+        for item in artist:
+            self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in item.effects],
+                             [(E.PLAYER_LOSE, 1, E.ANY_PLAYER), (E.GAIN, 1, '')])
         clamp = self.one('Skullclamp')
         self.assertEqual((clamp.event, effects(clamp)), (T.ATTACHED_DIES, [(E.DRAW, 2)]))
         me = {'id': 'clamp', 'seat': 0, 'host': 'bear'}

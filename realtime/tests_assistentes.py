@@ -691,6 +691,101 @@ class CounterActionTests(AssistentesBase):
 
 
 # ================================================================ partida contra a maquina
+class ChosenPlayerEffectTests(AssistentesBase):
+    """Efeito em um jogador escolhido (rodada 4): "target player loses", "damage to any target", "that player"."""
+    players = 3
+
+    def setUp(self):
+        super().setUp()
+        self.c = self.seats[2]
+
+    def one(self, name):
+        found = [item for item in self.reminders() if item['name'] == name]
+        self.assertEqual(len(found), 1, self.reminders())
+        return found[0]
+
+    def lives(self):
+        return tuple(self.life(gp) for gp in (self.a, self.b, self.c))
+
+    def test_habilidade_com_qualquer_alvo_pede_o_jogador(self):
+        sorin = self.permanent(self.a, 'Sorin Markov', counters={'loyalty': 4})
+        preview = self.ability(self.a, sorin)
+        first = preview['effects'][0]
+        self.assertEqual((first['kind'], first['who'], first['choices'], first['target']), ('player_lose', 'any', [0, 1, 2], None))
+        self.assertNotIn('choices', preview['effects'][1])
+        before = self.snapshot()
+        refused = self.activate(self.a, sorin, preview)
+        self.assertEqual((refused['success'], refused['code']), (False, 'target'))
+        self.assertEqual(self.snapshot(), before)                  # sem alvo, nada foi pago nem aplicado
+        preview = self.ability(self.a, sorin, targets={'0': 2})
+        self.assertEqual(preview['effects'][0]['target'], 2)
+        self.assertTrue(self.activate(self.a, sorin, preview)['success'])
+        self.assertEqual(self.lives(), (42, 40, 38))
+        self.assertEqual(self.counters(sorin), {'loyalty': 6})
+        self.assertTrue(self.act(self.a, 'undo')['success'])       # uma entrada so
+        self.assertEqual((self.lives(), self.counters(sorin)), ((40, 40, 40), {'loyalty': 4}))
+
+    def test_alvo_que_nao_pode_ser_e_ignorado(self):
+        sorin = self.permanent(self.a, 'Sorin Markov', counters={'loyalty': 4})
+        for wrong in (7, -1, '1', True, None):
+            preview = self.ability(self.a, sorin, targets={'0': wrong})
+            self.assertIsNone(preview['effects'][0]['target'], wrong)
+        GamePlayer.objects.filter(id=self.c.id).update(is_alive=False)
+        preview = self.ability(self.a, sorin, targets={'0': 2})   # quem ja saiu da partida nao e alvo
+        self.assertEqual((preview['effects'][0]['choices'], preview['effects'][0]['target']), ([0, 1], None))
+        # desmarcado o efeito, a habilidade e paga sem pedir alvo
+        preview = self.ability(self.a, sorin, apply=[1])
+        self.assertTrue(self.activate(self.a, sorin, preview)['success'])
+        self.assertEqual(self.lives(), (42, 40, 40))
+
+    def test_gatilho_com_jogador_alvo(self):
+        self.permanent(self.a, 'Blood Artist')
+        dead = self.permanent(self.a, 'Elvish Visionary')
+        self.play(self.a, dead, zone='graveyard')
+        item = self.one('Blood Artist')
+        self.assertEqual([(effect['kind'], effect.get('who', '')) for effect in item['fx']], [('player_lose', 'player'), ('gain', '')])
+        before = self.snapshot()
+        for targets in (None, {'0': 9}, {'0': '1'}, {'1': 1}):
+            data = {'id': item['id'], 'key': self.new_key()}
+            if targets is not None:
+                data['targets'] = targets
+            refused = self.act(self.a, 'reminder_apply', data)
+            self.assertEqual((refused['success'], refused['code']), (False, 'target'), targets)
+        self.assertEqual(self.snapshot(), before)
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), 'targets': {'0': 1}})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.lives(), (41, 39, 40))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.lives(), (40, 40, 40))
+
+    def test_aquele_jogador_e_quem_comprou(self):
+        self.permanent(self.a, 'Underworld Dreams')
+        self.assertTrue(self.act(self.c, 'draw_card', {'count': 1})['success'])
+        item = self.one('Underworld Dreams')
+        self.assertEqual((item['ev'], item['fx'][0]['who'], item['fx'][0]['text']), (2, 'that', 'causar 1 de dano àquele jogador'))
+        # pedir outro jogador nao muda quem leva: e sempre o do acontecimento
+        result = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key(), 'targets': {'0': 1}})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.lives(), (40, 40, 39))
+        # a compra de outro oponente e outro lembrete, nao soma com o primeiro
+        self.assertTrue(self.act(self.b, 'draw_card', {'count': 1})['success'])
+        self.assertTrue(self.act(self.c, 'draw_card', {'count': 1})['success'])
+        found = sorted(entry['ev'] for entry in self.reminders() if entry['name'] == 'Underworld Dreams')
+        self.assertEqual(found, [1, 2])
+        # a minha compra nao dispara
+        self.assertTrue(self.act(self.a, 'draw_card', {'count': 1})['success'])
+        self.assertEqual(len([entry for entry in self.reminders() if entry['name'] == 'Underworld Dreams']), 2)
+
+    def test_aquele_jogador_que_ja_saiu_nao_leva(self):
+        self.permanent(self.a, 'Underworld Dreams')
+        self.assertTrue(self.act(self.c, 'draw_card', {'count': 1})['success'])
+        item = self.one('Underworld Dreams')
+        GamePlayer.objects.filter(id=self.c.id).update(is_alive=False)
+        refused = self.act(self.a, 'reminder_apply', {'id': item['id'], 'key': self.new_key()})
+        self.assertEqual((refused['success'], refused['code']), (False, 'target'))
+        self.assertEqual(self.lives(), (40, 40, 40))
+
+
 class RoundFourEffectTests(AssistentesBase):
     """Efeitos sem alvo que a mesa passou a aplicar (rodada 4), cada um com uma carta de verdade."""
 

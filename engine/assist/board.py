@@ -280,6 +280,12 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     module = 'triggers' if mine.get('triggers') else ('counters' if mine.get('counters') and trigger.counters_only else '')
     if not module:
         return None
+    names_player = any(effect.who == E.THAT_PLAYER for effect in trigger.effects)
+    ev = extra.pop('ev', None)
+    if names_player and ev is not None:
+        # "that player": o lembrete guarda de quem foi o acontecimento, e nao junta os de jogadores diferentes
+        tag = '%s|%s' % (tag, ev)
+        extra['ev'] = int(ev)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
         fx=[effect.as_dict() for effect in trigger.effects], cond=trigger.conditional, check=trigger.check,
@@ -324,7 +330,7 @@ def phase_reminders(game, seat_flags, only_seat=None, only_obj=None, after_phase
                 continue
             title = '%s · %s' % (PHASE_NAMES[trigger.phase], _whose(seat, active, seat_flags))
             made = _trigger_reminder(trigger, seat, turn, obj, info, title, trigger.phase, seat_flags, stable=True,
-                                     phase=trigger.phase)
+                                     phase=trigger.phase, ev=active)
             if made:
                 out.append(made)
         if mine.get('counters') and seat == active:
@@ -445,7 +451,7 @@ def event_reminders(game, events, seat_flags):
                     title = 'Você ganhou vida'
                 else:
                     title = ''
-                made = _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, stable=stable)
+                made = _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, stable=stable, ev=who)
                 if made:
                     made['n'] = max(1, int(event.get('count') or 1)) if not stable else 1
                     out.append(made)

@@ -32,6 +32,7 @@ const AS = (function () {
     let menuRow = false;     // menu do fundo do meu campo sendo montado agora
     const seen = new Set();  // lembretes que o jogador ja viu na lista (o botao so chama atencao para os novos)
     const amounts = {};      // quantidade digitada em cada sugestao de marcador que pergunta
+    const remTargets = {};   // jogador escolhido em cada lembrete cujo efeito pede um: {id: {posicao: assento}}
 
     // ---------------------------------------------------------------- leitura do estado
     function mine() {
@@ -309,7 +310,7 @@ const AS = (function () {
         box.request = {
             x: asked.x || 0, sources: Array.isArray(asked.sources) ? asked.sources : null, choices: asked.choices || {},
             prefer: asked.prefer === 'few' ? 'few' : 'safe', apply: asked.apply || [], mana_pick: asked.mana_pick || {},
-            mana_by_hand: asked.mana_by_hand === true,
+            mana_by_hand: asked.mana_by_hand === true, targets: asked.targets || {},
         };
         if (!(preview.manual || []).length) box.manualOk = false;
         // A ficha que o texto manda criar, quando a mesa sabe descrever exatamente uma
@@ -417,6 +418,39 @@ const AS = (function () {
             + (mana.mode === 'custom' ? `<button type="button" class="ap-alt" data-act="suggest">${UI.icon('magic-wand')}<span>Voltar à sugestão da mesa</span></button>` : '');
     }
 
+    // Jogadores entre os quais escolher o de um efeito ("target opponent loses 2 life")
+    function seatNick(seat) {
+        const player = (gameState.players || []).find(entry => entry.seat_position === seat);
+        return player ? (seat === mySeat ? 'Você' : player.nickname) : 'Jogador';
+    }
+
+    function playerChips(seats, chosen, act, attrs) {
+        return `<div class="ap-opts as-who">${seats.map(seat =>
+            `<button type="button" class="ap-mini${seat === chosen ? ' is-on' : ''}" data-act="${act}" ${attrs} data-seat="${Number(seat)}" aria-pressed="${seat === chosen}">${esc(seatNick(seat))}</button>`).join('')}</div>`;
+    }
+
+    // Quem pode ser o jogador do efeito de um lembrete (a mesma conta que o servidor refaz ao aplicar)
+    function reminderChoices(item, effect) {
+        const alive = (gameState.players || []).filter(player => player.is_alive).map(player => player.seat_position);
+        if (effect.who === 'that') return alive.includes(item.ev) ? [item.ev] : [];
+        if (effect.who === 'opponent') return alive.filter(seat => seat !== mySeat);
+        return alive;
+    }
+
+    // {posicao: assento} dos efeitos do lembrete que pedem jogador; null enquanto faltar escolher algum
+    function reminderTargets(item) {
+        const picked = remTargets[item.id] || {};
+        const out = {};
+        let missing = false;
+        (item.fx || []).forEach((effect, position) => {
+            if (!effect.who || effect.client || effect.hand) return;
+            const choices = reminderChoices(item, effect);
+            const chosen = choices.includes(picked[position]) ? picked[position] : (choices.length === 1 ? choices[0] : null);
+            if (chosen === null) missing = true; else out[position] = chosen;
+        });
+        return missing ? null : out;
+    }
+
     function tokenLabel(token) {
         const size = token.power !== '' ? ` ${token.power}/${token.toughness}` : '';
         return `${token.count > 1 ? token.count + 'x ' : ''}${token.name}${size}`;
@@ -441,6 +475,12 @@ const AS = (function () {
                 const now = Number((box.request.mana_pick || {})[effect.i] || 0);
                 extra = `<div class="ap-opts">${effect.options.map((option, position) =>
                     `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
+            }
+            if (Array.isArray(effect.choices)) {
+                // efeito em um jogador: quem? (um so possivel ja vem escolhido)
+                extra = effect.choices.length
+                    ? playerChips(effect.choices, effect.target, 'picktarget', `data-effect="${Number(effect.i)}"`)
+                    : '<span class="ap-dim">não há jogador que possa ser o alvo</span>';
             }
             const label = scry ? `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : 'proliferar'}` : effect.text;
             const may = effect.optional ? '<span class="ap-dim">o texto diz “você pode”</span>' : '';
@@ -863,6 +903,20 @@ const AS = (function () {
         return effects.map(effect => effect.text).join(' e ');
     }
 
+    // O mesmo, com o nome do jogador escolhido no lugar de "um oponente"
+    function applyLabelFor(item) {
+        const targets = reminderTargets(item) || {};
+        return (item.fx || []).map((effect, position) => {
+            if (effect.client || effect.hand || effect.kind === 'scry') return null;
+            if (!effect.who || targets[position] === undefined) return effect.text;
+            const nick = seatNick(targets[position]);
+            const amount = Number(effect.amount);
+            if (effect.kind === 'player_gain') return `${nick} ganha ${amount} de vida`;
+            if (effect.word === 'damage') return `causar ${amount} de dano a ${nick === 'Você' ? 'você' : nick}`;
+            return `${nick} perde ${amount} de vida`;
+        }).filter(Boolean).join(' e ');
+    }
+
     // A ficha que o texto do gatilho manda criar, quando o servidor nao a leu e a mesa sabe descrever uma so
     function reminderToken(item) {
         if (item.ctr || (item.fx || []).some(effect => effect.kind === 'token')) return null;
@@ -899,7 +953,18 @@ const AS = (function () {
             }
         }
         const apply = applyLabel(item);
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon('check-circle')}<span>Aplicar: ${esc(apply)}</span></button>`);
+        (item.fx || []).forEach((effect, position) => {
+            if (!effect.who || effect.client || effect.hand) return;
+            const choices = reminderChoices(item, effect);
+            if (!choices.length) extra += '<p class="as-cond">Não há jogador que possa ser o alvo.</p>';
+            else if (choices.length > 1 || effect.who !== 'that') {
+                const picked = (remTargets[item.id] || {})[position];
+                const chosen = choices.includes(picked) ? picked : (choices.length === 1 ? choices[0] : null);
+                extra += `<div class="as-pick"><span class="ap-dim">${effect.kind === 'player_gain' ? 'Quem ganha' : (effect.word === 'damage' ? 'Dano em quem' : 'Quem perde')}?</span>${playerChips(choices, chosen, 'rem-target', `data-id="${esc(item.id)}" data-effect="${position}"`)}</div>`;
+            }
+        });
+        const ready = reminderTargets(item) !== null;
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o jogador"'}>${UI.icon('check-circle')}<span>Aplicar: ${esc(applyLabelFor(item))}</span></button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
@@ -943,17 +1008,22 @@ const AS = (function () {
         const send = lethalOk => {
             const data = { id, key: newKey(), lethal_ok: lethalOk };
             if (item.ctr && item.ctr.ask) data.amount = amountOf(`rem:${id}`, item.ctr.x || 1);
+            const targets = reminderTargets(item);
+            if (targets && Object.keys(targets).length) data.targets = targets;
             if (box) box.error = '';
             sendAction('reminder_apply', data);
         };
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
-        const apply = applyLabel(item);
+        if (reminderTargets(item) === null) return showToast('Escolha o jogador do efeito.');
+        const apply = applyLabelFor(item);
         asking = true;
         askConfirm('Aplicar o gatilho?', `${item.name}: ${apply}.${item.cond || item.check ? ' O texto tem uma condição: confira antes.' : ''}`, 'Aplicar')
             .then(ok => {
                 setTimeout(() => { asking = false; }, 0);
                 if (!ok) return;
-                const lost = (item.fx || []).filter(effect => effect.kind === 'lose').reduce((sum, effect) => sum + Number(effect.amount), 0);
+                const aimed = reminderTargets(item) || {};
+                const lost = (item.fx || []).filter((effect, position) => effect.kind === 'lose'
+                    || (effect.kind === 'player_lose' && aimed[position] === mySeat)).reduce((sum, effect) => sum + Number(effect.amount), 0);
                 const me = (gameState.players || []).find(player => player.seat_position === mySeat);
                 if (lost && me && me.life - lost <= 0) {
                     asking = true;
@@ -1004,6 +1074,8 @@ const AS = (function () {
                 const index = Number(el.dataset.effect);
                 const now = (box.request.apply || []).filter(item => item !== index);
                 change({ apply: now.length === (box.request.apply || []).length ? now.concat(index).sort((a, b) => a - b) : now });
+            } else if (act === 'picktarget') {
+                change({ targets: Object.assign({}, box.request.targets, { [el.dataset.effect]: Number(el.dataset.seat) }) });
             } else if (act === 'pickmana') {
                 const picks = Object.assign({}, box.request.mana_pick);
                 picks[el.dataset.effect] = Number(el.dataset.option);
@@ -1053,6 +1125,10 @@ const AS = (function () {
                 amounts[el.dataset.key] = Math.max(1, Math.min(99, amountOf(el.dataset.key, fallback) + Number(el.dataset.step)));
                 paint();
             } else if (act === 'rem-apply') applyReminder(el.dataset.id);
+            else if (act === 'rem-target') {
+                remTargets[el.dataset.id] = Object.assign({}, remTargets[el.dataset.id], { [el.dataset.effect]: Number(el.dataset.seat) });
+                paint();
+            }
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
             else if (act === 'rem-skip') sendAction('reminder_done', { id: el.dataset.id, all: true });
             else if (act === 'rem-scry') sendAction('scry', { count: Number(el.dataset.count) || 1 });

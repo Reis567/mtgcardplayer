@@ -4254,6 +4254,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if target is None:
                     raise AutopayAbort('counter')
                 change_counter(target, str(effect.get('counter') or ''), delta=amount)
+            elif kind in (assist_effects.PLAYER_LOSE, assist_effects.PLAYER_GAIN):
+                chosen = effect.get('target')
+                if not isinstance(chosen, int) or isinstance(chosen, bool):
+                    raise AutopayAbort('target')
+                sign = 1 if kind == assist_effects.PLAYER_GAIN else -1
+                step('change_life', {'target_seat': chosen, 'delta': sign * abs(amount)})
             elif kind == assist_effects.OPP_LOSE:
                 others = GamePlayer.objects.filter(game=game, is_alive=True).exclude(id=game_player.id)
                 for other_seat in others.order_by('seat_position').values_list('seat_position', flat=True):
@@ -4290,6 +4296,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 step('named_counter', {'kind': str(effect.get('word') or ''), 'delta': amount})
             else:
                 raise AutopayAbort(str(kind))
+
+        def seats_alive():
+            return list(GamePlayer.objects.filter(game=game).order_by('seat_position').values_list('seat_position', 'is_alive'))
 
         def used(key):
             return key in _autopay_keys.get((str(game.id), seat), ())
@@ -4336,7 +4345,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             perm, found, blocked, rev = board.ability_context(game, game_player, obj, ability)
             preview = assist_abilities.build_preview(
                 ability, perm, data, found['pool'], found['sources'], life=found['life'], identity=found['identity'],
-                blockers=found['blockers'], no_life=found['no_life'], blocked=blocked)
+                blockers=found['blockers'], no_life=found['no_life'], blocked=blocked,
+                players=seats_alive(), seat=seat)
             preview.update(rev=rev, req=req, effect_shown=board.shown(ability.effect_text, info['name']),
                            cost_shown=board.shown(ability.cost_text, info['name']),
                            unrecognized=found['unrecognized'], held=found['held'], partial=found['partial'],
@@ -4365,6 +4375,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return refuse('lethal', 'Este custo leva a sua vida a zero.', preview=preview)
             object_id = str(obj.id)
             chosen = [preview['effects'][position] for position in preview['request']['apply']]
+            if any('choices' in effect and effect.get('target') is None for effect in chosen):
+                return refuse('target', 'Escolha o jogador do efeito (ou desmarque o efeito).', preview=preview)
             picks = preview['request']['mana_pick']
             token = None
             reads_token = any(effect['kind'] == assist_effects.TOKEN for effect in preview['effects'])
@@ -4452,9 +4464,22 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if not enabled.get(reminder.get('m')):
                 return refuse('off', 'Esse módulo do Assistente de Jogo está desligado nas suas configurações.')
             skipped = assist_effects.CLIENT_KINDS + assist_effects.HAND_KINDS
-            effects = [effect for effect in reminder.get('fx') or []
-                       if isinstance(effect, dict) and assist_effects.Effect.from_dict(effect) is not None
-                       and effect.get('kind') not in skipped]
+            effects = []
+            asked = data.get('targets') if isinstance(data.get('targets'), dict) else {}
+            for position, effect in enumerate(reminder.get('fx') or []):
+                read = assist_effects.Effect.from_dict(effect) if isinstance(effect, dict) else None
+                if read is None or read.kind in skipped:
+                    continue
+                if read.who:
+                    # efeito em um jogador: o que a tela escolheu tem de ser um dos possiveis
+                    choices = assist_effects.player_choices(read.who, seat, seats_alive(), reminder.get('ev'))
+                    chosen = asked.get(str(position))
+                    if chosen not in choices or isinstance(chosen, bool):
+                        chosen = choices[0] if len(choices) == 1 else None
+                    if chosen is None:
+                        return refuse('target', 'Escolha o jogador do efeito.')
+                    effect = dict(effect, target=chosen)
+                effects.append(effect)
             by_hand = [assist_effects.describe(assist_effects.Effect.from_dict(effect)) for effect in reminder.get('fx') or []
                        if isinstance(effect, dict) and effect.get('kind') in assist_effects.HAND_KINDS]
             suggestion = reminder.get('ctr') if isinstance(reminder.get('ctr'), dict) else None

@@ -275,6 +275,13 @@ def clean_ability_request(raw):
                 picks[key] = value
     request['mana_pick'] = picks
     request['mana_by_hand'] = raw.get('mana_by_hand') is True
+    # jogador escolhido para cada efeito que pede um ("target opponent loses 2 life"): {posicao: assento}
+    targets = {}
+    if isinstance(raw.get('targets'), dict):
+        for key, value in list(raw['targets'].items())[:8]:
+            if isinstance(key, str) and key.isdigit() and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 20:
+                targets[key] = value
+    request['targets'] = targets
     return request
 
 
@@ -293,12 +300,13 @@ def _loyalty_now(perm):
 
 
 def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=None, blockers=(), no_life='',
-                  blocked=''):
+                  blocked='', players=(), seat=None):
     """Previa de uma ativacao.
 
     perm     {'id', 'name', 'image', 'tapped', 'counters', 'loyalty' (impressa), 'warn' (enjoo...)}
     sources  fontes de mana do jogador (TableSource), como no Auto-Pay
     blocked  motivo pelo qual nada desta permanente pode ser ativado agora (Null Rod...)
+    players  [(assento, vivo)] e seat (quem ativa): para o efeito que pede um jogador
 
     Devolve um dicionario pronto para a tela. `sig` resume o que foi mostrado: a confirmacao so
     vale para a mesma previa.
@@ -386,6 +394,13 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
             entry['have'] = have
         if effect.kind == E.MANA and len(effect.options) > 1:
             entry['pick'] = min(request['mana_pick'].get(str(position), 0), len(effect.options) - 1)
+        if effect.who:
+            # efeito em um jogador: quem pode ser, e quem foi escolhido (um so possivel ja vem escolhido)
+            choices = E.player_choices(effect.who, seat, players)
+            chosen = request['targets'].get(str(position))
+            if chosen not in choices:
+                chosen = choices[0] if len(choices) == 1 else None
+            entry.update(choices=choices, target=chosen)
         if effect.kind in E.CLIENT_KINDS:
             entry['client'] = True     # a tela abre a janela de sempre (vidência, proliferar)
         if effect.kind in E.HAND_KINDS:
@@ -403,6 +418,7 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
     # o que nao existe nao e pedido; o que e feito na tela (vidência, proliferar) ou a mao nao e do servidor
     request['apply'] = [item for item in request['apply'] if item < len(effects)
                         and effects[item]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS]
+    request['targets'] = {str(entry['i']): entry['target'] for entry in effects if entry.get('target') is not None}
     out = {
         'object_id': str(perm['id']), 'index': ability.index, 'name': perm.get('name', ''), 'image': perm.get('image', ''),
         'kind': ability.kind, 'word': ability.word, 'gate': ability.gate, 'after': ability.after,
@@ -431,6 +447,8 @@ def _signature(preview):
         'payable': preview['payable'], 'apply': preview['request']['apply'],
         'pick': sorted(preview['request']['mana_pick'].items()),
     }
+    if preview['request'].get('targets'):
+        core['targets'] = sorted(preview['request']['targets'].items())
     return hashlib.sha1(json.dumps(core, sort_keys=True).encode('utf-8')).hexdigest()[:16]
 
 

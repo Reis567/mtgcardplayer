@@ -46,6 +46,12 @@ body.tq-phone .as-pill span { display: none; }
 .as-panel .ap-foot.is-two .ap-btn { flex: 1 1 0; }
 .as-lead { margin: 0; font-size: .8rem; color: var(--bone-2); }
 .as-cond { margin: 5px 2px 0; font-size: .74rem; color: var(--w); }
+/* jogador de um efeito ("target opponent loses 2 life"): um toque no nome */
+.as-pick { margin: 6px 2px 0; }
+.as-pick > .ap-dim { display: block; font-size: .72rem; }
+.as-who .ap-mini { padding: 0 10px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; font-size: .76rem; }
+.as-who .ap-mini.is-on { background: #ffc83d; border-color: #ffc83d; color: #16171b; font-weight: 700; }
+.as-rem .ap-btn:disabled { opacity: .5; cursor: default; }
 .as-text { padding: 8px 10px; }
 .as-text p { margin: 0; color: var(--bone); line-height: 1.38; overflow-wrap: anywhere; }
 .as-text .mana, .as-effect .mana, .as-cost .mana, .as-rem-text .mana { width: 15px; height: 15px; margin: 0 1px; vertical-align: -3px; }
