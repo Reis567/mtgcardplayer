@@ -204,7 +204,8 @@
     }
 
     function kindLine(event) {
-        const label = event.label && event.label !== event.kind_label ? event.kind_label + ': ' + event.label : (event.kind_label || event.label || 'Draft');
+        const kind = event.kind_label || 'Draft', own = event.kind === 'pauper' ? '' : event.label || '';
+        const label = !own ? kind : own.indexOf(kind) === 0 ? own : kind + ': ' + own;
         return icon(KIND_ICONS[event.kind] || 'cards-three') + '<span>' + esc(label) + '</span>';
     }
 

@@ -39,6 +39,12 @@ def _face(event):
     return service.event_face(event)
 
 
+def _line(event, face):
+    """'Tribal: Elfos e Zumbis', sem dizer duas vezes a mesma coisa (igual a kindLine em draft-common.js)."""
+    kind, label = face.get('kind_label') or 'Draft', '' if event.kind == DraftEvent.PAUPER else face.get('label') or ''
+    return kind if not label else label if label.startswith(kind) else f'{kind}: {label}'
+
+
 def _items(queryset, player):
     items = []
     for event in queryset.prefetch_related('places__player')[:LIST_LIMIT]:
@@ -57,7 +63,7 @@ def _items(queryset, player):
         url = reverse('draft_record' if event.status == DraftEvent.FINISHED else 'draft_room', args=[event.id])
         items.append({
             'url': url, 'name': event.name, 'seats': seats, 'line': line, 'icon': KIND_ICONS.get(event.kind, 'cards-three'),
-            'art': face.get('art') or '', 'kind_label': face.get('kind_label') or '', 'label': face.get('label') or '',
+            'art': face.get('art') or '', 'kind_line': _line(event, face),
         })
     return items
 
@@ -135,7 +141,7 @@ class DraftRecordView(View):
         record = service.record_for(event, player)
         record['mine'] = next((seat['position'] for seat in record['seats'] if str(seat['player_id']) == str(player.id)), None)
         response = render(request, 'draft/record.html', {
-            'active_page': 'draft', 'event': event, 'record': record, 'head': record['event'],
+            'active_page': 'draft', 'event': event, 'record': record, 'head': record['event'], 'kind_line': _line(event, record['event']),
             'icon_name': KIND_ICONS.get(event.kind, 'cards-three'),
         })
         response['Cache-Control'] = 'no-store'

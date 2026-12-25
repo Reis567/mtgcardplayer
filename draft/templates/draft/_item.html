@@ -2,7 +2,7 @@
     <span class="dn-item-art">{% if item.art %}<img src="{{ item.art }}" alt="" loading="lazy">{% else %}{% icon item.icon %}{% endif %}</span>
     <span class="dn-item-text">
         <b>{{ item.name }}</b>
-        <span>{{ item.kind_label }}{% if item.label and item.label != item.kind_label %}: {{ item.label }}{% endif %}</span>
+        <span>{{ item.kind_line }}</span>
         <span class="dn-item-foot"><span class="avatar-stack">{% for seat in item.seats %}{% avatar seat.player 'xs' %}{% endfor %}</span><em>{{ item.line }}</em></span>
     </span>
 </a>
