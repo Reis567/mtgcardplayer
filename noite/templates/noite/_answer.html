@@ -1,0 +1,6 @@
+{# NOITE: os tres botoes de resposta. Precisa de: night, answers, from #}
+<form method="post" action="{% url 'night_answer' night.id %}" class="night-answer" data-night-answer>
+    {% csrf_token %}
+    <input type="hidden" name="from" value="{{ from }}">
+    {% for key, label in answers %}<button type="submit" name="choice" value="{{ key }}" class="{% if night.my_choice == key %}is-on{% endif %}" aria-pressed="{% if night.my_choice == key %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}
+</form>

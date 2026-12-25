@@ -59,8 +59,10 @@ class Lobby(models.Model):
         return self.players.filter(is_ready=True).count()
 
     def can_start(self):
-        ready = self.ready_count()
-        total = self.player_count()
+        # NOITE: lugar guardado de quem ainda nao chegou nao segura a mesa (e sai quando a partida comeca)
+        here = self.players.filter(reserved=False)
+        ready = here.filter(is_ready=True).count()
+        total = here.count()
         return total >= self.min_players and ready == total
 
 
@@ -72,6 +74,8 @@ class LobbyPlayer(models.Model):
 
     is_ready = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
+    # NOITE: lugar guardado para quem confirmou a noite e ainda nao abriu a sala
+    reserved = models.BooleanField(default=False)
     seat_position = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:

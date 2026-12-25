@@ -265,9 +265,9 @@
         <div class="deck-hero-inner">
             {% if deck.commander.image_normal %}
             <div class="deck-hero-cards">
-                <a class="card-art" href="/cards/card/{{ deck.commander.id }}/"><img src="{{ deck.commander.image_normal }}" alt="{{ deck.commander.name }}"></a>
+                <a class="card-art" href="/cards/card/{{ deck.commander.id }}/"><img src="{{ deck.commander.image_normal }}" alt="{{ deck.commander.name }}"><button type="button" data-pasta-card="{{ deck.commander.id }}" data-pasta-modo="capa"></button></a>
                 {% if deck.partner_commander.image_normal %}
-                <a class="card-art" href="/cards/card/{{ deck.partner_commander.id }}/"><img src="{{ deck.partner_commander.image_normal }}" alt="{{ deck.partner_commander.name }}"></a>
+                <a class="card-art" href="/cards/card/{{ deck.partner_commander.id }}/"><img src="{{ deck.partner_commander.image_normal }}" alt="{{ deck.partner_commander.name }}"><button type="button" data-pasta-card="{{ deck.partner_commander.id }}" data-pasta-modo="capa"></button></a>
                 {% endif %}
             </div>
             {% endif %}
@@ -303,7 +303,7 @@
                     <div class="stat"><span class="stat-value" data-type-total="Lands">{{ cards_by_type.Lands|length }}</span><span class="stat-label">Terrenos</span></div>
                     {% if history.totals.games %}
                     <a class="stat" href="#partidas" data-open-tab="matches" title="Ver as partidas deste deck"><span class="stat-value">{{ history.totals.games }}</span><span class="stat-label">Partida{{ history.totals.games|pluralize }}</span></a>
-                    <a class="stat" href="#partidas" data-open-tab="matches" title="Vitórias e aproveitamento nas partidas que terminaram com vencedor"><span class="stat-value">{{ history.totals.won }}{% if history.totals.solid %} <small>{{ history.totals.rate }}%</small>{% elif history.totals.decided %} <small>de {{ history.totals.decided }}</small>{% endif %}</span><span class="stat-label">Vitória{{ history.totals.won|pluralize }}</span></a>
+                    <a class="stat" href="#partidas" data-open-tab="matches" title="Vitórias e aproveitamento nas partidas que terminaram com vencedor"><span class="stat-value">{{ history.totals.won }}{% if history.totals.decided %} <small>de {{ history.totals.decided }}</small>{% endif %}</span><span class="stat-label">Vitória{{ history.totals.won|pluralize }}{% if history.totals.decided and history.totals.decided < history.totals.games %} (com vencedor){% endif %}</span></a>
                     {% endif %}
                 </div>
 
@@ -345,6 +345,7 @@
         </div>
     </section>
 
+    {% include 'pastas/_review.html' %}{# PASTAS #}
     {% if not deck.is_valid and deck.validation_errors %}
     <div class="notice notice-error" id="deckProblems" style="margin-top: 18px">
         {% icon 'warning-circle' %}
@@ -545,6 +546,7 @@
                                 <span class="ins-thumb">{% if card.card.image_normal %}<img src="{{ card.card.image_normal|art }}" alt="" loading="lazy">{% endif %}</span>
                                 <span class="truncate">{{ card.name }}</span>
                                 <span class="ins-value">{{ card.times }}&times; <small>em {{ card.games }} partida{{ card.games|pluralize }}</small></span>
+                                <button type="button" data-pasta-card="{{ card.card.id }}" data-pasta-modo="linha"></button>
                             </a>
                             {% empty %}
                             <div class="ins-say">Nenhuma carta da lista foi para o campo nas partidas concluídas.</div>
@@ -853,11 +855,13 @@
     /* ---- Filtro por nome ---- */
     var cardFilter = document.getElementById('cardFilter');
     cardFilter.addEventListener('input', function () {
-        var term = cardFilter.value.trim().toLowerCase();
+        // PORTUGUES: vale o nome nas duas linguas, com ou sem acento
+        var plain = function (text) { return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+        var term = plain(cardFilter.value.trim());
         document.querySelectorAll('.tab-panel .decklist').forEach(function (list) {
             var shown = 0;
             list.querySelectorAll('.card-row').forEach(function (row) {
-                var match = !term || row.dataset.name.indexOf(term) !== -1;
+                var match = !term || plain(row.dataset.name).indexOf(term) !== -1;
                 row.hidden = !match;
                 if (row.parentElement.classList.contains('card-line')) row.parentElement.hidden = !match;
                 if (match) shown++;
@@ -866,7 +870,11 @@
                 block.hidden = !block.querySelector('.card-row:not([hidden])');
             });
             var none = list.parentElement.querySelector('.decklist-none');
-            if (none) none.hidden = shown > 0;
+            if (none) {
+                none.hidden = shown > 0;
+                none.textContent = none.dataset.text = none.dataset.text || none.textContent;
+                if (!shown) UI.tryNames(none, cardFilter, Array.prototype.map.call(list.querySelectorAll('.card-row'), function (row) { return [row.querySelector('.card-row-name').textContent, row.dataset.name.split(' | ')[1]]; }));
+            }
             list.hidden = shown === 0;
         });
     });

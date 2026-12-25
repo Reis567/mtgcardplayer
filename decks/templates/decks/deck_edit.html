@@ -216,7 +216,7 @@
             <label class="label" for="addSearch" id="addLabel">Acrescentar carta</label>
             <div class="input-icon suggest">
                 {% icon 'magnifying-glass' %}
-                <input class="input" type="search" id="addSearch" placeholder="Digite o nome da carta em inglês" autocomplete="off" aria-controls="addResults">
+                <input class="input" type="search" id="addSearch" placeholder="Nome da carta, em português ou inglês" autocomplete="off" aria-controls="addResults">
                 <div class="suggest-list" id="addResults" role="listbox" hidden></div>
             </div>
             <p class="hint add-hint" id="addHint">Clique no resultado para pôr a carta no deck. As regras do Commander são conferidas a cada mudança.</p>
@@ -467,6 +467,7 @@
             '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' +
             '<span class="erow-set" title="' + E(card.set_name || '') + '">' + E(card.set_code || '') + '</span>' +
             '<span class="erow-moves">' + moves + '</span>' +
+            '<button type="button" data-pasta-card="' + card.id + '" data-pasta-modo="linha"></button>' +   // PASTAS
             '<button type="button" class="erow-btn" data-act="art" title="Trocar a arte de ' + E(card.name) + '">' + UI.icon('image') + '</button>' +
             '<button type="button" class="erow-btn is-danger" data-act="remove" title="Tirar ' + E(card.name) + (side ? ' da lista' : ' do deck') + '">' + UI.icon('x') + '</button></div>';
     }
@@ -706,7 +707,7 @@
         return '<div class="suggest-item' + (inDeck ? ' is-in' : '') + '" role="option" data-id="' + card.id + '">' +
             (card.image_small ? '<img src="' + E(card.image_small) + '" alt="">' : '') +
             '<span class="grow" style="min-width: 0"><span class="truncate" style="display: block">' + E(card.name) + '</span>' +
-            '<small class="truncate">' + E(card.type_line) + '</small></span>' +
+            '<small class="truncate">' + E((card.name_pt ? card.name_pt + ' \u00b7 ' : '') + card.type_line) + '</small></span>' +
             flagsHtml(flags, side) +
             '<span class="mana-row">' + (picking ? UI.pips(card.color_identity) : UI.mana(card.mana_cost)) + '</span>' +
             (picking ? '' : '<span class="add-state" title="' + (inDeck ? 'Já está ' + BOARD[st.board].at : BOARD[st.board].add) + '">' + UI.icon(inDeck ? 'check' : 'plus') + '</span>') +
@@ -714,9 +715,9 @@
     }
     function renderAdd() {
         if (!addShown.length) {
-            addList.innerHTML = '<div class="hint" style="padding: 12px">Nenhuma carta com esse nome. Confira o nome em inglês.</div>';
+            addList.innerHTML = '<div class="hint" style="padding: 12px">Nenhuma carta com esse nome. Nem toda carta tem nome em português: tente em inglês.</div>';
         } else {
-            addList.innerHTML = addShown.map(function (card) { return resultHtml(card, false); }).join('');
+            addList.innerHTML = UI.maybe(addShown) + addShown.map(function (card) { return resultHtml(card, false); }).join('');
         }
         addList.hidden = false;
         addIndex = -1;
@@ -809,7 +810,7 @@
                     var results = data.results || [];
                     results.forEach(function (card) { found[card.id] = card; });
                     $('cmdResults').innerHTML = results.length
-                        ? results.map(function (card) { return resultHtml(card, true); }).join('')
+                        ? UI.maybe(results) + results.map(function (card) { return resultHtml(card, true); }).join('')
                         : '<div class="hint" style="padding: 12px">Nenhum comandante com esse nome.</div>';
                 })
                 .catch(function () { $('cmdResults').innerHTML = ''; });

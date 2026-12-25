@@ -155,7 +155,7 @@ class StepsTests(Replay2Base):
         key = replay.short_id(card.id)
         start = data['turns'][0]['start']
         self.assertEqual((start['players'][0]['hand'], start['players'][0]['lib'], start['players'][0]['bf']), (4, 8, []))
-        self.assertEqual(self.ops(data, 1, 'da mão para o campo'), [
+        self.assertEqual(self.ops(data, 1, 'conjurou'), [
             ['pl', 0, 'hand', 3], ['add', 0, 'bf', {'i': key, 'r': 'c', 'c': card.card_id}, 0, ['hand', 0]]])
         self.assertEqual(self.ops(data, 1, ' virou '), [['card', 0, 'bf', {'i': key, 'r': 'c', 'c': card.card_id, 't': 1}]])
         self.assertEqual(self.ops(data, 1, 'adicionou'), [
@@ -251,7 +251,7 @@ class StepsTests(Replay2Base):
         self.act(self.a, 'move_card', {'object_id': str(commander.id), 'zone': 'command'})
         self.act(self.a, 'next_turn')
         data = self.exact(self.table)
-        cast = self.ops(data, 1, 'da zona de comando para o campo')
+        cast = self.ops(data, 1, 'conjurou o comandante')
         self.assertEqual([op[0] for op in cast], ['del', 'add'])
         self.assertEqual((cast[1][2], cast[1][3]['m'], cast[1][3]['i']), ('bf', 1, cast[0][3]))
         back = self.ops(data, 1, 'do campo para a zona de comando')
@@ -264,7 +264,7 @@ class StepsTests(Replay2Base):
         self.act(self.a, 'move_card', {'object_id': str(card.id), 'zone': 'hand'})
         self.act(self.a, 'next_turn')
         data = self.exact(self.table)
-        played = self.ops(data, 1, 'da mão para o campo')
+        played = self.ops(data, 1, 'conjurou')
         self.assertEqual(played[1][3]['c'], card.card_id)
         self.assertIn(card.card_id, data['cards'])
         self.assertEqual(self.ops(data, 1, 'do campo para a mão'), [
@@ -389,7 +389,7 @@ class StepsTests(Replay2Base):
         data = self.exact(self.table)
         undone = [play[5] for play in data['turns'][0]['plays'] if 'desfez' in play[1]]
         self.assertEqual(undone[0], [['life', 1, 40]])
-        played = self.ops(data, 1, 'da mão para o campo')[1][3]
+        played = self.ops(data, 1, 'conjurou')[1][3]
         self.assertEqual(played['c'], card.card_id)     # nao chega ao fim do turno no campo, mas tem a imagem
         self.assertEqual(undone[1], [['pl', 0, 'hand', 4], ['del', 0, 'bf', played['i'], ['hand', 0]]])
         self.assertEqual(data['moments'], [])     # o golpe desfeito nao e momento da partida

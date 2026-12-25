@@ -593,7 +593,10 @@ class CounterTableTests(BotTableBase):
         self.assertEqual(self.cast(wurm), 'graveyard')
         feed = self.public()['bot']['feed']
         self.assertTrue(feed[0]['counter'], feed[:3])
-        self.assertEqual((feed[1]['card'], feed[1]['trigger']), ('Rhystic Study', {'applied': False}))
+        # PEDIDOS: o Rhystic Study do bot nao vira linha "para voce aplicar"; vira a pergunta "pagou?" na mesa
+        self.assertFalse([item for item in feed if item.get('card') == 'Rhystic Study'], feed[:3])
+        taxes = Game.objects.get(id=self.game.id).table_state['pedidos']['tax']
+        self.assertEqual([item['src']['name'] for item in taxes], ['Rhystic Study'])
         self.assertEqual(self.life(self.bot), 40)       # Soul Warden: a carta anulada nao chegou a entrar
         # desfeita a jogada, a pendencia e a anulacao saem do feed; o comando do humano fica
         self.assertTrue(self.act(self.me, 'bot_control', {'op': 'counter', 'on': False})['success'])

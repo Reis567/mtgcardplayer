@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}Meus decks de draft - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/draft.css' %}">{% endblock %}
+{% block content %}
+<main class="page">
+    <a class="d-back" href="{% url 'draft_home' %}">{% icon 'arrow-left' %} Drafts</a>
+    <div class="page-head"><div><h1>Meus decks de draft</h1><p>Tudo o que você montou fica guardado aqui. Dá para rever, copiar a lista e jogar de novo contra um bot.</p></div></div>
+    {% if friendly %}
+    <div class="notice dk-open">{% icon 'sword' %}<span class="grow">Você tem um amistoso em andamento.</span><a class="btn btn-primary btn-sm" href="/game/{{ friendly.id }}/">Voltar para a mesa</a><button type="button" class="btn btn-sm" data-close-friendly>Encerrar</button></div>
+    {% endif %}
+    {% if decks %}
+    <div class="dk-list" id="draft-decks" data-play="{% url 'draft_deck_play' %}">
+        {% for deck in decks %}
+        <article class="dk">
+            <div class="dk-art">{% for card in deck.best %}{% if card.image_normal %}<img src="{{ card.image_normal }}" alt="{{ card.name }}" title="{{ card.name }}" loading="lazy">{% endif %}{% endfor %}</div>
+            <div class="dk-text">
+                <h2 class="truncate">{{ deck.name }}</h2>
+                <p class="dk-line"><span data-pips="{{ deck.colors }}"></span><span>{{ deck.when|date:"d/m/Y" }}{% if deck.place %}, {{ deck.place }}º lugar{% endif %}{% if deck.wins is not None %}, {{ deck.wins }} vitória{{ deck.wins|pluralize }} e {{ deck.losses|default:0 }} derrota{{ deck.losses|default:0|pluralize }}{% endif %}</span></p>
+                <p class="dk-line">{{ deck.creatures }} criatura{{ deck.creatures|pluralize }}, {{ deck.spells }} mágica{{ deck.spells|pluralize }}, {{ deck.lands }} terreno{{ deck.lands|pluralize }}</p>
+                <div class="dk-acts">
+                    {% if deck.open %}<a class="btn btn-sm btn-primary" href="{% url 'draft_room' deck.event.id %}">Torneio em andamento</a>
+                    {% elif deck.ready %}<button type="button" class="btn btn-sm btn-primary" data-play-deck="{{ deck.id }}">{% icon 'robot' %} Jogar contra um bot</button>{% endif %}
+                    <a class="btn btn-sm" href="{% url 'draft_record' deck.event.id %}?ver=deck">{% icon 'eye' %} Ver o deck</a>
+                    <button type="button" class="btn btn-sm" data-copy-deck="{{ forloop.counter0 }}">{% icon 'copy' %} Copiar a lista</button>
+                </div>
+                <textarea hidden data-deck-text="{{ forloop.counter0 }}">{{ deck.text }}</textarea>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="panel empty">{% icon 'cards-three' %}<h3>Nenhum deck ainda</h3><p>Jogue um draft e o deck que você montar aparece aqui.</p><a class="btn btn-primary" href="{% url 'draft_home' %}">Jogar um draft</a></div>
+    {% endif %}
+</main>
+{% csrf_token %}
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/draft-decks.js' %}"></script>{% endblock %}

@@ -6,20 +6,30 @@
     const D = window.Draft, esc = D.esc, icon = D.icon, put = D.put;
     const root = document.getElementById('draft');
     const boot = JSON.parse(document.getElementById('draft-boot').textContent);
-    const ID = boot.id, KEY = 'draft:' + ID + ':';
+    const ID = boot.id;
+    // Por jogador: dois perfis no mesmo navegador nao podem herdar o rascunho um do outro
+    const KEY = 'draft:' + ID + ':' + (boot.player || '') + ':';
     const $ = selector => root.querySelector(selector);
 
     let state = null, phase = '', skew = 0;
     let selected = null;          // token da carta marcada no pacote
     let packKey = '';             // pacote na tela ("numero-escolha")
+    let wanted = null;            // escolha confirmada pela pessoa: se a rede cair no envio, vai de novo na volta
     let sent = null;              // escolha enviada e ainda nao confirmada
     let opening = null;           // pacote fechado esperando ser aberto (numero)
     let poolBy = load('poolBy', 'cost'), buildBy = load('buildBy', 'cost');
     let wide = load('packCols', 2);
+    let tips = null;              // dica pedida para o pacote da tela: { key, cards: { token: motivo } }
+    let tipsOn = pref('dica', false), cardSize = pref('tamanho', 0);
+    let titleTimer = 0;
     let seenAuto = null;          // ultima escolha automatica ja avisada
 
     function load(key, fallback) { try { const v = JSON.parse(localStorage.getItem(KEY + key)); return v == null ? fallback : v; } catch (e) { return fallback; } }
     function save(key, value) { try { value == null ? localStorage.removeItem(KEY + key) : localStorage.setItem(KEY + key, JSON.stringify(value)); } catch (e) { /* sem espaco */ } }
+
+    // Gosto da pessoa, que vale para todos os drafts
+    function pref(key, fallback) { try { const v = JSON.parse(localStorage.getItem('draft:gosto:' + key)); return v == null ? fallback : v; } catch (e) { return fallback; } }
+    function setPref(key, value) { try { localStorage.setItem('draft:gosto:' + key, JSON.stringify(value)); } catch (e) { /* sem espaco */ } }
 
     /* ==================== Conexao ==================== */
     let ws = null, tries = 0, retry = 0, lastHeard = 0, online = false, polling = 0, downSince = 0, gone = false;
@@ -38,6 +48,8 @@
             try { data = JSON.parse(event.data); } catch (e) { return; }
             if (data.type === 'state') { setOnline(true); receive(data.state); }
             else if (data.type === 'error') refused(data);
+            else if (data.type === 'answer') answered(data.action, data.data);
+            else if (data.type === 'nudge') nudged(data.from);
         };
         socket.onclose = () => {
             if (ws !== socket) return;
@@ -55,6 +67,7 @@
             clearInterval(polling); polling = 0;
             if (back && Date.now() - downSince > 1500) UI.toast('Conexão de volta. Está tudo como você deixou.', 'ok');
             downSince = 0;
+            if (wanted) { wanted.again = true; clearSent(); }
             if (build.dirty) pushBuild(true);
         } else {
             downSince = Date.now();
@@ -83,7 +96,7 @@
     window.addEventListener('offline', () => { if (ws) ws.close(); });
 
     function fetchState() {
-        return fetch('/draft/api/' + ID + '/state/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => {
+        return fetch('/draft/api/' + ID + '/state/' + (online ? '' : '?vivo=1'), { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => {
             if (r.status === 404) { gone = true; showGone(); return null; }
             return r.ok ? r.json() : null;
         }).then(data => { if (data) receive(data.state || data); }).catch(() => { /* sem rede: a proxima tentativa resolve */ });
@@ -98,10 +111,11 @@
             body: JSON.stringify(message),
         }).then(r => r.json()).then(data => {
             if (data.state) receive(data.state);
+            if (data.ok !== false && data.data) answered(message.type, data.data);
             if (data.ok === false || data.error) refused({ message: data.error || data.message, code: data.code });
         }).catch(() => {
             if (message.type === 'select' || message.type === 'build') return;     // vai de novo sozinho
-            refused({ message: 'Sem conexão agora. Tente de novo em instantes.' });
+            refused({ message: message.type === 'pick' ? 'Sem conexão. Sua escolha vai sozinha quando ela voltar.' : 'Sem conexão agora. Tente de novo em instantes.' });
         }));
     }
 
@@ -109,10 +123,39 @@
         if (data.code === 'gone') { gone = true; showGone(); return; }
         if (data.code === 'login') { gone = true; UI.toast('Sua sessão expirou. Entre de novo para continuar.', 'error', 4000); setTimeout(() => location.reload(), 1800); return; }
         const wasPick = !!sent;
+        if (data.code) wanted = null;      // o servidor respondeu que nao; sem codigo foi so a rede
+        if (data.action === 'hint' || data.action === 'advice') { if (data.code !== 'phase') UI.toast(data.message, 'error', 4000); return; }
+        if (data.code === 'wait' || data.code === 'away') { UI.toast(data.message, 'info', 4000); return; }
         clearSent();
         build.inflight = ''; build.auto = false;
         if (data.message && !(wasPick && data.code === 'stale')) UI.toast(data.message, 'error', 4500);
         fetchState();
+    }
+
+    /* Resposta so para esta tela: dica do pacote, comparacao de cores, mesa nova */
+    function answered(action, data) {
+        if (action === 'hint' && state && state.pack && data.pack === state.pack.number && data.pick === state.pack.pick) {
+            tips = { key: packKey, cards: {} };
+            data.cards.forEach((item, i) => { tips.cards[item.token] = { why: item.why, rank: i + 1 }; });
+            markTips();
+            drawConfirm();
+        } else if (action === 'advice') showAdvice(data.pairs || []);
+        else if (action === 'again') location.href = '/draft/' + data.id + '/';
+        else if (action === 'nudge') UI.toast('Chamamos ' + data.nickname + '.', 'ok');
+    }
+
+    /* Alguem da mesa esta esperando por mim */
+    function nudged(from) {
+        UI.toast(from + ' está esperando por você.', 'info', 6000);
+        if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+        const own = document.title;
+        let on = false, left = 12;
+        clearInterval(titleTimer);
+        titleTimer = setInterval(() => {
+            on = !on; left--;
+            document.title = on && left > 0 ? 'Sua vez no draft' : own;
+            if (left <= 0) clearInterval(titleTimer);
+        }, 900);
     }
 
     /* ==================== Estado ==================== */
@@ -126,15 +169,44 @@
         D.remember(next.pool);
         if (next.pack) D.remember(next.pack.cards);
         const now = next.event.status;
-        const name = !next.me && now !== 'finished' && now !== 'cancelled' && now !== 'waiting' ? 'watch'
+        const live = now === 'drafting' || now === 'building';
+        const name = live && next.me && next.me.left ? 'left' : !next.me && now !== 'finished' && now !== 'cancelled' && now !== 'waiting' ? 'watch'
             : now === 'playing' || now === 'finished' || now === 'cancelled' ? 'after' : now;
         if (name !== phase) enter(name, prev);
-        ({ waiting: drawWaiting, drafting: drawDrafting, building: drawBuilding, watch: drawWatch, after: drawAfter })[name](prev);
+        ({ waiting: drawWaiting, drafting: drawDrafting, building: drawBuilding, watch: drawWatch, left: drawLeft, after: drawAfter })[name](prev);
+        if (prev) news(prev);
+        drawPaused();
         tick();
+        if (wanted && wanted.again && phase === 'drafting') pick(wanted.token);      // a rede caiu no envio
+    }
+
+    /* O que mudou na mesa e ninguem veria: quem comanda, quem saiu, quem voltou */
+    function news(prev) {
+        const host = state.seats.find(seat => seat.is_host), before = prev.seats.find(seat => seat.is_host);
+        if (host && before && host.player_id !== before.player_id && phase !== 'after')
+            UI.toast(state.me && state.me.is_host ? 'Agora você é o anfitrião da mesa.' : host.nickname + ' agora é o anfitrião da mesa.', 'info', 4500);
+        if (phase !== 'drafting' && phase !== 'building') return;
+        state.seats.forEach(seat => {
+            const old = prev.seats.find(s => s.player_id === seat.player_id);
+            if (!old || seat.is_bot || (state.me && seat.position === state.me.position)) return;
+            if (seat.left && !old.left) UI.toast(seat.nickname + ' saiu do draft.', 'info', 4500);
+            else if (old.left && !seat.left) UI.toast(seat.nickname + ' voltou ao draft.', 'ok', 3500);
+        });
+    }
+
+    function drawPaused() {
+        let box = root.querySelector('.d-paused');
+        const by = (phase === 'drafting' || phase === 'building') && state.event.paused_by;
+        root.classList.toggle('is-paused', !!by);
+        if (!by) { if (box) box.remove(); return; }
+        if (!box) { box = document.createElement('div'); box.className = 'd-paused'; root.appendChild(box); }
+        put(box, '<div class="panel stack">' + icon('pause') + '<h2>Draft em pausa</h2><p class="muted m0">' + esc(by) + ' pausou. Nenhum tempo está correndo.</p><button type="button" class="btn btn-primary btn-lg" data-do="unpause">' + icon('play') + ' Continuar</button></div>');
     }
 
     function enter(name, prev) {
         D.hidePreview();
+        D.closeZoom();
+        D.closeDialog();
         closeSheet();
         phase = name;
         packKey = ''; selected = null; opening = null; clearSent();
@@ -143,8 +215,7 @@
         root.className = 'd-room is-' + name;
         root.innerHTML = SKELETON[name];
         window.scrollTo(0, 0);
-        if (prev && name === 'building') UI.toast('Pacotes abertos! Agora monte o seu deck.', 'ok');
-    }
+            }
 
     const me = () => state.me && state.seats.find(seat => seat.position === state.me.position);
     const nick = seat => esc(seat ? seat.nickname : '');
@@ -152,6 +223,7 @@
     // Passar para a esquerda e passar para o lugar seguinte (sentido horario, visto de cima)
     const step = () => state.direction === 'right' ? -1 : 1;
 
+    const LEVELS = { noob: 'iniciante', medio: 'médio', bom: 'bom', hard: 'difícil' };
     const TIMES = { 0: 'Sem limite de tempo' };
     const timeText = seconds => TIMES[seconds] || ('Até ' + (seconds >= 120 && seconds % 60 === 0 ? seconds / 60 + ' minutos' : seconds + ' segundos') + ' por escolha');
 
@@ -183,8 +255,8 @@
             const x = 50 + 40 * Math.cos(angle), y = 50 + 38 * Math.sin(angle);
             const seat = state.seats.find(s => s.position === i);
             seats += '<div class="dw-seat ' + (seat ? '' : 'is-empty') + (seat && mine && seat.position === mine.position ? ' is-me' : '') + '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%">' +
-                (seat ? UI.avatar(seat, 'lg') + '<b>' + nick(seat) + '</b><small>' + (seat.is_bot ? icon('robot') + ' Bot' : seat.is_host ? icon('crown-simple') + ' Criou' : seat.online ? '<i class="dot dot-on"></i> Aqui' : '<i class="dot"></i> Fora') + '</small>'
-                    : '<span class="avatar avatar-lg avatar-empty">' + icon(e.fill_bots ? 'robot' : 'plus') + '</span><b>' + (e.fill_bots ? 'Livre' : 'Livre') + '</b><small>' + (e.fill_bots ? 'ou um bot' : 'chame alguém') + '</small>') + '</div>';
+                (seat ? UI.avatar(seat, 'lg') + '<b>' + nick(seat) + '</b><small>' + (seat.is_bot ? icon('robot') + ' Bot' : seat.is_host ? icon('crown-simple') + ' Anfitrião' : seat.online ? '<i class="dot dot-on"></i> Aqui' : '<i class="dot"></i> Fora') + '</small>'
+                    : '<span class="avatar avatar-lg avatar-empty">' + icon(e.fill_bots ? 'robot' : 'plus') + '</span><b>' + 'Livre' + '</b><small>' + (e.fill_bots ? 'ou um bot' : 'chame alguém') + '</small>') + '</div>';
         }
         put(part('table'), '<div class="dw-oval"></div><div class="dw-center">' + wrapper(e, 0) + '</div>' + seats);
 
@@ -194,11 +266,11 @@
                 (empty ? '<button class="btn btn-primary btn-lg btn-block" data-do="join">' + icon('armchair') + ' Sentar à mesa</button>' : '') + '</div>';
         } else if (mine.is_host) {
             const enough = people >= 2 || e.fill_bots;
-            action = '<div class="panel stack"><button class="btn btn-primary btn-lg btn-block" data-do="start"' + (enough ? '' : ' disabled') + '>' + icon('play') + ' Começar o draft</button>' +
+            action = '<div class="panel stack"><button class="btn btn-primary btn-lg btn-block" data-do="start"' + (enough ? '' : ' disabled') + '>' + icon('play') + (e.mode === 'sealed' ? ' Abrir os pacotes' : ' Começar o draft') + '</button>' +
                 (empty ? '<label class="switch"><input type="checkbox" data-bots' + (e.fill_bots ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Completar com bots<small>' +
                     (e.fill_bots ? empty + (empty === 1 ? ' lugar vira bot' : ' lugares viram bots') + ' ao começar' : 'Só quem está sentado joga') + '</small></span></label>' : '') +
                 (enough ? '' : '<p class="small muted m0">Precisa de pelo menos duas pessoas, ou ligue os bots.</p>') +
-                '<button class="btn btn-quiet btn-sm" data-do="cancel">Cancelar o draft</button></div>';
+                '<div class="row"><button class="btn btn-quiet btn-sm grow" data-do="leave">Levantar da mesa</button><button class="btn btn-quiet btn-sm grow" data-do="cancel">Cancelar o draft</button></div></div>';
         } else {
             action = '<div class="panel stack"><div class="row">' + icon('hourglass', 'icon-lg d-brass') + '<div><b>Você está sentado</b><div class="small muted">' + nick(host) + ' começa quando todos chegarem.</div></div></div>' +
                 '<button class="btn btn-quiet btn-sm" data-do="leave">Levantar da mesa</button></div>';
@@ -207,33 +279,37 @@
 
         put(part('invite'), empty ? '<div class="panel stack"><h3>' + icon('link', 'd-brass') + ' Chamar pelo link</h3><div class="row d-link"><input class="input" readonly value="' + esc(location.origin + location.pathname) + '" aria-label="Link do draft"><button class="btn btn-icon" data-do="copy" aria-label="Copiar link" title="Copiar link">' + icon('copy') + '</button></div></div>' : '');
         put(part('rules'), '<div class="panel"><ul class="d-facts">' +
-            '<li>' + icon('cards-three') + e.packs + ' pacotes para cada um</li>' +
-            '<li>' + icon('timer') + timeText(e.pick_seconds) + '</li>' +
-            '<li>' + icon('trophy') + 'Torneio suíço, melhor de ' + e.best_of + '</li></ul></div>');
+            '<li>' + icon('cards-three') + (e.mode === 'sealed' ? 'Selado: ' + e.packs + ' pacotes só seus' : e.packs + ' pacotes para cada um') + '</li>' +
+            '<li>' + icon('timer') + (e.mode === 'sealed' ? (e.build_seconds ? Math.round(e.build_seconds / 60) + ' minutos para montar' : 'Sem limite para montar') : timeText(e.pick_seconds)) + '</li>' +
+            '<li>' + icon('trophy') + (e.best_of === 1 ? 'Torneio com uma partida por rodada' : 'Torneio com melhor de ' + e.best_of + ' por rodada') + '</li>' +
+            (e.fill_bots && empty ? '<li>' + icon('robot') + 'Bots de nível ' + (LEVELS[e.bot_level] || 'bom') + '</li>' : '') + '</ul>' +
+            '<button type="button" class="btn btn-sm btn-block" data-do="help" style="margin-top:14px">' + icon('question') + (e.mode === 'sealed' ? ' Como funciona o selado' : ' Como funciona um draft') + '</button></div>');
     }
 
     /* ==================== Escolhas ==================== */
     SKELETON.drafting = '<header class="dh"><a class="btn btn-quiet btn-icon" href="/draft/" aria-label="Sair da tela (o draft continua)" title="Sair da tela (o draft continua)">' + icon('arrow-left') + '</a>' +
         '<div class="dh-title" data-r="title"></div><div class="dh-ring" data-r="ring"></div><div class="dh-clock" data-r="clock" hidden></div><div class="dh-gap" data-r="gap" hidden></div>' +
-        '<button type="button" class="btn dh-pool" data-do="sheet" data-r="poolbtn"></button></header>' +
+        '<button type="button" class="btn dh-pool" data-do="sheet" data-r="poolbtn"></button><button type="button" class="btn btn-quiet btn-icon dh-menu" data-do="menu" aria-label="Opções do draft" title="Opções do draft">' + icon('dots-three-vertical') + '</button></header>' +
         '<div class="d-bar"><i data-r="bar"></i></div>' +
         '<main class="d-main"><section class="d-pack" data-r="pack" aria-label="Pacote"></section><footer class="d-confirm" data-r="confirm"></footer></main>' +
         '<aside class="d-pool" data-r="pool" aria-label="Cartas que você já escolheu"></aside><div class="d-scrim" data-do="sheet-close"></div><div class="sr-only" aria-live="polite" data-r="live"></div>';
 
     function drawDrafting(prev) {
         const e = state.event, pack = state.pack;
-        const number = pack ? pack.number : (state.pack_number || Math.min(e.packs, 1 + Math.floor(state.pool.length / 15)));
-        put(part('title'), '<b>' + (pack ? 'Pacote ' + number + ' de ' + e.packs : esc(e.name)) + '</b><small>' + (pack ? 'Escolha ' + pack.pick + ' de ' + pack.total : 'Esperando pacote') + '</small>');
+        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? 'Escolha ' + pack.pick + ' de ' + pack.total : 'Esperando pacote') + '</small>');
         drawRing();
         drawPool();
         noticeAuto(prev);
 
         const key = pack ? pack.number + '-' + pack.pick : '';
         if (sent && key !== sent.key) clearSent();
+        if (wanted && key !== wanted.key) wanted = null;
         if (key !== packKey || !part('pack')._drawn) {
             packKey = key;
             part('pack')._drawn = true;
-            D.hidePreview();
+            tips = null;
+            D.settle();
+            D.closeZoom();            // a carta aberta era do pacote que ja passou
             selected = pack && pack.selected && pack.cards.some(c => c.token === pack.selected) ? pack.selected : null;
             if (!pack) drawIdle();
             else if (pack.pick === 1 && load('opened', 0) < pack.number) drawClosed(pack);
@@ -249,7 +325,10 @@
         const last = autos.length ? autos[autos.length - 1] : null;
         const id = last ? last.token : '';
         if (seenAuto === null || !prev) { seenAuto = id; return; }
-        if (id && id !== seenAuto) UI.toast('O tempo acabou: ' + D.short(last) + ' foi para a sua pilha.', 'info', 4500);
+        if (id && id !== seenAuto && (prev.me && prev.me.left)) {
+            const fresh = autos.length - Math.max(0, autos.findIndex(card => card.token === seenAuto) + 1);
+            UI.toast(fresh === 1 ? 'Enquanto você esteve fora o servidor escolheu 1 carta.' : 'Enquanto você esteve fora o servidor escolheu ' + fresh + ' cartas.', 'info', 4500);
+        } else if (id && id !== seenAuto) UI.toast(state.me && state.me.auto ? 'Escolha automática: ' + D.short(last) + '. Marque uma carta para voltar a escolher.' : 'O tempo acabou: ' + D.short(last) + ' foi para a sua pilha.', 'info', 4500);
         seenAuto = id;
     }
 
@@ -263,19 +342,30 @@
         put(part('ring'), arrow + line.map(seat => {
             const mine = state.me && seat.position === state.me.position;
             const waiting = seat.queue ? seat.queue + (seat.queue === 1 ? ' pacote na fila' : ' pacotes na fila') : 'esperando pacote';
-            return '<span class="dh-seat ' + (mine ? 'is-me ' : '') + (seat.queue ? '' : 'is-idle ') + (!seat.is_bot && !seat.online ? 'is-off' : '') + '" title="' + nick(seat) + ': ' + waiting + '">' +
+            const gone = seat.left ? ', saiu (escolha automática)' : seat.away && !seat.is_bot ? ', no automático' : !seat.is_bot && !seat.online ? ', sem conexão' : '';
+            return '<span class="dh-seat ' + (mine ? 'is-me ' : '') + (seat.queue ? '' : 'is-idle ') + (!seat.is_bot && !seat.online ? 'is-off' : '') + '" title="' + nick(seat) + ': ' + waiting + gone + '">' +
                 UI.avatar(seat, 'sm') + '<i class="num">' + (seat.queue || 0) + '</i><small>' + (mine ? 'Você' : nick(seat)) + '</small></span>';
         }).join('') + arrow);
     }
 
     function drawIdle() {
         opening = null;
-        const from = state.me && seatAt(state.me.position - step());
+        // O pacote mais perto de chegar: subindo pelos vizinhos ate quem tem algum na mao
+        let from = null;
+        for (let i = 1; state.me && i < state.seats.length && !(from && from.queue); i++) from = seatAt(state.me.position - step() * i);
         const done = state.pool.length && state.pool.length >= (state.picks_total || 1e9);
-        const busy = state.seats.filter(seat => seat.queue);
-        put(part('pack'), '<div class="d-idle"><div class="d-idle-pack">' + icon('cards-three') + '</div><h2>' +
-            (done ? 'Suas escolhas acabaram' : busy.length && from && from.queue ? 'Esperando ' + nick(from) + ' passar o pacote' : 'Esperando o próximo pacote') + '</h2><p class="muted">' +
-            (done ? 'Assim que todos terminarem, começa a montagem do deck.' : busy.length ? 'Ainda escolhendo: ' + busy.map(nick).join(', ') + '.' : 'Já vem.') + '</p></div>');
+        const busy = state.seats.filter(seat => seat.queue && !(state.me && seat.position === state.me.position));
+        const next = !done && from && from.queue ? from : null;
+        const host = state.me && state.me.is_host, free = !state.event.pick_seconds;
+        put(part('pack'), '<div class="d-idle"><div class="d-idle-pack">' + (next ? UI.avatar(next, 'lg') : icon('cards-three')) + '</div><h2>' +
+            (done ? 'Suas escolhas acabaram' : next ? 'O próximo pacote está com ' + nick(next) : 'Esperando o próximo pacote') + '</h2><p class="muted">' +
+            (done ? 'Assim que todos terminarem, começa a montagem do deck.' : next ? (seatAt(state.me.position - step()) === next ? 'Assim que ' + nick(next) + ' escolher, ele vem para você.' : 'Depois de ' + nick(next) + ', ele segue de mão em mão até você.') : 'Já vem.') + '</p>' +
+            (busy.length ? '<div class="d-holding"><h3>Quem está escolhendo</h3>' + busy.map(seat => '<div>' + UI.avatar(seat, 'sm') + '<span><b>' + nick(seat) + '</b><small>' +
+                (seat.left ? 'Saiu, o servidor escolhe' : seat.away ? 'No automático' : !seat.is_bot && !seat.online ? 'Sem conexão agora' : seat.queue === 1 ? '1 pacote na mão' : seat.queue + ' pacotes esperando') + '</small></span>' +
+                '<b class="num d-left" data-until="' + (seat.deadline || 0) + '"></b>' +
+                (seat.is_bot || seat.away ? '' : (seat.online ? '<button type="button" class="btn btn-sm" data-nudge="' + seat.position + '">' + icon('bell') + ' Chamar</button>' : '') +
+                    (host && (free || !seat.online) ? '<button type="button" class="btn btn-sm" data-push="' + seat.position + '" title="O servidor escolhe por esta pessoa até ela voltar">' + icon('fast-forward') + ' Pôr no automático</button>' : '')) + '</div>').join('') + '</div>' : '') +
+            (state.pool.length ? '<button type="button" class="btn btn-sm d-pool-open" data-do="sheet">' + icon('stack') + ' Ver a sua pilha</button>' : '') + '</div>');
         put(part('confirm'), '');
     }
 
@@ -318,10 +408,11 @@
             return '<button type="button" class="dc ' + (rare ? 'is-rare' : '') + '" role="option" aria-selected="false" data-card="' + esc(card.token) + '" data-pick="' + esc(card.token) + '" aria-label="' + esc(card.name) + ', ' + (D.RARITY[card.rarity] || '') + '"' +
                 (dealing ? ' style="--wait:' + wait + 'ms"' : '') + '>' + D.face(card) + (dealing ? '<span class="dc-back">' + icon('cards-three') + '</span>' : '') +
                 (card.back_image ? '<span class="dc-two" title="Tem verso">' + icon('arrows-clockwise') + '</span>' : '') + '</button>';
-        }).join('') + '</div>');
+        }).join('') + '</div>' + (pack.gone && pack.gone.length ? '<p class="d-wheel">' + icon('arrows-clockwise') + '<span>Este pacote já passou por você. Desde então levaram: ' + esc(pack.gone.map(name => name.split(' // ')[0]).join(', ')) + '.</span></p>' : ''));
         host.scrollTop = 0;
         fit();
         markSelected();
+        if (tipsOn) askTips();
         clearTimeout(dealTimer);
         if (dealing) dealTimer = setTimeout(endDeal, last * 55 + 420 + 520 + 700);
     }
@@ -340,8 +431,13 @@
         if (!grid) return;
         const n = grid.children.length, small = window.innerWidth <= 760;
         const gap = small ? 10 : 14, W = host.clientWidth - (small ? 24 : 40), H = host.clientHeight - (small ? 24 : 32);
-        if (small) { const cols = Math.min(wide, n); grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--cw:' + Math.min(230, Math.floor((W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px'; return; }
+        if (small) { const cols = Math.min(wide, n); grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--cw:' + Math.min(cols === 1 ? 300 : 230, Math.floor((W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px'; return; }
         const min = 158, fair = 190, max = 270;
+        if (cardSize) {              // tamanho pedido pela pessoa: rola se precisar
+            const w = [0, 230, 290][cardSize], cols = Math.max(1, Math.min(n, Math.floor((W + gap) / (w + gap))));
+            grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--cw:' + Math.floor(Math.min(w * 1.12, (W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px';
+            return;
+        }
         let best = { w: 0, cols: 1 };
         for (let cols = 1; cols <= n; cols++) {
             const rows = Math.ceil(n / cols);
@@ -350,6 +446,19 @@
         }
         if (best.w < min) { best.cols = Math.max(1, Math.round((W + gap) / (fair + gap))); best.w = Math.min(max, (W - gap * (best.cols - 1)) / best.cols); }
         grid.style.cssText = '--n:' + n + ';--cols:' + best.cols + ';--cw:' + Math.floor(best.w) + 'px;--gap:' + gap + 'px';
+    }
+
+    /* Dica: as tres cartas que o servidor pegaria, com o motivo escrito */
+    function askTips() { if (state.pack && !opening) send({ type: 'hint' }); }
+    function markTips() {
+        root.querySelectorAll('[data-pick]').forEach(el => {
+            const tip = tipsOn && tips && tips.cards[el.dataset.pick];
+            let mark = el.querySelector('.dc-tip');
+            if (!tip) { if (mark) mark.remove(); return; }
+            if (!mark) { mark = document.createElement('span'); mark.className = 'dc-tip'; el.appendChild(mark); }
+            mark.innerHTML = icon('lightbulb') + tip.rank;
+            mark.title = tip.why;
+        });
     }
 
     function markSelected() {
@@ -366,15 +475,22 @@
         const bar = part('confirm');
         if (!state.pack || opening) { put(bar, ''); return; }
         const card = selected && D.cards.get(selected);
-        const mobile = '<button type="button" class="btn btn-icon d-cols" data-do="cols" aria-label="Mudar o tamanho das cartas" title="Mudar o tamanho das cartas">' + icon(wide === 2 ? 'magnifying-glass-minus' : 'magnifying-glass-plus') + '</button>';
-        put(bar, card
-            ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
+        const tip = tipsOn && tips && tips.key === packKey ? tips.cards : null;
+        const best = tip && Object.keys(tip).find(token => tip[token].rank === 1), said = tip && (selected ? tip[selected] : tip[best]);
+        const size = '<button type="button" class="btn btn-icon d-cols" data-do="cols" aria-label="Mudar o tamanho das cartas" title="Mudar o tamanho das cartas">' + icon('magnifying-glass-plus') + '</button>';
+        const lamp = '<button type="button" class="btn btn-icon d-lamp" data-do="tips" aria-pressed="' + !!tipsOn + '" aria-label="Dica do servidor" title="' + (tipsOn ? 'Esconder as dicas' : 'Mostrar dicas') + '">' + icon('lightbulb') + '</button>';
+        const back = state.pack.back && state.pack.pick <= state.seats.length ? '<small class="d-comeback">Este pacote volta para você com ' + state.pack.back + (state.pack.back === 1 ? ' carta.' : ' cartas.') + '</small>' : '';
+        put(bar, size + lamp + (card
+            ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (said ? esc(said.why) : UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
               '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (sent ? ' Escolhendo' : ' Escolher') + '</button>'
-            : mobile + (state.me && state.me.auto ? '<p class="d-tip"><b>Você ficou longe e o tempo está escolhendo por você.</b> Marque uma carta para voltar.</p>' : '<p class="d-tip"><span class="for-mouse">Clique para marcar, clique duplo para escolher. Passe o mouse para ver grande.</span><span class="for-touch">Toque na carta que você quer levar.</span></p>'));
+            : state.me && state.me.auto ? '<p class="d-tip"><b>O servidor está escolhendo por você.</b> Marque uma carta para voltar.</p>'
+            : said ? '<p class="d-tip"><b>Sugestão: ' + esc(D.short(D.cards.get(best) || {})) + '.</b> <span>' + esc(said.why.charAt(0).toUpperCase() + said.why.slice(1)) + '.</span></p>'
+            : '<p class="d-tip"><span class="for-mouse">Clique para marcar, clique duplo para escolher.</span><span class="for-touch">Toque na carta que você quer levar.</span>' + back + '</p>'));
     }
 
     function select(token) {
         if (sent || !state.pack || selected === token) return;
+        wanted = null;
         selected = token;
         markSelected();
         drawConfirm();
@@ -386,6 +502,7 @@
         if (!pack || sent || !token || !pack.cards.some(card => card.token === token)) return;
         selected = token;
         markSelected();
+        wanted = { key: pack.number + '-' + pack.pick, token: token };
         sent = { key: pack.number + '-' + pack.pick, token: token, timer: setTimeout(() => { clearSent(); fetchState(); drawConfirm(); }, 6000) };
         const grid = $('.d-grid');
         if (grid) grid.classList.add('is-gone');
@@ -416,7 +533,7 @@
         const scroll = part('pool').querySelector('.d-pool-list'), top = scroll ? scroll.scrollTop : 0;
         const changed = put(part('pool'), '<div class="d-pool-head"><div class="d-pool-kind">' + D.kindLine(state.event) + '</div><div class="row row-between"><h2>Sua pilha <span class="num dim">' + pool.length + '</span></h2>' +
             '<button type="button" class="btn btn-quiet btn-icon btn-sm d-sheet-x" data-do="sheet-close" aria-label="Fechar">' + icon('x') + '</button></div>' +
-            D.curve(pool) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + c.lands + '</b> terrenos</span></p>' +
+            D.colorBar(pool) + D.curve(pool) + D.split(c, c.lands) +
             '<div class="d-seg" role="group" aria-label="Agrupar por">' + [['cost', 'Custo'], ['color', 'Cor'], ['order', 'Ordem']].map(o => '<button type="button" data-poolby="' + o[0] + '" aria-pressed="' + (poolBy === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
             '<div class="d-pool-list">' + (pool.length ? groups.map(g => '<h3>' + esc(g.name) + ' <span class="num">' + g.cards.length + '</span></h3>' + g.cards.map(card => row(card)).join('')).join('')
                 : '<p class="d-pool-empty">As cartas que você escolher aparecem aqui.</p>') + '</div>');
@@ -428,6 +545,11 @@
     function tick() {
         if (!state) return;
         const clock = $('[data-r="clock"]'), bar = $('[data-r="bar"]');
+        if (state.event.paused_by) { if (clock) clock.hidden = true; return; }
+        root.querySelectorAll('[data-until]').forEach(el => {
+            const until = Number(el.dataset.until), rest = until ? Math.max(0, Math.ceil((until - Date.now() - skew) / 1000)) : 0;
+            el.textContent = until ? rest + ' s' : '';
+        });
         if (!clock) return;
         const deadline = phase === 'building' ? state.build_deadline : state.pack && state.pack.deadline;
         const gap = $('[data-r="gap"]');
@@ -454,7 +576,7 @@
     const MIN = 40;
 
     SKELETON.building = '<header class="dh"><a class="btn btn-quiet btn-icon" href="/draft/" aria-label="Sair da tela (o deck fica guardado)" title="Sair da tela (o deck fica guardado)">' + icon('arrow-left') + '</a>' +
-        '<div class="dh-title" data-r="title"></div><div class="dh-tools" data-r="tools"></div><div class="dh-clock" data-r="clock" hidden></div></header>' +
+        '<div class="dh-title" data-r="title"></div><div class="dh-tools" data-r="tools"></div><div class="dh-clock" data-r="clock" hidden></div><button type="button" class="btn btn-quiet btn-icon dh-menu" data-do="menu" aria-label="Opções do draft" title="Opções do draft">' + icon('dots-three-vertical') + '</button></header>' +
         '<div class="db-tabs" role="tablist" data-r="tabs"></div>' +
         '<main class="db-main"><section class="db-zone" data-zone="main" data-r="main" aria-label="No deck"></section><section class="db-zone" data-zone="side" data-r="side" aria-label="Fora do deck"></section></main>' +
         '<aside class="db-side" data-r="panel"></aside><footer class="db-ready" data-r="ready"></footer>';
@@ -471,7 +593,7 @@
             if (window.innerWidth <= 760 && !build.main.length) build.tab = 'side';
         } else if (server) {
             if (snapOf(server) === snap()) saved();
-            else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { build.auto = false; UI.toast('Deck montado. Se não gostar, é só desfazer.', 'ok'); } }
+            else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { build.auto = false; build.tab = 'main'; UI.toast('Deck montado. Se não gostar, toque em Desfazer.', 'ok'); } }
         }
         paintBuild(prev);
     }
@@ -537,7 +659,7 @@
         const same = D.COLORS.every(color => sugg[color] === build.basics[color]);
         const suggestion = D.COLORS.filter(color => sugg[color]).map(color => sugg[color] + ' ' + UI.mana('{' + color + '}')).join(' ');
         put(part('panel'), '<div class="db-count ' + (missing > 0 ? '' : 'is-ok') + '"><b class="num">' + total + '</b><span>de 40 cartas<small>' + (missing > 0 ? (missing === 1 ? 'Falta 1' : 'Faltam ' + missing) : total > MIN ? 'Dá para jogar. Com 40, as boas aparecem mais.' : 'No ponto') + '</small></span></div>' +
-            '<div class="db-block">' + D.curve(main) + '<p class="d-split"><span><b class="num">' + c.creatures + '</b> criaturas</span><span><b class="num">' + c.spells + '</b> mágicas</span><span><b class="num">' + (c.lands + lands) + '</b> terrenos</span></p></div>' +
+            '<div class="db-block">' + D.curve(main) + D.split(c, c.lands + lands) + '</div>' +
             '<div class="db-block"><h3>Terrenos básicos</h3><div class="db-basics">' + D.COLORS.map(color => '<div class="db-basic"><span>' + UI.mana('{' + color + '}', 'mana-lg') + D.BASICS[color] + '</span><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="-1" aria-label="Menos ' + D.BASICS[color] + '"' + (build.basics[color] && !ready ? '' : ' disabled') + '>' + icon('minus') + '</button><b class="num">' + build.basics[color] + '</b><button type="button" class="btn btn-icon btn-sm" data-basic="' + color + '" data-by="1" aria-label="Mais ' + D.BASICS[color] + '"' + (ready ? ' disabled' : '') + '>' + icon('plus') + '</button></div>').join('') + '</div>' +
             (suggestion && !ready && !(total === MIN && server && server.auto && !build.dirty) ? (same ? '<p class="small muted m0">Do jeito que as suas cores pedem.</p>' : '<button type="button" class="btn btn-sm btn-block" data-do="basics">Completar com ' + suggestion + '</button>' + (need > 19 ? '<p class="small muted m0">São muitos terrenos: o comum é 17. Ponha mais mágicas.</p>' : need < 15 && need > 0 ? '<p class="small muted m0">São poucos terrenos: o comum é 17. Tire algumas mágicas.</p>' : '')) : '') + '</div>' +
             '<div class="db-block"><h3>Na mesa</h3><div class="db-people">' + state.seats.map(seat => '<div>' + UI.avatar(seat, 'xs') + '<span>' + (seat === mine ? 'Você' : nick(seat)) + '</span>' + (seat.deck_ready ? '<em class="is-done">' + icon('check-circle') + ' Pronto</em>' : '<em>Montando</em>') + '</div>').join('') + '</div></div>');
@@ -583,16 +705,24 @@
     root.addEventListener('dragend', endDrag);
 
     /* ==================== Quem so olha, e depois do draft ==================== */
-    SKELETON.watch = SKELETON.after = '<main class="page page-narrow" data-r="body"></main>';
+    SKELETON.watch = SKELETON.left = SKELETON.after = '<main class="page page-narrow" data-r="body"></main>';
 
     function seatList(detail) {
         return '<div class="panel panel-flush"><div class="list">' + state.seats.map(seat => '<div class="list-item">' + UI.avatar(seat, 'sm') + '<b class="grow">' + nick(seat) + '</b><span class="small muted">' + detail(seat) + '</span></div>').join('') + '</div></div>';
     }
     function drawWatch() {
+        const e = state.event, building = e.status === 'building', total = state.picks_total || 0;
+        const done = state.seats.reduce((sum, seat) => sum + seat.picks, 0), all = total * state.seats.length || 1;
+        put(part('body'), '<a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a><h1>' + esc(e.name) + '</h1><p class="d-kind">' + D.kindLine(e) + '</p>' +
+            '<div class="notice">' + icon('eye') + '<span>' + (building ? 'As cartas já foram escolhidas e cada um monta o seu deck. ' : 'Pacote ' + state.round + ' de ' + e.packs + '. ') + 'Quando o torneio começar, dá para assistir às partidas daqui. As cartas de cada um aparecem no fim.</span></div>' +
+            (building ? '' : '<div class="d-progress" role="img" aria-label="' + Math.round(done / all * 100) + ' por cento das escolhas feitas"><i style="width:' + Math.round(done / all * 100) + '%"></i></div>') +
+            seatList(seat => building ? (seat.deck_ready ? 'Deck pronto' : 'Montando o deck') : seat.picks + ' de ' + total + (seat.picks === 1 ? ' carta' : ' cartas') + (seat.queue ? '' : ', esperando pacote')));
+    }
+    function drawLeft() {
         const building = state.event.status === 'building';
         put(part('body'), '<a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a><h1>' + esc(state.event.name) + '</h1><p class="d-kind">' + D.kindLine(state.event) + '</p>' +
-            '<div class="notice">' + icon('eye') + '<span>Este draft já começou. Você acompanha o andamento; as cartas de cada um aparecem quando o torneio acabar.</span></div><br>' +
-            seatList(seat => building ? (seat.deck_ready ? 'Deck pronto' : 'Montando o deck') : seat.picks + ' cartas escolhidas'));
+            '<div class="panel d-after">' + icon('door-open') + '<h2>Você saiu deste draft</h2><p class="muted">' + (building ? 'O servidor montou um deck com as cartas que você pegou.' : 'O servidor está escolhendo cartas por você.') +
+            ' Dá para voltar até o torneio começar. Se não voltar, um bot joga no seu lugar.</p><div class="row row-wrap d-after-go"><button type="button" class="btn btn-primary btn-lg" data-do="join">' + icon('sign-in') + ' Voltar ao draft</button></div></div>');
     }
 
     let leaving = 0;
@@ -600,14 +730,15 @@
         const e = state.event, status = e.status;
         const back = '<a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a>';
         if (status === 'cancelled') {
-            put(part('body'), back + '<div class="empty panel">' + icon('x-circle') + '<h3>Este draft foi cancelado</h3>' + (e.note ? '<p>' + esc(e.note) + '</p>' : '') + '<a class="btn btn-primary" href="/draft/">Abrir outro draft</a></div>');
+            put(part('body'), back + '<div class="empty panel">' + icon('x-circle') + '<h3>Este draft foi cancelado</h3>' + (e.note ? '<p>' + esc(e.note) + '</p>' : '') + '<div class="row row-wrap" style="justify-content:center">' + (state.me ? '<button type="button" class="btn" data-do="again">' + icon('arrows-clockwise') + (state.next ? ' Entrar no draft de ' + esc(state.next.host) : ' Tentar de novo com o mesmo grupo') + '</button>' : '') + '<a class="btn btn-primary" href="/draft/">Abrir outro draft</a></div></div>');
             return;
         }
         const over = status === 'finished';
+        const again = state.me ? '<button type="button" class="btn btn-lg" data-do="again">' + icon('arrows-clockwise') + (state.next ? ' Entrar no draft de ' + esc(state.next.host) : ' De novo com o mesmo grupo') + '</button>' : '';
         put(part('body'), back + '<h1>' + esc(e.name) + '</h1><p class="d-kind">' + D.kindLine(e) + '</p><div class="panel d-after">' + icon('trophy') + '<h2>' + (over ? 'Torneio encerrado' : 'Decks prontos. Hora de jogar!') + '</h2><p class="muted">' +
             (over ? 'As escolhas e os decks de todos já estão abertos.' : 'A cada rodada você enfrenta alguém com pontuação parecida com a sua. Ninguém é eliminado.') + '</p><div class="row row-wrap d-after-go">' +
             (e.tournament_url ? '<a class="btn btn-lg ' + (over ? '' : 'btn-primary') + '" href="' + esc(e.tournament_url) + '">' + icon('sword') + (over ? ' Classificação' : ' Ir para o torneio') + '</a>' : over ? '' : '<span class="muted">' + icon('circle-notch', 'icon-spin') + ' Preparando a primeira rodada</span>') +
-            (over ? '<a class="btn btn-lg btn-primary" href="/draft/' + ID + '/historico/">' + icon('scroll') + ' Ver as escolhas e os decks</a>' : '') + '</div></div>');
+            (over ? '<a class="btn btn-lg btn-primary" href="/draft/' + ID + '/historico/">' + icon('scroll') + ' Ver as escolhas e os decks</a>' + again : '') + '</div></div>');
         // Quem estava montando vai direto; quem abriu a pagina depois escolhe
         if (!over && e.tournament_url && prev && prev.event.status === 'building') leaving = 1;
         if (leaving === 1 && e.tournament_url && !over) { leaving = 2; UI.toast('Todos prontos. Indo para o torneio.', 'ok'); setTimeout(() => { location.href = e.tournament_url; }, 1800); }
@@ -624,7 +755,69 @@
     const once = {};
     function guard(name, run) { if (once[name] && Date.now() - once[name] < 1200) return; once[name] = Date.now(); run(); }
 
+    function openMenu() {
+        const e = state.event, host = state.me && state.me.is_host, building = e.status === 'building';
+        const line = (act, name, title, text, extra) => '<button type="button" class="d-menu-item" data-act="' + act + '"' + (extra || '') + '>' + icon(name) + '<span><b>' + title + '</b><small>' + text + '</small></span></button>';
+        const others = state.seats.filter(seat => !seat.is_bot && seat.position !== state.me.position && !seat.left && !seat.away && (building ? !seat.deck_ready : seat.queue));
+        const timed = building ? e.build_seconds : e.pick_seconds;
+        D.dialog('Opções do draft', '<div class="d-menu">' +
+            line('pause', 'pause', 'Pausar para todos', 'Ninguém perde tempo. Qualquer pessoa da mesa pode continuar.') +
+            others.map(seat => (seat.online ? line('nudge', 'bell', 'Chamar ' + nick(seat), 'Toca um aviso na tela dessa pessoa.', ' data-seat="' + seat.position + '"') : '') +
+                (host && (!timed || !seat.online) ? line('push', 'fast-forward', building ? 'Fechar o deck de ' + nick(seat) : 'Pôr ' + nick(seat) + ' no automático', building ? 'O servidor completa com o que a pessoa já separou.' : 'O servidor escolhe até a pessoa voltar.', ' data-seat="' + seat.position + '"') : '')).join('') +
+            line('help', 'question', 'Como funciona', 'As regras do draft em um minuto.') +
+            line('home', 'arrow-left', 'Ir para outra tela', building ? 'O seu deck fica guardado e o lugar continua seu.' : 'O draft continua. Se o seu tempo acabar, o servidor escolhe por você.') +
+            line('leave', 'sign-out', 'Sair do draft', 'O servidor termina por você. Dá para voltar até o torneio começar.') +
+            (host ? line('cancel', 'x-circle', 'Cancelar o draft', 'Acaba para todos e as escolhas se perdem.') : '') + '</div>', {
+            pause: () => send({ type: 'pause', value: true }),
+            nudge: button => send({ type: 'nudge', position: Number(button.dataset.seat) }),
+            push: button => send({ type: 'push', position: Number(button.dataset.seat) }),
+            help: showHelp,
+            home: () => { location.href = '/draft/'; },
+            leave: () => UI.confirm({ title: 'Sair do draft', text: 'O servidor passa a escolher por você. Se você não voltar até o torneio, um bot joga com as suas cartas.', ok: 'Sair do draft', cancel: 'Ficar', danger: true }).then(yes => { if (yes) send({ type: 'leave' }); }),
+            cancel: () => ACTIONS.cancel(),
+        });
+    }
+
+    function showHelp() {
+        const e = state.event, people = state.seats.length > 1 ? Math.max(state.seats.length, e.fill_bots && phase === 'waiting' ? e.seats : 0) : e.seats;
+        const sealed = e.mode === 'sealed';
+        D.dialog(sealed ? 'Como funciona o selado' : 'Como funciona um draft', '<ol class="d-help">' + (sealed ?
+            '<li><b>Os pacotes são só seus.</b> Você recebe ' + e.packs + ' pacotes de uma vez, e ninguém passa carta para ninguém.</li>' +
+            '<li><b>Escolha duas cores.</b> Veja em quais cores estão as suas cartas mais fortes e quais têm criaturas suficientes. Se ficar em dúvida, "Montar para mim" compara as combinações.</li>' :
+            '<li><b>Escolha uma e passe o resto.</b> Cada um abre um pacote, leva uma carta e passa as outras para o vizinho. Ao mesmo tempo, recebe o pacote do outro lado. Isso segue até as cartas acabarem, com ' + e.packs + ' pacotes por pessoa.</li>' +
+            '<li><b>Fique em duas cores.</b> Nas primeiras escolhas leve as cartas mais fortes. Depois, prefira as cores que mais chegam para você.</li>') +
+            '<li><b>' + (sealed ? 'Conte as criaturas.' : 'Pegue criaturas.') + '</b> O deck tem 40 cartas: perto de 17 terrenos, 15 criaturas e 8 mágicas. Mágica que tira criatura do caminho vale muito.</li>' +
+            '<li><b>Terreno básico é grátis.</b> Você coloca quantos quiser na montagem, então não precisa pegar no pacote.</li>' +
+            '<li><b>Depois vem o torneio.</b> Um contra um, com 20 de vida. ' + (people > 2 ? 'Ninguém é eliminado: a cada rodada você enfrenta outra pessoa.' : 'Com duas pessoas, é um confronto direto.') + '</li></ol>' +
+            (sealed ? '' : '<p class="small muted m0">O botão com a lâmpada mostra o que o servidor levaria. É uma conta com o texto e o custo da carta, não estatística de partidas.</p>'), {});
+    }
+
+    const NAMES = { W: 'Branco', U: 'Azul', B: 'Preto', R: 'Vermelho', G: 'Verde' };
+    /* Montar para mim: compara os pares de cores da pilha antes de decidir */
+    function showAdvice(pairs) {
+        if (!pairs.length || phase !== 'building') return;
+        D.dialog('Montar o deck para mim', '<p class="muted m0">Estas são as combinações que rendem os melhores decks com as suas cartas. O que você já separou pode ser desfeito depois.</p><div class="d-pairs">' + pairs.map(p =>
+            '<button type="button" class="d-pair" data-act="use" data-colors="' + p.colors + '"><span class="d-pair-head">' + p.colors.split('').map(c => UI.mana('{' + c + '}', 'mana-lg')).join('') + '<b>' + p.colors.split('').map(c => NAMES[c]).join(' e ') + '</b>' + (p.first ? '<em>Sugestão</em>' : '') + '</span>' +
+            '<small>' + p.creatures + (p.creatures === 1 ? ' criatura, ' : ' criaturas, ') + p.removal + (p.removal === 1 ? ' remoção' : ' remoções') + (p.missing ? '. ' + (p.missing === 1 ? 'Falta 1 carta' : 'Faltam ' + p.missing + ' cartas') + ' para fechar o deck' : ', ' + p.playables + ' cartas para escolher') + '</small>' +
+            '<span class="d-pair-best">' + p.best.map(token => { const card = D.cards.get(token); return card ? '<span>' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + esc(D.short(card)) + '</span>' : ''; }).join('') + '</span></button>').join('') + '</div>', {
+            use: button => useAuto(button.dataset.colors),
+        });
+    }
+    function useAuto(colors) {
+        build.undo.push({ main: build.main.slice(), basics: { ...build.basics } });
+        save('undo', build.undo);
+        // O deck que vem do servidor passa a valer: nada pendente daqui pode sobrescrever
+        clearTimeout(build.timer);
+        build.dirty = false; build.inflight = ''; save('build', null);
+        build.auto = true;
+        send({ type: 'auto_build', colors: colors });
+    }
+
     const ACTIONS = {
+        menu: openMenu,
+        help: showHelp,
+        unpause: () => guard('unpause', () => send({ type: 'pause', value: false })),
+        again: () => guard('again', () => send({ type: 'again' })),
         join: () => guard('join', () => send({ type: 'join' })),
         leave: () => guard('leave', () => send({ type: 'leave' })),
         start: () => guard('start', () => send({ type: 'start' })),
@@ -638,20 +831,13 @@
         open: openPack,
         pick: () => pick(selected),
         look: () => look(selected),
-        cols: () => { wide = wide === 2 ? 3 : 2; save('packCols', wide); fit(); drawConfirm(); },
+        cols: () => { if (window.innerWidth <= 760) { wide = wide === 1 ? 3 : wide - 1; save('packCols', wide); } else { cardSize = (cardSize + 1) % 3; setPref('tamanho', cardSize); } fit(); },
+        tips: () => { tipsOn = !tipsOn; setPref('dica', tipsOn); if (tipsOn && !tips) askTips(); markTips(); drawConfirm(); },
         sheet: () => root.classList.toggle('is-sheet'),
         'sheet-close': closeSheet,
         undo: () => { const last = build.undo.pop(); if (!last) return; save('undo', build.undo); change(() => { build.main = last.main; build.basics = Object.assign(zero(), last.basics); clean(); }, true); },
         basics: () => change(() => { build.basics = D.suggestBasics(mainCards(), MIN); }),
-        auto: () => guard('auto', () => {
-            build.undo.push({ main: build.main.slice(), basics: { ...build.basics } });
-            save('undo', build.undo);
-            // O deck que vem do servidor passa a valer: nada pendente daqui pode sobrescrever
-            clearTimeout(build.timer);
-            build.dirty = false; build.inflight = ''; save('build', null);
-            build.auto = true;
-            send({ type: 'auto_build' });
-        }),
+        auto: () => guard('auto', () => send({ type: 'advice' })),
         ready: () => guard('ready', () => { if (build.dirty) { build.inflight = ''; pushBuild(true); } send({ type: 'ready', ready: true }); }),
         unready: () => guard('unready', () => send({ type: 'ready', ready: false })),
     };
@@ -666,11 +852,13 @@
     }
 
     root.addEventListener('click', event => {
-        const el = event.target.closest('[data-do],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic]');
+        const el = event.target.closest('[data-do],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic]');
         if (endDeal()) return;                       // clicar durante a revelacao so apressa a revelacao
         if (!el || el.disabled) return;
         const d = el.dataset;
         if (d.do) ACTIONS[d.do]();
+        else if (d.nudge) send({ type: 'nudge', position: Number(d.nudge) });
+        else if (d.push) send({ type: 'push', position: Number(d.push) });
         else if (d.pick) { if (D.touch.matches && selected === d.pick) look(d.pick); else select(d.pick); }
         else if (d.move) move(d.move);
         else if (d.poolby) { poolBy = d.poolby; save('poolBy', poolBy); drawPool(); }

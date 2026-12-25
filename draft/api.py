@@ -9,7 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 from accounts.models import PlayerProfile
 from accounts.views import get_current_player
 
-from . import boosters, service
+from . import boosters, live, service
 from .models import DraftEvent
 
 log = logging.getLogger('draft')
@@ -56,7 +56,13 @@ ACTIONS = {
     'select': lambda event, player, data: service.select(_seat(event, player), data.get('token')),
     'pick': lambda event, player, data: service.pick(_seat(event, player), data.get('token'), _number(data.get('pack')), _number(data.get('pick'))),
     'build': lambda event, player, data: service.save_build(_seat(event, player), data.get('main'), data.get('basics'), data.get('rev')),
-    'auto_build': lambda event, player, data: service.auto_build(_seat(event, player)),
+    'auto_build': lambda event, player, data: service.auto_build(_seat(event, player), data.get('colors')),
+    'pause': lambda event, player, data: service.pause(event, player, data.get('value', True) is not False),
+    'nudge': lambda event, player, data: service.nudge(event, player, _number(data.get('position'))),
+    'push': lambda event, player, data: service.push_seat(event, player, _number(data.get('position'))),
+    'again': lambda event, player, data: service.again(event, player),
+    'hint': lambda event, player, data: service.hint(_seat(event, player)),
+    'advice': lambda event, player, data: service.advice(_seat(event, player)),
     'ready': lambda event, player, data: service.set_ready(_seat(event, player), data.get('ready', True) is not False),
 }
 
@@ -73,7 +79,7 @@ def act(event_id, player_id, data):
             raise service.DraftError('Este draft não existe mais.', 'gone')
         if player is None:
             raise service.DraftError('Sessão expirada. Recarregue a página.', 'login')
-        action(event, player, data)
+        answer = action(event, player, data)
     except service.DraftError as problem:
         return {'ok': False, 'error': str(problem), 'code': problem.code}
     except OperationalError:
@@ -82,7 +88,7 @@ def act(event_id, player_id, data):
     except Exception:   # noqa: BLE001
         log.exception('acao %s no draft %s', data.get('type'), event_id)
         return {'ok': False, 'error': 'Não deu certo. Recarregue a página e tente de novo.', 'code': 'server'}
-    return {'ok': True, 'error': '', 'code': ''}
+    return {'ok': True, 'error': '', 'code': '', 'data': answer if isinstance(answer, dict) else None}
 
 
 @require_GET
@@ -93,6 +99,14 @@ def options_view(request):
 @require_GET
 def state_view(request, event_id):
     player = get_current_player(request)
+    # So conta como presenca (e so move o relogio) o pedido de uma tela sem canal ao vivo
+    if player and request.GET.get('vivo') == '1':
+        live.seen(event_id, player.pk)
+        if not live.has_clock(event_id):
+            try:
+                service.tick(event_id)
+            except (service.DraftError, OperationalError):
+                log.warning('relogio por HTTP do draft %s', event_id)
     state = state_of(event_id, player.pk if player else None)
     if state is None:
         return JsonResponse({'error': 'Este draft não existe mais.'}, status=404)

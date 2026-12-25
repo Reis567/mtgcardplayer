@@ -252,6 +252,7 @@ GAME_ACTIONS = frozenset([
     'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury',  # BOT
     'pt_adjust', 'pt_choice',  # BONUS
     'match_draw', 'match_confirm',  # MESA-LIMITADA
+    'resolve_spell',  # MAGICA
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -535,6 +536,7 @@ UNDOABLE = {
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
     'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
+    'resolve_spell': 'resolver mágica',   # MAGICA
     'bot_block': 'bloqueio contra o bot', 'bot_attack': 'ataque ao bot', 'bot_bury': 'mover as criaturas mortas',  # BOT
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
@@ -972,7 +974,7 @@ AUTOPAY_ACTIONS = frozenset(['assist_set', 'mana_pool', 'autopay_preview', 'auto
 AUTOPAY_KEYS_KEPT = 24
 # Jogadas iguais em sequencia viram uma entrada so no desfazer (virar dez cartas). Dois pagamentos
 # seguidos nao: desfazer devolve um pagamento, nunca dois.
-AUTOPAY_UNDO_ALONE = frozenset(['autopay_confirm'])
+AUTOPAY_UNDO_ALONE = frozenset(['autopay_confirm', 'resolve_spell', 'bot_block'])   # MAGICA e DUELO: cada uma tem a sua volta
 AUTOPAY_STALE = 'A mesa mudou depois da prévia. Confira o pagamento de novo.'
 # Tentativas de pagamento ja aplicadas, pela chave que a tela mandou: (partida, assento) -> [chaves].
 # Um segundo clique no Confirmar (ou um reenvio) com a mesma chave nao paga duas vezes.
@@ -1052,6 +1054,29 @@ def limited_kick(state):
 BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 # Escolhas do humano sobre os bots: nao voltam com o desfazer
 BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'counter')   # BOT cerebro: 'counter' = os bots podem anular
+
+
+def people_state(game, table, players):
+    """GENTE: as jogadas da mesa de pessoas, para a tela avisar quem nao estava olhando."""
+    from game import gente
+    try:
+        return gente.state(game, table, players)
+    except Exception:   # um aviso nao pode derrubar a mesa
+        log.exception('falha ao montar as jogadas da partida %s', game.id)
+        return {'gente': None}
+
+
+def rematch_state(game):
+    """FIM: a sala "Jogar de novo com a turma" desta partida (None: nao oferece)."""
+    from lobby import revanche
+    return revanche.state(game)
+
+
+def spells_state(table, objects, cards, seat_of):
+    """MAGICA: as instantaneas e feiticos que esperam no campo o Resolver de quem jogou."""
+    from game import magica
+    bots = {to_int(seat, -1, -1, 20) for seat in _as_dict(_as_dict(table.get('bot')).get('seats'))}
+    return magica.state(table, objects, cards, seat_of, bots)
 
 
 def bot_public_state(game, table, players):
@@ -1154,7 +1179,8 @@ def bot_forget_undone(game_id, since):
     if since is None:
         return
     from game.models import GameAction
-    for row in GameAction.objects.filter(game_id=game_id, data__bot=True, timestamp__gte=since):
+    from game.gente import undone   # GENTE: e as jogadas das pessoas
+    for row in GameAction.objects.filter(undone(), game_id=game_id, timestamp__gte=since):
         if not row.data.get('control'):
             row.data['undone'] = True
             row.save(update_fields=['data'])
@@ -1239,6 +1265,11 @@ GAME_ACTIONS = GAME_ACTIONS | ASSISTENTES_ACTIONS
 UNDOABLE.update(ASSISTENTES_UNDO)
 # Cada confirmacao do assistente e uma entrada do desfazer, nunca junta com a anterior
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(ASSISTENTES_UNDO)
+# PEDIDOS: pedir algo na carta do outro (realtime/pedidos.py). So quem controla a carta aplica
+from . import pedidos   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | frozenset(pedidos.ACTIONS)
+UNDOABLE.update(pedidos.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(pedidos.UNDO)
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -1473,7 +1504,7 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         from lobby.models import LobbyPlayer
         now = time.time()
         removed, pending = 0, False
-        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting'):
+        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting', reserved=False):   # NOITE: lugar guardado espera
             key = _lobby_key(lobby_id, seat.player_id)
             if _lobby_online.get(key, 0) > 0:
                 continue
@@ -2117,8 +2148,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **autopay_state(game, table_now, players),  # AUTOPAY
                 **bonus_deaths(assistentes_state(game, table_now, objects, cards, seat_of), pt),  # ASSISTENTES, BONUS
                 'pt': pt,  # BONUS
+                **pedidos.state(game, table_now, players, objects, cards, seat_of, on_field),  # PEDIDOS
                 **bot_public_state(game, table_now, players),  # BOT
                 **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
+                **spells_state(table_now, objects, cards, seat_of),  # MAGICA
+                **people_state(game, table_now, players),  # GENTE
+                'revanche': rematch_state(game),  # FIM
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
@@ -2190,17 +2225,17 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     bot_close_action(bot_held)   # BOT cerebro
                 self._assistentes_after(action, data, result, assist_held)   # ASSISTENTES
                 done = isinstance(result, dict) and result.get('success')
-                if done and action in UNDOABLE and self.seat is not None:
+                if done and (action in UNDO_BARRIERS or result.get('barrier')):   # MAGICA: resolver embaralhando a biblioteca
+                    _undo.pop(game_key, None)
+                elif done and action in UNDOABLE and self.seat is not None:
                     if merge:
                         stack[-1]['at'] = now
                         stack[-1]['label'] = UNDOABLE[action] + ' (várias)'
                     elif snap is not None:
                         stack = _undo.setdefault(game_key, [])
-                        stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now,
+                        stack.append({'seat': self.seat, 'action': action, 'label': (result.get('undo_label') or UNDOABLE[action]), 'snap': snap, 'at': now,
                                       'clock': clock})
                         del stack[:-UNDO_DEPTH]
-                elif done and action in UNDO_BARRIERS:
-                    _undo.pop(game_key, None)
             # REPLAY: o banco fica igual a pilha, na transacao da jogada
             undo_persist(game_key, cid if action == 'undo' and isinstance(result, dict) and result.get('success') else None)
         undo_committed(game_key)   # REPLAY: a transacao fechou, a gravacao da pilha valeu
@@ -2215,6 +2250,19 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 while len(recent) > CIDS_KEPT:
                     recent.pop(next(iter(recent)))
         return result
+
+    # Quem chama uma jogada por dentro de outra pode dizer a frase do registro (game/magica.py)
+    _said = None
+
+    def _said_text(self, text):
+        return (self._said or {}).get('text') or text
+
+    def _token_play(self, game, name, image):
+        from game import gente   # GENTE
+        return {} if gente.has_bots(game.table_state) else {'play': {'k': 'token', 'card': name, 'image': image or ''}}
+
+    def _said_data(self):
+        return (self._said or {}).get('data') or {}
 
     def _undo_last(self):
         from game.models import Game, GamePlayer, GameAction
@@ -2267,6 +2315,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 game.table_state = table
                 game.save(update_fields=['table_state'])
             assistentes_after_undo(game, current)   # ASSISTENTES: lembrete ja fechado continua fechado
+            pedidos.after_undo(game, current)   # PEDIDOS: pedido ja respondido continua respondido
             # BOT: pausa, ritmo e "comecar" tambem ficam como estao agora
             bot_now = current.get('bot') if isinstance(current.get('bot'), dict) else None
             bot_old = (game.table_state or {}).get('bot')
@@ -2295,6 +2344,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         )
         return {'success': True}
 
+    @pedidos.watch   # PEDIDOS: a jogada pode gerar "voce paga?" (Rhystic Study, Smothering Tithe...)
     def _execute_game_action(self, action, data):
         from game.models import Game, GamePlayer, GameObject, GameAction, CommanderDamage
         from accounts.models import PlayerProfile
@@ -2338,10 +2388,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return self._assistentes_action(action, data, game, game_player)
             if action in ('pt_adjust', 'pt_choice'):   # BONUS
                 return self._bonus_action(action, data, game, game_player)
+            if action in pedidos.ACTIONS:   # PEDIDOS
+                return pedidos.handle(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
+                from game import gente
+                if not gente.has_bots(game.table_state):   # DUELO: o ataque entre pessoas usa as mesmas acoes de combate
+                    from game import duelo
+                    return duelo.handle(self, action, data, game, game_player)
                 from engine.bot import actions as bot_actions
                 return bot_actions.handle(self, action, data, game, game_player)
+
+            if action == 'resolve_spell':   # MAGICA: game/magica.py
+                from game import magica
+                return magica.resolve(self, data, game, game_player)
 
             if action == 'move_card':
                 obj_id = data.get('object_id')
@@ -2394,9 +2454,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'card': card_name,
                             'from': old_zone,
                             'to': new_zone,
-                            'is_token': True
+                            'is_token': True, **self._said_data()
                         },
-                        display_text=f"{game_player.player.nickname} destruiu token {card_name}",
+                        display_text=self._said_text(f"{game_player.player.nickname} destruiu token {card_name}"),
                         turn_number=game.turn_number,
                         phase=game.current_phase
                     )
@@ -2452,23 +2512,26 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     release_links(game, obj.id)   # BONUS
                 if new_zone == 'battlefield' and (old_zone != 'battlefield' or obj.controller_id != old_controller.id):
                     not_steady(game, obj.id)
+                if new_zone == 'battlefield' and old_zone != 'battlefield' and not enters_face_down:
+                    from game import magica   # MAGICA
+                    magica.note_entry(game, obj, old_zone)
 
-                # Build display text
-                if target_seat is not None and obj.controller != old_controller:
-                    display_text = f"{game_player.player.nickname} moveu {card_name} para o campo de {obj.controller.player.nickname}"
-                elif old_zone == 'library' and new_zone == 'hand':
-                    # Biblioteca para a mao e compra: o nome da carta nao vai para o registro
+                # GENTE: a frase da jogada (game/gente.py). Carta escondida nunca vai com nome para o registro
+                from game import gente
+                to_nick = obj.controller.player.nickname if target_seat is not None and obj.controller != old_controller else ''
+                display_text, played = gente.told_move(
+                    game_player.player.nickname, obj, old_zone, new_zone, to_nick=to_nick, face_down=enters_face_down,
+                    was_face_down=was_face_down, drew=obj_id == 'library_top', put=bool(data.get('put')))
+                hidden = enters_face_down or was_face_down or {old_zone, new_zone} == {'hand', 'library'}
+                if getattr(self, 'is_bot_actor', False) and not hidden:   # a linha clara do bot e outra (engine/bot)
+                    display_text = f"{game_player.player.nickname} moveu {card_name} de {old_zone} para {new_zone}"
+                if old_zone == 'library' and new_zone == 'hand':
                     card_name = 'uma carta'
-                    display_text = f"{game_player.player.nickname} comprou uma carta"
+                elif old_zone == 'hand' and new_zone == 'library':
+                    card_name = 'uma carta da mão'
                 elif enters_face_down:
                     card_name = 'uma carta virada para baixo'
-                    origin = {'hand': 'da mão', 'library': 'do topo da biblioteca', 'graveyard': 'do cemitério',
-                              'exile': 'do exílio', 'command': 'da zona de comando'}.get(old_zone, '')
-                    display_text = f"{game_player.player.nickname} colocou no campo uma carta virada para baixo {origin}".rstrip()
-                elif was_face_down and new_zone != 'battlefield':
-                    display_text = f"{game_player.player.nickname} moveu {card_name} (estava virada para baixo) de {old_zone} para {new_zone}"
-                else:
-                    display_text = f"{game_player.player.nickname} moveu {card_name} de {old_zone} para {new_zone}"
+                shown_play = {} if gente.has_bots(game.table_state) else gente.play('resolve' if self._said else played, obj)
 
                 GameAction.objects.create(
                     game=game,
@@ -2479,9 +2542,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'from': old_zone,
                         'to': new_zone,
                         'target_seat': target_seat,
-                        'row': row
+                        'row': row, **shown_play, **self._said_data()
                     },
-                    display_text=display_text,
+                    display_text=self._said_text(display_text),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -3512,8 +3575,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     game=game,
                     action_type='shuffle_into',
                     player=game_player,
-                    data={'card': card_name, 'from': old_zone},
-                    display_text=f"{game_player.player.nickname} embaralhou {card_name} na biblioteca",
+                    data={'card': card_name, 'from': old_zone, **self._said_data()},
+                    display_text=self._said_text(f"{game_player.player.nickname} embaralhou {card_name} na biblioteca"),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -3776,7 +3839,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     game=game,
                     action_type='create_token',
                     player=game_player,
-                    data={'token_name': fields['token_name'], 'count': count, 'copy_of': str(source.id)},
+                    data={'token_name': fields['token_name'], 'count': count, 'copy_of': str(source.id),
+                          **self._token_play(game, fields['token_name'], (source.card.image_small or '') if copied_card else '')},
                     display_text=(
                         f"{game_player.player.nickname} criou {count_text}ficha de cópia de {fields['token_name']}"
                         if copied_card else f"{game_player.player.nickname} copiou {count_text}{fields['token_name']}"
@@ -3831,7 +3895,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     game=game,
                     action_type='create_token',
                     player=game_player,
-                    data={'token_name': token_name, 'count': count},
+                    data={'token_name': token_name, 'count': count, **self._token_play(game, token_name, token_image)},
                     display_text=f"{game_player.player.nickname} criou {count_text}{token_name}",
                     turn_number=game.turn_number,
                     phase=game.current_phase
@@ -4259,6 +4323,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         if action == 'declare_attack':
             # Marca permanentes do proprio jogador como atacando um oponente (ou tira a marca)
+            from game import gente   # GENTE
             ids = id_list(data.get('object_ids'), 100)
             if not ids:
                 return {'success': False, 'error': 'Escolha as criaturas que vão atacar.'}
@@ -4301,7 +4366,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 shown = ', '.join(names[:6]) + ('...' if len(names) > 6 else '')
                 if target:
                     log('attack', f"{nick} atacou {target.player.nickname} com {shown}",
-                        {'attackers': names, 'defender': target.player.nickname})
+                        {'attackers': names, 'defender': target.player.nickname,
+                         **({} if gente.has_bots(game.table_state) else gente.play(
+                             'attack', marks=[gente.mark_of(mine[card_id], seat) for card_id in ids][:gente.MARKS_MAX]))})
                 else:
                     log('attack', f"{nick} tirou do ataque: {shown}", {'attackers': names, 'defender': None})
             return {'success': True, 'attacking': changed}
@@ -4601,6 +4668,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 fresh = board.event_reminders(game, events, held['flags'])
                 if turned:
                     fresh = board.phase_reminders(game, held['flags']) + fresh
+                fresh = pedidos.without_settled(self.game_id, fresh)   # PEDIDOS: o bot ja respondeu esta pergunta
                 if not fresh and not turned:
                     return
                 turn = game.turn_number
@@ -5192,6 +5260,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return refuse('manual_ok', 'Marque que você já pagou a parte do custo que é feita à mão.', preview=preview)
             if preview['lethal'] and data.get('lethal_ok') is not True:
                 return refuse('lethal', 'Este custo leva a sua vida a zero.', preview=preview)
+            from game import gente   # GENTE
             object_id = str(obj.id)
             chosen = [preview['effects'][position] for position in preview['request']['apply']]
             if any('choices' in effect and effect.get('target') is None for effect in chosen):
@@ -5255,6 +5324,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     log_line('activate', f"{nick} ativou {label} ({cost}): {shown}", {
                         'assist': True, 'card': info['name'], 'cost': preview['cost_shown'], 'effect': shown,
                         'x': preview['x'], 'by_hand': preview['manual'], 'applied': [effect['text'] for effect in chosen],
+                        **({} if gente.has_bots(game.table_state) else gente.play('activate', obj)),   # GENTE
                     })
             except AutopayAbort as failed:
                 log.warning('ativacao desfeita na partida %s, assento %s: falhou "%s"', self.game_id, seat, failed)
@@ -5638,7 +5708,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             new_arrows = [a for a in (clean_arrow(item, self.seat) for item in (raw if isinstance(raw, list) else [])[:40]) if a]
             if not new_arrows:
                 return
-            await self.save_arrows('add', new_arrows)   # PENDENCIAS
+            retold = await self.save_arrows('add', new_arrows)   # PENDENCIAS
             await self.channel_layer.group_send(
                 self.group_name,
                 {
@@ -5648,6 +5718,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     'sender_channel': self.channel_name
                 }
             )
+            if retold:   # GENTE: a jogada ganhou alvo: as telas mostram em quem
+                await self.channel_layer.group_send(self.group_name, {'type': 'limited_refresh'})
 
         elif action == 'remove_arrow':
             arrow = clean_arrow((content.get('data') or {}).get('arrow'), self.seat)
@@ -6012,6 +6084,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         if self.seat is None or not self.player_id:
             return
         update_table(self.game_id, lambda table: change_arrows(table, op, payload))
+        if op != 'add':
+            return False
+        from game import gente   # GENTE
+        with transaction.atomic(), _table_lock(self.game_id):
+            changed = gente.note_targets(self.game_id, self.seat, payload or [])
+        if changed:
+            _rev[0] += 1
+        return changed
 
     @database_sync_to_async
     def save_stacks(self, raw):

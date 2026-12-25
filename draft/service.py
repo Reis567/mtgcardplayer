@@ -18,6 +18,7 @@ Quem some
 """
 import logging
 import random
+import re
 import secrets
 from collections import defaultdict
 from datetime import timedelta
@@ -37,6 +38,8 @@ log = logging.getLogger('draft')
 MIN_SEATS, MAX_SEATS = 2, 8
 MIN_PACKS, MAX_PACKS = 3, 5
 PICK_SECONDS = {'relaxed': 120, 'normal': 60, 'fast': 30, 'none': 0}
+MODES = ('draft', 'sealed')
+SEALED_PACKS = 6
 GRACE = 1.5              # folga da rede: o clique no ultimo segundo ainda vale
 AUTO_SECONDS = 4         # quem esta no automatico
 MISSES_TO_AUTO = 3
@@ -72,12 +75,14 @@ def _int_between(value, low, high, name):
 
 
 def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pick_seconds=60, best_of=3, fill_bots=True,
-                 bot_level='bom', build_seconds=None):
+                 bot_level='bom', build_seconds=None, mode='draft'):
     """Cria o draft e senta quem criou. DraftError (ValueError) com texto em portugues se algo nao valer."""
     if host is None or not host.listed:
         raise DraftError('Entre com o seu perfil para criar um draft.')
     seats = _int_between(seats, MIN_SEATS, MAX_SEATS, 'Lugares')
-    packs = _int_between(packs, MIN_PACKS, MAX_PACKS, 'Pacotes')
+    if mode not in MODES:
+        raise DraftError('Jeito de jogar desconhecido.')
+    packs = SEALED_PACKS if mode == 'sealed' else _int_between(packs, MIN_PACKS, MAX_PACKS, 'Pacotes')
     pick_seconds = _int_between(pick_seconds, 0, 600, 'Tempo por escolha')
     if 0 < pick_seconds < 10:
         raise DraftError('Tempo por escolha: o mínimo é 10 segundos.')
@@ -87,7 +92,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     if bot_level not in LEVELS:
         raise DraftError('Nível de bot desconhecido.')
     if build_seconds is None:
-        build_seconds = 0 if not pick_seconds else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
+        build_seconds = 0 if not pick_seconds else 1500 if mode == 'sealed' else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
     build_seconds = _int_between(build_seconds, 0, 3600, 'Tempo de montagem')
     try:
         config = boosters.check_config(kind, config or {}, seats=seats, packs=packs)
@@ -98,7 +103,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     with transaction.atomic():
         event = DraftEvent.objects.create(
             name=name, host=host, kind=kind, config=config, seats=seats, packs=packs, pick_seconds=pick_seconds,
-            build_seconds=build_seconds, best_of=best_of, fill_bots=bool(fill_bots), bot_level=bot_level)
+            build_seconds=build_seconds, best_of=best_of, fill_bots=bool(fill_bots), bot_level=bot_level, mode=mode)
         DraftSeat.objects.create(event=event, player=host, position=0)
     return event
 
@@ -109,6 +114,11 @@ def _locked(event):
     if found is None:
         raise DraftError('Este draft não existe mais.', 'gone')
     return found
+
+
+def _still(event):
+    if event.paused_at:
+        raise DraftError('O draft está em pausa.', 'paused')
 
 
 def _touch(event, *fields):
@@ -157,6 +167,116 @@ def _back(event, seat):
     _touch(event)
 
 
+def pause(event, player, on=True):
+    """Alguem da mesa para (ou solta) o relogio. Parado, ninguem escolhe e nenhum prazo corre."""
+    with transaction.atomic():
+        event = _locked(event)
+        seat = seat_of(event, player)
+        if seat is None or seat.left:
+            raise DraftError('Só quem está na mesa pode pausar.', 'forbidden')
+        if event.status not in (event.DRAFTING, event.BUILDING):
+            raise DraftError('Não há o que pausar agora.', 'phase')
+        if bool(event.paused_at) == bool(on):
+            return
+        now = timezone.now()
+        if on:
+            event.paused_at, event.paused_by = now, player.nickname
+        else:
+            _shift(event, now - event.paused_at)
+            event.paused_at, event.paused_by, event.clock_at = None, '', now
+        _touch(event, 'paused_at', 'paused_by', 'clock_at', 'build_deadline')
+
+
+def _shift(event, gap):
+    """Empurra todos os prazos: o tempo parado nao conta contra ninguem."""
+    for seat in event.places.filter(pick_deadline__isnull=False):
+        seat.pick_deadline += gap
+        seat.save(update_fields=['pick_deadline'])
+    if event.build_deadline:
+        event.build_deadline += gap
+
+
+def _other(event, player, position):
+    """O lugar de outra pessoa da mesa, para quem esta sentado mexer com ela."""
+    mine = seat_of(event, player)
+    if mine is None or mine.left:
+        raise DraftError('Você não está neste draft.', 'forbidden')
+    seat = event.places.select_related('player').filter(position=position).first() if position is not None else None
+    if seat is None or seat.pk == mine.pk or seat.player.is_bot:
+        raise DraftError('Escolha outra pessoa da mesa.')
+    return seat
+
+
+NUDGE_EVERY = 15
+_nudged = {}
+
+
+def nudge(event, player, position):
+    """Chama quem esta segurando a mesa. So um aviso na tela dela, de tempos em tempos."""
+    seat = _other(event, player, position)
+    key, now = (event.pk, player.pk, seat.pk), timezone.now().timestamp()
+    if now - _nudged.get(key, 0) < NUDGE_EVERY:
+        raise DraftError('Você já chamou agora há pouco. Espere alguns segundos.', 'wait')
+    if len(_nudged) > 500:
+        _nudged.clear()
+    _nudged[key] = now
+    if not live.whisper(event.pk, seat.player_id, {'type': 'nudge', 'from': player.nickname}):
+        raise DraftError(f'{seat.player.nickname} está sem conexão agora.', 'away')
+    return {'nickname': seat.player.nickname}
+
+
+def push_seat(event, player, position):
+    """O anfitriao faz a mesa andar por quem sumiu: escolha automatica, ou o deck fechado na montagem.
+
+    Vale para quem esta fora do ar, ou para qualquer um quando a mesa e sem limite de tempo (com relogio, o
+    prazo ja resolve). A pessoa volta sozinha: basta marcar uma carta ou tocar em "Voltar a mexer".
+    """
+    with transaction.atomic():
+        event = _locked(event)
+        if event.host_id != getattr(player, 'pk', None):
+            raise DraftError('Só o anfitrião pode fazer isso.', 'forbidden')
+        _still(event)
+        seat = _other(event, player, position)
+        timed = event.pick_seconds if event.status == event.DRAFTING else event.build_seconds
+        if timed and str(seat.player_id) in live.online(event.pk):
+            raise DraftError(f'{seat.player.nickname} está aqui e o relógio já está correndo.')
+        if event.status == event.DRAFTING:
+            table = Table(event)
+            seat = table.seats[seat.position]
+            seat.auto, seat.pick_deadline = True, None
+            table.dirty_seats.add(seat)
+            table.settle(timezone.now())
+            table.save()
+        elif event.status == event.BUILDING:
+            _finish_seat(event, seat)
+        else:
+            raise DraftError('Não é hora disso.', 'phase')
+        _touch(event)
+        _maybe_play(event)
+
+
+def again(event, player):
+    """Outro draft igual, com o convite na tela de quem jogou este. O segundo a pedir senta no que ja existe."""
+    if not DraftSeat.objects.filter(event=event, player=player).exists():
+        raise DraftError('Só quem jogou este draft pode chamar de novo.', 'forbidden')
+    with transaction.atomic():
+        event = _locked(event)
+        if event.status not in (event.PLAYING, event.FINISHED, event.CANCELLED):
+            raise DraftError('Este draft ainda não acabou.', 'phase')
+        found = event.next
+        if found is None or found.status != found.WAITING:
+            seats = min(MAX_SEATS, max(MIN_SEATS, event.seats))
+            name = re.sub(r' \(de novo\)$', '', event.name)[:70] + ' (de novo)'
+            found = create_event(player, name=name, kind=event.kind, config=event.config, seats=seats, packs=event.packs,
+                                 pick_seconds=event.pick_seconds, best_of=event.best_of, fill_bots=event.fill_bots,
+                                 bot_level=event.bot_level, build_seconds=event.build_seconds, mode=event.mode)
+            event.next = found
+            _touch(event, 'next')
+        else:
+            join(found, player)
+    return {'id': str(found.pk)}
+
+
 def leave(event, player):
     with transaction.atomic():
         event = _locked(event)
@@ -176,6 +296,10 @@ def leave(event, player):
         if event.host_id == player.pk:
             event.host = min(people, key=lambda other: other.position).player
             event.save(update_fields=['host'])
+        if event.paused_at:           # a pausa acaba com a saida: ninguem mais pode estar esperando por ela
+            _shift(event, timezone.now() - event.paused_at)
+            event.paused_at, event.paused_by, event.clock_at = None, '', timezone.now()
+            event.save(update_fields=['paused_at', 'paused_by', 'clock_at', 'build_deadline'])
         if event.status == event.DRAFTING:
             table = Table(event)
             table.settle(timezone.now())
@@ -250,7 +374,8 @@ def start(event, player, rng=None):
         if people < 2 and not event.fill_bots:
             raise DraftError('Falta gente: espere mais alguém ou complete a mesa com bots.')
         return event.seats if event.fill_bots else people
-    if event.status == event.DRAFTING and event.host_id == getattr(player, 'pk', None):
+    started = (event.DRAFTING, event.BUILDING) if event.mode == 'sealed' else (event.DRAFTING,)
+    if event.status in started and event.host_id == getattr(player, 'pk', None):
         return event            # clique duplo ou reenvio
     count = check(event)
     # Abrir pacotes le o catalogo: fora da transacao, para nao segurar a vez de gravar de quem esta jogando
@@ -264,7 +389,7 @@ def start(event, player, rng=None):
         raise DraftError('Não há cartas suficientes para esta mesa. Crie outro draft com menos lugares ou outro tema.', 'not_ready')
     with transaction.atomic():
         event = _locked(event)
-        if event.status == event.DRAFTING and event.host_id == player.pk:
+        if event.status in started and event.host_id == player.pk:
             return event
         if check(event) != count:
             raise DraftError('A mesa mudou enquanto os pacotes eram abertos. Tente de novo.', 'retry')
@@ -278,6 +403,8 @@ def start(event, player, rng=None):
         for index, seat in enumerate(seats):
             seat.position = index
             seat.save()
+        if event.mode == 'sealed':
+            return _deal_sealed(event, seats, rounds)
         packs = []
         for number, opened in enumerate(rounds, 1):
             size = min(len(cards) for cards in opened)
@@ -291,6 +418,22 @@ def start(event, player, rng=None):
         table = Table(event)
         table.settle(now)
         table.save()
+        _touch(event)
+    return event
+
+
+def _deal_sealed(event, seats, rounds):
+    """Selado: os seis pacotes de cada um viram a pilha dele na hora, e a mesa vai direto para a montagem."""
+    now = timezone.now()
+    picks = []
+    for number, opened in enumerate(rounds, 1):
+        for seat, cards in zip(seats, opened):
+            picks += [DraftPick(seat=seat, card_id=pk, pack_number=number, pick_number=spot, token=token()) for spot, pk in enumerate(cards, 1)]
+    DraftPick.objects.bulk_create(picks)
+    event.seats, event.started_at, event.clock_at, event.pack_number = len(seats), now, now, event.packs
+    event.save(update_fields=['seats', 'started_at', 'clock_at', 'pack_number'])
+    _begin_building(event, now)
+    if event.status == event.BUILDING:
         _touch(event)
     return event
 
@@ -364,14 +507,17 @@ class Table:
         """Posicao da carta que o servidor escolheria para este lugar, so com o que este lugar ja viu."""
         if len(pack.cards) == 1:
             return 0
+        pool, cards, total, seen = self.view(seat, pack)
+        bot = seat.player.is_bot
+        return bots.choose(pool, cards, total=total, seen=seen, level=seat.player.bot_level if bot else '', for_bot=bot)
+
+    def view(self, seat, pack):
+        """(pilha, pacote, total de escolhas, pacotes que passaram por ele): tudo o que este lugar pode saber."""
         history = self.pools[seat.position]
         late = [row for row in history if row[1] >= 4 and row[0] % 2]       # sinais: so de quem passa nesta direcao
         sheets = ratings.sheets({pk for _, pk in pack.cards} | {row[2] for row in history} | {pk for row in late for pk in row[3]})
-        bot = seat.player.is_bot
-        return bots.choose(
-            [sheets[row[2]] for row in history], [sheets[pk] for _, pk in pack.cards], total=self.event.packs * max(pack.size, 1),
-            seen=[(row[1], [sheets[pk] for pk in row[3]]) for row in late],
-            level=seat.player.bot_level if bot else '', for_bot=bot)
+        return ([sheets[row[2]] for row in history], [sheets[pk] for _, pk in pack.cards], self.event.packs * max(pack.size, 1),
+                [(row[1], [sheets[pk] for pk in row[3]]) for row in late])
 
     def expire(self, now):
         """Escolhe por quem deixou o prazo passar."""
@@ -470,6 +616,7 @@ def pick(seat, card_token, pack=None, pick=None, now=None):
             if last and last.auto:
                 raise DraftError('O tempo acabou antes do clique e o servidor escolheu por você.', 'stale')
             raise DraftError('Esse pacote já passou para o próximo lugar.', 'stale')
+        _still(event)
         now = now or timezone.now()
         done = table.take(mine, front, index, auto=False)
         mine.missed, mine.auto, mine.left, mine.notice = 0, False, False, {}
@@ -483,17 +630,22 @@ def select(seat, card_token):
     """Marca a carta que vai se o tempo acabar. Token que nao esta na mao e ignorado (o pacote ja passou)."""
     with transaction.atomic():
         event, table, mine = _drafting(seat)
+        _still(event)
         front = table.front(mine.position)
         card_token = str(card_token or '')
         if card_token and not (front and any(tok == card_token for tok, _ in front.cards)):
             return False
-        if mine.auto:
+        woke = mine.auto
+        if woke:
             mine.pick_deadline = None
         mine.selected, mine.missed, mine.auto = card_token, 0, False
         table.dirty_seats.add(mine)
         table.settle(timezone.now())
         table.save()
-        _touch(event)
+        if woke:
+            _touch(event)
+        else:                     # marcar carta so interessa as telas de quem marcou
+            transaction.on_commit(lambda: live.notify(event.pk, mine.player_id))
         return True
 
 
@@ -507,14 +659,13 @@ def resume(event, now=None):
             return False
         gap = (now - event.clock_at) if event.clock_at else timedelta(0)
         event.clock_at = now
+        if event.paused_at:        # em pausa quem devolve o tempo e o fim da pausa
+            event.save(update_fields=['clock_at'])
+            return False
         if gap <= timedelta(seconds=CLOCK_EVERY + 2):
             event.save(update_fields=['clock_at'])
             return False
-        for seat in event.places.filter(pick_deadline__isnull=False):
-            seat.pick_deadline += gap
-            seat.save(update_fields=['pick_deadline'])
-        if event.build_deadline:
-            event.build_deadline += gap
+        _shift(event, gap)
         _touch(event, 'clock_at', 'build_deadline')
         return True
 
@@ -540,15 +691,16 @@ def tick(event, now=None, online=None, away=None):
     # O relogio parou (reinicio, ou so havia gente assistindo): o tempo parado nao conta contra ninguem
     if event.status != event.WAITING and event.clock_at and (now - event.clock_at).total_seconds() > CLOCK_EVERY + 2:
         return resume(pk, now)
-    expired = event.status == event.DRAFTING and any(seat.pick_deadline and seat.pick_deadline <= limit for seat in people)
-    build_over = event.status == event.BUILDING and event.build_deadline and event.build_deadline <= limit
+    still = event.paused_at is not None
+    expired = not still and event.status == event.DRAFTING and any(seat.pick_deadline and seat.pick_deadline <= limit for seat in people)
+    build_over = not still and event.status == event.BUILDING and event.build_deadline and event.build_deadline <= limit
     all_ready = event.status == event.BUILDING and all(seat.deck_ready for seat in seats)
     gone_host = str(event.host_id) not in online and away(event.host_id) >= HOST_GRACE
 
     def vanished(seat):
         return not seat.auto and str(seat.player_id) not in online and away(seat.player_id) >= AWAY_TO_AUTO
-    drop = event.status == event.DRAFTING and not event.pick_seconds and any(vanished(seat) for seat in people)
-    slack = event.status == event.BUILDING and not event.build_deadline and any(
+    drop = not still and event.status == event.DRAFTING and not event.pick_seconds and any(vanished(seat) for seat in people)
+    slack = not still and event.status == event.BUILDING and not event.build_deadline and any(
         not seat.deck_ready and vanished(seat) for seat in people)
     if not (expired or build_over or all_ready or gone_host or drop or slack):
         if event.status != event.WAITING and (not event.clock_at or (now - event.clock_at).total_seconds() >= CLOCK_EVERY):
@@ -563,7 +715,9 @@ def tick(event, now=None, online=None, away=None):
                 event.host = heir.player
                 event.save(update_fields=['host'])
                 changed = True
-        if event.status == event.DRAFTING:
+        if event.paused_at:
+            pass
+        elif event.status == event.DRAFTING:
             table = Table(event)
             for seat in table.seats.values():
                 if drop and not table.instant(seat) and vanished(seat):
@@ -668,11 +822,29 @@ def save_build(seat, main, basics, rev=None):
         return mine
 
 
-def auto_build(seat):
-    """"Montar para mim": guarda um deck jogavel de 40. Nao marca pronto."""
+def hint(seat):
+    """As tres cartas que o servidor pegaria, com o motivo. So sai para quem pediu, e so do pacote dele."""
+    event, table, mine = _drafting(seat)
+    front = table.front(mine.position)
+    if front is None:
+        raise DraftError('Espere o próximo pacote.', 'phase')
+    pool, pack, total, seen = table.view(mine, front)
+    return {'pack': front.pack_number, 'pick': front.size - len(front.cards) + 1,
+            'cards': [{'token': front.cards[index][0], 'why': why} for index, why in bots.explain(pool, pack, total=total, seen=seen)]}
+
+
+def advice(seat):
+    """Os melhores pares de cores com esta pilha, para comparar na montagem."""
+    _, mine = _building(seat)
+    return {'pairs': bots.best_colors(_pool(mine))}
+
+
+def auto_build(seat, colors=None):
+    """"Montar para mim": guarda um deck jogavel de 40 (nas cores pedidas, se houver). Nao marca pronto."""
+    colors = ratings.ordered(colors) if isinstance(colors, str) else ''
     with transaction.atomic():
         event, mine = _building(seat)
-        built = bots.auto_build(_pool(mine), for_bot=mine.player.is_bot)
+        built = bots.auto_build(_pool(mine), for_bot=mine.player.is_bot, colors=colors[:3])
         mine.build = {'main': built['main'], 'basics': built['basics'], 'auto': True, 'rev': None}
         mine.deck_ready = False
         mine.save(update_fields=['build', 'deck_ready'])
@@ -758,6 +930,7 @@ def _maybe_play(event):
         with transaction.atomic():
             event.status, event.note, event.build_deadline = event.PLAYING, '', None
             event.save(update_fields=['status', 'note', 'build_deadline'])
+            _replace_left(event)
             bridge.start_tournament(event)
     except Exception:   # noqa: BLE001
         log.exception('torneio do draft %s', event.pk)
@@ -767,6 +940,21 @@ def _maybe_play(event):
         return False
     _touch(event)
     return True
+
+
+def _replace_left(event):
+    """Quem saiu e nao voltou nao deixa ninguem esperando no torneio: um bot joga com o deck que ele deixou."""
+    seats = list(event.places.select_related('player'))
+    used = {seat.player_id for seat in seats}
+    for seat in seats:
+        if not seat.left or seat.player.is_bot:
+            continue
+        bot = next(profile for profile in (_bot(event.bot_level, index) for index in range(len(BOT_NAMES))) if profile.pk not in used)
+        used.add(bot.pk)
+        seat.notice = {'kind': 'replaced', 'name': seat.player.nickname}
+        seat.player, seat.deck, seat.left = bot, None, False
+        _write_deck(event, seat)
+        seat.save(update_fields=['player', 'deck', 'left', 'notice'])
 
 
 def tournament_finished(event):
@@ -809,7 +997,7 @@ def _millis(moment):
 
 def event_face(event):
     """O rosto do draft para listas: tipo, nome da colecao ou das tribos, arte e o torneio."""
-    return {'kind_label': event.get_kind_display(), 'label': boosters.config_label(event.kind, event.config),
+    return {'kind_label': ('Selado, ' + event.get_kind_display().lower()) if event.mode == 'sealed' else event.get_kind_display(), 'label': boosters.config_label(event.kind, event.config),
             'art': boosters.config_art(event.kind, event.config), 'tournament_url': bridge.tournament_url(event)}
 
 
@@ -819,6 +1007,7 @@ def event_dict(event):
         'status': event.status, 'status_label': event.get_status_display(), 'seats': event.seats, 'packs': event.packs,
         'pick_seconds': event.pick_seconds, 'build_seconds': event.build_seconds, 'best_of': event.best_of,
         'fill_bots': event.fill_bots, 'bot_level': event.bot_level, 'note': event.note, 'host_id': str(event.host_id),
+        'mode': event.mode, 'paused_by': event.paused_by if event.paused_at else '', 'paused_at': _millis(event.paused_at),
     }
 
 
@@ -828,7 +1017,8 @@ def seat_dict(event, seat, online=(), picks=0, queue=0):
         'position': seat.position, 'player_id': str(player.pk), 'nickname': player.nickname, 'slug': player.slug,
         'photo_url': player.photo_url, 'avatar_color': player.avatar_color, 'initials': player.initials, 'is_bot': player.is_bot,
         'is_host': event.host_id == player.pk, 'online': player.is_bot or str(player.pk) in online, 'queue': queue, 'picks': picks,
-        'deck_ready': seat.deck_ready, 'away': seat.auto or seat.left, 'left': seat.left,
+        'deck_ready': seat.deck_ready, 'away': seat.auto or seat.left, 'left': seat.left, 'deadline': _millis(seat.pick_deadline),
+        'instead_of': seat.notice.get('name', '') if player.is_bot and seat.notice else '',
     }
 
 
@@ -850,8 +1040,10 @@ def state_for(event, player):
         'seats': [seat_dict(event, seat, online, picks.get(seat.pk, 0), queues[seat.position]) for seat in seats],
         'me': None, 'direction': 'left' if event.pack_number % 2 else 'right', 'round': event.pack_number, 'pack': None, 'pool': [],
         'picks_total': sum(DraftPack.objects.filter(event=event, origin=0).values_list('size', flat=True)),
-        'build': None, 'build_deadline': _millis(event.build_deadline),
+        'build': None, 'build_deadline': _millis(event.build_deadline), 'next': None,
     }
+    if event.next_id and event.next.status == event.WAITING:
+        state['next'] = {'id': str(event.next_id), 'host': event.next.host.nickname}
     if mine is None:
         return state
     state['me'] = {'position': mine.position, 'is_host': event.host_id == mine.player_id, 'auto': mine.auto, 'left': mine.left,
@@ -868,12 +1060,32 @@ def state_for(event, player):
             'selected': mine.selected or None, 'deadline': _millis(mine.pick_deadline),
             'seconds': pick_limit(event, len(front.cards), front.size),
         }
+        state['pack']['back'], state['pack']['gone'] = _wheel(rows, front, len(seats), cards)
     if event.status in (event.BUILDING, event.PLAYING, event.FINISHED):
         build = mine.build or {}
         state['build'] = {'main': build.get('main', []), 'basics': build.get('basics') or dict.fromkeys(ratings.COLORS, 0),
                           'saved': bool(build), 'auto': bool(build.get('auto')), 'rev': build.get('rev')}
         state['me']['problems'] = problems(mine)
     return state
+
+
+def _wheel(rows, pack, seats, cards):
+    """(quantas cartas o pacote tera quando voltar, nomes do que levaram desde que ele passou por aqui).
+
+    So usa o que o jogador ja viu com os proprios olhos: a foto do mesmo pacote uma volta atras.
+    """
+    left = len(pack.cards)
+    number = pack.size - left + 1
+    before = next((row for row in rows if row.pack_number == pack.pack_number and row.pick_number == number - seats), None)
+    gone = []
+    if before is not None:
+        missing = list(before.seen)
+        for pk in [before.card_id, *(pk for _, pk in pack.cards)]:
+            if pk in missing:
+                missing.remove(pk)
+        names = dict(Card.objects.filter(pk__in=missing).values_list('id', 'name'))
+        gone = [names[pk] for pk in missing if pk in names]
+    return max(0, left - seats), gone
 
 
 def record_for(event, player):
@@ -887,9 +1099,10 @@ def record_for(event, player):
     allowed = [seat.pk for seat in seats if open_all or (player is not None and seat.player_id == player.pk)]
     for row in DraftPick.objects.filter(seat_id__in=allowed).select_related('card').order_by('pack_number', 'pick_number'):
         rows[row.seat_id].append(row)
-    seen = Card.objects.only('id', 'name').in_bulk({pk for group in rows.values() for row in group for pk in row.seen})
+    seen = Card.objects.only('id', 'name', 'image_normal', 'image_small').in_bulk({pk for group in rows.values() for row in group for pk in row.seen})
     online = live.online(event.pk)
-    result = {'event': event_dict(event), 'open': open_all, 'seats': []}
+    result = {'event': event_dict(event), 'open': open_all, 'seats': [], 'faces': {
+        pk: [card.name, card.image_normal or card.image_small or ''] for pk, card in seen.items()}}
     for seat in seats:
         entry = seat_dict(event, seat, online, len(rows[seat.pk]))
         entry.update(picks=[], deck=None, place=None, wins=None, losses=None)
@@ -901,8 +1114,8 @@ def record_for(event, player):
                 step = 1 if row.pack_number % 2 else -1
                 picks.append({
                     **card_dict(row.card, row.token), 'pack_number': row.pack_number, 'pick_number': row.pick_number, 'auto': row.auto,
-                    'from': names.get((seat.position - step * (row.pick_number - 1)) % len(seats), ''),
-                    'seen': [seen[pk].name for pk in row.seen if pk in seen]})
+                    'from': '' if event.mode == 'sealed' else names.get((seat.position - step * (row.pick_number - 1)) % len(seats), ''),
+                    'seen': [pk for pk in row.seen if pk in seen]})
             entry['picks'] = picks
             if seat.build:
                 entry['deck'] = {'main': [card for card in picks if card['token'] in chosen],

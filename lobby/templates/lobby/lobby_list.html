@@ -2,6 +2,7 @@
 {% block title %}Início - New XMagé{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{% asset 'css/noite.css' %}">
 <style>
     /* Partida em andamento */
     .live { margin-bottom: 22px; padding: 0; overflow: hidden; background: var(--g-wash); }
@@ -42,8 +43,8 @@
     .play-note .icon { color: var(--blood); flex: none; }
     .play-note span { flex: 1; min-width: 200px; }
     /* BOT-TELA: entrada da partida contra a maquina, logo abaixo de "Abrir mesa" */
-    .solo-entry { display: flex; align-items: center; gap: 14px; padding: 13px 28px; border-top: 2px solid var(--line); background: var(--ink-2); color: var(--bone); font-weight: inherit; transition: background .16s; }
-    .solo-entry:hover { background: var(--ink-3); color: var(--bone); }
+    .solo-entry { display: flex; align-items: center; gap: 14px; padding: 13px 28px; border-top: 2px solid var(--line); background: var(--ink-2); color: var(--bone); }
+    .solo-entry-go { display: flex; gap: 8px; flex: none; }
     .solo-entry-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 11px; color: var(--w); background: var(--ink-3); border: var(--bw) solid var(--line); }
     .solo-entry-icon .icon { width: 22px; height: 22px; }
     .solo-entry-text { flex: 1; min-width: 0; }
@@ -51,7 +52,10 @@
     .solo-entry-text span { display: block; color: var(--bone-2); font-size: .86rem; }
     @media (max-width: 640px) {
         .solo-entry { flex-wrap: wrap; padding: 14px 18px; }
-        .solo-entry .btn { width: 100%; }
+        .solo-entry-text { flex-basis: calc(100% - 60px); }
+        .solo-entry-go { flex: 1 1 100%; }
+        .solo-entry-go > * { flex: 1; }
+        .solo-entry-go .btn { width: 100%; }
     }
 
     .home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 30px; align-items: start; margin-top: 30px; }
@@ -240,6 +244,9 @@
     </section>
     {% endif %}
 
+    {# NOITE: a proxima noite combinada; sem nenhuma marcada, nao ocupa lugar #}
+    <div id="noiteHome" data-noite-live="{% url 'night_card' %}">{% include 'noite/_home.html' %}</div>
+
     <section class="panel play reveal">
         {% if hero_art %}<img class="play-bg" src="{{ hero_art|art }}" alt="">{% endif %}
         <div class="play-head">
@@ -280,11 +287,18 @@
         </form>
         {# BOT-TELA: entrada da partida contra a maquina #}
         {% if has_decks %}
-        <a class="solo-entry" href="{% url 'solo_new' %}" id="soloEntry">
+        <div class="solo-entry" id="soloEntry">
             <span class="solo-entry-icon">{% icon 'robot' %}</span>
-            <span class="solo-entry-text"><strong>Jogar contra a máquina</strong><span>Teste um deck sozinho, contra um a três bots, em quatro níveis: Noob, Médio, Bom e Hard.</span></span>
-            <span class="btn btn-ghost btn-sm">{% icon 'play' %} Escolher oponentes</span>
-        </a>
+            <span class="solo-entry-text"><strong>Jogar contra a máquina</strong><span>{% if quick %}Você com {{ quick.name }}{% if quick.owner_id != player.id %}, de {{ quick.owner.nickname }},{% endif %} contra um bot Médio. Não conta no histórico.{% endif %}</span></span>
+            <span class="solo-entry-go">
+                {# NOITE: primeira partida em um toque #}
+                <form method="post" action="{% url 'quick_play' %}" id="quickPlay" onsubmit="this.querySelector('button').disabled = true">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary btn-sm">{% icon 'play' %} Jogar agora</button>
+                </form>
+                <a class="btn btn-ghost btn-sm" href="{% url 'solo_new' %}">{% icon 'sliders' %} Escolher oponentes</a>
+            </span>
+        </div>
         {% endif %}
 
         {% if not has_decks %}
@@ -302,12 +316,13 @@
                 <div class="block-title">
                     <h2>{% icon 'sword' %} Mesas abertas</h2>
                     {% if lobbies %}<span class="chip {% if open_seats %}chip-moss{% endif %}">{% if open_seats %}{{ open_seats }} lugar{{ open_seats|pluralize:"es" }} livre{{ open_seats|pluralize }}{% else %}todas lotadas{% endif %}</span>{% endif %}
+                    <a href="{% url 'nights' %}" class="btn btn-ghost btn-sm" id="planNight">{% icon 'calendar' %} Combinar uma noite</a>
                 </div>
 
                 {% if lobbies %}
                 <div class="stack">
                     {% for lobby in lobbies %}
-                    <{% if lobby.is_full or not has_decks %}div{% else %}a href="/lobby/{{ lobby.id }}/"{% endif %} class="table-card reveal {% if lobby.is_full %}is-full{% endif %}" style="--i: {{ forloop.counter0 }}">
+                    <{% if lobby.is_full and not lobby.mine or not has_decks %}div{% else %}a href="/lobby/{{ lobby.id }}/"{% endif %} class="table-card reveal {% if lobby.is_full and not lobby.mine %}is-full{% endif %}" style="--i: {{ forloop.counter0 }}">
                         <div class="table-art">
                             {% if lobby.art %}<img src="{{ lobby.art|art }}" alt="" loading="lazy">{% else %}{% icon 'cards-three' %}{% endif %}
                         </div>
@@ -321,11 +336,12 @@
                         </div>
                         <div class="table-cta">
                             <span class="table-free">{% if lobby.is_full %}Lotada ({{ lobby.max_players }}/{{ lobby.max_players }}){% else %}{{ lobby.free }} lugar{{ lobby.free|pluralize:"es" }} livre{{ lobby.free|pluralize }} de {{ lobby.max_players }}{% endif %}</span>
-                            {% if lobby.is_full %}<span class="chip">Sem lugar</span>
+                            {% if lobby.mine and has_decks %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Entrar</span>
+                            {% elif lobby.is_full %}<span class="chip">Sem lugar</span>
                             {% elif not has_decks %}<span class="chip">Precisa de deck</span>
                             {% else %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Sentar</span>{% endif %}
                         </div>
-                    </{% if lobby.is_full or not has_decks %}div{% else %}a{% endif %}>
+                    </{% if lobby.is_full and not lobby.mine or not has_decks %}div{% else %}a{% endif %}>
                     {% endfor %}
                 </div>
                 {% else %}
@@ -449,7 +465,7 @@
 
         <aside class="home-side">
             <div class="panel panel-flush">
-                <div class="panel-head"><h3>{% icon 'trophy' %} Placar</h3>{% if ranking %}<span class="tiny dim">partidas terminadas</span>{% endif %}</div>
+                <div class="panel-head"><h3>{% icon 'trophy' %} Placar</h3>{% if ranking %}<span class="tiny dim" title="Mais vitórias primeiro; no empate, o melhor aproveitamento e depois quem jogou mais">empate: aproveitamento</span>{% endif %}</div>
                 {% if ranking %}
                 <div class="list">
                     {% for p in ranking %}
@@ -505,3 +521,4 @@
     </div>
 </main>
 {% endblock %}
+{% block extra_js %}<script src="{% asset 'js/noite.js' %}"></script>{% endblock %}

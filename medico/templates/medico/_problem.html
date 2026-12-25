@@ -1,0 +1,1 @@
+{# MEDICO: um problema: a conta, o que ela muda na partida e as cartas envolvidas #}<p class="md-math">{{ row.math }}</p><p class="md-means">{{ row.means }}</p>{% if row.cards %}<p class="md-chips">{% for item in row.cards %}{% include 'medico/_card.html' with card=item.card name=item.short %}{% endfor %}</p>{% endif %}

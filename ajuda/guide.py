@@ -69,6 +69,20 @@ def static_sections():
                     'Com pelo menos 2 jogadores e todos prontos, qualquer um pode usar [[Iniciar partida]].',
                     'Na página de um deck, [[Levar para a mesa]] abre uma sala nova com aquele deck já escolhido.',
                 )),
+                block('Combinar uma noite', bullets(
+                    'Em [[Combinar uma noite]], marque dia e hora e mande o link. Cada um diz se vai e já deixa o deck.',
+                    'A sala abre a partir de uma hora antes. Quem confirmou tem o lugar guardado; quem não chegar não segura '
+                    'a mesa e fica fora da partida.',
+                )),
+                block('Pedir algo na carta do outro', bullets(
+                    'Solte a sua carta em cima da dele. Nada muda até o dono aplicar.',
+                    'Limpa-mesa: em [[Resolver]], cada jogador recebe as próprias cartas marcadas, ajusta e confirma.',
+                    'Rhystic Study e parecidas perguntam se você paga: responda [[Paguei]] ou [[Pode]]. '
+                    'O alto-falante riscado para de perguntar sobre aquela carta.',
+                    'Resolver: instantânea e feitiço ficam marcados no campo; toque em [[Resolver]] e a carta vai para o lugar certo.',
+                    'Foi atacado? Escolha os bloqueadores, confira a conta e confirme. Se o texto de uma carta muda a conta, use [[Resolver à mão]].',
+                    'Ver um campo grande: clique no nome do jogador. ((Esc)) volta.',
+                )),
                 block('Como a partida começa', bullets(
                     'Cada jogador começa com 40 de vida e 7 cartas na mão, na fase Principal 1 do turno 1. '
                     'A mesa sorteia quem joga primeiro.',
@@ -161,6 +175,7 @@ def static_sections():
             'blocks': [
                 block('Carta sua no campo', bullets(
                     '[[Ver carta]], [[Virar]] ou [[Desvirar]], [[Transformar]] (duas faces).',
+                    'Ler em português: abra a carta e toque em EN/PT. A escolha vale para todas as cartas neste aparelho. Se a impressão for antiga, aparece um aviso: vale o texto em inglês.',
                     'Atacar um jogador (criaturas e veículos) e [[Tirar do ataque]].',
                     '[[Esconder (virar para baixo)]] e [[Mostrar a face (virar para cima)]]: virada para baixo, só você vê qual é a carta.',
                     '[[Anexar a uma carta...]] para auras e equipamentos, e [[Anotar na carta...]] para um recado curto que todos veem.',
@@ -445,6 +460,7 @@ def dynamic_sections():
             block('Criar o draft', bullets(
                 'No menu [[Jogar mais]], em Draft, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
+                'Em [[Selado]] ninguém passa pacote: cada um abre seis, só seus, e monta o deck.',
                 'Quando todos sentarem, quem criou usa [[Começar o draft]].',
             )),
             block('Os tipos', terms(
@@ -461,16 +477,20 @@ def dynamic_sections():
                 'No celular, toque na carta para marcar e confirme em [[Escolher]].',
                 'Se o tempo acabar, vai a carta que você marcou; sem nada marcado, o servidor escolhe uma boa para o seu deck. '
                 'Depois de %d vezes seguidas ele escolhe sozinho, até você voltar a mexer.' % MISSES_TO_AUTO,
+                'Precisa sair? Um bot segura o seu lugar até você voltar. Quem criou pode pausar para todos.',
+                'A lâmpada mostra uma sugestão e o motivo. É só uma opinião do app.',
                 'Primeira vez? Fique em duas cores, pegue criaturas e as cartas que tiram criaturas do adversário.',
             ), note='Ninguém vê o pacote, as escolhas nem o deck dos outros até o torneio acabar.'),
             block('Montar o deck', bullets(
                 'O deck tem no mínimo %d cartas. Uma boa medida é 17 terrenos e 23 das cartas que você pegou. Os terrenos básicos são grátis.' % MIN_DECK,
                 'Clique ou arraste para pôr e tirar. [[Montar para mim]] faz um deck inteiro, e [[Desfazer]] volta ao que era.',
+                '[[Montar para mim]] mostra as duplas de cores que cabem nas suas cartas; escolha uma.',
                 'Terminou, use [[Pronto para jogar]]. Enquanto faltar alguém, [[Voltar a mexer]] reabre o seu deck.',
                 'O que ficar de fora é o seu sideboard: dá para trocar cartas entre um jogo e outro.',
             )),
             block('O torneio', bullets(
                 'Começa sozinho quando todos estão prontos. As partidas são de um contra um, com 20 de vida e sem comandante.',
+                'Os decks ficam em Meus decks de draft, para copiar a lista ou jogar um amistoso contra um bot.',
                 'Ninguém é eliminado: a cada rodada você enfrenta alguém com pontuação parecida. De 3 a 8 jogadores são 3 rodadas; com 2, uma só.',
                 'Vitória vale 3 pontos e empate vale 1. Com número ímpar, quem folga na rodada ganha os 3 pontos.',
                 'Na sua vez de jogar, a página do torneio mostra [[Entrar no jogo]]. Em melhor de 3, a troca de cartas entre os jogos dura até %d minutos.' % (BETWEEN_SECONDS // 60),

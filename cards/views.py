@@ -7,7 +7,7 @@ from django.db.models.functions import Cast, Lower
 from django.http import Http404, JsonResponse
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
-from . import printings, sets
+from . import portugues, printings, sets, typo
 from .models import Card
 
 
@@ -138,7 +138,8 @@ class CardListView(ForgivingPagesMixin, ListView):
             queryset = queryset.filter(
                 Q(name__icontains=search) |
                 Q(oracle_text__icontains=search) |
-                Q(type_line__icontains=search)
+                Q(type_line__icontains=search) |
+                portugues.name_q(search) | portugues.text_q(search)
             )
 
         color = self.request.GET.get('color', '').strip().upper()
@@ -153,7 +154,7 @@ class CardListView(ForgivingPagesMixin, ListView):
 
         self.facts = printings.facts()
         return printings.card_list(
-            queryset.order_by(*printings.POPULAR), set_code=set_code,
+            queryset.order_by(*([portugues.closeness(search)] if search else []), *printings.POPULAR), set_code=set_code,
             rarities=[rarity] if rarity in RARITIES else [],
             filtered=bool(search or color), known=self.facts,
         )
@@ -165,6 +166,9 @@ class CardListView(ForgivingPagesMixin, ListView):
         context['set'] = self.request.GET.get('set', '')
         context['rarity'] = self.request.GET.get('rarity', '')
         context['total_cards'] = self.facts['cards']
+        portugues.dress(context['cards'])
+        if not context['paginator'].count:
+            context['maybe'] = typo.links(self.request, 'search')
         return context
 
 
@@ -198,7 +202,9 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
         if order == 'popular':
             rank = F('edhrec_rank')
             first = rank.desc(nulls_last=True) if direction == 'desc' else rank.asc(nulls_last=True)
-            return [first, 'name', 'id']
+            # Com busca, a carta que se chama assim vem antes das que so citam o termo
+            search = self.request.GET.get('q', '').strip()
+            return [*([portugues.closeness(search)] if search else []), first, 'name', 'id']
         field = self.ORDER_FIELDS[order]
         # Quem nao tem o campo (poder de uma magica) vai para o fim nas duas direcoes
         first = field.desc(nulls_last=True) if direction == 'desc' else field.asc(nulls_last=True)
@@ -216,7 +222,8 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
             filtered = True
             queryset = queryset.filter(
                 Q(name__icontains=search) |
-                Q(oracle_text__icontains=search)
+                Q(oracle_text__icontains=search) |
+                portugues.name_q(search) | portugues.text_q(search)
             )
 
         # Filtro de cores - multiplas cores (include, exact, at_most)
@@ -260,7 +267,7 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
         # Busca no texto do oracle (keywords)
         oracle_text = self.request.GET.get('oracle', '').strip()
         if oracle_text:
-            queryset = queryset.filter(oracle_text__icontains=oracle_text)
+            queryset = queryset.filter(Q(oracle_text__icontains=oracle_text) | portugues.text_q(oracle_text))
 
         filtered = filtered or bool(card_type or subtype or oracle_text) or any(
             value is not None for value in (cmc_min, cmc_max, power_min, power_max, tough_min, tough_max)
@@ -281,6 +288,8 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
         context = super().get_context_data(**kwargs)
 
         # O perfil da barra de navegacao vem do context processor de accounts
+
+        portugues.dress(context['cards'])
 
         # Parametros atuais para manter nos links de paginacao
         context['current_params'] = self.request.GET.copy()
@@ -311,6 +320,8 @@ class CardCatalogView(ForgivingPagesMixin, ListView):
         context['total_cards'] = facts['cards']
         context['total_prints'] = facts['prints']
         context['result_count'] = context['paginator'].count
+        if not context['result_count']:
+            context['maybe'] = typo.links(self.request, 'q')
 
         # Todas as colecoes, para o seletor
         context['available_sets'] = facts['sets']
@@ -470,6 +481,8 @@ class CardDetailView(View):
         # Scryfall). Os outros formatos eram um chute e sairam da pagina.
         context = {
             'card': card,
+            'texts': portugues.texts_for([card])[card.id],
+            'name_pt': portugues.name_pt(card),
             'other_versions': other_versions,
             'other_versions_total': len(others),
             'other_versions_hidden': len(others) - len(other_versions),
@@ -497,6 +510,49 @@ class CardRelatedView(View):
         return JsonResponse(data)
 
 
+class CardTextView(View):
+    """Texto das cartas nas duas linguas, para a mesa e a folha da carta.
+
+    ?ids= lista separada por virgula: id da carta ou id da impressao no Scryfall (o que
+    esta no endereco da imagem). So devolve dados publicos do catalogo.
+    """
+    LIMIT = 60
+
+    def get(self, request):
+        from uuid import UUID
+
+        numbers, prints = {}, {}
+        for key in request.GET.get('ids', '').split(',')[:self.LIMIT]:
+            key = key.strip()
+            if key.isascii() and key.isdigit() and len(key) < 12:
+                numbers[int(key)] = key
+            else:
+                try:
+                    prints[UUID(key)] = key
+                except ValueError:
+                    continue
+        found = {}
+        if numbers or prints:
+            cards = list(Card.objects.filter(Q(id__in=list(numbers)) | Q(scryfall_id__in=list(prints))).only(*portugues.TEXT_FIELDS))
+            texts = portugues.texts_for(cards)
+            for card in cards:
+                for key in (numbers.get(card.id), prints.get(card.scryfall_id)):
+                    if key:
+                        found[key] = texts[card.id]
+        response = JsonResponse({'cards': found})
+        response['Cache-Control'] = 'private, max-age=3600'
+        return response
+
+
+class TokenWordView(View):
+    """?q=duende: o nome em ingles da ficha, para a busca de ficha oficial da mesa.
+    Com &perto=1, a ficha de nome parecido ('tesoro' -> treasure)."""
+
+    def get(self, request):
+        term = request.GET.get('q', '')[:40]
+        return JsonResponse({'word': portugues.token_near(term) if request.GET.get('perto') else portugues.token_name(term)})
+
+
 class CardAutocompleteView(View):
     """API de autocomplete para busca de cards.
 
@@ -510,37 +566,66 @@ class CardAutocompleteView(View):
 
         if request.GET.get('commander'):
             from . import commanders
+            found = commanders.suggest_why(q)
+            maybe = bool(found) and found[0][1] == 'Nome parecido'
             return JsonResponse({'results': [{
                 'id': entry['id'], 'name': entry['name'], 'mana_cost': entry['mana_cost'],
                 'type_line': entry['type_line'], 'image_small': (entry['image'] or '').replace('/normal/', '/small/'),
-                'color_identity': entry['identity'],
-            } for entry in commanders.suggest(q)]})
+                'color_identity': entry['identity'], 'name_pt': commanders.name_pt(entry), 'note': note,
+                **({'maybe': True} if maybe else {}),
+            } for entry, note in found]})
 
-        # Uma linha por carta (so as impressoes principais), comecando pelos nomes que
-        # abrem com o texto e, entre eles, pelas cartas mais jogadas. Os nomes saem do
-        # indice das principais; as linhas completas, so das 15 escolhidas.
+        # Uma linha por carta (so as impressoes principais): o nome exato, os nomes que abrem
+        # com o texto e os que o contem, em ingles ou em portugues; dentro de cada grupo, as
+        # cartas mais jogadas. Os nomes saem do indice das principais e do indice em
+        # portugues; as linhas completas, so das escolhidas.
+        limit = 15
         marked = printings.has_marks()
-        pool = (Card.objects.filter(is_primary=True) if marked else Card.objects.all()).exclude(
-            name__startswith='A-').order_by(*printings.POPULAR).values_list('id', 'name')
-        chosen, seen = [], set()
+        every = (Card.objects.filter(is_primary=True) if marked else Card.objects.all()).exclude(
+            name__startswith='A-').order_by(*printings.POPULAR)
+        pool = every.values_list('id', 'name', 'edhrec_rank', 'oracle_id')
+        lowered = q.lower()
+        found = {}                                      # nome: (grupo, posto, nome, id)
+
+        def offer(place, card_id, name, rank):
+            faces = name.split(' // ')
+            if len(faces) == 2 and faces[0] == faces[1]:
+                name = faces[0]  # carta reversivel
+            item = (place, rank or 10 ** 9, name, card_id)
+            if name not in found or item < found[name]:
+                found[name] = item
+
         for lookup in ('name__istartswith', 'name__icontains'):
-            for card_id, name in pool.filter(**{lookup: q})[:40 if marked else 400]:
-                faces = name.split(' // ')
-                if len(faces) == 2 and faces[0] == faces[1]:
-                    name = faces[0]  # carta reversivel
-                if name in seen:
-                    continue
-                seen.add(name)
-                chosen.append((card_id, name))
-                if len(chosen) >= 15:
-                    break
-            if len(chosen) >= 15:
+            for card_id, name, rank, _oracle in pool.filter(**{lookup: q})[:40 if marked else 400]:
+                low = name.lower()
+                offer(0 if lowered in (low, low.split(' // ')[0]) else 1 if low.startswith(lowered) else 2,
+                      card_id, name, rank)
+            if len(found) >= limit:
                 break
-        rows = Card.objects.in_bulk([card_id for card_id, _ in chosen])
+        translated, counts = {}, {}
+        for place, row in portugues.names().search(q):
+            counts[place] = counts.get(place, 0) + 1
+            if counts[place] <= limit:
+                translated[row[1]] = min(place, 2)
+        if translated:
+            for card_id, name, rank, oracle_id in pool.filter(oracle_id__in=list(translated)):
+                offer(translated[oracle_id], card_id, name, rank)
+
+        # Nada com esse nome: as cartas de nome parecido, marcadas para a tela dizer "Voce quis dizer"
+        maybe = not found and typo.closest(q, 5)
+        if maybe:
+            for card_id, name, rank, _oracle in pool.filter(
+                    Q(name__in=maybe) | Q(name__in=[f'{name} // {name}' for name in maybe])):
+                short = name if name in maybe else name.split(' // ')[0]
+                offer(maybe.index(short), card_id, name, rank)
+
+        chosen = sorted(found.values())[:limit]
+        rows = Card.objects.in_bulk([item[3] for item in chosen])
+        portugues.dress(rows.values())
         results = [{
-            'id': card_id, 'name': name, 'mana_cost': rows[card_id].mana_cost,
-            'type_line': rows[card_id].type_line, 'image_small': rows[card_id].image_small,
-        } for card_id, name in chosen if card_id in rows]
+            'id': card_id, 'name': name, 'name_pt': rows[card_id].name_pt, 'mana_cost': rows[card_id].mana_cost,
+            'type_line': rows[card_id].type_line, 'image_small': rows[card_id].image_small, **({'maybe': True} if maybe else {}),
+        } for _place, _rank, name, card_id in chosen if card_id in rows]
         return JsonResponse({'results': results})
 
 
@@ -1052,7 +1137,8 @@ class CardAssistantView(View):
                     queryset = queryset.filter(rarity__in=filters['rarity'])
 
                 if filters['oracle']:
-                    queryset = queryset.filter(oracle_text__icontains=filters['oracle'])
+                    queryset = queryset.filter(
+                        Q(oracle_text__icontains=filters['oracle']) | portugues.text_q(filters['oracle']))
 
                 # Primeiro pelo papel no deck e pelo uso real; a pagina nao espera a fonte de fora
                 # (se ela ainda nao respondeu, a propria tela pede os resultados de novo em seguida)
@@ -1082,8 +1168,10 @@ class CardAssistantView(View):
                         for negative, _, card_id, reasons in top if card_id in rows
                     ]
 
+        portugues.dress([item['card'] for item in similar_cards])
         context.update({
             'similar_to': similar_to,
+            'maybe': typo.links(request, 'similar_to') if similar_to and not selected_card else [],
             'selected_card': selected_card,
             'similar_cards': similar_cards,
             'by_role': by_role,
@@ -1113,6 +1201,11 @@ class CommanderIdeasView(View):
         from . import commanders
         from .commander_archetypes import ARCHETYPES, GROUPS, POPULAR
 
+        if not commanders.ready():
+            # Primeira montagem do indice: dizer isso e melhor que mostrar "0 comandantes"
+            if request.GET.get('partial'):
+                return JsonResponse({'building': True})
+            return render(request, 'cards/preparando.html', {'active_page': 'commanders', 'player': get_current_player(request)})
         index = commanders.get_index()
         filters = commanders.parse_filters(clean_commander_params(request.GET))
         results, facets = commanders.search(filters)
@@ -2140,7 +2233,8 @@ class ArchetypeFinderView(View):
             queryset = queryset.filter(
                 Q(name__icontains=filters['search']) |
                 Q(oracle_text__icontains=filters['search']) |
-                Q(type_line__icontains=filters['search'])
+                Q(type_line__icontains=filters['search']) |
+                portugues.name_q(filters['search']) | portugues.text_q(filters['search'])
             )
 
         # Filtro de cores (para commander identity)
@@ -2324,9 +2418,10 @@ class ArchetypeFinderView(View):
             })
 
         context.update({
-            'cards': cards,
+            'cards': portugues.dress(cards),
             'filters': filters,
             'total_found': len(cards),
+            'maybe': [] if cards else typo.links(request, 'q'),
             'themes_by_category': themes_by_category,
             'categories': self.CATEGORIES,
             'card_types': [

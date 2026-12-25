@@ -601,6 +601,7 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
     from .actor import Actor
     from .brains import brain_for
     from .effects import Applier, fresh
+    from realtime.imposto import is_tax   # PEDIDOS
 
     game = Game.objects.filter(id=game_id).first()
     if game is None or game.status == 'finished' or not events:
@@ -693,6 +694,8 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
     for perm, info, ready, event, times in plan:
         key = '%s:%d' % (perm['id'], ready.trigger.index)
         if not ready.effects:
+            if humans and is_tax(ready.trigger):
+                continue          # PEDIDOS: "a menos que pague": a propria mesa pergunta a quem jogou (realtime/imposto.py)
             if humans and key not in told:
                 told.append(key)
                 left.setdefault((perm['seat'], reason(ready.trigger, event, perm, nick_of)), []).append((perm, info, ready))

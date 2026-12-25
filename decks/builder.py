@@ -5,7 +5,6 @@ verdade com aquele comandante (ou com a dupla de comandantes), com a heuristica
 de estilos de cards.synergy como reserva quando nao ha dado de uso.
 """
 import json
-import re
 
 from django.db import transaction
 from django.http import JsonResponse
@@ -13,8 +12,9 @@ from django.shortcuts import redirect, render
 from django.views import View
 
 from accounts.views import get_current_player, parse_uuid
-from cards import commanders, deckplan, pairing, synergy
+from cards import commanders, deckbuild, deckfit, deckplan, deckthemes, pairing, synergy
 from cards.commander_archetypes import ARCHETYPES, BY_ID, GROUP_NAMES
+from cards.deckmana import land_colors
 from cards.models import Card
 from engine.validators import BASIC_LANDS, validate_commander_deck
 
@@ -57,6 +57,32 @@ def find_partner(entry, value):
     return other
 
 
+def _ids(value, limit=200):
+    """"12,34x5" -> [(12, 1), (34, 5)]: ids de carta com quantidade, mandados pelo navegador."""
+    found = []
+    for part in str(value or '').split(',')[:limit]:
+        card_id, _, amount = part.partition('x')
+        if card_id.isdigit() and (not amount or amount.isdigit()):
+            found.append((int(card_id), max(1, min(int(amount or 1), 99))))
+    return found
+
+
+def _wishes(params):
+    """O que o jogador respondeu antes de montar: nivel da mesa, o que evitar, cartas proibidas e quanto gastar."""
+    level = params.get('level') or ''
+    try:
+        total = float(params.get('total') or '')
+    except ValueError:
+        total = None
+    avoid = params.get('avoid')
+    return {
+        'level': int(level) if level.isdigit() and int(level) in deckfit.LEVEL_BY_ID else 0,
+        'ban': [card_id for card_id, _ in _ids(params.get('ban'))],
+        'avoid': None if avoid is None else [kind for kind in avoid.split(',') if kind in deckfit.AVOID_BIT],
+        'total': total if total and 10 <= total <= 100000 else None,
+    }
+
+
 def _options(params):
     """Tema, orcamento e Game Changers pedidos pelo navegador."""
     themes = [t for t in (params.get('themes') or '').split(',') if t in BY_ID]
@@ -85,7 +111,7 @@ def make_plan(entry, partner, params, wait=0.0):
         return None
     themes, budget, allow_gc = _options(params)
     return deckplan.Plan(index, entry, partner, themes if 'themes' in params else None, budget, allow_gc,
-                         theme=(params.get('theme') or '').strip().lower(), wait=wait)
+                         theme=(params.get('theme') or '').strip().lower(), wait=wait, **_wishes(params))
 
 
 def _have_ids(params):
@@ -144,44 +170,16 @@ def basics_for(entry, partner=None):
 
 # --------------------------------------------------- cores dos terrenos (resumo do deck)
 
-_BASIC_TYPE_COLOR = {'Plains': 'W', 'Island': 'U', 'Swamp': 'B', 'Mountain': 'R', 'Forest': 'G'}
-_ADD_SENTENCE = re.compile(r'[Aa]dds?\b[^.\n]*')
-_ANY_COLOR = re.compile(r'any (?:one )?color|any type|any combination of colors|mana of any', re.I)
-_COLOR_SYMBOL = re.compile(r'\{(?:[^{}]*?/)?([WUBRG])(?:/[^{}]*)?\}')
-_LAND_SEARCH = re.compile(r'[Ss]earch your library for (?:up to (?:one|two|three) |an? )?([^.]*?) cards?\b')
-
-
-def land_colors(type_line, oracle_text, identity):
-    """Cores da identidade que um terreno fornece, fazendo a mana ou buscando o terreno certo.
-
-    "WU" para Hallowed Fountain, todas as cores do deck para Command Tower e para quem
-    busca basico, "" para terreno que so faz incolor.
-    """
-    front = (type_line or '').split(' // ')[0]
-    colors = {color for name, color in _BASIC_TYPE_COLOR.items() if name in front}
-    for sentence in _ADD_SENTENCE.findall(oracle_text or ''):
-        colors.update(_COLOR_SYMBOL.findall(sentence))
-        if _ANY_COLOR.search(sentence):
-            colors.update(identity)
-    for wanted in _LAND_SEARCH.findall(oracle_text or ''):
-        named = {color for name, color in _BASIC_TYPE_COLOR.items() if name in wanted}
-        if named:
-            colors.update(named)
-        elif 'land' in wanted:
-            colors.update(identity)
-    return ''.join(color for color in 'WUBRG' if color in colors and color in identity)
-
-
 def add_land_sources(cards, identity):
     """Poe em cada terreno da lista o campo `src`: as cores do deck que ele fornece."""
     lands = [card for card in cards if card.get('g') == 'land']
     if not lands:
         return cards
     rows = {row['id']: row for row in Card.objects.filter(id__in=[card['id'] for card in lands]).values(
-        'id', 'type_line', 'oracle_text')}
+        'id', 'type_line', 'oracle_text', 'back_face_oracle_text')}
     for card in lands:
         row = rows.get(card['id'])
-        card['src'] = land_colors(row['type_line'], row['oracle_text'], identity) if row else ''
+        card['src'] = land_colors(row['type_line'], row['oracle_text'], identity, row['back_face_oracle_text']) if row else ''
     return cards
 
 
@@ -226,6 +224,50 @@ def floors_payload(plan):
     return floors
 
 
+def _folder(player, folder_id):
+    """(pasta, [cartas]) pelo contrato da frente de pastas, ou (None, []) quando nao ha pasta ou o app nao existe."""
+    if not folder_id:
+        return None, []
+    try:
+        from pastas import service
+    except ImportError:
+        return None, []
+    folder = service.find(player, folder_id)
+    return (folder, list(service.cards_in(folder)[:300])) if folder else (None, [])
+
+
+def folder_payload(player, folder_id, merged, leading=(), scorer=None, plan=None):
+    """Cartas da pasta que cabem no deck, para comecar por elas: {id, name, cards, outside, banned}, ou None."""
+    folder, rows = _folder(player, folder_id)
+    if folder is None:
+        return None
+    identity = set(merged['identity'])
+    status = legal_status(rows)
+    fits, outside, banned = [], 0, 0
+    leaders = {name.split(' // ')[0].lower() for name in leading}
+    for card in rows:
+        if card.name.split(' // ')[0].lower() in leaders:
+            continue
+        if set(c for c in (card.color_identity or '') if c in 'WUBRG') - identity:
+            outside += 1
+        elif status.get(card.id) in ('banned', 'not_legal'):
+            banned += 1
+        else:
+            fits.append((card, 1))
+    return {'id': str(folder.id), 'name': folder.name, 'cards': add_land_sources(card_payloads(fits, scorer, plan), merged['identity']),
+            'outside': outside, 'banned': banned}
+
+
+def folder_leaders(player, folder_id):
+    """Sem comandante escolhido: os da propria pasta que podem comandar."""
+    folder, rows = _folder(player, folder_id)
+    if folder is None:
+        return {}
+    by_name = commanders.get_index()['by_name']
+    found = [by_name[card.name.lower()] for card in rows if card.name.lower() in by_name]
+    return {'folder': folder, 'folder_total': len(rows), 'folder_leaders': [e for e in found if e['kind'] != 'background'][:12]}
+
+
 def usage_payload(plan):
     """De onde vem as sugestoes (plan.summary), o deck medio do comandante e as cotas por funcao."""
     summary = plan.summary()
@@ -249,19 +291,22 @@ def _fallback_payload(card):
 
 
 def deck_payload(deck, scorer, plan=None):
-    """Cartas de um deck salvo, no formato que o construtor usa.
+    """Cartas de um deck salvo, no formato que o construtor usa."""
+    return card_payloads([(row.card, row.quantity) for row in deck.cards.select_related('card')], scorer, plan)
+
+
+def card_payloads(rows, scorer, plan=None):
+    """[(Card, quantidade)] no formato que o construtor usa, com a impressao que o jogador escolheu.
 
     Com o plano, cada carta leva tambem o numero de uso com o comandante ("71% dos decks").
     """
-    rows = list(deck.cards.select_related('card'))
-    records = synergy.lookup(scorer.index, [dc.card.name for dc in rows]) if scorer else {}
+    records = synergy.lookup(scorer.index, [card.name for card, _ in rows]) if scorer else {}
     used = {}
     if plan is not None:
         for record, use, gain, decks, tag in plan.pool():
             used[record[synergy.R_ID]] = (record, use, gain, decks, tag)
     cards = []
-    for deck_card in rows:
-        card = deck_card.card
+    for card, quantity in rows:
         record = records.get(card.name.lower()) or records.get(card.name.split(' // ')[0].lower())
         hit = used.get(record[synergy.R_ID]) if record else None
         if hit:
@@ -278,7 +323,7 @@ def deck_payload(deck, scorer, plan=None):
             payload = _fallback_payload(card)
         # mantem a impressao que o jogador ja tinha
         payload.update(id=card.id, img=card.image_normal or payload.get('img') or '')
-        payload['qty'] = deck_card.quantity
+        payload['qty'] = quantity
         cards.append(payload)
     return cards
 
@@ -294,6 +339,8 @@ class DeckBuilderView(View):
         player = get_current_player(request)
         if not player:
             return redirect('login')
+        if not commanders.ready():
+            return render(request, 'cards/preparando.html', {'active_page': 'builder', 'player': player})
 
         context = {'player': player, 'budgets': BUDGETS}
         deck = None
@@ -328,6 +375,7 @@ class DeckBuilderView(View):
             popular = sorted((e for e in index['entries'] if e['position'] and e['image']),
                              key=lambda e: e['position'])[:12]
             context['popular'] = popular
+            context.update(folder_leaders(player, request.GET.get('pasta')))
             return render(request, 'decks/deck_builder.html', context)
 
         merged = deckplan.merge_entries(entry, partner)
@@ -337,6 +385,8 @@ class DeckBuilderView(View):
         theme = (request.GET.get('theme') or '').strip().lower()
         # O que ja esta guardado sai na hora; o que falta e pedido a fonte em segundo plano
         plan = make_plan(entry, partner, {'theme': theme}, wait=0.0)
+        folder = None if deck else folder_payload(player, request.GET.get('pasta'), merged,
+                                                  [e['name'] for e in (entry, partner) if e], scorer, plan)
         config = {
             'commander': commander_payload(entry),
             'partner': commander_payload(partner) if partner else None,
@@ -351,6 +401,10 @@ class DeckBuilderView(View):
                            'group': GROUP_NAMES.get(a['group'], '')} for a in ARCHETYPES],
             'categories': synergy.CATEGORIES,
             'floors': deckplan.ROLE_FLOORS,
+            'levels': [{key: level[key] for key in ('id', 'name', 'desc', 'gc')} for level in deckfit.LEVELS],
+            'levelAvoid': deckplan.LEVEL_AVOID,
+            'avoid': [{'id': row[0], 'name': row[1], 'icon': row[2], 'desc': row[3]} for row in deckfit.AVOID],
+            'folder': folder,
             'typeGroups': synergy.TYPE_GROUPS,
             'basics': basics_for(entry, partner),
             'nonbasicLands': synergy.NONBASIC_LANDS.get(len(merged['identity']), 16),
@@ -358,7 +412,8 @@ class DeckBuilderView(View):
             'urls': {
                 'suggest': '/decks/builder/api/suggest/', 'auto': '/decks/builder/api/auto/',
                 'search': '/decks/builder/api/search/', 'save': '/decks/builder/api/save/',
-                'partners': '/decks/builder/api/partners/',
+                'partners': '/decks/builder/api/partners/', 'plans': '/decks/builder/api/plans/',
+                'check': '/decks/builder/api/check/', 'swap': '/decks/builder/api/swap/',
             },
         }
         if deck:
@@ -383,6 +438,17 @@ class BuilderApiView(View):
     """Base das respostas JSON: resolve o comandante (e o segundo) e o plano de sugestoes."""
 
     wait = deckplan.WAIT_COMMANDER
+
+    def prepare_plan(self, request):
+        """((comandante, segundo, indice), None) ou (None, resposta pronta), sem montar o plano de uso."""
+        entry = find_commander(request.GET.get('commander'))
+        if entry is None:
+            return None, JsonResponse({'error': 'Comandante não encontrado.'}, status=404)
+        partner = find_partner(entry, request.GET.get('partner')) if request.GET.get('partner') else None
+        index = synergy.get_index()
+        if index is None:
+            return None, JsonResponse({'building': True})
+        return (entry, partner, index), None
 
     def prepare(self, request):
         """(plano, None) ou (None, resposta pronta)."""
@@ -416,8 +482,60 @@ class BuilderAutoView(BuilderApiView):
         plan, early = self.prepare(request)
         if early:
             return early
-        cards = add_land_sources(deckplan.present(plan, deckplan.autobuild(plan)), plan.merged['identity'])
-        return JsonResponse({'cards': cards, 'usage': usage_payload(plan)})
+        part = request.GET.get('part', '')
+        built = deckbuild.build(plan, keep=_ids(request.GET.get('keep')), fresh=[card_id for card_id, _ in _ids(request.GET.get('fresh'))],
+                                part=part if part in synergy.CATEGORY_BY_ID else '')
+        cards = add_land_sources(deckplan.present(plan, built.all), plan.merged['identity'])
+        return JsonResponse({'cards': cards, 'usage': usage_payload(plan), 'check': deckbuild.report(built)})
+
+
+class BuilderCheckView(BuilderApiView):
+    """Raio-X da lista que esta na tela: cores, formas de vencer, combos, cartas sem apoio e nivel."""
+    wait = 0.0
+
+    def get(self, request):
+        plan, early = self.prepare(request)
+        if early:
+            return early
+        return JsonResponse({'check': deckbuild.checkup(plan, _ids(request.GET.get('have')))})
+
+
+class BuilderSwapView(BuilderApiView):
+    """Alternativas para uma carta da lista: mesma funcao, custo perto e que combinem com o resto."""
+    wait = 0.0
+
+    def get(self, request):
+        plan, early = self.prepare(request)
+        if early:
+            return early
+        card_id = request.GET.get('card', '')
+        if not card_id.isdigit():
+            return JsonResponse({'error': 'Carta não encontrada.'}, status=400)
+        found = deckbuild.alternatives(plan, int(card_id), [item for item, _ in _ids(request.GET.get('have'))])
+        return JsonResponse({'cards': add_land_sources(deckplan.present(plan, found), plan.merged['identity'])})
+
+
+class BuilderPlansView(BuilderApiView):
+    """Os planos que o comandante apoia, com cartas de exemplo. A tela pergunta de novo enquanto `pending`."""
+    wait = 1.2
+
+    def get(self, request):
+        plan, early = self.prepare_plan(request)
+        if early:
+            return early
+        entry, partner, index = plan
+        merged = deckplan.merge_entries(entry, partner)
+        names = [entry['name']] + ([partner['name']] if partner else [])
+        found, pending, source = deckthemes.plans(merged, index, names, wait=self.wait)
+        images = dict(Card.objects.filter(id__in=[row[0][synergy.R_ID] for item in found for row in item['sample']]).values_list(
+            'id', 'image_normal'))
+        plans = [{
+            'slug': item['slug'], 'name': item['name'], 'icon': item['icon'], 'decks': item['decks'],
+            'share': round(item['share'] * 100) if item['share'] else None,
+            'sample': [{'id': row[0][synergy.R_ID], 'name': row[0][synergy.R_NAME], 'img': images.get(row[0][synergy.R_ID]) or '',
+                        'use': round(row[1] * 100)} for row in item['sample']],
+        } for item in found]
+        return JsonResponse({'plans': plans, 'pending': pending, 'source': source})
 
 
 class BuilderSearchView(BuilderApiView):

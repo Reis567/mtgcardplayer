@@ -374,7 +374,7 @@ class OtherListsTests(TableTestCase):
         # Comecam com o texto, pela mais usada; depois as que so contem
         self.assertEqual([row['name'] for row in results], ['Sol Ring', 'Solemn Simulacrum', '"Sol" de Brincadeira'])
         self.assertEqual(results[0]['id'], self.sol.id)
-        self.assertEqual(set(results[0]), {'id', 'name', 'mana_cost', 'type_line', 'image_small'})
+        self.assertEqual(set(results[0]), {'id', 'name', 'name_pt', 'mana_cost', 'type_line', 'image_small'})
         self.assertEqual([row['name'] for row in self.autocomplete('OF LA')], ['Rule of Law'])
         self.assertEqual(self.autocomplete('x'), [])
         self.assertEqual(self.autocomplete('nao existe'), [])
@@ -862,7 +862,7 @@ class CardPagePrintsTests(TableTestCase):
         self.assertEqual(len(response.context['other_versions']), 62)
         self.assertEqual(len(many), len(few))
         # sessao, perfil (2), a carta, as impressoes dela e os decks
-        self.assertLessEqual(len(many), 6)
+        self.assertLessEqual(len(many), 7)         # a setima e o texto em portugues
 
     def test_quem_usa_conta_qualquer_impressao_e_cada_deck_uma_vez(self):
         from decks.models import Deck, DeckCard

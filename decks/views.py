@@ -11,13 +11,14 @@ import json
 import uuid
 from urllib.parse import urlsplit
 from accounts.views import get_current_player, get_tab_id, _safe_next
+from cards import portugues, typo
 from cards.models import Card
 from .models import Deck, DeckCard
 from engine.validators import can_pair, pair_needs
 from .service import (
     BOARD_LABELS, SIDE_BOARDS, TYPE_GROUPS, DeckError, arrange, card_info, card_payload, check_cards, find_cards,
-    legal_status, move_card, name_index, deck_text, printings, read_list, revalidate, rows_from_payload, search_cards,
-    side_from_payload, side_marks, store_deck,
+    legal_status, move_card, deck_text, printings, read_list, revalidate, rows_from_payload, search_cards,
+    side_from_payload, side_marks, store_deck, suggest_names,
 )
 
 # Uma lista de deck não passa disso nem com comentários e edição em cada linha
@@ -77,10 +78,9 @@ class ParseDecklistView(View):
         cards = listed(reading.entries)
 
         # O que não casou exatamente: nada entra sozinho, o jogador escolhe entre as sugestões
-        index = name_index()
         missing = []
         for position, line in enumerate(reading.missing):
-            names = index.suggest(line.name) if position < self.SUGGEST_FOR else []
+            names = suggest_names(line.name) if position < self.SUGGEST_FOR else []
             options = [card for card in find_cards([(name, '') for name in names]) if card]
             option_status = legal_status(options)
             missing.append({
@@ -291,6 +291,7 @@ class DeckDetailView(View):
         deck = get_object_or_404(Deck.commanders(), id=deck_id)
         # BOARDS: as três listas vêm numa consulta só; daqui em diante `deck_cards` é só a principal
         every_card = list(deck.all_cards.select_related('card').order_by('card__name'))
+        portugues.dress([dc.card for dc in every_card])
         deck_cards = [dc for dc in every_card if dc.board == DeckCard.MAIN]
 
         # Regras e lista de banidas de hoje: marca as cartas com problema
@@ -613,67 +614,12 @@ class DeckMoveView(View):
 
 
 class DeckAnalyzerView(View):
-    """Analisador de Deck - analisa deck existente e da sugestoes"""
-
-    RECOMMENDED_COUNTS = {
-        'ramp': {'min': 8, 'ideal': 12, 'name': 'Ramp'},
-        'removal': {'min': 6, 'ideal': 10, 'name': 'Removal'},
-        'draw': {'min': 8, 'ideal': 12, 'name': 'Card Draw'},
-        'board_wipe': {'min': 2, 'ideal': 4, 'name': 'Board Wipes'},
-        'lands': {'min': 33, 'ideal': 37, 'name': 'Terrenos'},
-    }
-
-    KNOWN_COMBOS = [
-        {
-            'name': 'Dramatic Scepter',
-            'cards': ['Isochron Scepter', 'Dramatic Reversal'],
-            'description': 'Mana infinita'
-        },
-        {
-            'name': 'Thoracle',
-            'cards': ['Thassa\'s Oracle', 'Demonic Consultation'],
-            'description': 'Vitoria instantanea'
-        },
-        {
-            'name': 'Niv Curiosity',
-            'cards': ['Niv-Mizzet', 'Curiosity'],
-            'description': 'Dano infinito'
-        },
-    ]
+    """Retrato do deck: funcoes, curva, cores e tipos. A contagem e as metas sao as do Medico (medico.analise)."""
 
     def get_player_context(self, request):
         tab_id = get_tab_id(request)
         player = get_current_player(request)
         return {'player': player, 'tab_id': tab_id}
-
-    def categorize_card(self, card):
-        import re
-        categories = []
-        oracle = (card.oracle_text or '').lower()
-        type_line = (card.type_line or '').lower()
-
-        if re.search(r'add .* mana|search .* land|treasure', oracle):
-            categories.append('ramp')
-        if re.search(r'destroy target|exile target|deals .* damage to', oracle):
-            categories.append('removal')
-        if re.search(r'draw .* card|draws .* card|scry', oracle):
-            categories.append('draw')
-        if re.search(r'destroy all|exile all', oracle):
-            categories.append('board_wipe')
-        if 'land' in type_line:
-            categories.append('lands')
-
-        return categories
-
-    def detect_combos(self, card_names):
-        found = []
-        names_lower = [n.lower() for n in card_names]
-
-        for combo in self.KNOWN_COMBOS:
-            cards_lower = [c.lower() for c in combo['cards']]
-            if all(any(cc in cn for cn in names_lower) for cc in cards_lower):
-                found.append(combo)
-        return found
 
     def get(self, request, deck_id):
         context = self.get_player_context(request)
@@ -687,20 +633,17 @@ class DeckAnalyzerView(View):
             'mana_curve': {i: 0 for i in range(8)},
             'type_distribution': {},
             'color_distribution': {'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0, 'C': 0},
-            'category_counts': {k: 0 for k in self.RECOMMENDED_COUNTS.keys()},
             'avg_cmc': 0,
             'total_cards': deck.card_count(),
         }
 
         total_cmc = 0
         non_land_count = 0
-        card_names = [deck.commander.name]
 
         for dc in deck_cards:
             card = dc.card
             qty = dc.quantity
             type_line = (card.type_line or '').lower()
-            card_names.append(card.name)
 
             if 'land' not in type_line:
                 cmc = int(card.cmc) if card.cmc else 0
@@ -723,36 +666,14 @@ class DeckAnalyzerView(View):
             else:
                 analysis['color_distribution']['C'] += qty
 
-            for cat in self.categorize_card(card):
-                if cat in analysis['category_counts']:
-                    analysis['category_counts'][cat] += qty
-
         analysis['avg_cmc'] = round(total_cmc / non_land_count, 2) if non_land_count > 0 else 0
 
-        found_combos = self.detect_combos(card_names)
-
-        alerts = []
-        warnings = []
-
-        for cat_id, rec in self.RECOMMENDED_COUNTS.items():
-            count = analysis['category_counts'].get(cat_id, 0)
-            if count < rec['min']:
-                alerts.append(f"Faltam {rec['name']}: {count}/{rec['min']} minimo")
-            elif count < rec['ideal']:
-                warnings.append(f"{rec['name']} abaixo do ideal: {count}/{rec['ideal']}")
-
-        if analysis['avg_cmc'] > 3.5:
-            alerts.append(f"CMC medio muito alto: {analysis['avg_cmc']}")
-        if analysis['total_cards'] < 100:
-            alerts.append(f"Deck incompleto: {analysis['total_cards']}/100 cartas")
+        from medico.analise import summary       # o Medico le deste modulo: so da para chamar daqui de dentro
 
         context.update({
             'deck': deck,
             'analysis': analysis,
-            'recommendations': self.RECOMMENDED_COUNTS,
-            'alerts': alerts,
-            'warnings': warnings,
-            'found_combos': found_combos,
+            'exam': summary(deck),
             'max_curve': max(analysis['mana_curve'].values()) or 1,
             'total_colored': sum(analysis['color_distribution'].values()) or 1,
         })
@@ -926,6 +847,7 @@ class ManaBaseGeneratorView(View):
             'deck_stats': deck_stats,
             'commander': commander,
             'commander_name': commander_name,
+            'maybe': typo.links(request, 'commander') if commander_name and not commander else [],
             'colors': colors,
             'color_pips': color_pips,
             'suggestions': suggestions,
@@ -1181,15 +1103,18 @@ class CardComparatorView(View):
         card_names = request.GET.getlist('card')
         cards = []
         analyzed_cards = []
+        missing = []
 
         for name in card_names[:4]:
             if name.strip():
                 card = Card.objects.filter(
                     Q(name__iexact=name.strip()) | Q(name__istartswith=name.strip() + ' //')
-                ).first()
+                ).first() or find_cards([(name, '')])[0]       # ou o nome em português
                 if card:
                     cards.append(card)
                     analyzed_cards.append(self.analyze_card(card))
+                else:
+                    missing.append({'typed': name.strip(), 'maybe': typo.links(request, 'card', name)})
 
         # Generate comparison table data
         comparison_table = []
@@ -1282,6 +1207,7 @@ class CardComparatorView(View):
             'cards': cards,
             'analyzed_cards': analyzed_cards,
             'card_names': card_names,
+            'missing': missing,
             'comparison_table': comparison_table,
             'insights': insights,
             'overall_winner': overall_winner,

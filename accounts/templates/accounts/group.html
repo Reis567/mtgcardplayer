@@ -31,7 +31,7 @@
     .rank-cell .cell-label { display: none; }
 
     /* Comandantes */
-    .cmd-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 110px; align-items: center; gap: 14px; color: inherit; }
+    .cmd-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 110px auto; align-items: center; gap: 14px; color: inherit; }
     .cmd-thumb { width: 64px; height: 46px; border-radius: 8px; overflow: hidden; background: var(--ink-3); }
     .cmd-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
     .cmd-count { text-align: right; line-height: 1.25; font-variant-numeric: tabular-nums; }
@@ -66,7 +66,7 @@
         .rank-cells { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
         .rank-cell { text-align: left; }
         .rank-cell .cell-label { display: block; font-size: .62rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-3); }
-        .cmd-row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; }
+        .cmd-row { grid-template-columns: 52px minmax(0, 1fr) auto auto; gap: 10px; }
         .cmd-thumb { width: 52px; height: 40px; }
     }
     @media (min-width: 641px) {
@@ -97,7 +97,7 @@
     <div class="grid grid-side group-body">
         <div class="group-main">
             <section id="ranking">
-                <div class="section-title"><h2>{% icon 'trophy' %} Ranking</h2><span class="tiny dim">partidas com vencedor</span></div>
+                <div class="section-title"><h2>{% icon 'trophy' %} Ranking</h2><span class="tiny dim">partidas com vencedor · empate: aproveitamento</span></div>
                 <div class="panel panel-flush">
                     <div class="list">
                         <div class="list-item rank-row is-head"><span></span><span></span><span>Jogador</span><span class="rank-cell">Vitórias</span><span class="rank-cell">Colocação</span><span class="rank-cell">Por turno</span></div>
@@ -131,6 +131,7 @@
                                 <div class="progress"><span style="width: {{ row.share }}%"></span></div>
                             </span>
                             <span class="cmd-count"><b>{{ row.games }}</b> <span class="tiny dim">partida{{ row.games|pluralize }}</span><span class="tiny dim" style="display: block">{{ row.won }} vitória{{ row.won|pluralize }}</span></span>
+                            <button type="button" data-pasta-card="{{ row.commander.id }}" data-pasta-modo="linha"></button>
                         </a>
                         {% endfor %}
                     </div>

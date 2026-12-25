@@ -167,7 +167,7 @@
 
     function statusOf(m) {
         if (m.b === null) return 'Folga: 3 pontos';
-        if (m.status === 'playing') return 'Jogo ' + m.number + (m.games.length && m.games[m.games.length - 1].ending ? ' acabando' : ' em andamento');
+        if (m.status === 'playing') return 'Jogo ' + m.number + (m.games.length && m.games[m.games.length - 1].ending ? ' acabando' : m.now && m.now.turn ? ', turno ' + m.now.turn : ' em andamento');
         if (m.status === 'between') return 'Preparando o jogo ' + m.number;
         if (m.status === 'sim') return m.sim === 'running' ? (state.best_of > 1 ? 'Os bots estão no jogo ' + m.sim_game : 'Os bots estão jogando') : m.sim === 'waiting' ? 'Esperando para jogar' : 'Bots na fila para jogar';
         if (m.winner === 'draw') return 'Empate' + (m.draws ? ', com ' + plural(m.draws, 'jogo empatado', 'jogos empatados') : '');
@@ -181,7 +181,8 @@
         function side(s) {
             var lost = m.status === 'done' && m.winner !== s && m.winner !== 'draw' && m.winner !== 'void';
             return '<div class="tn-p' + (lost ? ' is-lost' : '') + '">' + face(m[s], 'sm') + '<span class="truncate">' + esc(who(m[s]).name) + '</span>' +
-                '<b class="num">' + (m.winner === 'void' || bye ? '' : m[s + '_wins']) + '</b></div>';
+                (live && m.now && m.now[s] !== null && m.now[s] !== undefined ? '<span class="tn-life" title="Vida agora">' + icon('heart') + '<span class="num">' + m.now[s] + '</span></span>' : '') +
+                '<b class="num" title="Jogos vencidos">' + (m.winner === 'void' || bye ? '' : m[s + '_wins']) + '</b></div>';
         }
         var note = m.status === 'done' && !bye && HOW[m.how] && m.winner !== 'void' ? '<span class="chip' + (m.how === 'random' ? ' chip-kind' : '') + '"' +
             (HOW_HINT[m.how] ? ' title="' + esc(HOW_HINT[m.how]) + '"' : '') + '>' + (m.how === 'random' ? icon('dice-five') : '') + esc(HOW[m.how]) + '</span>' : '';
@@ -265,6 +266,7 @@
             '<p>' + (mineRow && mineRow.rank > 1 ? 'Você ficou em ' + mineRow.rank + 'º, com ' + plural(mineRow.points, 'ponto', 'pontos') + '. ' : '') +
             (state.ended_early ? 'O torneio terminou antes de todas as rodadas.' : '') + '</p>' +
             '<div class="tn-cta">' + (state.draft_url ? '<a class="btn btn-primary" href="' + esc(state.draft_url) + '">' + icon('cards-three') + 'Ver escolhas e decks do draft</a>' : '') +
+            (state.draft_id && state.me ? button('again', 'De novo com o mesmo grupo', { icon: 'arrows-clockwise' }) + '<a class="btn" href="/draft/decks/">' + icon('books') + 'Meus decks de draft</a>' : '') +
             '<a class="btn" href="/torneios/">Outros torneios</a></div></section>';
     }
 
@@ -486,7 +488,8 @@
         function find(id) { return editor.cards.filter(function (c) { return c.id === +id; })[0]; }
         if (card) {
             var shown = find(card.dataset.card);
-            openModal(shown.name, shown.image ? '<img class="tn-preview" src="' + esc(shown.image) + '" alt="' + esc(shown.name) + '">' : '<p>' + esc(shown.type) + '</p>');
+            openModal(shown.name, (shown.image ? '<img class="tn-preview" src="' + esc(shown.image) + '" alt="' + esc(shown.name) + '">' : '<p>' + esc(shown.type) + '</p>') +
+                (window.Pastas ? '<p class="center">' + Pastas.button(shown.id, 'texto') + '</p>' : ''));   // PASTAS
             return;
         }
         if (move) {
@@ -506,6 +509,7 @@
         var target = event.target.closest('[data-do]');
         if (!target || target.disabled) return;
         var action = target.dataset.do, m = state.mine, data = {};
+        if (action === 'again') { again(target); return; }
         if (action === 'edit') { editMatch(+target.dataset.value); return; }
         if (action === 'swap') { if (editor) { closeEditor(); render(); } else openEditor(); return; }
         if (m) data = { match: m.id, next: m.number };
@@ -525,6 +529,19 @@
     root.addEventListener('toggle', function (event) {
         if (event.target.dataset && event.target.dataset.round) openRounds[event.target.dataset.round] = event.target.open;
     }, true);
+
+    /* Outro draft igual a este: o primeiro que pede cria, os outros sentam no mesmo */
+    function again(target) {
+        if (target.dataset.busy) return;
+        target.dataset.busy = '1';
+        fetch('/draft/api/' + state.draft_id + '/action/', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ type: 'again' })
+        }).then(function (r) { return r.json(); }).then(function (answer) {
+            if (answer.ok && answer.data) { location.href = '/draft/' + answer.data.id + '/'; return; }
+            delete target.dataset.busy;
+            UI.toast(answer.error || 'Não deu certo. Tente de novo.', 'error', 4500);
+        }, function () { delete target.dataset.busy; UI.toast('Sem conexão. Tente de novo.', 'error'); });
+    }
 
     // ---------- Conversa com o servidor ----------
 
@@ -590,6 +607,11 @@
         // Em andamento pede o estado: o tempo que alguem esta fora do ar passa sem nada mudar no servidor
         socket.send(state.status === 'active' ? '{"type":"state"}' : '{"type":"ping"}');
     }, 20000);
+    // Mesas abertas: a vida e o turno mudam sem o torneio mudar, entao a tela pergunta mais vezes
+    setInterval(function () {
+        if (document.hidden || state.status !== 'active' || !watchable() || !socket || socket.readyState !== 1) return;
+        socket.send('{"type":"state"}');
+    }, 7000);
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) return;
         if (socket && socket.readyState === 1) socket.send('{"type":"state"}'); else poll();

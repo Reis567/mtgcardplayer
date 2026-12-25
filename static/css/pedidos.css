@@ -1,0 +1,153 @@
+/* PEDIDOS: pedir algo na carta do outro (montar o pedido, responder, marcas na mesa) */
+.pd-box { position: fixed; z-index: 1690; color: #f5f2ea; background: #191b20; border: 2px solid #050506; border-radius: 13px; box-shadow: 4px 4px 0 #050506; font-family: var(--font-body); }
+.pd-box button { font: inherit; color: inherit; cursor: pointer; }
+.pd-box p { margin: 0; }
+.pd-plain, .pd-main { min-height: 36px; padding: 0 14px; font-size: .84rem !important; font-weight: 600 !important; border-radius: 9px; border: 1px solid #6a707d; background: #23262d; white-space: nowrap; }
+.pd-plain:hover { background: #30343d; }
+.pd-box .pd-main { color: #14151a; background: #ffc83d; border-color: #ffc83d; }
+.pd-box .pd-main:hover { background: #ffd566; }
+.pd-box button:disabled { opacity: .5; cursor: default; }
+.pd-box button:focus-visible, .pd-box input:focus-visible { outline: 2px solid #ffc83d; outline-offset: 1px; }
+
+.pd-pic { position: relative; flex: none; display: grid; place-items: center; width: 44px; aspect-ratio: 5 / 7; border-radius: 5px; background: #30343d; overflow: hidden; }
+.pd-pic img { width: 100%; height: 100%; object-fit: cover; }
+.pd-pic .icon { width: 18px; height: 18px; color: #c4c7d0; }
+.pd-pic b { position: absolute; right: 1px; bottom: 1px; padding: 0 4px; border-radius: 4px; background: #0a0b0d; font-size: .68rem; line-height: 1.45; }
+.pd-pair { flex: none; display: flex; align-items: center; gap: 5px; }
+.pd-pair > .icon { width: 14px; height: 14px; color: #ffc83d; }
+.pd-pair em { font-style: normal; font-weight: 700; font-size: .8rem; }
+
+/* montar o pedido */
+.pd-ask { left: calc(50% - var(--rail-w, 76px) / 2); bottom: calc(var(--hand-h, 152px) + 18px); transform: translateX(-50%); width: min(620px, calc(100vw - 120px)); padding: 12px; }
+.pd-head { display: flex; align-items: center; gap: 12px; }
+.pd-head > .icon { width: 20px; height: 20px; color: #ffc83d; }
+.pd-head > div:not(.pd-pair) { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.pd-head b { font-size: .98rem; overflow-wrap: anywhere; }
+.pd-head span { font-size: .8rem; color: #c4c7d0; }
+.pd-box .pd-link { padding: 0; margin-left: 6px; border: 0; background: none; color: #ffc83d; font-size: .8rem; font-weight: 600; text-decoration: underline; }
+.pd-x { align-self: flex-start; width: 34px; height: 34px; display: grid; place-items: center; background: none; border: 0; border-radius: 9px; }
+.pd-x:hover { background: #30343d; }
+.pd-x .icon { width: 15px; height: 15px; }
+.pd-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 11px; }
+.pd-ops > span { font-size: .8rem; color: #c4c7d0; margin-right: 4px; }
+.pd-op { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; font-size: .84rem !important; font-weight: 600 !important; background: #23262d; border: 1px solid #50555f; border-radius: 9px; }
+.pd-op .icon { width: 15px; height: 15px; color: #c4c7d0; }
+.pd-op:hover { background: #30343d; }
+.pd-op.is-on { border-color: #ffc83d; color: #ffc83d; }
+.pd-op.is-on .icon { color: #ffc83d; }
+.pd-op.is-more { border-style: dashed; }
+.pd-field { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.pd-field span { flex: 1; font-size: .84rem; font-weight: 600; }
+.pd-field button { width: 38px; min-height: 36px; display: grid; place-items: center; background: #23262d; border: 1px solid #6a707d; border-radius: 9px; }
+.pd-field button .icon { width: 13px; height: 13px; }
+.pd-field input { min-height: 36px; padding: 0 10px; color: #f5f2ea; background: #0a0b0d; border: 1px solid #6a707d; border-radius: 9px; font: 600 16px var(--font-body); }
+.pd-field input[type=number] { width: 64px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.pd-field input[type=number]::-webkit-inner-spin-button { appearance: none; }
+.pd-field input[name=text] { flex: 1; min-width: 0; }
+.pd-field input[name=counter] { width: 170px; }
+.pd-note { display: flex; align-items: center; gap: 8px; margin-top: 10px !important; font-size: .84rem; color: #c4c7d0; }
+.pd-note .icon { flex: none; width: 16px; height: 16px; }
+.pd-note.is-warn { color: #f5f2ea; }
+.pd-note.is-warn .icon, .pd-tx .is-warn .icon, .pd-tx .is-hold .icon { color: #ffc83d; }
+.pd-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.pd-foot > span { font-size: .78rem; color: #c4c7d0; }
+
+.pd-list { display: flex; gap: 14px; margin-top: 10px; padding-bottom: 6px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #50555f transparent; }
+.pd-seat { flex: none; }
+.pd-seat > span { display: block; margin-bottom: 4px; font-size: .78rem; font-weight: 700; color: #c4c7d0; }
+.pd-seat > div { display: flex; gap: 6px; }
+.pd-card { flex: none; width: 74px; padding: 4px; display: flex; flex-direction: column; gap: 3px; text-align: center; background: none; border: 2px solid transparent; border-radius: 9px; }
+.pd-card:hover, .pd-card.is-on { border-color: #ffc83d; background: #23262d; }
+.pd-card .pd-pic { width: 100%; }
+.pd-card i { font-style: normal; font-size: .7rem; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pd-table { display: none; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 8px; }
+
+/* pedidos esperando */
+.pd-tray { left: 12px; bottom: calc(var(--hand-h, 152px) + 18px); width: 372px; z-index: 1680; }
+body:not(.hand-open) .pd-tray { bottom: 58px; }
+.pd-bar { width: 100%; min-height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 12px; background: none; border: 0; text-align: left; font-size: .88rem; }
+.pd-bar b { flex: 1; }
+.pd-bar .icon { width: 17px; height: 17px; color: #ffc83d; }
+.pd-bar .icon:last-child { width: 13px; height: 13px; color: #c4c7d0; }
+.pd-tray.is-calm .pd-bar .icon:first-child { color: #c4c7d0; }
+.pd-tray ul { list-style: none; margin: 0; padding: 0 10px 10px; max-height: min(420px, calc(100dvh - var(--hand-h, 152px) - 190px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #50555f transparent; }
+.pd-row { display: grid; grid-template-columns: auto 1fr; gap: 9px 11px; padding: 10px; background: #101114; border-radius: 10px; }
+.pd-row + .pd-row { margin-top: 7px; }
+.pd-tx { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.pd-tx p { font-size: .88rem; line-height: 1.35; overflow-wrap: anywhere; }
+.pd-tx span { font-size: .78rem; line-height: 1.35; color: #c4c7d0; }
+.pd-tx span.is-warn, .pd-tx span.is-hold { display: flex; align-items: center; gap: 5px; color: #f5f2ea; }
+.pd-tx span .icon { flex: none; width: 13px; height: 13px; }
+.pd-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-acts button { flex: 1 1 auto; padding: 0 10px; }
+.pd-row.is-out { grid-template-columns: auto 1fr auto; align-items: center; }
+.pd-row.is-out > .icon { width: 17px; height: 17px; color: #c4c7d0; }
+
+.pd-row.is-wipe .pd-acts:empty { display: none; }
+
+/* imposto: uma pergunta por vez; o lugar exato quem escolhe e settle(), em pedidos.js */
+.pd-bars { display: flex; align-items: center; }
+.pd-bars .pd-bar { flex: 1; min-width: 0; }
+.pd-bars .pd-x { flex: none; align-self: center; margin-right: 6px; }
+.pd-tax { right: calc(var(--rail-w, 76px) + 16px); bottom: calc(var(--hand-h, 152px) + 18px); width: 350px; z-index: 1670; }
+body:not(.hand-open) .pd-tax { bottom: 58px; }
+.pd-tax ul { list-style: none; margin: 0; padding: 0 10px 10px; max-height: 290px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #50555f transparent; }
+.pd-tax .pd-bar em { font-style: normal; font-weight: 800; color: #ffc83d; }
+.pd-taxrow { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; padding: 9px; background: #101114; border-radius: 10px; }
+.pd-taxrow + .pd-taxrow { margin-top: 6px; }
+.pd-taxrow .pd-pic { width: 38px; }
+.pd-taxrow .pd-acts { flex-wrap: nowrap; }
+.pd-taxrow .pd-x { flex: none; align-self: center; padding: 0; }
+.pd-taxrow .pd-field { grid-column: 1 / -1; margin: 0; }
+.pd-taxrow .pd-field b { min-width: 24px; text-align: center; }
+.pd-taxrow .pd-field .pd-main { width: auto; padding: 0 12px; }
+.pd-tx .mana { width: 17px; height: 17px; vertical-align: -3px; }
+
+/* limpa-mesa */
+.pd-modes { display: flex; flex-direction: column; gap: 6px; margin-top: 11px; max-height: 260px; overflow-y: auto; }
+.pd-mode { display: flex; align-items: center; gap: 11px; padding: 9px 11px; text-align: left; background: #23262d; border: 1px solid #50555f; border-radius: 9px; }
+.pd-mode i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid #969aa6; border-radius: 5px; }
+.pd-mode i .icon { width: 13px; height: 13px; color: #14151a; }
+.pd-mode span { display: flex; flex-direction: column; line-height: 1.35; }
+.pd-mode b { font-size: .88rem; }
+.pd-mode em { font-style: normal; font-size: .78rem; color: #c4c7d0; }
+.pd-mode.is-on { border-color: #ffc83d; }
+.pd-mode.is-on i { background: #ffc83d; border-color: #ffc83d; }
+.pd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; margin-top: 10px; max-height: min(330px, 42dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #50555f transparent; }
+.pd-grid .pd-card { position: relative; width: auto; justify-content: flex-start; }
+.pd-grid .pd-card u { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); text-decoration: none; }
+.pd-grid .pd-card u .icon { display: block; width: 30px; height: 30px; padding: 7px; color: #fff; background: #b3372c; border: 2px solid #050506; border-radius: 9px; }
+.pd-grid .pd-card.is-out { border-color: #b3372c; background: #23262d; }
+.pd-grid .pd-card.is-out img { filter: brightness(.55); }
+.pd-grid .pd-card em { font-style: normal; font-size: .68rem; line-height: 1.2; color: #c4c7d0; }
+
+/* marcas nas cartas */
+.card.pd-hit { box-shadow: 0 0 0 2px #ffc83d; }
+.card.pd-over { box-shadow: 0 0 0 3px #ffc83d !important; }
+.card.pd-can { cursor: crosshair; }
+.card .pd-mark { position: absolute; z-index: 9; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 3px; padding: 5px; color: #14151a; background: #ffc83d; border: 2px solid #050506; border-radius: 9px; font: 800 .72rem/1 var(--font-body); pointer-events: none; }
+.card .pd-mark .icon { width: 15px; height: 15px; }
+.card button.pd-tag { color: #14151a; background: #ffc83d; border: 1px solid #050506; }
+.card button.pd-tag.is-tiny { padding: 5px; }
+.card button.pd-tag.is-tiny span { display: none; }
+.card button.pd-tag.is-tiny .icon { width: 14px; height: 14px; }
+.card button.pd-tag:hover { color: #14151a; background: #ffd566; border-color: #050506; }
+
+/* toque */
+body.tq .pd-plain, body.tq .pd-main, body.tq .pd-op, body.tq .pd-field button, body.tq .pd-field input, body.tq .pd-bar { min-height: 44px; }
+body.tq .pd-x { width: 44px; height: 44px; }
+body.tq .pd-table { display: flex; }
+body.tq .pd-ask.is-table .pd-list { display: none; }
+body.tq .card button.pd-tag { padding: 6px 7px; }
+body.tq .card button.pd-tag.is-mark { padding: 3px; pointer-events: none; }
+/* um jogador por vez (celular): folha presa embaixo; os pedidos ficam acima da mao */
+body.tq-one .pd-ask { left: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: 86dvh; overflow-y: auto; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); z-index: 2500; }
+body.tq-one .pd-foot { flex-direction: column; align-items: stretch; gap: 8px; }
+body.tq-one .pd-tray { left: 8px; right: 8px; width: auto; bottom: calc(var(--hand-h, 152px) + 10px); z-index: 1400; }
+body.tq-one .pd-tray ul { max-height: 42dvh; }
+body.tq-one .pd-modes { max-height: 40dvh; }
+body.tq-one .pd-grid { max-height: 46dvh; }
+body.tq-one .pd-tax { left: 8px; right: 8px; width: auto; bottom: calc(var(--hand-h, 152px) + 10px); z-index: 1390; }
+body.tq-one .pd-tax ul { max-height: 30dvh; }
+/* pedido e imposto ao mesmo tempo no celular: o imposto espera embaixo, recolhido */
+body.tq-one.pd-has-tray .pd-tax { display: none; }

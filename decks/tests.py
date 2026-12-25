@@ -155,7 +155,7 @@ class DeckPageTests(TableTestCase):
         with CaptureQueriesContext(connection) as many:
             self.client.get(url)
         self.assertEqual(len(many), len(few))
-        self.assertLessEqual(len(many), 14)
+        self.assertLessEqual(len(many), 15)   # PASTAS: +1, as cartas marcadas para rever
 
     def test_preco_e_destaques(self):
         DeckCard.objects.create(deck=self.green, card=make_card('Carta cara', 'Artifact', cmc=2, price_usd=40, game_changer=True), quantity=1)

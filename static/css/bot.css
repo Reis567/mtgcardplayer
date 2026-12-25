@@ -66,7 +66,7 @@ body.bt-solo #cfRespond { display: none !important; }
 :root body .bt-btn kbd { min-width: 0; font-size: .62rem; padding: 0 4px; border-radius: 4px; color: inherit; background: rgba(0, 0, 0, .1); border: 1.5px solid rgba(0, 0, 0, .35); }
 :root body .bt-btn:disabled kbd { display: none; }
 /* computador: na faixa do titulo da mao (30 px de altura, com o meio vazio): nao muda a altura de nada */
-body.bt-on .my-hand-header { position: relative; }
+body.bt-on .my-hand-header, body.bt-gente .my-hand-header { position: relative; }
 .bt-dock.is-hand { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; max-width: calc(100% - 250px); }
 .bt-dock.is-hand .bt-btn, .bt-dock.is-hand .bt-live { height: 26px; border-radius: 8px; box-shadow: 1.5px 1.5px 0 #050506; }
 .bt-dock.is-hand .bt-live.is-paused { box-shadow: none; }
@@ -734,3 +734,30 @@ body.bt-ended .winner-more { margin-top: 12px; }
     .bt-panel, .bt-tick, .bt-seatsum, .bt-btn.is-alert, .bt-dots i { animation: none; }
     .bt-btn { transition: none; }
 }
+
+/* GENTE: jogada dos outros na mesa de pessoas (o aviso em uma linha, a escolha no painel Jogadas) */
+.bt-ticker .bt-tick.is-line { padding: 5px 12px 5px 6px; max-width: 420px; border-radius: 11px; }
+.bt-tick.is-line .bt-tick-body { align-items: center; gap: 9px; }
+.bt-tick.is-line .bt-pic.is-stage { width: 25px; height: 35px; border-width: 1.5px; border-radius: 4px; box-shadow: none; }
+.bt-tick.is-line .bt-pic.is-stage .icon { width: 14px; height: 14px; }
+.bt-tick.is-line .bt-say { font-size: .95rem; }
+.bt-tick.is-line .bt-trail, .bt-tick.is-line .bt-marks { display: none; }
+.bt-target.is-player { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; max-width: 96px; }
+.bt-target.is-player .avatar { --size: 44px; }
+.bt-target.is-player small { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+.bt-mark-who { align-self: center; font-weight: 800; }
+.bt-way { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: .84rem; }
+.bt-way > span { margin-right: 4px; color: var(--bone-2); }
+.bt-way button { min-height: 32px; padding: 0 11px; color: var(--bone); background: transparent; border: 1.5px solid rgba(255, 255, 255, .18); border-radius: 9px; font: inherit; font-weight: 700; cursor: pointer; }
+.bt-way button.is-on { color: #111216; background: var(--w); border-color: var(--w); }
+body.tq .bt-way button { min-height: 40px; }
+body.bt-gente .bt-dock.is-hand { position: static; transform: none; max-width: none; margin: 0 8px 0 auto; }
+body.bt-gente .mg-bar.is-hand + .bt-dock.is-hand { margin-left: 8px; }
+.bt-target small { white-space: nowrap; }
+.bt-live.is-wait { color: var(--bone); background: transparent; border-color: rgba(255, 255, 255, .2); box-shadow: none; }
+.bt-live.is-wait > .icon { color: var(--w); }
+.bt-panel.is-sheet .bt-way > span { flex: 1 0 100%; }
+.bt-panel.is-sheet .bt-way button { flex: 1 1 auto; padding: 0 8px; }
+/* celular: a carta que o outro jogou, grande de verdade (o alvo ao lado, um pouco menor) */
+body.bt-gente.tq-phone .bt-tick { --bt-th: 150px; }
+body.bt-gente.tq-phone .bt-tick .bt-marks { flex-wrap: nowrap; max-width: none; }

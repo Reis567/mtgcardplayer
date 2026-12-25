@@ -1,5 +1,9 @@
 """Construtor de deck guiado pelo uso real no Commander.
 
+O plano escolhido pelo jogador (tema da fonte, cards.deckthemes) e o nivel da mesa mudam os numeros: a
+lista segue os decks daquele tema e daquele nivel, com os decks do comandante em geral pesando so
+quando ha poucos (ver Plan._blend). Quem monta a lista e cards.deckbuild.
+
 Para um comandante (ou uma dupla), a lista pronta e as sugestoes saem das cartas
 que as pessoas de fato jogam com ele (cards.usage), na ordem em que sao usadas:
 
@@ -18,7 +22,7 @@ proporcional as cores.
 import math
 import time
 
-from . import commanders, played, usage
+from . import commanders, deckfit, deckthemes, played, portugues, typo, usage
 from . import synergy as S
 from .commander_archetypes import BY_ID
 from .models import Card, CardUsage
@@ -26,7 +30,7 @@ from .models import Card, CardUsage
 # Minimo de cartas de cada funcao na lista pronta. O que os decks do comandante
 # usam costuma passar disso sozinho; o piso so garante que nenhuma lista saia sem
 # resposta ou sem compra.
-ROLE_FLOORS = {'ramp': 9, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 2}
+ROLE_FLOORS = {'ramp': 11, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 3}
 # Com dados de uso de bastante deck, o piso desce ate aqui quando os decks do
 # comandante jogam menos do que o piso daquela funcao (goblins nao usam limpeza,
 # cEDH nao usa 9 pedras): a vaga fica para o que eles jogam de verdade.
@@ -65,6 +69,13 @@ LAND_MIN_USE = 0.05
 CURVE_SLACK = {0: 3, 1: 3, 2: 3, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1}
 # Quanto a sinergia (uso acima do normal) empurra uma carta na secao de sinergia
 GAIN_WEIGHT = 0.6
+# Uma pagina mais especifica (tema, nivel + tema) vale como PRIOR_DECKS decks da pagina de cima
+PRIOR_DECKS = 40
+# Carta que nao aparece na pagina mais especifica: la ela e rara, e vale esta parte do uso de cima
+ABSENT = 0.4
+SHOW_DECKS = 40         # decks que uma pagina precisa ter para ser o numero mostrado na tela
+LIFT_WEIGHT = 0.6       # quanto pesa ser mais jogada neste plano do que nos outros decks do comandante
+LEVEL_AVOID = {2: ('combo', 'mld', 'turns'), 3: ('combo', 'mld')}   # sugestao do app por nivel; o jogador desliga
 NEIGHBORS = 8
 NEIGHBOR_MIN = 3
 NEIGHBOR_CARD_MIN = 0.12
@@ -77,6 +88,7 @@ COMBO_FETCH = 5         # paginas de carta pedidas em segundo plano por vez
 WAIT_COMMANDER = 3.5    # segundos que o construtor espera pela fonte
 
 ROLE_BITS = {role: S._role_bits(role) for role in S.ROLE_ORDER}
+NOTHING = (0, 0, 0, 0)     # carta sem entrada em index['fit'] (cards.deckfit)
 MANA_STYLE_LABELS = {BY_ID[theme]['name'] for theme in ('ramp', 'colorless', 'multicolor') if theme in BY_ID}
 ALL_ROLE_BITS = 0
 for _bits in ROLE_BITS.values():
@@ -88,12 +100,17 @@ TYPE_BITS = [('creature', S.F_CREATURE), ('planeswalker', S.F_PLANESWALKER), ('i
 class StrictScorer(S.Scorer):
     """Scorer local em que a popularidade manda mais, e que conhece a dupla de comandantes."""
 
-    def __init__(self, index, commander, active, budget=None, allow_game_changers=True, skip=()):
+    def __init__(self, index, commander, active, budget=None, allow_game_changers=True, skip=(), ban=(), avoid=0):
         super().__init__(index, commander, active, budget, allow_game_changers)
         self.skip = {name.lower() for name in skip}
+        self.ban = set(ban)
+        self.avoid = avoid
+        self.fit = index.get('fit') or {}
 
     def allowed(self, record):
-        if not super().allowed(record):
+        if record[S.R_ID] in self.ban or not super().allowed(record):
+            return False
+        if self.avoid and self.fit.get(record[S.R_ID], NOTHING)[2] & self.avoid:
             return False
         return played.front(record[S.R_NAME]).lower() not in self.skip
 
@@ -132,7 +149,8 @@ def merge_entries(first, second):
 class Plan:
     """Tudo o que o construtor precisa para um comandante (ou dupla) e as opcoes do jogador."""
 
-    def __init__(self, index, entry, partner=None, themes=None, budget=None, allow_gc=True, theme='', wait=0.0):
+    def __init__(self, index, entry, partner=None, themes=None, budget=None, allow_gc=True, theme='', wait=0.0,
+                 level=0, ban=(), avoid=None, total=None):
         self.index = index
         self.entry = entry
         self.partner = partner
@@ -142,11 +160,26 @@ class Plan:
         self.names = names
         self.short = ' + '.join(played.front(name).split(',')[0] for name in names)
         self.skip = {played.front(name).lower() for name in names}
+        self.level = deckfit.LEVEL_BY_ID.get(level)
+        self.total = total      # orcamento da lista inteira, em dolares
+        self.avoid = set(LEVEL_AVOID.get(level, ()) if avoid is None else avoid) & set(deckfit.AVOID_BIT)
+        style = deckthemes.describe(theme) if theme else None
+        if style and style['tribe']:
+            self.merged = dict(self.merged, tribes=[style['tribe']])
         if themes is None:
             themes = [item['id'] for item in S.commander_themes(self.merged) if item['on']]
-        self.scorer = StrictScorer(index, self.merged, themes, budget, allow_gc, skip=self.skip)
+        if style and style['style']:
+            # O plano escolhido manda no que conta como sinergia; do texto dele ficam os dois mais fortes
+            themes = [style['style']] + [item for item in themes if item != style['style'] and item != 'tribal'][:2]
+        bits = sum(deckfit.AVOID_BIT[kind] for kind in self.avoid if kind != 'combo')
+        self.scorer = StrictScorer(index, self.merged, themes, budget, allow_gc and not (self.level and not self.level['gc']),
+                                   skip=self.skip, ban=ban, avoid=bits)
         self.mask = self.scorer.mask
         self.theme = theme or ''
+        self.asked = self.theme
+        self.shown_name = ''
+        self.score = {}
+        self.lift = {}
         self.neighbors = []
         self.pending = False
         self.source = 'local'
@@ -157,57 +190,134 @@ class Plan:
 
     # ------------------------------------------------------------ dados
     def _load(self, wait):
+        until = time.monotonic() + wait
+
+        def left():
+            return max(until - time.monotonic(), 0.0)
+
         pages = [(name, '') for name in self.names]
-        base = usage.commander(pages, wait=wait)
+        slug = self.level['slug'] if self.level else ''
+        narrow = [part for part in (self.theme, slug + '/' + self.theme if slug and self.theme else slug) if part]
+        base = usage.commander(pages, wait=0.0 if narrow and len(pages) == 1 else left())
+        if len(pages) == 1:
+            # Pede tudo de uma vez: a fila busca uma por uma enquanto a gente espera pela primeira
+            for part in narrow:
+                usage.commander(pages, theme=part)
+        if narrow and not base and base.pending:
+            base = usage.commander(pages, wait=left())
         self.pending = base.pending
-        chosen = base
-        if base and self.theme:
-            themed = usage.commander(pages, theme=self.theme, wait=wait)
-            self.pending = self.pending or themed.pending
-            if themed:
-                chosen = themed
-            else:
-                self.theme = ''
-        elif self.theme:
-            self.theme = ''
+        chain = []
         if base:
-            self.themes = [{'slug': slug, 'name': name, 'decks': count}
-                           for slug, name, count in base.data.get('themes') or []]
+            chain.append(('', base.data))
+            for part in narrow:
+                page = usage.commander(pages, theme=part, wait=left())
+                self.pending = self.pending or page.pending
+                if page:
+                    chain.append((part, page.data))
+            if self.theme and not any(part == self.theme for part, _ in chain):
+                self.theme = ''
+            self.themes = [{'slug': item, 'name': name, 'decks': count}
+                           for item, name, count in base.data.get('themes') or []]
             self.decks = base.data.get('decks') or 0
-        if chosen:
-            self.data = chosen.data
-            self.source = 'usage'
-            self.shown_decks = chosen.data.get('decks') or 0
+            self._blend(chain)
             return
         self.shown_decks = 0
+        if self.theme and not base.pending:
+            # Comandante sem pagina: os decks desse tema nas mesmas cores, com qualquer comandante
+            page = usage.tag(self.theme, deckthemes.color_slug(self.merged['identity']), wait=left())
+            self.pending = self.pending or page.pending
+            if page:
+                self.data = dict(page.data, types={}, curve={})
+                self.source = 'tag'
+                self.shown_decks = max((row[3] for row in page.data.get('cards') or []), default=0)
+                return
+        self.theme = ''
         data, names = neighbor_data(self.merged, self.index, self.skip)
         if data:
             self.data = data
             self.source = 'neighbors'
             self.neighbors = names
 
+    def _blend(self, chain):
+        """Junta as paginas do comandante, da mais geral para a mais especifica.
+
+        O numero que aparece na tela e sempre o de uma pagina so (a mais especifica com SHOW_DECKS decks);
+        a ordem das cartas usa a media: cada pagina puxada para a de cima quando tem poucos decks.
+        """
+        self.source = 'usage'
+        solid = [pair for pair in chain if (pair[1].get('decks') or 0) >= SHOW_DECKS]
+        self.shown_name, shown = solid[-1] if solid else chain[-1] if len(chain) == 1 else chain[-2]
+        self.data = shown
+        self.shown_decks = shown.get('decks') or 0
+        if len(chain) == 1:
+            return
+        first = None
+        estimate, first_guess, rare = {}, {}, {}
+        for _, data in chain:
+            decks = data.get('decks') or 0
+            here, least = deckthemes.shares(data)
+            if first is None:
+                estimate, first, rare = dict(here), here, least
+                continue
+            weight = decks / (decks + PRIOR_DECKS)
+            tags = {row[0]: row[1] for row in data.get('cards') or []}
+            for name in here:
+                if name not in estimate:
+                    estimate[name] = first_guess[name] = rare.get(tags[name], 0.0)
+            for name in set(estimate) | set(here):
+                above = estimate.get(name, 0.0)
+                estimate[name] = weight * here.get(name, above * ABSENT) + (1 - weight) * above
+        for name, use in estimate.items():
+            record = played.find(self.index, name)
+            if record is None:
+                continue
+            lift = use - first.get(name, first_guess.get(name, 0.0))
+            self.lift[record[S.R_ID]] = (use, first.get(name))   # None: fora das mais usadas do comandante
+            self.score[record[S.R_ID]] = use + LIFT_WEIGHT * max(-0.3, min(lift, 0.4))
+        # Cartas das outras paginas que a mostrada nao traz: entram no fim, com o numero da pagina delas
+        self.others = [(name, data) for name, data in chain if data is not shown]
+
+    def plan_name(self):
+        return deckthemes.describe(self.theme)['name'] if self.theme else ''
+
     # ----------------------------------------------------------- motivos
     def use_label(self, percent):
         if self.source == 'neighbors':
             return '%d%% dos decks parecidos' % percent
+        if self.source == 'tag':
+            return '%d%% dos decks do tema' % percent
         return '%d%% dos decks' % percent
 
     def use_title(self, percent, decks):
         if self.source == 'neighbors':
             return 'Em %d%% dos decks de comandantes parecidos (%s)' % (percent, ', '.join(self.neighbors[:4]))
+        if self.source == 'tag':
+            return 'Em %d%% dos decks de %s nas mesmas cores, com qualquer comandante' % (percent, self.plan_name())
         total = played.thousands(self.shown_decks) if self.shown_decks else ''
-        return 'Em %d%% dos %s decks de %s' % (percent, total, self.short) if total \
-            else 'Em %d%% dos decks de %s' % (percent, self.short)
+        return 'Em %d%% dos %s decks de %s%s' % (percent, total, self.short, self.which()) if total \
+            else 'Em %d%% dos decks de %s%s' % (percent, self.short, self.which())
+
+    def which(self):
+        """De quais decks e o numero mostrado: ' com o plano Fadas, na mesa Forte'."""
+        parts = []
+        if self.theme and self.shown_name.split('/')[-1] == self.theme:
+            parts.append(' com o plano ' + self.plan_name())
+        if self.level and self.shown_name.split('/')[0] == self.level['slug']:
+            parts.append(' na mesa ' + self.level['name'])
+        return ','.join(parts)
 
     def summary(self):
         """O que o navegador mostra sobre a origem das sugestoes."""
         if self.source == 'usage':
-            text = 'Sugestões pelas cartas mais usadas nos %s decks de %s.' % (
-                played.thousands(self.shown_decks), self.short)
-            if self.theme:
-                name = next((item['name'] for item in self.themes if item['slug'] == self.theme), self.theme)
-                text = 'Sugestões pelas cartas mais usadas nos %s decks de %s com o tema %s.' % (
-                    played.thousands(self.shown_decks), self.short, name)
+            text = 'Sugestões pelas cartas mais usadas nos %s decks de %s%s.' % (
+                played.thousands(self.shown_decks), self.short, self.which())
+            if self.pending and (self.asked or self.level):
+                text += ' Ainda buscando os decks desse plano e desse nível.'
+            elif self.asked and not self.theme:
+                text += ' Não há decks o bastante do plano escolhido.'
+        elif self.source == 'tag':
+            text = ('Ainda não há decks de %s na fonte. A base são os decks de %s nas mesmas cores, com qualquer comandante, '
+                    'mais o que o texto dele pede.' % (self.short, self.plan_name()))
         elif self.source == 'neighbors':
             text = ('Ainda não há dados de uso de %s. A base vem dos comandantes mais parecidos nas mesmas cores '
                     '(%s) e o tema vem do texto dele.' % (self.short, ', '.join(self.neighbors[:4])))
@@ -220,7 +330,8 @@ class Plan:
             'source': self.source, 'pending': self.pending, 'text': text, 'decks': self.shown_decks,
             'usual': self.usual_roles(), 'floors': self.floors(), 'lands': self.lands(),
             'theme': self.theme, 'themes': self.themes[:12], 'neighbors': self.neighbors[:6],
-            'credit': usage.credit() if self.source in ('usage', 'neighbors') else None,
+            'level': self.level['id'] if self.level else 0, 'avoid': sorted(self.avoid),
+            'credit': usage.credit() if self.source in ('usage', 'neighbors', 'tag') else None,
         }
 
     def usual_roles(self):
@@ -258,14 +369,28 @@ class Plan:
             return []
         if getattr(self, '_pool', None) is None:
             cards = played.commander_cards(self.index, self.data, self.mask, self.skip)
+            if self.score:
+                have = {item[0][S.R_ID] for item in cards}
+                for _, data in reversed(self.others):
+                    for item in played.commander_cards(self.index, data, self.mask, self.skip):
+                        if item[0][S.R_ID] not in have:
+                            have.add(item[0][S.R_ID])
+                            use = self.lift.get(item[0][S.R_ID], (0.0, 0.0))[0]
+                            cards.append((item[0], use, item[2], 0, item[4]))
+                cards.sort(key=lambda item: (-self.score.get(item[0][S.R_ID], item[1]), item[0][S.R_NAME]))
             self._pool = [item for item in cards if self.scorer.allowed(item[0])]
         return self._pool
 
+    def rank_of(self, record, use=None):
+        """Nota da carta para a ordem de escolha: uso no plano, mais o quanto ela e mais jogada nele."""
+        value = self.score.get(record[S.R_ID])
+        if value is not None:
+            return value
+        return use if use is not None else 0.05 * S.popularity(record[S.R_RANK])
+
     def roles_of(self, record, tag=''):
+        """Funcoes da carta, so pelo texto dela (cards.funcoes, gravado no indice): o mesmo numero do Medico."""
         roles = [role for role in S.ROLE_ORDER if record[S.R_ROLES] & ROLE_BITS[role]]
-        # A fonte separa as pedras de mana: vale como ramp mesmo que o texto nao tenha casado
-        if tag == 'manaartifacts' and 'ramp' not in roles and not record[S.R_FLAGS] & S.F_LAND:
-            roles.insert(0, 'ramp')
         return roles
 
 
@@ -381,7 +506,12 @@ def present(plan, items):
         elif 'ramp' not in roles:
             payload['why'] = [label for label in payload['why'] if label != S.ROLE_LABELS['ramp']]
         used = []
-        if item['use'] is not None:
+        if item['use'] is not None and not item['decks'] and plan.lift:
+            # A pagina do plano nem traz a carta: o numero e o dos decks do comandante em geral
+            before = plan.lift.get(record[S.R_ID], (0, None))[1]
+            if before:
+                used.append('%d%% de todos os decks' % played.percent(before))
+        elif item['use'] is not None:
             percent = played.percent(item['use'])
             payload['use'] = percent
             payload['useTitle'] = plan.use_title(percent, item['decks'])
@@ -394,6 +524,9 @@ def present(plan, items):
             payload['why'] = [label for label in payload['why'] if label != 'Muito usada']
         payload['used'] = used + item['extra']
         payload['qty'] = item['qty']
+        for key in ('reason', 'lock'):
+            if item.get(key):
+                payload[key] = item[key]
         cards.append(payload)
     return cards
 
@@ -472,6 +605,7 @@ def role_floors(plan, spells, spell_total):
     daquela funcao um deck medio tem. A pagina so traz as mais usadas, entao a soma
     e esticada ate o tamanho do deck (no maximo 1,5x).
     """
+    from . import metas      # metas le o plano: importar no topo daria volta
     floors = dict(ROLE_FLOORS)
     expected = expected_roles(plan, spells, spell_total)
     if not expected:
@@ -480,7 +614,8 @@ def role_floors(plan, spells, spell_total):
         amount = expected[role]
         # Limpeza e protecao: a segunda so entra por piso se um deck medio tem duas inteiras
         amount = int(amount) if role in ('wipe', 'protection') else int(round(amount))
-        floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount))
+        # Nunca abaixo do minimo do Medico (cards.metas): a lista recem-montada nao pode nascer com aviso
+        floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount), metas.minimo(int(round(expected[role]))))
     if floors.get('wipe') and expected['wipe'] < 1 and not _wipe_at_hand(plan, spells):
         # Os decks do comandante nao jogam limpeza e nas cores dele nao ha uma das que
         # todo mundo joga (verde puro): a lista sai sem, e o piso diz isso
@@ -520,178 +655,8 @@ def trusted(plan):
 
 def autobuild(plan):
     """Lista pronta: [item] somando `plan.size` cartas (99, ou 98 com dois comandantes)."""
-    if not plan.data:
-        return _local_list(plan)
-
-    data = plan.data
-    pool = plan.pool()
-    types = data.get('types') or {}
-    land_total = plan.lands()
-    spell_total = plan.size - land_total
-
-    curve_caps = _curve_caps(data, spell_total)
-    type_caps = _type_caps(data)
-    picked, order = {}, []
-    curve, kinds = {}, {}
-    role_count = {role: 0 for role in S.ROLE_ORDER}
-    ceilings = dict(ROLE_CEILINGS)
-
-    def take(item, force=False):
-        record = item['record']
-        if record[S.R_ID] in picked:
-            return False
-        slot = min(record[S.R_CMC], 7)
-        kind = _kind_bit(record)
-        roles = plan.roles_of(record, item.get('tag') or '')
-        if not force:
-            if curve.get(slot, 0) >= curve_caps.get(slot, 99):
-                return False
-            if kind in type_caps and kinds.get(kind, 0) >= type_caps[kind]:
-                return False
-            if any(role in ceilings and role_count[role] >= ceilings[role] for role in roles):
-                return False
-        picked[record[S.R_ID]] = item
-        order.append(item)
-        curve[slot] = curve.get(slot, 0) + 1
-        if kind:
-            kinds[kind] = kinds.get(kind, 0) + 1
-        for role in roles:
-            role_count[role] += 1
-        return True
-
-    spells = [_item(plan, record, use, gain, decks, tag) for record, use, gain, decks, tag in pool
-              if not record[S.R_FLAGS] & S.F_LAND]
-    floors = role_floors(plan, spells, spell_total)
-    usual = expected_roles(plan, spells, spell_total)
-    if usual:
-        ceilings['ramp'] = max(RAMP_CEILING_MIN, int(round(usual['ramp'])) + RAMP_OVER_USUAL)
-
-    def owed():
-        return sum(max(floors[role] - role_count[role], 0) for role in floors)
-
-    core = []
-    if plan.source == 'neighbors':
-        # O que o texto do comandante pede, ja que nao ha deck dele para olhar
-        for ranked_item in S.ranked(plan.scorer, 'synergy'):
-            if len(core) >= NEIGHBOR_CORE:
-                break
-            if ranked_item[0][S.R_RANK]:
-                core.append(_local_item(plan, ranked_item))
-        for item in core:
-            take(item)
-
-    # 1. As mais usadas, guardando vaga para as cotas de funcao que ainda faltam
-    waiting = []
-    for item in spells:
-        free = spell_total - len(order)
-        if free <= 0:
-            break
-        roles = plan.roles_of(item['record'], item['tag'])
-        serves = item['use'] >= FLOOR_MIN_USE and any(
-            role in floors and role_count[role] < floors[role] for role in roles)
-        if free <= owed() and not serves and item['use'] < SURE_USE:
-            waiting.append(item)
-            continue
-        if not take(item):
-            waiting.append(item)
-
-    # 2. Cotas que as cartas do comandante nao fecharam: as mais usadas do formato naquela funcao
-    for role in S.ROLE_ORDER:
-        if role_count[role] >= floors.get(role, 0):
-            continue
-        for item in spells:
-            if role_count[role] >= floors[role] or len(order) >= spell_total or item['use'] < FLOOR_MIN_USE:
-                break
-            if role in plan.roles_of(item['record'], item['tag']):
-                take(item, force=True)
-        # Com os decks do proprio comandante em maos, limpeza sem numero de uso so entra se
-        # for das que todo mundo joga naquelas cores
-        for ranked_item in role_fill(plan, role, staples_only=trusted(plan)):
-            if role_count[role] >= floors[role] or len(order) >= spell_total:
-                break
-            take(_local_item(plan, ranked_item), force=True)
-
-    # 3. Sobrou vaga: o que ficou esperando, depois as mais usadas no formato
-    for force in (False, True):
-        for item in waiting:
-            if len(order) >= spell_total:
-                break
-            take(item, force=force)
-    if len(order) < spell_total:
-        for ranked_item in S.goodstuff(plan.scorer):
-            if len(order) >= spell_total:
-                break
-            take(_local_item(plan, ranked_item), force=True)
-
-    result = list(order)
-
-    # 4. Terrenos: os nao basicos mais usados com o comandante e o resto em basicos pelas cores
-    colors = plan.merged['identity']
-    basics = plan.index['basics']
-    wanted = types.get('nonbasic')
-    if wanted is None:
-        wanted = S.NONBASIC_LANDS.get(len(colors), 16)
-    if not colors and 'Wastes' not in basics:
-        wanted = land_total
-    wanted = max(0, min(wanted, land_total - (len(colors) if colors else 0)))
-    lands = []
-    for record, use, gain, decks, tag in pool:
-        if len(lands) >= wanted:
-            break
-        flags = record[S.R_FLAGS]
-        if not flags & S.F_LAND or flags & S.F_BASIC or use < LAND_MIN_USE or not _land_fits(plan, record):
-            continue
-        lands.append(_item(plan, record, use, gain, decks, tag))
-    if len(lands) < wanted:
-        have = {item['record'][S.R_ID] for item in lands}
-        for ranked_item in S.ranked(plan.scorer, 'land'):
-            if len(lands) >= wanted:
-                break
-            if ranked_item[0][S.R_ID] not in have:
-                lands.append(_local_item(plan, ranked_item))
-    result += lands
-
-    remaining = land_total - len(lands)
-    if remaining > 0:
-        result += _basics(plan, order, remaining)
-    return result
-
-
-def _basics(plan, spells, amount):
-    """Terrenos basicos na proporcao dos simbolos de mana das magicas (e dos comandantes)."""
-    colors = plan.merged['identity']
-    costs = list(Card.objects.filter(id__in=[item['record'][S.R_ID] for item in spells]).values_list(
-        'mana_cost', flat=True))
-    costs += [plan.entry.get('mana_cost') or ''] * 2
-    if plan.partner:
-        costs += [plan.partner.get('mana_cost') or ''] * 2
-    pips = {color: 0 for color in colors}
-    for cost in costs:
-        for color in colors:
-            pips[color] += (cost or '').count(color)
-    items = []
-    for name, quantity in S.split_basics(colors, pips, amount).items():
-        record = plan.index['basics'].get(name)
-        if record and quantity:
-            items.append({'record': record, 'strength': 0.0, 'why': [], 'qty': quantity, 'use': None,
-                          'gain': None, 'decks': 0, 'tag': 'basic', 'extra': []})
-    return items
-
-
-def _local_list(plan):
-    """Sem dado de uso nenhum: a lista da heuristica de estilos, com a popularidade pesando mais."""
-    picks = S.autobuild(plan.scorer, plan.entry.get('mana_cost') or '')
-    items = [{'record': record, 'strength': strength, 'why': why, 'qty': quantity, 'use': None, 'gain': None,
-              'decks': 0, 'tag': '', 'extra': []} for record, strength, why, quantity in picks]
-    extra = sum(item['qty'] for item in items) - plan.size
-    while extra > 0:
-        # Com dois comandantes sao 98 cartas: sai a ultima magica escolhida
-        index = max((n for n, item in enumerate(items) if not item['record'][S.R_FLAGS] & S.F_LAND), default=None)
-        if index is None:
-            break
-        del items[index]
-        extra -= 1
-    return items
+    from .deckbuild import build
+    return build(plan).all
 
 
 # -------------------------------------------------------------- sugestoes
@@ -758,11 +723,11 @@ def suggestions(plan, have_ids=()):
             elif cid == 'synergy':
                 if roles:
                     continue
-                value = use + GAIN_WEIGHT * max(gain, 0.0)
+                value = plan.rank_of(record, use) + GAIN_WEIGHT * max(gain, 0.0)
             else:
                 if cid not in roles:
                     continue
-                value = use
+                value = plan.rank_of(record, use)
             extra = []
             boost = bonus.get(record[S.R_ID])
             if boost:
@@ -808,6 +773,24 @@ def suggestions(plan, have_ids=()):
 def search(plan, query, limit=12):
     """Busca por nome dentro das cores do deck, com o numero de uso de quem tem."""
     found = S.search_cards(plan.scorer, query, limit)
+    # PORTUGUES: as cartas com esse nome em portugues entram junto; o nome exato, na frente
+    close = {name: place for place, name in portugues.names_en(query)}
+    if close:
+        have = {card['name'] for card in found}
+        extra = [item for item in plan.scorer.pool() if item[0][S.R_NAME] in close and item[0][S.R_NAME] not in have]
+        extra.sort(key=lambda item: (close[item[0][S.R_NAME]], -item[3]))
+        typed = query.strip().lower()
+        found += S.present(extra[:limit])
+        found.sort(key=lambda card: 0 if card['name'].lower() == typed or close.get(card['name']) == 0
+                   else 2 if card['name'] not in have and close[card['name']] > 1 else 1)
+        found = found[:limit]
+    if not found:       # "Voce quis dizer": so cartas que cabem no deck
+        names = {item[0][S.R_NAME]: item for item in plan.scorer.pool()}
+        found = S.present([names[name] for name in typo.closest(query, 6, names)])
+        for card in found:
+            card['maybe'] = True
+    for card in found:
+        card['pt'] = portugues.name_by_english(card['name'])
     by_id = {record[S.R_ID]: (record, use, gain, decks, tag) for record, use, gain, decks, tag in plan.pool()}
     for card in found:
         hit = by_id.get(card['id'])

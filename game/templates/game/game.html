@@ -2223,8 +2223,16 @@
     <link rel="stylesheet" href="{% asset 'css/assistentes.css' %}">
     {# BONUS: anexar auras e equipamentos, poder/resistencia de agora na carta #}
     <link rel="stylesheet" href="{% asset 'css/bonus.css' %}">
+    {# PEDIDOS: pedir algo na carta do outro e responder #}
+    <link rel="stylesheet" href="{% asset 'css/pedidos.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
+    {# PORTUGUES #}
+    <link rel="stylesheet" href="{% asset 'css/portugues.css' %}">
+    <script src="{% asset 'js/portugues.js' %}"></script>
+    <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
 </head>
@@ -2712,6 +2720,7 @@
             <div class="modal-token-pt" id="modalTokenPT"></div>
             <div class="modal-token-abilities" id="modalTokenAbilities"></div>
         </div>
+        <aside class="ct-panel" id="modalRules" hidden></aside>{# PORTUGUES #}
         <div class="actions" id="modalActions"></div>
     </div>
 
@@ -6286,8 +6295,8 @@
             // Store current selection before modifying (for double-click)
             preClickSelection = new Set(selectedCards);
 
-            // Shift+click for multi-select
-            if (e.shiftKey && isMe) {
+            // Shift+click for multi-select. No combate da minha vez o clique ja soma, para montar o ataque
+            if ((e.shiftKey || (isMyTurn() && /^combat/.test(gameState.current_phase || ''))) && isMe) {
                 if (selectedCards.has(cardId)) {
                     selectedCards.delete(cardId);
                 } else {
@@ -6596,8 +6605,8 @@
                 { divider: true },
                 { label: 'Ver toda biblioteca', action: "sendAction('view_library'); hideContextMenu();" },
                 { label: 'Embaralhar', action: "sendAction('shuffle_library'); animateShuffle(); hideContextMenu();" },
-                { divider: true },
-                { label: mulliganLabel, action: "performMulligan(); hideContextMenu();" },
+                // depois da primeira rodada nao ha mao inicial para trocar
+                ...(Number(gameState.turn_number) <= gameState.players.length ? [{ divider: true }, { label: mulliganLabel, action: "performMulligan(); hideContextMenu();" }] : []),
             ]);
         }
 
@@ -6815,6 +6824,7 @@
                 { label: 'Exilar', action: `moveCard('${card.id}', 'exile'); hideContextMenu();` },
                 { divider: true },
                 { label: 'Revelar para todos', action: `sendAction('reveal_card', {object_id: '${card.id}'}); hideContextMenu();` },
+                ...(window.Pastas ? Pastas.menuItem(card.card_id) : []),   // PASTAS
                 { divider: true },
                 { label: 'Devolver ao topo', action: `sendToLibrary(['${card.id}'], 'top');` },
                 { label: 'Devolver ao fundo', action: `sendToLibrary(['${card.id}'], 'bottom');` },
@@ -6845,8 +6855,10 @@
             const isMultiSelect = selectedCards.has(card.id) && selectedCards.size > 1;
             const countLabel = isMultiSelect ? ` (${selectedCards.size})` : '';
 
+            if (typeof MG !== 'undefined' && !isMultiSelect) MG.menuItems(card, isMe).forEach(item => items.push(item));   // MAGICA
             // Ver carta option (always single card) - use helper for tokens
             items.push({ label: 'Ver carta', action: `showBattlefieldCardModal();` });
+            if (window.Pastas && !isMultiSelect) items.push(...Pastas.menuItem(card.card_id));   // PASTAS
             // Vale para carta de qualquer jogador: a copia entra como ficha no seu campo
             items.push({ label: 'Criar ficha de cópia', icon: 'copy', action: `sendAction('copy_object', {object_id: '${card.id}'}); hideContextMenu();` });
             items.push({ label: 'Criar várias cópias...', icon: 'copy', action: `promptCopies('${card.id}'); hideContextMenu();` });
@@ -7606,6 +7618,7 @@
             } else if (zoneName === 'command') {
                 items.push({ label: 'Lançar no Campo', action: `moveCardFromZone('${cardId}', 'battlefield'); hideContextMenu();` });
             }
+            if (window.Pastas && !isMultiSelect) items.push(...Pastas.menuItem((findCardById(cardId) || {}).card_id));   // PASTAS
 
             if (items.length > 0) {
                 showContextMenu(e, items, false);
@@ -7756,6 +7769,7 @@
             // Show card modal with library-specific actions
             selectedCard = { id: cardId, zone: 'library', name: cardName };
             document.getElementById('modalImage').src = imageUrl;
+            CardText.panel(document.getElementById('modalRules'), libraryViewerCards.find(c => c.id === cardId), imageUrl);   // PORTUGUES
             document.getElementById('modalActions').innerHTML = `
                 <button class="close" onclick="closeModal()">Fechar</button>
                 <button class="action-btn" onclick="moveFromLibrary('${cardId}', 'hand')">Colocar na Mão</button>
@@ -7876,6 +7890,7 @@
             // Carta de outro jogador: so da para olhar. (A janela aberta por "Ver carta"
             // mostrava os botoes de mover para qualquer um.)
             const known = cardData || findCardById(objId);
+            CardText.panel(document.getElementById('modalRules'), isToken ? null : known || { name: cardName }, imageUrl);   // PORTUGUES
             if (known && known.owner_seat !== undefined && known.owner_seat !== mySeat && known.controller_seat !== mySeat) {
                 isMe = false;
             }
@@ -7928,7 +7943,9 @@
                     `;
                 }
             }
+            if (known && known.card_id && window.Pastas) actions += Pastas.plainButton(known.card_id);   // PASTAS
             document.getElementById('modalActions').innerHTML = actions;
+            if (window.Pastas) Pastas.scan(document.getElementById('modalActions'));   // PASTAS
             decorateActionButtons(document.getElementById('modalActions'));
             document.getElementById('cardModal').classList.add('show');
         }
@@ -8179,13 +8196,16 @@
             return total;
         }
 
+        const viewerRefresh = { zone: () => refreshViewer('zone'), library: () => refreshViewer('library') };   // PORTUGUES
+
         function organizeForViewer(cards, kind) {
             const view = viewerView[kind];
             const query = view.q.trim().toLowerCase();
             let list = cards.map((card, index) => ({ card, index }));
             if (query) {
                 list = list.filter(({ card }) =>
-                    [card.name, card.type_line, card.oracle_text].some(text => String(text || '').toLowerCase().includes(query)));
+                    [card.name, card.type_line, card.oracle_text].some(text => String(text || '').toLowerCase().includes(query)) || CardText.finds(card, query));
+                CardText.load(cards, viewerRefresh[kind]);   // PORTUGUES: os textos traduzidos chegam e o filtro roda de novo
             }
             if (view.type !== 'all') {
                 list = list.filter(({ card }) => view.type === 'other'
@@ -8207,7 +8227,7 @@
             if (shown) shown.textContent = list.length === cards.length ? `${cards.length} no total` : `Mostrando ${list.length} de ${cards.length}`;
 
             if (!list.length) {
-                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' : 'Nenhuma carta aqui.'}</div>` }];
+                return [{ viewerHtml: `<div class="viewer-empty">${cards.length ? 'Nenhuma carta com esse filtro.' + CardText.maybe(kind, cards, view.q) : 'Nenhuma carta aqui.'}</div>` }];
             }
             if (!view.group) return list.map(item => item.card);
 
@@ -11612,7 +11632,7 @@
         // Busca de fichas direto no Scryfall (o banco daqui nao tem fichas). Vai so o termo
         // digitado: sem cookie, sem endereco de origem e nada do jogador ou da partida.
         const OFFICIAL_TOKEN_API = 'https://api.scryfall.com/cards/search';
-        const officialTokens = { timer: null, abort: null, cache: new Map(), shown: [], art: null, term: '' };
+        const officialTokens = { timer: null, abort: null, cache: new Map(), words: new Map(), shown: [], art: null, term: '' };
 
         (function buildOfficialTokenSearch() {
             const presets = document.querySelector('#tokenModal .token-presets');
@@ -11623,7 +11643,7 @@
             box.innerHTML = `
                 <label class="to-search" title="Busca fichas oficiais no Scryfall, com a arte">${UI.icon('magnifying-glass')}
                     <input type="search" id="tokenOfficialInput" maxlength="40" autocomplete="off" spellcheck="false"
-                           placeholder="Buscar ficha oficial com imagem (em inglês): goblin, treasure..."></label>
+                           placeholder="Buscar ficha oficial com imagem: tesouro, goblin..."></label>
                 <div class="to-status" id="tokenOfficialStatus" role="status" aria-live="polite"></div>
                 <div class="to-results" id="tokenOfficialResults"></div>`;
             presets.insertAdjacentElement('afterend', box);
@@ -11684,12 +11704,23 @@
                     <span class="to-type">${escapeHtml(token.type.replace(/^Token\s+/i, ''))}</span>
                     ${token.power !== '' ? `<span class="to-pt">${escapeHtml(token.power)}/${escapeHtml(token.toughness)}</span>` : ''}
                 </button>`).join('');
+            if (term && !list.length) CardText.maybeToken(box, '#tokenOfficialInput', officialTokens.typed);   // PORTUGUES
             if (term) officialTokenStatus(list.length ? `${list.length} ${list.length === 1 ? 'ficha encontrada' : 'fichas encontradas'}. Clique em uma para usar.` : `Nenhuma ficha oficial com "${term}". O nome é em inglês; ou crie à mão abaixo.`);
         }
 
         async function searchOfficialTokens(value) {
             clearTimeout(officialTokens.timer);
-            const term = String(value || '').replace(/[^A-Za-z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+            // PORTUGUES: "tesouro" vira "treasure" aqui no servidor; o Scryfall so conhece as fichas em ingles
+            const typed = String(value || '').trim().toLowerCase();
+            officialTokens.typed = typed;
+            if (typed.length > 2 && !officialTokens.words.has(typed)) {
+                try {
+                    const answer = await fetch('/cards/api/ficha/?q=' + encodeURIComponent(typed));
+                    if (answer.ok) officialTokens.words.set(typed, (await answer.json()).word || '');
+                } catch (error) { /* sem resposta: busca o que foi digitado */ }
+                if (officialTokens.typed !== typed) return;
+            }
+            const term = String(officialTokens.words.get(typed) || value || '').replace(/[^A-Za-z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
             officialTokens.term = term;
             if (officialTokens.abort) officialTokens.abort.abort();
             if (term.length < 2) {
@@ -12496,6 +12527,7 @@
                 st.sheet = Object.assign({ kind }, data || {});
                 el.sheet.dataset.kind = kind;
                 el.sheet.innerHTML = html;
+                if (kind === 'card' && window.Pastas) Pastas.scan(el.sheet);   // PASTAS
                 el.sheet.classList.add('show');
                 el.shade.classList.toggle('show', kind === 'menu' || kind === 'life');
                 clearInterval(st.clockTimer);
@@ -12776,7 +12808,7 @@
             function cardSig(card, ctx) {
                 return JSON.stringify([card.id, ctx.zone, ctx.mine, card.name, card.image_normal, card.is_tapped, card.is_transformed,
                     card.is_face_down, card.counters, card.power, card.toughness, watchersOf(card.id),
-                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id]]);   // BONUS: pt
+                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id], (gameState.resolving || {})[card.id]]);   // BONUS: pt; MAGICA
             }
 
             function cardHtml(card, ctx) {
@@ -12818,6 +12850,7 @@
                     add('arrow-down', 'Fundo', 'bottom');
                     add('dots-three', 'Mais...', 'more');
                 } else if (ctx.mine && ctx.zone === 'battlefield') {
+                    if (typeof MG !== 'undefined' && MG.canResolve(card.id)) add('check', 'Resolver', 'resolve', 'is-main');   // MAGICA
                     add(card.is_tapped ? 'arrow-counter-clockwise' : 'arrow-clockwise', card.is_tapped ? 'Desvirar' : 'Virar', 'tap', 'is-main');
                     add('skull', 'Cemitério', 'graveyard');
                     add('prohibit', 'Exílio', 'exile');
@@ -12868,7 +12901,8 @@
                 return `
                     <div class="tq-sheet-head">
                         <h3>${escapeHtml(card.name || 'Carta')}</h3>
-                        <span class="tq-cost">${UI.mana(card.mana_cost || '')}</span>
+                        <span class="tq-cost">${UI.mana(card.mana_cost || '')}</span>${CardText.keyOf(card) ? CardText.button() : ''}
+                        ${window.Pastas ? Pastas.button(card.card_id, 'linha') : ''}<!-- PASTAS -->
                         <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
                     </div>
                     <div class="tq-sheet-body">
@@ -12877,7 +12911,7 @@
                             <div class="tq-card-info">
                                 ${card.type_line ? `<div class="tq-card-type">${escapeHtml(card.type_line)}${pt ? `<b>${escapeHtml(pt)}</b>` : ''}</div>` : (pt ? `<div class="tq-card-type"><b>${escapeHtml(pt)}</b></div>` : '')}
                                 ${flags.length ? `<div class="tq-card-flags">${flags.join('')}</div>` : ''}
-                                <div class="tq-card-text">${text || '<p class="tq-muted">Sem texto.</p>'}</div>
+                                <div class="tq-card-text">${CardText.slot(card, text || '<p class="tq-muted">Sem texto.</p>')}</div>
                             </div>
                         </div>
                         ${picking ? '<p class="tq-acts-title">Mover para a fileira</p>' : ''}
@@ -12935,6 +12969,7 @@
                         const bodyBox = el.sheet.querySelector('.tq-sheet-body');
                         const bodyScroll = bodyBox ? bodyBox.scrollTop : 0;
                         el.sheet.innerHTML = cardHtml(card, ctx);
+                        if (window.Pastas) Pastas.scan(el.sheet);   // PASTAS
                         const textNow = el.sheet.querySelector('.tq-card-text');
                         if (textNow) textNow.scrollTop = scroll;
                         const bodyNow = el.sheet.querySelector('.tq-sheet-body');
@@ -12962,6 +12997,7 @@
                 const ctx = ctxOf(id);
                 if (!ctx) { closeSheet('card'); return; }
                 if (kind === 'play') { closeSheet('card'); moveCard(id, 'battlefield'); }
+                else if (kind === 'resolve') { closeSheet('card'); MG.resolve(id); }   // MAGICA
                 else if (kind === 'graveyard' || kind === 'exile' || kind === 'hand' || kind === 'command') { closeSheet('card'); moveCard(id, kind); }
                 else if (kind === 'top' || kind === 'bottom') { closeSheet('card'); sendToLibrary([id], kind); }
                 else if (kind === 'tap') {
@@ -12999,7 +13035,8 @@
                     const keep = ctx.zone === 'battlefield' && ctx.mine;
                     closeSheet('card');
                     if (keep) { selectedCards.add(id); updateCardSelectionVisual(); }
-                    fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2);
+                    // PASTAS: depois deste clique, senao ele mesmo fecha o menu que acabou de abrir
+                    setTimeout(() => fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2), 0);
                 }
             }
 
@@ -13073,7 +13110,7 @@
                 } else if (kind === 'more') {
                     const node = cardNode([...selectedCards][0]);
                     endMulti(false);
-                    if (node) fireMenu(node, window.innerWidth / 2, window.innerHeight / 2);
+                    if (node) setTimeout(() => fireMenu(node, window.innerWidth / 2, window.innerHeight / 2), 0);   // PASTAS: idem
                 } else if (kind === 'attack') {
                     endMulti(false);
                     BT.openAttack();   // o painel abre com as selecionadas marcadas
@@ -13460,6 +13497,7 @@
                 if (node.closest('#myCommandZone')) return 'Comando';
                 if (node.closest('#myHandContainer, #handToggleBtn')) return draggedCardData && draggedCardData.zone === 'hand' ? 'Mudar de lugar' : 'Mão';
                 if (node.closest('.card.stack-drop-target')) return BN.dropHost(node.closest('.card').dataset.id) ? 'Anexar' : 'Empilhar';   // BONUS
+                if (typeof PD !== 'undefined' && PD.dropTarget(node)) return 'Usar nesta carta';   // PEDIDOS
                 const area = node.closest('#playersGrid .player-area');
                 if (!area) return '';
                 const seat = Number(area.dataset.seat);
@@ -13565,7 +13603,7 @@
                 cancelGesture();
                 if (!e.isPrimary || !gameState) return;
                 const target = e.target;
-                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose')) return;   // BONUS
+                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose, .pasta-escolha, .pasta-aviso, .pd-box')) return;   // BONUS, PASTAS, PEDIDOS
                 const cardEl = target.closest('.card[data-id]');
                 const pass = arrowMode || !!attachSource || document.body.classList.contains('as-aiming');   // nesses modos o toque escolhe o alvo, como o clique (ASSISTENTES: as-aiming)
                 const cur = {
@@ -13827,10 +13865,18 @@
     <script src="{% asset 'js/assistentes.js' %}"></script>
     {# BONUS: anexar sem esforco e o poder/resistencia de agora na carta; vem antes do bot, que le o mesmo numero #}
     <script src="{% asset 'js/bonus.js' %}"></script>
+    {# PEDIDOS: pedir algo na carta do outro; usa o numero de agora e o anexar do bonus.js #}
+    <script src="{% asset 'js/pedidos.js' %}"></script>
+    {# MAGICA: o Resolver de instantanea e feitico que esperam no campo #}
+    <script src="{% asset 'js/magica.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
+    {# FIM: resumo e "Jogar de novo com a turma" na tela de fim da partida entre pessoas #}
+    <script src="{% asset 'js/fim.js' %}"></script>
+    {# CAMPO: cartas do tamanho que a fileira permite e o campo de um jogador em tamanho grande #}
+    <script src="{% asset 'js/campo.js' %}"></script>
     {# MESA-LIMITADA: tela da partida de draft; ajusta o que os scripts acima desenharam, por isso vem por ultimo #}
     {% if game.kind == 'draft' %}<script src="{% asset 'js/mesa_limitada.js' %}"></script>{% endif %}
 </body>

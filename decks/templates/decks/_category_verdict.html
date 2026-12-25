@@ -1,1 +1,0 @@
-{% if mode == 'alert' and count < rec.min %}<li>Faltam <b>{{ label }}</b>: {{ count }} de no mínimo {{ rec.min }}.</li>{% elif mode == 'warning' and count >= rec.min and count < rec.ideal %}<li><b>{{ label }}</b> abaixo do ideal: {{ count }} de {{ rec.ideal }}.</li>{% endif %}

@@ -8,17 +8,25 @@ de memoria: todo o codigo do bot roda sem saber da diferenca e nada chega ao ban
 So pode ser usado no trabalhador (um processo, uma linha de execucao). A troca vale para a linha
 de execucao atual; dentro do Daphne ninguem chama isto.
 """
+import gc
+import random
+import uuid
 from contextlib import contextmanager
 from copy import deepcopy
 
 from django.db import connections, transaction
+from django.db.models import UUIDField
 from django.db.utils import load_backend
+
+from . import turbo
 
 
 def _memory_connection():
     settings = deepcopy(connections.settings['default'])
     settings.update({'NAME': ':memory:', 'OPTIONS': {}, 'CONN_MAX_AGE': None, 'ATOMIC_REQUESTS': False})
-    return load_backend(settings['ENGINE']).DatabaseWrapper(settings, alias='default')
+    made = load_backend(settings['ENGINE']).DatabaseWrapper(settings, alias='default')
+    turbo.install(made)
+    return made
 
 
 def _schema(connection):
@@ -68,6 +76,8 @@ class Sandbox:
         raw, self.box.connection = self.box.connection, None
         if raw is not None:
             raw.close()
+        # A conexao se prende a si mesma por um circulo de referencias: sem isto a memoria sobe uns 10 MB por partida
+        gc.collect()
 
 
 def rows_for(decks=(), profiles=()):
@@ -102,3 +112,30 @@ def open_sandbox(rows):
             yield box
     finally:
         box.close()
+
+
+@contextmanager
+def steady_ids(seed):
+    """Dentro do bloco, os ids de jogador, carta e registro saem de um sorteio com semente.
+
+    Algumas escolhas do bot desempatam pela ordem dos ids (a fonte de mana que vira primeiro). Com ids ao
+    acaso, a mesma semente podia dar partidas diferentes; e a comparacao do Laboratorio depende de a partida
+    repetida ser a MESMA. So dentro do banco a parte: no principal os ids repetidos bateriam.
+    O id da PARTIDA continua ao acaso, de proposito: a mesa guarda na memoria coisas por partida (jogada
+    repetida, trava, retrato dos gatilhos), e duas partidas com o mesmo id se confundiriam."""
+    from game.models import GameAction, GameObject, GamePlayer
+    draw = random.Random('ids-%s' % (seed,))
+
+    def make():
+        return uuid.UUID(int=draw.getrandbits(128), version=4)
+    fields = [model._meta.pk for model in (GamePlayer, GameObject, GameAction) if isinstance(model._meta.pk, UUIDField)]
+    before = [(field, field.default) for field in fields]
+    for field in fields:
+        field.default = make
+        field.__dict__.pop('_get_default', None)
+    try:
+        yield
+    finally:
+        for field, default in before:
+            field.default = default
+            field.__dict__.pop('_get_default', None)

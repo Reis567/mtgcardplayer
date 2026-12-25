@@ -234,6 +234,7 @@
 
     <div class="ht-zoom" id="htZoom" hidden role="dialog" aria-modal="true" aria-label="Carta ampliada">
         <img id="htZoomImg" src="" alt="">
+        <span id="htZoomSave"></span>
         <button type="button" class="btn btn-ghost" id="htZoomClose">{% icon 'x' %} Fechar</button>
     </div>
     {{ hand_data|json_script:"handData" }}
@@ -450,6 +451,7 @@
         zoomFrom = document.activeElement;
         zoomImg.src = c.img;
         zoomImg.alt = c.name;
+        document.getElementById('htZoomSave').innerHTML = c.id ? '<button type="button" data-pasta-card="' + c.id + '" data-pasta-modo="texto"></button>' : '';   // PASTAS
         zoomBox.hidden = false;
         document.getElementById('htZoomClose').focus();
     }

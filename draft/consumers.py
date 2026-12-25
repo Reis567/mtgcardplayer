@@ -58,6 +58,16 @@ class DraftConsumer(AsyncJsonWebsocketConsumer):
     def mark_dirty(self):
         self.dirty.set()
 
+    def tell(self, message):
+        """Recado que nao e estado (alguem chamou). Roda no laco desta conexao."""
+        asyncio.ensure_future(self._tell(message))
+
+    async def _tell(self, message):
+        try:
+            await self.send_json(message)
+        except Exception:   # noqa: BLE001 - a conexao caiu no meio
+            log.debug('recado perdido no draft %s', self.event_id)
+
     async def _send_states(self):
         """Uma tarefa por conexao: varias mudancas seguidas viram um envio so, sempre com o estado mais novo."""
         from . import api
@@ -97,4 +107,6 @@ class DraftConsumer(AsyncJsonWebsocketConsumer):
         if not result['ok']:
             await self.send_json({'type': 'error', 'message': result['error'], 'code': result['code'], 'action': kind})
             self.mark_dirty()              # a tela volta a mostrar o que vale
+        elif result.get('data') is not None:
+            await self.send_json({'type': 'answer', 'action': kind, 'data': result['data']})
         clock.ensure(self.event_id)
