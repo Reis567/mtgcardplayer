@@ -728,9 +728,10 @@ def golden_pack(event, pack_number, rng):
         query = pool_of(kind, config)
         if kind == 'theme' and query.filter(themes.query(config['theme']), rarity__in=(RARE, MYTHIC)).count() >= PACK * 3:
             query = query.filter(themes.query(config['theme']))
-    query = query.filter(rarity__in=(RARE, MYTHIC))
+    shown = {} if kind == 'year' else {'card__rarity__in': (RARE, MYTHIC)}      # rara tambem na versao que aparece no pacote
+    query = query.filter(rarity__in=(RARE, MYTHIC), **shown)
     if query.count() < PACK * 2:
-        query = DraftCard.objects.filter(usable=True, score__gte=FLOOR + 4, rarity__in=(RARE, MYTHIC))
+        query = DraftCard.objects.filter(usable=True, score__gte=FLOOR + 4, rarity__in=(RARE, MYTHIC), card__rarity__in=(RARE, MYTHIC))
     rows = read_mixed(sampled(query, rng, ALL_RARITIES), first=kind == 'year')
     pack = MixBox(rows, 1, 'rares').open(rng) if len(rows) >= PACK else []
     return _cards(pack) if len(pack) == PACK else []
