@@ -222,6 +222,7 @@
             '<div class="d-zoom-actions">' +
             (card.back_image ? '<button type="button" class="btn" data-z="flip">' + icon('arrows-clockwise') + ' Ver o verso</button>' : '') +
             (actions || []).map((a, i) => '<button type="button" class="btn ' + (a.primary ? 'btn-primary' : '') + '" data-z="' + i + '">' + icon(a.icon) + ' ' + esc(a.label) + '</button>').join('') +
+            (window.Pastas ? Pastas.button(card.id, 'texto') : '') +   // PASTAS
             '<button type="button" class="btn btn-ghost" data-z="close">' + icon('x') + ' Fechar</button></div></div>';
         let back = false;
         function close() { document.removeEventListener('keydown', key, true); el.remove(); openZoom = null; if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true }); }

@@ -294,6 +294,8 @@ class DeckBuilderView(View):
         player = get_current_player(request)
         if not player:
             return redirect('login')
+        if not commanders.ready():
+            return render(request, 'cards/preparando.html', {'active_page': 'builder', 'player': player})
 
         context = {'player': player, 'budgets': BUDGETS}
         deck = None

@@ -1454,6 +1454,8 @@
         $('rpZoomInfo').innerHTML = '<b>' + esc(info.name) + '</b>' + (lines.length ? '<ul>' + lines.map(function (line) {
             return '<li>' + icon(line[0]) + '<span>' + esc(line[1]) + '</span></li>';
         }).join('') + '</ul>' : '');
+        // PASTAS: na folha (toque ou clique) da para guardar a carta
+        $('rpZoomSave').innerHTML = zoom.classList.contains('is-sheet') && info.kind === 'card' && !info.token && card.c ? Pastas.button(card.c, 'texto') : '';
     }
     function placeZoom(target) {
         var box = target.getBoundingClientRect(), width = zoom.offsetWidth, height = zoom.offsetHeight, gap = 12;
@@ -1467,8 +1469,8 @@
     function showZoom(target, sheet) {
         if (!target._rp) return;
         zoomCard = target;
-        zoomHtml(target._rp);
         zoom.classList.toggle('is-sheet', !!sheet);
+        zoomHtml(target._rp);
         zoom.hidden = false;
         shade.hidden = !sheet;
         if (!sheet) placeZoom(target);

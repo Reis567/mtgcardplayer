@@ -251,6 +251,7 @@
 
             <div class="cd-actions">
                 <button type="button" class="btn btn-primary" onclick="copyCardName()">{% icon 'copy' %} Copiar nome</button>
+                <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="texto"></button>
                 <button type="button" class="btn btn-ghost" onclick="openCompareModal()">{% icon 'scales' %} Comparar</button>
                 <a href="/cards/assistant/?similar_to={{ card.name|urlencode }}" class="btn btn-ghost">{% icon 'magic-wand' %} Cartas parecidas</a>
                 <a href="{% url 'card_catalog' %}?q={{ card.name|urlencode }}" class="btn btn-ghost">{% icon 'magnifying-glass' %} Buscar no catálogo</a>

@@ -488,7 +488,8 @@
         function find(id) { return editor.cards.filter(function (c) { return c.id === +id; })[0]; }
         if (card) {
             var shown = find(card.dataset.card);
-            openModal(shown.name, shown.image ? '<img class="tn-preview" src="' + esc(shown.image) + '" alt="' + esc(shown.name) + '">' : '<p>' + esc(shown.type) + '</p>');
+            openModal(shown.name, (shown.image ? '<img class="tn-preview" src="' + esc(shown.image) + '" alt="' + esc(shown.name) + '">' : '<p>' + esc(shown.type) + '</p>') +
+                (window.Pastas ? '<p class="center">' + Pastas.button(shown.id, 'texto') + '</p>' : ''));   // PASTAS
             return;
         }
         if (move) {

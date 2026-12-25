@@ -1113,6 +1113,11 @@ class CommanderIdeasView(View):
         from . import commanders
         from .commander_archetypes import ARCHETYPES, GROUPS, POPULAR
 
+        if not commanders.ready():
+            # Primeira montagem do indice: dizer isso e melhor que mostrar "0 comandantes"
+            if request.GET.get('partial'):
+                return JsonResponse({'building': True})
+            return render(request, 'cards/preparando.html', {'active_page': 'commanders', 'player': get_current_player(request)})
         index = commanders.get_index()
         filters = commanders.parse_filters(clean_commander_params(request.GET))
         results, facets = commanders.search(filters)

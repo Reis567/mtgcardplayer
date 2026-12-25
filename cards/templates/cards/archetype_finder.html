@@ -214,6 +214,7 @@
                 <div class="tile-art">
                     <span class="card-art">
                         {% if card.image_normal %}<img src="{{ card.image_normal }}" alt="{{ card.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ card.name }}</span>{% endif %}
+                        <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
                     </span>
                 </div>
                 <span class="card-tile-name" title="{{ card.name }}">{{ card.name }}</span>
