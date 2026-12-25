@@ -38,25 +38,28 @@ def poke():
 
 def look(memory):
     """Uma olhada em todos os torneios em andamento. Devolve quantos ha."""
-    from . import service
+    from . import live, service
     from .models import Tournament
     from game.limited import settle_due
-    active = list(Tournament.objects.filter(status='active').values_list('id', flat=True))
+    active = dict(Tournament.objects.filter(status='active').values_list('id', 'version'))
     if active:
         settle_due()
-    for tid in active:
+    for tid, version in active.items():
         try:
-            print_now = service.fingerprint(tid)
-            seen, at = memory.get(tid, (None, 0))
-            if print_now != seen or time.monotonic() - at > FULL or service.overdue(tid):
+            seen, at, told = memory.get(tid, (None, 0, version))
+            if version != told:
+                live.changed(tid)       # mudou por outro processo (comando do servidor): as telas ainda nao sabem
+            if service.fingerprint(tid) != seen or time.monotonic() - at > FULL or service.overdue(tid):
                 service.sync(tid)
-                memory[tid] = (service.fingerprint(tid), time.monotonic())
+                seen, at = service.fingerprint(tid), time.monotonic()
+            memory[tid] = (seen, at, Tournament.objects.values_list('version', flat=True).get(pk=tid))
         except Exception:
             log.exception('o torneio %s nao andou nesta olhada', tid)
     for tid in Tournament.objects.filter(status='finished', draft_told=False).values_list('id', flat=True):
         service.tell_draft(tid)
     for tid in set(memory) - set(active):
         memory.pop(tid)
+        live.changed(tid)               # acabou
     return len(active)
 
 

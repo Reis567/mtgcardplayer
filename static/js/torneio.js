@@ -225,7 +225,7 @@
             return '<tr class="' + (r.entrant === state.me ? 'is-me' : '') + (e.dropped ? ' is-out' : '') + '"><td class="num">' + r.rank + 'º</td>' +
                 '<td class="tn-name">' + face(r.entrant, 'xs') + '<span class="truncate" title="' + esc(e.name) + '">' + esc(e.name) + '</span>' + (e.dropped ? '<small>saiu</small>' : '') + '</td>' +
                 '<td class="num tn-pts">' + r.points + '</td><td class="num">' + r.wins + '-' + r.losses + '-' + r.draws + '</td>' +
-                '<td class="num tn-tb">' + r.omw + '</td><td class="num tn-tb">' + r.gw + '</td><td class="num tn-tb">' + r.ogw + '</td></tr>';
+                [r.omw, r.gw, r.ogw].map(function (value) { return '<td class="num tn-tb">' + (r.played ? value : '') + '</td>'; }).join('') + '</tr>';
         }).join('');
         return '<section class="tn-block"><h2 class="tn-h">Classificação</h2><div class="tn-tablebox"><table class="tn-table"><thead><tr>' +
             '<th><span class="tn-sr">Posição</span></th><th>Jogador</th><th>Pontos</th><th title="Vitórias, derrotas e empates">V-D-E</th>' +
