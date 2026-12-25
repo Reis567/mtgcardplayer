@@ -34,8 +34,7 @@ AWAY_SECONDS = 60          # sem conexao por esse tempo: o adversario ja pode av
 ABSENCE_SECONDS = 300      # prazo para voltar depois do aviso
 AUTO_ABSENCE = 900         # quem segura a rodada e nao aparece recebe o aviso sozinho
 HOST_AWAY = 300            # anfitriao sumido: outro participante pode assumir
-SIM_PATIENCE = 240         # espera por um trabalhador parado antes de sortear a partida entre bots
-SIM_PATIENCE_RUNNING = 900 # ... se ele esta de pe, jogando esta partida ou outra antes dela
+SIM_PATIENCE = 240         # sem trabalhador de pe: espera isto antes de sortear a partida entre bots
 SIM_AFTER_HUMANS = 45      # nunca antes disso depois de a ultima mesa com gente terminar
 IDLE_DAYS = 7              # sem ninguem por aqui esse tempo: encerra com a classificacao do momento
 OTHER = {'a': 'b', 'b': 'a'}
@@ -514,8 +513,9 @@ def _advance_sim(t, match, matches, now):
     waited = (now - match.started_at).total_seconds()
     calm = min(((now - m.finished_at).total_seconds() for m in others
                 if m.how not in ('bye', 'sim', 'random') and m.finished_at), default=waited)
-    patience = {'failed': 0, 'running': SIM_PATIENCE_RUNNING, 'busy': SIM_PATIENCE_RUNNING}.get(status, SIM_PATIENCE)
-    if waited < patience or (status != 'failed' and calm < SIM_AFTER_HUMANS):
+    if status in ('running', 'busy'):      # a fila anda: por mais lento que seja, o jogo de verdade vale mais
+        return False
+    if waited < (0 if status == 'failed' else SIM_PATIENCE) or (status != 'failed' and calm < SIM_AFTER_HUMANS):
         return False
     _record_bots(t, match, _draw_games(t, match), 'random', now)
     return True

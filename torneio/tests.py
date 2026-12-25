@@ -547,7 +547,7 @@ class BotTests(Base):
         t, match = self.only_bots_left()
         for status in ('running', 'busy'):
             self.jobs[match.job_id] = (status, None)
-            service.sync(t.id, self.later(service.SIM_PATIENCE + 5))
+            service.sync(t.id, self.later(3 * 3600))       # a fila anda: nunca sorteia, por mais lento que seja
             match.refresh_from_db()
             self.assertEqual(match.status, 'sim')
 
@@ -648,8 +648,18 @@ class WorkerBridgeTests(TransactionTestCase):
         self.assertEqual(bridge.read_sim(ident)[0], 'running')
         job.update(status='running', progress=0)
         self.assertEqual(bridge.read_sim(ident)[0], 'running')
+        self.assertEqual(bridge.sim_game(ident), 1)
+        WorkerStatus.objects.update(beat_at=now - timedelta(minutes=2))   # reiniciando: ainda conta como de pe
+        self.assertEqual(bridge.read_sim(ident)[0], 'running')
         WorkerStatus.objects.update(beat_at=now - timedelta(minutes=10))  # caiu no meio
         self.assertEqual(bridge.read_sim(ident)[0], 'waiting')
+        old = now - timedelta(seconds=bridge.WORKER_STUCK + 60)
+        WorkerStatus.objects.update(beat_at=now, started_at=old)          # da sinal, mas nao avanca
+        job.update(created_at=old, last_run_at=old)
+        self.assertEqual(bridge.read_sim(ident)[0], 'waiting')
+        other = bridge.enqueue_sim({'match': 2, 'best_of': 3})
+        Job.objects.filter(pk=other).update(last_run_at=now)              # avanca em outro confronto
+        self.assertEqual(bridge.read_sim(ident)[0], 'running')
         job.update(status='queued')
         bridge.cancel_sim(ident)
         self.assertEqual(job.get().status, 'cancelled')

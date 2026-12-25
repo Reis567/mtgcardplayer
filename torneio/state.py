@@ -38,7 +38,9 @@ def _match_row(t, match, online, now, live_round):
             row['deadline'] = _ms(match.deadline)
             row['ready'] = match.stage.get('ready', {})
         if match.status == 'sim':
-            row['running'] = bridge.read_sim(match.job_id)[0] == 'running'
+            row['sim'] = bridge.read_sim(match.job_id)[0]
+            if row['sim'] == 'running':
+                row['sim_game'] = bridge.sim_game(match.job_id)
     return row
 
 
