@@ -251,6 +251,32 @@ CARDS = {
     'Joraga Treespeaker': ('Creature \u2014 Elf Druid',
                            'Level up {1}{G} ({1}{G}: Put a level counter on this. Level up only as a sorcery.)\n'
                            'LEVEL 1-4\n1/2\n{T}: Add {G}{G}.\nLEVEL 5+\n1/4\nElves you control have "{T}: Add {G}{G}."', ''),
+    'The Great Henge': ('Legendary Artifact',
+        'This spell costs {X} less to cast, where X is the greatest power among creatures you control.\n{T}: Add {G}{G}. You gain 2 life.\nWhenever a nontoken creature you control enters, put a +1/+1 counter on it and draw a card.', ''),
+    'Krenko, Mob Boss': ('Legendary Creature \u2014 Goblin Warrior',
+        '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.', ''),
+    'Sanguine Bond': ('Enchantment',
+        'Whenever you gain life, target opponent loses that much life.', ''),
+    'The One Ring': ('Legendary Artifact',
+        'Indestructible\nWhen The One Ring enters, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on The One Ring.', ''),
+    'Surrak and Goreclaw': ('Legendary Creature \u2014 Human Bear',
+        'Trample\nOther creatures you control have trample.\nWhenever another nontoken creature you control enters, put a +1/+1 counter on it. It gains haste until end of turn.', ''),
+    'Kiki-Jiki, Mirror Breaker': ('Legendary Creature \u2014 Goblin Shaman',
+        "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.", ''),
+    'Miirym, Sentinel Wyrm': ('Legendary Creature \u2014 Dragon Spirit',
+        "Flying, ward {2}\nWhenever another nontoken Dragon you control enters, create a token that's a copy of it, except the token isn't legendary.", ''),
+    'Glaring Fleshraker': ('Creature \u2014 Eldrazi Drone',
+        'Whenever you cast a colorless spell, create a 0/1 colorless Eldrazi Spawn creature token with "Sacrifice this token: Add {C}."\nWhenever another colorless creature you control enters, this creature deals 1 damage to each opponent.', ''),
+    "Elspeth, Sun's Champion": ('Legendary Planeswalker \u2014 Elspeth',
+        '+1: Create three 1/1 white Soldier creature tokens.\n\u22123: Destroy all creatures with power 4 or greater.\n\u22127: You get an emblem with "Creatures you control get +2/+2 and have flying."', '4'),
+    'Mossborn Hydra': ('Creature \u2014 Elemental Hydra',
+        "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nThis creature enters with a +1/+1 counter on it.\nLandfall \u2014 Whenever a land you control enters, double the number of +1/+1 counters on this creature.", ''),
+    'Castle Locthwain': ('Land',
+        'This land enters tapped unless you control a Swamp.\n{T}: Add {B}.\n{1}{B}{B}, {T}: Draw a card, then you lose life equal to the number of cards in your hand.', ''),
+    'Craterhoof Behemoth': ('Creature \u2014 Beast',
+        'Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.', ''),
+    'Grist, the Hunger Tide': ('Legendary Planeswalker \u2014 Grist',
+        "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.\n+1: Create a 1/1 black and green Insect creature token, then mill a card. If an Insect card was milled this way, put a loyalty counter on Grist and repeat this process.\n\u22122: You may sacrifice a creature. When you do, destroy target creature or planeswalker.\n\u22125: Each opponent loses life equal to the number of creature cards in your graveyard.", '3'),
 }
 
 
@@ -474,8 +500,6 @@ class EffectReadingTests(SimpleTestCase):
         for text in (
             'Target player draws a card.',
             'Each player draws a card.',
-            'Draw cards equal to the number of creatures you control.',
-            'You gain 1 life for each creature you control.',
             'Draw a card. If it entered from your library, draw two cards instead.',
             'Put a +1/+1 counter on each creature an opponent controls.',
             'Put a +1/+1 counter on target attacking creature.',     # a mesa nao sabe quem ataca
@@ -740,6 +764,75 @@ class EffectReadingTests(SimpleTestCase):
         self.assertEqual(len(found['effects']), 1)
         self.assertTrue(E.read('You may draw a card.')['effects'][0].optional)
 
+    # ---- contas da mesa, copia, emblema e "it" = a carta do acontecimento
+    def test_quantidade_contada_na_mesa(self):
+        (army,) = abilities('Krenko, Mob Boss')
+        (goblins,) = army.effects
+        self.assertEqual((goblins.kind, goblins.amount, goblins.per), (E.TOKEN, 1, 'field:target Goblin you control'))
+        self.assertEqual(E.describe(goblins), 'criar ficha Goblin 1/1 para cada Goblin que você controla')
+        (hydra,) = [item for item in triggers('Mossborn Hydra') if item.event == T.ENTERS]
+        self.assertEqual([(item.kind, item.per) for item in hydra.effects], [(E.COUNTER, 'counter:+1/+1')])
+        (hoof,) = triggers('Craterhoof Behemoth')
+        self.assertEqual([(item.kind, item.size, item.per) for item in hoof.effects],
+                         [(E.PUMP, '+1/+1', 'field:target creature you control')])
+        castle = [item for item in abilities('Castle Locthwain') if 'Draw' in item.effect_text][0]
+        self.assertEqual([(item.kind, item.per) for item in castle.effects], [(E.DRAW, ''), (E.LOSE, 'hand')])
+        ring = abilities('The One Ring')[0]
+        self.assertEqual([(item.kind, item.per) for item in ring.effects], [(E.COUNTER, ''), (E.DRAW, 'counter:burden')])
+        grist = [item for item in abilities('Grist, the Hunger Tide') if 'graveyard' in item.effect_text][0]
+        self.assertEqual([(item.kind, item.per) for item in grist.effects], [(E.OPP_LOSE, 'grave:creature')])
+
+    def test_quantidade_do_acontecimento(self):
+        self.assertEqual([(item.kind, item.per) for item in triggers('Exquisite Blood')[0].effects], [(E.GAIN, 'event')])
+        self.assertEqual([(item.kind, item.per) for item in triggers('Sanguine Bond')[0].effects], [(E.PLAYER_LOSE, 'event')])
+        # fora de um acontecimento com quantidade, "that much" nao diz nada
+        self.assertEqual(E.read('You gain that much life.')['effects'], [])
+
+    def test_o_que_a_mesa_nao_sabe_contar_continua_texto(self):
+        for text in ("Draw cards equal to ~'s power.", 'Create X 1/1 red Goblin creature tokens, where X is your devotion to red.',
+                     'Create a Treasure token for each creature that died this turn.', 'Draw a card for each basic land type among lands you control.',
+                     'You gain 1 life for each attacking creature you control.', 'Create X Treasure tokens.',
+                     'Each opponent loses 1 life and you gain 1 life for each creature you control.'):
+            self.assertEqual(E.read(text)['effects'], [], text)
+
+    def test_contador_da_propria_carta_que_ja_saiu_do_campo(self):
+        (dies,) = [item for item in triggers('Hangarback Walker') if item.event == T.DIES_SELF]
+        self.assertEqual(dies.effects, ())
+
+    def test_it_e_a_carta_do_acontecimento(self):
+        henge = triggers('The Great Henge')[0]
+        self.assertEqual([(item.kind, item.aim) for item in henge.effects], [(E.COUNTER_ON, E.THAT_CARD), (E.DRAW, '')])
+        bear = triggers('Surrak and Goreclaw')[0]
+        self.assertEqual([(item.kind, item.aim) for item in bear.effects], [(E.COUNTER_ON, E.THAT_CARD), (E.PUMP, E.THAT_CARD)])
+        # "one or more": sao varias, "it" nao diz qual
+        many = T.read_triggers('Teste', 'Enchantment', 'Whenever one or more creatures you control enter, put a +1/+1 counter on it.')
+        self.assertEqual([item.effects for item in many], [()])
+        # a frase acabou de falar da propria permanente: "it" e ela
+        own = T.read_triggers('Teste', 'Creature', 'Whenever an artifact you control enters, put a +1/+1 counter on this creature. '
+                                                   "It can't be blocked this turn.")
+        self.assertEqual([(item.kind, item.aim, item.word) for item in own[0].effects], [(E.COUNTER, '', ''), (E.PUMP, '', 'self')])
+
+    def test_copia_e_emblema(self):
+        kiki = abilities('Kiki-Jiki, Mirror Breaker')[0]
+        self.assertEqual([(item.kind, item.aim, item.words) for item in kiki.effects],
+                         [(E.COPY, 'target nonlegendary creature you control', ('haste',))])
+        self.assertEqual(len(kiki.notes), 2)
+        miirym = triggers('Miirym, Sentinel Wyrm')[0]
+        self.assertEqual([(item.kind, item.aim) for item in miirym.effects], [(E.COPY, E.THAT_CARD)])
+        emblem = abilities("Elspeth, Sun's Champion")[-1].effects[0]
+        self.assertEqual(dict(emblem.token)['token_type'], 'Emblem')
+        self.assertEqual(dict(emblem.token)['token_abilities'], 'Creatures you control get +2/+2 and have flying.')
+        # copia com outra mudanca ("except it's a 4/4 black Zombie"): a mesa nao faria igual
+        self.assertEqual(E.read("Create a token that's a copy of target creature you control, except it's 1/1.")['effects'], [])
+
+    def test_ficha_com_texto(self):
+        (spawn,) = triggers('Glaring Fleshraker')[0].effects
+        token = dict(spawn.token)
+        self.assertEqual((token['token_name'], token['token_power'], token['token_toughness'], token['token_abilities']),
+                         ('Eldrazi Spawn', '0', '1', 'Sacrifice this token: Add {C}.'))
+        got = E.read('Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."')['effects']
+        self.assertEqual(dict(got[0].token)['token_abilities'], 'Sacrifice this token: Add {C}.')
+
 
 class TriggerReadingTests(SimpleTestCase):
     def one(self, name, index=0):
@@ -925,7 +1018,7 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertFalse(T.match(mastermind, dict(draw, first=3, last=3), {'id': 'fm', 'seat': 0}))
         self.assertFalse(T.match(mastermind, dict(draw, seat=0, first=2, last=2), {'id': 'fm', 'seat': 0}))
         blood = self.one('Exquisite Blood')
-        self.assertEqual((blood.event, blood.scope, blood.effects), (T.LOSE_LIFE, T.OPPONENTS, ()))
+        self.assertEqual((blood.event, blood.scope, blood.effects[0].per), (T.LOSE_LIFE, T.OPPONENTS, 'event'))
         waste = triggers('Waste Not')
         self.assertEqual([(item.event, item.scope, item.filter.alternatives) for item in waste],
                          [(T.DISCARD, T.OPPONENTS, (('creature',),)), (T.DISCARD, T.OPPONENTS, (('land',),)),

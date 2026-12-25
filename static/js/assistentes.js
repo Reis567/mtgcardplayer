@@ -1245,7 +1245,7 @@ const AS = (function () {
         if (!isNow(item) || item.modes || item.hit === 2 || item.cond || item.check) return false;
         if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
         if (!applyLabel(item) || reminderTargets(item) === null) return false;
-        if ((item.fx || []).some(picks)) return false;
+        if (item.ask || (item.fx || []).some(effect => picks(effect) && !effect.card)) return false;
         if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
         return !wouldDie(item);
     }
@@ -1348,6 +1348,8 @@ const AS = (function () {
         return `${head('', '', '<span>Só você vê. A mesa nunca aplica sozinha.</span>')}<div class="ap-body">${body}${help(key)}</div>`;
     }
 
+    let lastSend = null;
+
     function applyReminder(id) {
         const item = reminders().find(entry => entry.id === id);
         if (!item || !online()) return;
@@ -1360,6 +1362,7 @@ const AS = (function () {
             if (box) box.error = '';
             // depois de aplicado, a tela abre o que e dela: busca, vidência, proliferar
             remAfter[id] = { name: item.name, fx: (item.fx || []).filter(effect => effect.client) };
+            lastSend = lethalOk ? null : send;
             sendAction('reminder_apply', data);
         };
         if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
@@ -1414,6 +1417,15 @@ const AS = (function () {
             if (box && box.kind === 'tray') paint();
         }
         if (result.success || result.code === 'duplicate') return;
+        if (result.code === 'lethal' && lastSend) {
+            // a conta era da mesa ("1 de vida para cada..."): so o servidor sabia que chegava a zero
+            const again = lastSend;
+            lastSend = null;
+            asking = true;
+            askConfirm('Ficar sem vida?', 'Este efeito tira o resto da sua vida: você sai da partida.', 'Aplicar assim mesmo', true)
+                .then(sure => { setTimeout(() => { asking = false; }, 0); if (sure) again(true); });
+            return;
+        }
         if (box && box.kind === 'tray') {
             box.error = result.error || 'Não foi possível aplicar.';
             paint();

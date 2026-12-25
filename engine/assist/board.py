@@ -398,6 +398,28 @@ def pump_targets(game, game_player, effect, source):
         game_id=game.id, zone='battlefield', id__in=[item for item in ids if item]))
 
 
+def measure(game, game_player, per, source=None):
+    """Quantos ha agora do que um efeito conta (Effect.per). None: a mesa nao sabe."""
+    from game.models import GameObject
+    kind, _, what = (per or '').partition(':')
+    if kind == 'field':
+        return len(aim_choices(game, game_player, E.Effect('count', 1, aim=what), source, limit=None))
+    if kind == 'counter':
+        if source is None:
+            return None
+        saved = GameObject.objects.filter(id=source.id, zone='battlefield').values_list('counters', flat=True).first()
+        return None if saved is None else int(saved.get(what) or 0)
+    if kind == 'hand':
+        return GameObject.objects.filter(game_id=game.id, owner=game_player, zone='hand').count()
+    if kind == 'grave':
+        cards = GameObject.objects.filter(game_id=game.id, owner=game_player, zone='graveyard', is_token=False).select_related('card')
+        if not what:
+            return cards.count()
+        aim = AIM.read_aim('target %s card from your graveyard' % what)
+        return None if aim is None else sum(AIM.fits(aim, AIM.make_facts(face(obj)['type_line'])) for obj in cards)
+    return None
+
+
 def ask_reminder(game, seat, asker, obj, said, effect, source_name):
     """Pedido para o dono de uma carta: outro jogador escolheu ela como alvo, e so ele mexe nela."""
     info = face(obj)
@@ -457,9 +479,31 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     module = 'triggers' if mine.get('triggers') else ('counters' if mine.get('counters') and trigger.counters_only else '')
     if not module:
         return None
+    amount = extra.pop('amount', None)
+    subject = extra.pop('subject', None)       # (id, nome) da carta do acontecimento
+
+    def entry(effect):
+        """O efeito como o lembrete guarda: com a quantidade e a carta do acontecimento ja no lugar."""
+        out = effect.as_dict()
+        if effect.per == 'event' and amount:
+            out['amount'] = min(999, effect.amount * int(amount))
+            out.pop('per')
+        if effect.aim == E.THAT_CARD and subject:
+            out.update(card=str(subject[0]), said=E.describe_on(effect, subject[1]))
+        return out
+
+    def entries(effects):
+        found = [entry(effect) for effect in effects]
+        lost = any(item.get('per') == 'event' or item.get('aim') == E.THAT_CARD and not item.get('card') for item in found)
+        return [] if lost else found
+    fixed = [effect for effects in (trigger.effects, *(read['effects'] for _, read in trigger.modes)) for effect in effects]
+    if any(effect.per == 'event' for effect in fixed):
+        tag = '%s|%s' % (tag, amount)
+    if subject and any(effect.aim == E.THAT_CARD for effect in fixed):
+        tag = '%s|%s' % (tag, subject[0])      # um lembrete por carta: "it" nao se junta com a de outra
     names_player = any(effect.who == E.THAT_PLAYER for effect in trigger.effects) or any(
         effect.who == E.THAT_PLAYER for _, read in trigger.modes for effect in read['effects'])
-    modes = [{'text': said, 'fx': [effect.as_dict() for effect in read['effects']], 'cond': read['conditional'],
+    modes = [{'text': said, 'fx': entries(read['effects']), 'cond': read['conditional'],
               'notes': list(read['notes'])} for said, read in trigger.modes]
     ev = extra.pop('ev', None)
     if (names_player or extra.get('hit') is not None) and ev is not None:
@@ -468,7 +512,7 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
         extra['ev'] = int(ev)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
-        fx=[effect.as_dict() for effect in trigger.effects], cond=trigger.conditional, check=trigger.check,
+        fx=entries(trigger.effects), cond=trigger.conditional, check=trigger.check,
         notes=list(trigger.notes), modes=modes,
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
@@ -611,7 +655,7 @@ def event_reminders(game, events, seat_flags):
                     continue
                 stable = trigger.once
                 tag = kind
-                extra = {}
+                extra = {'amount': event.get('amount'), 'subject': (event['id'], name or 'essa carta') if event.get('id') else None}
                 happened = who
                 if trigger.event in T.HIT_EVENTS:
                     # dano de combate a um jogador. Contra o bot o servidor sabe quem conectou (sure);
@@ -955,7 +999,7 @@ def _combat_events(action, data, ctx, game, game_player, result=None):
                     events.append(dict(source, kind='hit', sure=True))
     for seat, life in GamePlayer.objects.filter(game_id=game.id).values_list('seat_position', 'life'):
         if seat in ctx['lives'] and life > ctx['lives'][seat]:
-            events.append({'kind': 'gain_life', 'seat': seat})
+            events.append({'kind': 'gain_life', 'seat': seat, 'amount': life - ctx['lives'][seat]})
         elif seat in ctx['lives'] and life < ctx['lives'][seat]:
             events.append({'kind': 'lose_life', 'seat': seat, 'amount': ctx['lives'][seat] - life})
     for object_id, old in before_field.items():
@@ -999,7 +1043,7 @@ def after(action, data, result, ctx, game, game_player):
         return game, [{'kind': 'draw', 'seat': seat, 'count': 1}], False
     if action == 'change_life':
         if ctx and isinstance(result.get('new_life'), int) and result['new_life'] > ctx['life']:
-            events.append({'kind': 'gain_life', 'seat': ctx['seat']})
+            events.append({'kind': 'gain_life', 'seat': ctx['seat'], 'amount': result['new_life'] - ctx['life']})
         elif ctx and isinstance(result.get('new_life'), int) and result['new_life'] < ctx['life']:
             events.append({'kind': 'lose_life', 'seat': ctx['seat'], 'amount': ctx['life'] - result['new_life']})
         return game, events, False
@@ -1025,6 +1069,8 @@ def after(action, data, result, ctx, game, game_player):
                                               zone='battlefield').select_related('card', 'controller'))
         for obj in made:
             info = face(obj)
+            if info['type_line'] == 'Emblem':
+                continue      # emblema nao e permanente: nada "entrou no campo"
             events.append({'kind': 'enters', 'seat': obj.controller.seat_position, 'id': str(obj.id),
                            'name': info['name'], 'thing': thing(obj, info)})
         return game, events, False
@@ -1089,4 +1135,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'aim_choices', 'pump_targets', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
+           'aim_choices', 'measure', 'pump_targets', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']

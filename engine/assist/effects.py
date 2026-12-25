@@ -61,7 +61,9 @@ BLINK = 'blink'          # exila e devolve na hora
 SAC_SELF = 'sac_self'    # sacrifica a propria permanente
 PUMP = 'pump'            # ate o fim do turno: `size` ("+2/+0") e palavras (`words`). word: 'self', 'host' (a criatura
                          # encantada ou equipada), 'all' (todas as que casam com `aim`) ou '' (a escolhida)
-AIMED = (DESTROY, EXILE, BOUNCE, TAP, UNTAP, COUNTER_ON, HIT, RECUR, BLINK, PUMP)
+COPY = 'copy'            # `amount` fichas de copia: word='self' (esta permanente) ou a carta escolhida
+THAT_CARD = 'that card'  # `aim` de quem ja esta decidido: a carta do acontecimento ("whenever a creature enters, put a counter on it")
+AIMED = (COPY, DESTROY, EXILE, BOUNCE, TAP, UNTAP, COUNTER_ON, HIT, RECUR, BLINK, PUMP)
 ANY_CARD = 'target creature, planeswalker, or battle'   # a parte de "any target" que e carta
 CLIENT_KINDS = (SCRY, PROLIFERATE, SEARCH)
 HAND_KINDS = (DISCARD,)
@@ -83,7 +85,8 @@ class Effect:
     most: int = -1           # SEARCH: valor de mana maximo da carta buscada (-1 = o texto nao limita)
     aim: str = ''            # texto do alvo que e uma carta ("target creature you control")
     size: str = ''           # PUMP: "+2/+0"
-    words: tuple = ()        # PUMP: palavras-chave ganhas, em ingles
+    words: tuple = ()        # PUMP: palavras-chave ganhas, em ingles; COPY: 'haste', 'nonlegendary'
+    per: str = ''            # `amount` vale para cada um destes, contados pela mesa na hora (ver read_per)
 
     def as_dict(self):
         out = {'kind': self.kind, 'amount': self.amount}
@@ -109,12 +112,14 @@ class Effect:
             out['size'] = self.size
         if self.words:
             out['words'] = list(self.words)
+        if self.per:
+            out['per'] = self.per
         return out
 
     @property
     def picks(self):
         """O jogador escolhe uma carta para este efeito? ("creatures you control get..." vale para todas)"""
-        return bool(self.aim) and self.word != 'all'
+        return bool(self.aim) and self.word != 'all' and self.aim != THAT_CARD
 
     @classmethod
     def from_dict(cls, raw):
@@ -133,7 +138,8 @@ class Effect:
                    tuple(sorted((str(key), value) for key, value in token.items())), str(raw.get('who') or ''),
                    str(raw.get('dest') or ''), raw['most'] if isinstance(raw.get('most'), int) else -1,
                    str(raw.get('aim') or ''), str(raw.get('size') or ''),
-                   tuple(str(word) for word in raw.get('words') or () if isinstance(raw.get('words'), (list, tuple))))
+                   tuple(str(word) for word in raw.get('words') or () if isinstance(raw.get('words'), (list, tuple))),
+                   str(raw.get('per') or ''))
 
 
 def _n(match, group=1):
@@ -156,11 +162,26 @@ NAMED_TOKENS = {
 _COLOR_LETTERS = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G', 'colorless': 'C'}
 _COLORS = r'colorless|(?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))*'
 _TOKEN_KEYWORD = (r'(?:flying|haste|trample|vigilance|lifelink|deathtouch|reach|menace|defender|first strike|'
-                  r'double strike|hexproof|indestructible|flash|prowess)')
-_TOKEN_NAMED = re.compile(r'(?i:create) (%s) (tapped )?(%s) tokens?' % (NUMBER, '|'.join(NAMED_TOKENS)))
+                  r'double strike|hexproof|indestructible|flash|prowess|changeling|decayed|islandwalk|toxic \d+)')
+_TOKEN_TEXT = r'"([^"]+)"'
+_TOKEN_NAMED = re.compile(r'(?i:(?:you )?create) (%s) (tapped )?(%s) tokens?' % (NUMBER, '|'.join(NAMED_TOKENS)))
 _TOKEN_CREATURE = re.compile(
-    r"(?i:create) (%s) (tapped )?(\d+)/(\d+) (%s) ((?:[A-Z][A-Za-z'-]+ )+?)((?:artifact |enchantment )*)creature tokens?"
-    r'(?: with (%s(?:, %s)*(?:,? and %s)?))?' % (NUMBER, _COLORS, _TOKEN_KEYWORD, _TOKEN_KEYWORD, _TOKEN_KEYWORD))
+    r"(?i:(?:you )?create) (%s) (tapped )?(\d+)/(\d+) (%s) ((?:[A-Z][A-Za-z'-]+ )+?)((?:artifact |enchantment )*)creature tokens?"
+    r"(?: named ([A-Z][A-Za-z' ~-]+?))?"
+    r'(?: with (?:(%s(?:, %s)*(?:,? and %s)?)(?: and %s)?|%s))?' % (
+        NUMBER, _COLORS, _TOKEN_KEYWORD, _TOKEN_KEYWORD, _TOKEN_KEYWORD, _TOKEN_TEXT, _TOKEN_TEXT))
+_TOKEN_HAS = re.compile(r'(?:It has|They have) %s' % _TOKEN_TEXT)
+_EMBLEM = re.compile(r'you get an emblem with %s' % _TOKEN_TEXT, re.I)
+
+
+def _token_text(text):
+    """O texto entre aspas, com a ficha no lugar do ~ ('~ can't block.' -> 'This token can't block.')."""
+    text = re.sub(r'^~|(?<=[.] )~', 'This token', (text or '').strip())
+    return text.replace('~', 'this token')
+
+
+def _emblem(match):
+    return Effect(TOKEN, 1, word='emblem', token=_token('Emblema', 'Emblem', colors='C', abilities=match.group(1), row='enchantments'))
 
 
 def _token(name, type_line, power='', toughness='', colors='', abilities='', tapped=False, row='creatures'):
@@ -178,7 +199,7 @@ def _named_token(match):
 
 
 def _creature_token(match):
-    count, tapped, power, toughness, colors, species, extra, keywords = match.groups()
+    count, tapped, power, toughness, colors, species, extra, named, keywords, said, only = match.groups()
     species = species.strip()
     letters = ''.join(_COLOR_LETTERS[word] for word in colors.split(' and '))
     kinds = ''.join(word.capitalize() + ' ' for word in extra.split())
@@ -187,20 +208,24 @@ def _creature_token(match):
         words = [word.strip() for word in re.split(r',? and |, ', keywords) if word.strip()]
         abilities = ', '.join(words)
         abilities = abilities[:1].upper() + abilities[1:]
+    if said or only:
+        abilities = '\n'.join(part for part in (abilities, _token_text(said or only)) if part)
     return Effect(TOKEN, number(count), token=_token(
-        species, '%sCreature Token \u2014 %s' % (kinds, species), power, toughness, letters, abilities, tapped))
+        (named or species), '%sCreature Token \u2014 %s' % (kinds, species), power, toughness, letters, abilities, tapped))
 
 
 def token_label(effect):
     """'2 fichas Treasure', 'ficha Zombie 2/2 (virada)'."""
     token = dict(effect.token)
+    if effect.word == 'emblem':
+        return 'o emblema \u201c%s\u201d' % token.get('token_abilities', '')
     size = ' %s/%s' % (token['token_power'], token['token_toughness']) if token.get('token_power') != '' else ''
     many = effect.amount != 1
     tapped = (' (viradas)' if many else ' (virada)') if token.get('is_tapped') else ''
     return '%s %s%s%s' % ('%d fichas' % effect.amount if many else 'ficha', token.get('token_name', ''), size, tapped)
 
 
-_ENERGY = re.compile(r'you get ((?:\{E\})+)', re.I)
+_ENERGY = re.compile(r'(?:you )?get ((?:\{E\})+)', re.I)
 # Busca na biblioteca: so a frase inteira, com o destino dito ("put it onto the battlefield tapped, then shuffle")
 _SEARCH_KINDS = {
     'basic land': 'terreno básico', 'land': 'terreno', 'creature': 'criatura', 'artifact': 'artefato',
@@ -332,6 +357,24 @@ def _pump_many(match):
     return Effect(PUMP, 1, word='all', aim=aim, size=size, words=words)
 
 
+# "Create a token that's a copy of target creature you control, except it has haste"
+_COPY_BUT = (r"(?:, except (?:it|the token|the tokens|they) ((?:isn't|aren't) legendary(?: and (?:has|have) haste)?|(?:has|have) haste|"
+             r"(?:isn't|aren't) legendary, and (?:has|have) haste))?")
+_COPY = re.compile(r"(?:you )?create (%s) tokens? (?:that's a copy|that are copies) of %s%s" % (NUMBER, _AT, _COPY_BUT), re.I)
+
+
+def _copy_words(said):
+    said = said or ''
+    return (('nonlegendary',) if 'legendary' in said else ()) + (('haste',) if 'haste' in said else ())
+
+
+def _copy(match):
+    made = _aimed(COPY, group=2, amount=_n)(match)
+    if made is None or read_aim(made.aim).zone != 'battlefield':
+        return None      # a mesa so copia o que esta no campo
+    return replace(made, words=_copy_words(match.group(3)))
+
+
 _RECUR_DEST = {'to your hand': 'hand', 'to the battlefield': 'battlefield', 'to the battlefield tapped': 'tapped',
                'on top of your library': 'top', 'on the bottom of your library': 'bottom'}
 
@@ -371,6 +414,10 @@ def _patterns(target):
          lambda m: next((replace(made, words=('regenerate',)) for made in (_pump('aim')(m),) if made), None)),
         (re.compile(r'%s %s' % (_MANY, _GETS), re.I), _pump_many),
         (_TOKEN_NAMED, _named_token),
+        (_EMBLEM, _emblem),
+        (_COPY, _copy),
+        (re.compile(r"(?:you )?create (%s) tokens? (?:that's a copy|that are copies) of %s%s" % (NUMBER, target, _COPY_BUT), re.I),
+         lambda m: Effect(COPY, _n(m), word='self', words=_copy_words(m.group(2)))),
         (_TOKEN_CREATURE, _creature_token),
         (re.compile(r'investigate', re.I),
          lambda m: Effect(TOKEN, 1, token=_token('Clue', 'Artifact Token \u2014 Clue', colors='C',
@@ -413,6 +460,19 @@ def _patterns(target):
     )
 
 
+_THAT = r'(?:it|that creature|that permanent|that artifact|that land|that token)'
+# "it" / "that creature" quando o gatilho e de OUTRA carta e ela e uma so ("whenever another creature enters")
+_THAT_CARD = (
+    (re.compile(r'put (%s) %s counters? on %s' % (NUMBER, COUNTER_KIND, _THAT), re.I),
+     lambda m: Effect(COUNTER_ON, _n(m), counter=m.group(2).lower(), aim=THAT_CARD)),
+    (re.compile(r'%s %s' % (_THAT, _GETS), re.I),
+     lambda m: Effect(PUMP, 1, aim=THAT_CARD, size=_gains(m)[0], words=_gains(m)[1])),
+    (re.compile(r"%s can't be blocked this turn" % _THAT, re.I), lambda m: Effect(PUMP, 1, aim=THAT_CARD, words=('unblockable',))),
+    (re.compile(r'untap %s' % _THAT, re.I), lambda m: Effect(UNTAP, 1, aim=THAT_CARD)),
+    (re.compile(r'tap %s' % _THAT, re.I), lambda m: Effect(TAP, 1, aim=THAT_CARD)),
+    (re.compile(r"(?:you )?create (%s) tokens? (?:that's a copy|that are copies) of %s%s" % (NUMBER, _THAT, _COPY_BUT), re.I),
+     lambda m: Effect(COPY, _n(m), aim=THAT_CARD, words=_copy_words(m.group(2)))),
+)
 _PATTERNS = _patterns('~')
 # "put a +1/+1 counter on it": so quando quem chama garante que "it" e a propria permanente
 # (gatilho da propria carta). Em "whenever another creature enters, put a counter on it" nao e.
@@ -456,6 +516,14 @@ _MAY = re.compile(r'^you may ', re.I)
 _IF = re.compile(r'^if [^,]+, ', re.I)
 
 
+_COPY_NOTES = (
+    (re.compile(r'(?:Sacrifice|Exile) (?:it|that token|the token|them) at the beginning of the next end step', re.I),
+     'no fim do turno, com você: tirar a ficha do campo, como o texto manda'),
+    (re.compile(r'(?:It|That token|The token) gains haste(?: until end of turn)?', re.I), 'a ficha tem ímpeto'),
+)
+_COPY_WORDS = {'haste': 'a ficha tem ímpeto', 'nonlegendary': 'a ficha não é lendária'}
+
+
 # "You may pay {2}. If you do, draw a card": a mesa nao paga; o efeito vira condicional, com o que fazer antes
 _FIRST = re.compile(r'You may ((?:pay|discard|sacrifice|exile|tap) [^.]+)', re.I)
 _IF_YOU_DO = re.compile(r'(?:If|When) you do, ', re.I)
@@ -475,14 +543,15 @@ def _first_label(said):
     return '\u201c%s\u201d' % said
 
 
-def _one(clause, it_is_self=False, that_player=False):
-    """Uma oracao -> Effect ou None."""
+def _one(clause, it='', that_player=False):
+    """Uma oracao -> Effect ou None. it: quem e "it" ('self', 'card' = a carta do acontecimento, '' = nao se sabe)."""
     clause = clause.strip()
     optional = False
     if _MAY.match(clause):
         optional = True
         clause = _MAY.sub('', clause)
-    for pattern, build in (_PATTERNS_IT if it_is_self else _PATTERNS) + (_THAT_PLAYER if that_player else ()):
+    for pattern, build in (_PATTERNS_IT if it == 'self' else _PATTERNS) + (_THAT_CARD if it == 'card' else ()) \
+            + (_THAT_PLAYER if that_player else ()):
         match = pattern.fullmatch(clause)
         if match:
             effect = build(match)
@@ -505,27 +574,147 @@ def _one(clause, it_is_self=False, that_player=False):
     return None
 
 
-def _takes_it(effects):
-    """Depois de um alvo, de uma ficha ou de uma carta buscada, "it" e essa carta, nao mais a propria permanente."""
-    return any(effect.aim or effect.who or effect.word == 'host' or effect.kind in (TOKEN, SEARCH, EXILE_TOP) for effect in effects)
+_ON_SELF = (COUNTER, UNTAP_SELF, TRANSFORM, LEVEL)
+
+
+def _it_after(effects, it):
+    """Quem e "it" depois destes efeitos. Um alvo, uma ficha ou uma carta buscada tomam o lugar; a frase que
+    acabou de falar da propria permanente ("put a counter on ~ and it...") a poe no lugar."""
+    for effect in effects:
+        if effect.aim == THAT_CARD:
+            it = 'card'
+        elif effect.aim or effect.who or effect.word == 'host' or effect.kind in (TOKEN, COPY, SEARCH, EXILE_TOP):
+            it = ''
+        elif effect.kind in _ON_SELF or effect.word == 'self':
+            it = 'self'
+    return it
+
+
+# ---------------------------------------------------------------- contas da mesa
+_PER_FIELD = re.compile(r'(other )?([A-Za-z -]+?) you control')
+_PER_GRAVE = re.compile(r'(?:(creature|land|artifact|enchantment|instant|sorcery|permanent) )?cards? in your graveyard')
+_PER_COUNTER = re.compile(r'%s counters? on ~' % COUNTER_KIND)
+
+
+def read_per(text, many=False):
+    """"creature you control" -> 'field:target creature you control'; None se a mesa nao sabe contar.
+
+    many: veio de "the number of ..." (plural). Poder, devocao, dano causado e o que "ja aconteceu neste
+    turno" ficam de fora: a mesa nao tem certeza do numero."""
+    text = (text or '').strip()
+    if re.fullmatch(r'cards? in your hand', text):
+        return 'hand'
+    match = _PER_GRAVE.fullmatch(text)
+    if match:
+        return 'grave:' + (match.group(1) or '')
+    match = _PER_COUNTER.fullmatch(text)
+    if match:
+        return 'counter:' + match.group(1).lower()
+    match = _PER_FIELD.fullmatch(text)
+    if match:
+        what = match.group(2)
+        if what in ('token', 'tokens'):
+            what = 'token permanent'
+        elif many:
+            words = what.split(' ')
+            words[-1] = _PLURALS.get(words[-1], words[-1][:-1] if words[-1].endswith('s') else words[-1])
+            what = ' '.join(words)
+        aim = '%starget %s you control' % ('another ' if match.group(1) else '', what)
+        return 'field:' + aim if read_aim(aim) is not None else None
+    return None
+
+
+def per_label(per):
+    """'para cada criatura que você controla'."""
+    kind, _, what = per.partition(':')
+    if kind == 'hand':
+        return 'para cada carta na sua mão'
+    if kind == 'grave':
+        said = _SEARCH_KINDS.get(what, {'permanent': 'permanente'}.get(what, ''))
+        return 'para cada carta%s no seu cemitério' % (' de ' + said if said else '')
+    if kind == 'counter':
+        return 'para cada marcador %s nesta permanente' % counter_name(what)
+    if kind == 'field':
+        return 'para cada ' + aim_label(what)
+    return 'para cada ponto de vida ganho ou perdido'
+
+
+# o que "para cada" sabe multiplicar
+_SCALES = (DRAW, GAIN, LOSE, MILL, OPP_LOSE, PLAYER_LOSE, PLAYER_GAIN, TOKEN, COUNTER, COUNTER_ON, COUNTER_EACH, HIT, PUMP, EXILE_TOP)
+_WHERE_X = re.compile(r'(.*(?<![{A-Za-z])X(?![}A-Za-z]).*?),? where X is the number of (.+)', re.S)
+_FOR_EACH = re.compile(r'(.+?) for each (.+)', re.S)
+_EQUAL = re.compile(r'(.*\b)(?:(cards)|life|(damage)) equal to the number of ([^,]+?)((?: to | and |, then ).+)?', re.S)
+_DOUBLE = re.compile(r'double the number of %s counters on (~|it)' % COUNTER_KIND, re.I)
+_THAT_MUCH = re.compile(r'\bthat (?:much (life)|many (cards))\b')
+
+
+def _scaled(sentence, it, that_player, event_amount):
+    """Frase com quantidade contada na mesa -> lista de Effect com `per`, ou None."""
+    match = _DOUBLE.fullmatch(sentence)
+    if match:
+        counter = match.group(1).lower()
+        return [Effect(COUNTER, 1, counter=counter, per='counter:' + counter)] if match.group(2) == '~' or it == 'self' else None
+    match = _WHERE_X.fullmatch(sentence)
+    if match:
+        per = read_per(match.group(2), many=True)
+        texts = [re.sub(r'(?<![{A-Za-z])X(?![}A-Za-z])', value, match.group(1)) for value in ('1', '2')]
+    elif event_amount and _THAT_MUCH.search(sentence):
+        per = 'event'
+        texts = [_THAT_MUCH.sub(lambda m: '%s %s' % (value, m.group(1) or m.group(2)), sentence) for value in ('1', '2')]
+    elif _EQUAL.fullmatch(sentence):
+        match = _EQUAL.fullmatch(sentence)
+        per = read_per(match.group(4), many=True)
+        noun = 'cards' if match.group(2) else 'damage' if match.group(3) else 'life'
+        texts = ['%s%s %s%s' % (match.group(1), value, noun, match.group(5) or '') for value in ('1', '2')]
+    elif _FOR_EACH.fullmatch(sentence):
+        match = _FOR_EACH.fullmatch(sentence)
+        # "Put a counter on ~, then draw a card for each...": a conta e so da ultima parte
+        head, then, last = match.group(1).rpartition(', then ')
+        before = _clauses(head, it, that_player) if then else []
+        made = _one(last, _it_after(before or [], it), that_player)
+        what = re.sub(r' on it$', ' on ~', match.group(2)) if _it_after((before or []) + [made] if made else [], it) == 'self' \
+            else match.group(2)
+        per = read_per(what)
+        if before is None or made is None or per is None or made.kind not in _SCALES or made.word == 'emblem':
+            return None
+        return before + [replace(made, per=per)]
+    else:
+        return None
+    if per is None:
+        return None
+    one, two = (_clauses(text, it, that_player) for text in texts)
+    if not one or not two or len(one) != len(two) or one == two:
+        return None
+    out = []
+    for single, double in zip(one, two):
+        if single == double:
+            out.append(single)
+        elif single.kind in _SCALES and (replace(double, amount=1) == single or single.kind == PUMP and single.size):
+            out.append(replace(single, per=per))      # so a quantidade muda com X
+        else:
+            return None
+    return out
 
 
 _UNTIL_FIRST = re.compile(r'Until end of turn, ([^"]+)', re.I)
 
 
-def _clauses(sentence, it_is_self=False, that_player=False):
+def _clauses(sentence, it='', that_player=False, event_amount=False):
     """Uma frase -> lista de Effect, ou None se algum pedaco nao for conhecido."""
     first = _UNTIL_FIRST.fullmatch(sentence)
     if first:
         sentence = first.group(1) + ' until end of turn'
-    whole = _one(sentence, it_is_self, that_player)
+    whole = _one(sentence, it, that_player)
     if whole is not None:
         return [whole]
+    scaled = _scaled(sentence, it, that_player, event_amount)
+    if scaled is not None:
+        return scaled
     # "search your library for a basic Swamp, Mountain, or Forest card, ..., then shuffle and you gain 1 life":
     # os dois lados do "and" inteiros, para a virgula de dentro de um deles nao atrapalhar
     for cut in re.finditer(r',? and ', sentence):
-        left = _one(sentence[:cut.start()], it_is_self, that_player)
-        right = left and _one(sentence[cut.end():], it_is_self and not _takes_it([left]), that_player)
+        left = _one(sentence[:cut.start()], it, that_player)
+        right = left and _one(sentence[cut.end():], _it_after([left], it), that_player)
         if right:
             return [left, right]
     parts = [part for part in _AND.split(sentence) if part.strip()]
@@ -533,20 +722,23 @@ def _clauses(sentence, it_is_self=False, that_player=False):
         return None
     found = []
     for part in parts:
-        item = _one(part, it_is_self and not _takes_it(found), that_player)
+        item = _one(part, _it_after(found, it), that_player)
         if item is None:
             return None
         found.append(item)
     return found
 
 
-def read(text, it_is_self=False, that_player=False):
+def read(text, it_is_self=False, that_player=False, it_is_card=False, event_amount=False):
     """Texto de um efeito -> {'effects': [Effect], 'notes': [avisos de quando usar], 'conditional': bool}.
 
     'effects' vazio: o texto nao e so de efeitos simples; nada e oferecido para aplicar.
     it_is_self: "it" no texto e a propria permanente (gatilho de "quando esta carta...").
     that_player: "that player" no texto e o jogador do acontecimento que disparou o gatilho.
+    it_is_card: "it" (ou "that creature") e a carta do acontecimento, uma so.
+    event_amount: o acontecimento tem quantidade ("you gain that much life").
     """
+    it = 'self' if it_is_self else 'card' if it_is_card else ''
     effects = []
     notes = []
     conditional = False
@@ -566,6 +758,17 @@ def read(text, it_is_self=False, that_player=False):
             if play:
                 notes.append(play)
                 continue
+        if effects and effects[-1].kind == TOKEN and _TOKEN_HAS.fullmatch(sentence):
+            token = dict(effects[-1].token)
+            more = _token_text(_TOKEN_HAS.fullmatch(sentence).group(1))
+            token['token_abilities'] = '\n'.join(part for part in (token['token_abilities'], more) if part)
+            effects[-1] = replace(effects[-1], token=tuple(sorted(token.items())))
+            continue
+        if effects and effects[-1].kind == COPY:
+            after = next((label for pattern, label in _COPY_NOTES if pattern.fullmatch(sentence)), None)
+            if after:
+                notes.append(after)
+                continue
         if first or _IF_YOU_DO.match(sentence):
             if not _IF_YOU_DO.match(sentence) or not (first or effects):
                 known = False
@@ -576,7 +779,7 @@ def read(text, it_is_self=False, that_player=False):
                 notes.append('antes, com você: %s' % first)
             first = ''
             sentence = sentence[:1].upper() + sentence[1:]
-        elif _FIRST.fullmatch(sentence) and _clauses(sentence, it_is_self, that_player) is None:
+        elif _FIRST.fullmatch(sentence) and _clauses(sentence, it, that_player) is None:
             first = _first_label(_FIRST.fullmatch(sentence).group(1))
             continue
         unless = _UNLESS.fullmatch(sentence)
@@ -587,11 +790,12 @@ def read(text, it_is_self=False, that_player=False):
         if position == 0 and _IF.match(sentence):
             conditional = True
             sentence = _IF.sub('', sentence)
-        found = _clauses(sentence, it_is_self and not _takes_it(effects), that_player) if known else None
+        found = _clauses(sentence, _it_after(effects, it), that_player, event_amount) if known else None
         if found is None:
             known = False
             continue
         effects.extend(found)
+        notes.extend(_COPY_WORDS[word] for effect in found if effect.kind == COPY for word in effect.words)
     if first:
         known = False
     if not known or not effects or all(effect.kind in HAND_KINDS for effect in effects):
@@ -605,6 +809,7 @@ def read(text, it_is_self=False, that_player=False):
 _RECUR_TO = {'hand': 'voltar %s para a mão', 'battlefield': 'pôr %s no campo', 'tapped': 'pôr %s no campo, virado',
              'top': 'pôr %s no topo da biblioteca', 'bottom': 'pôr %s no fundo da biblioteca'}
 _VERBS = {
+    COPY: lambda effect: 'criar uma ficha que é cópia de %s' if effect.amount == 1 else 'criar ' + str(effect.amount) + ' fichas que são cópias de %s',
     DESTROY: lambda effect: 'destruir %s',
     EXILE: lambda effect: 'exilar %s até esta permanente sair do campo' if effect.word == 'until' else 'exilar %s',
     BOUNCE: lambda effect: 'devolver %s para a mão do dono',
@@ -622,7 +827,7 @@ _VERBS = {
 def gain_text(effect):
     """'recebe +2/+0 e ganha atropelar', 'não pode ser bloqueada'."""
     words = [KEYWORDS.get(word, word) for word in effect.words if word not in _STATES]
-    said = ['recebe ' + effect.size] if effect.size else []
+    said = ['recebe %s%s' % (effect.size, ' ' + per_label(effect.per) if effect.per else '')] if effect.size else []
     if words:
         said.append('ganha ' + ', '.join(words[:-1]) + (' e ' if len(words) > 1 else '') + words[-1])
     said += [KEYWORDS[word] for word in effect.words if word in _STATES]
@@ -642,6 +847,8 @@ def _pump_where(effect):
 
 def describe_on(effect, name):
     """O efeito com a carta ja escolhida: 'destruir Sol Ring'."""
+    if effect.per and effect.kind != PUMP:
+        return '%s %s' % (describe_on(replace(effect, per=''), name), per_label(effect.per))
     if effect.kind == PLAYER_LOSE:
         return 'causar %d de dano em %s' % (effect.amount, name)
     return (_VERBS[effect.kind](effect) % name) if effect.kind in _VERBS else describe(effect)
@@ -679,9 +886,22 @@ def with_x(text, x):
     return re.sub(r'(?<![{A-Za-z])X(?![}A-Za-z])', str(int(x)), text)
 
 
+def _glue(text):
+    for loose, right in ((' em o alvo', ' no alvo'), (' de o alvo', ' do alvo'), (' em essa', ' nessa'), (' de essa', ' dessa'),
+                         (' de esta', ' desta')):
+        text = text.replace(loose, right)
+    return text
+
+
 def describe(effect):
     """O efeito em portugues, para o botao e para o registro."""
+    if effect.per and effect.kind != PUMP:
+        return '%s %s' % (describe(replace(effect, per='')), per_label(effect.per))
+    if effect.aim == THAT_CARD:
+        return _glue(describe_on(effect, 'essa carta'))
     amount = abs(effect.amount)
+    if effect.kind == COPY and effect.word == 'self':
+        return _glue(describe_on(effect, 'esta permanente'))
     if effect.kind == DRAW:
         return 'comprar %d carta%s' % (amount, '' if amount == 1 else 's')
     if effect.kind == GAIN:
@@ -741,7 +961,7 @@ def describe(effect):
     if effect.kind == PUMP and effect.word:
         return _VERBS[PUMP](effect) % _pump_where(effect)
     if effect.kind in AIMED:
-        return (_VERBS[effect.kind](effect) % ('o alvo (%s)' % aim_label(effect.aim))).replace(' em o alvo', ' no alvo')
+        return _glue(_VERBS[effect.kind](effect) % ('o alvo (%s)' % aim_label(effect.aim)))
     if effect.kind in (PLAYER_LOSE, PLAYER_GAIN):
         whom = {ANY_PLAYER: 'um jogador', OPPONENT: 'um oponente', ANY_TARGET: 'qualquer alvo',
                 THAT_PLAYER: 'aquele jogador'}.get(effect.who, 'um jogador')
@@ -754,6 +974,12 @@ def describe(effect):
         name = {'energy': 'de energia', 'experience': 'de experiência'}.get(effect.word, effect.word)
         return 'ganhar %d marcador%s %s' % (amount, '' if amount == 1 else 'es', name)
     return ''
+
+
+def needs_field(effect):
+    """O efeito mexe na propria permanente (ou conta algo nela): so vale com ela no campo."""
+    return effect.kind in _ON_SELF + (SAC_SELF,) or effect.word in ('self', 'host') and effect.kind in (PUMP, COPY) \
+        or effect.per.startswith('counter:')
 
 
 def player_choices(who, seat, players, event_seat=None):
@@ -788,7 +1014,7 @@ def counter_name(kind):
     return COUNTER_NAMES.get(kind, kind)
 
 
-__all__ = ['SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
+__all__ = ['COPY', 'THAT_CARD', 'needs_field', 'per_label', 'read_per', 'SAC_SELF', 'read_modes', 'with_x', 'PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
            'Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',

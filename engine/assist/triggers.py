@@ -464,6 +464,10 @@ def _each_main(match):
 # "put a counter on it": so nestes acontecimentos "it" e com certeza a propria permanente
 _IT_IS_SELF = (ENTERS_SELF, ATTACKS_SELF, PHASE, GAIN_LIFE, DRAW, HIT_SELF, CAST_SELF, COUNTERS_SELF, TAPPED_SELF,
                UNTAPPED_SELF)
+# acontecimentos de UMA carta que nao e esta: "it" / "that creature" no efeito e ela
+_IT_IS_CARD = (ENTERS, ATTACKS, HIT, ATTACHED_ATTACKS, HIT_ATTACHED)
+# acontecimentos com quantidade: "that much life", "that many cards"
+_HAS_AMOUNT = (GAIN_LIFE, LOSE_LIFE)
 # acontecimentos que tem um jogador: "that player" no efeito e ele (quem comprou, quem levou o dano...)
 _NAMES_PLAYER = (DRAW, CAST, LOSE_LIFE, DISCARD) + HIT_EVENTS
 _REMINDER = re.compile(r'\s*\([^()]*\)')
@@ -475,6 +479,7 @@ _REMINDER = re.compile(r'\s*\([^()]*\)')
 _OFF_FIELD = re.compile(r"\bthis card\b|~ from (?:your|a|its owner's) graveyard|\bif ~ is (?:in |suspended|exiled)", re.I)
 _BOTH_PLACES = re.compile(r'\balso triggers\b', re.I)
 _FROM_FIELD = (DIES_SELF, LEAVES_SELF, GRAVE_SELF, ATTACHED_DIES)
+_GONE = (DIES_SELF, LEAVES_SELF, GRAVE_SELF, CAST_SELF)
 _NEVER_ON_FIELD = ('Instant', 'Sorcery')
 
 
@@ -504,8 +509,12 @@ def read_triggers(name, type_line, oracle_text):
                 fields = dict(fields)
                 note = fields.pop('note', None)
                 names_player = fields['event'] in _NAMES_PLAYER or (fields['event'] == PHASE and fields.get('scope') != YOU)
-                how = {'it_is_self': fields['event'] in _IT_IS_SELF, 'that_player': names_player}
+                how = {'it_is_self': fields['event'] in _IT_IS_SELF, 'that_player': names_player,
+                       'it_is_card': fields['event'] in _IT_IS_CARD and not fields.get('once'),
+                       'event_amount': fields['event'] in _HAS_AMOUNT}
                 read = E.read(effect_text, **how)
+                if fields['event'] in _GONE and any(E.needs_field(effect) for effect in read['effects']):
+                    read = dict(read, effects=[], conditional=False)     # a carta ja nao esta no campo quando dispara
                 modes = E.read_modes(effect_text, [item.text for item in every[place + 1:]], **how)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,

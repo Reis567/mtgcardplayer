@@ -4276,6 +4276,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if kind == assist_effects.PUMP:
                 pump(read, [chosen], source_name)
                 return
+            if kind == assist_effects.COPY:
+                step('copy_object', {'object_id': object_id, 'count': read.amount})
+                return
             if not can_touch(chosen, game_player):
                 holder = chosen.owner if chosen.zone == 'graveyard' else chosen.controller
                 said = assist_effects.describe_on(read, name)
@@ -4353,7 +4356,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         def apply_effect(effect, target, pick=0, source_name='Efeito'):
             kind = effect.get('kind')
-            amount = to_int(effect.get('amount'), 0, -99, 99)
+            amount = to_int(effect.get('amount'), 0, -999, 999)
+            if effect.get('per'):
+                # "for each Goblin you control": a mesa conta agora, depois do que os efeitos de antes fizeram
+                count = board.measure(game, game_player, str(effect['per']), target)
+                if count is None:
+                    raise AutopayAbort('per')
+                told.append(f"contou {count} ({assist_effects.per_label(str(effect['per']))})")
+                amount = max(-999, min(999, amount * count))
+                effect = {**effect, 'amount': amount}
+                del effect['per']
+                if kind == assist_effects.PUMP:
+                    effect['size'] = '/'.join('%+d' % (int(side) * count) for side in str(effect.get('size') or '+0/+0').split('/'))
+                elif amount == 0:
+                    return
             if effect.get('aim') and isinstance(effect.get('target'), str):
                 on_card(effect, source_name)
             elif kind == assist_effects.PUMP:
@@ -4391,7 +4407,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 wanted = effect.get('token') if isinstance(effect.get('token'), dict) else None
                 if not wanted or amount < 1:
                     raise AutopayAbort('token')
-                step('create_token', dict(wanted, count=min(amount, 20)))
+                for start in range(0, min(amount, 300), 50):
+                    step('create_token', dict(wanted, count=min(amount - start, 50)))
+            elif kind == assist_effects.COPY:
+                if target is None:
+                    raise AutopayAbort('copy')
+                step('copy_object', {'object_id': str(target.id), 'count': max(1, amount)})
             elif kind == assist_effects.LEVEL:
                 if target is None:
                     raise AutopayAbort('level')
@@ -4615,7 +4636,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 read = assist_effects.Effect.from_dict(effect) if isinstance(effect, dict) else None
                 if read is None or read.kind in skipped:
                     continue
-                if read.who or read.picks:
+                if read.who or read.picks or effect.get('card'):
                     # efeito em um jogador ou carta: o que a tela escolheu tem de ser um dos possiveis
                     chosen, may_skip = aimed_at(position, effect, read, source, {'targets': asked, 'ev': reminder.get('ev')})
                     if chosen is None and may_skip:
@@ -4635,8 +4656,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             target = my_permanent(reminder.get('obj'))
             needs_card = (assist_effects.COUNTER, assist_effects.LEVEL, assist_effects.UNTAP_SELF, assist_effects.TRANSFORM,
                           assist_effects.SAC_SELF)
+            on_itself = (assist_effects.PUMP, assist_effects.COPY)
             if target is None and (suggestion is not None or any(
-                    effect.get('kind') in needs_card or effect.get('kind') == assist_effects.PUMP and effect.get('word') in ('self', 'host')
+                    effect.get('kind') in needs_card or str(effect.get('per') or '').startswith('counter:')
+                    or effect.get('kind') in on_itself and effect.get('word') in ('self', 'host')
                     for effect in effects)):
                 return refuse('gone', 'A carta deste lembrete não está mais no seu campo.')
             amount = 0
@@ -4649,7 +4672,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 have = to_int((target.counters or {}).get(suggestion.get('counter')), 0, 0, 9999)
                 if amount < 0 and have <= 0:
                     return refuse('empty', 'Não há marcador para tirar desta carta.')
-            lost = sum(to_int(effect.get('amount'), 0, 0, 99) for effect in effects if effect.get('kind') == assist_effects.LOSE)
+            lost = drawn = 0
+            for effect in effects:
+                if effect.get('kind') == assist_effects.DRAW:
+                    drawn += to_int(effect.get('amount'), 0, 0, 999)
+                elif effect.get('kind') == assist_effects.LOSE:
+                    per = str(effect.get('per') or '')
+                    times = 1 if not per else (board.measure(game, game_player, per, target) or 0) + (drawn if per == 'hand' else 0)
+                    lost += to_int(effect.get('amount'), 0, 0, 999) * times
             if lost and game_player.life - lost <= 0 and data.get('lethal_ok') is not True:
                 return refuse('lethal', 'Este efeito leva a sua vida a zero.')
             pick = to_int(data.get('pick'), 0, 0, 11)
