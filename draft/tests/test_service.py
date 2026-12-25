@@ -529,7 +529,7 @@ class SecretTests(Base):
                     self.assertNotIn(word, text)
         # e o que se ve dos outros lugares e so isto
         allowed = {'position', 'player_id', 'nickname', 'slug', 'photo_url', 'avatar_color', 'initials', 'is_bot', 'is_host', 'online', 'queue',
-                   'picks', 'deck_ready', 'away', 'left'}
+                   'picks', 'deck_ready', 'away', 'left', 'deadline', 'instead_of'}
         for row in service.state_for(event, people[0])['seats']:
             self.assertEqual(set(row), allowed)
             self.assertIsInstance(row['picks'], int)

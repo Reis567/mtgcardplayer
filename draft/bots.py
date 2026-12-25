@@ -5,6 +5,7 @@ pode ver: a propria pilha, o pacote na mao e os pacotes que ja passaram por ele.
 """
 import math
 import random
+from collections import Counter
 from itertools import combinations
 
 from .ratings import COLORS, CREATURE, FIXER, LAND, OTHER, REMOVAL, TRICK
@@ -14,6 +15,7 @@ PAIRS = [''.join(pair) for pair in combinations(COLORS, 2)]
 TRIPLES = [''.join(three) for three in combinations(COLORS, 3)]
 DECK_SIZE = 40
 SPELLS = 23
+SPELLS_NOT_CREATURE = 8        # quantas magicas sem corpo cabem num deck de 40 que ainda ganha batendo
 
 
 def _pair_odds(pool, seen, progress):
@@ -44,6 +46,57 @@ def _pair_odds(pool, seen, progress):
 
 def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
     """Posicao, em `pack`, da carta que este lugar pega. pool e pack: listas de Sheet."""
+    values, _ = _rate(pool, pack, total=total, seen=seen, level=level, rng=rng, for_bot=for_bot)
+    return max(range(len(pack)), key=lambda index: (values[index], -index))
+
+
+COLOR_NAMES = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
+
+
+def color_text(colors):
+    names = [COLOR_NAMES[color] for color in COLORS if color in colors]
+    return ' e '.join(names) if len(names) < 3 else ', '.join(names[:-1]) + ' e ' + names[-1]
+
+
+def explain(pool, pack, *, total=45, seen=(), count=3):
+    """As `count` melhores do pacote para este lugar: [(posicao, motivo)]. O motivo diz so o que a conta usou."""
+    values, look = _rate(pool, pack, total=total, seen=seen)
+    order = sorted(range(len(pack)), key=lambda index: (-values[index], index))[:count]
+    pair = look['pair']
+    settled = look['odds'] >= 0.45 and len(pool) >= 5
+    result = []
+    for index in order:
+        sheet = pack[index]
+        why = []
+        if sheet.land:
+            why.append('terreno que gera as suas duas cores' if settled and sum(color in pair for color in sheet.makes) == 2 else 'terreno, serve a mais de uma cor')
+        elif sheet.role == REMOVAL:
+            why.append('tira criatura do caminho')
+        elif sheet.creature and sheet.score >= 58:
+            why.append('criatura forte pelo custo')
+        elif sheet.creature and sheet.cmc <= 2 and look['cheap'] < 4 and len(pool) >= 8:
+            why.append('criatura barata, e você tem poucas')
+        elif sheet.creature and len(pool) >= 15 and look['creatures'] < 15 * len(pool) / total - 1:
+            why.append('faltam criaturas na sua pilha')
+        elif sheet.creature:
+            why.append('criatura com bom corpo' if sheet.score >= 48 else 'criatura para completar o deck')
+        elif sheet.score >= 58:
+            why.append('carta forte')
+        else:
+            why.append('a mais útil do que restou' if index == order[0] else 'útil, sem ser essencial')
+        if not sheet.land:
+            if not sheet.needs:
+                why.append('entra em qualquer deck')
+            elif settled and sheet.castable(pair):
+                why.append(f'combina com {color_text(pair)}, as suas cores mais fortes')
+            elif settled:
+                why.append('fora das suas cores, mas vale mais que o resto')
+        result.append((index, ', '.join(why)))
+    return result
+
+
+def _rate(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
+    """(valor de cada carta do pacote para este lugar, o que a conta viu da pilha)."""
     if not pack:
         raise ValueError('pacote vazio')
     done = len(pool)
@@ -55,6 +108,8 @@ def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
     cheap = sum(1 for sheet in spells if sheet.creature and sheet.cmc <= 2)
     heavy = sum(1 for sheet in spells if sheet.cmc >= 5)
     tricks = sum(1 for sheet in spells if sheet.role == TRICK)
+    others = len(spells) - creatures      # magicas que nao sao criatura, remocao inclusive
+    names = Counter(sheet.name for sheet in pool)
     noise = NOISE.get(level, 0)
 
     def value(sheet):
@@ -70,9 +125,12 @@ def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
             if progress > 0.35:
                 expected = 15 * min(1.0, done / total)
                 if sheet.creature:
-                    worth += max(-3.0, min(7.0, (expected - creatures) * 2))
+                    worth += max(-3.0, min(13.0, (expected - creatures) * 2.5))
                     if sheet.cmc <= 2 and cheap < 5 * progress:
                         worth += 3
+                else:
+                    worth -= 3.5 * max(0.0, others - (3 + SPELLS_NOT_CREATURE * min(1.0, done / total)))
+                    worth -= 4 * max(0, names[sheet.name] - 1)
                 if sheet.cmc >= 5 and heavy >= 4:
                     worth -= 5 * (heavy - 3)
                 if sheet.role == TRICK and tricks >= 2:
@@ -85,8 +143,7 @@ def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
             worth += (rng or random).gauss(0, noise)
         return worth
 
-    values = [value(sheet) for sheet in pack]
-    return max(range(len(pack)), key=lambda index: (values[index], -index))
+    return [value(sheet) for sheet in pack], {'pair': best_pair, 'odds': odds[best_pair], 'creatures': creatures, 'cheap': cheap}
 
 
 # ------------------------------------------------------------------ montagem do deck
@@ -95,7 +152,8 @@ def _fill(cards, count, for_bot=False):
     left = sorted(cards, key=lambda item: -item[1].score)
     taken = []
     total = 0.0
-    creatures = cheap = heavy = tricks = others = fixers = small = 0
+    creatures = cheap = heavy = tricks = others = fixers = small = bodiless = fours = 0
+    names = Counter()
     while left and len(taken) < count:
         best, best_value = None, None
         for index, (_, sheet) in enumerate(left):
@@ -104,11 +162,20 @@ def _fill(cards, count, for_bot=False):
                 value -= 3 * (small - 8)
             if sheet.creature:
                 if creatures < 15:
-                    value += 7
+                    value += 8
+                elif creatures >= 17:
+                    value -= 3 * (creatures - 16)
                 if sheet.cmc <= 2 and cheap < 5:
                     value += 4
+            else:
+                # remocao e a melhor carta do pacote, mas dezoito delas nao ganham jogo nenhum
+                if bodiless >= SPELLS_NOT_CREATURE:
+                    value -= 7 * (bodiless - SPELLS_NOT_CREATURE + 1)
+                value -= 5 * max(0, names[sheet.name] - 1)
             if sheet.cmc >= 5 and heavy >= 4:
                 value -= 7 * (heavy - 3)
+            if 4 <= sheet.cmc < 5 and fours >= 5:
+                value -= 4 * (fours - 4)
             if sheet.role == TRICK and tricks >= 2:
                 value -= 7 * (tricks - 1)
             if sheet.role == OTHER and others >= 4:
@@ -121,25 +188,29 @@ def _fill(cards, count, for_bot=False):
         sheet = item[1]
         taken.append(item)
         total += best_value
+        names[sheet.name] += 1
         creatures += sheet.creature
+        bodiless += not sheet.creature
         cheap += sheet.creature and sheet.cmc <= 2
         heavy += sheet.cmc >= 5
+        fours += 4 <= sheet.cmc < 5
         small += sheet.cmc <= 2
         tricks += sheet.role == TRICK
         others += sheet.role == OTHER
         fixers += sheet.role == FIXER
-    total -= 45 * (count - len(taken)) + 6 * max(0, 11 - creatures)
+    total -= 45 * (count - len(taken)) + 7 * max(0, 14 - creatures)
     return taken, total
 
 
-def split_basics(sheets, count, nonbasic=(), minimum=6):
+def split_basics(sheets, count, nonbasic=(), minimum=6, main=''):
     """Reparte `count` terrenos basicos pelas cores do deck, contando os que a pilha ja traz."""
     weight = dict.fromkeys(COLORS, 0.0)
     cards = dict.fromkeys(COLORS, 0)
     for sheet in sheets:
         seen = set()
         for need in sheet.needs:
-            # hibrido: conta para as cores em que o deck ja esta, meio a meio
+            # hibrido: so conta para as cores principais do deck, meio a meio
+            need = ''.join(color for color in need if color in main) or need
             for color in need:
                 weight[color] += 1 / len(need)
                 seen.add(color)
@@ -161,11 +232,30 @@ def split_basics(sheets, count, nonbasic=(), minimum=6):
     return basics
 
 
-def auto_build(pool, for_bot=False):
-    """Melhor deck de 40 com a pilha. pool: [(token, Sheet)]. Devolve {'main': [tokens], 'basics': {cor: n}, 'colors'}."""
+def best_colors(pool, count=4):
+    """Os pares de cores que rendem os melhores decks desta pilha: o mesmo criterio de "Montar para mim"."""
     spells = [item for item in pool if not item[1].land and not item[1].basic]
-    best = None
-    for colors in list(COLORS) + PAIRS:
+    rows = []
+    for colors in PAIRS:
+        cards = [item for item in spells if item[1].castable(colors)]
+        taken, value = _fill(cards, SPELLS)
+        sheets = [sheet for _, sheet in taken]
+        rows.append((value, {
+            'colors': colors, 'playables': len(cards), 'creatures': sum(sheet.creature for sheet in sheets),
+            'removal': sum(sheet.role == REMOVAL for sheet in sheets), 'missing': max(0, SPELLS - len(taken)),
+            'best': [token for token, _ in sorted(taken, key=lambda item: -item[1].score)[:3]]}))
+    rows.sort(key=lambda row: -row[0])
+    return [dict(row, first=index == 0) for index, (_, row) in enumerate(rows[:count])]
+
+
+def auto_build(pool, for_bot=False, colors=''):
+    """Melhor deck de 40 com a pilha (nas cores pedidas, se houver). pool: [(token, Sheet)].
+
+    Devolve {'main': [tokens], 'basics': {cor: n}, 'colors'}.
+    """
+    spells = [item for item in pool if not item[1].land and not item[1].basic]
+    best, asked = None, colors
+    for colors in [colors] if colors else list(COLORS) + PAIRS:
         cards = [item for item in spells if item[1].castable(colors)]
         taken, value = _fill(cards, SPELLS, for_bot)
         if len(colors) == 1:
@@ -185,7 +275,8 @@ def auto_build(pool, for_bot=False):
                        and len(taken) < 20), key=lambda item: -item[1].score)
         taken = taken + rest[:max(0, 20 - len(taken))]
     pool_lands = [item for item in pool if item[1].land and not item[1].basic]
-    taken, splash = _splash(taken, spells, pool_lands, colors)
+    # quem pediu as cores recebe essas cores: nada de terceira por conta propria
+    taken, splash = (taken, '') if asked else _splash(taken, spells, pool_lands, colors)
     deck_colors = colors + splash
 
     def useful(sheet):
@@ -200,7 +291,7 @@ def auto_build(pool, for_bot=False):
         if extra:
             taken = taken + [max(extra, key=lambda item: item[1].score)]
             want = 16
-    basics = split_basics([item[1] for item in taken], want - len(lands), [item[1] for item in lands])
+    basics = split_basics([item[1] for item in taken], want - len(lands), [item[1] for item in lands], main=colors)
     return {'main': [token for token, _ in taken] + [token for token, _ in lands], 'basics': basics, 'colors': deck_colors}
 
 

@@ -51,6 +51,13 @@ class DraftEvent(models.Model):
     build_deadline = models.DateTimeField(null=True, blank=True)
     note = models.CharField(max_length=200, blank=True, default='')   # por que foi cancelado, ou aviso do servidor
 
+    # Pausa pedida por alguem da mesa: nenhum prazo corre e ninguem escolhe
+    paused_at = models.DateTimeField(null=True, blank=True)
+    paused_by = models.CharField(max_length=80, blank=True, default='')
+    # 'draft' passa pacotes; 'sealed' abre seis e vai direto para a montagem
+    mode = models.CharField(max_length=10, default='draft')
+    next = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='previous')   # "de novo com o mesmo grupo"
+
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     build_started_at = models.DateTimeField(null=True, blank=True)

@@ -142,8 +142,13 @@
         box.style.cssText = 'left:' + x + 'px;top:' + y + 'px;--pw:' + width + 'px';
         box.hidden = false;
     }
-    document.addEventListener('pointerover', event => {
-        if (event.pointerType !== 'mouse') return;
+    let still = { x: -99, y: -99 }, pointer = { x: 0, y: 0 };
+    /* A tela trocou as cartas debaixo do mouse: so volta a mostrar a previa quando ele se mexer de verdade */
+    function settle() { hidePreview(); still = { x: pointer.x, y: pointer.y }; }
+    function hover(event) {
+        pointer = { x: event.clientX, y: event.clientY };
+        if (event.pointerType !== 'mouse' || Math.abs(pointer.x - still.x) + Math.abs(pointer.y - still.y) < 8) return;
+        still = { x: -99, y: -99 };
         const el = event.target.closest && event.target.closest('[data-card]');
         if (el === shown) return;
         hidePreview();
@@ -152,14 +157,54 @@
         if (!card) return;
         shown = el;
         timer = setTimeout(() => showPreview(el, card), 220);
-    });
+    }
+    document.addEventListener('pointerover', hover);
+    document.addEventListener('pointermove', event => { if (still.x > -99) hover(event); else pointer = { x: event.clientX, y: event.clientY }; }, { passive: true });
     document.addEventListener('scroll', hidePreview, true);
     document.addEventListener('dragstart', hidePreview, true);
     window.addEventListener('blur', hidePreview);
     document.documentElement.addEventListener('mouseleave', hidePreview);
 
+    /* ---------- Janela simples: titulo, conteudo e o que fazer ao tocar num botao com data-act ---------- */
+    let openDialog = null;
+    function closeDialog() { if (openDialog) openDialog(); }
+    function dialog(title, html, acts, extra) {
+        closeDialog();
+        hidePreview();
+        const before = document.activeElement, el = document.createElement('div');
+        el.className = 'modal is-open d-dialog ' + (extra || '');
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        el.setAttribute('aria-label', title);
+        el.innerHTML = '<div class="modal-box"><div class="modal-head"><h3>' + esc(title) + '</h3><button type="button" class="btn btn-quiet btn-icon btn-sm" data-act="close" aria-label="Fechar">' + icon('x') + '</button></div><div class="modal-body">' + html + '</div></div>';
+        function close() { document.removeEventListener('keydown', key, true); el.remove(); openDialog = null; if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true }); }
+        function key(event) { if (event.key === 'Escape') { event.stopPropagation(); close(); } }
+        el.addEventListener('click', event => {
+            const button = event.target.closest('[data-act]');
+            if (!button) { if (event.target === el) close(); return; }
+            if (button.disabled) return;
+            close();
+            if (button.dataset.act !== 'close') acts[button.dataset.act](button);
+        });
+        document.addEventListener('keydown', key, true);
+        document.body.appendChild(el);
+        openDialog = close;
+        el.querySelector('.modal-head .btn').focus({ preventScroll: true });
+        return { el: el, close: close, body: el.querySelector('.modal-body') };
+    }
+
+    /* Quantas cartas de cada cor: a pilha em um olhar */
+    function colorBar(list) {
+        const spells = list.filter(card => !isLand(card));
+        const rows = COLORS.map(c => ({ c: c, n: spells.filter(card => colorsOf(card).indexOf(c) !== -1).length })).filter(r => r.n);
+        return rows.length ? '<p class="d-colors" aria-label="Cartas de cada cor">' + rows.map(r => '<span>' + UI.mana('{' + r.c + '}') + '<b class="num">' + r.n + '</b></span>').join('') + '</p>' : '';
+    }
+
     /* ---------- Carta ampliada (toque): imagem grande, verso e as acoes que a tela mandar ---------- */
+    let openZoom = null;
+    function closeZoom() { if (openZoom) openZoom(); }
     function zoom(card, actions, note) {
+        closeZoom();
         hidePreview();
         const before = document.activeElement;
         const el = document.createElement('div');
@@ -174,8 +219,9 @@
             (window.Pastas ? Pastas.button(card.id, 'texto') : '') +   // PASTAS
             '<button type="button" class="btn btn-ghost" data-z="close">' + icon('x') + ' Fechar</button></div></div>';
         let back = false;
-        function close() { document.removeEventListener('keydown', key, true); el.remove(); if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true }); }
+        function close() { document.removeEventListener('keydown', key, true); el.remove(); openZoom = null; if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true }); }
         function key(event) { if (event.key === 'Escape') { event.stopPropagation(); close(); } }
+        openZoom = close;
         el.addEventListener('click', event => {
             const button = event.target.closest('[data-z]');
             if (!button) { if (!event.target.closest('.d-zoom-card')) close(); return; }
@@ -210,8 +256,21 @@
         return icon(KIND_ICONS[event.kind] || 'cards-three') + '<span>' + esc(label) + '</span>';
     }
 
+    /* "De novo com o mesmo grupo": qualquer botao com data-again="<id do draft>" */
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-again]');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        fetch('/draft/api/' + button.dataset.again + '/action/', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ type: 'again' }),
+        }).then(r => r.json()).then(answer => {
+            if (answer.ok && answer.data) { location.href = '/draft/' + answer.data.id + '/'; return; }
+            throw new Error(answer.error || 'Não deu certo. Tente de novo.');
+        }).catch(error => { button.disabled = false; UI.toast(error instanceof TypeError ? 'Sem conexão agora. Tente de novo em instantes.' : error.message, 'error', 4500); });
+    });
+
     window.Draft = {
         esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, suggestBasics, byCost, byRarity,
-        isLand, isCreature, colorsOf, hidePreview, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
+        isLand, isCreature, colorsOf, hidePreview, settle, dialog, closeDialog, closeZoom, colorBar, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
     };
 })();
