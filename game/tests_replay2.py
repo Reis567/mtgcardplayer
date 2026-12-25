@@ -191,6 +191,23 @@ class StepsTests(Replay2Base):
         self.assertEqual(self.ops(data, 2, 'comprou uma carta'), [['pl', 1, 'lib', 7], ['pl', 1, 'hand', 4]])
         self.assertNotIn('start', data['turns'][1])     # o turno 2 parte do retrato do turno 1
 
+    def test_sorteio_de_quem_comeca_refeito_vale_o_ultimo(self):
+        """O dono da mesa refaz o sorteio no turno 1: o registro fica com os dois, e quem comeca e o do ultimo."""
+        game = self.table.game
+        first, last = (self.a, self.b) if game.active_player_seat == self.b.seat_position else (self.b, self.a)
+        for chosen, text in ((first, 'sorteou quem começa'), (last, '(dono da mesa) refez o sorteio')):
+            GameAction.objects.create(
+                game=game, action_type='starting_player', player=self.a, turn_number=1, phase=game.current_phase,
+                data={'seat': chosen.seat_position, 'roll': 17, 'player': chosen.player.nickname},
+                display_text=f'{self.a.player.nickname} {text}: {chosen.player.nickname}, com 17')
+        Game.objects.filter(id=game.id).update(active_player_seat=last.seat_position)
+        self.act(last, 'draw_card')
+        self.act(last, 'next_turn')
+        data = self.exact(self.table)
+        self.assertEqual(data['turns'][0]['active'], last.seat_position)
+        self.assertEqual(self.ops(data, 1, 'refez o sorteio'), [['tbl', 'active', last.seat_position]])
+        self.assertEqual(data['turns'][1]['active'], first.seat_position)
+
     def test_carta_comprada_nunca_e_identificada(self):
         top = self.table.cards(self.a, 'library')[0]
         self.act(self.a, 'draw_card')
@@ -286,6 +303,26 @@ class StepsTests(Replay2Base):
         self.assertIn(gone[0][3], [op[3]['i'] for op in made])
         self.assertEqual(len(self.ops(data, 1, 'copiou 2x Soldado')), 2)
         self.assertEqual(len(data['turns'][0]['frame']['players'][0]['bf']), 4)
+
+    def test_copia_de_uma_copia_feita_no_mesmo_turno(self):
+        """Duas copias iguais entram juntas e uma delas e copiada de novo. O registro nao diz qual das
+        duas ficou com qual id, e mesmo assim a terceira copia entra na jogada dela, sem acerto."""
+        for which in (0, 1):
+            with self.subTest(which=which):
+                table = Table(self, players=2, hand=4, library=8)
+                seat = table.seats[0]
+                card = table.cards(seat, 'hand')[0]
+                table.act(seat, 'move_card', {'object_id': str(card.id), 'zone': 'battlefield'})
+                table.act(seat, 'copy_object', {'object_id': str(card.id), 'count': 2})
+                copies = sorted((c for c in table.cards(seat, 'battlefield') if c.is_token), key=lambda c: str(c.id))
+                self.assertEqual(len(copies), 2)
+                table.act(seat, 'roll_dice', {'sides': 20})
+                table.act(seat, 'copy_object', {'object_id': str(copies[which].id), 'count': 1})
+                table.act(seat, 'next_turn')
+                data = self.exact(table)
+                made = [play[5] for play in data['turns'][0]['plays'] if 'pia de ' in play[1]]
+                self.assertEqual([len(ops) for ops in made], [2, 1])
+                self.assertEqual(len(data['turns'][0]['frame']['players'][0]['bf']), 4)
 
     def test_triturar_descartar_e_devolver_o_cemiterio_a_biblioteca(self):
         self.act(self.a, 'mill', {'count': 3})
@@ -680,6 +717,7 @@ class RandomGamesTests(Replay2Base):
                 self.exact(table)
 
     def test_partida_em_andamento_e_partida_de_dois(self):
+        self.merge_always()   # sem depender do relogio: ver o teste de cima
         table = self.play(Table(self, players=2, hand=7, library=30, seed=3), turns=7, end=False)
         data = self.exact(table)
         self.assertTrue(data['turns'][-1]['live'])

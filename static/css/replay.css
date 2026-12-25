@@ -85,10 +85,16 @@
 .rp-seat.is-healed { animation: rp-healed calc(.55s / var(--rp-speed)) steps(1, end); }
 
 .rp-body { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-.rp-rows { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); min-width: 0; min-height: 0; }
+.rp-rows { display: grid; grid-template-rows: var(--rows, repeat(3, minmax(0, 1fr))); min-width: 0; min-height: 0; }
 .rp-row { position: relative; display: flex; align-items: center; min-width: 0; min-height: 0; padding: 0 8px; }
 .rp-row + .rp-row { border-top: 2px solid var(--line-soft); }
 .rp-label { position: absolute; right: 7px; top: 3px; z-index: 0; font-size: .54rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); opacity: .75; pointer-events: none; }
+.rp-row.is-crowded .rp-label { visibility: hidden; }
+/* Fileira cheia: quantas cartas ha nela e quais se repetem, por cima das cartas sobrepostas */
+.rp-count { display: none; position: absolute; right: 5px; top: 2px; z-index: 4; max-width: 78%; align-items: center; gap: 6px; padding: 1px 7px 1px 6px; font-size: .64rem; font-weight: 700; line-height: 1.5; color: var(--bone-2); background: var(--ink-0); border: 2px solid var(--tinta); border-radius: 8px; white-space: nowrap; cursor: default; }
+.rp-count b { color: var(--bone); font-variant-numeric: tabular-nums; }
+.rp-count span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rp-row.is-crowded .rp-count { display: inline-flex; }
 .rp-cards { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--gap); min-width: 0; max-width: 100%; }
 .rp-cards > * + * { margin-left: calc(var(--ov, 0px) * -1); }
 .rp-cards > *:hover, .rp-cards > *:focus-within { z-index: 5; }
@@ -302,6 +308,7 @@ button.rp-pile:hover .rp-thumb, button.rp-pile[aria-expanded="true"] .rp-thumb {
 .rp-chart-plot .rp-series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .rp-chart-plot .rp-end-dot { stroke: var(--ink-2); stroke-width: 2; }
 .rp-chart-plot .rp-end-label { fill: var(--bone); font-weight: 700; font-size: 11.5px; }
+.rp-chart-plot .rp-below { fill: var(--bone); font-weight: 700; font-size: 11px; font-variant-numeric: tabular-nums; }
 .rp-chart-plot .rp-cursor { stroke: var(--brass); stroke-width: 2; }
 .rp-chart-plot .rp-hover { stroke: var(--bone-2); stroke-width: 1; stroke-dasharray: 3 3; }
 .rp-chart-plot .rp-skull { fill: var(--blood); }
@@ -379,7 +386,8 @@ button.rp-pile:hover .rp-thumb, button.rp-pile[aria-expanded="true"] .rp-thumb {
     .rp-seat-chip .rp-hit { font-size: .9rem; padding: 0 6px; box-shadow: 2px 2px 0 var(--tinta); }
     .rp-follow { flex: none; display: grid; place-items: center; width: 40px; padding: 0; color: var(--bone-2); background: var(--ink-2); border: 2px solid var(--tinta); border-radius: 10px; cursor: pointer; }
     .rp-follow[aria-pressed="true"] { color: #111216; background: var(--brass); }
-    .rp-tabs { display: flex; margin: 4px 0 10px; }
+    .rp-tabs { display: flex; margin: 0 0 7px; }
+    .rp-tabs .tab { min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
     .rp-tabs[hidden] { display: none; }
     .rp-main[data-tab="plays"] .rp-board, .rp-main[data-tab="board"] .rp-plays { display: none; }
     .rp-main.no-board .rp-plays { display: flex; }
@@ -398,23 +406,27 @@ button.rp-pile:hover .rp-thumb, button.rp-pile[aria-expanded="true"] .rp-thumb {
     .rp-zone .rp-cards { max-height: 260px; }
     .rp-stamp { top: 62%; font-size: 1.15rem; }
     /* No celular o controle fica embaixo, ao alcance do polegar */
-    .rp-deck { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; gap: 7px; border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -4px 0 var(--tinta); padding: 8px 10px calc(9px + env(safe-area-inset-bottom)); }
-    .rp-caption { order: -2; flex: 1 1 100%; height: 46px; }
-    .rp-cap-text { font-size: .9rem; }
-    .rp-bar { gap: 7px 8px; }
-    .rp-now { order: -1; flex: 1 1 0; padding-left: 2px; }
-    .rp-tools { order: -1; }
+    .rp-deck { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; gap: 5px; border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -4px 0 var(--tinta); padding: 7px 10px calc(7px + env(safe-area-inset-bottom)); }
+    .rp-caption { order: -2; flex: 1 1 100%; height: 40px; }
+    .rp-cap-text { font-size: .88rem; }
+    .rp-bar { gap: 5px 8px; }
+    .rp-now { flex: 1 1 0; padding-left: 2px; }
+    .rp-now-text { display: flex; align-items: baseline; gap: 7px; flex: 1 1 auto; }
+    .rp-now-text b { font-size: .92rem; }
+    .rp-now-text span { font-size: .76rem; }
+    .rp-now .chip { gap: 0; padding: 3px 7px; font-size: 0; }
+    .rp-now .chip .icon { width: 14px; height: 14px; }
     .rp-tools #rpFull { display: none; }
-    .rp-buttons { flex: 1 1 100%; justify-content: space-between; gap: 4px; }
-    .rp-buttons .btn { flex: 1 1 0; width: auto; min-height: 42px; }
-    .rp-speed span { min-width: 30px; height: 28px; padding: 0 7px; }
-    .rp-strip { height: 22px; }
-    .rp-marks { height: 12px; margin-top: 3px; }
-    .rp-moment { width: 12px; height: 12px; margin-left: -6px; border-width: 1.5px; }
-    .rp-moment .icon { display: none; }
+    .rp-buttons { order: -1; flex: 1 1 100%; justify-content: space-between; gap: 4px; }
+    .rp-buttons .btn { flex: 1 1 0; width: auto; min-height: 38px; }
+    .rp-speed span { min-width: 30px; height: 24px; padding: 0 7px; }
+    .rp-strip { height: 19px; }
+    .rp-marks { height: 17px; margin-top: 2px; }
+    .rp-moment { width: 17px; height: 17px; margin-left: -8.5px; border-width: 1.5px; }
+    .rp-moment .icon { width: 9px; height: 9px; }
     .rp-keys { display: none; }
     .rp-play { padding: 9px 12px 9px 9px; }
-    .rp-end { position: fixed; inset: var(--nav-h) 0 0 0; z-index: 39; align-items: start; padding: 18px 14px 240px; border-radius: 0; overflow-y: auto; }
+    .rp-end { position: fixed; inset: var(--nav-h) 0 0 0; z-index: 39; align-items: start; padding: 18px 14px 210px; border-radius: 0; overflow-y: auto; }
     .rp-end-card { padding: 16px 16px 14px; }
     .rp-end-card h2 { font-size: 1.45rem; }
     .rp-end-card > p { display: none; }
