@@ -255,6 +255,19 @@
         return icon(KIND_ICONS[event.kind] || 'cards-three') + '<span>' + esc(label) + '</span>';
     }
 
+    /* "De novo com o mesmo grupo": qualquer botao com data-again="<id do draft>" */
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-again]');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        fetch('/draft/api/' + button.dataset.again + '/action/', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ type: 'again' }),
+        }).then(r => r.json()).then(answer => {
+            if (answer.ok && answer.data) { location.href = '/draft/' + answer.data.id + '/'; return; }
+            throw new Error(answer.error || 'Não deu certo. Tente de novo.');
+        }).catch(error => { button.disabled = false; UI.toast(error instanceof TypeError ? 'Sem conexão agora. Tente de novo em instantes.' : error.message, 'error', 4500); });
+    });
+
     window.Draft = {
         esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, suggestBasics, byCost, byRarity,
         isLand, isCreature, colorsOf, hidePreview, settle, dialog, closeDialog, closeZoom, colorBar, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,

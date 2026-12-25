@@ -92,7 +92,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     if bot_level not in LEVELS:
         raise DraftError('Nível de bot desconhecido.')
     if build_seconds is None:
-        build_seconds = 0 if not pick_seconds else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
+        build_seconds = 0 if not pick_seconds else 1500 if mode == 'sealed' else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
     build_seconds = _int_between(build_seconds, 0, 3600, 'Tempo de montagem')
     try:
         config = boosters.check_config(kind, config or {}, seats=seats, packs=packs)
@@ -374,7 +374,8 @@ def start(event, player, rng=None):
         if people < 2 and not event.fill_bots:
             raise DraftError('Falta gente: espere mais alguém ou complete a mesa com bots.')
         return event.seats if event.fill_bots else people
-    if event.status == event.DRAFTING and event.host_id == getattr(player, 'pk', None):
+    started = (event.DRAFTING, event.BUILDING) if event.mode == 'sealed' else (event.DRAFTING,)
+    if event.status in started and event.host_id == getattr(player, 'pk', None):
         return event            # clique duplo ou reenvio
     count = check(event)
     # Abrir pacotes le o catalogo: fora da transacao, para nao segurar a vez de gravar de quem esta jogando
@@ -388,7 +389,7 @@ def start(event, player, rng=None):
         raise DraftError('Não há cartas suficientes para esta mesa. Crie outro draft com menos lugares ou outro tema.', 'not_ready')
     with transaction.atomic():
         event = _locked(event)
-        if event.status == event.DRAFTING and event.host_id == player.pk:
+        if event.status in started and event.host_id == player.pk:
             return event
         if check(event) != count:
             raise DraftError('A mesa mudou enquanto os pacotes eram abertos. Tente de novo.', 'retry')
@@ -402,6 +403,8 @@ def start(event, player, rng=None):
         for index, seat in enumerate(seats):
             seat.position = index
             seat.save()
+        if event.mode == 'sealed':
+            return _deal_sealed(event, seats, rounds)
         packs = []
         for number, opened in enumerate(rounds, 1):
             size = min(len(cards) for cards in opened)
@@ -415,6 +418,22 @@ def start(event, player, rng=None):
         table = Table(event)
         table.settle(now)
         table.save()
+        _touch(event)
+    return event
+
+
+def _deal_sealed(event, seats, rounds):
+    """Selado: os seis pacotes de cada um viram a pilha dele na hora, e a mesa vai direto para a montagem."""
+    now = timezone.now()
+    picks = []
+    for number, opened in enumerate(rounds, 1):
+        for seat, cards in zip(seats, opened):
+            picks += [DraftPick(seat=seat, card_id=pk, pack_number=number, pick_number=spot, token=token()) for spot, pk in enumerate(cards, 1)]
+    DraftPick.objects.bulk_create(picks)
+    event.seats, event.started_at, event.clock_at, event.pack_number = len(seats), now, now, event.packs
+    event.save(update_fields=['seats', 'started_at', 'clock_at', 'pack_number'])
+    _begin_building(event, now)
+    if event.status == event.BUILDING:
         _touch(event)
     return event
 
@@ -978,7 +997,7 @@ def _millis(moment):
 
 def event_face(event):
     """O rosto do draft para listas: tipo, nome da colecao ou das tribos, arte e o torneio."""
-    return {'kind_label': event.get_kind_display(), 'label': boosters.config_label(event.kind, event.config),
+    return {'kind_label': ('Selado, ' + event.get_kind_display().lower()) if event.mode == 'sealed' else event.get_kind_display(), 'label': boosters.config_label(event.kind, event.config),
             'art': boosters.config_art(event.kind, event.config), 'tournament_url': bridge.tournament_url(event)}
 
 
@@ -1080,9 +1099,10 @@ def record_for(event, player):
     allowed = [seat.pk for seat in seats if open_all or (player is not None and seat.player_id == player.pk)]
     for row in DraftPick.objects.filter(seat_id__in=allowed).select_related('card').order_by('pack_number', 'pick_number'):
         rows[row.seat_id].append(row)
-    seen = Card.objects.only('id', 'name').in_bulk({pk for group in rows.values() for row in group for pk in row.seen})
+    seen = Card.objects.only('id', 'name', 'image_normal', 'image_small').in_bulk({pk for group in rows.values() for row in group for pk in row.seen})
     online = live.online(event.pk)
-    result = {'event': event_dict(event), 'open': open_all, 'seats': []}
+    result = {'event': event_dict(event), 'open': open_all, 'seats': [], 'faces': {
+        pk: [card.name, card.image_normal or card.image_small or ''] for pk, card in seen.items()}}
     for seat in seats:
         entry = seat_dict(event, seat, online, len(rows[seat.pk]))
         entry.update(picks=[], deck=None, place=None, wins=None, losses=None)
@@ -1094,8 +1114,8 @@ def record_for(event, player):
                 step = 1 if row.pack_number % 2 else -1
                 picks.append({
                     **card_dict(row.card, row.token), 'pack_number': row.pack_number, 'pick_number': row.pick_number, 'auto': row.auto,
-                    'from': names.get((seat.position - step * (row.pick_number - 1)) % len(seats), ''),
-                    'seen': [seen[pk].name for pk in row.seen if pk in seen]})
+                    'from': '' if event.mode == 'sealed' else names.get((seat.position - step * (row.pick_number - 1)) % len(seats), ''),
+                    'seen': [pk for pk in row.seen if pk in seen]})
             entry['picks'] = picks
             if seat.build:
                 entry['deck'] = {'main': [card for card in picks if card['token'] in chosen],

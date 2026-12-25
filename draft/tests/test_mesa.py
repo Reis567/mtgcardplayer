@@ -1,4 +1,6 @@
 """O que faltava na mesa: pausa, saida e volta, comando, gente parada, dica e "de novo" (rodada 6)."""
+import json
+import random
 import time
 from datetime import timedelta
 from unittest import mock
@@ -6,7 +8,7 @@ from unittest import mock
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from draft import bots, live, ratings, service
+from draft import bots, live, meus, ratings, service
 from draft.models import DraftEvent, DraftPack, DraftPick
 
 from .base import card, table
@@ -225,3 +227,79 @@ class RatingTests(SimpleTestCase):
         self.assertLess(leveler, 25)
         self.assertGreater(tapper, bear + 5)
         self.assertGreater(maul, sword + 10)
+
+
+class SealedTests(Mesa):
+    def test_selado_vai_direto_para_a_montagem(self):
+        event, (ana, beto) = table(seats=3, mode='sealed')
+        self.assertEqual((event.status, event.packs), ('building', 6))
+        state = self.state(event, ana)
+        self.assertGreater(len(state['pool']), 80)
+        self.assertEqual(state['picks_total'], 0)
+        mine = {card['token'] for card in state['pool']}
+        self.assertFalse(mine & {card['token'] for card in self.state(event, beto)['pool']})
+        self.assertEqual(service.start(event, ana).status, 'building')            # clique repetido
+        for person in (ana, beto):
+            service.auto_build(self.seat(event, person))
+            service.set_ready(self.seat(event, person))
+        event.refresh_from_db()
+        self.assertEqual(event.status, 'playing')
+        self.assertEqual(service.record_for(event, ana)['seats'][self.seat(event, ana).position]['picks'][0]['from'], '')
+
+    def test_criar_selado_pela_pagina(self):
+        ana = table(('Zoe',), start=False)[1][0]
+        session = self.client.session
+        session.update({'table_access': True, 'player_id': str(ana.pk), 'pin_ok': [str(ana.pk)]})
+        session.save()
+        answer = self.client.post('/draft/criar/', json.dumps({
+            'kind': 'set', 'config': {'sets': ['tst']}, 'mode': 'sealed', 'seats': 2, 'packs': 6, 'pick_seconds': 60, 'best_of': 1,
+            'bot_level': 'medio'}), content_type='application/json')
+        event = DraftEvent.objects.get(pk=answer.json()['url'].split('/')[2])
+        self.assertEqual((event.mode, event.packs, event.build_seconds, event.bot_level), ('sealed', 6, 1500, 'medio'))
+
+    def test_jeito_desconhecido(self):
+        self.refused('invalid', table, mode='winston')
+
+
+class DecksTests(Mesa):
+    def played(self, **extra):
+        event, people = table(seats=3, **extra)
+        self.run_draft(event, people)
+        for person in people:
+            service.auto_build(self.seat(event, person))
+            service.set_ready(self.seat(event, person))
+        event.refresh_from_db()
+        return event, people
+
+    def test_decks_guardados_e_amistoso(self):
+        event, (ana, beto) = self.played()
+        deck = meus.decks_of(ana)[0]
+        self.assertEqual(deck['name'], event.name)
+        self.assertEqual(deck['creatures'] + deck['spells'] + deck['lands'], 40)
+        self.assertIn('Sideboard', deck['text'])
+        self.refused('phase', meus.play_bot, ana, deck['id'])            # com o torneio em jogo, nao
+        DraftEvent.objects.filter(pk=event.pk).update(status='finished')
+        self.refused('forbidden', meus.play_bot, beto, deck['id'])
+        first = meus.play_bot(ana, deck['id'], random.Random(3))
+        game = meus.open_friendly(ana)
+        self.assertIn(str(game.pk), first)
+        self.assertEqual((game.kind, game.players.filter(player__is_bot=True).count()), ('draft', 1))
+        meus.play_bot(ana, deck['id'], random.Random(4))                 # outro fecha o anterior
+        game.refresh_from_db()
+        self.assertEqual(game.status, 'finished')
+        self.assertTrue(meus.close_friendly(ana))
+        self.assertIsNone(meus.open_friendly(ana))
+
+    def test_paginas(self):
+        event, (ana, _) = self.played()
+        DraftEvent.objects.filter(pk=event.pk).update(status='finished')
+        session = self.client.session
+        session.update({'table_access': True, 'player_id': str(ana.pk), 'pin_ok': [str(ana.pk)]})
+        session.save()
+        self.assertContains(self.client.get('/draft/decks/'), event.name)
+        self.assertContains(self.client.get(f'/draft/{event.pk}/historico/'), 'De novo com o mesmo grupo')
+        self.assertContains(self.client.get('/draft/'), 'Meus decks de draft')
+        bad = self.client.post('/draft/decks/jogar/', '{"deck": "x"}', content_type='application/json')
+        self.assertEqual(bad.status_code, 400)
+        good = self.client.post('/draft/decks/jogar/', '{"deck": "%s"}' % meus.decks_of(ana)[0]['id'], content_type='application/json')
+        self.assertIn('/game/', good.json()['url'])

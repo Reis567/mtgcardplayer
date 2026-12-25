@@ -12,6 +12,8 @@
 
     const START = 20;
     const match = () => (gameState && gameState.match) || {};
+    // Amistoso com deck de draft: a mesma mesa, sem torneio atras
+    const friendly = () => !!match().url && match().url.indexOf('/draft/') === 0;
     const seated = () => !IS_SPECTATOR;
     const rival = () => gameState.players.find(p => p.seat_position !== mySeat) || {};
     const isBot = player => !!(gameState.bot && gameState.bot.seats && gameState.bot.seats[player.seat_position]);
@@ -41,7 +43,7 @@
         [head, row ? mini : null].forEach(chip => { if (chip) fillChip(chip); });
         const back = document.querySelector('.game-header .hd-back');
         const url = match().url;
-        if (url && back && back.getAttribute('href') !== url) { back.setAttribute('href', url); back.title = 'Voltar ao torneio'; }
+        if (url && back && back.getAttribute('href') !== url) { back.setAttribute('href', url); back.title = friendly() ? 'Voltar aos seus decks' : 'Voltar ao torneio'; }
     }
 
     function fillChip(chip) {
@@ -50,7 +52,7 @@
         const short = [m.round ? `R${Number(m.round)}` : '', Number(m.best_of) > 1 ? `J${Number(m.game_number) || 1}` : ''].filter(Boolean).join(' · ') || 'Draft';
         const html = `${UI.icon('trophy')}<span class="ml-long">${long}</span><span class="ml-short">${short}</span>${score ? `<b>${score}</b>` : ''}`;
         if (chip.dataset.sig !== html) { chip.dataset.sig = html; chip.innerHTML = html; }
-        const title = [m.title || 'Partida de draft', long, score ? `placar ${score}` : '', m.url ? 'abrir o torneio' : ''].filter(Boolean).join(', ');
+        const title = [m.title || 'Partida de draft', long, score ? `placar ${score}` : '', m.url ? (friendly() ? 'voltar aos seus decks' : 'abrir o torneio') : ''].filter(Boolean).join(', ');
         chip.title = title;
         chip.setAttribute('aria-label', title);
         if (m.url && chip.getAttribute('href') !== m.url) chip.setAttribute('href', m.url);
@@ -168,7 +170,7 @@
     };
 
     confirmConcede = function () {
-        askConfirm('Desistir deste jogo?', `${rival().nickname} vence este jogo e o resultado vai para o torneio na hora.`, 'Desistir', true)
+        askConfirm('Desistir deste jogo?', friendly() ? 'O amistoso acaba aqui. Ele não conta para nada.' : `${rival().nickname} vence este jogo e o resultado vai para o torneio na hora.`, 'Desistir', true)
             .then(ok => { if (ok) sendAction('concede'); });
     };
 
@@ -210,7 +212,7 @@
         const link = document.getElementById('lobbyLink');
         if (m.url && link.getAttribute('href') !== m.url) {
             link.setAttribute('href', m.url);
-            link.innerHTML = `${UI.icon('trophy')} Voltar ao torneio`;
+            link.innerHTML = `${UI.icon(friendly() ? 'books' : 'trophy')} ${friendly() ? 'Voltar aos seus decks' : 'Voltar ao torneio'}`;
         }
         if (!box) {
             box = document.createElement('div');
@@ -221,7 +223,7 @@
         }
         const mayConfirm = seated() && !m.final && (!winner || winner.seat_position !== mySeat || isBot(rival()));
         const html = m.final
-            ? `<span>${UI.icon('check')}Resultado registrado no torneio.</span>`
+            ? `<span>${UI.icon('check')}${friendly() ? 'Fim do amistoso. Ele não conta para o torneio.' : 'Resultado registrado no torneio.'}</span>`
             : `<span>${UI.icon('timer')}O resultado vale em <b id="mlLeft">${secondsLeft()}</b> s. ${canUndo() ? 'Até lá, dá para desfazer a última jogada.' : 'Até lá, quem deu o golpe pode desfazer.'}</span>`
                 + (mayConfirm ? '<button type="button">Confirmar agora</button>' : '');
         const sig = `${m.final}|${mayConfirm}|${canUndo()}`;

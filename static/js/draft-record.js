@@ -6,17 +6,33 @@
     const record = JSON.parse(document.getElementById('draft-data').textContent);
     // Torneio em andamento: so o proprio lugar tem o que mostrar
     const seats = record.seats.filter(seat => record.open !== false || seat.position === record.mine).sort((a, b) => (a.place || 99) - (b.place || 99) || a.position - b.position);
-    let at = Math.max(0, seats.findIndex(seat => seat.position === record.mine)), view = 'picks';
+    const sealed = record.event.mode === 'sealed', faces = record.faces || {};
+    let at = Math.max(0, seats.findIndex(seat => seat.position === record.mine)), view = sealed || /ver=deck/.test(location.search) ? 'deck' : 'picks';
     seats.forEach(seat => { D.remember(seat.picks); if (seat.deck) { D.remember(seat.deck.main); D.remember(seat.deck.side); } });
 
     const place = seat => seat.place ? seat.place + 'º lugar' : '';
     const score = seat => seat.wins == null ? '' : ', ' + seat.wins + (seat.wins === 1 ? ' vitória' : ' vitórias') + (seat.losses ? ' e ' + seat.losses + (seat.losses === 1 ? ' derrota' : ' derrotas') : '');
 
+    /* O pacote inteiro como a pessoa viu, com a escolha marcada; as setas passam para a escolha seguinte */
     function look(token) {
         const card = D.cards.get(token);
         if (!card) return;
-        const others = (card.seen || []).filter(name => name !== card.name);
-        D.zoom(card, [], others.length ? 'Ficaram no pacote: ' + others.map(name => name.split(' // ')[0]).join(', ') + '.' : '');
+        const list = (seats[at].picks || []).slice().sort((a, b) => a.pack_number - b.pack_number || a.pick_number - b.pick_number);
+        const spot = list.findIndex(item => item.token === token);
+        if (view !== 'picks' || spot < 0 || (card.seen || []).length < 2) { D.zoom(card, []); return; }
+        const go = by => () => look(list[spot + by].token);
+        const box = D.dialog('Pacote ' + card.pack_number + ', escolha ' + card.pick_number, '<p class="muted m0"><b class="dr-took">' + esc(D.short(card)) + '</b>' + (card.auto ? ' foi pelo tempo.' : ' foi a escolha.') + ' O resto seguiu para o próximo lugar.</p><div class="dr-seen">' +
+            card.seen.map(id => { const f = faces[id] || ['', '']; return '<button type="button" class="dc' + (String(id) === String(card.id) ? ' is-took' : '') + '" data-face="' + esc(id) + '" aria-label="' + esc(f[0]) + '">' + D.face({ name: f[0], type_line: '', image: f[1] }) + '</button>'; }).join('') +
+            '</div><div class="row row-between" style="margin-top:16px"><button type="button" class="btn" data-act="prev"' + (spot > 0 ? '' : ' disabled') + '>' + icon('arrow-left') + ' Anterior</button><button type="button" class="btn" data-act="next"' + (spot < list.length - 1 ? '' : ' disabled') + '>Próxima ' + icon('arrow-right') + '</button></div>',
+            { prev: go(-1), next: go(1) }, 'is-wide');
+        box.body.addEventListener('click', event => {
+            const el = event.target.closest('[data-face]');
+            if (el) { const f = faces[el.dataset.face]; D.zoom({ name: f[0], type_line: '', image: f[1] }, []); }
+        });
+        box.el.addEventListener('keydown', event => {
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+            if (step && list[spot + step]) { event.preventDefault(); look(list[spot + step].token); }
+        });
     }
 
     function picks(seat) {
@@ -25,7 +41,7 @@
         return numbers.map(n => {
             const list = seat.picks.filter(card => card.pack_number === n).sort((a, b) => a.pick_number - b.pick_number);
             return '<section class="dr-pack"><h3>Pacote ' + n + '</h3><div class="dr-cards">' + list.map(card =>
-                '<figure><button type="button" class="dc" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card).replace('<img ', '<img loading="lazy" ') + '</button><figcaption><span class="num">' + card.pick_number + 'ª</span>' +
+                '<figure><button type="button" class="dc" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card).replace('<img ', '<img loading="lazy" ') + '</button><figcaption>' + (sealed ? '' : '<span class="num">' + card.pick_number + 'ª</span>') +
                 (card.auto ? '<span title="O tempo acabou e a carta foi escolhida sozinha">' + icon('timer') + ' pelo tempo</span>' : card.from ? '<span class="truncate">de ' + esc(card.from) + '</span>' : '') + '</figcaption></figure>').join('') + '</div></section>';
         }).join('');
     }
@@ -48,8 +64,8 @@
     function paint() {
         if (!seats.length) { put(root, '<div class="empty panel">' + icon('eye-slash') + '<h3>As escolhas e os decks aparecem quando o torneio acabar</h3></div>'); return; }
         const seat = seats[at];
-        put(root, (seats.length < 2 ? '' : '<div class="dr-who" role="group" aria-label="Jogador">' + seats.map((s, i) => '<button type="button" data-seat="' + i + '" class="' + (s.place === 1 ? 'is-first' : '') + '" aria-pressed="' + (i === at) + '">' + UI.avatar(s, 'sm') + '<span><b>' + esc(s.nickname) + '</b><small>' + place(s) + '</small></span></button>').join('') + '</div>') +
-            '<div class="row row-between row-wrap" style="margin-bottom:20px"><div><h2>' + esc(seat.nickname) + '</h2><span class="muted">' + place(seat) + score(seat) + '</span></div><div class="d-seg"><button type="button" data-view="picks" aria-pressed="' + (view === 'picks') + '">Escolhas</button><button type="button" data-view="deck" aria-pressed="' + (view === 'deck') + '">Deck</button></div></div>' +
+        put(root, (seats.length < 2 ? '' : '<div class="dr-who" role="group" aria-label="Jogador">' + seats.map((s, i) => '<button type="button" data-seat="' + i + '" class="' + (s.place === 1 ? 'is-first' : '') + '" aria-pressed="' + (i === at) + '">' + UI.avatar(s, 'sm') + '<span><b>' + esc(s.nickname) + '</b><small>' + (place(s) || (s.instead_of ? 'no lugar de ' + esc(s.instead_of) : '')) + '</small></span></button>').join('') + '</div>') +
+            '<div class="row row-between row-wrap" style="margin-bottom:20px"><div><h2>' + esc(seat.nickname) + '</h2><span class="muted">' + place(seat) + score(seat) + (seat.instead_of ? (place(seat) ? '. ' : '') + 'Jogou no lugar de ' + esc(seat.instead_of) + ', que saiu do draft.' : '') + '</span></div><div class="d-seg"><button type="button" data-view="picks" aria-pressed="' + (view === 'picks') + '">' + (sealed ? 'Pacotes' : 'Escolhas') + '</button><button type="button" data-view="deck" aria-pressed="' + (view === 'deck') + '">Deck</button></div></div>' +
             (view === 'picks' ? picks(seat) : deck(seat)));
     }
     root.addEventListener('click', event => {

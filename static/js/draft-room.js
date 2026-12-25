@@ -262,7 +262,7 @@
                 (empty ? '<button class="btn btn-primary btn-lg btn-block" data-do="join">' + icon('armchair') + ' Sentar à mesa</button>' : '') + '</div>';
         } else if (mine.is_host) {
             const enough = people >= 2 || e.fill_bots;
-            action = '<div class="panel stack"><button class="btn btn-primary btn-lg btn-block" data-do="start"' + (enough ? '' : ' disabled') + '>' + icon('play') + ' Começar o draft</button>' +
+            action = '<div class="panel stack"><button class="btn btn-primary btn-lg btn-block" data-do="start"' + (enough ? '' : ' disabled') + '>' + icon('play') + (e.mode === 'sealed' ? ' Abrir os pacotes' : ' Começar o draft') + '</button>' +
                 (empty ? '<label class="switch"><input type="checkbox" data-bots' + (e.fill_bots ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Completar com bots<small>' +
                     (e.fill_bots ? empty + (empty === 1 ? ' lugar vira bot' : ' lugares viram bots') + ' ao começar' : 'Só quem está sentado joga') + '</small></span></label>' : '') +
                 (enough ? '' : '<p class="small muted m0">Precisa de pelo menos duas pessoas, ou ligue os bots.</p>') +
@@ -275,11 +275,11 @@
 
         put(part('invite'), empty ? '<div class="panel stack"><h3>' + icon('link', 'd-brass') + ' Chamar pelo link</h3><div class="row d-link"><input class="input" readonly value="' + esc(location.origin + location.pathname) + '" aria-label="Link do draft"><button class="btn btn-icon" data-do="copy" aria-label="Copiar link" title="Copiar link">' + icon('copy') + '</button></div></div>' : '');
         put(part('rules'), '<div class="panel"><ul class="d-facts">' +
-            '<li>' + icon('cards-three') + e.packs + ' pacotes para cada um</li>' +
-            '<li>' + icon('timer') + timeText(e.pick_seconds) + '</li>' +
+            '<li>' + icon('cards-three') + (e.mode === 'sealed' ? 'Selado: ' + e.packs + ' pacotes só seus' : e.packs + ' pacotes para cada um') + '</li>' +
+            '<li>' + icon('timer') + (e.mode === 'sealed' ? (e.build_seconds ? Math.round(e.build_seconds / 60) + ' minutos para montar' : 'Sem limite para montar') : timeText(e.pick_seconds)) + '</li>' +
             '<li>' + icon('trophy') + (e.best_of === 1 ? 'Torneio com uma partida por rodada' : 'Torneio com melhor de ' + e.best_of + ' por rodada') + '</li>' +
             (e.fill_bots && empty ? '<li>' + icon('robot') + 'Bots de nível ' + (LEVELS[e.bot_level] || 'bom') + '</li>' : '') + '</ul>' +
-            '<button type="button" class="btn btn-sm btn-block" data-do="help" style="margin-top:14px">' + icon('question') + ' Como funciona um draft</button></div>');
+            '<button type="button" class="btn btn-sm btn-block" data-do="help" style="margin-top:14px">' + icon('question') + (e.mode === 'sealed' ? ' Como funciona o selado' : ' Como funciona um draft') + '</button></div>');
     }
 
     /* ==================== Escolhas ==================== */
@@ -773,13 +773,16 @@
 
     function showHelp() {
         const e = state.event, people = state.seats.length > 1 ? Math.max(state.seats.length, e.fill_bots && phase === 'waiting' ? e.seats : 0) : e.seats;
-        D.dialog('Como funciona um draft', '<ol class="d-help">' +
+        const sealed = e.mode === 'sealed';
+        D.dialog(sealed ? 'Como funciona o selado' : 'Como funciona um draft', '<ol class="d-help">' + (sealed ?
+            '<li><b>Os pacotes são só seus.</b> Você recebe ' + e.packs + ' pacotes de uma vez, e ninguém passa carta para ninguém.</li>' +
+            '<li><b>Escolha duas cores.</b> Veja em quais cores estão as suas cartas mais fortes e quais têm criaturas suficientes. Se ficar em dúvida, "Montar para mim" compara as combinações.</li>' :
             '<li><b>Escolha uma e passe o resto.</b> Cada um abre um pacote, leva uma carta e passa as outras para o vizinho. Ao mesmo tempo, recebe o pacote do outro lado. Isso segue até as cartas acabarem, com ' + e.packs + ' pacotes por pessoa.</li>' +
-            '<li><b>Fique em duas cores.</b> Nas primeiras escolhas leve as cartas mais fortes. Depois, prefira as cores que mais chegam para você.</li>' +
-            '<li><b>Pegue criaturas.</b> O deck tem 40 cartas: perto de 17 terrenos, 15 criaturas e 8 mágicas. Mágica que tira criatura do caminho vale muito.</li>' +
+            '<li><b>Fique em duas cores.</b> Nas primeiras escolhas leve as cartas mais fortes. Depois, prefira as cores que mais chegam para você.</li>') +
+            '<li><b>' + (sealed ? 'Conte as criaturas.' : 'Pegue criaturas.') + '</b> O deck tem 40 cartas: perto de 17 terrenos, 15 criaturas e 8 mágicas. Mágica que tira criatura do caminho vale muito.</li>' +
             '<li><b>Terreno básico é grátis.</b> Você coloca quantos quiser na montagem, então não precisa pegar no pacote.</li>' +
             '<li><b>Depois vem o torneio.</b> Um contra um, com 20 de vida. ' + (people > 2 ? 'Ninguém é eliminado: a cada rodada você enfrenta outra pessoa.' : 'Com duas pessoas, é um confronto direto.') + '</li></ol>' +
-            '<p class="small muted m0">O botão com a lâmpada mostra o que o servidor levaria. É uma conta com o texto e o custo da carta, não estatística de partidas.</p>', {});
+            (sealed ? '' : '<p class="small muted m0">O botão com a lâmpada mostra o que o servidor levaria. É uma conta com o texto e o custo da carta, não estatística de partidas.</p>'), {});
     }
 
     const NAMES = { W: 'Branco', U: 'Azul', B: 'Preto', R: 'Vermelho', G: 'Verde' };
