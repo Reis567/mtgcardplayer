@@ -425,10 +425,12 @@ class TribalBox(MixBox):
             self.cards[role] = [row for row in neutral if row.role == role and row.score >= FLOOR]
         self.turn = 0
 
-    def _pick(self, rows, pack, used, rng, cap):
-        """Sorteio com raridade pesando: comum sai mais que rara. cap: copias na mesa."""
+    def _pick(self, rows, pack, used, rng, cap, strict=False):
+        """Sorteio com raridade pesando: comum sai mais que rara. cap: copias na mesa (strict: nem uma a mais)."""
         shares = {COMMON: 10, UNCOMMON: 6, RARE: 2, MYTHIC: 0.9}
-        options = [row for row in rows if row.key not in used and self.out[row.key] < cap] or [row for row in rows if row.key not in used]
+        options = [row for row in rows if row.key not in used and self.out[row.key] < cap]
+        if not options and not strict:
+            options = [row for row in rows if row.key not in used]
         if not options:
             return None
         rares = sum(row.rarity in (RARE, MYTHIC) for row in pack)
@@ -463,9 +465,12 @@ class TribalBox(MixBox):
         plan = ['removal', 'removal', 'cares', 'trick' if rng.random() < 0.6 else 'other', 'land' if rng.random() < 0.7 else 'fixer',
                 'removal' if rng.random() < 0.4 else 'cares']
         for kind in plan:
-            rows = self.cards.get(kind) or self.cards['removal']
-            if add(self._pick(lean(rows) if kind in ('removal', 'trick') else rows, pack, used, rng, 3)):
-                have[pack[-1].bucket] += 1
+            # Poucas cartas falam de certas tribos: esgotadas as copias, entra outra ajuda no lugar em vez da mesma carta vinte vezes
+            for other in (kind, 'removal', 'trick', 'other'):
+                rows = self.cards.get(other) or []
+                if add(self._pick(lean(rows) if other in ('removal', 'trick') else rows, pack, used, rng, 3, strict=True)):
+                    have[pack[-1].bucket] += 1
+                    break
         while len(pack) < PACK:
             if not add(self._pick([row for rows in self.members.values() for row in rows], pack, used, rng, 5)):
                 if not add(self._pick([row for rows in self.cards.values() for row in rows], pack, used, rng, 9)):
