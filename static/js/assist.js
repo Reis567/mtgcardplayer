@@ -523,7 +523,7 @@ const AP = (function () {
         });
         if (cost.delve) {
             const { value, max } = cost.delve;
-            rows.push(`<div class="ap-line"><span>Delve<small>cada carta exilada do seu cemitério paga {1}; dá para usar até ${Number(max)}</small></span>
+            rows.push(`<div class="ap-line"><span>Delve<small>cada carta exilada do seu cemitério paga ${UI.mana('{1}')}; dá para usar até ${Number(max)}</small></span>
                 <span class="ap-step">
                     <button type="button" class="ap-mini" data-act="delve" data-step="-1" ${value > 0 ? '' : 'disabled'} aria-label="Delve: menos 1">${UI.icon('minus')}</button>
                     <b>${Number(value)}</b>
@@ -618,6 +618,9 @@ const AP = (function () {
 
     function missingNote(preview) {
         const plan = preview.plan;
+        if (preview.cost.needs_mode && !(plan.missing || []).length) {
+            return note('<b>Escolha pelo menos um modo.</b> Esta carta não pode ser conjurada sem nenhum: marque em “Custo”.', true);
+        }
         if (plan.exhaustive === false && !plan.life_short) {
             return note(`<b>O Auto-Pay não conseguiu calcular este pagamento: há fontes diferentes demais na mesa.</b>
                 Ele não sabe dizer se falta mana. ${preview.mode === 'custom' ? 'Marque só as fontes que você vai usar' : 'Escolha as fontes em “Alterar pagamento”'} ou pague à mão.`, true);

@@ -89,6 +89,7 @@ body.tq button.ap-chip::after { content: ''; position: absolute; inset: -8px -2p
 .ap-line > span:first-child { flex: 1; min-width: 0; color: var(--bone-2); overflow-wrap: anywhere; }
 .ap-line .mana { width: 17px; height: 17px; margin: 0 1px; }
 .ap-line small { display: block; font-size: .7rem; color: var(--bone-3); }
+.ap-line .ap-check:not(.is-on):not(:disabled) { border-color: var(--bone-3); }
 .ap-line .ap-price { font-weight: 600; white-space: nowrap; }
 .ap-line.is-off > span:first-child { color: var(--bone-3); }
 .ap-amount { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }

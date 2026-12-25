@@ -74,6 +74,13 @@ class PagarComOpcaoTests(SimpleTestCase):
         self.assertEqual((chalice['cost']['final'], chalice['cost']['chosen']), ('{4}', ['Multikicker ×2']))
         self.assertEqual(preview('Tear Asunder', request={'extras': {'kicker': 5}})['request']['extras'], {'kicker': 1})
 
+    def test_spree_pede_pelo_menos_um_modo(self):
+        lands = self.lands(*'UUU')
+        none = preview('Three Steps Ahead', lands)
+        self.assertEqual((none['plan']['payable'], none['cost']['needs_mode'], 'offer' in none), (False, True, False))
+        one = preview('Three Steps Ahead', lands, request={'extras': {'spree3': 1}})
+        self.assertEqual((one['plan']['payable'], one['cost']['needs_mode'], one['cost']['final']), (True, False, '{2}{U}'))
+
     def test_alternativo_troca_o_custo(self):
         rift = preview('Cyclonic Rift', self.lands(*'UUUUUUU'), request={'extras': {'overload': 1}})
         self.assertEqual((rift['cost']['final'], rift['plan']['payable']), ('{6}{U}', True))

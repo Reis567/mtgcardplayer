@@ -446,6 +446,9 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
     for item in costing.phyrexian:
         item['can_life'] = item['life'] or life_budget >= C.PHYREXIAN_LIFE
     life_budget = max(0, life - costing.phyrexian_life)   # o que ainda da para pagar de vida nas fontes
+    # Spree: "Choose one or more additional costs": sem nenhum modo a magica nao pode ser conjurada
+    modes = [count for option, count, _ in shown_options if option.keyword == 'Spree']
+    needs_mode = bool(modes) and not any(modes)
     todo = [{'label': option.label, 'text': option.note} for option, count, _ in shown_options if count and option.note]
     if delve:
         todo.append({'label': 'Delve', 'text': 'à mão: exile %d carta%s do seu cemitério' % (delve, '' if delve == 1 else 's')})
@@ -462,6 +465,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
         'reducers': [{'name': item['name'], 'amount': -int(item['amount'])} for item in reducers],
         'delve': {'value': delve, 'max': delve_max} if delve_max or delve else None,
         'zone': zone,
+        'needs_mode': needs_mode,
         'symbols': [symbol.text for symbol in cost.symbols],
         'x_count': cost.x_count,
         'x': x,
@@ -658,7 +662,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             notes = list(option.notes) + list(table_source.notes)
             if option.count_note:
                 notes.append(option.count_note)
-            if option.spend:
+            if option.spend and option.pattern not in HELPERS:
                 notes.append(spend_label(option.spend))
             taps.append({
                 'id': sid, 'name': table_source.name, 'image': table_source.image, 'option': index,
@@ -702,7 +706,7 @@ def build_preview(spell, request, pool, sources, rules=(), life=40, node_limit=4
             # nao ha mana para ATIVAR a fonte antes de ela gerar: e isso que falta primeiro
             missing = [option.cost_text for _, _, option, _ in found.activations]
         return {
-            'payable': found.payable and not short,
+            'payable': found.payable and not short and not needs_mode,
             'life_short': short,
             'missing': missing,
             'taps': taps,
