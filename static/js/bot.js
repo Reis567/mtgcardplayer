@@ -46,6 +46,13 @@ const BT = (function () {
     let dismissed = '';      // ataque (id) cujo painel o jogador recolheu
     let waiting = '';        // comando mandado, esperando a mesa responder: 'pause' | 'pass' | ...
     let waitingAt = 0;
+    let plays = [];          // jogadas dos bots que esta aba ja viu, da mais velha para a mais nova
+    let playsReady = false;  // ja leu o que estava guardado desta partida
+    let playsBox = null;     // painel "Jogadas" aberto: { root, shade, rect, seat }
+    let doneTodo = new Set();   // pendencias (id da jogada) que o jogador ja deu por feitas
+    let myTurnSeen = 0;      // numero do meu ultimo turno (para o resumo "enquanto voce esperava")
+    let lifeAtPass = null;   // a minha vida quando passei a vez
+    let wasMine = null;      // a vez era minha no ultimo estado
 
     // ---------------------------------------------------------------- leitura do estado
     function bot() {
@@ -497,8 +504,17 @@ const BT = (function () {
                 html += `<button type="button" class="bt-btn" data-bt="pass" title="Forçar o bot a passar o turno">${UI.icon('skip-forward')}<span>Forçar a passar</span></button>`;
             }
         }
-        html += `<button type="button" class="bt-btn is-icon" data-bt="bots" title="Bots: níveis, ritmo, últimas jogadas e o que eles não fazem" aria-label="Bots">${UI.icon('robot')}</button>`;
+        html += playsButton();
+        html += `<button type="button" class="bt-btn is-icon" data-bt="bots" title="Bots: níveis, ritmo e o que eles não fazem" aria-label="Bots">${UI.icon('robot')}</button>`;
         return html;
+    }
+
+    // "Jogadas": rever o que os bots fizeram, turno a turno. Com pendencia para mim, o botao chama.
+    function playsButton() {
+        if (!bot().started) return '';
+        const todo = pendingTodo().length;
+        if (todo) return `<button type="button" class="bt-btn is-todo" data-bt="plays" title="O bot deixou ${plural(todo, 'coisa', 'coisas')} para você fazer à mão: veja qual">${UI.icon('hand-pointing')}<span>A fazer</span><b>${todo}</b></button>`;
+        return `<button type="button" class="bt-btn is-plays" data-bt="plays" title="Jogadas dos bots, turno a turno: o que cada um jogou, em quem e o combate">${UI.icon('clock-counter-clockwise')}<span>Jogadas</span></button>`;
     }
 
     function paintDock() {
@@ -539,9 +555,9 @@ const BT = (function () {
             dock.innerHTML = html;
         }
         // No celular a doca so aparece quando ha o que fazer com ela (o painel "Bots" fica no menu "...")
-        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"]');
+        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"], .bt-btn.is-todo');
         // (eliminado, no celular: o cartao "Voce foi eliminado" ja traz os mesmos botoes)
-        dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || humanOut());
+        dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || !!playsBox || humanOut());
     }
 
     function onDockClick(e) {
@@ -552,6 +568,7 @@ const BT = (function () {
         if (act === 'pause') togglePause();
         else if (act === 'pass') forcePass();
         else if (act === 'bots') openBots(el);
+        else if (act === 'plays') openPlays(el);
         else if (act === 'undo') undoLast();
         else if (act === 'close-game') soloClose();
         else if (act === 'attack') {
@@ -623,8 +640,8 @@ const BT = (function () {
                 <div class="bt-bots">${rows}</div>
                 ${controls}
                 ${state.stopped ? `<p class="bt-note">${UI.icon('info')}<span>Você saiu da partida: os bots pararam.</span></p>` : ''}
-                <div class="bt-sec"><h4>Últimas jogadas dos bots</h4>${last}</div>
-                ${feedRows(14)}
+                <div class="bt-sec"><h4>Últimas jogadas dos bots</h4><span class="bt-sec-acts">${last}<button type="button" class="bt-link" data-bt="plays">${UI.icon('clock-counter-clockwise')}Rever por turno</button></span></div>
+                ${feedRows(4)}
                 <details class="bt-limits"><summary>${UI.icon('info')}O que o bot ainda não faz</summary>
                     <ul>${(state.limits || []).map(text => `<li>${esc(text)}</li>`).join('')}</ul>
                     <p>Ele não olha a sua mão nem o seu grimório. O que ele não aplica aparece no registro para você resolver à mão.</p>
@@ -675,22 +692,7 @@ const BT = (function () {
             const again = root.querySelector('.bt-body');
             if (again) again.scrollTop = scroll;
         }
-        const sheet = sheetMode();
-        root.classList.toggle('is-sheet', sheet);
-        botsBox.shade.classList.toggle('is-sheet', sheet);
-        if (sheet) {
-            root.style.left = root.style.top = '';
-            return;
-        }
-        const rect = botsBox.rect;
-        // Abre para cima do botao (ele fica embaixo, na faixa da mao) ou para baixo, o que couber
-        const width = root.offsetWidth || 420;
-        const height = root.offsetHeight || 500;
-        const left = rect ? rect.left + rect.width / 2 - width / 2 : window.innerWidth - width - 12;
-        let top = rect ? rect.top - height - 10 : 96;
-        if (top < 12) top = rect && rect.bottom + 10 + height <= window.innerHeight - 12 ? rect.bottom + 10 : 12;
-        root.style.left = Math.max(12, Math.min(left, window.innerWidth - width - 12)) + 'px';
-        root.style.top = Math.round(top) + 'px';
+        placePop(botsBox);
     }
 
     function onBotsClick(e) {
@@ -701,6 +703,269 @@ const BT = (function () {
         else if (el.dataset.bt === 'pause') togglePause();
         else if (el.dataset.bt === 'pass') forcePass();
         else if (el.dataset.bt === 'last') { closeBots(); openResult((bot() || {}).last, true); }
+        else if (el.dataset.bt === 'plays') { const rect = botsBox.rect; closeBots(); openPlays(rect ? { getBoundingClientRect: () => rect } : null); }
+    }
+
+    // ---------------------------------------------------------------- jogadas dos bots, turno a turno
+    // O servidor manda so as ultimas linhas (bot.feed). A tela guarda o que ja viu nesta aba (e na
+    // sessao do navegador, para sobreviver a um recarregar), e com isso da para rever o turno que
+    // passou: quem jogou o que, com a carta em imagem, o alvo e o combate.
+    const PLAYS_MAX = 400;
+
+    function playsStore(suffix) {
+        return 'bt-' + suffix + '-' + (typeof gameId !== 'undefined' ? gameId : '');
+    }
+
+    function loadPlays() {
+        playsReady = true;
+        try {
+            const kept = JSON.parse(sessionStorage.getItem(playsStore('plays')) || '[]');
+            if (Array.isArray(kept)) plays = kept.filter(item => item && item.id);
+            const done = JSON.parse(sessionStorage.getItem(playsStore('done')) || '[]');
+            if (Array.isArray(done)) doneTodo = new Set(done.map(String));
+        } catch (err) { plays = []; }
+    }
+
+    function savePlays() {
+        try {
+            sessionStorage.setItem(playsStore('plays'), JSON.stringify(plays.slice(-PLAYS_MAX)));
+            sessionStorage.setItem(playsStore('done'), JSON.stringify([...doneTodo].slice(-80)));
+        } catch (err) { /* sem espaco: fica so na memoria desta aba */ }
+    }
+
+    // Junta o que chegou no estado com o que a tela ja guardava. Devolve as linhas novas (da mais velha para a mais nova).
+    function syncPlays() {
+        const state = bot();
+        if (!state) return [];
+        if (!playsReady) loadPlays();
+        const feed = state.feed || [];
+        const ids = new Set(feed.map(item => String(item.id)));
+        let changed = false;
+        if (!feed.length) {
+            changed = plays.length > 0;
+            plays = [];
+        } else {
+            // Desfeito: o que eu guardava de mais novo que a linha mais velha do servidor e ele nao manda mais
+            const oldest = String(feed[feed.length - 1].id);
+            const at = plays.findIndex(item => item.id === oldest);
+            const newest = Number(feed[0].turn) || 0;
+            const kept = plays.filter((item, index) => (at >= 0 ? index < at || ids.has(item.id) : (Number(item.turn) || 0) <= newest && true));
+            changed = kept.length !== plays.length;
+            plays = kept;
+        }
+        const known = new Set(plays.map(item => item.id));
+        const fresh = [];
+        feed.slice().reverse().forEach(item => {
+            const id = String(item.id);
+            if (known.has(id)) return;
+            const live = Number(item.turn) === Number(gameState.turn_number);
+            const play = {
+                id, text: String(item.text || ''), turn: Number(item.turn) || 0, seat: item.seat === null || item.seat === undefined ? null : Number(item.seat),
+                owner: live ? Number(gameState.active_player_seat) : null, card: item.card || '', card_id: item.card_id || '', image: item.image || '',
+                marks: item.marks || [], todo: item.todo || [], unread: item.unread || [], problem: !!item.problem, control: item.control || '',
+            };
+            plays.push(play);
+            fresh.push(play);
+        });
+        if (fresh.length || changed) {
+            if (plays.length > PLAYS_MAX) plays = plays.slice(-PLAYS_MAX);
+            savePlays();
+        }
+        return fresh;
+    }
+
+    const COMBAT_LINE = /^Combate: /;
+
+    // Os turnos que tiveram jogada de bot, do mais novo para o mais velho: { turn, owner, items }
+    function playTurns(seat) {
+        const turns = [];
+        plays.forEach(item => {
+            if (item.control) return;
+            let group = turns.length ? turns[turns.length - 1] : null;
+            if (!group || group.turn !== item.turn) { group = { turn: item.turn, owner: null, items: [] }; turns.push(group); }
+            group.items.push(item);
+        });
+        turns.forEach(group => {
+            const seen = group.items.find(item => item.owner !== null && item.owner !== undefined);
+            const plain = group.items.find(item => !OFF_TURN.test(item.text) && !COMBAT_LINE.test(item.text) && !/^No fim do turno de /.test(item.text));
+            const combat = group.items.find(item => COMBAT_LINE.test(item.text));
+            const attacker = combat ? gameState.players.slice().sort((a, b) => b.nickname.length - a.nickname.length).find(player => combat.text.startsWith('Combate: ' + player.nickname + ' atacou ')) : null;
+            if (seen) group.owner = seen.owner;
+            else if (plain && plain.seat !== null) group.owner = plain.seat;
+            else if (attacker) group.owner = attacker.seat_position;
+            else group.owner = IS_SPECTATOR ? null : mySeat;
+        });
+        const wanted = seat === null || seat === undefined ? turns : turns.map(group => group.owner === seat ? group
+            : Object.assign({}, group, { items: group.items.filter(item => item.seat === seat) })).filter(group => group.items.length);
+        return wanted.reverse();
+    }
+
+    // O que o bot deixou para eu fazer a mao e ainda nao dei por feito
+    function pendingTodo() {
+        if (IS_SPECTATOR) return [];
+        return plays.filter(item => (item.todo || []).length && !doneTodo.has(item.id)).slice(-6);
+    }
+
+    function markDone(id) {
+        doneTodo.add(String(id));
+        savePlays();
+        if (feedBox) [...feedBox.children].forEach(node => { if (node.dataset.id === String(id)) dropTick(node); });
+        paintDock();
+        paintPlays();
+    }
+
+    // {1}{W} em simbolos de mana
+    function richText(text) {
+        return esc(text).replace(/(?:\{[^{}\s]{1,7}\})+/g, cost => (typeof renderManaCostSymbols === 'function' ? `<span class="bt-cost">${renderManaCostSymbols(cost)}</span>` : cost));
+    }
+
+    function bigOf(image) {
+        return String(image || '').replace('/small/', '/normal/');
+    }
+
+    function isLastCombat(item) {
+        const last = (bot() || {}).last;
+        return !!last && COMBAT_LINE.test(item.text) && Number(item.turn) === Number(last.turn)
+            && item.text.startsWith(`Combate: ${last.attacker_name} atacou ${last.defender_name}`);
+    }
+
+    function todoHtml(item, withDone) {
+        return (item.todo || []).map(text => `<span class="bt-todo${doneTodo.has(item.id) ? ' is-done' : ''}">${UI.icon(doneTodo.has(item.id) ? 'check' : 'hand-pointing')}<span>${esc(text)}</span>${withDone && !doneTodo.has(item.id) && !IS_SPECTATOR ? `<button type="button" class="bt-todo-ok" data-done="${esc(item.id)}">Feito</button>` : ''}</span>`).join('');
+    }
+
+    function playHtml(item, group) {
+        let text = item.text;
+        const who = item.seat !== null ? findPlayerBySeat(item.seat) : null;
+        const combat = COMBAT_LINE.test(text);
+        // o cabecalho do turno ja diz quem jogou
+        if (who && group && item.seat === group.owner && text.startsWith(who.nickname + ' ')) text = text.slice(who.nickname.length + 1);
+        if (combat) text = text.slice('Combate: '.length);
+        text = text.charAt(0).toUpperCase() + text.slice(1);
+        const marks = (item.marks || []).slice(0, 8).map(mark => mark.image
+            ? `<img class="bt-pic is-mark${!IS_SPECTATOR && Number(mark.seat) === mySeat ? ' is-mine' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" loading="lazy" data-big="${esc(bigOf(mark.image))}">`
+            : `<span class="bt-pic is-mark is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
+        const unread = (item.unread || []).length
+            ? `<details class="bt-unread"><summary>${UI.icon('book-open')}Texto que o bot não aplicou (confira)</summary>${item.unread.map(line => `<p>${esc(line)}</p>`).join('')}</details>` : '';
+        const pic = item.image
+            ? `<img class="bt-pic is-play" src="${esc(item.image)}" alt="" loading="lazy" data-big="${esc(bigOf(item.image))}">`
+            : `<span class="bt-pic is-play is-blank">${UI.icon(combat ? 'sword' : (item.problem ? 'warning' : 'robot'))}</span>`;
+        const again = isLastCombat(item) ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver a conta deste combate</button>` : '';
+        return `<li class="bt-play${combat ? ' is-combat' : ''}${item.problem ? ' is-problem' : ''}${!combat && marks ? ' has-marks' : ''}">
+            ${pic}
+            <span class="bt-play-tx"><span>${richText(text)}</span>${marks ? `<span class="bt-marks">${combat ? '' : UI.icon('arrow-right')}${marks}</span>` : ''}${todoHtml(item, true)}${unread}${again}</span></li>`;
+    }
+
+    function playsHtml() {
+        const seat = playsBox.seat;
+        const turns = playTurns(seat);
+        const bots = gameState.players.filter(player => isBotSeat(player.seat_position));
+        const tabs = bots.length > 1 ? `<div class="bt-tabs" role="tablist" aria-label="De qual bot">
+            <button type="button" role="tab" aria-selected="${seat === null}" class="${seat === null ? 'is-on' : ''}" data-seat="">Todos</button>
+            ${bots.map(player => `<button type="button" role="tab" aria-selected="${seat === player.seat_position}" class="${seat === player.seat_position ? 'is-on' : ''}" data-seat="${player.seat_position}">${avatarHtml(player, 'xs')}<span>${esc(String(player.nickname).replace(/^Bot\s+/i, ''))}</span></button>`).join('')}
+        </div>` : '';
+        const pending = pendingTodo();
+        const todo = pending.length ? `<div class="bt-pending"><h4>${UI.icon('hand-pointing')}Para você fazer à mão</h4>
+            ${pending.map(item => `<div class="bt-pending-row">${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : ''}<span class="bt-pending-tx">${todoHtml(item, true)}<small>Turno ${item.turn} · ${esc(item.card || item.text.slice(0, 60))}</small></span></div>`).join('')}</div>` : '';
+        const body = turns.length ? turns.map(group => {
+            const owner = group.owner !== null ? findPlayerBySeat(group.owner) : null;
+            const mine = owner && !IS_SPECTATOR && owner.seat_position === mySeat;
+            const count = group.items.filter(item => !COMBAT_LINE.test(item.text)).length;
+            const fought = group.items.some(item => COMBAT_LINE.test(item.text));
+            return `<section class="bt-turn${Number(group.turn) === Number(gameState.turn_number) ? ' is-now' : ''}">
+                <header>${owner ? avatarHtml(owner, 'sm') : ''}<b>${owner ? esc(mine ? 'Sua vez' : owner.nickname) : 'Turno'}</b><span>Turno ${group.turn}${Number(group.turn) === Number(gameState.turn_number) ? ' · agora' : ''}</span>
+                    <small>${mine ? 'o que os bots fizeram na sua vez' : plural(count, 'jogada', 'jogadas') + (fought ? ' · atacou' : '')}</small></header>
+                <ul>${group.items.map(item => playHtml(item, group)).join('')}</ul></section>`;
+        }).join('') : `<p class="bt-empty">${plays.length ? 'Este bot ainda não fez nada.' : 'Os bots ainda não fizeram nada.'}</p>`;
+        const short = (bot().feed || []).length >= 14 && plays.filter(item => !item.control).length <= 14;
+        return `
+            <div class="bt-head">
+                <div class="bt-title"><div class="bt-kicker">Partida contra a máquina</div><h3>Jogadas dos bots</h3></div>
+                <button type="button" class="bt-x" data-bt="close" aria-label="Fechar">${UI.icon('x')}</button>
+            </div>
+            ${tabs}
+            <div class="bt-body">${todo}${body}
+                ${short ? `<p class="bt-plays-note">${UI.icon('info')}<span>Daqui para trás a mesa só guarda as últimas jogadas; o registro da partida tem todas.</span></p>` : ''}
+            </div>`;
+    }
+
+    function openPlays(anchor, seat) {
+        if (!bot()) return;
+        if (playsBox) { closePlays(); return; }
+        closeBots();
+        hideContextMenu();
+        const root = document.createElement('div');
+        root.className = 'bt-panel is-plays';
+        root.id = 'btPlays';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-label', 'Jogadas dos bots');
+        const shade = document.createElement('div');
+        shade.className = 'bt-shade';
+        shade.addEventListener('click', closePlays);
+        root.addEventListener('click', onPlaysClick);
+        playsBox = { root, shade, rect: anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null, seat: seat === undefined ? null : seat };
+        document.body.appendChild(shade);
+        document.body.appendChild(root);
+        paintPlays();
+        paintDock();
+    }
+
+    function closePlays() {
+        if (!playsBox) return;
+        playsBox.root.remove();
+        playsBox.shade.remove();
+        playsBox = null;
+        paintDock();
+    }
+
+    // Abre para cima do botao que chamou (ele fica embaixo, na faixa da mao) ou para baixo, o que couber
+    function placePop(box) {
+        const root = box.root;
+        const sheet = sheetMode();
+        root.classList.toggle('is-sheet', sheet);
+        box.shade.classList.toggle('is-sheet', sheet);
+        if (sheet) {
+            root.style.left = root.style.top = '';
+            return;
+        }
+        const rect = box.rect;
+        const width = root.offsetWidth || 420;
+        const height = root.offsetHeight || 500;
+        const left = rect ? rect.left + rect.width / 2 - width / 2 : window.innerWidth - width - 12;
+        let top = rect ? rect.top - height - 10 : 96;
+        if (top < 12) top = rect && rect.bottom + 10 + height <= window.innerHeight - 12 ? rect.bottom + 10 : 12;
+        root.style.left = Math.max(12, Math.min(left, window.innerWidth - width - 12)) + 'px';
+        root.style.top = Math.round(top) + 'px';
+    }
+
+    function paintPlays() {
+        if (!playsBox) return;
+        if (!bot() || !playing()) { closePlays(); return; }
+        const root = playsBox.root;
+        const html = playsHtml();
+        if (root.dataset.sig !== html) {
+            const body = root.querySelector('.bt-body');
+            const scroll = body ? body.scrollTop : 0;
+            const opened = [...root.querySelectorAll('details[open]')].map(el => el.closest('li') ? el.closest('li').innerText.slice(0, 80) : '');
+            root.dataset.sig = html;
+            root.innerHTML = html;
+            root.querySelectorAll('details').forEach(el => { if (el.closest('li') && opened.includes(el.closest('li').innerText.slice(0, 80))) el.open = true; });
+            const again = root.querySelector('.bt-body');
+            if (again) again.scrollTop = scroll;
+        }
+        placePop(playsBox);
+    }
+
+    function onPlaysClick(e) {
+        const el = e.target.closest('button');
+        if (!el || el.disabled) return;
+        if (el.dataset.done) markDone(el.dataset.done);
+        else if (el.dataset.seat !== undefined) {
+            playsBox.seat = el.dataset.seat === '' ? null : Number(el.dataset.seat);
+            paintPlays();
+            const body = playsBox.root.querySelector('.bt-body');
+            if (body) body.scrollTop = 0;
+        } else if (el.dataset.bt === 'close') closePlays();
+        else if (el.dataset.bt === 'last') { closePlays(); openResult((bot() || {}).last, true); }
     }
 
     // ---------------------------------------------------------------- avisos das jogadas dos bots
@@ -717,27 +982,17 @@ const BT = (function () {
             return;
         }
         const feed = state.feed || [];
+        const news = syncPlays();
+        if (news.length) { paintDock(); paintPlays(); }
         if (seenFeed === null) {
             // Primeiro estado desta pagina: o que ja aconteceu nao e novidade
             seenFeed = new Set(feed.map(item => item.id));
             return;
         }
         const fresh = feed.filter(item => !seenFeed.has(item.id)).reverse();
-        if (!fresh.length) return;
+        if (!fresh.length) { roundTick(); return; }
         fresh.forEach(item => seenFeed.add(item.id));
-        if (!feedBox) {
-            feedBox = document.createElement('div');
-            feedBox.className = 'bt-ticker';
-            feedBox.setAttribute('role', 'log');
-            feedBox.setAttribute('aria-live', 'polite');
-            feedBox.addEventListener('click', e => {
-                const item = e.target.closest('.bt-tick');
-                if (!item) return;
-                if (e.target.closest('[data-bt="ok"]')) dropTick(item);
-                else if (!e.target.closest('details')) { dropTick(item); if (!botsBox) openBots(); }
-            });
-            document.body.appendChild(feedBox);
-        }
+        ensureTicker();
         const ms = FEED_MS[state.speed] || FEED_MS.normal;
         fresh.forEach(item => {
             // Combate resolvido tem a propria janela; comandos meus (pausar, forcar) eu ja vi acontecer
@@ -749,32 +1004,101 @@ const BT = (function () {
             // (se ficou algo para eu fazer a mao, o aviso continua aparecendo, ao lado do painel)
             if (inMine && OFF_TURN.test(item.text || '') && Number(item.turn) === Number(last.turn) && !(item.todo || []).length && !(item.unread || []).length && !item.problem) return;
             const mine = hitsMe(item);
-            const sticky = mine || (item.todo || []).length > 0 || item.problem;
+            const todo = (item.todo || []).length > 0;
+            // Nenhum aviso fica preso: o que pede algo de mim dura mais e, quando sai, continua em "A fazer"
+            const long = mine || todo || item.problem;
             const node = document.createElement('div');
-            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (item.problem ? ' is-problem' : '') + (sticky ? ' is-sticky' : '');
+            node.className = 'bt-tick' + (mine ? ' is-mine' : '') + (item.problem ? ' is-problem' : '') + (long ? ' is-long' : '') + (combatLine ? ' is-combat' : '');
+            node.dataset.id = String(item.id);
             const marks = (item.marks || []).slice(0, 4).map(mark => mark.image
-                ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(String(mark.image).replace('/small/', '/normal/'))}">`
+                ? `<img class="bt-pic is-mini${Number(mark.seat) === mySeat ? ' is-mine' : ''}" src="${esc(mark.image)}" alt="${esc(mark.name || '')}" title="${esc(mark.name || '')}" data-big="${esc(bigOf(mark.image))}">`
                 : `<span class="bt-pic is-mini is-blank" title="${esc(mark.name || '')}">${UI.icon('circle')}</span>`).join('');
-            const todo = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}${esc(text)}</span>`).join('');
+            const todoBits = (item.todo || []).map(text => `<span class="bt-todo">${UI.icon('hand-pointing')}<span>${esc(text)}</span></span>`).join('');
             node.innerHTML = `
-                ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(String(item.image).replace('/small/', '/normal/'))}">` : `<span class="bt-pic is-blank">${UI.icon(item.problem ? 'warning' : 'robot')}</span>`}
-                <span class="bt-tick-tx"><span>${esc(feedText(item))}</span>${marks ? `<span class="bt-marks">${marks}</span>` : ''}${todo}
-                    ${(item.unread || []).length ? `<small>${UI.icon('book-open')}Tem texto que o bot não aplica: veja em Bots.</small>` : ''}</span>
-                ${sticky ? `<button type="button" class="bt-x" data-bt="ok" aria-label="Entendi">${UI.icon('check')}</button>` : ''}`;
+                ${item.image ? `<img class="bt-pic" src="${esc(item.image)}" alt="" data-big="${esc(bigOf(item.image))}">` : `<span class="bt-pic is-blank">${UI.icon(item.problem ? 'warning' : (combatLine ? 'sword' : 'robot'))}</span>`}
+                <span class="bt-tick-tx"><span>${richText(feedText(item))}</span>${marks ? `<span class="bt-marks">${marks}</span>` : ''}${todoBits}
+                    ${(item.unread || []).length ? `<small>${UI.icon('book-open')}Tem texto que o bot não aplica: toque para ver.</small>` : ''}</span>
+                ${long ? `<button type="button" class="bt-x" data-bt="ok" aria-label="${todo ? 'Feito' : 'Entendi'}" title="${todo ? 'Já fiz' : 'Entendi'}">${UI.icon('check')}</button>` : ''}`;
             feedBox.appendChild(node);
-            if (!sticky) setTimeout(() => dropTick(node), ms + ((item.unread || []).length ? 2500 : 0));
+            setTimeout(() => dropTick(node), long ? Math.round(ms * 2.3) : ms + ((item.unread || []).length ? 2500 : 0));
+            glowPlay(item);
         });
-        placeTicker(fresh.length ? fresh[fresh.length - 1].seat : null);
-        // Nunca mais que dois na tela: tres ja alcancam o cabecalho do assento: os mais antigos que somem sozinhos saem primeiro
-        let extra = feedBox.children.length - 2;
-        [...feedBox.children].forEach(node => {
-            if (extra > 0 && !node.classList.contains('is-sticky')) { node.remove(); extra -= 1; }
-        });
-        [...feedBox.children].forEach(node => {
-            if (extra > 0) { node.remove(); extra -= 1; }
-        });
+        trimTicker(fresh.length ? fresh[fresh.length - 1].seat : null);
+        roundTick();
+    }
+
+    function ensureTicker() {
+        if (!feedBox) {
+            feedBox = document.createElement('div');
+            feedBox.className = 'bt-ticker';
+            feedBox.setAttribute('role', 'log');
+            feedBox.setAttribute('aria-live', 'polite');
+            feedBox.addEventListener('click', e => {
+                const item = e.target.closest('.bt-tick');
+                if (!item) return;
+                if (e.target.closest('[data-bt="ok"]')) {
+                    // "feito": a pendencia sai tambem do botao "A fazer"
+                    if (item.querySelector('.bt-todo') && item.dataset.id) markDone(item.dataset.id);
+                    dropTick(item);
+                } else if (!e.target.closest('details')) { dropTick(item); if (!playsBox) openPlays(); }
+            });
+            document.body.appendChild(feedBox);
+        }
+    }
+
+    // Nunca mais que dois avisos na tela (tres ja alcancam o cabecalho do assento): sai sempre o mais
+    // velho. O que e novo sempre aparece; o que saiu continua em "Jogadas" (e em "A fazer", se pedia algo).
+    function trimTicker(seat) {
+        if (!feedBox) return;
+        placeTicker(seat);
+        while (feedBox.children.length > 2) feedBox.firstElementChild.remove();
         placeTicker(null);
     }
+
+    // A vez voltou para mim: um aviso so com o resumo do que os bots fizeram enquanto eu esperava
+    function roundTick() {
+        const state = bot();
+        if (!state || IS_SPECTATOR || !canAct()) return;
+        const mine = isMyTurn();
+        const turn = Number(gameState.turn_number);
+        const player = me();
+        if (wasMine === null) {
+            // primeiro estado desta pagina: nada a resumir
+            wasMine = mine;
+            if (mine) myTurnSeen = turn;
+            lifeAtPass = player ? Number(player.life) : null;
+            return;
+        }
+        if (wasMine && !mine && player) lifeAtPass = Number(player.life);
+        if (!wasMine && mine && turn !== myTurnSeen) {
+            const since = plays.filter(item => !item.control && item.turn > myTurnSeen && item.turn < turn);
+            const by = {};
+            since.forEach(item => {
+                if (item.seat === null || COMBAT_LINE.test(item.text)) return;
+                by[item.seat] = (by[item.seat] || 0) + 1;
+            });
+            const hit = since.filter(item => COMBAT_LINE.test(item.text) && player && item.text.includes(' atacou ' + player.nickname + '.')).length;
+            const parts = Object.keys(by).map(seat => { const who = findPlayerBySeat(Number(seat)); return who ? `${esc(who.nickname)} <b>${by[seat]}</b>` : ''; }).filter(Boolean);
+            const life = player && lifeAtPass !== null && Number(player.life) !== lifeAtPass ? `Sua vida: <b>${lifeAtPass}</b> ${UI.icon('arrow-right')} <b class="${Number(player.life) < lifeAtPass ? 'is-down' : ''}">${Number(player.life)}</b>` : '';
+            if (since.length && (parts.length || hit)) {
+                ensureTicker();
+                const node = document.createElement('div');
+                node.className = 'bt-tick is-round';
+                node.innerHTML = `<span class="bt-pic is-blank">${UI.icon('clock-counter-clockwise')}</span>
+                    <span class="bt-tick-tx"><span><b>Enquanto você esperava</b></span>
+                        <span class="bt-round">${parts.length ? 'Jogadas: ' + parts.join(' · ') : ''}${hit ? `${parts.length ? '<br>' : ''}${plural(hit, 'ataque', 'ataques')} em você` : ''}${life ? '<br>' + life : ''}</span>
+                        <small>${UI.icon('cursor-click')}Toque para rever turno a turno.</small></span>`;
+                feedBox.appendChild(node);
+                setTimeout(() => dropTick(node), 9000);
+                trimTicker(mySeat);
+            }
+        }
+        if (mine) myTurnSeen = turn;
+        wasMine = mine;
+    }
+
+    // (o destaque na mesa da carta jogada e do alvo entra aqui)
+    function glowPlay() {}
 
     // Os avisos aparecem no assento do bot que jogou (canto de baixo, sobre o fim da fileira de
     // terrenos), e nao por cima do cabecalho de ninguem. No celular ficam no alto, em largura inteira.
@@ -819,10 +1143,7 @@ const BT = (function () {
         feedBox.style.right = right + 'px';
         feedBox.style.bottom = bottom + 'px';
         // Medido, e nao presumido: se a pilha de avisos alcanca o cabecalho do assento, os mais antigos saem
-        while (feedBox.children.length > 1 && feedBox.offsetHeight > spot.room) {
-            const nodes = [...feedBox.children];
-            (nodes.find(node => !node.classList.contains('is-sticky')) || nodes[0]).remove();
-        }
+        while (feedBox.children.length > 1 && feedBox.offsetHeight > spot.room) feedBox.firstElementChild.remove();
     }
 
     function dropTick(node) {
@@ -2083,6 +2404,7 @@ const BT = (function () {
             if (state && state.last && state.last.id) markLast(state.last.id);
             closeFight(true);
             closeBots();
+            closePlays();
             if (feedBox) feedBox.innerHTML = '';
             return;
         }
@@ -2131,6 +2453,7 @@ const BT = (function () {
         paintDock();
         paintStart();
         paintBots();
+        paintPlays();
         paintEnd();
         paintOut();
         soloLabels();
@@ -2173,14 +2496,15 @@ const BT = (function () {
     // Teclas, antes dos atalhos da mesa: Esc recolhe/fecha, Enter confirma. Com um painel de combate
     // aberto os atalhos do jogo nao valem (nada acontece na mesa por engano no meio do combate).
     document.addEventListener('keydown', function (e) {
-        if ((!fight || minimized) && !botsBox) return;
+        if ((!fight || minimized) && !botsBox && !playsBox) return;
         if (cfDialogNow) return;
         const field = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
         if (field && !field.closest('.bt-panel')) return;
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            if (botsBox) closeBots();
+            if (playsBox) closePlays();
+            else if (botsBox) closeBots();
             else if (fight.kind !== 'result') minimize();
             else closeFight();
             return;
@@ -2197,11 +2521,13 @@ const BT = (function () {
 
     document.addEventListener('mousedown', function (e) {
         if (botsBox && !sheetMode() && !botsBox.root.contains(e.target) && !e.target.closest('#btDock, .cf-dialog')) closeBots();
+        if (playsBox && !sheetMode() && !playsBox.root.contains(e.target) && !e.target.closest('#btDock, .cf-dialog, .bt-ticker')) closePlays();
     }, true);
 
     window.addEventListener('resize', function () {
         paintDock();
         paintBots();
+        paintPlays();
         if (fight && !minimized) paintFight();
     });
 
@@ -2222,8 +2548,14 @@ const BT = (function () {
             tile.innerHTML = UI.icon('robot') + '<span>Bots</span>';
             tile.addEventListener('click', () => { TQ.closeSheet(); openBots(); });
             grid.insertBefore(tile, grid.firstChild);
+            const seen = document.createElement('button');
+            seen.type = 'button';
+            seen.className = 'tq-tile is-bots is-plays';
+            seen.innerHTML = UI.icon('clock-counter-clockwise') + '<span>Jogadas dos bots</span>';
+            seen.addEventListener('click', () => { TQ.closeSheet(); openPlays(); });
+            grid.insertBefore(seen, tile.nextSibling);
         };
     }
 
-    return { openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { openPlays, closePlays, plays: () => plays.slice(), playTurns, pendingTodo, openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();
