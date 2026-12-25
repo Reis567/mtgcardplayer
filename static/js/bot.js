@@ -570,6 +570,8 @@ const BT = (function () {
     function stepWatch() {
         const state = bot();
         if (stepMode === null) loadStep();
+        // "Turno todo" e o bot me atacou no meio: o pedido continua valendo depois dos meus bloqueios
+        if (stepGo && stepGo.whole && pendingBlock() && stepGo.key === turnKey() && canAct()) { stepGo.at = Date.now(); return; }
         if (!stepMode || !state || !state.started || IS_SPECTATOR || !canAct() || !activeBot() || pendingBlock()) {
             stepGo = null;
             // na minha vez os bots ficam soltos: bot pausado nao anula, nao responde e nao aplica gatilho
