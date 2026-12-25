@@ -34,6 +34,7 @@
             <details class="menu">
                 <summary class="nav-link {% if active_page == 'draft' or active_page == 'tournaments' %}is-active{% endif %}">{% icon 'cards-three' %} Jogar mais {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
+                    <a href="/noite/" class="menu-item">{% icon 'calendar' %}<span>Combinar uma noite<small>Dia, hora, quem vai e com que deck</small></span></a>
                     <a href="/draft/" class="menu-item {% if active_page == 'draft' %}is-active{% endif %}">{% icon 'cards-three' %}<span>Draft<small>Abra pacotes e monte o deck com o grupo</small></span></a>
                     <a href="/draft/decks/" class="menu-item {% if active_page == 'draft_decks' %}is-active{% endif %}">{% icon 'stack' %}<span>Meus decks de draft<small>Copie a lista ou jogue um amistoso</small></span></a>
                     <a href="/torneios/" class="menu-item {% if active_page == 'tournaments' %}is-active{% endif %}">{% icon 'trophy' %}<span>Torneios<small>Rodadas e classificação dos drafts</small></span></a>

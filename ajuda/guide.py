@@ -69,6 +69,17 @@ def static_sections():
                     'Com pelo menos 2 jogadores e todos prontos, qualquer um pode usar [[Iniciar partida]].',
                     'Na página de um deck, [[Levar para a mesa]] abre uma sala nova com aquele deck já escolhido.',
                 )),
+                block('Combinar uma noite', bullets(
+                    'Em [[Combinar uma noite]], marque dia e hora e mande o link. Cada um diz se vai e já deixa o deck.',
+                    'A sala abre a partir de uma hora antes. Quem confirmou tem o lugar guardado; quem não chegar não segura '
+                    'a mesa e fica fora da partida.',
+                )),
+                block('Pedir algo na carta do outro', bullets(
+                    'Solte a sua carta em cima da dele. Nada muda até o dono aplicar.',
+                    'Limpa-mesa: em [[Resolver]], cada jogador recebe as próprias cartas marcadas, ajusta e confirma.',
+                    'Rhystic Study e parecidas perguntam se você paga: responda [[Paguei]] ou [[Pode]]. '
+                    'O alto-falante riscado para de perguntar sobre aquela carta.',
+                )),
                 block('Como a partida começa', bullets(
                     'Cada jogador começa com 40 de vida e 7 cartas na mão, na fase Principal 1 do turno 1. '
                     'A mesa sorteia quem joga primeiro.',
