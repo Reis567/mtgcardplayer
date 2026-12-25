@@ -32,6 +32,9 @@ _RESTRICTED = re.compile(r'target (attacking|blocking|tapped|nonblack|non[a-z]+|
 _HATE = re.compile(          # so pega uma cor ou uma tribo: metade das partidas nao serve para nada
     r'(destroy|exile|damage to|counter) (all |target |each )(white|blue|black|red|green|[a-z]+walk|wall|artifact creature|legendary)s? ?(creature|permanent|spell|[a-z]+)?'
     r'|if it\'s (white|blue|black|red|green)|target (wall|island|swamp|plains|mountain|forest)|protection from (white|blue|black|red|green)\.$')
+# Alvo do proprio lado (salvar a criatura, sacrificio de valor): nao tira nada do adversario
+_OWN = re.compile(r'(destroy|exile) (up to (one|two|three) |another |any number of )?(other )?target (?:[a-z\-]+,? ){1,5}you (control|own)\b')
+_BLINK = re.compile(r'exile (up to one |another )?target (?:[a-z\-]+ ){0,3}(creature|permanent)[^.]*[.,] (then )?return (that card|it|them|those cards) to the battlefield')
 _DAMAGE = re.compile(r'deals? (?P<n>\d+|x|that much|damage equal)\s?(damage)? ?(divided as you choose among|to) (any number of |up to one |up to two |one or two |any |another |each of )?'
                      r'(target(?! player| opponent)|any target|one, two, or three|or two|attacking|creature)')
 _MINUS = re.compile(r'(target|enchanted) creature gets [+\-]?(\d+|x)/-(?P<n>\d+|x)')
@@ -138,6 +141,7 @@ def _damage(low):
 
 def _removal(low):
     """Nota de remocao, ou None. So olha efeitos sobre criatura dos outros."""
+    low = _BLINK.sub('~', _OWN.sub('~', low))
     amount = _damage(low)
     best = None
     if amount:
@@ -256,6 +260,8 @@ def _spell_score(card, low, cmc, front):
     makes = mana_made(front, card.oracle_text)
     if makes and cmc <= 4 and ('add ' in low or 'land' in low):
         return (39 if len(makes) > 1 else 33) - (max(0, cmc - 3) * 4) + (3 if cmc <= 2 else 0), FIXER
+    if _BLINK.search(low):
+        return 33 + (3 if 'draw a card' in low else 0), TRICK
     if pump and 'aura' not in front and 'equipment' not in front:
         return 40 - max(0, cmc - 2) * 4 + (4 if 'draw a card' in low else 0) + (5 if 'creatures you control get' in low else 0), TRICK
     if 'equipment' in front:

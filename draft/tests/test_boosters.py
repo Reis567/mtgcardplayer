@@ -117,6 +117,18 @@ class MixedPackTests(TestCase):
         self.assertFalse(names & {'Carta de Piada', 'Contract from Below', 'Digital', 'Fusao Pronta', 'Plains', 'fut2 R comum 0'})
         self.assertIn('tst R comum 0', names)
 
+    def test_draft_de_conspiracy_e_colecao_de_piada_ficam_fora(self):
+        Card.objects.bulk_create([
+            card('Espiao do Draft', 'cns', text='Reveal this card as you draft it.', day=datetime.date(2014, 6, 6)),
+            card('Cabine de Ingressos', 'unf', text='When this creature enters, you get {TK}{TK}.', day=datetime.date(2022, 10, 7)),
+            card('Palhaco Sem Regra', 'unf', day=datetime.date(2022, 10, 7)),
+            card('Cavalo de Draft', 'tst', text='Vigilance'),
+        ])
+        catalog.build_cards()
+        usable = set(DraftCard.objects.filter(usable=True).values_list('name', flat=True))
+        self.assertIn('Cavalo de Draft', usable)
+        self.assertFalse(usable & {'Espiao do Draft', 'Cabine de Ingressos', 'Palhaco Sem Regra'})
+
     def test_pacotes_de_ano_jogaveis(self):
         event = fake('year', {'from': 2015}, seats=4)
         opener = boosters.Opener(event, random.Random(3))
@@ -228,6 +240,17 @@ class RatingTests(TestCase):
         self.assertGreater(removal.score, flyer.score)
         self.assertGreater(flyer.score, bear.score)
         self.assertGreater(bear.score, max(hate.score, useless.score))
+
+    def test_carta_que_so_mexe_no_proprio_lado_nao_e_remocao(self):
+        for text in ('Exile target creature you control. Return that card to the battlefield under its owner\'s control.',
+                     'Exile target creature, then return it to the battlefield under its owner\'s control.',
+                     'Destroy target permanent you own.'):
+            found = self.sheet(kind='Instant', text=text, cmc=2)
+            self.assertNotEqual(found.role, 'removal', text)
+            self.assertLess(found.score, 45, text)
+        for text in ('When this enchantment enters, exile target creature. When it leaves the battlefield, return the exiled card to the battlefield.',
+                     'Exile target creature with mana value less than or equal to the number of Plains you control.'):
+            self.assertEqual(self.sheet(kind='Enchantment', text=text, cmc=2).role, 'removal', text)
 
     def test_custos(self):
         hybrid = self.sheet(mana_cost='{W/U}{W/U}', color='W,U')
