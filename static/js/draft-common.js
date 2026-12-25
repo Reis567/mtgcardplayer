@@ -1,0 +1,212 @@
+/* DRAFT-TELA: o que as telas do draft dividem: carta, previa grande, agrupamento e curva. */
+(function () {
+    'use strict';
+
+    const esc = UI.escapeHtml, icon = UI.icon;
+    const KIND_ICONS = { set: 'archive', year: 'calendar', general: 'globe', tribal: 'paw-print', cube: 'cube', pauper: 'coins', legends: 'crown' };
+    const COLORS = ['W', 'U', 'B', 'R', 'G'];
+    const BASICS = { W: 'Planície', U: 'Ilha', B: 'Pântano', R: 'Montanha', G: 'Floresta' };
+    const RARITY = { common: 'Comum', uncommon: 'Incomum', rare: 'Rara', mythic: 'Mítica', special: 'Especial', bonus: 'Bônus' };
+    const RARITY_ORDER = { mythic: 0, rare: 1, special: 1, bonus: 1, uncommon: 2, common: 3 };
+
+    const cards = new Map();      // toda carta desenhada na tela, pelo token (previa e ampliacao leem daqui)
+    const touch = window.matchMedia('(hover: none)');
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function remember(list) { (list || []).forEach(card => cards.set(String(card.token), card)); return list || []; }
+
+    const isLand = card => /\bLand\b/.test(front(card).type_line);
+    const isCreature = card => /\bCreature\b/.test(front(card).type_line) && !isLand(card);
+    // Carta de duas faces: conta pela frente, que e como ela sai da mao
+    function front(card) { return { type_line: String(card.type_line || '').split(' // ')[0] }; }
+    const colorsOf = card => COLORS.filter(c => String(card.colors || '').indexOf(c) !== -1);
+
+    /* A carta desenhada. Sem imagem (ou imagem que nao carregou) fica o nome, o custo e o tipo. */
+    function face(card) {
+        const text = '<span class="dc-text"><b>' + esc(card.name) + '</b><span>' + UI.mana(card.mana_cost) + '</span><small>' + esc(card.type_line) + '</small></span>';
+        return text + (card.image ? '<img src="' + esc(card.image) + '" alt="' + esc(card.name) + '" draggable="false" onerror="this.remove()">' : '');
+    }
+
+    const short = card => String(card.name || '').split(' // ')[0];
+
+    /* ---------- Grupos: por custo, cor, tipo ou ordem de escolha ---------- */
+    const GROUPS = {
+        cost: {
+            label: 'Custo', keys: ['1', '2', '3', '4', '5', '6', 'land'],
+            names: { 1: 'Custo 0-1', 2: 'Custo 2', 3: 'Custo 3', 4: 'Custo 4', 5: 'Custo 5', 6: 'Custo 6+', land: 'Terrenos' },
+            of: card => isLand(card) ? 'land' : String(Math.min(6, Math.max(1, Math.floor(card.cmc || 0)))),
+        },
+        color: {
+            label: 'Cor', keys: ['W', 'U', 'B', 'R', 'G', 'M', 'C'],
+            names: { W: 'Branco', U: 'Azul', B: 'Preto', R: 'Vermelho', G: 'Verde', M: 'Várias cores', C: 'Sem cor' },
+            of: card => { const c = colorsOf(card); return c.length > 1 ? 'M' : (c[0] || 'C'); },
+        },
+        type: {
+            label: 'Tipo', keys: ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'other', 'land'],
+            names: { creature: 'Criaturas', instant: 'Instantâneas', sorcery: 'Feitiços', artifact: 'Artefatos', enchantment: 'Encantamentos', other: 'Outras', land: 'Terrenos' },
+            of: card => {
+                const t = front(card).type_line;
+                return isLand(card) ? 'land' : /Creature/.test(t) ? 'creature' : /Instant/.test(t) ? 'instant' : /Sorcery/.test(t) ? 'sorcery'
+                    : /Artifact/.test(t) ? 'artifact' : /Enchantment/.test(t) ? 'enchantment' : 'other';
+            },
+        },
+    };
+
+    const colorRank = card => { const c = colorsOf(card); return c.length > 1 ? 5 : c.length ? COLORS.indexOf(c[0]) : 6; };
+    function byCost(a, b) { return (a.cmc || 0) - (b.cmc || 0) || colorRank(a) - colorRank(b) || String(a.name).localeCompare(b.name); }
+    function byRarity(a, b) {
+        const rank = card => RARITY_ORDER[card.rarity] == null ? 3 : RARITY_ORDER[card.rarity];
+        return rank(a) - rank(b) || colorRank(a) - colorRank(b) || byCost(a, b);
+    }
+
+    function group(list, by) {
+        const g = GROUPS[by] || GROUPS.cost;
+        const out = {};
+        g.keys.forEach(key => { out[key] = []; });
+        list.forEach(card => out[g.of(card)].push(card));
+        return g.keys.map(key => ({ key: key, name: g.names[key], cards: out[key].sort(byCost) }));
+    }
+
+    /* Curva: quantas magicas de cada custo, sem os terrenos */
+    function curve(list) {
+        const buckets = group(list.filter(card => !isLand(card)), 'cost').slice(0, 6);
+        const top = Math.max(4, ...buckets.map(b => b.cards.length));
+        return '<div class="d-curve" role="img" aria-label="Curva de mana: ' + buckets.map(b => b.cards.length + ' de ' + b.name.toLowerCase()).join(', ') + '">' +
+            buckets.map(b => '<span class="d-curve-col"><b>' + (b.cards.length || '') + '</b><i style="height:' + Math.round(b.cards.length / top * 100) + '%"></i><small>' +
+                (b.key === '1' ? '0-1' : b.key === '6' ? '6+' : b.key) + '</small></span>').join('') + '</div>';
+    }
+
+    function counts(list) {
+        const creatures = list.filter(isCreature).length, lands = list.filter(isLand).length;
+        return { creatures: creatures, lands: lands, spells: list.length - creatures - lands };
+    }
+
+    /* Quantos basicos de cada cor completam o deck, na proporcao dos simbolos de mana das cartas */
+    function suggestBasics(main, size) {
+        const need = Math.max(0, (size || 40) - main.length);
+        const weight = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+        main.forEach(card => {
+            if (isLand(card)) return;
+            String(card.mana_cost || '').split('//')[0].replace(/\{([^}]+)\}/g, (_, symbol) => {
+                const hits = COLORS.filter(c => symbol.toUpperCase().indexOf(c) !== -1);
+                hits.forEach(c => { weight[c] += 1 / hits.length; });
+                return '';
+            });
+        });
+        const total = COLORS.reduce((sum, c) => sum + weight[c], 0);
+        const out = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+        if (!need || !total) return out;
+        const parts = COLORS.filter(c => weight[c] > 0).map(c => ({ c: c, exact: need * weight[c] / total }));
+        // Toda cor usada ganha ao menos um terreno; o resto vai para as maiores sobras
+        parts.forEach(p => { out[p.c] = Math.floor(p.exact); });
+        let left = need - parts.reduce((sum, p) => sum + out[p.c], 0);
+        parts.sort((a, b) => (b.exact % 1) - (a.exact % 1));
+        for (let i = 0; left > 0; i = (i + 1) % parts.length, left--) out[parts[i].c]++;
+        parts.forEach(p => {
+            if (out[p.c]) return;
+            const rich = parts.reduce((best, q) => out[q.c] > out[best.c] ? q : best, parts[0]);
+            if (out[rich.c] > 1) { out[rich.c]--; out[p.c]++; }
+        });
+        return out;
+    }
+
+    /* ---------- Previa grande ao passar o mouse: qualquer elemento com data-card="token" ---------- */
+    let box = null, timer = 0, shown = null;
+    function hidePreview() { clearTimeout(timer); shown = null; if (box) box.hidden = true; }
+    function showPreview(el, card) {
+        if (!document.contains(el)) return;
+        if (!box) {
+            box = document.createElement('div');
+            box.className = 'd-preview';
+            box.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(box);
+        }
+        const faces = [card.image_large || card.image, card.back_image].filter(Boolean);
+        if (!faces.length) return;
+        // A imagem que ja esta na tela entra na hora; a grande troca quando chegar
+        box.innerHTML = faces.map((src, i) => '<img src="' + esc(i || !card.image ? src : card.image) + '" alt="">').join('');
+        if (card.image_large && card.image_large !== card.image) {
+            const big = new Image(), target = box.firstChild;
+            big.onload = () => { if (document.contains(target)) target.src = big.src; };
+            big.src = card.image_large;
+        }
+        const width = Math.min(340, (window.innerHeight - 40) / 1.394, (window.innerWidth - 40) / faces.length - 10);
+        const total = width * faces.length + 12 * (faces.length - 1), height = width * 1.394;
+        const r = el.getBoundingClientRect();
+        const roomLeft = r.left, roomRight = window.innerWidth - r.right;
+        let x = roomRight >= roomLeft ? r.right + 14 : r.left - total - 14;
+        x = Math.max(10, Math.min(x, window.innerWidth - total - 10));
+        const y = Math.max(10, Math.min(r.top + r.height / 2 - height / 2, window.innerHeight - height - 10));
+        box.style.cssText = 'left:' + x + 'px;top:' + y + 'px;--pw:' + width + 'px';
+        box.hidden = false;
+    }
+    document.addEventListener('pointerover', event => {
+        if (event.pointerType !== 'mouse') return;
+        const el = event.target.closest && event.target.closest('[data-card]');
+        if (el === shown) return;
+        hidePreview();
+        if (!el || el.closest('.is-dealing')) return;
+        const card = cards.get(el.dataset.card);
+        if (!card) return;
+        shown = el;
+        timer = setTimeout(() => showPreview(el, card), 220);
+    });
+    document.addEventListener('scroll', hidePreview, true);
+    document.addEventListener('dragstart', hidePreview, true);
+    window.addEventListener('blur', hidePreview);
+    document.documentElement.addEventListener('mouseleave', hidePreview);
+
+    /* ---------- Carta ampliada (toque): imagem grande, verso e as acoes que a tela mandar ---------- */
+    function zoom(card, actions, note) {
+        hidePreview();
+        const before = document.activeElement;
+        const el = document.createElement('div');
+        el.className = 'modal is-open d-zoom';
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        el.setAttribute('aria-label', card.name);
+        const large = card.image_large || card.image;
+        el.innerHTML = '<div class="d-zoom-box"><div class="d-zoom-card dc">' + face({ ...card, image: large }) + '</div>' + (note ? '<p class="d-zoom-note">' + esc(note) + '</p>' : '') +
+            '<div class="d-zoom-actions">' +
+            (card.back_image ? '<button type="button" class="btn" data-z="flip">' + icon('arrows-clockwise') + ' Ver o verso</button>' : '') +
+            (actions || []).map((a, i) => '<button type="button" class="btn ' + (a.primary ? 'btn-primary' : '') + '" data-z="' + i + '">' + icon(a.icon) + ' ' + esc(a.label) + '</button>').join('') +
+            '<button type="button" class="btn btn-ghost" data-z="close">' + icon('x') + ' Fechar</button></div></div>';
+        let back = false;
+        function close() { document.removeEventListener('keydown', key, true); el.remove(); if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true }); }
+        function key(event) { if (event.key === 'Escape') { event.stopPropagation(); close(); } }
+        el.addEventListener('click', event => {
+            const button = event.target.closest('[data-z]');
+            if (!button) { if (!event.target.closest('.d-zoom-card')) close(); return; }
+            if (button.dataset.z === 'flip') {
+                back = !back;
+                el.querySelector('.d-zoom-card').innerHTML = face(back ? { ...card, name: card.back_name || card.name, image: card.back_image } : { ...card, image: large });
+                button.innerHTML = icon('arrows-clockwise') + (back ? ' Ver a frente' : ' Ver o verso');
+                return;
+            }
+            close();
+            if (button.dataset.z !== 'close') actions[+button.dataset.z].run();
+        });
+        document.addEventListener('keydown', key, true);
+        document.body.appendChild(el);
+        el.querySelector('[data-z="close"]').focus({ preventScroll: true });
+        return close;
+    }
+
+    /* Troca o conteudo so quando mudou: nao pisca, nao perde foco nem rolagem */
+    function put(el, html) {
+        if (!el || el._html === html) return false;
+        el._html = html;
+        el.innerHTML = html;
+        return true;
+    }
+
+    function kindLine(event) {
+        const label = event.label && event.label !== event.kind_label ? event.kind_label + ': ' + event.label : (event.kind_label || event.label || 'Draft');
+        return icon(KIND_ICONS[event.kind] || 'cards-three') + '<span>' + esc(label) + '</span>';
+    }
+
+    window.Draft = {
+        esc, icon, put, face, zoom, remember, cards, group, GROUPS, curve, counts, suggestBasics, byCost, byRarity,
+        isLand, isCreature, colorsOf, hidePreview, kindLine, KIND_ICONS, short, COLORS, BASICS, RARITY, touch, calm,
+    };
+})();

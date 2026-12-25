@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Torneio não encontrado - New XMagé{% endblock %}
+{% block content %}
+<main class="page page-narrow">
+    <div class="panel empty">
+        {% icon 'trophy' %}
+        <h3>Este torneio não existe</h3>
+        <p>O endereço está errado ou o torneio foi apagado.</p>
+        <a class="btn btn-primary" href="{% url 'torneio_list' %}">Ver os torneios</a>
+    </div>
+</main>
+{% endblock %}

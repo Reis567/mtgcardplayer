@@ -1,0 +1,164 @@
+{# LABORATORIO: tudo o que muda enquanto as partidas chegam (servido na pagina e por lab_live) #}
+<section class="panel lb-head" id="labStatus">
+    {% if x.is_open %}
+    <div class="lb-progress"><span>{{ p.done }} de {{ p.total }} partidas</span><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ p.total }}" aria-valuenow="{{ p.done }}" aria-label="Partidas jogadas"><span style="width: {{ p.width }}%"></span></div>{% if p.eta %}<span class="muted">Falta {{ p.eta }}</span>{% endif %}</div>
+    {% if p.waiting %}<div class="notice">{% if p.idle %}{% icon 'pause' %}{% else %}{% icon 'hourglass' %}{% endif %}<span>{{ p.waiting }}</span></div>{% elif not p.done %}<p class="lb-note">A primeira partida está sendo jogada. Pode fechar a página: o teste continua sozinho.</p>{% endif %}
+    {% elif x.status == 'cancelled' %}
+    <div class="notice">{% icon 'pause' %}<span>Teste parado com {{ p.done }} de {{ p.total }} partidas. Os números abaixo são parciais, sem conclusão. Dá para continuar de onde parou.</span></div>
+    {% elif x.status == 'failed' %}
+    <div class="notice notice-error">{% icon 'warning-circle' %}<span>O teste parou por um erro, com {{ p.done }} de {{ p.total }} partidas jogadas. Dá para continuar de onde parou.</span></div>
+    {% endif %}
+
+    {% if r.decided %}
+    <div class="lb-hero">
+        <div><div class="lb-hero-number">{{ r.overall.rate_text }}</div><span class="muted small">{{ r.overall.wins }} de {{ r.overall.games }} partidas</span></div>
+        <div>
+            <p class="lb-hero-say">
+            {% if r.early %}Ainda é cedo: com {{ r.decided }} partida{{ r.decided|pluralize }} o resultado muda muito por sorte.{% if x.is_open %} A página começa a dizer algo a partir de {{ r.early_limit }}.{% endif %}
+            {% elif not r.final %}Resultado parcial. A conclusão sai quando todas as partidas terminarem.
+            {% elif r.overall.verdict == 'above' %}Nas mãos dos bots, este deck ganha mais do que a média destes adversários.
+            {% elif r.overall.verdict == 'below' %}Nas mãos dos bots, este deck ganha menos do que a média destes adversários.
+            {% else %}Não dá para dizer se ele ganha mais ou menos do que a média: a diferença ainda cabe na sorte.{% endif %}
+            </p>
+            {% include 'laboratorio/_band.html' with b=r.overall base=r.base_css %}
+            <div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div>
+            <p class="lb-note">A chance real deve estar entre <b>{{ r.overall.low_text }}</b> e <b>{{ r.overall.high_text }}</b> (faixa de 95%). O tracejado marca {{ r.base_text }}, o que se espera de um deck {% if r.duel %}igual ao adversário{% else %}igual aos outros três da mesa{% endif %}.</p>
+        </div>
+    </div>
+    {% elif p.done %}<p class="lb-hero-say">Nenhuma partida teve vencedor até agora.</p>{% endif %}
+    {% if r.undecided and p.done %}<p class="lb-note">{{ r.undecided }} partida{{ r.undecided|pluralize }} sem vencedor{% if r.failed %} ({{ r.failed }} por limite de tempo ou erro){% endif %}, fora da conta{% if r.many_undecided %}. <b>É bastante: a taxa de vitória só vale para as partidas que acabaram.</b>{% else %}.{% endif %}</p>{% endif %}
+</section>
+
+<section class="panel lb-card" style="margin-top: 18px" id="labTrust">
+    <h3>O que o bot entende deste deck</h3>
+    <p class="lb-note">De {{ r.bot.total }} cartas (sem os terrenos), o bot joga <b>{{ r.bot.full }}</b> por completo e <b>{{ r.bot.part }}</b> só em parte. <b>{{ r.bot.none }}</b> ele não joga: fica{{ r.bot.none|pluralize:",m" }} na mão.</p>
+    <div class="lb-meter" tabindex="0" data-tip="{{ r.bot.full }} por completo, {{ r.bot.part }} em parte, {{ r.bot.none }} fora do jogo"><i style="width: {{ r.bot.full_css }}%"></i><i style="width: {{ r.bot.part_css }}%"></i></div>
+    <div class="lb-legend" style="margin: 10px 0 0"><span><i class="lb-key-dot"></i> Por completo</span><span><i class="lb-key-dot" style="background: #8f7430"></i> Em parte</span><span><i class="lb-key-dot" style="background: var(--ink-0); box-shadow: 0 0 0 1px var(--line)"></i> Não joga</span></div>
+    {% if not r.trusted %}
+    <div class="notice" style="margin-top: 14px" id="labWeak">{% icon 'warning' %}<span>{% if r.bot.trust == 'low' %}Resultado pouco confiável: boa parte do que faz este deck funcionar não acontece nas mãos do bot. Leia os números como um teste de criaturas, mana e curva, não do plano do deck.{% elif r.bot.trust == 'fair' %}Confie com cuidado: parte das cartas deste deck perde efeito nas mãos do bot.{% endif %}{% if r.weak_foes %} O bot também entende pouco de {{ r.weak_foes|join:", " }}: ganhar desses decks aqui diz menos do que parece.{% endif %}</span></div>
+    {% endif %}
+    {% if r.bot.cannot or r.bot.partly %}
+    <details class="lb-more" data-keep="bot"><summary>Ver quais cartas</summary>
+        {% if r.bot.cannot %}<h4>Não joga</h4><ul>{% for name, why in r.bot.cannot %}<li><b>{{ name }}</b>: {{ why }}</li>{% endfor %}</ul>{% endif %}
+        {% if r.bot.partly %}<h4>Joga em parte</h4><ul>{% for name in r.bot.partly %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}
+    </details>
+    {% endif %}
+</section>
+
+{% if cmp %}
+<section class="panel lb-card" style="margin-top: 18px" id="labCompare">
+    <h3>Comparação com a versão anterior</h3>
+    <p class="lb-note">Mesmos adversários, mesmo nível e mesma quantidade de partidas de <a href="{% url 'lab_experiment' cmp.before.id %}">{{ cmp.before.deck_name }}, {{ cmp.before.created_at|date:"d/m H:i" }}</a>.</p>
+    {% if cmp.known %}
+    <div class="lb-fact"><b>{{ cmp.a.overall.rate_text }}</b><span>Antes<small>{{ cmp.a.overall.wins }} de {{ cmp.a.overall.games }} partidas</small></span></div>
+    <div class="lb-fact"><b>{{ cmp.b.overall.rate_text }}</b><span>Agora<small>{{ cmp.b.overall.wins }} de {{ cmp.b.overall.games }} partidas</small></span></div>
+    <p class="lb-hero-say" style="margin-top: 12px">{% if not cmp.ready %}Espere as duas terminarem para comparar.{% elif cmp.same %}As duas listas são iguais: a diferença aqui é só sorte, e serve de medida do quanto o resultado balança.{% elif cmp.verdict == 'above' %}A versão nova ganha mais.{% elif cmp.verdict == 'below' %}A versão nova ganha menos.{% else %}Não dá para dizer que uma é melhor: a diferença ainda cabe na sorte.{% endif %}</p>
+    <div class="lb-band" tabindex="0" style="margin-top: 10px" data-tip="Diferença de {{ cmp.delta }} pontos; a real deve estar entre {{ cmp.low }} e {{ cmp.high }}."><span class="lb-band-base" style="left: 50%"></span><span class="lb-band-range" style="left: {{ cmp.left_css }}%; width: {{ cmp.width_css }}%"></span><span class="lb-band-dot" style="left: {{ cmp.dot_css }}%"></span></div>
+    <div class="lb-scale"><span>−100 pontos</span><span>igual</span><span>+100 pontos</span></div>
+    <p class="lb-note">Diferença de {{ cmp.delta }} pontos. A real deve estar entre {{ cmp.low }} e {{ cmp.high }}.</p>
+    {% endif %}
+    {% if not cmp.same %}
+    <div class="lb-diff">
+        <div><h4>Entrou ({{ cmp.came|length }})</h4><ul>{% for name, amount in cmp.came %}<li>{{ amount }} {{ name }}</li>{% empty %}<li class="muted">Nada</li>{% endfor %}</ul></div>
+        <div><h4>Saiu ({{ cmp.left|length }})</h4><ul>{% for name, amount in cmp.left %}<li>{{ amount }} {{ name }}</li>{% empty %}<li class="muted">Nada</li>{% endfor %}</ul></div>
+    </div>
+    {% endif %}
+</section>
+{% endif %}
+
+{% if r.decided %}
+<section class="panel lb-card" style="margin-top: 18px" id="labFoes">
+    <h3>{% if r.duel %}Vitórias por adversário{% else %}Vitórias por adversário na mesa{% endif %}</h3>
+    <p class="lb-note">{% if not r.duel %}Cada linha conta as partidas em que aquele deck estava na mesa. {% endif %}{% if r.foes|length > 1 %}As faixas são mais largas porque são {{ r.foes|length }} adversários olhados ao mesmo tempo.{% endif %}</p>
+    <div class="lb-legend"><span><i class="lb-key-dot"></i> O que saiu</span><span><i class="lb-key-range"></i> Onde a chance real pode estar</span><span><i class="lb-key-base"></i> {{ r.base_text }}: equilibrado</span></div>
+    <div class="lb-rows">
+        {% for foe in r.foes %}
+        <div class="lb-line">
+            <div class="lb-name">{{ foe.name }}<small>{{ foe.owner }}{% if foe.weak %} · o bot entende pouco{% endif %}</small></div>
+            {% if foe.games %}{% include 'laboratorio/_band.html' with b=foe base=r.base_css %}{% else %}<div class="lb-band"></div>{% endif %}
+            <div class="lb-value">{% if foe.games %}{{ foe.wins }} de {{ foe.games }}<small>{% if foe.verdict == 'above' %}Leva vantagem{% elif foe.verdict == 'below' %}Leva desvantagem{% else %}Sem conclusão{% endif %}</small>{% else %}<small>Sem partidas ainda</small>{% endif %}</div>
+        </div>
+        {% endfor %}
+        <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div><span></span></div>
+    </div>
+    <details class="lb-more" data-keep="foes"><summary>Ver em tabela</summary><div class="lb-scroll"><table class="table"><thead><tr><th>Adversário</th><th>Comandante</th><th>Vitórias</th><th>Partidas</th><th>Taxa</th><th>Faixa</th></tr></thead><tbody>
+        {% for foe in r.foes %}<tr><td>{{ foe.name }}</td><td>{{ foe.commander }}</td><td>{{ foe.wins }}</td><td>{{ foe.games }}</td><td>{{ foe.rate_text|default:"-" }}</td><td>{% if foe.games %}{{ foe.low_text }} a {{ foe.high_text }}{% else %}-{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div></details>
+</section>
+
+<div class="lb-grid" style="margin-top: 18px">
+    {% if r.turns %}
+    <section class="panel lb-card" id="labTurns">
+        <h3>Em que turno acaba</h3>
+        <p class="lb-note">Turnos do próprio deck, não da mesa.</p>
+        {% for part in r.turns %}
+        <div class="lb-hist {% if part.kind == 'loss' %}is-loss{% endif %}">
+            <h4>{{ part.title }}{% if part.median %}<span>metade até o turno {{ part.median }}</span>{% else %}<span>nenhuma ainda</span>{% endif %}</h4>
+            <div class="lb-cols">{% for column in part.columns %}<div class="lb-col" tabindex="0" data-tip="Turno {{ column.label }}: {{ column.count }} partida{{ column.count|pluralize }}">{% if column.peak %}<b>{{ column.count }}</b>{% endif %}{% if column.count %}<i style="height: {{ column.height }}%"></i>{% endif %}</div>{% endfor %}</div>
+            <div class="lb-ticks" aria-hidden="true">{% for column in part.columns %}<span>{% if part.columns|length < 14 or forloop.counter0|divisibleby:3 %}{{ column.label }}{% endif %}</span>{% endfor %}</div>
+        </div>
+        {% endfor %}
+        <p class="lb-axis">Turno do deck</p>
+    </section>
+    {% endif %}
+    {% if r.how %}
+    <section class="panel lb-card" id="labHow">
+        <h3>Como ganha e como perde</h3>
+        <p class="lb-note">{% if r.duel %}O que tirou o adversário, e o que tirou este deck.{% else %}O que eliminou cada adversário nas vitórias (três por partida), e o que tirou este deck.{% endif %}</p>
+        {% if r.how.won %}<div class="lb-bars"><b>Nas vitórias</b>{% for row in r.how.won %}<div class="lb-bar"><span>{{ row.name }}</span><i style="width: {{ row.width }}%"></i><b>{{ row.count }}</b></div>{% endfor %}</div>{% endif %}
+        {% if r.how.lost %}<div class="lb-bars is-loss"><b>Nas derrotas</b>{% for row in r.how.lost %}<div class="lb-bar"><span>{{ row.name }}</span><i style="width: {{ row.width }}%"></i><b>{{ row.count }}</b></div>{% endfor %}</div>{% endif %}
+    </section>
+    {% endif %}
+    {% if r.opening %}
+    <section class="panel lb-card" id="labOpening">
+        <h3>Mão inicial</h3>
+        <p class="lb-note">Terrenos na mão que o bot decidiu manter, em {{ r.opening.games }} partidas. Média de {{ r.opening.mean }}.</p>
+        <div class="lb-cols">{% for column in r.opening.columns %}<div class="lb-col" tabindex="0" data-tip="{{ column.label }} terreno{{ column.label|pluralize }}: {{ column.count }} partida{{ column.count|pluralize }}">{% if column.peak %}<b>{{ column.count }}</b>{% endif %}{% if column.count %}<i style="height: {{ column.height }}%"></i>{% endif %}</div>{% endfor %}</div>
+        <div class="lb-ticks" aria-hidden="true">{% for column in r.opening.columns %}<span>{{ column.label }}</span>{% endfor %}</div>
+        <p class="lb-axis">Terrenos na mão</p>
+        <div class="lb-fact" style="margin-top: 8px"><b>{{ r.opening.mulligan.rate_text }}</b><span>Trocou a mão pelo menos uma vez<small>{{ r.opening.mulligan.wins }} de {{ r.opening.mulligan.games }}; a chance real deve estar entre {{ r.opening.mulligan.low_text }} e {{ r.opening.mulligan.high_text }}</small></span></div>
+    </section>
+    {% endif %}
+    {% if r.mana %}
+    <section class="panel lb-card" id="labMana">
+        <h3>Terrenos e comandante</h3>
+        <div class="lb-fact"><b>{{ r.mana.screw.rate_text }}</b><span>Travou: {{ r.mana.screw_lands }} terrenos ou menos no turno {{ r.mana.screw_turn }}<small>{{ r.mana.screw.wins }} de {{ r.mana.screw.games }}; entre {{ r.mana.screw.low_text }} e {{ r.mana.screw.high_text }}. Média de {{ r.mana.mean }} terrenos nesse turno</small></span></div>
+        {% if r.mana.flood %}<div class="lb-fact"><b>{{ r.mana.flood.rate_text }}</b><span>Sobrou: {{ r.mana.flood_share }} ou mais das cartas vistas eram terrenos no turno {{ r.mana.flood_turn }}<small>{{ r.mana.flood.wins }} de {{ r.mana.flood.games }} partidas que chegaram lá; entre {{ r.mana.flood.low_text }} e {{ r.mana.flood.high_text }}</small></span></div>{% endif %}
+        {% if r.commander %}<div class="lb-fact"><b>{{ r.commander.came.rate_text }}</b><span>O comandante entrou em campo<small>{% if r.commander.median %}Metade das vezes até o turno {{ r.commander.median }}. {% endif %}{{ r.commander.came.wins }} de {{ r.commander.came.games }} partidas</small></span></div>{% endif %}
+    </section>
+    {% endif %}
+</div>
+
+<section class="panel lb-card" style="margin-top: 18px" id="labCards">
+    <h3>Cartas que mais mudaram o resultado</h3>
+    <p class="lb-note">Compara as partidas em que a carta veio com as partidas em que ela não veio. Partidas de duração parecida são comparadas entre si, porque partida longa mostra mais cartas.</p>
+    {% if not r.final %}<p class="lb-hero-say">A lista sai quando todas as partidas terminarem.</p>
+    {% elif r.cards.helped or r.cards.hurt %}
+    <div class="lb-legend"><span><i class="lb-key-dot"></i> Vitórias quando veio</span><span><i class="lb-key-dot is-off"></i> Quando não veio</span></div>
+    {% for row in r.cards.helped %}{% include 'laboratorio/_card.html' with word='Ajudou' %}{% endfor %}
+    {% for row in r.cards.hurt %}{% include 'laboratorio/_card.html' with word='Atrapalhou' %}{% endfor %}
+    {% else %}
+    <p class="lb-hero-say">Nenhuma carta se destacou além do que a sorte explica.</p>
+    <p class="lb-note">Isso é o mais comum: com {{ r.decided }} partidas, só uma carta que muda muito o jogo aparece aqui. Mais partidas enxergam diferenças menores.</p>
+    {% endif %}
+    {% if r.cards.rows %}
+    <details class="lb-more" data-keep="cards"><summary>Ver os números de todas ({{ r.cards.rows|length }})</summary>
+        <p class="lb-note">Números crus, sem conclusão: numa lista deste tamanho sempre há cartas com diferença grande por sorte.{% if r.cards.few %} Outras {{ r.cards.few }} ficaram de fora por aparecer (ou faltar) em menos de {{ r.cards.min }} partidas.{% endif %}</p>
+        <div class="lb-scroll"><table class="table"><thead><tr><th>Carta</th><th>Quando veio</th><th>Partidas</th><th>Quando não veio</th><th>Partidas</th><th>Conclusão</th></tr></thead><tbody>
+        {% for row in r.cards.rows %}<tr><td>{{ row.name }}{% if row.partly %} <small class="muted">(o bot joga em parte)</small>{% endif %}</td><td>{{ row.with_text }}</td><td>{{ row.drawn }}</td><td>{{ row.without_text }}</td><td>{{ row.missed }}</td><td>{% if row.verdict == 'above' %}Ajudou{% elif row.verdict == 'below' %}Atrapalhou{% else %}Sem conclusão{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div>
+    </details>
+    {% elif r.final %}<p class="lb-note">Ainda não há carta que tenha vindo e faltado em pelo menos {{ r.cards.min }} partidas.</p>{% endif %}
+</section>
+
+<section class="panel lb-card" style="margin-top: 18px" id="labStuck">
+    <h3>Cartas presas na mão</h3>
+    <p class="lb-note">Vieram com pelo menos três turnos para jogar e nunca saíram da mão. Só entram cartas que o bot sabe jogar e que tiveram essa chance em pelo menos {{ r.stuck.min }} partidas. No deck todo, isso acontece {{ r.stuck.usual_text }} das vezes.</p>
+    {% if r.stuck.rows %}
+    <div class="lb-rows">
+        {% for row in r.stuck.rows %}<div class="lb-line"><div class="lb-name">{{ row.name }}</div>{% include 'laboratorio/_band.html' with b=row base=r.stuck.usual_css %}<div class="lb-value">{{ row.wins }} de {{ row.games }}<small>{% if row.verdict %}Mais que o normal{% else %}Sem conclusão{% endif %}</small></div></div>{% endfor %}
+        <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div><span></span></div>
+    </div>
+    {% elif r.stuck.known %}<p class="lb-hero-say">Nenhuma carta ficou presa.</p>{% else %}<p class="lb-hero-say">Ainda sem partidas suficientes.</p>{% endif %}
+</section>
+{% endif %}
