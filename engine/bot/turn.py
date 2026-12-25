@@ -22,6 +22,7 @@ from . import fight
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
+from .effects import creature_type_choice, no_hand_limit, playable_lands, static_land_drops      # bot-cartas
 from .cards import COLOR_NAMES, X_MARK, with_x
 from .mana import Wallet, cast, empty_pool, pay_cost, plan_taps
 from .view import bot_state
@@ -225,6 +226,9 @@ class Turn:
             self.actor.act('go_to_phase', {'phase': 'main1'})
             acted = True
         self.save(stage='main1')
+        drops = static_land_drops(self.view(), self.seat)      # bot-cartas: Exploration, Azusa
+        if drops:
+            self.save(extra_land=drops)
         return 'acted' if acted else None
 
     def stage_main1(self):
@@ -242,7 +246,7 @@ class Turn:
         if self.crack_land(view):
             return 'acted'
         if not self.me.get('land') or int(self.me.get('extra_land') or 0) > 0:     # bot-cartas: terreno a mais (Explore)
-            lands = [card for card in view.hand if card.info.is_land]
+            lands = playable_lands(view, [card for card in view.hand if card.info.is_land])     # bot-cartas
             if lands:
                 mana_now = len(view.lands(self.seat)) + 1
                 view.hand_has_play = any(not card.info.is_land and card.info.playable and card.info.cmc <= mana_now
@@ -284,6 +288,8 @@ class Turn:
                 chosen[card.id] = color
                 self.save(chosen=chosen)
                 note += ' (cor escolhida: %s)' % COLOR_NAMES[color]
+        if card.info.chooses_type:
+            note += self.choose_type(card)      # bot-cartas: "As ~ enters, choose a creature type"
         extra = {}
         if card.info.etb:
             # bot-cartas: terreno com efeito ao entrar ("When ~ enters, scry 1")
@@ -295,6 +301,16 @@ class Turn:
             extra = {'marks': applier.marks, 'todo': applier.todo}
         self.say('%s jogou o terreno %s%s' % (self.actor.nick, card.name, note),
                  card=card.name, image=card.image, card_id=card.id, land=True, **extra)
+
+    def choose_type(self, card):
+        """bot-cartas: anota o tipo de criatura escolhido ao entrar (o mais comum no deck do bot)."""
+        tribe = creature_type_choice(self.view())
+        if not tribe:
+            return ''
+        chosen = dict(self.me.get('chosen') or {})
+        chosen[card.id] = tribe
+        self.save(chosen=chosen)
+        return ' (tipo escolhido: %s)' % tribe
 
     def choose_color(self, card):
         """Cor para "escolha uma cor ao entrar": a que mais falta para as cartas da mao e o comandante."""
@@ -442,6 +458,12 @@ class Turn:
             self.actor.ok('bot_tap', {'object_ids': [], 'counter': {
                 'object_id': card.id, 'type': 'loyalty', 'value': info.loyalty}})
             parts.append('lealdade %d' % info.loyalty)
+        if info.chooses_type:           # bot-cartas
+            picked = self.choose_type(card)
+            if picked:
+                parts.append(picked.strip(' ()'))
+        if info.land_drops:             # bot-cartas: o terreno a mais vale ja neste turno
+            self.save(extra_land=int(self.me.get('extra_land') or 0) + info.land_drops)
         if info.aura:
             target = self.brain.lock_target(view) if info.attach_lock else self.brain.buff_target(view)
             if target is None:
@@ -585,7 +607,7 @@ class Turn:
     def stage_end(self):
         view = self.view()
         extra = len(view.hand) - HAND_LIMIT
-        if extra > 0:
+        if extra > 0 and not no_hand_limit(view, self.seat):      # bot-cartas: Reliquary Tower
             gone = self.brain.discards(view, extra)
             for card in gone:
                 self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})

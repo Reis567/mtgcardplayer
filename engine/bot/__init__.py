@@ -45,7 +45,12 @@ LIMITS = (
     'lê inteiro, na segunda fase principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
-    '(entrar em campo com efeito simples, bônus de equipamento e aura). O resto aparece no registro para você aplicar.',
+    '(entrar em campo com efeito simples, bônus de equipamento e aura, hino do tipo de criatura que ele escolheu, terreno '
+    'a mais por turno, mão sem limite). O resto aparece no registro para você aplicar.',
+    # bot-cartas (rodada 4): o que ele faz pela metade nas permanentes
+    'Terreno que entra desvirado se pagar vida ou revelar uma carta: ele nunca paga nem revela, então entra virado. '
+    'Equipamento que dá proteção: ele conta só o +X/+X; a proteção aparece no registro para você respeitar. O tipo de '
+    'criatura que ele escolhe é sempre o mais comum no deck dele.',
     # bot-cartas (rodada 4): custo adicional, buscas e o que continua de fora
     'Custo X: só quando o X é dano, compra, fichas, vida, marcadores ou o valor de mana do que ele busca. Custo '
     'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Nunca usa custo '

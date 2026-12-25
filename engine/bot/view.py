@@ -212,6 +212,11 @@ def read_table(game, me=None, cards=None):
     # Bonus de uma criatura so ate o fim do turno (Giant Growth do bot): {id: {turn, power, toughness, keywords}}
     pumped = {str(key): value for key, value in (state.get('pump') or {}).items()
               if isinstance(value, dict) and value.get('turn') == game.turn_number}
+    # O que o bot escolheu quando a permanente entrou (cor, tipo de criatura): {id da permanente: escolha}
+    chosen = {}
+    for saved in seat_states.values():
+        if isinstance(saved, dict) and isinstance(saved.get('chosen'), dict):
+            chosen.update(saved['chosen'])
     temp = {str(seat): saved.get('temp') for seat, saved in seat_states.items()
             if isinstance(saved, dict) and isinstance(saved.get('temp'), dict)
             and saved['temp'].get('turn') == game.turn_number}
@@ -244,7 +249,8 @@ def read_table(game, me=None, cards=None):
     anthems = {}
     for perm in field_perms:
         info = perm.info
-        if perm.face_down or not (info.anthem_power or info.anthem_toughness or info.anthem_keywords):
+        if perm.face_down or not (info.anthem_power or info.anthem_toughness or info.anthem_keywords
+                                  or info.tribe_power or info.tribe_toughness or info.tribe_keywords):
             continue
         anthems.setdefault(perm.seat, []).append(perm)
     graves = []
@@ -291,6 +297,13 @@ def read_table(game, me=None, cards=None):
         power, toughness = perm.power, perm.toughness
         keywords = set(perm.keywords)
         plus = _count(perm.counters.get(_PLUS)) - _count(perm.counters.get(_MINUS))
+        for extra in perm.attachments:
+            if extra.info.attach_base:
+                # Aura que troca o poder/resistencia base (Darksteel Mutation, Lignify): vale no lugar do impresso
+                power, toughness = extra.info.attach_base
+                perm.unknown = frozenset()
+                if extra.info.attach_strip:
+                    keywords = set()
         power += plus
         toughness += plus
         for extra in perm.attachments:
@@ -302,7 +315,7 @@ def read_table(game, me=None, cards=None):
                 power += each_power * amount
                 toughness += each_toughness * amount
             keywords.update(extra.info.attach_keywords)
-            if extra.info.attach_lock:
+            if extra.info.attach_pacify:
                 perm.locked = True
         for source in anthems.get(perm.seat, ()):
             if source.info.anthem_others and source.id == perm.id:
@@ -310,6 +323,18 @@ def read_table(game, me=None, cards=None):
             power += source.info.anthem_power
             toughness += source.info.anthem_toughness
             keywords.update(source.info.anthem_keywords)
+        for source in anthems.get(perm.seat, ()):
+            # Hino do tipo escolhido (Vanquisher's Banner): so quando o bot anotou o tipo ao entrar
+            tribe = chosen.get(source.id)
+            if not tribe or not (source.info.tribe_power or source.info.tribe_toughness or source.info.tribe_keywords):
+                continue
+            if source.info.tribe_others and source.id == perm.id:
+                continue
+            if not (tribe in info.subtypes or info.every_type or (info.joins_type and chosen.get(perm.id) == tribe)):
+                continue
+            power += source.info.tribe_power
+            toughness += source.info.tribe_toughness
+            keywords.update(source.info.tribe_keywords)
         bonus = temp.get(str(perm.seat))
         if bonus:
             power += int(bonus.get('power') or 0)
@@ -436,12 +461,12 @@ def count_value(view, seat, spec):
 
 def count_of(field_perms, seat, what):
     """Quantas permanentes de um tipo o assento controla ("for each Forest you control")."""
-    word = what.lower()
+    words = what.split('|')          # 'artifact|enchantment' = "artifact and/or enchantment" (conta cada permanente uma vez)
     total = 0
     for perm in field_perms:
         if perm.seat != seat or perm.face_down:
             continue
-        if word in perm.info.types or what in perm.info.subtypes:
+        if any(word.lower() in perm.info.types or word in perm.info.subtypes for word in words):
             total += 1
     return total
 
