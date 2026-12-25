@@ -2225,6 +2225,7 @@
     <link rel="stylesheet" href="{% asset 'css/bonus.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
 </head>
@@ -6845,6 +6846,7 @@
             const isMultiSelect = selectedCards.has(card.id) && selectedCards.size > 1;
             const countLabel = isMultiSelect ? ` (${selectedCards.size})` : '';
 
+            if (typeof MG !== 'undefined' && !isMultiSelect) MG.menuItems(card, isMe).forEach(item => items.push(item));   // MAGICA
             // Ver carta option (always single card) - use helper for tokens
             items.push({ label: 'Ver carta', action: `showBattlefieldCardModal();` });
             // Vale para carta de qualquer jogador: a copia entra como ficha no seu campo
@@ -12776,7 +12778,7 @@
             function cardSig(card, ctx) {
                 return JSON.stringify([card.id, ctx.zone, ctx.mine, card.name, card.image_normal, card.is_tapped, card.is_transformed,
                     card.is_face_down, card.counters, card.power, card.toughness, watchersOf(card.id),
-                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id]]);   // BONUS: pt
+                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id], (gameState.resolving || {})[card.id]]);   // BONUS: pt; MAGICA
             }
 
             function cardHtml(card, ctx) {
@@ -12818,6 +12820,7 @@
                     add('arrow-down', 'Fundo', 'bottom');
                     add('dots-three', 'Mais...', 'more');
                 } else if (ctx.mine && ctx.zone === 'battlefield') {
+                    if (typeof MG !== 'undefined' && MG.canResolve(card.id)) add('check', 'Resolver', 'resolve', 'is-main');   // MAGICA
                     add(card.is_tapped ? 'arrow-counter-clockwise' : 'arrow-clockwise', card.is_tapped ? 'Desvirar' : 'Virar', 'tap', 'is-main');
                     add('skull', 'Cemitério', 'graveyard');
                     add('prohibit', 'Exílio', 'exile');
@@ -12962,6 +12965,7 @@
                 const ctx = ctxOf(id);
                 if (!ctx) { closeSheet('card'); return; }
                 if (kind === 'play') { closeSheet('card'); moveCard(id, 'battlefield'); }
+                else if (kind === 'resolve') { closeSheet('card'); MG.resolve(id); }   // MAGICA
                 else if (kind === 'graveyard' || kind === 'exile' || kind === 'hand' || kind === 'command') { closeSheet('card'); moveCard(id, kind); }
                 else if (kind === 'top' || kind === 'bottom') { closeSheet('card'); sendToLibrary([id], kind); }
                 else if (kind === 'tap') {
@@ -13828,6 +13832,8 @@
     <script src="{% asset 'js/assistentes.js' %}"></script>
     {# BONUS: anexar sem esforco e o poder/resistencia de agora na carta; vem antes do bot, que le o mesmo numero #}
     <script src="{% asset 'js/bonus.js' %}"></script>
+    {# MAGICA: o Resolver de instantanea e feitico que esperam no campo #}
+    <script src="{% asset 'js/magica.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}

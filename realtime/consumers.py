@@ -252,6 +252,7 @@ GAME_ACTIONS = frozenset([
     'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury',  # BOT
     'pt_adjust', 'pt_choice',  # BONUS
     'match_draw', 'match_confirm',  # MESA-LIMITADA
+    'resolve_spell',  # MAGICA
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -535,6 +536,7 @@ UNDOABLE = {
     'attach': 'anexar', 'card_note': 'anotação', 'set_daynight': 'dia e noite',
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
     'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
+    'resolve_spell': 'resolver mágica',   # MAGICA
     'bot_block': 'bloqueio contra o bot', 'bot_attack': 'ataque ao bot', 'bot_bury': 'mover as criaturas mortas',  # BOT
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
@@ -972,7 +974,7 @@ AUTOPAY_ACTIONS = frozenset(['assist_set', 'mana_pool', 'autopay_preview', 'auto
 AUTOPAY_KEYS_KEPT = 24
 # Jogadas iguais em sequencia viram uma entrada so no desfazer (virar dez cartas). Dois pagamentos
 # seguidos nao: desfazer devolve um pagamento, nunca dois.
-AUTOPAY_UNDO_ALONE = frozenset(['autopay_confirm'])
+AUTOPAY_UNDO_ALONE = frozenset(['autopay_confirm', 'resolve_spell'])   # MAGICA: cada magica resolvida tambem
 AUTOPAY_STALE = 'A mesa mudou depois da prévia. Confira o pagamento de novo.'
 # Tentativas de pagamento ja aplicadas, pela chave que a tela mandou: (partida, assento) -> [chaves].
 # Um segundo clique no Confirmar (ou um reenvio) com a mesma chave nao paga duas vezes.
@@ -1052,6 +1054,13 @@ def limited_kick(state):
 BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 # Escolhas do humano sobre os bots: nao voltam com o desfazer
 BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'counter')   # BOT cerebro: 'counter' = os bots podem anular
+
+
+def spells_state(table, objects, cards, seat_of):
+    """MAGICA: as instantaneas e feiticos que esperam no campo o Resolver de quem jogou."""
+    from game import magica
+    bots = {to_int(seat, -1, -1, 20) for seat in _as_dict(_as_dict(table.get('bot')).get('seats'))}
+    return magica.state(table, objects, cards, seat_of, bots)
 
 
 def bot_public_state(game, table, players):
@@ -2119,6 +2128,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'pt': pt,  # BONUS
                 **bot_public_state(game, table_now, players),  # BOT
                 **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
+                **spells_state(table_now, objects, cards, seat_of),  # MAGICA
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
@@ -2190,7 +2200,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     bot_close_action(bot_held)   # BOT cerebro
                 self._assistentes_after(action, data, result, assist_held)   # ASSISTENTES
                 done = isinstance(result, dict) and result.get('success')
-                if done and action in UNDOABLE and self.seat is not None:
+                if done and (action in UNDO_BARRIERS or result.get('barrier')):   # MAGICA: resolver embaralhando a biblioteca
+                    _undo.pop(game_key, None)
+                elif done and action in UNDOABLE and self.seat is not None:
                     if merge:
                         stack[-1]['at'] = now
                         stack[-1]['label'] = UNDOABLE[action] + ' (várias)'
@@ -2199,8 +2211,6 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now,
                                       'clock': clock})
                         del stack[:-UNDO_DEPTH]
-                elif done and action in UNDO_BARRIERS:
-                    _undo.pop(game_key, None)
             # REPLAY: o banco fica igual a pilha, na transacao da jogada
             undo_persist(game_key, cid if action == 'undo' and isinstance(result, dict) and result.get('success') else None)
         undo_committed(game_key)   # REPLAY: a transacao fechou, a gravacao da pilha valeu
@@ -2215,6 +2225,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 while len(recent) > CIDS_KEPT:
                     recent.pop(next(iter(recent)))
         return result
+
+    # Quem chama uma jogada por dentro de outra pode dizer a frase do registro (game/magica.py)
+    _said = None
+
+    def _said_text(self, text):
+        return (self._said or {}).get('text') or text
+
+    def _said_data(self):
+        return (self._said or {}).get('data') or {}
 
     def _undo_last(self):
         from game.models import Game, GamePlayer, GameAction
@@ -2343,6 +2362,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 from engine.bot import actions as bot_actions
                 return bot_actions.handle(self, action, data, game, game_player)
 
+            if action == 'resolve_spell':   # MAGICA: game/magica.py
+                from game import magica
+                return magica.resolve(self, data, game, game_player)
+
             if action == 'move_card':
                 obj_id = data.get('object_id')
                 new_zone = data.get('zone')
@@ -2394,9 +2417,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             'card': card_name,
                             'from': old_zone,
                             'to': new_zone,
-                            'is_token': True
+                            'is_token': True, **self._said_data()
                         },
-                        display_text=f"{game_player.player.nickname} destruiu token {card_name}",
+                        display_text=self._said_text(f"{game_player.player.nickname} destruiu token {card_name}"),
                         turn_number=game.turn_number,
                         phase=game.current_phase
                     )
@@ -2452,6 +2475,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     release_links(game, obj.id)   # BONUS
                 if new_zone == 'battlefield' and (old_zone != 'battlefield' or obj.controller_id != old_controller.id):
                     not_steady(game, obj.id)
+                if new_zone == 'battlefield' and old_zone != 'battlefield' and not enters_face_down:
+                    from game import magica   # MAGICA
+                    magica.note_entry(game, obj, old_zone)
 
                 # Build display text
                 if target_seat is not None and obj.controller != old_controller:
@@ -2479,9 +2505,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         'from': old_zone,
                         'to': new_zone,
                         'target_seat': target_seat,
-                        'row': row
+                        'row': row, **self._said_data()
                     },
-                    display_text=display_text,
+                    display_text=self._said_text(display_text),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
@@ -3512,8 +3538,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     game=game,
                     action_type='shuffle_into',
                     player=game_player,
-                    data={'card': card_name, 'from': old_zone},
-                    display_text=f"{game_player.player.nickname} embaralhou {card_name} na biblioteca",
+                    data={'card': card_name, 'from': old_zone, **self._said_data()},
+                    display_text=self._said_text(f"{game_player.player.nickname} embaralhou {card_name} na biblioteca"),
                     turn_number=game.turn_number,
                     phase=game.current_phase
                 )
