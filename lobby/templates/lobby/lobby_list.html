@@ -194,7 +194,7 @@
             <a href="/game/{{ seat.game_id }}/" class="live-main">
                 <span class="dot dot-on"></span>
                 <span class="live-text">
-                    <strong><span class="truncate">{{ seat.game.lobby.name|default:"Partida de Commander" }}</span>{% kind_chip seat.game.kind %}</strong>
+                    <strong><span class="truncate">{{ seat.game.table_title }}</span>{% kind_chip seat.game.kind %}</strong>
                     <span class="small muted truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }} &middot; começou em {{ seat.game.created_at|date:"d/m \à\s H:i" }}</span>
                 </span>
                 <span class="avatar-stack">{% for gp in seat.game.players.all %}{% avatar gp.player 'sm' %}{% endfor %}</span>
@@ -202,7 +202,9 @@
             <div class="live-actions">
                 <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
                 <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Voltar<span class="live-long"> para a partida</span></span></a>
+                {% if seat.game.kind != 'draft' %}{# MESA-LIMITADA: jogo de torneio nao se encerra daqui #}
                 {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}
+                {% endif %}
                 {% include 'game/_delete_form.html' with game_id=seat.game_id next='/lobby/' mode=seat.delete_mode kind=seat.game.kind %}
             </div>
         </div>

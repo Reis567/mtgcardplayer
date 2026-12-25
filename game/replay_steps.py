@@ -326,7 +326,8 @@ def undo_plan(items):
 class Context:
     """O que a reconstrucao sabe da partida alem do registro e dos retratos."""
 
-    def __init__(self, seats, names, rows, by_name, commanders):
+    def __init__(self, seats, names, rows, by_name, commanders, life=40):
+        self.life = life               # vida inicial do formato (20 no draft)
         self.seat_of_nick = {seat.player.nickname: seat.seat_position for seat in seats}
         self.seat_of_id = {seat.id: seat.seat_position for seat in seats}
         self.seats = [seat.seat_position for seat in seats]
@@ -1246,7 +1247,7 @@ def blank_state(ctx, seats, commanders):
     for seat in seats:
         number = seat.seat_position
         players.append({
-            's': number, 'life': 40, 'poison': 0, 'alive': True, 'hand': 7, 'lib': 0, 'bf': [], 'gy': [], 'ex': [],
+            's': number, 'life': ctx.life, 'poison': 0, 'alive': True, 'hand': 7, 'lib': 0, 'bf': [], 'gy': [], 'ex': [],
             'cmd': [{'i': ctx.new_id(), 'c': card} for owner, card in sorted(commanders) if owner == number],
         })
     return {'active': None, 'phase': 'main1', 'players': players, 'attach': {}, 'notes': {}, 'titles': {},
@@ -1503,13 +1504,13 @@ def storyline(ctx, turns, items_by_turn, plan, life_change):
         if turn['plays'] and turn['plays'][-1][3] == 'win':
             moments.append([position, len(turn['plays']) - 1, 'win', turn['plays'][-1][4], turn['plays'][-1][1]])
     for seat in ctx.seats:
-        series[seat] = [40 if value is None else value for value in series[seat]]
+        series[seat] = [ctx.life if value is None else value for value in series[seat]]
     opening = turns[0].get('start') if turns else None
     start_life = {}
     for seat in ctx.seats:
         known = next((player['life'] for player in (opening or {}).get('players', []) if player['s'] == seat), None)
         if known is None:
-            known = first_life.get(seat, 40)
+            known = first_life.get(seat, ctx.life)
         start_life[seat] = known
         numbers[seat]['life'] = series[seat][-1] if series[seat] else known
     blows = [hit for hit in hits if hit['amount'] > 0]

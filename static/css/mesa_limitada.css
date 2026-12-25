@@ -1,0 +1,66 @@
+/* MESA-LIMITADA: partida de draft. Nada de comandante na tela; selo da rodada, empate e fim de jogo. */
+body.is-limited #myCommandZone,
+body.is-limited .commander-tax,
+body.is-limited .commander-link,
+body.is-limited .threat-chips .tc:not(.tc-poison),
+body.is-limited .action-btn[onclick*="'command'"],
+body.is-limited .threat-modal .th-seg,
+body.is-limited .threat-modal .cmd-rows,
+body.is-limited .threat-modal .th-check,
+body.is-limited .threat-modal .th-sub { display: none !important; }
+body.is-limited .threat-chips:not(:has(.tc-poison)) { display: none; }
+
+/* Selo do cabecalho */
+.ml-chip {
+    display: inline-flex; align-items: center; gap: 7px; flex: none; height: 32px; padding: 0 12px;
+    font-size: .8rem; font-weight: 700; white-space: nowrap; text-decoration: none;
+    color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 999px;
+}
+.ml-chip:hover { background: var(--ink-4); }
+.ml-chip .icon { width: 15px; height: 15px; color: var(--brass); }
+.ml-chip b { padding-left: 7px; color: var(--brass); border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+
+/* Proposta de empate */
+.ml-draw {
+    position: fixed; z-index: 1500; top: 76px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; box-sizing: border-box; max-width: calc(100vw - 20px); padding: 9px 10px 9px 16px;
+    color: var(--bone); background: var(--ink-2); border: 1px solid var(--brass); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+}
+.ml-draw > .icon { flex: none; width: 20px; height: 20px; color: var(--brass); }
+.ml-draw > span { min-width: 0; font-size: .92rem; overflow-wrap: anywhere; }
+.ml-draw button, .ml-end button {
+    flex: none; min-height: 38px; padding: 0 14px; font: inherit; font-size: .88rem; font-weight: 700; cursor: pointer;
+    color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px;
+}
+.ml-draw button:hover, .ml-end button:hover { background: var(--ink-4); }
+.ml-draw button.is-main { color: #1a1406; background: var(--brass); border-color: var(--brass); }
+
+/* Fim de jogo */
+.winner-overlay.is-draw .winner-crown { display: none; }
+.winner-overlay.is-draw .winner-avatar { display: flex; gap: 14px; }
+body.is-limited .winner-overlay h1 { margin-bottom: 10px; }
+.ml-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; margin: 0 0 20px; padding: 0 16px; color: var(--bone-2); }
+.ml-end span { max-width: 460px; line-height: 1.5; text-align: center; }
+.ml-end .icon { width: 17px; height: 17px; margin-right: 6px; vertical-align: -3px; color: var(--brass); }
+.ml-end b { color: var(--bone); font-variant-numeric: tabular-nums; }
+
+.ml-chip .ml-short { display: none; }
+/* A barra a 1440 nao tem largura sobrando: nome curto, e a conexao fica so com o ponto e o tempo */
+@media (max-width: 1760px) {
+    .ml-chip { padding: 0 10px; }
+    .ml-chip .ml-long, body.is-limited #connectionText { display: none; }
+    .ml-chip .ml-short { display: inline; }
+}
+body.tq-one .game-header .ml-chip { display: none; }
+.ml-chip.ml-mini { height: 26px; font-size: .74rem; }
+/* Esperando o adversario decidir a mao: uma linha so, sem tapar a mesa */
+.bt-start.ml-wait { width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 14px; border-radius: 999px; pointer-events: none; }
+.bt-start.ml-wait .bt-start-tx span { display: flex; align-items: center; gap: 8px; margin: 0; }
+.bt-start.ml-wait .icon { width: 16px; height: 16px; color: var(--brass); }
+/* Celular: a proposta de empate ocupa a largura, com os botoes grandes para o dedo */
+@media (max-width: 640px) {
+    .ml-draw { flex-wrap: wrap; width: calc(100vw - 20px); padding: 12px; }
+    .ml-draw > span { flex: 1 1 60%; }
+    .ml-draw button { flex: 1 1 40%; min-height: 44px; }
+    .ml-end button { min-height: 44px; }
+}

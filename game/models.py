@@ -7,7 +7,7 @@ import uuid
 
 
 class Game(models.Model):
-    """Partida de Commander"""
+    """Partida de Commander, ou de draft (format 'limited': 1 contra 1, 20 de vida, sem comandante)"""
     STATUS_CHOICES = [
         ('setup', 'Configurando'),
         ('mulligans', 'Mulligans'),
@@ -47,8 +47,14 @@ class Game(models.Model):
         ('normal', 'Normal'),
         ('test', 'Teste'),
         ('solo', 'Contra a maquina'),
+        ('draft', 'Draft'),          # MESA-LIMITADA: jogo de uma partida do torneio de um draft
     ]
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='normal', db_index=True)
+
+    # MESA-LIMITADA: as regras da mesa. 'limited' = 20 de vida, sem zona de comando nem dano de
+    # comandante (game/limited.py cria essas partidas)
+    FORMAT_CHOICES = [('commander', 'Commander'), ('limited', 'Limitado')]
+    format = models.CharField(max_length=10, choices=FORMAT_CHOICES, default='commander')
 
     winner = models.ForeignKey(
         'GamePlayer',
@@ -75,6 +81,25 @@ class Game(models.Model):
     def counts_for_history(self):
         """Partida de verdade entre jogadores: a unica que entra em historico e estatisticas."""
         return self.kind == 'normal'
+
+    @property
+    def is_limited(self):
+        return self.format == 'limited'
+
+    @property
+    def starting_life(self):
+        return 20 if self.is_limited else 40
+
+    @property
+    def table_title(self):
+        """Nome da partida nas paginas: o da sala de onde ela saiu ou, no draft, a rodada e o jogo."""
+        name = getattr(getattr(self, 'lobby', None), 'name', '')
+        if name:
+            return name
+        if self.kind != 'draft':
+            return 'Partida de Commander'
+        from .limited import match_label
+        return match_label(self)
 
     def get_active_player(self):
         return self.players.filter(seat_position=self.active_player_seat).first()
@@ -251,6 +276,21 @@ class GameAction(models.Model):
 
     def __str__(self):
         return f"[T{self.turn_number}] {self.display_text}"
+
+
+# MESA-LIMITADA: o fim de uma partida de draft, entregue ao torneio uma vez so (game/limited.py).
+# Fica fora da linha da partida de proposito: o desfazer regrava a linha inteira de Game, e a
+# marca de "ja avisei" nao pode voltar junto. A linha existe a partir do fim; `delivered_at`
+# vazio = ainda dentro do prazo de desfazer o golpe final, ou o aviso falhou e sera tentado de novo.
+class GameFinish(models.Model):
+    game = models.OneToOneField(Game, on_delete=models.CASCADE, primary_key=True, related_name='finish')
+    due_at = models.DateTimeField(db_index=True)
+    reason = models.CharField(max_length=20, blank=True, default='')
+    delivered_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    def __str__(self):
+        return f"Fim da partida {self.game_id} ({'entregue' if self.delivered_at else 'pendente'})"
 
 
 # REPLAY: desfazer que sobrevive ao reinicio do servico. Uma linha por jogada que da para

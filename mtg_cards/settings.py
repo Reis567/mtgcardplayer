@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     'ajuda',   # PAGINAS: guia do app, regras rapidas e novidades (sem modelos)
     'combos',  # PAGINAS: combos conhecidos (comando import_combos)
     'medico',  # MEDICO: Medico do deck (sem modelos)
+    'laboratorio',  # LABORATORIO: fila de trabalho pesado (manage.py trabalhador) e Laboratorio de decks
 ]
 
 # Channels

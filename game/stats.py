@@ -168,7 +168,7 @@ def build_summary(game, seats, rows=None):
 
     # [assento de quem fez ou None, grupo, turno, horario em ms, texto, assento de quem sofreu ou None]
     log = []
-    life = {seat.id: 40 for seat in seats}
+    life = {seat.id: game.starting_life for seat in seats}
     life_events = []         # (turno, id do GamePlayer, vida)
     out = {}                 # id do GamePlayer -> {'at': indice, 'cause': ..., 'commander': ...}
     turn_starts = {}         # turno -> (horario, id de quem joga ou None)
@@ -240,7 +240,7 @@ def build_summary(game, seats, rows=None):
             turn_starts[turn] = (timestamp, active.id if active else None)
             # "Turno 5 - Fulano" e da mesa e fala de quem vai jogar, nao de quem passou a vez
             entry[0], entry[5] = None, active.seat_position if active else None
-        elif action_type == 'starting_player' and turn <= 1:
+        elif action_type in ('starting_player', 'game_start') and turn <= 1:   # MESA-LIMITADA: o draft ja nasce com quem comeca
             first_seat = next((s for s in seats if s.seat_position == data.get('seat')), first_seat)
 
         change = _life_change(action_type, data, text)
@@ -321,7 +321,7 @@ def build_summary(game, seats, rows=None):
     for turn, _seat_id, _value in life_events:
         per_turn[turn] = per_turn.get(turn, 0) + 1
     seen = {}
-    series = {seat.id: [[1, 40]] for seat in seats}
+    series = {seat.id: [[1, game.starting_life]] for seat in seats}
     for turn, seat_id, value in life_events:
         seen[turn] = seen.get(turn, 0) + 1
         x = max(turn, 1) + seen[turn] / (per_turn[turn] + 1)

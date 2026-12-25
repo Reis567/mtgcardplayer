@@ -99,8 +99,13 @@ class Checker:
         return game
 
 
-def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=False, max_steps=6000):
+def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=False, max_steps=6000,
+              create=None, on_step=None):
     """Uma partida so de bots. levels: ['hard', 'noob', ...] (2 a 4). decks: lista paralela (None = sorteado).
+
+    create: MESA-LIMITADA: funcao(rng) -> Game ja com as maos prontas, no lugar da partida solo de Commander.
+    LABORATORIO: on_step(game), se vier, e chamado com as maos ja mantidas e depois de cada passo, fora de
+    transacao (quem mede de fora olha a mesa aqui; uma jobs.JobStop levantada ali encerra a simulacao).
 
     Devolve um dicionario com o resultado, os problemas encontrados e alguns numeros."""
     from game.models import Game, GameAction
@@ -119,10 +124,16 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
     result = {'levels': list(levels), 'seed': seed, 'problems': [], 'winner_seat': None, 'winner_level': None,
               'turns': 0, 'steps': 0, 'ended': '', 'error': ''}
     try:
-        game = setup.create_solo_game(None, None, [{'level': level, 'deck': deck} for level, deck in zip(levels, decks)], rng=rng)
+        if create is not None:
+            game = create(rng)
+        else:
+            game = setup.create_solo_game(None, None, [{'level': level, 'deck': deck} for level, deck in zip(levels, decks)], rng=rng)
         result['decks'] = [gp.deck.name for gp in game.players.select_related('deck').all()]
-        result['mulligans'] = setup.opening_hands(game, rng)
+        if create is None:
+            result['mulligans'] = setup.opening_hands(game, rng)
         checker = Checker(game) if check else None
+        if on_step is not None:          # LABORATORIO
+            on_step(Game.objects.get(id=game.id))
         idle = 0
         slowest, slow = 0.0, 0          # CEREBRO: tempo por passo (a decisao mais lenta e quantas passaram de 1 s)
         while result['steps'] < max_steps:
@@ -138,6 +149,8 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
                 current = checker.check('passo %d' % result['steps'])
             else:
                 current = Game.objects.get(id=game.id)
+            if on_step is not None:      # LABORATORIO
+                on_step(current)
             if status == 'over' or current.status == 'finished':
                 result['ended'] = 'vitoria'
                 break
@@ -195,6 +208,45 @@ def play_game(levels, decks=None, max_turns=30, seed=None, check=True, keep=Fals
     return result
 
 
+# ---------------------------------------------------------------- MESA-LIMITADA
+MATCH_MAX_TURNS = 90      # 1x1 com 40 cartas: ate o turno 68 alguem fica sem grimorio, entao sempre ha vencedor
+
+
+def play_limited(levels, decks, *, first, game_number=1, best_of=1, seed=None, **options):
+    """Um jogo de draft bot contra bot (20 de vida, sem comandante). O mesmo dicionario de play_game,
+    mais 'first' e 'winner' (0, 1 ou None = empate)."""
+    from game.limited import create_match_game
+    from . import seats as S
+    # Dois perfis diferentes mesmo quando o nivel e o mesmo
+    profiles = [S.bot_profile(level, index if levels[0] == levels[1] else 0) for index, level in enumerate(levels)]
+    result = play_game(levels, decks, seed=seed, max_turns=options.pop('max_turns', MATCH_MAX_TURNS), create=lambda rng: create_match_game(
+        list(zip(profiles, decks)), best_of=best_of, game_number=game_number, first_seat=first, rng=rng, simulated=True), **options)
+    result['first'] = first
+    # Acabou de verdade: so vale o vencedor da mesa. Parou no limite de turnos: empate, como no relogio da rodada
+    result['winner'] = result['winner_seat']
+    return result
+
+
+def next_first(first, winner):
+    """Quem perdeu comeca o jogo seguinte; no empate, o mesmo de antes."""
+    return first if winner is None else 1 - winner
+
+
+def play_match(decks, levels, *, best_of=3, first=0, seed=None, **options):
+    """A partida inteira, ate alguem ter as vitorias necessarias. Empate conta como jogo sem vencedor; no
+    maximo best_of + 2 jogos. Devolve {'games': [{'winner': 0|1|None, 'turns': n, 'first': 0|1}, ...]}.
+    Um jogo que quebrou (excecao) levanta RuntimeError: quem chama decide se tenta de novo."""
+    games, need = [], best_of // 2 + 1
+    while len(games) < best_of + 2 and max(sum(1 for g in games if g['winner'] == seat) for seat in (0, 1)) < need:
+        played = play_limited(levels, decks, first=first, game_number=len(games) + 1, best_of=best_of,
+                              seed=None if seed is None else seed + len(games), **options)
+        if played['error']:
+            raise RuntimeError('o jogo %d parou: %s' % (len(games) + 1, played['error']))
+        games.append({'winner': played['winner'], 'turns': played['turns'], 'first': first})
+        first = next_first(first, played['winner'])
+    return {'games': games}
+
+
 def discard(game_id):
     """Apaga a partida de simulacao (e a mesa dela)."""
     from game.models import Game
@@ -214,4 +266,4 @@ def leader(result):
     return life.index(best) if life.count(best) == 1 else None
 
 
-__all__ = ['play_game', 'Checker', 'census', 'mana_value', 'discard', 'leader', 'BOT_KEY']
+__all__ = ['play_game', 'play_limited', 'play_match', 'next_first', 'Checker', 'census', 'mana_value', 'discard', 'leader', 'BOT_KEY']

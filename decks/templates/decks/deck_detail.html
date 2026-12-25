@@ -325,6 +325,8 @@
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     {# MEDICO: exames da lista, partidas jogadas e trocas receitadas #}
                     {% if not deck.is_archived and deck.format|default:'commander' == 'commander' %}<a href="{% url 'medico_deck' deck.id %}" class="btn btn-ghost" id="doctorButton">{% icon 'heartbeat' %} Médico do deck</a>{% endif %}
+                    {# LABORATORIO: o deck joga sozinho contra os do grupo #}
+                    {% if not deck.is_archived and check.is_valid %}<a href="{% url 'lab' %}?deck={{ deck.id }}" class="btn btn-ghost" id="labButton">{% icon 'flask' %} Laboratório</a>{% endif %}
                     {# PAGINAS: maos iniciais e numeros deste deck #}
                     {% if not deck.is_archived %}<a href="{% url 'hand_test' %}?deck={{ deck.id }}" class="btn btn-ghost" id="handTestButton">{% icon 'hand' %} Testar a mão</a>{% endif %}
                     {% load combo_tags %}{% has_combos as combos_ready %}{% if combos_ready and not deck.is_archived %}<a href="{% url 'combo_deck' %}?deck={{ deck.id }}" class="btn btn-ghost" id="combosButton">{% icon 'infinity' %} Combos</a>{% endif %}

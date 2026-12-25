@@ -1292,6 +1292,8 @@ def land_color(view, gp, info):
     """Cor para "escolha uma cor ao entrar": a que mais falta para as cartas da mao e o comandante. '' se nao ha."""
     from engine.assist.table import commander_identity
     identity = [color for color in commander_identity(gp) if color != info.not_color]
+    if gp.deck.commander_id is None:     # mesa-limitada: sem comandante, valem as cores do deck (ou todas)
+        identity = [color for color in (gp.deck.color_identity or 'WUBRG') if color in 'WUBRG' and color != info.not_color]
     if not identity:
         return ''
     have = set()

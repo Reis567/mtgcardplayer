@@ -251,6 +251,7 @@ GAME_ACTIONS = frozenset([
     'assist_set', 'mana_pool', 'autopay_preview', 'autopay_confirm', 'mana_color',  # AUTOPAY
     'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury',  # BOT
     'pt_adjust', 'pt_choice',  # BONUS
+    'match_draw', 'match_confirm',  # MESA-LIMITADA
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -541,6 +542,7 @@ UNDO_BARRIERS = {
     'shuffle_library', 'shuffle_into', 'reorder_scry', 'zone_to_library', 'discard_random',
     'set_starting_player', 'concede', 'close_game',
     'mulligan', 'mulligan_keep',  # CONFORTO: mao embaralhada e cartas escondidas no fundo
+    'match_confirm',  # MESA-LIMITADA: resultado confirmado por quem perdeu
 }
 UNDO_DEPTH = 8
 UNDO_MERGE_SECONDS = 1.5   # jogadas iguais em sequencia (virar dez cartas) voltam de uma vez
@@ -830,7 +832,8 @@ def start_state(game, table):
     """SORTEIO: o que a tela precisa saber para mostrar (ou esconder) o sorteio de quem comeca."""
     saved = _as_dict(table.get('start'))
     done = isinstance(saved.get('seat'), int)
-    open_now = game.status == 'active' and game.turn_number <= 1
+    # MESA-LIMITADA: no draft quem comeca ja veio decidido (sorteio do servidor ou escolha de quem perdeu)
+    open_now = game.status == 'active' and game.turn_number <= 1 and not game.is_limited
     return {'start': {
         'done': done,
         'seat': saved.get('seat') if done else None,
@@ -974,6 +977,70 @@ AUTOPAY_STALE = 'A mesa mudou depois da prévia. Confira o pagamento de novo.'
 # Tentativas de pagamento ja aplicadas, pela chave que a tela mandou: (partida, assento) -> [chaves].
 # Um segundo clique no Confirmar (ou um reenvio) com a mesma chave nao paga duas vezes.
 _autopay_keys = {}
+
+
+# ---------------------------------------------------------------- MESA-LIMITADA
+# Partida de draft (game/limited.py): 1 contra 1, 20 de vida, sem comandante, com o fim entregue ao
+# torneio. O golpe final pode ser desfeito por alguns segundos; esta tarefa espera esse prazo, entrega o
+# resultado e atualiza as telas. Se o servico reiniciar no meio, a primeira conexao (ou a pagina do
+# torneio, por settle_due) entrega.
+LIMITED_ACTIONS = frozenset(['match_draw', 'match_confirm'])
+LIMITED_OVER = 'Esta partida já terminou e o resultado já foi para o torneio.'
+LIMITED_NO_CLOSE = 'Jogo de torneio não se encerra sem resultado: desista ou combine o empate com o adversário.'
+_limited_tasks = {}
+
+
+def limited_state(game, table, seat_of):
+    """MESA-LIMITADA: o que a partida de draft acrescenta ao estado da mesa."""
+    base = {'format': game.format, 'starting_life': game.starting_life, 'match': None}
+    if game.kind != 'draft':
+        return base
+    from game import limited
+    from game.models import GameFinish
+    match = limited.match_of(game)
+    row = GameFinish.objects.filter(game_id=game.id).first() if game.status == 'finished' else None
+    offer = _as_dict(table.get('draw_offer'))
+    base['match'] = {
+        'label': limited.match_label(game), 'title': match.get('title') or '', 'round': match.get('round'),
+        'game_number': match.get('game_number'), 'best_of': match.get('best_of'), 'score': match.get('score'),
+        'url': limited.match_url(game),
+        'draw_by': offer.get('seat') if game.status != 'finished' and offer.get('turn') == game.turn_number else None,
+        # Quem ja decidiu a mao inicial
+        'kept': [seat for seat in (0, 1) if _as_dict(_as_dict(table.get('mull')).get(str(seat))).get('kept') is True],
+        # Terminou: ate quando da para desfazer o golpe final (None = o resultado ja vale)
+        'final': bool(row and (row.delivered_at or row.due_at <= timezone.now())),
+        'undo_left': max(0, round((row.due_at - timezone.now()).total_seconds())) if row and not row.delivered_at else 0,
+    }
+    if base['match']['final']:
+        base['undo'] = None
+    return base
+
+
+async def _limited_wait(game_id):
+    from game import limited
+    try:
+        for _ in range(20):
+            left = await database_sync_to_async(limited.seconds_left)(game_id)
+            if left is None:
+                return
+            await asyncio.sleep(left + 0.05)
+            if await database_sync_to_async(limited.deliver)(game_id):
+                from channels.layers import get_channel_layer
+                await get_channel_layer().group_send(f'game_{game_id}', {'type': 'limited_refresh'})
+                return
+    except Exception:
+        log.exception('falha ao entregar o fim da partida %s', game_id)
+    finally:
+        _limited_tasks.pop(str(game_id), None)
+
+
+def limited_kick(state):
+    """MESA-LIMITADA: a partida de draft terminou? Acorda (uma vez) a tarefa que entrega o resultado."""
+    if not state or not state.get('match') or state.get('status') != 'finished':
+        return
+    key = state['game_id']
+    if key not in _limited_tasks:
+        _limited_tasks[key] = asyncio.ensure_future(_limited_wait(key))
 
 
 # ---------------------------------------------------------------- BOT
@@ -2051,6 +2118,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **bonus_deaths(assistentes_state(game, table_now, objects, cards, seat_of), pt),  # ASSISTENTES, BONUS
                 'pt': pt,  # BONUS
                 **bot_public_state(game, table_now, players),  # BOT
+                **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
                 'arrows': shown_arrows(table_now, on_field),
@@ -2163,8 +2231,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             entry = stack[-1 - bot_skipped]
         if entry['seat'] != self.seat:
             return {'success': False, 'error': 'A última jogada da mesa não foi sua.'}
+        # MESA-LIMITADA: resultado ja entregue ao torneio nao volta; antes disso, ate o empate por morte dupla volta
+        from game import limited
+        draft = Game.objects.filter(id=self.game_id, kind=limited.DRAFT_KIND).first()
+        if draft is not None and limited.sealed(draft):
+            return {'success': False, 'error': LIMITED_OVER}
         # REPLAY: partida encerrada a mao (sem vencedor) nao aceita desfazer, como nao aceita jogada
-        if Game.objects.filter(id=self.game_id, status='finished', winner__isnull=True).exists():
+        if draft is None and Game.objects.filter(id=self.game_id, status='finished', winner__isnull=True).exists():
             return {'success': False, 'error': 'Esta partida foi encerrada.'}
         # REPLAY: com vencedor, o golpe final so se desfaz dentro do prazo (mesmo sem reinicio)
         ended = Game.objects.filter(id=self.game_id, status='finished').only('status', 'finished_at').first()
@@ -2202,6 +2275,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 table['bot'] = {**bot_old, **{k: bot_now[k] for k in BOT_KEPT_ON_UNDO if k in bot_now}}
                 game.table_state = table
                 game.save(update_fields=['table_state'])
+            if game.kind == limited.DRAFT_KIND:   # MESA-LIMITADA
+                if (game.table_state or {}).get('draw_offer') != current.get('draw_offer'):
+                    game.table_state = {**(game.table_state or {}), 'draw_offer': current.get('draw_offer')}
+                    game.save(update_fields=['table_state'])
+                limited.note_finish(game)    # a partida reabriu: o fim anotado deixa de valer
         if bot_skipped:
             del stack[-bot_skipped:]   # BOT: as jogadas dos bots que voltaram junto
         stack.pop()
@@ -2231,6 +2309,18 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             game_player = GamePlayer.objects.get(game=game, player=player)
         except Exception:
             return {'success': False, 'error': 'Você não está sentado nesta partida.'}
+
+        # MESA-LIMITADA: jogo de torneio com o resultado entregue nao muda mais, e nao se encerra sem resultado
+        if game.kind == 'draft':
+            from game import limited
+            if game.status == 'finished' and limited.sealed(game):
+                return {'success': False, 'error': LIMITED_OVER}
+            if action == 'close_game':
+                return {'success': False, 'error': LIMITED_NO_CLOSE}
+            if action == 'concede' and game.status == 'finished':
+                return {'success': False, 'error': 'Esta partida já terminou.'}
+            if action in LIMITED_ACTIONS:
+                return self._limited_action(action, data, game, game_player)
 
         # Partida encerrada a mao (sem vencedor) nao aceita mais jogadas
         if game.status == 'finished' and not game.winner_id and action != 'close_game':
@@ -2311,6 +2401,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         phase=game.current_phase
                     )
                     return {'success': True, 'token_destroyed': True}
+
+                if new_zone == 'command' and game.is_limited:   # MESA-LIMITADA: essa zona nao existe na tela, a carta sumiria
+                    return {'success': False, 'error': 'No draft não há zona de comando.'}
 
                 obj.zone = new_zone
                 obj.is_tapped = False
@@ -2664,6 +2757,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if not library:
                     # Nao elimina sozinho: um atalho apertado sem querer nao pode
                     # tirar ninguem da partida. Quem perdeu usa "Conceder".
+                    if game.is_limited and game.status != 'finished':   # MESA-LIMITADA: a tela pergunta e manda `lose`
+                        if data.get('lose') is True:
+                            self._limited_lose(game, game_player, game_player, 'library')
+                            return {'success': True, 'lost': True}
+                        return {'success': False, 'code': 'library_empty',
+                                'error': 'Seu grimório acabou: quem tem de comprar e não consegue perde a partida.'}
                     return {'success': False, 'error': 'Sua biblioteca esta vazia'}
 
                 library.zone = 'hand'
@@ -2834,6 +2933,11 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         turn_number=game.turn_number,
                         phase=game.current_phase
                     )
+                if game.is_limited:   # MESA-LIMITADA: 10 de veneno e derrota (desfazer ou tirar o veneno reabre)
+                    if target.poison_counters >= 10 and target.is_alive:
+                        self._limited_lose(game, game_player, target, 'poison')
+                    elif old >= 10 > target.poison_counters and not target.is_alive and target.life > 0:
+                        self._revive_player(game, target)
                 return {'success': True, 'poison': target.poison_counters}
 
             elif action == 'attach':
@@ -3113,6 +3217,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     phase=game.current_phase
                 )
 
+                game.finish_reason = 'concede'   # MESA-LIMITADA: desistencia vale na hora, nao ha o que desfazer
                 self._check_winner(game)
                 # PAGINAS: contra a maquina, desistir com mais de um bot vivo encerra a partida
                 left = solo_abandoned(game, game_player)
@@ -3565,6 +3670,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 # mandava antes nao sao mais lidos) e so o dono da mesa refaz, no turno 1
                 if game.status != 'active':
                     return {'success': False, 'error': 'A partida já terminou: não há mais sorteio de quem começa.'}
+                if game.is_limited:   # MESA-LIMITADA
+                    return {'success': False, 'error': 'No torneio quem começa já está decidido.'}
                 if game.turn_number > 1:
                     # Sortear de novo no meio da partida trocaria de quem e a vez, sem volta
                     return {'success': False, 'error': 'A partida já andou: o sorteio de quem começa só vale no primeiro turno.'}
@@ -3750,6 +3857,68 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             game.finished_at = timezone.now()
             save_game(game)
             replay_frame(game, 'end')   # REPLAY: a mesa como ficou
+        elif game.is_limited and game.status == 'finished' and game.winner_id and not alive.exists():
+            # MESA-LIMITADA: quem tinha vencido tambem caiu no mesmo golpe: empate
+            game.players.update(has_won=False)
+            game.winner = None
+            save_game(game)
+            replay_frame(game, 'end')
+
+    # ------------------------------------------------------------ MESA-LIMITADA
+    def _limited_lose(self, game, author, target, kind):
+        """Derrota pela regra na partida de draft: 10 de veneno, comprar sem grimorio."""
+        from game.models import GameAction
+        said = {'poison': 'chegou a 10 marcadores de veneno', 'library': 'não tem mais cartas na biblioteca'}[kind]
+        GameAction.objects.create(
+            game=game, action_type='manual', player=author, data={'rule_loss': kind, 'loser': target.seat_position},
+            display_text=f"{target.player.nickname} {said} e perdeu", turn_number=game.turn_number, phase=game.current_phase)
+        target.is_alive = False
+        target.has_lost = True
+        target.save()
+        self._check_winner(game)
+
+    def _limited_action(self, action, data, game, game_player):
+        """MESA-LIMITADA: empate combinado e confirmacao do resultado."""
+        from game import limited
+        from game.models import GameAction
+        seat, nick = game_player.seat_position, game_player.player.nickname
+        rival = game.players.select_related('player').exclude(id=game_player.id).first()
+        if action == 'match_confirm':
+            if game.status != 'finished':
+                return {'success': False, 'error': 'A partida ainda não terminou.'}
+            # Quem perdeu confirma; contra bot, ou no empate, qualquer um dos dois
+            if game.winner_id == game_player.id and not rival.player.is_bot:
+                return {'success': False, 'error': f'Quem confirma é {rival.player.nickname}. Ou espere alguns segundos.'}
+            limited.confirm(game)
+            return {'success': True}
+        if game.status == 'finished':
+            return {'success': False, 'error': 'Esta partida já terminou.'}
+        if rival.player.is_bot:
+            return {'success': False, 'error': 'O bot não combina empate.'}
+        offer = _as_dict((game.table_state or {}).get('draw_offer'))
+        standing = offer.get('seat') if offer.get('turn') == game.turn_number else None
+        op = data.get('op')
+
+        def say(text):
+            GameAction.objects.create(game=game, action_type='manual', player=game_player, data={'draw_offer': op},
+                                      display_text=text, turn_number=game.turn_number, phase=game.current_phase)
+
+        def put(value):
+            update_table(self.game_id, lambda table: table.__setitem__('draw_offer', value))
+        if op == 'offer' and standing != rival.seat_position:
+            if standing != seat:
+                put({'seat': seat, 'turn': game.turn_number})
+                say(f'{nick} propôs empate')
+            return {'success': True}
+        if op in ('offer', 'accept') and standing == rival.seat_position:
+            put(None)
+            limited.finish(game, None, reason='draw', text=f'{rival.player.nickname} e {nick} combinaram o empate')
+            return {'success': True}
+        if op == 'refuse' and standing is not None:
+            put(None)
+            say(f'{nick} recusou o empate' if standing != seat else f'{nick} retirou a proposta de empate')
+            return {'success': True}
+        return {'success': False, 'error': 'A proposta de empate não vale mais.'}
 
     def _revive_player(self, game, target):
         """Desfaz uma eliminacao; se ela tinha encerrado a partida, reabre."""
@@ -4018,6 +4187,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             seated = game.players.count()
             table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
             saved = _as_dict(_as_dict(table.get('mull')).get(seat_key))
+            if game.is_limited and not saved.get('count') and not saved.get('kept'):
+                # MESA-LIMITADA: ficar com a primeira mao tambem e dito a mesa (o adversario espera por isso)
+                def keep_first(table):
+                    table['mull'] = {**_as_dict(table.get('mull')), seat_key: {'count': 0, 'kept': True}}
+                update_table(self.game_id, keep_first)
+                log('manual', f"{nick} ficou com a mão inicial", {'mulligan': 0})
+                return {'success': True, 'returned': 0}
             if saved.get('kept') or not saved.get('count'):
                 return {'success': False, 'error': 'Não há mulligan esperando a sua decisão.'}
             hand = {str(obj.id): obj for obj in GameObject.objects.filter(game=game, owner=game_player, zone='hand')}
@@ -5294,6 +5470,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         target.poison_counters = min(999, target.poison_counters + boost_of('poison', 1, target_seat=target_seat))
                         target.save(update_fields=['poison_counters'])
                         got.append('veneno')
+                        if game.is_limited and target.poison_counters >= 10 and target.is_alive:   # MESA-LIMITADA
+                            self._limited_lose(game, game_player, target, 'poison')
                     wanted = [kind for kind, _ in assist_counters.PLAYER_KINDS if kind in NAMED_COUNTERS]
                     more = {kind: boost_of(kind, 1, target_seat=target_seat) for kind in wanted}
 
@@ -5666,8 +5844,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if 'closed protocol' not in str(err):
                 raise
 
+    async def limited_refresh(self, event):
+        # MESA-LIMITADA: o fim veio de fora da mesa ou acabou de ser entregue ao torneio
+        await self.send_game_state()
+
     async def send_game_state(self):
         state = await self.get_game_state()
+        limited_kick(state)   # MESA-LIMITADA
         if state:
             await self.send_json({
                 'type': 'game_state',
@@ -5717,6 +5900,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
     async def game_state_payloads(self):
         """O estado ja em texto, um por assento (cada um so ve a propria mao) e um para quem assiste."""
         state = await self.get_game_state()
+        limited_kick(state)   # MESA-LIMITADA
         if not state:
             return None
         payloads = {'': json.dumps({'type': 'game_state', 'state': state_for_seat(state, None)})}

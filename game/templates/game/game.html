@@ -2225,8 +2225,10 @@
     <link rel="stylesheet" href="{% asset 'css/bonus.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
+    {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
+    {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
 </head>
-<body>
+<body{% if game.is_limited %} class="is-limited"{% endif %}>
     <div id="loadingOverlay" class="loading-overlay">
         <div class="spinner"></div>
         <span>Preparando a mesa...</span>
@@ -2271,6 +2273,8 @@
             <img class="hd-logo" src="{% asset 'img/brand/icone.webp' %}" width="30" height="30" alt="New XMagé">
             {# PAGINAS: partida de teste #}
             {% if game.kind == 'test' %}<span class="pg-kind" id="pgKind" role="button" tabindex="0" aria-label="Partida de teste: não entra no histórico nem nas estatísticas" title="Partida de teste: não entra no histórico nem nas estatísticas">{% icon 'flask' %}<b>Teste</b></span>{% endif %}
+            {# MESA-LIMITADA: rodada, jogo e placar; leva ao torneio #}
+            {% if game.kind == 'draft' %}<a class="ml-chip" id="mlChip"></a>{% endif %}
             <div class="turn-info" id="turnInfo">
                 <span class="turn" id="turnNumber">Turno 1</span>
                 <span class="active" id="activePlayer">-</span>
@@ -2287,7 +2291,7 @@
                 <button onclick="nextTurn()" class="primary" title="Passar o turno (P)">{% icon 'skip-forward' %}<span>Passar turno</span></button>
                 <button class="hd-icon" id="undoBtn" onclick="undoLast()" title="Desfazer a última jogada (Ctrl+Z)" disabled>{% icon 'arrow-counter-clockwise' %}</button>
                 <span class="hd-sep"></span>
-                <button class="hd-icon" onclick="showStartSelection()" title="Sortear quem começa">{% icon 'target' %}</button>
+                {% if not game.is_limited %}<button class="hd-icon" onclick="showStartSelection()" title="Sortear quem começa">{% icon 'target' %}</button>{% endif %}
                 <button class="hd-icon" onclick="openDiceModal()" title="Dados (R)">{% icon 'dice-five' %}</button>
                 <button class="hd-icon" onclick="toggleEmoteBar()" title="Emotes (Q)">{% icon 'smiley' %}</button>
                 <button class="hd-icon sidebar-toggle" onclick="toggleSidebar()" title="Registro e conversa (C)">{% icon 'chats-circle' %}</button>
@@ -2344,7 +2348,7 @@
         <!-- Minhas zonas -->
         <div class="my-zones-row">
             <button type="button" class="cmd-quick" id="cmdQuickBtn" onclick="openThreatModal(mySeat)"
-                    title="Dano de comandante, veneno, monarca e iniciativa">{% icon 'sword' %}<b id="cmdQuickValue">0</b><span class="zone-label">Dano cmd</span></button>
+                    title="{% if game.is_limited %}Veneno, monarca e iniciativa{% else %}Dano de comandante, veneno, monarca e iniciativa{% endif %}">{% if game.is_limited %}{% icon 'drop' %}{% else %}{% icon 'sword' %}{% endif %}<b id="cmdQuickValue">0</b><span class="zone-label">{% if game.is_limited %}Veneno{% else %}Dano cmd{% endif %}</span></button>
             <div class="zone-stack library-zone" id="myLibrary" title="Biblioteca (L). Arraste para tirar a carta do topo. Solte uma carta aqui para colocá-la no topo, no fundo ou embaralhada."
                  draggable="true" ondragstart="handlePileDragStart(event, 'library')" ondragend="handleBattlefieldDragEnd(event)"
                  ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropToLibrary(event)"
@@ -2490,12 +2494,19 @@
 
             <div class="settings-section only-player">
                 <h3>{% icon 'flag' 'icon-sm' %} Partida</h3>
+                {% if game.kind == 'draft' %}
+                <div class="settings-row">
+                    <span><b>Propor empate</b><small>O jogo termina empatado se o adversário aceitar. O resultado vai para o torneio na hora.</small></span>
+                    <button class="settings-action" id="mlDrawBtn" onclick="ML.offerDraw()">{% icon 'handshake' %} Propor</button>
+                </div>
+                {% else %}
                 <div class="settings-row">
                     <span><b>Encerrar a partida</b><small>Termina para a mesa inteira, sem vencedor. A mesa pede confirmação antes.</small></span>
                     <button class="settings-action is-danger" id="closeGameBtn" onclick="closeGameForAll()" title="Encerrar a partida para todos">
                         {% icon 'stop' %} Encerrar
                     </button>
                 </div>
+                {% endif %}
             </div>
 
             <div class="settings-section only-player settings-keys">
@@ -2853,7 +2864,7 @@
                         <h3>Como jogar cartas</h3>
                         <ul class="help-list">
                             <li><strong>Da mão para o campo:</strong> arraste a carta da mão para uma linha do seu campo, ou clique com o botão direito e escolha "Jogar no campo".</li>
-                            <li><strong>Lançar o comandante:</strong> clique duplo no comandante na zona de comando, ou clique direito e "Lançar".</li>
+                            {% if not game.is_limited %}<li><strong>Lançar o comandante:</strong> clique duplo no comandante na zona de comando, ou clique direito e "Lançar".</li>{% endif %}
                             <li><strong>Virar e desvirar:</strong> clique duplo na carta no campo, ou selecione várias com Shift e dê clique duplo.</li>
                             <li><strong>Transformar (duas faces):</strong> em cartas de duas faces, clique direito e "Transformar", ou pressione <kbd>F</kbd> com a carta selecionada.</li>
                         </ul>
@@ -2864,7 +2875,7 @@
                             <li><strong>Para o cemitério:</strong> arraste para o cemitério ou clique direito e "Cemitério".</li>
                             <li><strong>Para o exílio:</strong> arraste para o exílio ou clique direito e "Exilar".</li>
                             <li><strong>Devolver à mão:</strong> clique direito e "Mão".</li>
-                            <li><strong>Zona de comando:</strong> comandantes podem voltar pelo clique direito, em "Zona de comando".</li>
+                            {% if not game.is_limited %}<li><strong>Zona de comando:</strong> comandantes podem voltar pelo clique direito, em "Zona de comando".</li>{% endif %}
                         </ul>
                     </div>
                     <div class="help-section">
@@ -2910,6 +2921,18 @@
                 <!-- Regras -->
                 <div id="guideTab-rules" class="guide-tab-content" style="display:none;">
                     <div class="help-section">
+                        {% if game.is_limited %}
+                        <h3>Regras do draft</h3>
+                        <ul class="help-list">
+                            <li><strong>Vida inicial:</strong> 20 pontos de vida, um contra um.</li>
+                            <li><strong>Primeiro turno:</strong> quem começa não compra carta.</li>
+                            <li><strong>Mulligan:</strong> compre 7 de novo e, ao ficar com a mão, ponha no fundo uma carta para cada mulligan.</li>
+                            <li><strong>Veneno:</strong> 10 marcadores de veneno é derrota.</li>
+                            <li><strong>Biblioteca vazia:</strong> comprar de uma biblioteca vazia é derrota.</li>
+                            <li><strong>Fim do jogo:</strong> o golpe final pode ser desfeito por alguns segundos; depois o resultado vai para o torneio e não muda mais.</li>
+                            <li><strong>Empate:</strong> dá para propor em Configurações, na parte "Partida".</li>
+                        </ul>
+                        {% else %}
                         <h3>Regras de Commander</h3>
                         <ul class="help-list">
                             <li><strong>Vida inicial:</strong> 40 pontos de vida.</li>
@@ -2919,6 +2942,7 @@
                             <li><strong>Taxa de comandante:</strong> +2 de mana para cada vez que o comandante já foi lançado.</li>
                             <li><strong>Identidade de cor:</strong> o deck só pode ter cartas da identidade de cor do comandante.</li>
                         </ul>
+                        {% endif %}
                     </div>
                     <div class="help-section">
                         <h3>Marcadores coloridos</h3>
@@ -3441,7 +3465,7 @@
                         pendingRowChanges.clear();
                         pendingTaps.clear();
                     }
-                    if (!data.result.success && !data.result.private) {
+                    if (!data.result.success && !data.result.private && data.result.code !== 'library_empty') {   // MESA-LIMITADA: essa a mesa pergunta
                         showToast(data.result.error || 'Não foi possível executar a ação.');
                         // A mesa ja tinha mexido na carta por conta propria: volta ao que o servidor diz
                         pendingRemovals.clear();
@@ -3854,7 +3878,7 @@
                 // desfazer nela (a tela cobre o botao da mesa); se a partida volta a ativa
                 // (golpe desfeito, vida corrigida), a tela sai sozinha em todas as pontas.
                 const endOverlay = document.getElementById('winnerOverlay');
-                const ended = gameState.status === 'finished' && !!gameState.winner_id;
+                const ended = gameState.status === 'finished' && (!!gameState.winner_id || !!gameState.match);   // MESA-LIMITADA: draft pode empatar
                 if (!ended && endOverlay.classList.contains('show')) {
                     endOverlay.classList.remove('show');
                     document.getElementById('winnerAvatar').innerHTML = '';
@@ -8568,7 +8592,7 @@
             modal.innerHTML = `
                 <div class="threat-box">
                     <div class="th-head">
-                        <h3>${UI.icon('sword')}Dano de comandante</h3>
+                        <h3>{% if game.is_limited %}${UI.icon('drop')}Veneno e títulos{% else %}${UI.icon('sword')}Dano de comandante{% endif %}</h3>
                         <button type="button" class="th-close" onclick="closeThreatModal()">Fechar</button>
                     </div>
                     <div class="th-players">
@@ -9161,7 +9185,7 @@
                 applyThreats();
                 applyPresence();
                 tickClock();
-                if (gameState.status === 'finished' && !gameState.winner_id) showClosedNotice('');
+                if (gameState.status === 'finished' && !gameState.winner_id && !gameState.match) showClosedNotice('');
             } catch (err) { console.error(err); }
             return result;
         };
@@ -12510,8 +12534,9 @@
                 ['magic-wand', 'Assistente de Jogo', 'AP.openSettings()'],   // AUTOPAY
                 ['arrows-out', 'Tela cheia', 'toggleFullscreen()', 'full'],
                 ['eraser', 'Limpar setas', 'TQ.sure(this, \'clearAllArrows()\')', 'arrows'],
-                ['arrow-left', 'Voltar às mesas', 'location.href = \'/lobby/\'', 'leave'],
+                {% if game.kind == 'draft' %}['trophy', 'Voltar ao torneio', 'location.href = gameState.match.url || \'/lobby/\'', 'leave'],{% else %}['arrow-left', 'Voltar às mesas', 'location.href = \'/lobby/\'', 'leave'],{% endif %}
                 ['flag', 'Conceder', 'TQ.sure(this, \'sendAction(&quot;concede&quot;)\')', 'danger'],
+                {% if game.kind == 'draft' %}['handshake', 'Propor empate', 'ML.offerDraw()'],{% endif %}
             ];
 
             function openMenu() {
@@ -13073,7 +13098,7 @@
                         <b class="tq-life-now${player.life <= 10 ? ' low' : ''}">${Number(player.life)}</b>
                         <div class="tq-life-row">${[-10, -5, -1, 1, 5, 10].map(step).join('')}</div>
                         <button type="button" class="tq-wide tq-type-life" onclick="TQ.closeSheet(); TQ.typeLife(${s})">${UI.icon('pencil-simple')}<span>Digitar o valor</span></button>
-                        <button type="button" class="tq-wide" onclick="TQ.closeSheet(); openThreatModal(${s})">${UI.icon('sword')}<span>Dano de comandante e veneno</span></button>
+                        <button type="button" class="tq-wide" onclick="TQ.closeSheet(); openThreatModal(${s})">{% if game.is_limited %}${UI.icon('drop')}<span>Veneno e títulos</span>{% else %}${UI.icon('sword')}<span>Dano de comandante e veneno</span>{% endif %}</button>
                     </div>`, { seat: s });
             }
 
@@ -13177,7 +13202,7 @@
                             <li><strong>Empilhar:</strong> pare a carta em cima de outra carta sua do campo até o rótulo mudar.</li>
                             <li><strong>Sem arrastar:</strong> tudo isso também sai do painel da carta. "Fileira" troca a carta de fileira; "Várias" e depois "Mais..." empilha as marcadas.</li>
                             <li><strong>Várias cartas:</strong> no painel da carta, toque em "Várias" e marque as outras. Arrastar uma leva todas.</li>
-                            <li><strong>Vida:</strong> use os botões de menos e mais. Tocar no número abre passos de 1, 5 e 10 e o dano de comandante.</li>
+                            <li><strong>Vida:</strong> use os botões de menos e mais. Tocar no número abre passos de 1, 5 e 10 e o {% if game.is_limited %}veneno{% else %}dano de comandante{% endif %}.</li>
                             <li><strong>Outros jogadores:</strong> no celular, toque em um jogador na faixa de cima ou deslize a mesa para os lados. Arrastando uma carta, pare em cima de um jogador para ver a mesa dele.</li>
                             <li><strong>Menu da mesa:</strong> o botão de três pontos reúne comprar, desfazer, fichas, dados, reações, conversa e configurações.</li>
                         </ul>
@@ -13806,5 +13831,7 @@
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
+    {# MESA-LIMITADA: tela da partida de draft; ajusta o que os scripts acima desenharam, por isso vem por ultimo #}
+    {% if game.kind == 'draft' %}<script src="{% asset 'js/mesa_limitada.js' %}"></script>{% endif %}
 </body>
 </html>

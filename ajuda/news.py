@@ -22,6 +22,7 @@ NEWS = (
         (NOVO, 'Coleções: as cartas de cada coleção, da mais usada no Commander para a menos usada, e só as novas se você quiser.', '/cards/colecoes/'),
         (NOVO, 'Combos: os mais jogados do Commander, os que o seu deck já tem e os que ficam completos com mais uma carta.', '/combos/'),
         (NOVO, 'Médico do deck: examina a lista, lê as partidas que o deck já jogou e receita trocas, com o motivo de cada uma. Você troca uma a uma, com desfazer.', '/medico/'),
+        (NOVO, 'Laboratório de decks: o seu deck joga dezenas de partidas sozinho contra os do grupo, com os bots no comando, e a página mostra o que dá para concluir.', '/laboratorio/'),
         (NOVO, 'Apagar partida, no início: some com uma partida em andamento sem guardar no histórico.', '/lobby/'),
     )),
     ('2026-12-24', 'Partida contra a máquina, assistentes e replay', (

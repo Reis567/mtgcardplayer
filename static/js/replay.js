@@ -1544,7 +1544,7 @@
         if (chartGeo && chartGeo.W === W) return;
         var wide = W >= 560, H = Math.round(clamp(W * .42, 190, 300));
         var m = { l: 36, r: wide ? 118 : 14, t: 14, b: 30 };
-        var low = 0, high = 40;
+        var low = 0, high = Math.max.apply(null, series.map(function (line) { return line.values[0]; }));   // MESA-LIMITADA: 40 no Commander, 20 no draft
         series.forEach(function (line) { line.values.forEach(function (v) { low = Math.min(low, v); high = Math.max(high, v); }); });
         // Vida muito abaixo de zero (o golpe que mata por 200) nao estica o eixo: a linha para no chao e o numero vai ao lado
         low = Math.max(low, -10);

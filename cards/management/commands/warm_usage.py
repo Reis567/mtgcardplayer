@@ -68,7 +68,7 @@ class Command(BaseCommand):
         else:
             if not options['no_decks']:
                 from decks.models import Deck
-                pairs = Deck.objects.filter(is_archived=False).values_list(
+                pairs = Deck.visible().values_list(
                     'commander__name', 'partner_commander__name').distinct()
                 for name, partner_name in pairs:
                     entry = index['by_name'].get((name or '').lower())
