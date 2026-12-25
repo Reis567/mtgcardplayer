@@ -338,8 +338,11 @@ class SoloSummaryTests(SoloBase):
                          [(seat.player.bot_level, seat.deck_id) for seat in before])
         self.assertEqual([seat.player.bot_level for seat in after[1:]], ['medio', 'hard'])
         self.assertEqual(new.table_state['bot']['speed'], 'fast')
-        for seat in after:      # a mesa abre pronta: mao inicial comprada
-            self.assertEqual(GameObject.objects.filter(game=new, owner=seat, zone='hand').count(), 7)
+        # A mesa abre pronta: mao inicial comprada (a do bot pode ter passado por mulligan)
+        hands = [GameObject.objects.filter(game=new, owner=seat, zone='hand').count() for seat in after]
+        self.assertEqual(hands[0], 7)
+        for cards in hands[1:]:
+            self.assertTrue(1 <= cards <= 7, hands)
         self.game.refresh_from_db()
         self.assertEqual(self.game.status, 'finished')      # a antiga fica como estava
 
