@@ -133,7 +133,7 @@ class FastCompiler(SQLCompiler):
 
     def _learn(self, key, params):
         sql, real = super().as_sql()
-        if len(self.texts) > 2000:       # nunca aconteceu (sao umas cinquenta): so para nao crescer sem fim
+        if len(self.texts) > 2000:       # nunca aconteceu (sao umas noventa): so para nao crescer sem fim
             self.texts.clear()
         if list(real) != params:
             self.texts[key] = None
@@ -168,7 +168,12 @@ def _uuid(value, expression, connection):
 
 
 def install(connection):
-    """Liga o atalho nesta conexao (a do banco a parte)."""
+    """Liga o atalho nesta conexao (a do banco a parte).
+
+    Os textos sao aprendidos de novo a cada partida (uns noventa, poucos milissegundos): guardar de uma para outra
+    prendia na memoria a conexao inteira da partida que ensinou cada um, 10 MB por partida."""
+    FastCompiler.texts = {}
+    _uuids.clear()
     ops = connection.ops
     ordinary = ops.compiler
     ops.compiler = lambda name: FastCompiler if name == 'SQLCompiler' else ordinary(name)

@@ -11,7 +11,7 @@ from django.conf import settings
 from django.urls import reverse
 
 from decks.models import Deck
-from laboratorio import comparar, jobs, report, rever, service, trabalhos, worker as W
+from laboratorio import comparar, jobs, narrar, report, rever, service, trabalhos, worker as W
 from laboratorio.models import Experiment, ExperimentGame, Job
 from laboratorio.planos import FINAL, FINAL_BLOCKS, plan_for
 
@@ -176,7 +176,7 @@ class OutrosTests(TiposBase):
     def test_combinacoes_sem_candidata_boa_nao_troca(self):
         made = service.create_combo(*self.common, 120, [self.bears[0].pk], [card.pk for card in self.new[:3]])
         made = self.run_with(made, lambda arm, block: arm == 0)
-        self.assertIn('nenhuma candidata passou', report.build(made)['say']['text'])
+        self.assertIn('nenhuma candidata se mostrou melhor', report.build(made)['say']['text'])
         self.assertFalse(made.games.filter(arm__gte=FINAL).exists())
 
     def test_todos_contra_todos(self):
@@ -207,6 +207,22 @@ class OutrosTests(TiposBase):
             for _ in range(5):
                 worker.run_one()
         self.assertEqual(order, ['lab', 'lab', 'torneio', 'lab', 'lab'])
+
+
+class LanceALanceTests(TiposBase):
+    def test_custo_de_mana_nao_vira_nome(self):
+        """{1} e custo, nao o jogador do assento 1; vale tambem para as partidas guardadas com o marcador antigo."""
+        names = {0: 'Azul', 1: 'Verde'}
+        for text, want in (
+                ('«0» conjurou Urso por {1}{G}', 'Azul conjurou Urso por {1}{G}'), ('«1» conjurou Anel por {1}', 'Verde conjurou Anel por {1}'),
+                ('{0} conjurou Urso por {1}{G}: {1} sacrificou Lobo', 'Azul conjurou Urso por {1}{G}: Verde sacrificou Lobo'),
+                ('{0} ativou Urso ({1}, Sacrifice Urso): destruiu Lobo (de {1})', 'Azul ativou Urso ({1}, Sacrifice Urso): destruiu Lobo (de Verde)'),
+                ('{1}: gatilho de Lobo ({0} conjurou Urso): comprou 1 carta', 'Verde: gatilho de Lobo (Azul conjurou Urso): comprou 1 carta')):
+            self.assertEqual(narrar.named(text, names), want)
+        line = rever.turns([[1, 0, '«0» conjurou <b> por {1}{G}']], {0: ('Azul', True), 1: ('Verde', False)})[0]['lines'][0]
+        self.assertIn('card-symbols/1.svg', line[0])
+        self.assertIn('&lt;b&gt;', line[0])
+        self.assertTrue(line[1])
 
 
 class DeVerdadeTests(TiposBase):

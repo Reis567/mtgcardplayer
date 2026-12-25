@@ -1,6 +1,13 @@
 """LABORATORIO: a pagina de rever uma partida guardada (narrar.py). Nas comparacoes, o mesmo bloco com cada lista, lado a lado."""
+import re
+
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
+
+from accounts.templatetags.ui import mana
+
 from .comparar import arm_names
-from .narrar import read
+from .narrar import named, read
 from .planos import plan_for
 
 
@@ -51,12 +58,19 @@ def shared(stories):
     return count
 
 
+COST = re.compile(r'(?:\{[0-9A-Z/]+\})+')
+
+
+def drawn(text):
+    """O lance com os custos em simbolos."""
+    return mark_safe(COST.sub(lambda found: mana(found.group()), escape(text)))
+
+
 def turns(rows, names):
     """[{'turn', 'lines': [(texto, e do deck testado?)]}]"""
-    out = []
+    out, called = [], {seat: name for seat, (name, _) in names.items()}
     for turn, seat, text in rows:
-        for place, (name, _) in names.items():
-            text = text.replace('{%d}' % place, name)
+        text = drawn(named(text, called))
         if not out or out[-1]['turn'] != turn:
             out.append({'turn': turn, 'lines': []})
         out[-1]['lines'].append((text, bool(seat is not None and names.get(seat, ('', False))[1])))

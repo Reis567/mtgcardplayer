@@ -26,7 +26,7 @@
     <div class="lb-line"><div class="lb-name">{{ row.name }}<small>{% if row.verdict == 'above' %}Ganha mais{% elif row.verdict == 'below' %}Ganha menos{% elif row.flat %}Joga igual{% else %}Sem conclusão{% endif %}</small></div>{% include 'laboratorio/_diff.html' with b=row %}<div class="lb-value">{{ row.text }} pontos<small>de {{ row.low_text }} a {{ row.high_text }}</small></div></div>
     {% endfor %}
     <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>−50</span><span>igual</span><span>+50</span></div><span></span></div>
-    {% for row in r.versus %}<p class="lb-note">{% if r.versus|length > 1 %}<b>{{ row.name }}</b>: {% endif %}das {{ row.blocks }} partidas em dupla, a nova virou {{ row.plus }} a favor e {{ row.minus }} contra; nas outras {{ row.same }} deu na mesma. No deck todo, a diferença é de {{ row.deck_text }} pontos (de {{ row.deck_low }} a {{ row.deck_high }}).</p>{% endfor %}
+    {% for row in r.versus %}<p class="lb-note">{% if r.versus|length > 1 %}<b>{{ row.name }}</b>: das{% else %}Das{% endif %} {{ row.blocks }} partidas jogadas com as duas listas, a nova virou {{ row.plus }} a favor e {{ row.minus }} contra; nas outras {{ row.same }} deu na mesma. No deck todo, a diferença é de {{ row.deck_text }} pontos (de {{ row.deck_low }} a {{ row.deck_high }}).</p>{% endfor %}
 </section>
 {% include 'laboratorio/_arms.html' %}
 {% include 'laboratorio/_facts.html' %}

@@ -141,7 +141,8 @@ def _swap(experiment, plan, games, final):
         elif row['flat']:
             say = 'flat', 'Tanto faz: as duas listas jogam praticamente igual.'
         else:
-            say = 'flat', 'Não dá para concluir: a diferença de %s pontos ainda cabe na sorte.' % row['text']
+            say = 'flat', ('Não dá para concluir: a diferença de %s pontos ainda cabe na sorte.' % row['text']) if row['text'] != '0' else (
+                'Não dá para concluir: deu empate, e com estas partidas ainda pode haver diferença para um dos lados.')
     else:
         if better:
             top = max(better, key=lambda row: row['delta'])
@@ -198,7 +199,7 @@ def _amount(experiment, plan, games, final):
         say = 'good', 'A quantidade de agora está boa: com %s %s o deck ganha menos. %s, a diferença cabe na sorte.' % (
             _and([str(row['name']) for row in worse]), what, 'Entre %d e %d' % (min(open_rows), max(open_rows)) if len(open_rows) > 1 else 'No resto')
     else:
-        say = 'flat', 'De %d a %d %s, a diferença cabe na sorte: mexer na quantidade não é o que vai mudar este deck.' % (rows[0]['name'], rows[-1]['name'], what)
+        say = 'flat', 'De %d a %d %s, não dá para dizer que alguma quantidade ganha mais: a diferença cabe na sorte.' % (rows[0]['name'], rows[-1]['name'], what)
     blocks = max((len(wins[arm]) for arm in range(plan.size)), default=0)
     return {'rows': rows, 'say': {'kind': say[0], 'text': say[1]}, 'what': data['what'], 'what_text': what, 'now': data['now'], 'blocks': blocks,
             'blocks_total': plan.blocks, 'lands_kind': data['what'] == 'lands', 'stopped_early': final and blocks < plan.blocks}
@@ -271,7 +272,7 @@ def _combo(experiment, plan, games, final):
     out['leave'] = [data['cards'][str(plan.base[slot])][0] for slot in swap]
     out['enter'] = [data['cards'][str(card)][0] for card in swap.values()]
     if not swap:
-        out['say'] = {'kind': 'flat', 'text': 'Fique com as que já estão: nenhuma candidata passou na triagem.'}
+        out['say'] = {'kind': 'flat', 'text': 'Fique com as que já estão: nenhuma candidata se mostrou melhor na triagem.'}
         return out
     found = plan.verdicts()[1]
     out['versus'] = _versus(plan, found, len(swap))
@@ -355,7 +356,7 @@ def _matrix(experiment, plan, games, final):
     elif weak:
         say = 'bad', '%s %s abaixo do grupo; entre os outros, a diferença cabe na sorte.' % (_and(weak), 'ficaram' if len(weak) > 1 else 'ficou')
     else:
-        say = 'flat', 'Grupo equilibrado: nenhum deck ganhou ou perdeu mais do que a sorte explica.'
+        say = 'flat', 'Não dá para separar os decks: nenhum ganhou ou perdeu mais do que a sorte explica.'
     return {'ranked': ranked, 'heads': [deck['name'] for deck in decks], 'table': rows, 'say': {'kind': say[0], 'text': say[1]}, 'each': experiment.games_total // len(plan.pairs),
             'pairs': len(plan.pairs), 'weak_foes': [deck['name'] for deck in decks if trust(deck['bot']) == 'low']}
 
