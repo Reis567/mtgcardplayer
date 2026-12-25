@@ -118,3 +118,18 @@ body.tq-phone .as-pill span { display: none; }
 @media (prefers-reduced-motion: reduce) {
     .as-pill { transition: none; }
 }
+
+/* ---------- registro da mesa: os passos de uma confirmação ficam atrás da linha que resume */
+.as-log-more {
+    display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px 1px 4px;
+    border: 1px solid var(--line); border-radius: 999px; background: transparent;
+    color: var(--bone-3); font: inherit; font-size: .68rem; font-weight: 600; line-height: 1.5;
+    cursor: pointer; vertical-align: baseline; white-space: nowrap;
+}
+.as-log-more:hover, .as-log-more:focus-visible { color: var(--bone); border-color: var(--bone-3); outline: none; }
+.as-log-more .icon { width: 10px; height: 10px; transition: transform .12s ease; }
+.as-log-more[aria-expanded="true"] { color: var(--brass); border-color: var(--brass); }
+.as-log-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.log-entry.as-log-step { padding-left: 34px; font-size: .74rem; color: var(--bone-3); }
+.log-entry.as-log-step .turn-num { display: none; }
+body.tq .as-log-more { padding: 4px 10px 4px 7px; font-size: .72rem; }

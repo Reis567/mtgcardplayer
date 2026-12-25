@@ -168,7 +168,7 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = os.environ.get('DJANGO_STATIC_ROOT', BASE_DIR / 'staticfiles')
 
 # Muda a cada alteracao de CSS/JS/icones para furar o cache do navegador
-ASSET_VERSION = '20261224m-bot2g'
+ASSET_VERSION = '20261224v'
 
 # Fotos de perfil (fora do repositorio)
 MEDIA_URL = '/media/'
@@ -182,6 +182,14 @@ MTG_ACCESS_CODE = os.environ.get('MTG_ACCESS_CODE', 'commander2024')
 
 # De onde vem os perfis de jogador (nome, cor e foto)
 LIFECOUNTER_API = os.environ.get('LIFECOUNTER_API', 'https://lifecounter.mreis.site/api')
+
+# Dados de uso real no Commander (cards.usage): cartas jogadas junto com cada comandante e
+# com cada carta. Vem de uma fonte publica na internet e fica guardado no banco. Com
+# CARD_USAGE_ONLINE=0 (ou sem saida para a internet) o site usa so o que ja esta guardado
+# e, na falta, a heuristica local. Os testes nunca usam a rede.
+import sys as _sys
+TESTING = len(_sys.argv) > 1 and _sys.argv[1] == 'test'
+CARD_USAGE_ONLINE = os.environ.get('CARD_USAGE_ONLINE', '1') != '0' and not TESTING
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field

@@ -15,7 +15,8 @@ partida, "em andamento", "assistir", saber se um deck ja foi usado) continua usa
 `.objects` direto, e diz por que no lugar.
 
 Tambem mora aqui o que tira uma partida do historico (ela vira 'test') e a faxina que
-apaga de vez as partidas de teste encerradas ha mais de KEEP_HOURS horas.
+apaga de vez as partidas de teste encerradas ha mais de KEEP_HOURS horas e as partidas
+contra a maquina encerradas ha mais de SOLO_KEEP_DAYS dias.
 """
 from datetime import datetime, timedelta
 
@@ -28,7 +29,9 @@ TEST_KIND = 'test'
 SOLO_KIND = 'solo'         # contra a maquina: nao conta e so existe para quem joga nela
 
 KEEP_HOURS = 24            # partida de teste encerrada fica esse tempo antes de ser apagada
-PURGE_KINDS = (TEST_KIND,)  # a partida contra a maquina ('solo') nao e apagada aqui
+SOLO_KEEP_DAYS = 7         # partida contra a maquina encerrada fica esse tempo (resumo, replay, "jogar de novo")
+KEEP = {TEST_KIND: timedelta(hours=KEEP_HOURS), SOLO_KIND: timedelta(days=SOLO_KEEP_DAYS)}
+PURGE_KINDS = (TEST_KIND, SOLO_KIND)   # so estas saem na faxina; partida que conta nunca e apagada
 
 KIND_TAGS = {
     'test': {'label': 'Teste', 'icon': 'flask', 'hint': 'Partida de teste: não entra no histórico nem nas estatísticas'},
@@ -100,13 +103,14 @@ def removed_at(game):
 
 
 def purge_time(game, last_action=None):
-    """Quando a partida de teste encerrada passa a poder ser apagada (None se ainda nao da para saber)."""
+    """Quando a partida encerrada (de teste ou contra a maquina) passa a poder ser apagada
+    (None se ainda nao da para saber). O prazo e o do tipo dela (KEEP)."""
     moments = [m for m in (game.finished_at, removed_at(game)) if m]
     if not game.finished_at and last_action:
         moments.append(last_action)   # terminou com vencedor sem finished_at: vale a ultima jogada
     if not moments:
         return None
-    return max(moments) + timedelta(hours=KEEP_HOURS)
+    return max(moments) + KEEP.get(game.kind, KEEP[TEST_KIND])
 
 
 def _forget(game_id):
@@ -210,28 +214,39 @@ def removed_games(profile):
 
 
 # --------------------------------------------------------------------------------------
-# Faxina: partida de teste encerrada nao fica guardada
+# Faxina: partida de teste e partida contra a maquina encerradas nao ficam guardadas
 # --------------------------------------------------------------------------------------
 
 def purge_finished_tests(now=None):
-    """Apaga de vez as partidas de teste encerradas ha mais de KEEP_HOURS (com retratos de
-    replay, pilha de desfazer, registro e a sala de onde sairam). Devolve quantas apagou.
+    """Apaga de vez as partidas que nao contam e ja passaram do prazo: as de teste encerradas
+    ha mais de KEEP_HOURS e as contra a maquina encerradas ha mais de SOLO_KEEP_DAYS (com
+    retratos de replay, pilha de desfazer, registro e a sala de onde sairam). Devolve quantas apagou.
 
     O prazo conta do fim da partida ou, na que foi tirada do historico, de quando ela foi
-    tirada (para dar tempo de desfazer). Barata quando nao ha o que apagar: uma consulta.
+    tirada (para dar tempo de desfazer). Partida em andamento e partida que conta nunca saem.
+    Barata quando nao ha o que apagar: uma consulta por tipo.
     """
     from lobby.models import Lobby
     from .models import Game
 
     now = now or timezone.now()
-    cutoff = now - timedelta(hours=KEEP_HOURS)
-    # Criada ha menos de KEEP_HOURS nao pode ter terminado ha mais do que isso
-    old = list(Game.objects.filter(kind__in=PURGE_KINDS, status='finished', created_at__lt=cutoff).annotate(
-        last_action=Max('actions__timestamp')).only('id', 'finished_at', 'created_at', 'table_state'))
     stale = []
+    cutoff = now - KEEP[TEST_KIND]
+    # Criada ha menos de KEEP_HOURS nao pode ter terminado ha mais do que isso
+    old = list(Game.objects.filter(kind=TEST_KIND, status='finished', created_at__lt=cutoff).annotate(
+        last_action=Max('actions__timestamp')).only('id', 'kind', 'finished_at', 'created_at', 'table_state'))
     for game in old:
-        due = purge_time(game, game.last_action) or (game.created_at + timedelta(hours=KEEP_HOURS))
+        due = purge_time(game, game.last_action) or (game.created_at + KEEP[TEST_KIND])
         if due <= now:
+            stale.append(game.id)
+    # Contra a maquina: nao tem "tirada do historico", entao o banco ja separa as vencidas
+    # (sem carregar a mesa de cada uma); as sem finished_at valem pela ultima jogada
+    cutoff = now - KEEP[SOLO_KIND]
+    for game in Game.objects.filter(kind=SOLO_KIND, status='finished', created_at__lt=cutoff).filter(
+            Q(finished_at__lt=cutoff) | Q(finished_at__isnull=True)).annotate(
+            last_action=Max('actions__timestamp')).only('id', 'finished_at', 'created_at'):
+        ended = game.finished_at or game.last_action or game.created_at
+        if ended + KEEP[SOLO_KIND] <= now:
             stale.append(game.id)
     if not stale:
         return 0
@@ -246,7 +261,7 @@ def purge_finished_tests(now=None):
                 Lobby.objects.filter(game_id=game_id).delete()
                 Game.objects.filter(id=game_id).delete()
         except Exception as error:  # uma partida que nao sai nao pode derrubar a home
-            print(f'[faxina] Nao apaguei a partida de teste {game_id}: {error}')
+            print(f'[faxina] Nao apaguei a partida {game_id}: {error}')
             continue
         removed += 1
         try:

@@ -247,6 +247,32 @@
             </section>
             {% endif %}
 
+            {# PAGINAS: partidas contra a maquina em aberto: so o dono do perfil ve, fora da conta das mesas #}
+            {% if history.solo_live %}
+            <section id="contra-a-maquina">
+                <div class="section-title"><h2>{% icon 'robot' %} Contra a máquina</h2><span class="chip">{{ history.solo_live|length }} em aberto</span></div>
+                <div class="panel panel-flush">
+                    <div class="list">
+                        {% for seat in history.solo_live %}
+                        {% if forloop.counter == 6 %}<details class="more-rows"><summary>{% icon 'caret-down' %} Ver as outras {{ history.solo_live|length|add:-5 }} contra a máquina</summary>{% endif %}
+                        <div class="list-item live-item" data-solo-game="{{ seat.game_id }}">
+                            <a class="grow" href="{% url 'game_summary' seat.game_id %}" title="Ver o resumo da partida">
+                                <span class="truncate" style="display: block; font-weight: 600">Contra {% for other in seat.others %}{% if not forloop.first %}{% if forloop.last %} e {% else %}, {% endif %}{% endif %}{{ other.nickname }}{% empty %}a máquina{% endfor %}</span>
+                                <span class="tiny dim truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; {{ seat.game.created_at|date:"d/m/Y H:i" }} &middot; turno {{ seat.game.turn_number }}</span>
+                            </a>
+                            <span class="avatar-stack">{% for other in seat.others %}{% avatar other 'xs' %}{% endfor %}</span>
+                            <span class="live-item-actions">
+                                <a href="{% url 'game_play' seat.game_id %}" class="btn btn-success btn-sm">{% icon 'play' %} Continuar</a>
+                                {% include 'game/_close_form.html' with game_id=seat.game_id next=request.path kind='solo' %}
+                            </span>
+                        </div>
+                        {% if forloop.last and forloop.counter > 5 %}</details>{% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+
             {% if history.decks %}
             <section id="desempenho">
                 <div class="section-title"><h2>{% icon 'crown' %} Decks e comandantes mais usados</h2></div>

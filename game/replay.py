@@ -342,13 +342,15 @@ def replay_data(game, seats, rows):
     rows: o registro da partida (stats.action_rows).
     """
     from cards.models import Card
+    from . import replay_steps as steps
     from .stats import _is_close, _life_change
 
     by_id = {seat.id: seat for seat in seats}
     by_name = {seat.player.nickname: seat for seat in seats}
     frames = visible_frames(game)
 
-    # ----- jogadas de cada turno: [assento de quem fez, texto, horario em ms, destaque, assento de quem sofreu]
+    # ----- jogadas de cada turno: [assento de quem fez, texto, horario em ms, destaque, assento de quem sofreu,
+    #        ops que a jogada faz na mesa (replay_steps), tipo da jogada]
     played = []   # as jogadas na ordem em que aconteceram, com o que o desfazer precisa saber delas
     active_of = {}
     out = set()
@@ -356,8 +358,10 @@ def replay_data(game, seats, rows):
         seat = by_id.get(player_id)
         data = data if isinstance(data, dict) else {}
         turn = max(int(turn or 1), 1)
-        entry = [seat.seat_position if seat else None, play_text(text), int(timestamp.timestamp() * 1000), '', None]
-        item = {'turn': turn, 'entry': entry, 'by': player_id, 'kind': None, 'target': None, 'gone': False}
+        entry = [seat.seat_position if seat else None, play_text(text), int(timestamp.timestamp() * 1000), '', None,
+                 [], steps.kind_of(action_type, data, text)]
+        item = {'turn': turn, 'entry': entry, 'by': player_id, 'kind': None, 'target': None, 'gone': False,
+                'type': action_type, 'data': data, 'text': text or ''}
         if action_type == 'life_change':
             item['kind'] = 'commander_damage' if 'commander' in data else 'change_life'
         if action_type == 'manual' and data.get('undo'):
@@ -368,7 +372,8 @@ def replay_data(game, seats, rows):
                 active_of[turn] = active.seat_position
             entry[0], entry[3], entry[4] = None, 'turn', active.seat_position if active else None
         elif action_type == 'starting_player' and turn <= 1 and isinstance(data.get('seat'), int):
-            active_of.setdefault(1, data['seat'])
+            # O dono da mesa pode refazer o sorteio no turno 1: quem comeca e o do ultimo sorteio
+            active_of[1] = data['seat']
         elif action_type == 'concede' and seat:
             entry[3], entry[4] = 'out', seat.seat_position
             out.add(seat.id)
@@ -389,25 +394,44 @@ def replay_data(game, seats, rows):
                 out.discard(target.id)
         played.append(item)
 
-    plays = {}
+    plays, items_by_turn = {}, {}
+    played.sort(key=lambda item: item['turn'])      # estavel: dentro do turno, a ordem em que aconteceram
     for item in played:
         plays.setdefault(item['turn'], []).append(item['entry'])
+        items_by_turn.setdefault(item['turn'], []).append(item)
 
     last_turn = max([game.turn_number, 1] + list(plays) + list(frames))
     winner = by_id.get(game.winner_id) if game.status == 'finished' and game.winner_id else None
     if winner:
         when = plays[last_turn][-1][2] if plays.get(last_turn) else int(game.created_at.timestamp() * 1000)
         plays.setdefault(last_turn, []).append(
-            [winner.seat_position, f'{winner.player.nickname} venceu a partida', when, 'win', winner.seat_position])
+            [winner.seat_position, f'{winner.player.nickname} venceu a partida', when, 'win', winner.seat_position,
+             [], 'win'])
 
-    # ----- cartas citadas nos retratos: nome e imagens, uma vez so
+    # ----- cartas citadas nos retratos, e as que o registro mostrou a mesa inteira pelo nome
+    # (para a jogada ter imagem mesmo quando a carta nao chega ao fim do turno em zona nenhuma)
     card_ids = set()
     for _kind, frame in frames.values():
         for player in frame.get('players') or []:
             for zone in ('bf', 'gy', 'ex', 'cmd'):
                 card_ids.update(card['c'] for card in player.get(zone) or [] if card.get('c'))
         card_ids.update(item[2] for item in frame.get('cmd') or [] if item[2])
-    cards = {}
+    by_name, commanders = {}, set()
+    if frames:
+        seat_of = {seat.id: seat.seat_position for seat in seats}
+        names = sorted(steps.public_names(played))
+        for start in range(0, len(names), 400):
+            for name, card_id, owner_id in GameObject.objects.filter(
+                    game_id=game.id, card__name__in=names[start:start + 400]).order_by('card_id').values_list(
+                    'card__name', 'card_id', 'owner_id').distinct():
+                by_name.setdefault(name, {}).setdefault(seat_of.get(owner_id), card_id)
+                card_ids.add(card_id)
+        for owner_id, card_id in GameObject.objects.filter(
+                game_id=game.id, is_commander=True, card__isnull=False).values_list('owner_id', 'card_id'):
+            if owner_id in seat_of:
+                commanders.add((seat_of[owner_id], card_id))
+                card_ids.add(card_id)
+    cards, card_names, card_rows = {}, {}, {}
     card_ids = sorted(card_ids)
     for start in range(0, len(card_ids), 400):
         for card in Card.objects.filter(id__in=card_ids[start:start + 400]).values(
@@ -419,6 +443,9 @@ def replay_data(game, seats, rows):
                 entry += [card['back_face_name'], card['back_face_image_small'] or card['back_face_image_normal'],
                           card['back_face_image_normal'] or card['back_face_image_small']]
             cards[card['id']] = entry
+            card_names[card['id']] = tuple(name for name in (
+                card['name'], card['name'].split(' // ')[0], card['back_face_name']) if name)
+            card_rows[card['id']] = entry[3]
 
     turns = []
     for number in range(1, last_turn + 1):
@@ -432,6 +459,14 @@ def replay_data(game, seats, rows):
             'live': game.status != 'finished' and number == game.turn_number,
         })
 
+    # ----- as jogadas viram passos sobre a mesa, e a partida ganha momentos, vida por turno e resumo
+    ctx = steps.Context(seats, card_names, card_rows, by_name, commanders)
+    plan = steps.undo_plan(played)
+    checked = steps.build_steps(ctx, seats, turns, plan, items_by_turn) if frames else []
+    moments, life, summary = steps.storyline(ctx, turns, items_by_turn, plan, _life_change)
+    shown = steps.card_ids_in(turns)
+    cards = {card_id: entry for card_id, entry in cards.items() if card_id in shown}
+
     return {
         'players': [{
             'seat': seat.seat_position, 'nickname': seat.player.nickname, 'slug': seat.player.slug,
@@ -444,4 +479,8 @@ def replay_data(game, seats, rows):
         'frames': len(frames),
         'finished': game.status == 'finished',
         'winner': winner.seat_position if winner else None,
+        'moments': moments,
+        'life': life,
+        'summary': summary,
+        'checked': checked,
     }

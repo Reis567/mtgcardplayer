@@ -421,7 +421,7 @@ class CardRelatedView(View):
     """Cartas relacionadas a uma carta, em JSON. A pagina da carta busca isto depois de abrir."""
 
     def get(self, request, card_id):
-        card = get_object_or_404(Card.objects.only('id', 'name'), id=card_id)
+        card = get_object_or_404(Card, id=card_id)
         try:
             from .related import related
             data = related(card)
@@ -501,7 +501,11 @@ class RandomCardView(View):
 
 
 class CardAssistantView(View):
-    """Assistente para encontrar cards similares baseado em mecanicas, tipo, cores, etc."""
+    """Cartas parecidas: as que cumprem o mesmo papel e disputam a mesma vaga (cards.similar).
+
+    Enquanto o indice de sinergia nao esta pronto, ou para carta que fica fora dele
+    (banida, so digital), vale a comparacao antiga de texto, tipo e cores que esta aqui.
+    """
 
     # Keywords mecanicos para matching (nome, patterns, peso)
     # Peso maior = mecanica mais especifica/importante
@@ -886,6 +890,39 @@ class CardAssistantView(View):
 
         return score, reasons
 
+    def by_role(self, card, queryset, wait):
+        """Parecidas pelo papel no deck, ou None se so a comparacao antiga da conta desta carta.
+
+        queryset: as cartas que passam nos filtros da tela (None = sem filtro).
+        """
+        from . import similar
+        from . import synergy as S
+        allowed = None
+        if queryset is not None:
+            names = set(queryset.values_list('name', flat=True))
+            allowed = lambda record: record[S.R_NAME] in names  # noqa: E731
+        try:
+            found = similar.for_card(card, wait=wait, allowed=allowed)
+        except Exception:  # noqa: BLE001 - a busca antiga segue funcionando
+            import logging
+            logging.getLogger(__name__).exception('Falha nas cartas parecidas de %s', card.id)
+            return None
+        if found is None or found['state'] == 'unknown':
+            return None
+        rows = Card.objects.in_bulk([item['record'][S.R_ID] for item in found['items']])
+        cards = []
+        for item in found['items']:
+            row = rows.get(item['record'][S.R_ID])
+            if row is None:
+                continue
+            cards.append({
+                'card': row, 'score': item['percent'], 'reasons': item['reasons'], 'tier': item['tier'],
+                'pick': item['pick'], 'rank': item['record'][S.R_RANK] or None,
+            })
+        found['cards'] = cards
+        found['same'] = sum(1 for item in cards if item['tier'] == 'same')
+        return found
+
     def get(self, request):
         context = self.get_player_context(request)
 
@@ -893,6 +930,7 @@ class CardAssistantView(View):
         similar_to = request.GET.get('similar_to', '').strip()
         selected_card = None
         similar_cards = []
+        by_role = None
 
         # Filtros opcionais
         filters = {
@@ -951,30 +989,39 @@ class CardAssistantView(View):
                 if filters['oracle']:
                     queryset = queryset.filter(oracle_text__icontains=filters['oracle'])
 
-                # Pontua as mais usadas entre as que passaram nos filtros (antes eram as
-                # 3000 primeiras do alfabeto)
-                candidates = printings.most_used(queryset, self.CANDIDATE_LIMIT)
-                reference = self.profile(selected_card)
+                # Primeiro pelo papel no deck e pelo uso real; a pagina nao espera a fonte de fora
+                # (se ela ainda nao respondeu, a propria tela pede os resultados de novo em seguida)
+                filtered = any(filters[key] for key in filters)
+                by_role = self.by_role(selected_card, queryset if filtered else None,
+                                       0.0 if request.GET.get('fresh') != '1' else 2.5)
+                if by_role is not None:
+                    similar_cards = by_role['cards']
+                else:
+                    # Pontua as mais usadas entre as que passaram nos filtros (antes eram as
+                    # 3000 primeiras do alfabeto)
+                    candidates = printings.most_used(queryset, self.CANDIDATE_LIMIT)
+                    reference = self.profile(selected_card)
 
-                scored_cards = []
-                for position, card in enumerate(candidates):
-                    score, reasons = self.calculate_similarity(selected_card, card, filters, reference)
-                    if score > 10:  # Threshold minimo para incluir mais cartas
-                        scored_cards.append((-score, position, card.id, reasons))
+                    scored_cards = []
+                    for position, card in enumerate(candidates):
+                        score, reasons = self.calculate_similarity(selected_card, card, filters, reference)
+                        if score > 10:  # Threshold minimo para incluir mais cartas
+                            scored_cards.append((-score, position, card.id, reasons))
 
-                # Da mais parecida para a menos; no empate, a mais usada
-                scored_cards.sort()
-                top = scored_cards[:48]
-                rows = Card.objects.in_bulk([card_id for _, _, card_id, _ in top])
-                similar_cards = [
-                    {'card': rows[card_id], 'score': -negative, 'reasons': reasons}
-                    for negative, _, card_id, reasons in top if card_id in rows
-                ]
+                    # Da mais parecida para a menos; no empate, a mais usada
+                    scored_cards.sort()
+                    top = scored_cards[:48]
+                    rows = Card.objects.in_bulk([card_id for _, _, card_id, _ in top])
+                    similar_cards = [
+                        {'card': rows[card_id], 'score': -negative, 'reasons': reasons}
+                        for negative, _, card_id, reasons in top if card_id in rows
+                    ]
 
         context.update({
             'similar_to': similar_to,
             'selected_card': selected_card,
             'similar_cards': similar_cards,
+            'by_role': by_role,
             'filters': filters,
             'card_types': [
                 'Creature', 'Instant', 'Sorcery', 'Enchantment',

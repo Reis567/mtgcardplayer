@@ -4,6 +4,13 @@
         <h2>{% icon 'sparkle' %} Cartas relacionadas</h2>
         <a class="btn btn-primary btn-sm" id="relBuild" href="/decks/builder/" hidden>{% icon 'wrench' %} Montar deck com este comandante</a>
     </div>
+    <div class="rel-partners" id="relPartners" hidden>
+        <div class="section-title">
+            <h3>{% icon 'handshake' %} <span id="relPartnersTitle">Parceiros</span></h3>
+        </div>
+        <p class="rel-lead muted" id="relPartnersNote"></p>
+        <div class="rel-strip" id="relPartnerList"></div>
+    </div>
     <p class="rel-lead muted" id="relLead" hidden></p>
     <div class="rel-basis" id="relBasis" hidden></div>
     <div class="tabs rel-tabs" id="relTabs" role="tablist" aria-label="Cartas relacionadas por tipo" hidden></div>
@@ -18,13 +25,14 @@
     <div class="rel-more" id="relMore" hidden>
         <button type="button" class="btn btn-ghost" id="relMoreBtn">{% icon 'caret-down' %} Mostrar mais</button>
     </div>
-    <p class="rel-foot tiny dim" id="relFoot" hidden>{% icon 'info' %} O número em cada carta é a posição dela entre as mais usadas no Commander, segundo o EDHREC. A ordem junta essa popularidade com o quanto a carta combina.</p>
+    <p class="rel-foot tiny dim" id="relFoot" hidden>{% icon 'info' %} <span id="relFootText">O número em cada carta é a posição dela entre as mais usadas no Commander, segundo o EDHREC. A ordem junta essa popularidade com o quanto a carta combina.</span></p>
 
     <div class="rel-sub" id="relCommanders" hidden>
         <div class="section-title">
-            <h3>{% icon 'crown' %} Comandantes que combinam</h3>
+            <h3>{% icon 'crown' %} <span id="relCommandersTitle">Comandantes que combinam</span></h3>
         </div>
-        <p class="rel-lead muted">Comandantes que pedem este tipo de carta e aceitam as cores dela.</p>
+        <p class="rel-lead muted" id="relCommandersLead">Comandantes que pedem este tipo de carta e aceitam as cores dela.</p>
         <div class="rel-strip" id="relCommanderList"></div>
     </div>
+    <p class="rel-credit tiny dim" id="relCredit" hidden>{% icon 'chart-bar' %} <span>Dados de uso: <a id="relCreditLink" href="https://edhrec.com/" target="_blank" rel="noopener noreferrer">EDHREC</a></span></p>
 </section>

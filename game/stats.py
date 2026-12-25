@@ -131,6 +131,28 @@ def action_rows(game):
         *ACTION_COLUMNS).iterator(chunk_size=2000))
 
 
+def bot_noise(seats):
+    """PAGINAS: quais linhas do registro sao a parte mecanica de uma jogada de bot.
+
+    O bot joga pelas acoes de mesa e cada uma escreve a sua linha ("virou", "moveu X de hand
+    para battlefield", "Fase: ..."), alem da linha clara da jogada ("jogou o terreno X"), que
+    vem marcada com data['bot']. A mesa ja esconde as mecanicas (engine.bot.actions.recent_actions);
+    aqui a mesma marca vale para o registro do resumo. Devolve uma funcao
+    (player_id, action_type, data) -> bool, ou None quando a partida nao tem bot.
+    Nada e apagado: os numeros da partida e o replay continuam lendo todas as linhas.
+    """
+    bots = {seat.id for seat in seats if seat.player.is_bot}
+    if not bots:
+        return None
+    from engine.bot.actions import MECHANICAL
+
+    def hidden(player_id, action_type, data):
+        if player_id not in bots or data.get('bot'):
+            return False
+        return action_type in MECHANICAL or (action_type == 'cast_spell' and bool(data.get('autopay')))
+    return hidden
+
+
 def build_summary(game, seats, rows=None):
     """Tudo o que a pagina da partida mostra alem dos dados do proprio GamePlayer.
 
@@ -157,13 +179,16 @@ def build_summary(game, seats, rows=None):
 
     if rows is None:
         rows = action_rows(game)
+    noise = bot_noise(seats)     # PAGINAS: partida com bot mostra uma linha por jogada dele
     for player_id, action_type, data, text, timestamp, turn in rows:
         index += 1
         seat = by_id.get(player_id)
         data = data if isinstance(data, dict) else {}
         entry = [seat.seat_position if seat else None, _GROUP_OF.get(action_type, 'other'), turn,
                  int(timestamp.timestamp() * 1000), text, None]
-        log.append(entry)
+        listed = not (noise and noise(player_id, action_type, data))
+        if listed:
+            log.append(entry)    # a linha mecanica do bot conta nos numeros abaixo, mas nao e listada
         if action_type in ('life_change', 'counter_change') and data.get('target') in by_name:
             entry[5] = by_name[data['target']].seat_position  # "Fulano: 40 -> 37" fala do alvo
 
@@ -175,7 +200,7 @@ def build_summary(game, seats, rows=None):
 
         if seat:
             mine = numbers[seat.id]
-            mine['actions'] += 1
+            mine['actions'] += listed    # "jogadas registradas" acompanha o registro que a pagina lista
             if action_type == 'draw':
                 mine['draws'] += 1
             elif action_type == 'zone_change' and not data.get('is_token'):

@@ -13,6 +13,8 @@ from game.models import Game, GameAction, GameObject, GamePlayer
 
 from . import consumers
 from .tests_autopay import AutopayBase, LAND_TEXT, card
+from engine.bot import turn as bot_turn
+from engine.bot.tests import BotTableBase, make_card
 
 ALL_ON = {'abilities': True, 'triggers': True, 'counters': True}
 
@@ -584,6 +586,10 @@ class CounterActionTests(AssistentesBase):
         self.assertEqual((suggestion['ctr']['counter'], suggestion['ctr']['amount']), ('loyalty', 3))
         self.assertTrue(self.act(self.a, 'reminder_apply', {'id': suggestion['id'], 'key': self.new_key()})['success'])
         self.assertEqual(self.counters(jace), {'loyalty': 3})
+        # ASSIST-2: a linha da sugestao aplicada tambem diz o marcador em portugues
+        self.assertTrue(any('sugestão de marcador de Jace Beleren: pôr 3 marcadores de lealdade' in text
+                            for text in self.log()), self.log())
+        self.assertFalse(any('loyalty' in text for text in self.log()), self.log())
 
     def test_saga_capitulo_ao_entrar_e_na_fase_principal(self):
         saga = self.in_hand(self.a, 'History of Benalia')
@@ -682,3 +688,176 @@ class CounterActionTests(AssistentesBase):
         self.assertEqual(self.act(self.a, 'proliferate', {'objects': [], 'players': []})['code'], 'bad_key')
         in_hand = self.in_hand(self.a, 'Triskelion')
         self.assertEqual(self.act(self.a, 'proliferate', {'key': self.new_key(), 'objects': [str(in_hand.id)]})['code'], 'stale')
+
+
+# ================================================================ partida contra a maquina
+class BotReminderTests(BotTableBase):
+    """ASSISTENTES na partida contra a maquina: as jogadas do bot disparam os lembretes do humano,
+    eles chegam vivos a vez do humano, e o bot nunca recebe lembrete nem previa."""
+    levels = ('medio',)
+
+    def setUp(self):
+        super().setUp()
+        board.forget_flags()
+        PlayerProfile.objects.filter(id=self.human.id).update(assist={'triggers': True, 'counters': True})
+        self.clear(self.me)
+        self.clear(self.bot)
+
+    def mine(self, gp, name, zone='battlefield'):
+        type_line, text, _ = CARDS[name]
+        made = make_card(name, type_line, '', text, '1' if 'Creature' in type_line else None,
+                         '1' if 'Creature' in type_line else None)
+        return GameObject.objects.create(game=self.game, card=made, owner=gp, controller=gp, zone=zone)
+
+    def reminders(self, gp=None):
+        gp = gp or self.me
+        return consumers.state_for_seat(self.public(gp), gp.seat_position).get('assist_rem', [])
+
+    def saved(self):
+        return Game.objects.get(id=self.game.id).table_state.get('assist_rem') or {}
+
+    def bot_until(self, done, limit=40):
+        """Passos do bot ate `done()` valer (ou ele parar)."""
+        for _ in range(limit):
+            if done():
+                return True
+            if bot_turn.step(self.game.id) != 'acted':
+                break
+        return done()
+
+    def test_criatura_do_bot_dispara_o_soul_warden_do_humano(self):
+        self.mine(self.me, 'Soul Warden')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.lands(self.bot, 2)
+        self.turn_of(self.bot)
+        self.assertTrue(self.bot_until(lambda: self.zone(bears) == 'battlefield'))
+        self.assertEqual(self.fresh_game().active_player_seat, 1)          # ainda na vez do bot
+        found = [item for item in self.reminders() if item['name'] == 'Soul Warden']
+        self.assertEqual(len(found), 1, self.reminders())
+        self.assertEqual(found[0]['title'], 'Entrou: Grizzly Bears')
+        self.assertEqual([effect['kind'] for effect in found[0]['fx']], ['gain'])
+
+    def test_magica_do_bot_dispara_o_rhystic_study_do_humano(self):
+        self.mine(self.me, 'Rhystic Study')
+        spell = self.put(self.bot, 'Harmonize', 'hand')
+        self.lands(self.bot, 4)
+        self.turn_of(self.bot)
+        self.assertTrue(self.bot_until(lambda: self.zone(spell) == 'graveyard'))
+        self.assertEqual(self.fresh_game().active_player_seat, 1)
+        found = [item for item in self.reminders() if item['name'] == 'Rhystic Study']
+        self.assertEqual(len(found), 1, self.reminders())
+        self.assertIn('Harmonize', found[0]['title'])
+
+    def test_comeco_do_turno_do_humano_depois_da_vez_do_bot(self):
+        self.mine(self.me, 'Phyrexian Arena')
+        self.turn_of(self.bot)
+        self.run_bot()
+        game = self.fresh_game()
+        self.assertEqual((game.active_player_seat, game.turn_number), (0, 4))
+        arena = [item for item in self.reminders() if item['name'] == 'Phyrexian Arena']
+        self.assertEqual(len(arena), 1, self.reminders())
+        self.assertEqual(arena[0]['phase'], 'upkeep')
+        self.assertEqual([effect['kind'] for effect in arena[0]['fx']], ['draw', 'lose'])
+
+    def test_lembrete_da_vez_do_bot_chega_vivo_ao_turno_do_humano(self):
+        # A vez do bot dura segundos: o que disparou nela nao pode vencer quando ele passa o turno
+        self.mine(self.me, 'Soul Warden')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.lands(self.bot, 2)
+        self.turn_of(self.bot)
+        self.run_bot()
+        game = self.fresh_game()
+        self.assertEqual((game.active_player_seat, game.turn_number), (0, 4))
+        self.assertEqual(self.zone(bears), 'battlefield')
+        found = [item for item in self.reminders() if item['name'] == 'Soul Warden']
+        self.assertEqual(len(found), 1, self.reminders())
+        self.assertEqual((found[0]['title'], found[0]['late'], found[0]['turn']),
+                         ('Entrou: Grizzly Bears', self.bot.player.nickname, 4))
+        # aplicar continua valendo no turno do humano
+        result = self.act(self.me, 'reminder_apply', {'id': found[0]['id'], 'key': 'k%020d' % 1})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.life(self.me), 41)
+        self.assertEqual([item for item in self.reminders() if item['name'] == 'Soul Warden'], [])
+
+    def test_lembrete_trazido_vence_quando_o_humano_passa_o_turno(self):
+        self.mine(self.me, 'Soul Warden')
+        self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.lands(self.bot, 2)
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertTrue(any(item.get('late') for item in self.reminders()))
+        seats_state = consumers.state_for_seat(self.public(self.me), 0)
+        self.assertNotIn('1', {key for key, items in self.saved().items() if items})       # o bot nao guarda lembrete
+        self.assertTrue(seats_state['assist_rem'])
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual(self.saved().get('0', []), [])
+        # e o que nasce no turno do humano nao e trazido para a vez do bot nem volta depois
+        self.run_bot()
+        self.assertFalse(any(item['name'] == 'Soul Warden' and item.get('late') == self.human.nickname
+                             for item in self.reminders()))
+
+    def test_forcar_o_bot_a_passar_tambem_abre_o_turno_do_humano(self):
+        self.mine(self.me, 'Phyrexian Arena')
+        self.turn_of(self.bot)
+        result = self.act(self.me, 'bot_control', {'op': 'pass'})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.fresh_game().active_player_seat, 0)
+        self.assertEqual([item['name'] for item in self.reminders()], ['Phyrexian Arena'])
+
+    def test_bot_nunca_recebe_lembrete_nem_previa(self):
+        # mesmo que o perfil do bot diga que os modulos estao ligados
+        PlayerProfile.objects.filter(id=self.bot.player_id).update(assist=dict(ALL_ON))
+        board.forget_flags()
+        warden = self.mine(self.bot, 'Soul Warden')
+        self.mine(self.bot, 'Phyrexian Arena')
+        tome = self.mine(self.bot, 'Jayemdae Tome')
+        self.turn_of(self.me)
+        bears = self.put(self.me, 'Grizzly Bears', 'hand')
+        self.assertTrue(self.act(self.me, 'move_card', {'object_id': str(bears.id), 'zone': 'battlefield'})['success'])
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])       # comeco do turno do bot
+        self.assertEqual(self.saved().get('1', []), [])
+        state = self.public(self.bot)
+        self.assertNotIn('1', state.get('assist_rem', {}))
+        self.assertEqual(state.get('assist_hints', {}).get(str(tome.id)), None)
+        self.assertEqual(state.get('assist_hints', {}).get(str(warden.id)), None)
+        for action, data in (('ability_list', {'object_id': str(tome.id)}),
+                             ('ability_preview', {'object_id': str(tome.id), 'index': 0}),
+                             ('counter_list', {'object_id': str(tome.id)}),
+                             ('proliferate', {'key': 'k%020d' % 2, 'objects': [], 'players': [1]})):
+            result = self.act(self.bot, action, data)
+            self.assertEqual((result['success'], result.get('code')), (False, 'off'), (action, result))
+        # e o bot segue jogando normalmente com essas cartas no campo
+        self.assertEqual(self.run_bot()[-1], 'idle')
+        self.assertEqual(self.fresh_game().active_player_seat, 0)
+
+    def test_ataque_do_humano_ao_bot_dispara_ataque_e_vida_ganha(self):
+        self.mine(self.me, 'Hellrider')
+        self.mine(self.me, "Ajani's Pridemate")
+        vampire = GameObject.objects.create(
+            game=self.game, owner=self.me, controller=self.me, zone='battlefield',
+            card=make_card('Vampiro de teste', 'Creature \u2014 Vampire', '{1}{G}', 'Lifelink', '2', '2'))
+        self.turn_of(self.me)
+        result = self.act(self.me, 'bot_attack', {'target_seat': 1, 'attackers': [str(vampire.id)]})
+        self.assertTrue(result['success'], result)
+        self.assertEqual((self.life(self.bot), self.life(self.me)), (38, 42))
+        titles = {item['name']: item['title'] for item in self.reminders()}
+        self.assertEqual(titles.get('Hellrider'), 'Atacou: Vampiro de teste', self.reminders())
+        self.assertEqual(titles.get("Ajani's Pridemate"), 'Você ganhou vida', self.reminders())
+
+    def test_mortes_do_combate_com_o_bot_disparam_o_blood_artist(self):
+        giant = self.put(self.bot, 'Hill Giant', 'battlefield')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.mine(self.me, 'Blood Artist')
+        mine = self.put(self.me, 'Hill Giant', 'battlefield')
+        combat = self.state()['combat']
+        result = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {str(giant.id): [str(mine.id)]}})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.zone(giant), 'graveyard')                # a do bot, o bot moveu
+        artist = [item for item in self.reminders() if item['name'] == 'Blood Artist']
+        self.assertEqual([(item['title'], item['n']) for item in artist], [('Morreu: Hill Giant', 1)], self.reminders())
+        # a do humano so morre quando ele a move (a mesa e manual): ai o gatilho dispara de novo
+        self.assertTrue(self.act(self.me, 'bot_bury', {'object_ids': [str(mine.id)]})['success'])
+        artist = [item for item in self.reminders() if item['name'] == 'Blood Artist']
+        self.assertEqual([(item['title'], item['n']) for item in artist], [('Morreu: Hill Giant', 2)], self.reminders())
+

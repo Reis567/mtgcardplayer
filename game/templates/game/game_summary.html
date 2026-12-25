@@ -287,7 +287,7 @@
                 <span>{{ removal.name }} tirou esta partida do histórico{% if removal_at %} em {{ removal_at|date:"d/m/Y \à\s H:i" }}{% endif %}. Ela não conta para ninguém: nem vitória, nem derrota, nem placar.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}.{% endif %}</span>
                 {% elif game.kind == 'solo' %}
                 <strong>Partida contra a máquina</strong>
-                <span>{% if solo.human %}{{ solo.human.player.nickname }} com {{ solo.human.deck.name }}, contra {{ solo.bots|length }} bot{{ solo.bots|length|pluralize }}. {% endif %}Não entra no histórico nem nas estatísticas.</span>
+                <span>{% if solo.human %}{{ solo.human.player.nickname }} com {{ solo.human.deck.name }}, contra {{ solo.bots|length }} bot{{ solo.bots|length|pluralize }}. {% endif %}Não entra no histórico nem nas estatísticas.{% if purge_at %} Fica guardada por {{ solo_keep_days }} dias depois de encerrada: será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}.{% endif %}</span>
                 <div class="solo-foes" id="soloFoes">
                     {% for bot in solo.bots %}<span class="solo-foe" data-level="{{ bot.player.bot_level }}">{% avatar bot.player 'xs' %}{{ bot.player.nickname }}{% if bot.bot_level %} <em>nível {{ bot.bot_level }}</em>{% endif %}</span>{% endfor %}
                 </div>

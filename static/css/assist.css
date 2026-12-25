@@ -2,26 +2,49 @@
    secao das configuracoes). Mesmo desenho da mesa: grafite chapado, contorno de tinta, sombra
    dura; amarelo e o unico destaque, vermelho so para vida perdida e o que nao da para pagar. */
 
-/* ---------- linha do jogador: indicador do Auto-Pay e reserva de mana ---------- */
-.ap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; margin: -1px 2px 5px; }
-.ap-row:empty { display: none; }
-.ap-flag, .ap-pool {
-    display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 9px 0 7px;
-    font: inherit; font-size: .72rem; font-weight: 700; line-height: 1; color: var(--bone);
-    background: #101114; border: 2px solid #050506; border-radius: 8px; box-shadow: 1.5px 1.5px 0 #050506;
+/* ---------- cabecalho do jogador: etiqueta do Auto-Pay e reserva de mana ---------- */
+/* MESA: as duas moram dentro do cabecalho (junto das zonas e do relogio) e esticam ate a altura
+   das vizinhas: nao criam linha e nunca sao a peca mais alta. No celular vao para a linha dos
+   marcadores (.cf-named), que ja existe. */
+.ap-dock { display: inline-flex; align-items: stretch; gap: 4px; min-width: 0; flex: none; }
+.ap-chip {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 26px; min-height: 0; padding: 0 7px;
+    font: inherit; font-size: .7rem; font-weight: 700; line-height: 1; white-space: nowrap; color: #f5f2ea;
+    background: #0a0b0d; border: 1px solid #3d424e; border-radius: 7px;
 }
-button.ap-flag, button.ap-pool { cursor: pointer; transition: transform .12s var(--ease), background .14s; }
-button.ap-flag:hover, button.ap-pool:hover { background: #262931; transform: translate(-1px, -1px); }
-.ap-flag { color: #111216; background: var(--w); }
-button.ap-flag:hover { background: #ffd669; }
-.ap-flag .icon { width: 13px; height: 13px; color: #111216; }
-.ap-pool > span { font-size: .62rem; letter-spacing: .12em; text-transform: uppercase; color: var(--bone-3); }
-.ap-pool em { font-style: normal; font-weight: 600; color: var(--bone-3); }
-.ap-pool .icon { width: 11px; height: 11px; color: var(--bone-3); }
+button.ap-chip { cursor: pointer; transition: background .14s, border-color .14s, color .14s; }
+button.ap-chip:hover { border-color: var(--w); }
+.ap-chip .icon { flex: none; width: 12px; height: 12px; color: #b3b7c2; }
+.ap-toggle { color: #b3b7c2; }
+.ap-toggle.ap-flag { color: #111216; background: var(--w); border-color: #050506; }
+.ap-toggle.ap-flag .icon { color: #111216; }
+button.ap-toggle.ap-flag:hover { background: #ffd669; border-color: #050506; }
+.ap-pool .icon { color: var(--w); }
+.ap-pool.is-empty .icon { color: #b3b7c2; }
 .ap-pool.is-readonly { cursor: default; }
+.ap-pool-syms { display: inline-flex; align-items: center; gap: 4px; }
+.ap-pool-n { display: none; font-variant-numeric: tabular-nums; }
 .ap-m { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
-.ap-m .mana { width: 15px; height: 15px; margin: 0; }
-.ap-m b { font-size: .74rem; }
+.ap-m .mana { width: 14px; height: 14px; margin: 0; }
+.ap-m b { font-size: .72rem; }
+/* area estreita (mesa de 4 ou mais): so o icone; reserva com muitas cores vira o total */
+@container area (max-width: 760px) {
+    .ap-dock:not(.is-named) .ap-toggle span { display: none; }
+    .ap-dock:not(.is-named) .ap-toggle { padding: 0 6px; }
+    .ap-dock:not(.is-named) .ap-pool.is-many .ap-pool-syms { display: none; }
+    .ap-dock:not(.is-named) .ap-pool.is-many .ap-pool-n { display: inline; }
+}
+/* celular: dentro da linha dos marcadores, encostadas a direita, na altura das fichas dela */
+.ap-dock.is-named { margin-left: auto; }
+.ap-dock.is-named .ap-chip { height: 22px; font-size: .72rem; }
+.cf-named:has(.cf-chip:not(.cf-add) ~ .cf-chip:not(.cf-add) ~ .cf-chip:not(.cf-add)) .ap-toggle span { display: none; }
+/* reserva com muitas cores vira o total (como na mesa estreita); e, se mesmo assim a linha fosse
+   quebrar (fichas com nome dividindo a largura), o assist.js marca .is-tight e tudo encolhe */
+.ap-dock.is-named .ap-pool.is-many .ap-pool-syms, .ap-dock.is-tight .ap-pool:not(.is-empty) .ap-pool-syms { display: none; }
+.ap-dock.is-named .ap-pool.is-many .ap-pool-n, .ap-dock.is-tight .ap-pool:not(.is-empty) .ap-pool-n { display: inline; }
+.ap-dock.is-tight .ap-toggle span { display: none; }
+body.tq .ap-chip { position: relative; min-width: 30px; }
+body.tq button.ap-chip::after { content: ''; position: absolute; inset: -8px -2px; }
 
 /* ---------- fontes escolhidas, marcadas no campo enquanto o painel esta aberto ---------- */
 /* (moldura por dentro da carta: as fileiras cortam o que passa da borda) */
@@ -190,8 +213,7 @@ button.ap-flag:hover { background: #ffd669; }
 .ap-panel.is-sheet .ap-btn { min-height: 46px; }
 .ap-panel.is-sheet .ap-btn.is-main { min-height: 50px; }
 .ap-panel.is-sheet .ap-foot kbd { display: none; }
-body.tq .ap-flag, body.tq .ap-pool { height: 30px; font-size: .78rem; }
 @media (prefers-reduced-motion: reduce) {
     .ap-panel { animation: none; }
-    .ap-btn, button.ap-flag, button.ap-pool { transition: none; }
+    .ap-btn, button.ap-chip { transition: none; }
 }
