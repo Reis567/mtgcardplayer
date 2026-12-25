@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}{{ event.name }} - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/draft.css' %}">{% endblock %}
+{% block content %}
+<main class="page">
+    <a class="d-back" href="{% url 'draft_home' %}">{% icon 'arrow-left' %} Drafts</a>
+    <div class="page-head">
+        <div><h1>{{ event.name }}</h1><p class="d-kind">{% icon icon_name %}<span>{{ head.kind_label }}{% if head.label and head.label != head.kind_label %}: {{ head.label }}{% endif %}</span></p></div>
+        <div class="page-actions">
+            {% if head.tournament_url %}<a class="btn" href="{{ head.tournament_url }}">{% icon 'trophy' %} Classificação e confrontos</a>{% endif %}
+            {% if event.status != 'finished' %}<a class="btn btn-primary" href="{% url 'draft_room' event.id %}">Voltar ao draft</a>{% endif %}
+        </div>
+    </div>
+    {% if event.status != 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'lock' %}<span>As escolhas e os decks dos outros abrem quando o torneio acabar.</span></div>{% endif %}
+    <div id="draft-record"></div>
+</main>
+{{ record|json_script:'draft-data' }}
+{% endblock %}
+{% block extra_js %}{% include 'draft/_scripts.html' %}<script src="{% asset 'js/draft-record.js' %}"></script>{% endblock %}

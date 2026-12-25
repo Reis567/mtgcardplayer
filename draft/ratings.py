@@ -27,8 +27,11 @@ _HARD = re.compile(
     r'|(enchanted creature|target creature) can\'t attack or block|enchanted creature can\'t attack'
     r'|gain control of (up to one )?target (?:[a-z\-]+ )?(creature|permanent)|enchanted creature doesn\'t untap|you control enchanted creature'
     r'|exile target (creature|nonland permanent)|fights? (up to one )?(another )?target creature'
-    r'|deals damage equal to its power to (up to one )?target creature|when enchanted creature|put target creature .{0,20}(library|graveyard)')
+    r'|deals damage equal to its power to (up to one )?target creature|when enchanted creature|put target creature (?!card).{0,30}(library|graveyard)')
 _RESTRICTED = re.compile(r'target (attacking|blocking|tapped|nonblack|non[a-z]+|artifact|legendary|white|blue|black|red|green|creature with)|power \d or (less|greater)|if ')
+_HATE = re.compile(          # so pega uma cor ou uma tribo: metade das partidas nao serve para nada
+    r'(destroy|exile|damage to|counter) (all |target |each )(white|blue|black|red|green|[a-z]+walk|wall|artifact creature|legendary)s? ?(creature|permanent|spell|[a-z]+)?'
+    r'|if it\'s (white|blue|black|red|green)|target (wall|island|swamp|plains|mountain|forest)|protection from (white|blue|black|red|green)\.$')
 _DAMAGE = re.compile(r'deals? (?P<n>\d+|x|that much|damage equal)\s?(damage)? ?(divided as you choose among|to) (any number of |up to one |up to two |one or two |any |another |each of )?'
                      r'(target(?! player| opponent)|any target|one, two, or three|or two|attacking|creature)')
 _MINUS = re.compile(r'(target|enchanted) creature gets [+\-]?(\d+|x)/-(?P<n>\d+|x)')
@@ -156,6 +159,11 @@ def _removal(low):
         if 'can\'t attack' in found and 'block' not in found:
             value -= 10
         best = max(best or 0, value)
+    if best:
+        if _HATE.search(low):
+            best -= 24
+        elif re.search(r'(creature|creatures) with flying|unless (its|that) (controller|player) pays|can\'t attack unless', low):
+            best -= 15
     return best
 
 
@@ -228,7 +236,7 @@ def _spell_score(card, low, cmc, front):
     if 'planeswalker' in front:
         return 76 - max(0, cmc - 5) * 4, OTHER
     if _SWEEP.search(low):
-        return 58 - max(0, cmc - 5) * 3, REMOVAL
+        return 58 - max(0, cmc - 5) * 3 - (24 if _HATE.search(low) else 0), REMOVAL
     kill = _removal(low)
     pump = _PUMP.search(low)
     instantish = 'instant' in front or 'sorcery' in front or 'aura' in front
@@ -245,7 +253,7 @@ def _spell_score(card, low, cmc, front):
         return kill, REMOVAL
     makes = mana_made(front, card.oracle_text)
     if makes and cmc <= 4 and ('add ' in low or 'land' in low):
-        return (44 if len(makes) > 1 else 36) - (max(0, cmc - 3) * 4) + (6 if cmc <= 2 else 0), FIXER
+        return (43 if len(makes) > 1 else 35) - (max(0, cmc - 3) * 4) + (4 if cmc <= 2 else 0), FIXER
     if pump and 'aura' not in front and 'equipment' not in front:
         return 40 - max(0, cmc - 2) * 4 + (4 if 'draw a card' in low else 0) + (5 if 'creatures you control get' in low else 0), TRICK
     if 'equipment' in front:
