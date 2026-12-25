@@ -404,6 +404,10 @@ body.bt-ended .winner-overlay h1 { margin-bottom: 6px; font-size: clamp(1.9rem, 
 .bt-end { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-top: 2px; text-align: left; animation: bt-in .3s var(--ease) both; }
 .bt-end-lead { margin: 0 0 4px; text-align: center; font-size: .96rem; line-height: 1.35; color: var(--bone-2); }
 .bt-end-lead b { color: var(--bone); }
+.bt-end-st-why { font-style: normal; }
+.bt-end-why { display: block; margin-top: 2px; font-size: .88rem; color: var(--bone-2); }
+/* BOT-19: o aviso vermelho da mesa ("pela regra, e derrota") caia em cima do avatar de quem venceu; na tela de fim o motivo e a frase acima */
+body.bt-ended .g-toast.is-lethal-news { display: none; }
 /* o combate que acabou a partida */
 .bt-end-fight { display: flex; flex-direction: column; gap: 7px; padding: 9px; background: #1b1d23; border: 2px solid #050506; border-radius: 13px; box-shadow: 2px 2px 0 #050506; }
 .bt-end-fight-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding: 0 2px; }
@@ -474,6 +478,7 @@ body.bt-ended .winner-more { margin-top: 12px; }
     body.bt-ended .winner-avatar .avatar { --size: 68px; }
     .bt-end-acts form { flex-basis: 100%; }
     .bt-end-seats.is-many { grid-template-columns: minmax(0, 1fr); }
+    .bt-end-st-why { display: none; }   /* celular: o motivo ja esta na frase de cima; aqui ele espremia o nome */
     .bt-end-fight .bt-res { max-height: 128px; }
     body.bt-ended .winner-more { gap: 8px; margin-top: 10px; padding: 0; }
     :root body.bt-ended .winner-overlay .winner-more button, :root body.bt-ended .winner-overlay .winner-more #lobbyLink { min-height: 42px; padding: 0 12px; font-size: .84rem; }
