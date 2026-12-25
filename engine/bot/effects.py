@@ -413,6 +413,15 @@ class Applier:
             self.ok('attach', {'object_id': card.id, 'target_id': target.id})
             self.parts.append('%s encantou %s%s' % (info.name, target.name, whose(view, target, self.seat)))
             mark(self.marks, target)
+        if info.chooses_type:
+            tribe = creature_type_choice(self.view())
+            if tribe:
+                note_choice(self.game_id, self.seat, card.id, tribe)
+                self.parts.append('%s: tipo escolhido %s' % (info.name, tribe))
+        if info.land_drops:
+            def more(mine):
+                mine['extra_land'] = int(mine.get('extra_land') or 0) + info.land_drops
+            S.change_seat(self.game_id, self.seat, more)
         if info.etb:
             from . import triggers
             triggers.etb_done(self.game_id, card.id)      # CEREBRO: aplicado aqui, o gatilho nao repete
@@ -676,12 +685,81 @@ class Applier:
             except BotActionFailed:
                 pass
 
+    # ---- terreno que devolve terreno, carta que se sacrifica ao entrar
+    def do_bounce_land(self, effect, spell):
+        view = self.view()
+        lands = [perm for perm in view.lands(self.seat) if not perm.face_down]
+        if not lands:
+            return
+
+        def loss(perm):
+            info = perm.info
+            return (perm.id == self.self_id,                    # ela mesma so se nao houver outro terreno
+                    not perm.tapped,                            # virado: a mana dele ja foi usada neste turno
+                    bool(perm.attachments) or bool(perm.counters),
+                    info.mana_amount > 1 or bool(info.etb),     # nao devolve outro terreno de duas manas
+                    info.enters_tapped, 'basic' not in info.types, perm.name)
+        chosen = min(lands, key=loss)
+        self.ok('move_card', {'object_id': chosen.id, 'zone': 'hand'})
+        mark(self.marks, chosen)
+        self.parts.append('devolveu o terreno %s para a mão' % chosen.name)
+
+    def do_sac_self(self, effect, spell):
+        if not self.self_id:
+            return False
+        self.ok('move_card', {'object_id': self.self_id, 'zone': 'graveyard'})
+        self.parts.append('sacrificou %s' % self.source)
+        return True
+
     def do_shuffle_self(self, effect, spell):
         if self.self_id:
             try:
                 self.ok('shuffle_into', {'object_id': self.self_id})
             except BotActionFailed:
                 pass
+
+
+# ==================================================================== permanentes: escolhas ao entrar, terrenos
+def creature_type_choice(view):
+    """Tipo de criatura para "As ~ enters, choose a creature type": o que mais aparece nas criaturas do deck do bot
+    (campo, mao, zona de comando e biblioteca dele; o comandante pesa mais). '' se o deck nao tem criatura."""
+    tally = {}
+    pool = list(view.creatures(view.me)) + list(view.hand) + list(view.command) + list(library_cards(view))
+    for card in pool:
+        info = card.info
+        if not info.is_creature or info.every_type:
+            continue
+        for word in info.subtypes:
+            tally[word] = tally.get(word, 0) + (3 if card.is_commander else 1)
+    if not tally:
+        return ''
+    return min(tally, key=lambda word: (-tally[word], word))
+
+
+def note_choice(game_id, seat, card_id, value):
+    """Guarda a escolha feita quando a permanente entrou (cor ou tipo): {id: escolha} no estado do assento."""
+    def apply(mine):
+        chosen = dict(mine.get('chosen') or {})
+        chosen[str(card_id)] = value
+        mine['chosen'] = chosen
+    S.change_seat(game_id, seat, apply)
+
+
+def static_land_drops(view, seat):
+    """Terrenos a mais por turno que as permanentes do assento dao (Exploration, Azusa)."""
+    return sum(perm.info.land_drops for perm in view.of(seat) if not perm.face_down)
+
+
+def no_hand_limit(view, seat):
+    return any(perm.info.no_hand_limit and not perm.face_down for perm in view.of(seat))
+
+
+def playable_lands(view, lands):
+    """Terrenos da mao que vale jogar agora: o que devolve terreno ao entrar (Simic Growth Chamber) so com
+    outro terreno em campo, senao ele devolveria a si mesmo."""
+    if view.lands(view.me):
+        return list(lands)
+    return [card for card in lands if not any(effect.kind == 'bounce_land' for effect in card.info.etb)]
 
 
 # ==================================================================== escolhas e valores padrao (rodada 4)
@@ -1042,4 +1120,5 @@ def fetch_lands(game_id, actor, effect, inner=False):
 
 
 __all__ = ['Applier', 'Choices', 'apply', 'base_value', 'remove_perm', 'change_life', 'fetch_lands', 'fresh',
+           'creature_type_choice', 'note_choice', 'static_land_drops', 'no_hand_limit', 'playable_lands',
            'BotActionFailed']

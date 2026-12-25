@@ -51,7 +51,12 @@ LIMITS = (
     'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
     'combate): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
     'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',
-    'Efeitos contínuos: só bônus de equipamento, aura e hino que ele lê com certeza.',
+    'Efeitos contínuos: só os que ele lê com certeza (bônus de equipamento, aura e hino, hino do tipo de criatura que ele '
+    'escolheu, terreno a mais por turno, mão sem limite).',
+    # bot-cartas (rodada 4): o que ele faz pela metade nas permanentes
+    'Terreno que entra desvirado se pagar vida ou revelar uma carta: ele nunca paga nem revela, então entra virado. '
+    'Equipamento que dá proteção: ele conta só o +X/+X; a proteção aparece no registro para você respeitar. O tipo de '
+    'criatura que ele escolhe é sempre o mais comum no deck dele.',
     # bot-cartas (rodada 4): custo adicional, buscas e o que continua de fora
     'Custo X: só quando o X é dano, compra, fichas, vida, marcadores ou o valor de mana do que ele busca. Custo '
     'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Nunca usa custo '

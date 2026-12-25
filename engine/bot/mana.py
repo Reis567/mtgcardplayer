@@ -32,6 +32,7 @@ class Extra:
     cost: str            # '' | '{1}' | '{W/B}'
     outputs: tuple       # combinacoes de mana que pode gerar
     counted: bool        # a mesma carta tambem e fonte para o Auto-Pay (nao soma duas vezes)
+    only: str = ''       # tipo de criatura: esta mana so paga magica de criatura desse tipo (Cavern of Souls)
 
 
 def _option_colors(options):
@@ -108,11 +109,26 @@ def extra_sources(game, game_player, found):
                     if other.kind == 'land' and other.id != str(obj.id):
                         mine |= _option_colors(other.options)
                 outputs = tuple((color,) for color in C.COLORS if color in mine)
+            elif ability.kind == 'tribe':
+                if chosen is None:
+                    chosen = chosen_colors(game, game_player.seat_position)
+                tribe = chosen.get(str(obj.id)) or ''
+                if tribe and tribe not in C.COLORS:
+                    extras.append(Extra(str(obj.id), info.name, ability.cost, tuple((color,) for color in C.COLORS),
+                                        source is not None, only=tribe))
+                continue
             else:
                 outputs = ()
             if outputs:
                 extras.append(Extra(str(obj.id), info.name, ability.cost, tuple(outputs), source is not None))
     return extras
+
+
+def spell_is_tribe(spell, tribe):
+    """A face da frente e uma magica de criatura do tipo `tribe`? (changeling fica de fora: so a linha de tipo conta)"""
+    faces = spell.get('faces') or []
+    head, _, tail = (faces[0].type_line if faces else '').partition('—')
+    return 'Creature' in head.split() and tribe in tail.split()
 
 
 def spell_colors(spell):
@@ -224,6 +240,8 @@ class Wallet:
             for pool, used, steps in frontier:
                 for extra in extras:
                     if extra.id in used:
+                        continue
+                    if extra.only and not spell_is_tribe(spell, extra.only):
                         continue
                     for payers in self._payers(extra, used, need):
                         for output in self._outputs(extra, need):

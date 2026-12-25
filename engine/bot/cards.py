@@ -235,6 +235,7 @@ ROLES = {
     'counter': 'counter', 'tutor': 'tutor', 'regrow': 'recursion', 'sacrifice': 'cost', 'choice': 'cost',
     'edict': 'removal', 'fight': 'removal', 'scry': 'filter', 'topdeck': 'filter', 'mill': 'mill',
     'extra_land': 'ramp', 'protect': 'protection', 'exile_self': 'other', 'shuffle_self': 'other',
+    'bounce_land': 'other', 'sac_self': 'cost',
 }
 # Magicas que so servem em resposta a algo. Enquanto o cerebro nao souber usar um destes tipos, a carta e lida
 # (info.effects, info.reactive) mas fica de fora (playable = False). bot-cerebro: acrescente o tipo aqui.
@@ -293,7 +294,7 @@ def parse_token(sentence):
     return None
 
 
-_FETCH_KIND = r'(basic land|basic (?:Plains|Island|Swamp|Mountain|Forest)|(?:Plains|Island|Swamp|Mountain|Forest)(?:(?:, or |, | or )(?:Plains|Island|Swamp|Mountain|Forest)){0,4})'
+_FETCH_KIND = r'(basic land|(?:basic )?(?:Plains|Island|Swamp|Mountain|Forest)(?:(?:, or |, | or )(?:Plains|Island|Swamp|Mountain|Forest)){0,4})'
 _FETCH_RE = re.compile(
     r'^search your library for (?:(a|an)|up to ' + _NUM + r') ' + _FETCH_KIND + r' cards?, '
     r'(?:reveal (?:it|them|that card|those cards), )?'
@@ -676,6 +677,12 @@ def _parse_more(text):
             return Effect('protect', on='target', how='permanents', keywords=tuple(words)) if only else None
         return Effect('protect' if only else 'pump', on='target', keywords=tuple(words))
 
+    # ---- terreno que devolve terreno (Simic Growth Chamber) e a carta que se sacrifica ao entrar
+    if re.match(r"^return a land you control to its owner's hand$", text, re.I):
+        return Effect('bounce_land')
+    if re.match(r'^sacrifice ~$', text, re.I):       # nunca "it": num gatilho pode ser outra permanente
+        return Effect('sac_self')
+
     # ---- a propria carta depois de resolver
     if re.match(r'^exile ~$', text, re.I):
         return Effect('exile_self')
@@ -953,6 +960,7 @@ class ExtraMana:
              'chosen'     uma mana da cor escolhida quando entrou (o bot anota a cor que escolheu)
              'opponents'  uma mana de cor que um terreno de oponente geraria (Exotic Orchard)
              'mine'       uma mana de cor que um terreno meu geraria (Reflecting Pool)
+             'tribe'      uma mana de qualquer cor, so para conjurar criatura do tipo escolhido (Cavern of Souls)
     """
     cost: str = ''
     kind: str = 'fixed'
@@ -970,6 +978,9 @@ _X_PAY_IDENTITY = re.compile(
     r"(?:\. If you spend this mana to cast your commander, it enters with a number of additional \+1/\+1 counters on it "
     r"equal to the number of times it's been cast from the command zone this game)?$")
 _X_CHOSEN = re.compile(r'^\{T\}: Add (?:\{[WUBRGC]\} or )?one mana of the chosen color$')
+_X_TRIBE = re.compile(
+    r"^\{T\}: Add one mana of any color\. Spend this mana only to cast a creature spell of the chosen type"
+    r"(?:, and that spell can't be countered| or activate an ability of a creature source of the chosen type)?$")
 _CHOOSE_COLOR = re.compile(
     r'^(~ enters(?: the battlefield)? tapped\. )?As (?:~|it|this land|this artifact) enters(?: the battlefield)?, '
     r'choose a color(?: other than (white|blue|black|red|green))?$', re.I)
@@ -997,6 +1008,8 @@ def read_extra_mana(bare):
         return ExtraMana('{1}', 'identity')
     if _X_CHOSEN.match(bare):
         return ExtraMana('', 'chosen')
+    if _X_TRIBE.match(bare):
+        return ExtraMana('', 'tribe')
     return None
 
 
@@ -1114,7 +1127,10 @@ class CardInfo:
     attach_power: int = 0                # bonus de equipamento / aura
     attach_toughness: int = 0
     attach_keywords: tuple = ()
-    attach_lock: bool = False            # aura do tipo Pacifism: a criatura nao ataca nem bloqueia
+    attach_lock: bool = False            # aura que vai em criatura do OPONENTE (Pacifism, Darksteel Mutation)
+    attach_pacify: bool = False          # ...e a criatura encantada nao ataca nem bloqueia (Pacifism)
+    attach_base: tuple = ()              # aura que troca o poder/resistencia base: (poder, resistencia)
+    attach_strip: bool = False           # ...e a criatura perde todas as habilidades
     aura: bool = False
     anthem_power: int = 0                # "Creatures you control get +X/+Y"
     anthem_toughness: int = 0
@@ -1135,6 +1151,15 @@ class CardInfo:
     land_any: bool = False               # terreno que gera qualquer cor (ou que busca o basico que faltar)
     unread: list = field(default_factory=list)         # linhas que o bot nao entendeu
     reactive: str = ''                   # magica que so serve em resposta ('counter'): quem usa e o cerebro
+    no_hand_limit: bool = False          # "You have no maximum hand size"
+    land_drops: int = 0                  # "You may play an additional land on each of your turns"
+    chooses_type: bool = False           # "As ~ enters, choose a creature type" (o bot anota o tipo que escolheu)
+    joins_type: bool = False             # "~ is the chosen type in addition to its other types"
+    every_type: bool = False             # changeling
+    tribe_power: int = 0                 # "Creatures you control of the chosen type get +X/+Y"
+    tribe_toughness: int = 0
+    tribe_others: bool = False
+    tribe_keywords: tuple = ()
     playable: bool = True                # o bot joga esta carta?
     why_not: str = ''                    # motivo, em portugues, quando nao joga
     text: str = ''                       # CEREBRO: o texto da face, para triggers.py ler os gatilhos
@@ -1294,15 +1319,41 @@ _SHOCK = re.compile(r"^As ~ enters(?: the battlefield)?, you may pay \d+ life\. 
 _EQUIP = re.compile(r'^Equip (\{[^}]+\}(?:\{[^}]+\})*)$')
 _ATTACH_GETS = re.compile(r'^(?:Equipped|Enchanted) creature gets ([+-]\d+)/([+-]\d+)(?: and (?:has|gains) (.+))?$')
 _ATTACH_HAS = re.compile(r'^(?:Equipped|Enchanted) creature (?:has|gains) (.+)$')
+_ATTACH_PROTECTED = re.compile(r'^Equipped creature gets ([+-]\d+)/([+-]\d+) and has protection from .+$')
+_ATTACH_TYPED = re.compile(
+    r'^Enchanted creature gets ([+-]\d+)/([+-]\d+), has (.+), and is an? [A-Z][a-z]+ in addition to its other (?:creature )?types$')
+_ATTACH_UNBLOCKABLE = re.compile(r"^Enchanted creature can't be blocked$")
+_ATTACH_BASE = (
+    # Darksteel Mutation
+    (re.compile(r'^Enchanted creature is an? [A-Za-z ]+ creature with base power and toughness (\d+)/(\d+) and has ([a-z ,]+), '
+                r'and it loses all other abilities, card types, and creature types$'), True),
+    # Kenrith's Transformation, Witness Protection, Amphibian Downpour
+    (re.compile(r'^Enchanted creature loses all abilities and is an? [A-Za-z ]+ creature with base power and toughness (\d+)/(\d+)'
+                r'(?: named [A-Za-z ]+)?()$'), True),
+    # Lignify
+    (re.compile(r'^Enchanted creature is an? [A-Za-z ]+ with base power and toughness (\d+)/(\d+) and loses all abilities()$'), True),
+    # Super State
+    (re.compile(r'^Enchanted creature has base power and toughness (\d+)/(\d+) and has (.+)$'), False),
+)
 _ATTACH_LOCK = re.compile(r"^Enchanted creature can't attack or block(?:, and its activated abilities can't be activated)?$")
 _ATTACH_EACH = re.compile(
     r'^(?:Equipped|Enchanted) creature gets \+(\d+)/\+(\d+) for each '
-    r'(Plains|Island|Swamp|Mountain|Forest|creature|land|artifact|enchantment) you control$')
+    r'(Plains|Island|Swamp|Mountain|Forest|creature|land|artifact|enchantment'
+    r'|artifact and/or enchantment|creature and/or enchantment) you control(?: and has (.+))?$')
 _ATTACH_RETURN = re.compile(
     r"^When enchanted creature dies, return that card to the battlefield under (?:your|its owner's) control"
     r'(\. Return (?:~|this card) to the battlefield attached to that creature at the beginning of the next end step)?$')
 _ANTHEM = re.compile(r'^(Other creatures|Creatures) you control get ([+-]\d+)/([+-]\d+)(?: and have (.+))?$')
 _ANTHEM_HAVE = re.compile(r'^(Other creatures|Creatures) you control have (.+)$')
+_TRIBE_ANTHEM = re.compile(r'^(Other creatures|Creatures) you control of the chosen type get ([+-]\d+)/([+-]\d+)(?: and have (.+))?$')
+_CHOOSE_TYPE = re.compile(r'^As ~ enters(?: the battlefield)?, choose a creature type$')
+_JOINS_TYPE = re.compile(r'^~ is the chosen type in addition to its other types$')
+_REVEAL_LAND = re.compile(r"^As ~ enters(?: the battlefield)?, you may reveal an? .+ card from your hand\. If you don't, ~ enters(?: the battlefield)? tapped\.?$")
+_NO_HAND_LIMIT = re.compile(r'^You have no maximum hand size$')
+_LAND_DROPS = re.compile(r'^You may play (an|two|three) additional lands? on each of your turns$')
+_ETB_SAC_FETCH = re.compile(
+    r'^When ~ enters(?: the battlefield)?, sacrifice it\. When you do, (search your library for .+?, then shuffle) '
+    r'and you gain (\d+) life\.?$')
 
 _SAC_FETCH = re.compile(
     r'^\{T\}, (?:Pay (\d+) life, )?Sacrifice (?:~|this land|this artifact): (Search your library for .+?)'
@@ -1428,7 +1479,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         info.playable = False
         info.why_not = 'anulação (o bot não anula)' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
-                            or info.attach_each or info.attach_return):
+                            or info.attach_each or info.attach_return or info.attach_base):
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
     elif 'land' not in types and not mana_cost and not is_spell:
         info.playable, info.why_not = False, 'sem custo de mana'
@@ -1486,8 +1537,15 @@ def _read_permanent(info, lines, keywords, roles):
         found = _keyword_line(line)
         if found is not None:
             keywords.update(word for word in found if word not in _HARMLESS_KEYWORDS)
+            if 'changeling' in found:
+                info.every_type = True
             continue
         bare = line.rstrip('.')
+        extra = read_extra_mana(bare)
+        if extra is not None and extra.kind == 'tribe':
+            # Cavern of Souls: a mana colorida so paga criatura do tipo escolhido (mana.Wallet.with_extras confere)
+            info.extra_mana += (extra,)
+            continue
         options, pattern = read_ability(line, {})
         if options is not None:
             info.is_mana_source = True
@@ -1519,9 +1577,39 @@ def _read_permanent(info, lines, keywords, roles):
             continue
         if _IGNORABLE.match(bare) or _OPTIONAL_LINE.match(line):
             continue
-        if _SHOCK.match(line) or _ENTERS_TAPPED.match(bare):
+        if _SHOCK.match(line) or _ENTERS_TAPPED.match(bare) or _REVEAL_LAND.match(line):
+            # "you may pay 2 life / reveal a card": o bot nunca paga nem revela, o terreno entra virado
             info.enters_tapped = True
             continue
+        if _NO_HAND_LIMIT.match(bare):
+            info.no_hand_limit = True
+            continue
+        match = _LAND_DROPS.match(bare)
+        if match:
+            info.land_drops += number(match.group(1))
+            continue
+        if _CHOOSE_TYPE.match(bare):
+            info.chooses_type = True
+            continue
+        if _JOINS_TYPE.match(bare):
+            info.joins_type = True
+            continue
+        match = _TRIBE_ANTHEM.match(bare)
+        if match:
+            extra = _keyword_list(match.group(4)) if match.group(4) else []
+            if extra is not None:
+                info.tribe_others = match.group(1).startswith('Other')
+                info.tribe_power += int(match.group(2))
+                info.tribe_toughness += int(match.group(3))
+                info.tribe_keywords += tuple(extra)
+                continue
+        match = _ETB_SAC_FETCH.match(line)
+        if match:
+            effect = parse_effect(match.group(1))
+            if effect is not None and effect.kind == 'fetch':
+                info.etb.extend([Effect('sac_self'), effect, Effect('gain', amount=int(match.group(2)))])
+                info.land_any = True
+                continue
         match = _ENTERS_COUNTERS.match(bare)
         if match and number(match.group(1)):
             info.etb_counters = number(match.group(1))
@@ -1554,12 +1642,47 @@ def _read_permanent(info, lines, keywords, roles):
                 info.attach_keywords += tuple(extra)
                 continue
         if _ATTACH_LOCK.match(bare):
-            info.attach_lock = True
+            info.attach_lock = info.attach_pacify = True
+            continue
+        match = _ATTACH_PROTECTED.match(bare)
+        if match:
+            # O bonus conta; a protecao o bot nao sabe aplicar: a linha continua na lista do que ele nao leu
+            info.attach_power += int(match.group(1))
+            info.attach_toughness += int(match.group(2))
+            info.unread.append(line)
+            continue
+        match = _ATTACH_TYPED.match(bare)
+        if match:
+            extra = _keyword_list(match.group(3))
+            if extra is not None:
+                info.attach_power += int(match.group(1))
+                info.attach_toughness += int(match.group(2))
+                info.attach_keywords += tuple(extra)
+                continue
+        if _ATTACH_UNBLOCKABLE.match(bare):
+            info.attach_keywords += ('unblockable',)
+            continue
+        done = False
+        for pattern, strip in _ATTACH_BASE:
+            match = pattern.match(bare)
+            if match:
+                extra = _keyword_list(match.group(3)) if match.group(3) else []
+                if extra is not None:
+                    info.attach_base = (int(match.group(1)), int(match.group(2)))
+                    info.attach_strip = strip
+                    info.attach_lock = strip          # perder as habilidades: vai na criatura do oponente
+                    info.attach_keywords += tuple(extra)
+                    done = True
+                break
+        if done:
             continue
         match = _ATTACH_EACH.match(bare)
         if match:
-            info.attach_each = (int(match.group(1)), int(match.group(2)), match.group(3))
-            continue
+            extra = _keyword_list(match.group(4)) if match.group(4) else []
+            if extra is not None:
+                info.attach_each = (int(match.group(1)), int(match.group(2)), match.group(3).replace(' and/or ', '|'))
+                info.attach_keywords += tuple(extra)
+                continue
         match = _ATTACH_RETURN.match(bare)
         if match:
             info.attach_return = 'both' if match.group(1) else 'creature'
