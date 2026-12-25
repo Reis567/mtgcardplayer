@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from . import memory
-from .combat import can_block, resolve
+from .combat import Outcome, can_block, resolve
 from .view import filter_match          # bot-cartas
 
 NEG = -1000.0          # jogada impossivel (sem alvo)
@@ -167,9 +167,9 @@ def is_lethal(outcome, life, cmd_taken=None):
     return False
 
 
-def block_score(attackers, assign, life, cmd_taken=None):
+def block_score(attackers, assign, life, cmd_taken=None, memo=None):
     """Saldo do bloqueio para quem DEFENDE."""
-    outcome = resolve(attackers, assign)
+    outcome = resolve(attackers, assign) if memo is None else clash(attackers, assign, memo)
     if is_lethal(outcome, life, cmd_taken):
         return -1000.0 - outcome.player_damage, outcome
     score = -outcome.player_damage * life_weight(life)
@@ -184,6 +184,27 @@ def block_score(attackers, assign, life, cmd_taken=None):
     return score, outcome
 
 
+def clash(attackers, assign, memo):
+    """O mesmo que combat.resolve, somando os duelos: cada atacante so luta com quem o bloqueia. memo guarda os
+    duelos de uma conta para a outra (as mesmas criaturas, sem mudar poder nem palavra-chave no meio)."""
+    out = Outcome()
+    for attacker in attackers:
+        group = assign.get(attacker.id) or ()
+        key = (attacker.id, tuple([unit.id for unit in group]))
+        found = memo.get(key)
+        if found is None:
+            found = memo[key] = resolve([attacker], {attacker.id: list(group)} if group else {})
+        out.player_damage += found.player_damage
+        out.commander_damage.update(found.commander_damage)
+        out.unblocked.update(found.unblocked)
+        out.dead |= found.dead
+        out.damage.update(found.damage)
+        out.killed_by.update(found.killed_by)
+        for seat, amount in found.lifelink.items():
+            out.lifelink[seat] = out.lifelink.get(seat, 0) + amount
+    return out
+
+
 def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
     """Bloqueio bem feito, um atacante por vez (o mais perigoso primeiro), com a conta completa.
 
@@ -196,14 +217,13 @@ def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
     order = sorted(attackers, key=lambda unit: -(unit.power * (1.5 if unit.has('trample') else 1) + unit.value * 0.2))
 
     def duel(attacker, group):
-        key = (attacker.id, tuple(unit.id for unit in group))
+        key = (attacker.id, tuple([unit.id for unit in group]))
         found = memo.get(key)
         if found is None:
-            outcome = resolve([attacker], {attacker.id: group} if group else {})
-            found = (outcome.player_damage, attacker.id in outcome.dead,
-                     sum(unit.value for unit in group if unit.id in outcome.dead))
-            memo[key] = found
-        return found
+            found = memo[key] = resolve([attacker], {attacker.id: group} if group else {})
+        if not found.dead:
+            return found.player_damage, False, 0
+        return found.player_damage, attacker.id in found.dead, sum([unit.value for unit in group if unit.id in found.dead])
 
     for attacker in order:
         options = [unit for unit in free if can_block(unit, attacker)]
@@ -229,12 +249,13 @@ def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
         if best:
             assign[attacker.id] = best
             free = [unit for unit in free if all(unit.id != used.id for used in best)]
-    return chump_if_lethal(attackers, assign, free, life, cmd_taken)
+    return chump_if_lethal(attackers, assign, free, life, cmd_taken, memo)
 
 
-def chump_if_lethal(attackers, assign, free, life, cmd_taken=None):
+def chump_if_lethal(attackers, assign, free, life, cmd_taken=None, memo=None):
     """Se o que passa mata, poe os bloqueadores mais baratos na frente dos maiores atacantes."""
-    outcome = resolve(attackers, assign)
+    memo = {} if memo is None else memo
+    outcome = clash(attackers, assign, memo)
     if not is_lethal(outcome, life, cmd_taken):
         return assign
     free = list(free)
@@ -248,18 +269,19 @@ def chump_if_lethal(attackers, assign, free, life, cmd_taken=None):
         chosen = options[:need]
         assign[attacker.id] = chosen
         free = [unit for unit in free if all(unit.id != used.id for used in chosen)]
-        if not is_lethal(resolve(attackers, assign), life, cmd_taken):
+        if not is_lethal(clash(attackers, assign, memo), life, cmd_taken):
             break
     return assign
 
 
-def search_blocks(attackers, blockers, life, cmd_taken=None, limit=4000):
+def search_blocks(attackers, blockers, life, cmd_taken=None, limit=4000, memo=None):
     """Todos os bloqueios possiveis (cada bloqueador escolhe um atacante ou nenhum); devolve o melhor.
 
     Passou do limite de combinacoes, fica o bloqueio guloso (que tambem entra na comparacao)."""
     usable = [unit for unit in blockers if unit.can_block and not unit.tapped]
-    best = greedy_blocks(attackers, usable, life, cmd_taken)
-    best_score = block_score(attackers, best, life, cmd_taken)[0]
+    memo = {} if memo is None else memo
+    best = greedy_blocks(attackers, usable, life, cmd_taken, memo)
+    best_score = block_score(attackers, best, life, cmd_taken, memo)[0]
     choices = []
     for unit in usable:
         options = [None] + [attacker for attacker in attackers if can_block(unit, attacker)]
@@ -277,7 +299,7 @@ def search_blocks(attackers, blockers, life, cmd_taken=None, limit=4000):
         if any(len(group) == 1 and attacker.has('menace') for attacker in attackers
                for group in [assign.get(attacker.id) or []]):
             continue
-        score = block_score(attackers, assign, life, cmd_taken)[0]
+        score = block_score(attackers, assign, life, cmd_taken, memo)[0]
         if score > best_score + 1e-9:
             best, best_score = assign, score
     return best
@@ -1190,8 +1212,9 @@ class Bom(Brain):
             return score
 
         def played(walls, key):       # os duelos se repetem de um ataque para o outro: guardados por truque e bloqueador
-            blocks = greedy_blocks(units, walls, other.life, other.commander_damage, memos.setdefault(key, {}))
-            return self.attack_score(units, blocks, resolve(units, blocks), other) + 1.0     # ele gastou uma carta
+            memo = memos.setdefault(key, {})
+            blocks = greedy_blocks(units, walls, other.life, other.commander_damage, memo)
+            return self.attack_score(units, blocks, clash(units, blocks, memo), other) + 1.0     # ele gastou uma carta
 
         def with_trick(trick):
             power, toughness, keywords = trick
@@ -1403,11 +1426,12 @@ class Bom(Brain):
         blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
         chosen, best = [], 0.0
         order = sorted(candidates, key=lambda perm: (-(perm.has('flying') or perm.has('unblockable')), -perm.power))
+        memo = {}
         for perm in order:
             trial = chosen + [perm]
             units = self.units(trial)
-            blocks = greedy_blocks(units, blockers, other.life, other.commander_damage)
-            score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, resolve(units, blocks), other),
+            blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
+            score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, clash(units, blocks, memo), other),
                               guessing=False)
             if score > best + 0.05:
                 chosen, best = trial, score
@@ -1841,10 +1865,10 @@ class Hard(Bom):
             for combo in options:
                 units = [unit_of[perm.id] for perm in combo]
                 if small and len(units) <= 4:
-                    blocks = search_blocks(units, blockers, other.life, other.commander_damage, limit=400)
+                    blocks = search_blocks(units, blockers, other.life, other.commander_damage, limit=400, memo=memo)
                 else:
                     blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
-                outcome = resolve(units, blocks)
+                outcome = clash(units, blocks, memo)
                 score = self.attack_score(units, blocks, outcome, other) + bias
                 ranked.append((score, other.seat, combo, outcome))
         ranked.sort(key=lambda item: -item[0])

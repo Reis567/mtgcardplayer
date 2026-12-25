@@ -688,3 +688,22 @@ class EtbOnceTests(BotTableBase):
             game=self.game, action_type='cast_spell', data__bot=True)}
         self.assertEqual(unread, {'Soul Warden': [],
                                   'Sheoldred, the Apocalypse': ['Whenever an opponent draws a card, they lose 2 life.']})
+
+
+class ClashTests(SimpleTestCase):
+    def test_somar_duelos_da_o_mesmo_que_a_conta_inteira(self):
+        from .brains import clash
+        from .combat import resolve
+        from .tests import unit
+        words = ['flying', 'trample', 'menace', 'deathtouch', 'first strike', 'double strike', 'lifelink', 'indestructible']
+        rng = random.Random(5)
+        for _ in range(400):
+            attackers = [unit('a%d' % index, rng.randint(0, 5), rng.randint(1, 5), *rng.sample(words, rng.randint(0, 3)),
+                              commander=rng.random() < 0.2) for index in range(rng.randint(1, 4))]
+            blocks = {}
+            for index in range(rng.randint(0, 4)):
+                blocks.setdefault(rng.choice(attackers).id, []).append(
+                    unit('b%d' % index, rng.randint(0, 5), rng.randint(1, 5), *rng.sample(words, rng.randint(0, 3)), seat=1))
+            memo = {}
+            self.assertEqual(resolve(attackers, blocks), clash(attackers, blocks, memo))
+            self.assertEqual(resolve(attackers, blocks), clash(attackers, blocks, memo))
