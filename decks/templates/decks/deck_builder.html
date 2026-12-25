@@ -221,7 +221,7 @@
     .deckbox-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .deckbox-tools .btn { padding-left: 8px; padding-right: 8px; }
     .deckbox-close, .deck-fab { display: none; }
-    .peek { position: fixed; z-index: 150; width: 250px; border-radius: 12px; box-shadow: var(--shadow-2); pointer-events: none; }
+    .peek { position: fixed; z-index: 150; width: 340px; aspect-ratio: 488 / 680; border-radius: 4.6% / 3.3%; background: var(--ink, #101114); box-shadow: var(--shadow-2); pointer-events: none; }
     .work-wait { grid-column: 1 / -1; }
 
     /* Segundo comandante depois do passo 2: so um atalho na barra do comandante */
@@ -1727,23 +1727,42 @@
         });
     });
 
-    /* Previa da carta ao passar o mouse na lista */
-    var peek = null;
+    /* Carta grande ao passar o mouse: nas cartas sugeridas e na lista do deck. Abre ao lado, sem cobrir a
+       carta que esta sob o mouse, e nunca sai da janela. */
     if (window.matchMedia('(hover: hover)').matches) {
-        $('deckList').addEventListener('mouseover', function (event) {
-            var name = event.target.closest('[data-peek]');
-            if (!name || !name.dataset.peek) return;
-            if (!peek) { peek = document.createElement('img'); peek.className = 'peek'; peek.alt = ''; document.body.appendChild(peek); }
-            var box = $('deckBox').getBoundingClientRect();
-            var row = name.getBoundingClientRect();
-            peek.src = name.dataset.peek;
-            peek.style.left = Math.max(box.left - 266, 8) + 'px';
-            peek.style.top = Math.max(Math.min(row.top - 150, window.innerHeight - 360), 8) + 'px';
+        var peek = document.createElement('img');
+        peek.className = 'peek'; peek.alt = ''; peek.hidden = true;
+        document.body.appendChild(peek);
+        var peekFrom = null;
+        var hidePeek = function () { peek.hidden = true; peekFrom = null; };
+        var peekSource = function (target) {
+            var name = target.closest('[data-peek]');
+            if (name) return name.dataset.peek ? { el: name, src: name.dataset.peek, side: $('deckBox') } : null;
+            var art = target.closest('.pick-art');
+            var img = art && art.querySelector('img');
+            return img ? { el: art, src: img.currentSrc || img.src, side: art } : null;
+        };
+        root.addEventListener('mouseover', function (event) {
+            var found = peekSource(event.target);
+            if (!found) { hidePeek(); return; }
+            if (found.el === peekFrom) return;
+            peekFrom = found.el;
+            var room = window.innerHeight - 16;
+            var width = Math.min(340, Math.floor(room * 488 / 680));
+            var height = Math.round(width * 680 / 488);
+            var side = found.side.getBoundingClientRect();
+            var row = found.el.getBoundingClientRect();
+            var left = side.right + 16;
+            if (left + width > window.innerWidth - 8) left = side.left - width - 16;
+            peek.style.width = width + 'px';
+            peek.style.left = Math.max(left, 8) + 'px';
+            peek.style.top = Math.max(Math.min(row.top + row.height / 2 - height / 2, window.innerHeight - height - 8), 8) + 'px';
+            peek.src = found.src;
             peek.hidden = false;
         });
-        $('deckList').addEventListener('mouseout', function (event) {
-            if (peek && event.target.closest('[data-peek]')) peek.hidden = true;
-        });
+        root.addEventListener('mouseleave', hidePeek);
+        window.addEventListener('scroll', hidePeek, { passive: true, capture: true });
+        window.addEventListener('blur', hidePeek);
     }
 
     document.addEventListener('keydown', function (event) {
