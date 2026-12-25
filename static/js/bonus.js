@@ -366,7 +366,7 @@ const BN = (function () {
 
     function decorateSheet() {
         const sheet = document.querySelector('.tq-sheet.show[data-kind="card"]');
-        if (!sheet || sheet.querySelector('.bn-sheet-row, .bn-why') || typeof TQ === 'undefined' || !TQ.st) return;
+        if (!sheet || sheet.querySelector('.bn-sheet-row') || typeof TQ === 'undefined' || !TQ.st) return;
         const open = TQ.st.sheet;
         if (!open || open.kind !== 'card' || open.zone !== 'battlefield') return;
         const card = findCardById(open.id);
@@ -374,10 +374,10 @@ const BN = (function () {
         if (!card || !acts) return;
         const mine = !!myCard(card.id) && !watching;
         const buttons = [], now = ptOf(card.id), why = whyHtml(card);
-        if (why) sheet.querySelector('.tq-card').insertAdjacentHTML('afterend', why);
         if (mine && attaches(card)) buttons.push(`<button type="button" onclick="BN.open('${card.id}')">${UI.icon('link')}<span>${attachLabel(card)}</span></button>`);
         if (canAdjust(card) && now && now.ask) buttons.push(`<button type="button" onclick="BN.choice('${card.id}')">${UI.icon('question')}<span>${now.pick ? 'Trocar a escolha' : (now.ask === 'color' ? 'Escolher a cor' : 'Escolher o tipo')}</span></button>`);
-        if (canAdjust(card) && isCreature(card) && !(now && now.nc)) buttons.push(`<button type="button" onclick="BN.size('${card.id}')">${UI.icon('pencil-simple')}<span>Poder e resistência</span></button>`);
+        // A conta abre no botao: dentro da folha ela empurrava os botoes de marcador para fora da tela
+        if ((why || canAdjust(card)) && isCreature(card) && !(now && now.nc)) buttons.push(`<button type="button" onclick="BN.size('${card.id}')">${UI.icon('pencil-simple')}<span>Poder e resistência</span></button>`);
         if (buttons.length) acts.insertAdjacentHTML('beforebegin', `<div class="as-sheet-row bn-sheet-row">${buttons.join('')}</div>`);
     }
 

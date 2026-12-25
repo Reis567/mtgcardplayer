@@ -69,7 +69,7 @@ body.tq .card .bn-loose { padding: 4px 6px; }
 .bn-why-line i { font-style: normal; color: #c4c7d0; }
 .card-hover-preview .bn-why { width: 0; min-width: 100%; box-sizing: border-box; }
 #bnModalWhy { width: min(340px, 86vw); margin: 10px auto 0; border-radius: 10px; overflow: hidden; }
-.tq-sheet .bn-why { margin: 8px 0; border: 1px solid #50555f; border-radius: 10px; }
+
 
 .bn-panel { position: fixed; z-index: 2600; width: 300px; padding: 12px; color: #f5f2ea; background: #191b20; border: 2px solid #050506; border-radius: 13px; box-shadow: 4px 4px 0 #050506; font-family: var(--font-body); }
 .bn-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: .95rem; line-height: 1.3; }
