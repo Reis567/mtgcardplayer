@@ -19,6 +19,7 @@ from dataclasses import replace
 
 from . import seats as S
 from . import fight
+from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
@@ -186,9 +187,14 @@ class Turn:
 
     # ---- um passo
     def step(self):
+        watch = triggers.open_watch(self.game.id)       # CEREBRO: retrato da mesa antes do passo
         try:
-            return self.run()
+            status = self.run()
+            self.flush()
+            triggers.after_step(self)                   # CEREBRO: gatilhos do que o passo fez acontecer
+            return status
         finally:
+            triggers.close_watch(watch)
             self.flush()
 
     def run(self):
@@ -211,6 +217,7 @@ class Turn:
         return safe_pass(self.game.id, self.actor, 'não conseguiu terminar o turno')
 
     def stage_start(self):
+        triggers.phase(self, 'upkeep')                  # CEREBRO: "at the beginning of your upkeep"
         players = self.game.players.count()
         first_turn_of_game = self.game.turn_number == 1
         acted = False
@@ -398,6 +405,7 @@ class Turn:
         data = {'card': info.name, 'image': card.image, 'card_id': card.id, 'paid': paid['cost'], 'sources': paid['taps']}
         if play.x:
             data['x'] = play.x
+        triggers.note_cast(self, card)                  # CEREBRO: "whenever you cast" / "an opponent casts"
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
@@ -549,6 +557,7 @@ class Turn:
 
     # ---- combate
     def stage_combat(self):
+        triggers.phase(self, 'combat_begin')            # CEREBRO: "at the beginning of combat on your turn"
         view = self.view()
         choice = self.brain.choose_attacks(view)
         if not choice or not choice[1]:
@@ -570,6 +579,7 @@ class Turn:
 
     # ---- fim do turno
     def stage_end(self):
+        triggers.phase(self, 'end')                     # CEREBRO: "at the beginning of your end step"
         view = self.view()
         extra = len(view.hand) - HAND_LIMIT
         if extra > 0:

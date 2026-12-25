@@ -577,6 +577,18 @@ class Brain:
         """Esta instantanea fica para fora da vez (resposta a ataque, fim do turno do oponente)? So Bom e Hard."""
         return False
 
+    # ------------------------------------------------------------ gatilhos das proprias permanentes
+    def wants_may(self, view, effects):
+        """Gatilho com "you may": aplica? Sim quando a soma dos efeitos vale alguma coisa agora
+        (comprar com a biblioteca no fim, remocao so com alvo proprio e vida que mataria ficam de fora)."""
+        total = 0.0
+        for effect in effects:
+            value = self.effect_value(view, effect, spell=False)
+            if value <= NEG / 2:
+                return False
+            total += 0.0 if value == HOLD else value
+        return total > 0
+
     def burn_candidates(self, view, effect):
         flt = effect.target
         if flt is None:
@@ -865,6 +877,12 @@ class Noob(Brain):
     def pump_target(self, view, effect):
         mine = view.creatures(view.me)
         return self.rng.choice(mine) if mine else None
+
+    def wants_may(self, view, effects):
+        # Nao faz conta: aceita quase sempre, a nao ser que o efeito nao tenha como acontecer
+        if any(Brain.effect_value(self, view, effect, spell=False) <= NEG / 2 for effect in effects):
+            return False
+        return self.rng.random() < 0.8
 
     def pick_ability(self, view, plays):
         # Usa habilidade sem fazer conta, mas nem sempre lembra que tem

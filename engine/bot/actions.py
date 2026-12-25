@@ -209,6 +209,8 @@ def public_state(game, table, players):
             'card': data.get('card') or '', 'image': data.get('image') or '',
             'marks': data.get('marks') or [], 'todo': data.get('todo') or [], 'unread': data.get('unread') or [],
             'problem': bool(data.get('problem')), 'control': data.get('control') or '',
+            # CEREBRO: gatilho de permanente ({applied, event, text} ou {applied: False[, capped]})
+            'trigger': data.get('trigger') if isinstance(data.get('trigger'), dict) else None,
         })
     last = state.get('last') if isinstance(state.get('last'), dict) else None
     return {'bot': {
