@@ -129,6 +129,15 @@ class BuilderPageTests(BuilderCase):
         for piece in ('id="deckSum"', 'Resumo do deck', 'data-usage-note', 'id="sumBody"'):
             self.assertContains(response, piece)
 
+    def test_passos_e_resumo_contam_pela_mesma_regua(self):
+        # SINERGIA-5: os passos nao tem mais meta propria (28 de sinergia, 8 de remocao...): leem a cota do
+        # comandante, a mesma do resumo, e "Sinergia" nao tem cota
+        response = self.page(ATRAXA)
+        for piece in ('function ruler(', 'para o mínimo de ', 'Sem cota: '):
+            self.assertContains(response, piece)
+        for piece in ('para a meta de', 'function counts(', 'cat.target +'):
+            self.assertNotContains(response, piece)
+
     def test_partner_with_oferece_o_par_certo_primeiro(self):
         response = self.page(PIR)
         pairing = response.context['config']['pairing']
@@ -296,6 +305,9 @@ class BuilderAutoTests(BuilderCase):
         # a lista pronta cumpre as cotas que o resumo mostra
         for role, floor in data['usage']['floors'].items():
             self.assertGreaterEqual(len([card for card in spells if role in card['roles']]), floor, role)
+        # e os terrenos ficam onde os passos da tela dao o passo como fechado (mesma regua do resumo)
+        self.assertGreaterEqual(amount, min(33, data['usage']['reference']['lands'] - 1))
+        self.assertLessEqual(amount, 41)
 
     def test_dupla_sai_com_98(self):
         data = self.api('deck_builder_auto', PIR, TOOTHY)
