@@ -1710,6 +1710,37 @@ const BT = (function () {
             <div class="bt-end-acts">${soloActionsHtml()}</div>`;
     }
 
+    // BOT-15: a tela de fim tem de caber inteira na janela (motivo da derrota + golpe final + ate
+    // quatro assentos + duas fileiras de botoes), em 1440x900 e em 1280x720. O que sobra de altura e
+    // medido: primeiro o topo encolhe, depois a lista do golpe final (que ja rola) e por fim o avatar sai.
+    let endFit = '';
+
+    function fitEnd(force) {
+        const overlay = document.getElementById('winnerOverlay');
+        const box = document.getElementById('btEnd');
+        if (!overlay || !box || !overlay.classList.contains('show')) return;
+        const undo = document.getElementById('winnerUndoBtn');
+        const key = [box.dataset.sig.length, window.innerWidth, window.innerHeight, undo && !undo.hidden ? 1 : 0].join('|');
+        if (!force && key === endFit) return;
+        endFit = key;
+        const list = box.querySelector('.bt-end-fight .bt-res');
+        const body = document.body.classList;
+        body.remove('bt-end-tight', 'bt-end-tighter');
+        if (list) list.style.maxHeight = '';
+        const over = () => overlay.scrollHeight - overlay.clientHeight;
+        const squeeze = floor => {
+            if (!list || over() <= 0) return;
+            list.style.maxHeight = Math.max(floor, list.clientHeight - over()) + 'px';
+        };
+        if (over() <= 0) return;
+        body.add('bt-end-tight');
+        squeeze(118);
+        if (over() <= 0) return;
+        body.add('bt-end-tighter');
+        if (list) list.style.maxHeight = '';
+        squeeze(62);
+    }
+
     function paintEnd() {
         const overlay = document.getElementById('winnerOverlay');
         if (!overlay) return;
@@ -1720,6 +1751,8 @@ const BT = (function () {
         document.body.classList.toggle('bt-ended', ended);
         if (!ended) {
             if (box) box.remove();
+            endFit = '';
+            document.body.classList.remove('bt-end-tight', 'bt-end-tighter');
             // O fim de jogo foi desfeito: o "Voltar ao lobby" volta para o lugar dele
             if (lobby && more && lobby.parentNode === more) overlay.insertBefore(lobby, more);
             return;
@@ -1736,7 +1769,10 @@ const BT = (function () {
         if (box.dataset.sig !== html) {
             box.dataset.sig = html;
             box.innerHTML = html;
+            // (a entrada da tela e animada: mede de novo quando ela assenta)
+            setTimeout(() => fitEnd(true), 750);
         }
+        fitEnd(false);
     }
 
     // ---------------------------------------------------------------- encerrar e conceder na partida solo
@@ -1963,6 +1999,7 @@ const BT = (function () {
         paintWho();
         paintDock();
         if (feedBox && feedBox.children.length) placeTicker(null);
+        fitEnd(false);
     });
 
     cfAfterRender.push(function () {

@@ -408,6 +408,21 @@ body.bt-ended .winner-overlay h1 { margin-bottom: 6px; font-size: clamp(1.9rem, 
     body.bt-ended:has(.bt-end-seats.is-many) .winner-crown { display: none; }
     body.bt-ended:has(.bt-end-seats.is-many) .winner-avatar .avatar { --size: 72px; }
 }
+/* janela baixa ou golpe final comprido (bot.js mede e liga): o topo encolhe; se ainda nao couber, o avatar sai */
+body.bt-end-tight .winner-crown { display: none; }
+body.bt-end-tight .winner-avatar { margin: 0 0 4px; }
+body.bt-end-tight .winner-avatar .avatar { --size: 60px; }
+body.bt-end-tight .winner-overlay h1 { margin-bottom: 2px; font-size: clamp(1.6rem, 4vw, 2.3rem); }
+body.bt-end-tight .bt-end-lead { margin-bottom: 0; }
+body.bt-end-tighter .winner-avatar { display: none; }
+body.bt-end-tighter .winner-overlay { gap: 4px; padding-top: 10px; padding-bottom: 12px; }
+body.bt-end-tighter .winner-overlay h1 { font-size: clamp(1.4rem, 3.4vw, 1.9rem); }
+body.bt-end-tighter .bt-end { gap: 7px; }
+body.bt-end-tighter .bt-end-lead { font-size: .88rem; }
+body.bt-end-tighter .bt-end-seat { padding: 4px 10px; }
+body.bt-end-tighter .bt-end-acts { margin-top: 0; }
+body.bt-end-tighter .bt-end-acts .bt-btn { height: 40px; }
+body.bt-end-tighter .winner-more { margin-top: 6px; }
 .bt-end-seat { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; background: #1b1d23; border: 2px solid #050506; border-radius: 11px; box-shadow: 2px 2px 0 #050506; }
 .bt-end-seat.is-winner { border-color: var(--w); }
 .bt-end-seat .avatar { flex: none; }
