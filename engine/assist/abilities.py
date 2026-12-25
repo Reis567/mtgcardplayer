@@ -386,12 +386,23 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
             entry['have'] = have
         if effect.kind == E.MANA and len(effect.options) > 1:
             entry['pick'] = min(request['mana_pick'].get(str(position), 0), len(effect.options) - 1)
+        if effect.kind in E.CLIENT_KINDS:
+            entry['client'] = True     # a tela abre a janela de sempre (vidência, proliferar)
+        if effect.kind in E.HAND_KINDS:
+            entry['hand'] = True       # quem faz e o jogador; a mesa so lembra
+        if effect.kind == E.LEVEL:
+            have = int(counters.get('level') or 1)
+            entry['have'] = have
+            if effect.amount != have + 1:
+                warnings.append('esta Classe está no nível %d: o nível %d vem depois do %d'
+                                % (have, effect.amount, effect.amount - 1))
         effects.append(entry)
     if request['apply'] is None:
         # Sugestao: o que o texto manda fazer sem "you may" e sem condicao. O jogador desmarca o que nao quiser.
         request['apply'] = [entry['i'] for entry in effects if not entry.get('optional') and not ability.conditional]
-    # o que nao existe nao e pedido (a vidência abre a janela de sempre, na tela)
-    request['apply'] = [item for item in request['apply'] if item < len(effects) and effects[item]['kind'] != E.SCRY]
+    # o que nao existe nao e pedido; o que e feito na tela (vidência, proliferar) ou a mao nao e do servidor
+    request['apply'] = [item for item in request['apply'] if item < len(effects)
+                        and effects[item]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS]
     out = {
         'object_id': str(perm['id']), 'index': ability.index, 'name': perm.get('name', ''), 'image': perm.get('image', ''),
         'kind': ability.kind, 'word': ability.word, 'gate': ability.gate, 'after': ability.after,

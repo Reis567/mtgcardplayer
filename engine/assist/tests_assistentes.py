@@ -18,6 +18,19 @@ from .sources import read_card
 
 # nome -> (linha de tipo, texto, lealdade)
 CARDS = {
+    # ----- rodada 4: efeitos novos (texto Oracle do banco)
+    'Impact Tremors': ('Enchantment', 'Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.', ''),
+    'Zulaport Cutthroat': ('Creature \u2014 Human Rogue Ally', 'Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.', ''),
+    "Cathars' Crusade": ('Enchantment', 'Whenever a creature you control enters, put a +1/+1 counter on each creature you control.', ''),
+    'Sai, Master Thopterist': ('Legendary Creature \u2014 Human Artificer', 'Whenever you cast an artifact spell, create a 1/1 colorless Thopter artifact creature token with flying.\n{1}{U}, Sacrifice two artifacts: Draw a card.', ''),
+    'Basalt Monolith': ('Artifact', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap this artifact.", ''),
+    "Karn's Bastion": ('Land', '{T}: Add {C}.\n{4}, {T}: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)', ''),
+    'Court of Grace': ('Enchantment', "When this enchantment enters, you become the monarch.\nAt the beginning of your upkeep, create a 1/1 white Spirit creature token with flying. If you're the monarch, create a 4/4 white Angel creature token with flying instead.", ''),
+    "Innkeeper's Talent": ('Enchantment \u2014 Class', '(Gain the next level as a sorcery to add its ability.)\nAt the beginning of combat on your turn, put a +1/+1 counter on target creature you control.\n{G}: Level 2\nPermanents you control with counters on them have ward {1}.\n{3}{G}: Level 3\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.', ''),
+    'Idol of Oblivion': ('Artifact', '{T}: Draw a card. Activate only if you created a token this turn.\n{8}, {T}, Sacrifice this artifact: Create a 10/10 colorless Eldrazi creature token.', ''),
+    'The Locust God': ('Legendary Creature \u2014 God', "Flying\nWhenever you draw a card, create a 1/1 blue and red Insect creature token with flying and haste.\n{2}{U}{R}: Draw a card, then discard a card.\nWhen The Locust God dies, return it to its owner's hand at the beginning of the next end step.", ''),
+    'Professional Face-Breaker': ('Creature \u2014 Human Warrior', 'Menace\nWhenever one or more creatures you control deal combat damage to a player, create a Treasure token.\nSacrifice a Treasure: Exile the top card of your library. You may play that card this turn.', ''),
+    'Gilded Goose': ('Creature \u2014 Bird', 'Flying\nWhen this creature enters, create a Food token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")\n{1}{G}, {T}: Create a Food token.\n{T}, Sacrifice a Food: Add one mana of any color.', ''),
     'Jayemdae Tome': ('Artifact \u2014 Book', '{4}, {T}: Draw a card.', ''),
     'Sol Ring': ('Artifact', '{T}: Add {C}{C}.', ''),
     'Mind Stone': ('Artifact', '{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.', ''),
@@ -258,7 +271,7 @@ class AbilityReadingTests(SimpleTestCase):
         ball = abilities('Crystal Ball')[0]
         self.assertEqual(effects(ball), [(E.SCRY, 2)])
         staff = abilities('Staff of Domination')
-        self.assertEqual([effects(item) for item in staff], [[], [(E.GAIN, 1)], [], [], [(E.DRAW, 1)]])
+        self.assertEqual([effects(item) for item in staff], [[(E.UNTAP_SELF, 1)], [(E.GAIN, 1)], [], [], [(E.DRAW, 1)]])
         self.assertEqual(kinds(staff[0]), [A.MANA])
 
     def test_nivel_de_criatura(self):
@@ -379,19 +392,74 @@ class EffectReadingTests(SimpleTestCase):
 
     def test_o_que_nao_e_so_efeito_simples_nao_e_lido(self):
         for text in (
-            'Draw a card, then discard a card.',
             'Target player draws a card.',
             'Each player draws a card.',
             'Draw cards equal to the number of creatures you control.',
             'You gain 1 life for each creature you control.',
             'Draw a card. If it entered from your library, draw two cards instead.',
             'Put a +1/+1 counter on target creature.',
-            'Put a +1/+1 counter on each creature you control.',
+            'Put a +1/+1 counter on each creature an opponent controls.',
             'Draw a card. You gain 1 life. Draw a card.',       # duas compras: nao somar por conta propria
             'You may draw a card unless that player pays {1}.',
-            'Create a Treasure token.',
+            'Create a Food token or a Treasure token.',
+            'Create a token that\u2019s a copy of target creature you control.',
+            'Create X 1/1 white Soldier creature tokens.',
+            'Create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."',
+            'Create a Treasure token and exile the top card of that player\u2019s library.',
+            'Discard a card.',                                   # so a parte que e a mao: nada a aplicar
+            '~ deals 2 damage to any target.',
+            'Each opponent loses life equal to the number of creatures you control.',
+            'Untap target permanent.',
         ):
             self.assertEqual(self.read(text), [], text)
+
+    def test_efeitos_da_rodada_4_sem_alvo(self):
+        def read(text):
+            return [(effect.kind, effect.amount, effect.word) for effect in E.read(text)['effects']]
+        self.assertEqual(read('~ deals 1 damage to each opponent.'), [(E.OPP_LOSE, 1, 'damage')])            # Impact Tremors
+        self.assertEqual(read('Each opponent loses 1 life and you gain 1 life.'), [(E.OPP_LOSE, 1, ''), (E.GAIN, 1, '')])   # Zulaport Cutthroat
+        self.assertEqual(read('Put a +1/+1 counter on each creature you control.'), [(E.COUNTER_EACH, 1, 'creature')])     # Cathars' Crusade
+        self.assertEqual(read('Put a +1/+1 counter on each other Vampire you control.'), [(E.COUNTER_EACH, 1, 'other Vampire')])
+        self.assertEqual(read('Level 2'), [(E.LEVEL, 2, '')])
+        self.assertEqual(read('Proliferate.'), [(E.PROLIFERATE, 1, '')])
+        self.assertEqual(read('Untap ~.'), [(E.UNTAP_SELF, 1, '')])
+        self.assertEqual(read('Transform ~.'), [(E.TRANSFORM, 1, '')])
+        self.assertEqual(read('You become the monarch.'), [(E.MONARCH, 1, '')])
+        self.assertEqual(read('You get {E}{E}.'), [(E.NAMED, 2, 'energy')])
+        self.assertEqual(read('Draw a card, then discard a card.'), [(E.DRAW, 1, ''), (E.DISCARD, 1, '')])               # The Locust God
+        found = E.read('Exile the top card of your library. You may play that card this turn.')                      # Professional Face-Breaker
+        self.assertEqual([(effect.kind, effect.amount) for effect in found['effects']], [(E.EXILE_TOP, 1)])
+        self.assertEqual(found['notes'], ['você pode jogar a carta exilada neste turno'])
+        found = E.read('Draw a card. Activate only if you created a token this turn.')                              # Idol of Oblivion
+        self.assertEqual(([effect.kind for effect in found['effects']], found['conditional']), ([E.DRAW], True))
+        found = E.read('Draw a card. This ability triggers only once each turn.')                                   # Morbid Opportunist
+        self.assertEqual(([effect.kind for effect in found['effects']], found['conditional'], found['notes']),
+                         ([E.DRAW], False, ['só uma vez por turno']))
+
+    def test_fichas_lidas_pelo_servidor(self):
+        def token(text):
+            (effect,) = E.read(text)['effects']
+            return effect.amount, dict(effect.token)
+        amount, made = token('Create a Treasure token.')                                                             # Storm-Kiln Artist
+        self.assertEqual((amount, made['token_name'], made['token_type'], made['row'], made['is_tapped']),
+                         (1, 'Treasure', 'Artifact Token \u2014 Treasure', 'enchantments', False))
+        self.assertIn('Add one mana of any color', made['token_abilities'])
+        amount, made = token('Create two tapped Treasure tokens.')
+        self.assertEqual((amount, made['is_tapped']), (2, True))
+        amount, made = token('Create a 2/2 black Zombie creature token.')                                            # Liliana, Dreadhorde General
+        self.assertEqual((amount, made['token_name'], made['token_type'], made['token_power'], made['token_toughness'],
+                          made['token_colors'], made['row']), (1, 'Zombie', 'Creature Token \u2014 Zombie', '2', '2', 'B', 'creatures'))
+        amount, made = token('Create a 1/1 colorless Thopter artifact creature token with flying.')                  # Sai, Master Thopterist
+        self.assertEqual((made['token_type'], made['token_colors'], made['token_abilities']),
+                         ('Artifact Creature Token \u2014 Thopter', 'C', 'Flying'))
+        amount, made = token('Create a 4/4 red and green Dragon Elemental creature token with flying, trample, and haste.')
+        self.assertEqual((made['token_name'], made['token_colors'], made['token_abilities']),
+                         ('Dragon Elemental', 'RG', 'Flying, trample, haste'))
+        amount, made = token('Investigate.')
+        self.assertEqual(made['token_name'], 'Clue')
+        effect = E.read('Create three 1/1 white Soldier creature tokens.')['effects'][0]
+        self.assertEqual(E.describe(effect), 'criar 3 fichas Soldier 1/1')
+        self.assertEqual(E.Effect.from_dict(effect.as_dict()), effect)        # vai e volta do lembrete guardado
 
     def test_it_so_e_a_propria_carta_quando_quem_chama_garante(self):
         self.assertEqual(self.read('Put a +1/+1 counter on it.'), [])

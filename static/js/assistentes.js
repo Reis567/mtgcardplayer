@@ -289,7 +289,7 @@ const AS = (function () {
         if (!card) return;
         openBox('ability', {
             id, index, name: (from && from.name) || card.name || 'Carta', image: (from && from.image) || card.image_small || '',
-            back: !!(from && from.back), request: {}, preview: null, edit: false, manualOk: false, scry: true, token: null,
+            back: !!(from && from.back), request: {}, preview: null, edit: false, manualOk: false, later: new Set(), token: null,
             tokenOn: true, loading: true,
         });
         askPreview(false);
@@ -313,7 +313,9 @@ const AS = (function () {
         };
         if (!(preview.manual || []).length) box.manualOk = false;
         // A ficha que o texto manda criar, quando a mesa sabe descrever exatamente uma
-        const tokens = /\bcreates?\b/i.test(preview.effect_text || '') ? tokensFromText(preview.effect_text) : [];
+        // (so quando o servidor nao leu a ficha: se leu, ela ja esta entre os efeitos)
+        const read = (preview.effects || []).some(effect => effect.kind === 'token');
+        const tokens = !read && /\bcreates?\b/i.test(preview.effect_text || '') ? tokensFromText(preview.effect_text) : [];
         box.token = tokens.length === 1 && tokens[0].count > 0 ? tokens[0] : null;
         box.loading = false;
     }
@@ -424,15 +426,23 @@ const AS = (function () {
         const rows = [];
         const applied = new Set(box.request.apply || []);
         (preview.effects || []).forEach(effect => {
-            const scry = effect.kind === 'scry';
-            const active = scry ? box.scry : applied.has(effect.i);
+            if (effect.hand) {
+                // quem faz e o jogador (descartar: ele escolhe a carta); a mesa so lembra
+                rows.push(`<li class="ap-tap as-hand">
+                    <span class="ap-pic is-pool">${UI.icon('hand')}</span>
+                    <div class="ap-tap-text"><b>${esc(effect.text.charAt(0).toUpperCase() + effect.text.slice(1))}</b><span class="ap-dim">a mesa lembra você depois de confirmar</span></div></li>`);
+                return;
+            }
+            // vidência e proliferar: a tela abre a janela de sempre depois da confirmação
+            const scry = !!effect.client;
+            const active = scry ? !box.later.has(effect.i) : applied.has(effect.i);
             let extra = '';
             if (effect.kind === 'mana' && (effect.options || []).length > 1) {
                 const now = Number((box.request.mana_pick || {})[effect.i] || 0);
                 extra = `<div class="ap-opts">${effect.options.map((option, position) =>
                     `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
             }
-            const label = scry ? `${effect.text}: abrir a janela de vidência` : effect.text;
+            const label = scry ? `${effect.text}: abrir a janela de ${effect.kind === 'scry' ? 'vidência' : 'proliferar'}` : effect.text;
             const may = effect.optional ? '<span class="ap-dim">o texto diz “você pode”</span>' : '';
             rows.push(`<li class="ap-tap">
                 <button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="${scry ? 'scry' : 'apply'}" data-effect="${Number(effect.i)}" aria-pressed="${!!active}" aria-label="${esc(label)}">${UI.icon('check')}</button>
@@ -571,10 +581,15 @@ const AS = (function () {
         // ability_confirm
         if (result.success) {
             const done = result.activated || {};
-            const scry = box.scry ? Number(done.scry) || 0 : 0;
+            const skipped = box.later;
+            const wanted = (box.preview.effects || []).filter(effect => effect.client && !skipped.has(effect.i));
             closeBox();
             if (done.after === 'attach' && done.object_id) startAttach(done.object_id);
-            if (scry) sendAction('scry', { count: scry });
+            wanted.forEach(effect => {
+                if (effect.kind === 'scry') sendAction('scry', { count: Number(effect.amount) || 1 });
+                else if (effect.kind === 'proliferate') proliferate();
+            });
+            if ((done.hand || []).length) showToast(`Agora é com você: ${done.hand.join(' e ')}.`);
             return;
         }
         box.busy = false;
@@ -843,8 +858,17 @@ const AS = (function () {
     }
 
     function applyLabel(item) {
-        const effects = (item.fx || []).filter(effect => effect.kind !== 'scry');
+        // o que o servidor aplica: fica de fora o que abre janela (vidência, proliferar) e o que e a mao
+        const effects = (item.fx || []).filter(effect => !effect.client && !effect.hand && effect.kind !== 'scry');
         return effects.map(effect => effect.text).join(' e ');
+    }
+
+    // A ficha que o texto do gatilho manda criar, quando o servidor nao a leu e a mesa sabe descrever uma so
+    function reminderToken(item) {
+        if (item.ctr || (item.fx || []).some(effect => effect.kind === 'token')) return null;
+        if (!/\bcreates?\b/i.test(item.text || '')) return null;
+        const tokens = tokensFromText(item.text);
+        return tokens.length === 1 && tokens[0].count > 0 ? tokens[0] : null;
     }
 
     function reminderHtml(item) {
@@ -876,6 +900,11 @@ const AS = (function () {
         }
         const apply = applyLabel(item);
         if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon('check-circle')}<span>Aplicar: ${esc(apply)}</span></button>`);
+        const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
+        if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
+        (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
+        const token = reminderToken(item);
+        if (token) acts.push(`<button type="button" class="ap-btn" data-act="rem-token" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>Criar a ficha ${esc(tokenLabel(token))}</span></button>`);
         const scry = (item.fx || []).find(effect => effect.kind === 'scry');
         if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
@@ -935,6 +964,7 @@ const AS = (function () {
     }
 
     function onReminderResult(action, result) {
+        if (result.success && (result.hand || []).length) showToast(`Agora é com você: ${result.hand.join(' e ')}.`);
         if (Array.isArray(result.reminders)) {
             gameState.assist_rem = result.reminders;
             drawPill();
@@ -964,7 +994,11 @@ const AS = (function () {
             else if (act === 'x') change({ x: Math.max(0, Math.min(99, (box.request.x || 0) + Number(el.dataset.step))) });
             else if (act === 'manualok') { box.manualOk = !box.manualOk; paint(); }
             else if (act === 'byhand') change({ mana_by_hand: el.dataset.on === '1', sources: null, choices: {} });
-            else if (act === 'scry') { box.scry = !box.scry; paint(); }
+            else if (act === 'scry') {
+                const index = Number(el.dataset.effect);
+                if (box.later.has(index)) box.later.delete(index); else box.later.add(index);
+                paint();
+            }
             else if (act === 'token') { box.tokenOn = !box.tokenOn; paint(); }
             else if (act === 'apply') {
                 const index = Number(el.dataset.effect);
@@ -1022,6 +1056,14 @@ const AS = (function () {
             else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
             else if (act === 'rem-skip') sendAction('reminder_done', { id: el.dataset.id, all: true });
             else if (act === 'rem-scry') sendAction('scry', { count: Number(el.dataset.count) || 1 });
+            else if (act === 'rem-token') {
+                // a mesma criação de ficha do menu da carta; o lembrete continua aberto até o jogador fechar
+                const item = reminders().find(entry => entry.id === el.dataset.id);
+                const token = item && reminderToken(item);
+                if (token) sendAction('create_token', { token_name: token.name, token_type: token.type, token_power: token.power,
+                    token_toughness: token.toughness, token_colors: token.colors, token_abilities: token.abilities,
+                    count: Math.min(token.count, 20), is_tapped: token.tapped, row: token.row });
+            }
             else if (act === 'rem-prolif') proliferate();
         }
     }

@@ -152,6 +152,7 @@ class Trigger:
     effects: tuple = ()
     conditional: bool = False
     word: str = ''
+    notes: tuple = ()         # avisos que o texto traz ("só uma vez por turno")
 
     @property
     def counters_only(self):
@@ -345,7 +346,8 @@ def read_triggers(name, type_line, oracle_text):
                 read = E.read(effect_text, it_is_self=fields['event'] in _IT_IS_SELF)
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,
-                    effects=tuple(read['effects']), conditional=read['conditional'], word=line.word, **fields))
+                    effects=tuple(read['effects']), conditional=read['conditional'], word=line.word,
+                    notes=tuple(read['notes']), **fields))
             break
     return tuple(found)
 

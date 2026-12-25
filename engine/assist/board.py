@@ -19,7 +19,7 @@ from . import abilities as A
 from . import counters as K
 from . import effects as E
 from . import triggers as T
-from .reader import front_types
+from .reader import front_types, subtypes
 from .table import SICK_WARN, TOKEN_WARN, _recent_arrivals, gather
 
 MODULES = ('abilities', 'triggers', 'counters')
@@ -230,6 +230,27 @@ def counter_rows(obj):
     return info, rows
 
 
+def controlled(game, game_player, word, skip=None):
+    """Permanentes de face para cima que `game_player` controla e que casam com `word`:
+    'creature', 'other creature' (todas menos `skip`) ou um subtipo ('Vampire', 'other Elf')."""
+    from game.models import GameObject
+    other = word.startswith('other ')
+    what = word[6:] if other else word
+    out = []
+    found = GameObject.objects.filter(game_id=game.id, zone='battlefield', controller=game_player,
+                                      is_face_down=False).select_related('card')
+    for obj in found.order_by('zone_position', 'id'):
+        if other and skip is not None and obj.id == skip.id:
+            continue
+        info = face(obj)
+        if what == 'creature':
+            if 'Creature' in front_types(info['type_line']):
+                out.append(obj)
+        elif what in subtypes(info['type_line']) and 'Creature' in front_types(info['type_line']):
+            out.append(obj)
+    return out
+
+
 # ---------------------------------------------------------------- lembretes
 def _reminder(module, seat, turn, obj_id, info, title, text, key, stable, **extra):
     """Um lembrete (ou sugestao de marcador) para um assento. Privado de quem recebe."""
@@ -262,6 +283,7 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
         fx=[effect.as_dict() for effect in trigger.effects], cond=trigger.conditional, check=trigger.check,
+        notes=list(trigger.notes),
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
 
 
@@ -561,9 +583,18 @@ def shown_reminders(table, seat, turn):
             continue
         row = {key: value for key, value in item.items() if key not in ('seat', 'key', 'stable')}
         if row.get('fx'):
-            row['fx'] = [dict(effect, text=E.describe(E.Effect(
-                effect['kind'], effect.get('amount', 0), effect.get('counter', ''),
-                tuple(tuple(option) for option in effect.get('options', ()))))) for effect in row['fx']]
+            shown_fx = []
+            for raw in row['fx']:
+                effect = E.Effect.from_dict(raw)
+                if effect is None:
+                    continue
+                entry = dict(raw, text=E.describe(effect))
+                if effect.kind in E.CLIENT_KINDS:
+                    entry['client'] = True
+                if effect.kind in E.HAND_KINDS:
+                    entry['hand'] = True
+                shown_fx.append(entry)
+            row['fx'] = shown_fx
         out.append(row)
     return out
 
@@ -745,4 +776,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'carried_from']
+           'carried_from', 'controlled']
