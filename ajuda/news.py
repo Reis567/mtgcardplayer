@@ -23,6 +23,7 @@ NEWS = (
         (NOVO, 'Meus decks de draft: guarde a lista, copie e jogue um amistoso contra um bot com ela.', '/draft/decks/'),
         (NOVO, 'De novo: abra outro draft igual e chame o mesmo grupo com um botão.', '/draft/'),
         (NOVO, 'Cartas em português: busque Raio e ache Lightning Bolt, em qualquer campo. Na mesa, toque em EN/PT para ler o texto traduzido. Nem toda carta saiu em português.', '/cards/'),
+        (MELHOR, 'Os bots entendem muito mais cartas: veículos, equipamentos, monarca, exploração e mágicas com vários modos. E guardam a carta quando não há alvo bom.', ''),
         (NOVO, 'Cartas maiores na mesa quando sobra espaço. Clique no nome de um jogador para ver o campo dele em tamanho grande.', ''),
         (NOVO, 'A carta que o outro joga aparece na sua tela, com o alvo.', ''),
         (NOVO, 'Atacado por outra pessoa, você escolhe os bloqueios e confirma o resultado no painel.', ''),
