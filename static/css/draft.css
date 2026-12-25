@@ -304,7 +304,8 @@ body.draft-full .draft-net { top: 82px; }
     .db-basic .btn { width: 48px; min-height: 42px; }
     .db-ready { grid-row: 4; border-left: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
     .is-ready .db-ready { grid-template-columns: 1fr auto; align-items: center; }
-    body.draft-full .toasts { bottom: 90px; width: 100%; }
+    .toasts { width: 100%; }
+    body.draft-full .toasts { bottom: 90px; }
 }
 
 /* ---------- Entrada: escolher o tipo ---------- */
