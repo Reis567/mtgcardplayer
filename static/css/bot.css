@@ -364,6 +364,51 @@ body.tq .cf-mark.bt-mark { height: 20px; font-size: .66rem; }
     .bt-start .bt-btn { flex: 1 1 auto; height: 46px; white-space: normal; }
     .bt-start .bt-btn.is-main { flex: 2 1 auto; }
 }
+/* ---- fim de jogo da partida contra a maquina: entra na tela de fim de jogo da mesa (#winnerOverlay) */
+body.bt-ended .winner-overlay { justify-content: flex-start; padding: 16px 14px; overflow-y: auto; }
+body.bt-ended .winner-overlay > * { flex: none; }
+body.bt-ended .winner-overlay > :first-child { margin-top: auto; }
+body.bt-ended .winner-overlay > :last-child { margin-bottom: auto; }
+body.bt-ended .winner-crown .icon { width: 38px; height: 38px; }
+body.bt-ended .winner-avatar { margin: 2px 0 8px; }
+body.bt-ended .winner-avatar .avatar { --size: 92px; }
+body.bt-ended .winner-overlay h1 { margin-bottom: 6px; font-size: clamp(1.9rem, 5vw, 3.1rem); }
+.bt-end { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-top: 2px; text-align: left; animation: bt-in .3s var(--ease) both; }
+.bt-end-lead { margin: 0 0 4px; text-align: center; font-size: .96rem; line-height: 1.35; color: var(--bone-2); }
+.bt-end-lead b { color: var(--bone); }
+.bt-end-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.bt-end-seat { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; background: #1b1d23; border: 2px solid #050506; border-radius: 11px; box-shadow: 2px 2px 0 #050506; }
+.bt-end-seat.is-winner { border-color: var(--w); }
+.bt-end-seat .avatar { flex: none; }
+.bt-end-tx { flex: 1; min-width: 0; }
+.bt-end-tx b { display: block; font-size: .9rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-end-tx small { display: block; font-size: .74rem; font-weight: 600; color: var(--bone-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-end-tx small b { display: inline; font-size: inherit; color: var(--bone); }
+.bt-end-st { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: .78rem; font-weight: 800; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+.bt-end-st .icon { width: 13px; height: 13px; }
+.bt-end-st.is-won { color: var(--w); }
+.bt-end-st.is-out { color: #ff9484; }
+.bt-end-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.bt-end-acts form { display: flex; flex: 2 1 190px; margin: 0; }
+.bt-end-acts .bt-btn { flex: 1 1 140px; height: 46px; padding: 0 14px; font-size: .9rem; }
+.bt-end-acts .bt-btn.is-main { font-size: .98rem; box-shadow: 3px 3px 0 #050506; }
+.bt-end-acts .bt-btn .icon { width: 15px; height: 15px; }
+.bt-btn.is-busy { pointer-events: none; opacity: .75; }
+/* A mesa pinta todo link da tela de fim de jogo como botao principal: os da partida solo tem a hierarquia deles */
+:root body .winner-overlay .bt-end a.bt-btn { min-height: 0; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506; font-weight: 700; text-decoration: none; animation: none; }
+:root body .winner-overlay .bt-end a.bt-btn:hover { background: #3a3e4a; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 #050506; }
+:root body .winner-overlay .bt-end a.bt-btn .icon { color: inherit; }
+/* "Voltar ao lobby" vai para a fila de baixo, igual aos vizinhos (desfazer, replay) */
+:root body.bt-ended .winner-overlay .winner-more #lobbyLink { min-height: 44px; padding: 0 18px; font-size: .9rem; font-weight: 600; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px; box-shadow: none; transform: none; animation: none; }
+:root body.bt-ended .winner-overlay .winner-more #lobbyLink:hover { background: var(--ink-4); }
+:root body.bt-ended .winner-overlay .winner-more #lobbyLink .icon { color: var(--brass); }
+body.bt-ended .winner-more { margin-top: 12px; }
+@media (max-width: 640px) {
+    body.bt-ended .winner-crown { display: none; }
+    body.bt-ended .winner-avatar .avatar { --size: 68px; }
+    .bt-end-acts form { flex-basis: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .bt-panel, .bt-tick, .bt-btn.is-alert, .bt-dots i { animation: none; }
     .bt-btn { transition: none; }

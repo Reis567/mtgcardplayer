@@ -1397,6 +1397,115 @@ const BT = (function () {
         if (e.target.closest && e.target.closest('.bt-pic[data-big]')) hideCardHoverPreview();
     });
 
+    // ---------------------------------------------------------------- fim de jogo da partida contra a maquina
+    // A tela de fim de jogo e a da mesa (#winnerOverlay); aqui entra o que so a partida solo tem:
+    // quem eram os bots e de que nivel, e os caminhos para a proxima partida.
+    const TELA = window.BOT_TELA || {};
+
+    function isSolo() {
+        return TELA.kind ? TELA.kind === 'solo' : !!bot();
+    }
+
+    function levelOf(seat) {
+        const info = botSeat(seat);
+        const state = bot();
+        return info ? (info.level_name || ((state && state.levels) || {})[info.level] || 'Bot') : '';
+    }
+
+    function soloActionsHtml() {
+        if (IS_SPECTATOR) return `<a class="bt-btn" href="/game/${gameId}/resumo/">${UI.icon('clipboard-text')}<span>Ver o resumo</span></a>`;
+        const change = '/lobby/solo/' + (TELA.deck ? '?deck=' + encodeURIComponent(TELA.deck) : '');
+        return `<form method="post" action="/game/${gameId}/de-novo/" class="bt-again">
+                <input type="hidden" name="csrfmiddlewaretoken" value="${esc(csrfToken)}">
+                <button type="submit" class="bt-btn is-main" title="Outra partida com o mesmo deck e os mesmos bots">${UI.icon('arrow-clockwise')}<span>Jogar de novo</span></button>
+            </form>
+            <a class="bt-btn" data-end="change" href="${esc(change)}" title="Escolher outros bots, com este deck">${UI.icon('swap')}<span>Trocar oponentes</span></a>
+            <a class="bt-btn" data-end="summary" href="/game/${gameId}/resumo/" title="Turnos, tempo e o registro da partida">${UI.icon('clipboard-text')}<span>Ver o resumo</span></a>`;
+    }
+
+    // "Jogar de novo" vale uma vez por clique (o servidor tambem segura o clique duplo)
+    function onAgainSubmit(e) {
+        const form = e.target.closest && e.target.closest('form.bt-again');
+        if (!form) return;
+        if (form.dataset.sent === '1') {
+            e.preventDefault();
+            return;
+        }
+        form.dataset.sent = '1';
+        const button = form.querySelector('button');
+        if (button) {
+            button.classList.add('is-busy');
+            const label = button.querySelector('span');
+            if (label) label.textContent = 'Abrindo a mesa';
+        }
+    }
+    document.addEventListener('submit', onAgainSubmit, true);
+
+    function endHtml() {
+        const winner = gameState.players.find(player => player.id === gameState.winner_id);
+        const iWon = !!winner && !IS_SPECTATOR && winner.seat_position === mySeat;
+        const bots = gameState.players.filter(player => isBotSeat(player.seat_position));
+        const turn = Number(gameState.turn_number) || 0;
+        let lead = '';
+        if (iWon) {
+            lead = bots.length === 1
+                ? `Você derrotou <b>${esc(bots[0].nickname)}</b>, nível ${esc(levelOf(bots[0].seat_position))}, no turno ${turn}.`
+                : `Você derrotou os ${bots.length} bots no turno ${turn}.`;
+        } else if (winner && isBotSeat(winner.seat_position)) {
+            lead = `<b>${esc(winner.nickname)}</b>, nível ${esc(levelOf(winner.seat_position))}, venceu no turno ${turn}.`;
+        } else if (winner) {
+            lead = `<b>${esc(winner.nickname)}</b> venceu no turno ${turn}.`;
+        }
+        const status = player => {
+            if (winner && player.id === winner.id) return `<span class="bt-end-st is-won">${UI.icon('crown')}venceu · ${Number(player.life)} de vida</span>`;
+            if (!player.is_alive) return `<span class="bt-end-st is-out">${UI.icon('skull')}eliminado</span>`;
+            return `<span class="bt-end-st">${Number(player.life)} de vida</span>`;
+        };
+        const rows = gameState.players.slice().sort((a, b) => a.seat_position - b.seat_position).map(player => {
+            const isBot = isBotSeat(player.seat_position);
+            const mine = !IS_SPECTATOR && player.seat_position === mySeat;
+            const sub = isBot ? `Bot · nível <b>${esc(levelOf(player.seat_position))}</b>` : (player.commander_name ? esc(player.commander_name) : 'Jogador');
+            return `<li class="bt-end-seat${winner && player.id === winner.id ? ' is-winner' : ''}" data-seat="${Number(player.seat_position)}"${isBot ? ` data-level="${esc(levelOf(player.seat_position))}"` : ''}>
+                ${avatarHtml(player, 'sm')}
+                <span class="bt-end-tx"><b>${mine ? 'Você' : esc(player.nickname)}</b><small>${sub}</small></span>
+                ${status(player)}
+            </li>`;
+        }).join('');
+        return `
+            ${lead ? `<p class="bt-end-lead">${lead}</p>` : ''}
+            <ul class="bt-end-seats">${rows}</ul>
+            <div class="bt-end-acts">${soloActionsHtml()}</div>`;
+    }
+
+    function paintEnd() {
+        const overlay = document.getElementById('winnerOverlay');
+        if (!overlay) return;
+        const ended = !!bot() && isSolo() && gameState.status === 'finished' && !!gameState.winner_id;
+        let box = document.getElementById('btEnd');
+        const lobby = document.getElementById('lobbyLink');
+        const more = overlay.querySelector('.winner-more');
+        document.body.classList.toggle('bt-ended', ended);
+        if (!ended) {
+            if (box) box.remove();
+            // O fim de jogo foi desfeito: o "Voltar ao lobby" volta para o lugar dele
+            if (lobby && more && lobby.parentNode === more) overlay.insertBefore(lobby, more);
+            return;
+        }
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'btEnd';
+            box.className = 'bt-end';
+            overlay.insertBefore(box, lobby && lobby.parentNode === overlay ? lobby : more);
+        }
+        // Os caminhos da partida solo sao os botoes principais; "Voltar ao lobby" desce para a fila de baixo
+        if (lobby && more && lobby.parentNode !== more) more.insertBefore(lobby, more.firstChild);
+        const html = endHtml();
+        if (box.dataset.sig !== html) {
+            box.dataset.sig = html;
+            box.innerHTML = html;
+        }
+    }
+
     // ---------------------------------------------------------------- a mesa mudou
     function onState() {
         const state = bot();
@@ -1452,6 +1561,7 @@ const BT = (function () {
         paintDock();
         paintStart();
         paintBots();
+        paintEnd();
         if (fight && !minimized) paintFight();
         markField();
         showFeed();
