@@ -1,0 +1,148 @@
+"""DRAFT-TELA: paginas do draft (entrada, sala e pagina guardada).
+
+Aqui so se monta pagina: regra, sorteio e segredo de carta sao de draft.service. O estado que vai no
+HTML da sala e o mesmo que vai pelo WebSocket, feito para quem esta pedindo.
+"""
+import json
+import logging
+
+from django.db.models import Q
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views import View
+
+from accounts.views import get_current_player
+
+from . import boosters, service
+from .models import DraftEvent
+
+log = logging.getLogger(__name__)
+
+KIND_ICONS = {
+    'set': 'archive', 'year': 'calendar', 'general': 'globe', 'tribal': 'paw-print', 'cube': 'cube',
+    'pauper': 'coins', 'legends': 'crown',
+}
+SEAT_CHOICES = (2, 3, 4, 5, 6, 7, 8)
+PACK_CHOICES = (3, 4, 5)
+TIME_CHOICES = (
+    {'value': 120, 'label': 'Calmo', 'hint': '2 minutos na primeira carta do pacote'},
+    {'value': 60, 'label': 'Normal', 'hint': '60 segundos na primeira carta do pacote'},
+    {'value': 30, 'label': 'Rápido', 'hint': '30 segundos na primeira carta do pacote'},
+    {'value': 0, 'label': 'Livre', 'hint': 'Sem limite de tempo'},
+)
+LIST_LIMIT = 12
+
+
+def _face(event):
+    """Como o draft aparece (tipo, rotulo, arte), sempre pelo servico para a tela falar uma lingua so."""
+    return service.event_face(event)
+
+
+def _line(event, face):
+    """'Tribal: Elfos e Zumbis', sem dizer duas vezes a mesma coisa (igual a kindLine em draft-common.js)."""
+    kind, label = face.get('kind_label') or 'Draft', '' if event.kind == DraftEvent.PAUPER else face.get('label') or ''
+    return kind if not label else label if label.startswith(kind) else f'{kind}: {label}'
+
+
+def _items(queryset, player):
+    items = []
+    for event in queryset.prefetch_related('places__player')[:LIST_LIMIT]:
+        seats = list(event.places.all())
+        face = _face(event)
+        mine = any(seat.player_id == player.id for seat in seats)
+        room = event.seats - len(seats)
+        if event.status == DraftEvent.WAITING:
+            line = 'Você está na mesa' if mine else 'Sentar' if room > 0 else 'Mesa cheia'
+        elif event.status == DraftEvent.FINISHED:
+            line = 'Ver escolhas'
+        elif mine:
+            line = 'Voltar'
+        else:
+            line = {'drafting': 'Escolhendo', 'building': 'Montando'}.get(event.status, 'Torneio')
+        url = reverse('draft_record' if event.status == DraftEvent.FINISHED else 'draft_room', args=[event.id])
+        items.append({
+            'url': url, 'name': event.name, 'seats': seats, 'line': line, 'icon': KIND_ICONS.get(event.kind, 'cards-three'),
+            'art': face.get('art') or '', 'kind_line': _line(event, face),
+        })
+    return items
+
+
+class DraftHomeView(View):
+    def get(self, request):
+        player = get_current_player(request)
+        events = DraftEvent.objects.all()
+        seated = Q(places__player=player)
+        going = events.filter(status__in=DraftEvent.OPEN)
+        mine_ids = list(going.filter(seated).values_list('id', flat=True))
+        options = boosters.options()
+        kinds = [dict(kind, icon=KIND_ICONS.get(kind['kind'], 'cards-three')) for kind in options.get('kinds', [])]
+        names = [kind['kind'] for kind in kinds]
+        return render(request, 'draft/home.html', {
+            'active_page': 'draft', 'options': options, 'kinds': kinds,
+            'first_kind': 'general' if 'general' in names else names[0] if names else '',
+            'seat_choices': SEAT_CHOICES, 'pack_choices': PACK_CHOICES, 'time_choices': TIME_CHOICES,
+            'mine': _items(going.filter(id__in=mine_ids), player),
+            'open_drafts': _items(events.filter(status=DraftEvent.WAITING).exclude(id__in=mine_ids), player),
+            'running': _items(going.exclude(status=DraftEvent.WAITING).exclude(id__in=mine_ids), player),
+            'finished': _items(events.filter(status=DraftEvent.FINISHED).order_by('-finished_at'), player),
+        })
+
+
+class DraftCreateView(View):
+    def get(self, request):
+        return redirect('draft_home')
+
+    def post(self, request):
+        player = get_current_player(request)
+        try:
+            data = json.loads(request.body or b'{}')
+            if not isinstance(data, dict):
+                raise ValueError
+            numbers = {key: int(data.get(key, default)) for key, default in
+                       (('seats', 4), ('packs', 3), ('pick_seconds', 60), ('best_of', 3))}
+        except (ValueError, TypeError):
+            return JsonResponse({'error': 'Não entendi as opções do draft. Recarregue a página.'}, status=400)
+        if numbers['seats'] not in SEAT_CHOICES or numbers['packs'] not in PACK_CHOICES or numbers['best_of'] not in (1, 3) \
+                or numbers['pick_seconds'] not in [choice['value'] for choice in TIME_CHOICES]:
+            return JsonResponse({'error': 'Alguma opção do draft não vale. Recarregue a página.'}, status=400)
+        config = data.get('config')
+        name = ' '.join(str(data.get('name') or '').split())[:60] or f'Draft de {player.nickname}'
+        try:
+            event = service.create_event(
+                player, name=name, kind=str(data.get('kind') or ''), config=config if isinstance(config, dict) else {},
+                fill_bots=data.get('fill_bots', True) is not False, **numbers)
+        except ValueError as error:
+            return JsonResponse({'error': str(error)}, status=400)
+        return JsonResponse({'url': reverse('draft_room', args=[event.id])})
+
+
+class DraftRoomView(View):
+    def get(self, request, event_id):
+        event = get_object_or_404(DraftEvent, id=event_id)
+        player = get_current_player(request)
+        response = render(request, 'draft/room.html', {
+            'active_page': 'draft', 'event': event,
+            'boot': {'id': str(event.id), 'state': service.state_for(event, player)},
+        })
+        # Voltar pelo navegador tem de pedir o estado de agora, nao mostrar um pacote que ja passou
+        response['Cache-Control'] = 'no-store'
+        return response
+
+
+class DraftRecordView(View):
+    """Pagina guardada. record_for so abre as escolhas dos outros depois que o torneio acaba."""
+
+    def get(self, request, event_id):
+        event = get_object_or_404(DraftEvent, id=event_id)
+        if event.status in (DraftEvent.WAITING, DraftEvent.CANCELLED):
+            return redirect('draft_room', event_id=event.id)
+        player = get_current_player(request)
+        record = service.record_for(event, player)
+        record['mine'] = next((seat['position'] for seat in record['seats'] if str(seat['player_id']) == str(player.id)), None)
+        response = render(request, 'draft/record.html', {
+            'active_page': 'draft', 'event': event, 'record': record, 'head': record['event'], 'kind_line': _line(event, record['event']),
+            'icon_name': KIND_ICONS.get(event.kind, 'cards-three'),
+        })
+        response['Cache-Control'] = 'no-store'
+        return response

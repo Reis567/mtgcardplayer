@@ -20,6 +20,7 @@ UPDATE_FIELDS = [
     'back_face_image_large',
     'oracle_id', 'released_at', 'edhrec_rank', 'commander_legal', 'keywords',
     'price_usd', 'game_changer', 'digital', 'is_variant',
+    'booster', 'collector_number', 'set_type',   # DRAFT
 ]
 
 VARIANT_FRAME_EFFECTS = {'showcase', 'extendedart', 'etched', 'inverted', 'shatteredglass', 'textless'}
@@ -223,6 +224,12 @@ class Command(BaseCommand):
         except Exception as error:  # noqa: BLE001
             self.stdout.write(self.style.WARNING(f'Indices nao remontados ({error}). Rode: manage.py build_card_index'))
 
+        # DRAFT: colecoes, anos, tribos e fichas de draft saem do catalogo novo
+        try:
+            call_command('build_draft_catalog', stdout=self.stdout)
+        except Exception as error:  # noqa: BLE001
+            self.stdout.write(self.style.WARNING(f'Catalogo do draft nao remontado ({error}). Rode: manage.py build_draft_catalog'))
+
     @staticmethod
     def _open(path, mode):
         """Abre o arquivo, descompactando se for gzip (detectado pelo conteudo)."""
@@ -356,6 +363,12 @@ class Command(BaseCommand):
         ):
             in_use.update(pk for pk in queryset.values_list(field, flat=True).distinct() if pk)
 
+        # DRAFT: cartas ja escolhidas e as que ainda estao dentro de pacote
+        from draft.models import DraftPack, DraftPick
+        in_use.update(DraftPick.objects.values_list('card_id', flat=True).distinct())
+        for cards in DraftPack.objects.exclude(cards=[]).values_list('cards', flat=True):
+            in_use.update(pk for _, pk in cards)
+
         removable = [pk for pk in missing if pk not in in_use]
         kept = len(missing) - len(removable)
         for start in range(0, len(removable), 500):
@@ -453,6 +466,10 @@ class Command(BaseCommand):
             game_changer=bool(card_data.get('game_changer')),
             digital=bool(card_data.get('digital')),
             is_variant=_is_variant(card_data),
+            # DRAFT
+            booster=card_data.get('booster'),
+            collector_number=(card_data.get('collector_number') or '')[:12] or None,
+            set_type=(card_data.get('set_type') or '')[:20] or None,
         )
 
         if existing_pk is None:

@@ -59,6 +59,11 @@ class Card(models.Model):
     # chamado tambem ao final do import_cards). Falsa em todas ate a primeira execucao.
     # O indice dela e o card_primary_browse, la embaixo.
     is_primary = models.BooleanField(default=False)
+    # DRAFT: preenchidos pelo import_cards; None ate a primeira importacao depois da migracao.
+    # booster: a impressao sai em pacote de verdade (False = so em deck pronto, caixa, colecionador...).
+    booster = models.BooleanField(null=True, blank=True)
+    collector_number = models.CharField(max_length=12, null=True, blank=True)
+    set_type = models.CharField(max_length=20, null=True, blank=True)
 
     # Back face data (para transform, modal_dfc, flip, etc)
     back_face_name = models.CharField(max_length=255, blank=True, null=True)

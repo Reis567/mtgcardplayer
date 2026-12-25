@@ -1,0 +1,203 @@
+/* DRAFT-TELA: criar um draft. Todo tipo ja comeca com uma escolha boa: o botao de criar vale desde o primeiro segundo. */
+(function () {
+    'use strict';
+    const D = window.Draft, esc = D.esc, icon = D.icon, put = D.put;
+    const form = document.getElementById('draft-new');
+    if (!form) return;
+    const options = JSON.parse(document.getElementById('draft-options').textContent);
+    if (!(options.kinds || []).length || options.ready === false) {
+        // Primeira vez no servidor: o catalogo (colecoes, anos, tribos) ainda esta sendo montado
+        const waiting = document.getElementById('draft-preparing');
+        const look = () => fetch('/draft/api/options/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => r.json())
+            .then(data => { if (data.ready !== false && (data.kinds || []).length) location.reload(); else setTimeout(look, 5000); }).catch(() => setTimeout(look, 8000));
+        form.hidden = true;
+        waiting.hidden = false;
+        setTimeout(look, 4000);
+        return;
+    }
+    const $ = selector => form.querySelector(selector);
+    const sets = options.sets || [], years = (options.years || []).slice().sort((a, b) => a.year - b.year), tribes = options.tribes || [];
+
+    const pick = { sets: sets.length ? [sets[0].code] : [], slot: 0, split: false, search: '', from: 0, to: 0, tribes: [], random: 4, tribeSearch: '' };
+    if (years.length) {
+        const best = years.filter(y => y.year >= 1996 && y.year <= 1999);
+        pick.from = (best[0] || years[0]).year; pick.to = (best[best.length - 1] || years[0]).year;
+    }
+    const kind = () => (form.elements.kind && form.elements.kind.value) || 'general';
+    const kindInfo = () => (options.kinds || []).find(k => k.kind === kind()) || { kind: kind(), label: 'Draft', hint: '' };
+    const packs = () => Number(form.elements.packs.value);
+    const setOf = code => sets.find(s => s.code === code);
+    const tribeOf = key => tribes.find(t => t.key === key);
+    const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const number = n => Number(n || 0).toLocaleString('pt-BR');
+
+    function tile(attr, id, on, art, name, left, right) {
+        return '<button type="button" class="dn-tile" ' + attr + '="' + esc(id) + '" aria-pressed="' + on + '"><span class="dn-tile-art">' + (art ? '<img src="' + esc(UI.art(art)) + '" alt="" loading="lazy" onerror="this.remove()">' : icon('cards-three', 'icon-lg')) +
+            '</span><span class="dn-tile-text"><b>' + esc(name) + '</b><small><span>' + left + '</span><span>' + (right || '') + '</span></small></span></button>';
+    }
+
+    const PANELS = {
+        set: () => '<h2>Qual coleção?</h2><div class="dn-bar"><label class="input-icon">' + icon('magnifying-glass') + '<input type="search" class="input" data-search="sets" placeholder="Nome, código ou ano" aria-label="Buscar coleção" value="' + esc(pick.search) + '"></label></div>' +
+            '<label class="switch" style="margin-bottom:14px"><input type="checkbox" data-split' + (pick.split ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Uma coleção diferente em cada pacote</span></label>' +
+            '<div data-r="slots"></div><div class="dn-tiles" data-r="tiles"></div>',
+        year: () => '<h2>De que época?</h2><div class="dn-bar"><span class="dn-big" data-r="span"></span><span class="muted" data-r="spancount"></span></div>' +
+            '<div class="dn-years" data-r="years"></div><div class="dn-axis"><span>' + (years[0] || {}).year + '</span><span>Toque num ano ou arraste para pegar vários</span><span>' + (years[years.length - 1] || {}).year + '</span></div>' +
+            '<div class="dn-bar">' + ['from', 'to'].map(side => '<label class="row"><b>' + (side === 'from' ? 'De' : 'até') + '</b><select class="select" data-year="' + side + '">' + years.map(y => '<option value="' + y.year + '">' + y.year + '</option>').join('') + '</select></label>').join('') + '</div>' +
+            '<div class="row row-wrap">' + [[1993, 1995, 'Os primeiros anos'], [1996, 1999, 'Fim dos anos 90'], [2000, 2009, 'Anos 2000'], [2010, 2019, 'Anos 2010'], [2020, 2099, 'De 2020 para cá']].map(p => '<button type="button" class="chip" data-span="' + p[0] + '-' + p[1] + '">' + p[2] + '</button>').join('') + '</div>' +
+            '<p class="hint" style="margin-top:14px">Vale o ano em que a carta foi lançada pela primeira vez. Reimpressão não conta.</p>',
+        tribal: () => '<h2>Quais tribos?</h2><div class="dn-bar"><label class="input-icon">' + icon('magnifying-glass') + '<input type="search" class="input" data-search="tribes" placeholder="Elfos, dragões, zumbis" aria-label="Buscar tribo" value="' + esc(pick.tribeSearch) + '"></label>' +
+            '<button type="button" class="btn" data-draw>' + icon('dice-five') + ' Sortear para mim</button></div><p class="muted" data-r="tribeline"></p><div class="dn-tiles" data-r="tiles"></div>',
+        general: () => '<div class="dn-any">' + icon('globe') + '<div><h2>Cartas de toda a história do jogo</h2><p>Cada pacote mistura épocas e coleções, com as cores equilibradas. É só criar.</p></div></div>',
+    };
+    function panel() {
+        const make = PANELS[kind()];
+        const info = kindInfo();
+        put($('[data-r="choice"]'), make ? make() : '<div class="dn-any">' + icon(D.KIND_ICONS[kind()] || 'cards-three') + '<div><h2>' + esc(info.label) + '</h2><p>' + esc(info.hint) + '</p></div></div>');
+        paint();
+    }
+
+    function paint() {
+        const k = kind(), tiles = $('[data-r="tiles"]');
+        const top = tiles ? tiles.scrollTop : 0;
+        if (k === 'set') {
+            if (pick.split) while (pick.sets.length < packs()) pick.sets.push(pick.sets[pick.sets.length - 1]);
+            pick.sets.length = pick.split ? packs() : 1;
+            pick.slot = Math.min(pick.slot, pick.sets.length - 1);
+            put($('[data-r="slots"]'), pick.split ? '<div class="dn-slots">' + pick.sets.map((code, i) => '<button type="button" data-slot="' + i + '" aria-pressed="' + (i === pick.slot) + '">Pacote ' + (i + 1) + ': ' + esc((setOf(code) || {}).name || 'escolher') + '</button>').join('') + '</div>' : '');
+            const words = plain(pick.search).split(/\s+/).filter(Boolean);
+            const found = sets.filter(s => { const hay = plain(s.name + ' ' + s.code + ' ' + s.released); return words.every(w => hay.indexOf(w) !== -1); });
+            put(tiles, found.length ? found.map(s => tile('data-set', s.code, pick.sets[pick.slot] === s.code, s.art, s.name, String(s.released || '').slice(0, 4), number(s.cards) + ' cartas')).join('') : '<p class="muted">Nenhuma coleção com esse nome.</p>');
+        } else if (k === 'year' && years.length) {
+            const top2 = Math.max(...years.map(y => y.cards));
+            const inside = years.filter(y => y.year >= pick.from && y.year <= pick.to);
+            $('[data-r="span"]').textContent = pick.from === pick.to ? pick.from : pick.from + ' a ' + pick.to;
+            $('[data-r="spancount"]').textContent = number(inside.reduce((sum, y) => sum + y.cards, 0)) + ' cartas lançadas';
+            if (!put($('[data-r="years"]'), years.map(y => '<span class="dn-year" data-y="' + y.year + '" title="' + y.year + ': ' + number(y.cards) + ' cartas"><i style="height:' + Math.max(3, Math.round(y.cards / top2 * 100)) + '%"></i></span>').join(''))) { /* ja desenhado */ }
+            form.querySelectorAll('.dn-year').forEach(el => el.classList.toggle('is-on', +el.dataset.y >= pick.from && +el.dataset.y <= pick.to));
+            form.querySelectorAll('[data-year]').forEach(el => { el.value = pick[el.dataset.year]; });
+        } else if (k === 'tribal') {
+            const n = pick.tribes.length;
+            $('[data-r="tribeline"]').textContent = !n ? 'Sem escolher nada, ' + pick.random + ' tribos são sorteadas na hora de criar.' : n === 1 ? '1 escolhida. Marque pelo menos mais uma.' : n + ' escolhidas, de até 8.';
+            const word = plain(pick.tribeSearch);
+            const found = tribes.filter(t => plain(t.label + ' ' + t.key).indexOf(word) !== -1);
+            put(tiles, found.length ? found.map(t => tile('data-tribe', t.key, pick.tribes.indexOf(t.key) !== -1, t.art, t.label, number(t.cards) + ' cartas', UI.pips(t.colors))).join('') : '<p class="muted">Nenhuma tribo com esse nome.</p>');
+        }
+        if (tiles) tiles.scrollTop = top;
+        summary();
+    }
+
+    function config() {
+        const k = kind();
+        if (k === 'set') return { sets: pick.sets.slice() };
+        if (k === 'year') return { from: pick.from, to: pick.to };
+        if (k === 'tribal') return pick.tribes.length ? { tribes: pick.tribes.slice() } : { random: pick.random };
+        return {};
+    }
+    function label() {
+        const k = kind();
+        if (k === 'set') return pick.sets.filter((c, i, all) => all.indexOf(c) === i).map(c => (setOf(c) || {}).name || '').join(', ');
+        if (k === 'year') return pick.from === pick.to ? String(pick.from) : pick.from + ' a ' + pick.to;
+        if (k === 'tribal') return pick.tribes.length ? pick.tribes.map(t => (tribeOf(t) || {}).label).join(', ') : 'Tribos sorteadas';
+        return k === 'general' ? 'Toda a história' : kindInfo().label;
+    }
+    function art() {
+        const k = kind();
+        const from = k === 'set' ? setOf(pick.sets[0]) : k === 'tribal' && pick.tribes.length ? tribeOf(pick.tribes[0]) : null;
+        return from && from.art ? UI.art(from.art) : '';
+    }
+    function problem() {
+        const k = kind();
+        if (k === 'set' && !pick.sets[0]) return 'Escolha uma coleção.';
+        if (k === 'tribal' && pick.tribes.length === 1) return 'Escolha pelo menos duas tribos.';
+        const most = options.cube && options.cube.max_seats;
+        if (k === 'cube' && most && Number(form.elements.seats.value) > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
+        return '';
+    }
+    function summary() {
+        put($('[data-r="pack"]'), '<div class="dpack"><div class="dpack-top"></div><div class="dpack-body">' + (art() ? '<img src="' + esc(art()) + '" alt="">' : '<span class="dpack-mark">' + icon(D.KIND_ICONS[kind()] || 'cards-three') + '</span>') +
+            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + packs() + ' pacotes</div></div>');
+        put($('[data-r="problem"]'), problem() ? '<p class="small muted m0">' + problem() + '</p>' : '');
+        $('[type="submit"]').disabled = !!problem();
+    }
+
+    form.addEventListener('change', event => {
+        const el = event.target;
+        if (el.name === 'kind') panel();
+        else if (el.matches('[data-split]')) { pick.split = el.checked; pick.slot = 0; paint(); }
+        else if (el.dataset.year) { pick[el.dataset.year] = Number(el.value); if (pick.from > pick.to) { if (el.dataset.year === 'from') pick.to = pick.from; else pick.from = pick.to; } paint(); }
+        else paint();
+    });
+    form.addEventListener('input', event => {
+        const el = event.target;
+        if (el.dataset.search === 'sets') { pick.search = el.value; paint(); }
+        if (el.dataset.search === 'tribes') { pick.tribeSearch = el.value; paint(); }
+    });
+    form.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches('[data-search]')) event.preventDefault(); });
+    form.addEventListener('click', event => {
+        const el = event.target.closest('[data-set],[data-slot],[data-tribe],[data-draw],[data-span]');
+        if (!el) return;
+        const d = el.dataset;
+        if (d.set) { pick.sets[pick.slot] = d.set; if (pick.split && pick.slot < pick.sets.length - 1) pick.slot++; }
+        else if (d.slot) pick.slot = Number(d.slot);
+        else if (d.tribe) {
+            const at = pick.tribes.indexOf(d.tribe);
+            if (at !== -1) pick.tribes.splice(at, 1);
+            else if (pick.tribes.length >= 8) { UI.toast('São no máximo 8 tribos.', 'info'); return; }
+            else pick.tribes.push(d.tribe);
+        } else if (d.span) {
+            const span = d.span.split('-').map(Number);
+            const inside = years.filter(y => y.year >= span[0] && y.year <= span[1]);
+            if (inside.length) { pick.from = inside[0].year; pick.to = inside[inside.length - 1].year; }
+        } else {
+            const bag = tribes.slice();
+            pick.tribes = [];
+            while (bag.length && pick.tribes.length < pick.random) pick.tribes.push(bag.splice(Math.floor(Math.random() * bag.length), 1)[0].key);
+            pick.tribeSearch = '';
+            $('[data-search="tribes"]').value = '';
+            // As sorteadas primeiro, para dar para ver quem saiu
+            tribes.sort((a, b) => (pick.tribes.indexOf(b.key) !== -1) - (pick.tribes.indexOf(a.key) !== -1));
+            $('[data-r="tiles"]').scrollTop = 0;
+        }
+        paint();
+    });
+
+    // Linha do tempo: toque escolhe um ano, arrastar pega a faixa
+    let start = 0;
+    const yearAt = x => {
+        const host = $('.dn-years');
+        if (!host) return 0;
+        const r = host.getBoundingClientRect();
+        return years[Math.max(0, Math.min(years.length - 1, Math.floor((x - r.left) / r.width * years.length)))].year;
+    };
+    form.addEventListener('pointerdown', event => { if (!event.target.closest('.dn-years')) return; event.preventDefault(); start = yearAt(event.clientX); pick.from = pick.to = start; paint(); });
+    window.addEventListener('pointermove', event => { if (!start) return; const y = yearAt(event.clientX); pick.from = Math.min(start, y); pick.to = Math.max(start, y); paint(); });
+    ['pointerup', 'pointercancel'].forEach(name => window.addEventListener(name, () => { start = 0; }));
+
+    let busy = false;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (busy || problem()) return;
+        busy = true;
+        const button = $('[type="submit"]'), before = button.innerHTML;
+        button.disabled = true;
+        button.innerHTML = icon('circle-notch', 'icon-spin') + ' Preparando a mesa';
+        const f = form.elements;
+        fetch(form.action, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({
+                name: f.name.value, kind: kind(), config: config(), seats: Number(f.seats.value), packs: packs(),
+                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked,
+            }),
+        }).then(r => r.json().catch(() => ({}))).then(data => {
+            if (data.url) { location.href = data.url; return; }
+            throw new Error(data.error || 'Não deu para criar o draft agora. Tente de novo.');
+        }).catch(error => {
+            busy = false;
+            button.innerHTML = before;
+            button.disabled = false;
+            UI.toast(error instanceof TypeError ? 'Sem conexão agora. Tente de novo em instantes.' : error.message, 'error', 4500);
+        });
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+    panel();
+})();
