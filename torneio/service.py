@@ -119,6 +119,7 @@ def standings(tournament):
     rows = suico.standings(sorted(entrants, key=lambda pk: entrants[pk].position), history(tournament))
     for row in rows:
         row['entrant'] = entrants[row['id']]
+        row['position'], row['place'] = row['entrant'].position, row['rank']      # nomes que a pagina do draft le
     return rows
 
 

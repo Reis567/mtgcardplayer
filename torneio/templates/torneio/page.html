@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}{{ tournament.name }} - New XMagé{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/torneio.css' %}">{% endblock %}
+{% block content %}
+{# TORNEIO: a pagina inteira e desenhada por static/js/torneio.js a partir do estado #}
+<main class="page tn" id="torneio" data-id="{{ tournament.id }}">
+    <noscript><p class="notice">{% icon 'warning' %} Ligue o JavaScript para acompanhar o torneio.</p></noscript>
+</main>
+{% csrf_token %}
+{{ state|json_script:"tnState" }}
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/torneio.js' %}"></script>{% endblock %}

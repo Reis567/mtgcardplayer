@@ -27,19 +27,19 @@ def tournament_list(request):
         t.mine = next((e for e in t.people if e.player_id == player.id), None)
     return render(request, 'torneio/list.html', {
         'live': [t for t in rows if t.status == 'active'], 'done': [t for t in rows if t.status == 'finished'],
-        'active_page': 'torneios'})
+        'active_page': 'tournaments'})
 
 
 @require_GET
 def tournament_page(request, tournament_id):
     t = _find(tournament_id)
     if t is None:
-        return render(request, 'torneio/gone.html', {'active_page': 'torneios'}, status=404)
+        return render(request, 'torneio/gone.html', {'active_page': 'tournaments'}, status=404)
     if t.status == 'active':
         service.sync(t.id)       # quem abre a pagina ja encontra tudo em dia, mesmo com o relogio parado
         t = _find(tournament_id)
     return render(request, 'torneio/page.html', {
-        'tournament': t, 'state': state_for(t, get_current_player(request)), 'active_page': 'torneios'})
+        'tournament': t, 'state': state_for(t, get_current_player(request)), 'active_page': 'tournaments'})
 
 
 @require_GET
