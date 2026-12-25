@@ -189,6 +189,32 @@ def commander_loss(game_id, seat):
     return name, int(worst[1])
 
 
+RULE_LOSS = {
+    'commander': 'recebeu 21 de dano de um comandante',
+    'poison': 'chegou a 10 marcadores de veneno',
+    'library': 'não tem mais cartas na biblioteca',
+}
+
+
+def rule_out(actor, game_id, seat, nickname, kind, inner=True, commander=''):
+    """Um jogador perdeu pela regra (21 de dano de um comandante, 10 de veneno, comprar sem biblioteca).
+
+    Bot ou humano, o caminho e um so: a mesma linha no registro ("Fulano ... e perdeu", com `rule_loss` e
+    `loser` nos dados, que o resumo da partida le como motivo da eliminacao) e a saida pelo mesmo ponto da
+    vida a zero (fora da partida, fim de jogo se so sobrou um). Ninguem "concede". Com `inner` isso nao
+    ganha entrada propria no desfazer nem limpa a pilha: o desfazer do humano volta o golpe que levou ali.
+    Devolve False se o jogador ja estava fora."""
+    from game.models import GamePlayer
+    if not GamePlayer.objects.filter(game_id=game_id, seat_position=seat, is_alive=True).exists():
+        return False
+    data = {'bot': True, 'seat': actor.seat, 'loser': seat, 'rule_loss': kind}
+    if commander:
+        data['commander'] = commander
+    actor.say('%s %s e perdeu' % (nickname, RULE_LOSS[kind]), 'manual', data, inner=inner)
+    actor.ok('bot_tap', {'object_ids': [], 'lose': seat}, inner=inner)
+    return True
+
+
 def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inner=False, adjusted=False):
     """Faz a conta e aplica na mesa. `mover` e o Actor de um bot (pode mexer em qualquer carta).
 
@@ -236,10 +262,10 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
     rows = summary['rows']
     summary.update(id='r' + uuid.uuid4().hex[:10], turn=game.turn_number, dead_bot=dead_bot, dead_human=dead_human,
                    adjusted=bool(adjusted), forced=bool(forced))
-    # Regra do Commander, igual para todo mundo: 21 de dano de um mesmo comandante e derrota. O bot sai
-    # no passo seguinte (turn.settle_losses); o humano sai aqui, e o desfazer devolve.
+    # Regra do Commander, igual para todo mundo: 21 de dano de um mesmo comandante e derrota. Bot ou
+    # humano, o defensor sai aqui, dentro do proprio combate: o desfazer de quem atacou ou bloqueou devolve.
     lost = None
-    if not defender.is_bot and defender.alive and outcome.commander_damage:
+    if defender.alive and outcome.commander_damage:
         lost = commander_loss(game_id, defender_seat)
     summary['commander_loss'] = bool(lost)
 
@@ -281,10 +307,7 @@ def settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inne
             state['last'] = summary
     S.change(game_id, store)
     if lost:
-        # A mesma linha de quando e o bot que perde assim (turn.settle_losses)
-        mover.say('%s recebeu 21 de dano de um comandante e perdeu' % defender.nickname, 'manual',
-                  {'bot': True, 'seat': mover.seat, 'loser': defender_seat, 'rule_loss': 'commander'}, inner=inner)
-        mover.ok('bot_tap', {'object_ids': [], 'lose': defender_seat}, inner=inner)
+        rule_out(mover, game_id, defender_seat, defender.nickname, 'commander', inner=inner, commander=lost[0])
     return summary
 
 

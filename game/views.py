@@ -517,6 +517,7 @@ class GameCloseView(View):
 
 
 EXIT_CAUSES = {'concede': 'Concedeu', 'life': 'Vida zerada', 'commander': 'Dano de comandante'}
+EXIT_CAUSES.update({'poison': '10 marcadores de veneno', 'library': 'Biblioteca vazia'})   # BOT: derrotas pela regra
 
 # (chave em stats.build_summary, rotulo, explicacao)
 NUMBER_ROWS = [
