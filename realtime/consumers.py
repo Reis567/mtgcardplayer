@@ -939,7 +939,7 @@ _autopay_keys = {}
 #   bot_preview, bot_bury                 do humano: conta do combate sem mexer na mesa; mover as mortas
 BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 # Escolhas do humano sobre os bots: nao voltam com o desfazer
-BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started')
+BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'counter')   # BOT cerebro: 'counter' = os bots podem anular
 
 
 def bot_public_state(game, table, players):
@@ -996,6 +996,56 @@ def bot_end_of_turn(game):
             game.refresh_from_db()
     except Exception:
         log.exception('falha no fim de turno dos bots da partida %s', game.id)
+
+
+def bot_before_action(consumer, action, data):
+    """BOT cerebro: antes de uma jogada de humano numa partida com bots. Guarda o retrato da mesa (para os
+    gatilhos das permanentes dos bots) e de onde a carta sai (para a anulacao). None se nao ha o que olhar."""
+    try:
+        from engine.bot import instant, runner
+        if action not in instant.HUMAN_WATCHED or consumer.seat is None or getattr(consumer, 'is_bot_actor', False):
+            return None
+        if str(consumer.game_id) in runner._no_bots:
+            return None
+        return instant.human_before(consumer.game_id, consumer.seat, action, data)
+    except Exception:
+        log.exception('falha antes da jogada "%s" na partida %s (bots)', action, consumer.game_id)
+        return None
+
+
+def bot_after_action(held, result):
+    """BOT cerebro: depois da jogada do humano, por dentro dela (volta junto no desfazer): um bot pode anular
+    a carta que ele conjurou, e os gatilhos das permanentes dos bots resolvem. Nunca desfaz a jogada."""
+    if held is None:
+        return
+    try:
+        from engine.bot import instant
+        instant.human_after(held, result)
+    except Exception:
+        log.exception('falha depois de uma jogada na partida %s (bots)', held.get('game_id'))
+
+
+def bot_close_action(held):
+    """BOT cerebro: fecha o retrato aberto por bot_before_action (sempre, mesmo se a jogada falhou)."""
+    if held is None:
+        return
+    try:
+        from engine.bot import instant
+        instant.human_close(held)
+    except Exception:
+        log.exception('falha ao fechar o retrato da partida %s (bots)', held.get('game_id'))
+
+
+def bot_forget_undone(game_id, since):
+    """BOT cerebro: o desfazer voltou a mesa; as linhas dos bots escritas de la para ca saem do feed da tela
+    (a pendencia "para voce aplicar" de uma jogada desfeita nao pode ficar). No registro geral elas ficam."""
+    if since is None:
+        return
+    from game.models import GameAction
+    for row in GameAction.objects.filter(game_id=game_id, data__bot=True, timestamp__gte=since):
+        if not row.data.get('control'):
+            row.data['undone'] = True
+            row.save(update_fields=['data'])
 
 
 def bot_kick(game_id):
@@ -1953,8 +2003,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     and action not in AUTOPAY_UNDO_ALONE   # AUTOPAY: cada pagamento tem a sua entrada
                 )
                 snap = take_snapshot(game_key) if action in UNDOABLE and self.seat is not None and not merge else None
+                clock = timezone.now()   # BOT cerebro: as linhas dos bots daqui em diante somem se esta jogada for desfeita
                 assist_held = self._assistentes_before(action, data)   # ASSISTENTES: lembretes de gatilho
-                result = self._execute_game_action(action, data)
+                bot_held = bot_before_action(self, action, data)   # BOT cerebro: gatilhos e anulacao dos bots
+                try:
+                    result = self._execute_game_action(action, data)
+                    bot_after_action(bot_held, result)   # BOT cerebro
+                finally:
+                    bot_close_action(bot_held)   # BOT cerebro
                 self._assistentes_after(action, data, result, assist_held)   # ASSISTENTES
                 done = isinstance(result, dict) and result.get('success')
                 if done and action in UNDOABLE and self.seat is not None:
@@ -1963,7 +2019,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         stack[-1]['label'] = UNDOABLE[action] + ' (várias)'
                     elif snap is not None:
                         stack = _undo.setdefault(game_key, [])
-                        stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now})
+                        stack.append({'seat': self.seat, 'action': action, 'label': UNDOABLE[action], 'snap': snap, 'at': now,
+                                      'clock': clock})
                         del stack[:-UNDO_DEPTH]
                 elif done and action in UNDO_BARRIERS:
                     _undo.pop(game_key, None)
@@ -2007,6 +2064,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         with _table_lock(self.game_id):
             current = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
             restore_snapshot(game_key, entry['snap'])
+            bot_forget_undone(self.game_id, entry.get('clock'))   # BOT cerebro
             game = Game.objects.get(id=self.game_id)
             if 'stacks' in current:
                 # As pilhas sao arrumacao de cada jogador: ficam como estao agora

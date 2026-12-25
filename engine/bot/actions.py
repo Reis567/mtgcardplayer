@@ -20,7 +20,7 @@ BOT_ONLY = frozenset(['bot_say', 'bot_tap'])
 HUMAN = frozenset(['bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 ACTIONS = BOT_ONLY | HUMAN
 LOG_KINDS = frozenset(['manual', 'cast_spell', 'attack', 'block', 'damage', 'concede'])
-FEED_SIZE = 14
+FEED_SIZE = 40          # pedido da bot-tela: quem recarrega no meio da rodada ve a rodada inteira
 
 
 def refuse(error, code='bot'):
@@ -113,6 +113,13 @@ def control(consumer, data, game, game_player, state):
             return refuse('Ritmo desconhecido.')
         S.change(game.id, lambda saved: saved.update(speed=speed))
         return {'success': True}
+    if op == 'counter':
+        # CEREBRO: liga ou desliga a anulacao dos bots no meio da partida (nao volta com o desfazer)
+        allowed = bool(data.get('on'))
+        if (state.get('counter') is not False) != allowed:
+            S.change(game.id, lambda saved: saved.update(counter=allowed))
+            log('%s %s' % (nick, 'deixou os bots anularem mágicas' if allowed else 'proibiu os bots de anular mágicas'))
+        return {'success': True}
     if op == 'pass':
         # Forcar o bot da vez a passar: larga o que estiver fazendo (ate um ataque esperando bloqueio)
         seat = game.active_player_seat
@@ -202,19 +209,27 @@ def public_state(game, table, players):
         logging.getLogger('engine.bot').exception('falha ao montar as criaturas da partida %s', game.id)
         units = {}
     feed = []
-    for row in GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE]:
+    rows = GameAction.objects.filter(game=game, data__bot=True).order_by('-timestamp')[:FEED_SIZE + 20]
+    rows = [row for row in rows if not (isinstance(row.data, dict) and row.data.get('undone'))][:FEED_SIZE]     # CEREBRO
+    for row in rows:
         data = row.data if isinstance(row.data, dict) else {}
         feed.append({
             'id': str(row.id), 'text': row.display_text, 'turn': row.turn_number, 'seat': data.get('seat'),
-            'card': data.get('card') or '', 'image': data.get('image') or '',
+            'card': data.get('card') or '', 'image': data.get('image') or '', 'card_id': data.get('card_id') or '',
             'marks': data.get('marks') or [], 'todo': data.get('todo') or [], 'unread': data.get('unread') or [],
             'problem': bool(data.get('problem')), 'control': data.get('control') or '',
+            # CEREBRO: anulacao ({by, with, spell, spell_id, spell_image, spell_seat, to}), gatilho de permanente
+            # ({applied, event, text} ou {applied: False[, capped]}) e magica do bot que outro bot anulou
+            'counter': data.get('counter') if isinstance(data.get('counter'), dict) else None,
+            'trigger': data.get('trigger') if isinstance(data.get('trigger'), dict) else None,
+            'countered': bool(data.get('countered')),
         })
     last = state.get('last') if isinstance(state.get('last'), dict) else None
     return {'bot': {
         'seats': seats,
         'started': started,
         'paused': bool(state.get('paused')),
+        'counter': state.get('counter') is not False,      # CEREBRO: os bots (Bom e Hard) podem anular
         'speed': state.get('speed') if state.get('speed') in S.SPEEDS else 'normal',
         'combat': combat,
         'last': last,

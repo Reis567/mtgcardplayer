@@ -111,6 +111,9 @@ class Table:
     graveyard: list = field(default_factory=list)
     state: dict = field(default_factory=dict)      # table_state['bot']
     hand_has_play: bool = False                    # ha carta na mao que a mana do turno paga (quem preenche e turn.py)
+    cards: dict = field(default_factory=dict)      # cartas ja carregadas (id -> Card), para montar outras zonas
+    seat_of: dict = field(default_factory=dict)    # id do GamePlayer -> assento
+    _library: list = None                          # a propria biblioteca, lida so quando uma carta manda procurar nela
 
     @property
     def turn_of_mine(self):
@@ -321,7 +324,7 @@ def read_table(game, me=None, cards=None):
         perm.fresh = perm.id in fresh.get(str(perm.seat), ())
 
     table = Table(game=game, turn=game.turn_number, phase=game.current_phase, active_seat=game.active_player_seat,
-                  seats=seats, field=field_perms, me=me, state=state)
+                  seats=seats, field=field_perms, me=me, state=state, cards=cards, seat_of=seat_of)
     for obj in mine:
         perm = make(obj)
         perm.seat = me
@@ -332,6 +335,103 @@ def read_table(game, me=None, cards=None):
         else:
             table.graveyard.append(perm)
     return table
+
+
+def filter_match(flt, perm, me=None):
+    """A permanente passa nas condicoes do filtro (tipo, quem controla, poder, valor de mana, cor, subtipo...)?
+
+    Nao olha regra de alvo (resistencia a magia, manto) nem indestrutivel: isso e de quem mira ou destroi."""
+    if flt is None:
+        return True
+    mine = perm.seat == me
+    if flt.controller == 'opp' and mine:
+        return False
+    if flt.controller == 'you' and not mine:
+        return False
+    types = {'creature'} if perm.face_down else set(perm.info.types)
+    if flt.types and not (set(flt.types) & types):
+        return False
+    if any(word in types for word in flt.exclude):
+        return False
+    if 'token' in flt.exclude and perm.is_token:
+        return False
+    if flt.combat:
+        return False      # o bot aplica fora do combate: ninguem esta atacando ou bloqueando
+    if flt.flying and not perm.has('flying'):
+        return False
+    if flt.power_min is not None and not (perm.is_creature and perm.power >= flt.power_min):
+        return False
+    if flt.power_max is not None and not (perm.is_creature and perm.power <= flt.power_max):
+        return False
+    if flt.toughness_max is not None and not (perm.is_creature and perm.toughness <= flt.toughness_max):
+        return False
+    if (flt.power_min is not None or flt.power_max is not None) and 'power' in perm.unknown:
+        return False      # poder que o bot nao sabe calcular: nao afirma que passa
+    if flt.toughness_max is not None and 'toughness' in perm.unknown:
+        return False
+    cmc = 0 if perm.is_token or perm.face_down else perm.info.cmc
+    if flt.mv_max is not None and cmc > flt.mv_max:
+        return False
+    if flt.mv_min is not None and cmc < flt.mv_min:
+        return False
+    if flt.tapped is not None and perm.tapped != flt.tapped:
+        return False
+    if flt.not_colors and set(flt.not_colors) & set(perm.colors or ''):
+        return False
+    if flt.colors and not (set(flt.colors) & set(perm.colors or '')):
+        return False
+    if flt.legendary is not None and ('legendary' in types) != flt.legendary:
+        return False
+    if flt.subtypes and (perm.face_down or not (set(flt.subtypes) & set(perm.info.subtypes))):
+        return False
+    return True
+
+
+def zone_cards(view, objects, seat=None):
+    """Perm (so com o que a carta diz) de objetos fora do campo: biblioteca, cemiterio. Na ordem recebida."""
+    from realtime.consumers import cached_cards
+    seat = view.me if seat is None else seat
+    missing = [obj.card_id for obj in objects if obj.card_id and obj.card_id not in view.cards]
+    if missing:
+        view.cards.update(cached_cards(missing))
+    found = []
+    for obj in objects:
+        card = view.cards.get(obj.card_id) if obj.card_id else None
+        if card is None:
+            continue
+        info = info_of(obj, card)
+        found.append(Perm(id=str(obj.id), name=info.name, info=info, seat=seat, owner_seat=seat, zone=obj.zone,
+                          is_commander=bool(obj.is_commander), power=info.power, toughness=info.toughness,
+                          keywords=info.keywords, image=card.image_small or '', card_id=obj.card_id, colors=info.colors))
+    return found
+
+
+def library_cards(view):
+    """A biblioteca do proprio bot, do topo para o fundo. So e lida quando uma carta dele manda procurar ou
+    olhar o topo; a ordem so pode ser usada por quem olha o topo (scry), nunca para escolher o que buscar."""
+    if view._library is None:
+        from game.models import GameObject
+        gp = view.seats[view.me].gp
+        view._library = zone_cards(view, list(GameObject.objects.filter(
+            game=view.game, owner=gp, zone='library').order_by('zone_position')))
+    return view._library
+
+
+def count_value(view, seat, spec):
+    """Quanto vale agora uma contagem lida por cards.count_spec (ou 'max_power'), para o assento."""
+    if not spec:
+        return 0
+    kind, arg, plus = spec
+    if kind == 'max_power':
+        return max((perm.power for perm in view.creatures(seat) if 'power' not in perm.unknown), default=0) + plus
+    if kind == 'hand':
+        return (view.seats[seat].hand_count if seat in view.seats else 0) + plus
+    if kind in ('control', 'field'):
+        return sum(1 for perm in view.field if not perm.face_down and (kind == 'field' or perm.seat == seat)
+                   and (arg == 'permanent' or arg in perm.info.types or arg in perm.info.subtypes)) + plus
+    if kind == 'grave' and seat == view.me:
+        return sum(1 for card in view.graveyard if not arg or arg in card.info.types) + plus
+    return 0
 
 
 def count_of(field_perms, seat, what):
