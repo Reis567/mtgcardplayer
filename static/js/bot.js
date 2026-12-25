@@ -24,10 +24,10 @@ const BT = (function () {
     const KW_TEXT = Object.keys(KW_NAMES).filter(key => key !== 'unblockable' && key !== 'cant_block');
     const KW_OTHER = /^(ward|protection|hexproof|shroud|flash|changeling|devoid)\b/;
     const LEVEL_NOTES = {
-        noob: 'Joga quase ao acaso, esquece de atacar e bloqueia mal.',
+        noob: 'Joga quase ao acaso, esquece de atacar e bloqueia mal, mas sempre faz alguma coisa no turno.',
         medio: 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
-        bom: 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave.',
-        hard: 'Tudo do Bom, mais busca da melhor sequência do turno, combates simulados, checagem de letal e relógio da corrida.',
+        bom: 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave e responde fora da vez dele (remoção no seu ataque, truque de combate).',
+        hard: 'Tudo do Bom, mais: melhor sequência do turno pensando na mana do turno seguinte, combates simulados, letal em dois ataques e relógio da corrida. Em mesa cheia mira em quem pode matá-lo, guarda a remoção única para o comandante e segura a limpa-mesa quando está na frente.',
     };
     const STAGES = {
         start: 'começando o turno', main1: 'jogando cartas', attack: 'decidindo o ataque', combat: 'decidindo o ataque',
@@ -165,6 +165,9 @@ const BT = (function () {
                 commander: !!sent.is_commander, token: !!sent.is_token,
                 image: sent.image || (card && card.image_small) || '', big: (card && (card.image_normal || card.image_small)) || sent.image || '',
                 exact: true,
+                // BOT-17: poder/resistencia que o texto da carta define e a mesa nao sabe calcular. Os numeros
+                // sao palpite; enquanto o lapis nao disser o valor, a conta nao da a criatura por morta por dano.
+                ptUnknown: Array.isArray(sent.pt_unknown) ? sent.pt_unknown.slice() : [], ptNote: String(sent.pt_note || ''),
             };
         }
         if (!card) return null;
@@ -195,7 +198,7 @@ const BT = (function () {
     function adjusted(unit, pt) {
         const changed = pt && pt[unit.id];
         if (!changed) return unit;
-        return Object.assign({}, unit, { power: changed[0], toughness: changed[1], adjusted: true });
+        return Object.assign({}, unit, { power: changed[0], toughness: changed[1], adjusted: true, ptUnknown: [], ptNote: '' });
     }
 
     // Por que este bloqueio nao vale pelas palavras-chave ('' = vale). Igual a combat.block_problem.
@@ -264,8 +267,10 @@ const BT = (function () {
                 if (!out.killedBy[target.id]) out.killedBy[target.id] = source.name;
             });
             [...alive.values()].forEach(unit => {
-                let dead = unit.toughness <= 0;
-                if (!dead && !unit.kw.has('indestructible')) dead = (out.marked[unit.id] || 0) >= unit.toughness || touched.has(unit.id);
+                // (igual a combat.py: resistencia que so o texto define nao morre por dano na conta, so por toque mortifero)
+                const guess = (unit.ptUnknown || []).includes('toughness');
+                let dead = unit.toughness <= 0 && !guess;
+                if (!dead && !unit.kw.has('indestructible')) dead = ((out.marked[unit.id] || 0) >= unit.toughness && !guess) || touched.has(unit.id);
                 if (dead) {
                     out.dead.add(unit.id);
                     alive.delete(unit.id);
@@ -288,8 +293,21 @@ const BT = (function () {
         return names.map(name => `<i class="bt-kw">${esc(name)}</i>`).join('');
     }
 
+    // O "?" marca o numero que e palpite (asterisco na carta que a mesa nao sabe calcular)
     function ptHtml(unit) {
-        return `<b class="bt-pt${unit.adjusted ? ' is-adjusted' : ''}">${Number(unit.power)}/${Number(unit.toughness)}</b>`;
+        const unknown = unit.ptUnknown || unit.pt_unknown || [];
+        const mark = stat => (unknown.includes(stat) ? '<i>?</i>' : '');
+        return `<b class="bt-pt${unit.adjusted ? ' is-adjusted' : ''}${unknown.length ? ' is-guess' : ''}"${unknown.length ? ` title="${esc(unit.ptNote || unit.pt_note || 'depende do texto da carta')}"` : ''}>${Number(unit.power)}${mark('power')}/${Number(unit.toughness)}${mark('toughness')}</b>`;
+    }
+
+    function ptNoteHtml(unit) {
+        return unit.ptNote ? `<small class="bt-ptnote">${UI.icon('warning')}<span>${esc(unit.ptNote)}</span></small>` : '';
+    }
+
+    // Abre o lapis na primeira criatura com P/R que depende do texto (e ali que o jogador precisa mexer)
+    function firstGuess(list) {
+        const unit = list.find(item => item && item.ptNote);
+        return unit ? unit.id : null;
     }
 
     function avatarHtml(player, size) {
@@ -1099,6 +1117,7 @@ const BT = (function () {
         return `<div class="bt-edit" data-id="${esc(unit.id)}">
             <span>Poder</span>${stepper('p', unit.power, unit.power > 0)}
             <span>Resistência</span>${stepper('t', unit.toughness, unit.toughness > -99)}
+            ${base && base.ptNote && !unit.adjusted ? `<button type="button" class="bt-mini is-wide" data-act="pt-keep" data-id="${esc(unit.id)}" title="O número mostrado é palpite: se ele está certo, confirme e a conta passa a valer para esta criatura">${UI.icon('check')}Vale ${Number(unit.power)}/${Number(unit.toughness)}</button>` : ''}
             ${unit.adjusted ? `<button type="button" class="bt-mini is-wide" data-act="pt-reset" data-id="${esc(unit.id)}" title="Voltar para ${Number(base.power)}/${Number(base.toughness)}">${UI.icon('arrow-counter-clockwise')}</button>` : ''}
         </div>`;
     }
@@ -1116,7 +1135,8 @@ const BT = (function () {
         if (!base) return;
         const now = fight.pt[id] || [base.power, base.toughness];
         const next = [which === 'p' ? Math.max(0, Math.min(99, now[0] + step)) : now[0], which === 't' ? Math.max(-9, Math.min(99, now[1] + step)) : now[1]];
-        if (next[0] === base.power && next[1] === base.toughness) delete fight.pt[id];
+        // (criatura com P/R de palpite: por o numero no lapis, mesmo igual, e o que tira a marca)
+        if (next[0] === base.power && next[1] === base.toughness && !base.ptNote) delete fight.pt[id];
         else fight.pt[id] = next;
     }
 
@@ -1128,8 +1148,9 @@ const BT = (function () {
             <div class="bt-unit-tx">
                 <b>${unit.commander ? UI.icon('crown') : ''}${esc(unit.name)}</b>
                 <span class="bt-kws">${kwHtml(unit) || '<i class="bt-kw is-none">sem palavra-chave de combate</i>'}</span>
+                ${ptNoteHtml(unit)}
             </div>
-            <button type="button" class="bt-ptbtn${editing ? ' is-on' : ''}" data-act="edit" data-id="${esc(unit.id)}" title="Poder/resistência. Clique para ajustar à mão (efeitos que a mesa não conhece).">${ptHtml(unit)}${UI.icon('pencil-simple')}</button>
+            <button type="button" class="bt-ptbtn${editing ? ' is-on' : ''}${unit.ptNote ? ' is-guess' : ''}" data-act="edit" data-id="${esc(unit.id)}" title="${unit.ptNote ? esc('O número é palpite (' + unit.ptNote.split(':')[0] + '). Clique e ponha o valor certo.') : 'Poder/resistência. Clique para ajustar à mão (efeitos que a mesa não conhece).'}">${ptHtml(unit)}${UI.icon('pencil-simple')}</button>
             ${options.side || ''}
         </div>${editing ? ptEditor(unit, base) : ''}`;
     }
@@ -1151,7 +1172,7 @@ const BT = (function () {
         creaturesOf(mySeat).forEach(unit => { units[unit.id] = unit; });
         const blocks = {};
         combat.attackers.forEach(item => { blocks[item.id] = []; });
-        openFight('block', { combat, units, blocks, picking: null, editing: null });
+        openFight('block', { combat, units, blocks, picking: null, editing: firstGuess(combat.attackers.map(item => units[item.id])) });
     }
 
     function blockView() {
@@ -1217,7 +1238,7 @@ const BT = (function () {
                     + (lost.length ? `<span class="bt-verdict is-bad">${UI.icon('skull')}você perde ${esc(lost.join(', '))}</span>` : `<span class="bt-verdict is-good">${UI.icon('shield-check')}seus bloqueadores sobrevivem</span>`)
                     + (through ? `<span class="bt-verdict is-bad">${UI.icon('sword')}atropela: passam <b>${through}</b></span>` : '');
             }
-            const chips = group.map(blocker => `<span class="bt-chip">${picHtml(blocker, 'is-mini')}<span>${esc(blocker.name)} ${ptHtml(blocker)}</span><button type="button" class="bt-chip-x" data-act="unblock" data-atk="${esc(attacker.id)}" data-id="${esc(blocker.id)}" aria-label="Tirar ${esc(blocker.name)} do bloqueio">${UI.icon('x')}</button></span>`).join('');
+            const chips = group.map(blocker => `<span class="bt-chip">${picHtml(blocker, 'is-mini')}<span>${esc(blocker.name)} ${ptHtml(blocker)}</span>${blocker.ptNote || blocker.adjusted ? `<button type="button" class="bt-chip-x is-edit${fight.editing === blocker.id ? ' is-on' : ''}" data-act="edit" data-id="${esc(blocker.id)}" aria-label="Ajustar poder/resistência de ${esc(blocker.name)}" title="Ajustar poder/resistência à mão">${UI.icon('pencil-simple')}</button>` : ''}<button type="button" class="bt-chip-x" data-act="unblock" data-atk="${esc(attacker.id)}" data-id="${esc(blocker.id)}" aria-label="Tirar ${esc(blocker.name)} do bloqueio">${UI.icon('x')}</button></span>`).join('');
             const picking = fight.picking === attacker.id;
             const free = view.mine.filter(unit => !view.used.has(unit.id));
             let chooser = '';
@@ -1227,7 +1248,7 @@ const BT = (function () {
                     const hint = why ? [why, 'off'] : blockHint(view, attacker, blocker);
                     return `<button type="button" class="bt-opt${why ? ' is-off' : ''}" data-act="block" data-atk="${esc(attacker.id)}" data-id="${esc(blocker.id)}">
                         ${picHtml(blocker)}
-                        <span class="bt-opt-tx"><b>${esc(blocker.name)}</b><span class="bt-kws">${kwHtml(blocker)}</span><small class="is-${hint[1]}">${esc(hint[0])}</small></span>
+                        <span class="bt-opt-tx"><b>${esc(blocker.name)}</b><span class="bt-kws">${kwHtml(blocker)}</span><small class="is-${hint[1]}">${esc(hint[0])}</small>${ptNoteHtml(blocker)}</span>
                         ${ptHtml(blocker)}</button>`;
                 }).join('') : `<p class="bt-empty">Você não tem outra criatura no campo para bloquear.</p>`) + `</div>`;
             }
@@ -1235,6 +1256,8 @@ const BT = (function () {
             return `<li class="bt-atk${group.length ? ' is-blocked' : ''}">
                 ${unitRow(attacker, fight.units[attacker.id], { side })}
                 ${chips ? `<div class="bt-chips">${chips}</div>` : ''}
+                ${group.filter(blocker => fight.editing === blocker.id).map(blocker => ptEditor(blocker, fight.units[blocker.id])).join('')}
+                ${group.filter(blocker => blocker.ptNote).map(blocker => `<p class="bt-fine is-guess">${UI.icon('warning')}<span><b>${esc(blocker.name)}</b>: ${esc(blocker.ptNote)}. Enquanto o número for palpite, a conta não a dá por morta por dano.</span></p>`).join('')}
                 ${problem ? `<p class="bt-warn">${UI.icon('warning')}<span>${esc(problem.replace(/\.$/, ''))}. Do jeito que está, esse bloqueio não vale: escolha mais uma criatura ou tire esta. Se um efeito seu permite, confirme assim mesmo.</span></p>` : ''}
                 <div class="bt-verdicts">${verdict}</div>
                 ${chooser}
@@ -1323,7 +1346,7 @@ const BT = (function () {
         creaturesOf(mySeat).forEach(unit => { units[unit.id] = unit; });
         const chosen = new Set((ids || []).filter(id => units[id] && !units[id].tapped));
         const target = targets.find(player => player.seat_position === seat) || targets[0];
-        openFight('attack', { units, chosen, target: target.seat_position, editing: null });
+        openFight('attack', { units, chosen, target: target.seat_position, editing: firstGuess(Object.values(units).filter(unit => chosen.has(unit.id))) });
     }
 
     function attackView() {
@@ -1443,7 +1466,20 @@ const BT = (function () {
         return {
             id: item.id, name: item.name, power: item.power, toughness: item.toughness, keywords: item.keywords || [],
             image: item.image || '', big: String(item.image || '').replace('/small/', '/normal/'), commander: !!item.is_commander,
+            ptUnknown: Array.isArray(item.pt_unknown) ? item.pt_unknown : [], ptNote: String(item.pt_note || ''),
         };
+    }
+
+    // "2/3?" no resumo: o numero usado na conta foi palpite
+    function resultPt(unit) {
+        const mark = stat => (unit.ptUnknown.includes(stat) ? '?' : '');
+        return `${Number(unit.power)}${mark('power')}/${Number(unit.toughness)}${mark('toughness')}`;
+    }
+
+    function resultGuessHtml(unit) {
+        if (!unit.ptNote) return '';
+        const what = unit.ptUnknown.includes('toughness') ? 'não morreu na conta' : 'dano de palpite';
+        return `<small class="bt-res-note">${UI.icon('warning')}${esc(unit.ptNote.split(':')[0])}: ${what}</small>`;
     }
 
     // O Bom e o Hard jogam fora da vez deles dentro do meu combate: remocao em resposta ao meu ataque
@@ -1486,10 +1522,10 @@ const BT = (function () {
             const died = new Set(row.blockers_died || []);
             const blockers = (row.blockers || []).map(item => {
                 const unit = resultUnit(item);
-                return `<span class="bt-res-unit${died.has(item.id) ? ' is-dead' : ''}">${picHtml(unit)}<span><b>${esc(unit.name)}</b><small>${Number(unit.power)}/${Number(unit.toughness)}${died.has(item.id) ? ' · morreu' : ' · sobreviveu'}</small></span></span>`;
+                return `<span class="bt-res-unit${died.has(item.id) ? ' is-dead' : ''}">${picHtml(unit)}<span><b>${esc(unit.name)}</b><small>${resultPt(unit)}${died.has(item.id) ? ' · morreu' : ' · sobreviveu'}</small>${resultGuessHtml(unit)}</span></span>`;
             }).join('');
             return `<li class="bt-res-row">
-                <span class="bt-res-unit${row.died ? ' is-dead' : ''}">${picHtml(attacker)}<span><b>${attacker.commander ? UI.icon('crown') : ''}${esc(attacker.name)}</b><small>${Number(attacker.power)}/${Number(attacker.toughness)}${row.died ? ' · morreu' : ''}</small></span></span>
+                <span class="bt-res-unit${row.died ? ' is-dead' : ''}">${picHtml(attacker)}<span><b>${attacker.commander ? UI.icon('crown') : ''}${esc(attacker.name)}</b><small>${resultPt(attacker)}${row.died ? ' · morreu' : ''}</small>${resultGuessHtml(attacker)}</span></span>
                 <span class="bt-res-mid">${UI.icon(row.blockers && row.blockers.length ? 'shield' : 'arrow-right')}</span>
                 <span class="bt-res-side">${blockers || `<span class="bt-res-free">sem bloqueio</span>`}
                     ${row.to_player ? `<span class="bt-res-dmg">${UI.icon('sword')}${Number(row.to_player)} de dano</span>` : ''}</span>
@@ -1550,6 +1586,7 @@ const BT = (function () {
                 </div>` : ''}
                 ${last.forced ? `<p class="bt-fine">${UI.icon('warning')}<span>Bloqueio confirmado fora da regra${(last.rows || []).filter(row => row.warning).length ? ': ' + esc((last.rows || []).filter(row => row.warning).map(row => String(row.warning).replace(/\.$/, '')).join('; ')) : ''}.</span></p>` : ''}
                 ${last.adjusted ? `<p class="bt-fine">${UI.icon('pencil-simple')}<span>Combate resolvido com poder/resistência ajustados à mão.</span></p>` : ''}
+                ${(last.rows || []).some(row => row.pt_note || (row.blockers || []).some(item => item.pt_note)) ? `<p class="bt-fine is-guess">${UI.icon('warning')}<span>Criatura com poder ou resistência que depende do texto da carta: a conta usou um palpite e não a deu por morta por dano. Se ela morreu, mova à mão; se o número era outro, desfaça e ponha o valor no lápis.</span></p>` : ''}
             </div>
             <div class="bt-foot">
                 <div class="bt-acts">
@@ -1586,6 +1623,7 @@ const BT = (function () {
         if (act === 'edit') fight.editing = fight.editing === id ? null : id;
         else if (act === 'pt') changePt(el.closest('.bt-edit').dataset.id, el.dataset.which, Number(el.dataset.step));
         else if (act === 'pt-reset') delete fight.pt[id];
+        else if (act === 'pt-keep') { if (fight.units[id]) fight.pt[id] = [fight.units[id].power, fight.units[id].toughness]; }
         else if (act === 'pick') fight.picking = fight.picking === el.dataset.atk ? null : el.dataset.atk;
         else if (act === 'block') {
             fight.blocks[el.dataset.atk].push(id);

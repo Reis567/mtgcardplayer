@@ -157,6 +157,16 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
 .bt-pic.is-mini.is-mine { border-color: var(--r); }
 .bt-pt { flex: none; font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bt-pt.is-adjusted { color: var(--w); }
+/* BOT-17: numero de palpite (asterisco na carta que a mesa nao sabe calcular) */
+.bt-pt.is-guess i { font-style: normal; color: var(--w); }
+.bt-ptnote { display: flex; align-items: flex-start; gap: 5px; margin-top: 3px; font-size: .72rem; font-weight: 700; line-height: 1.25; color: var(--w); }
+.bt-ptnote .icon { flex: none; width: 11px; height: 11px; margin-top: 2px; }
+.bt-ptbtn.is-guess { border-color: var(--w); border-style: dashed; }
+.bt-fine.is-guess .icon { color: var(--w); }
+.bt-chip-x.is-edit.is-on { color: #111216; background: var(--w); }
+.bt-opt-tx small.bt-ptnote { display: flex; color: var(--w); }
+.bt-res-unit small.bt-res-note { display: flex; align-items: center; gap: 4px; color: var(--w); }
+.bt-res-note .icon { flex: none; width: 10px; height: 10px; }
 .bt-kws { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
 .bt-kw { padding: 1px 6px; font-style: normal; font-size: .66rem; font-weight: 700; color: var(--bone); background: #2a2d36; border: 1.5px solid #050506; border-radius: 6px; white-space: nowrap; }
 .bt-kw.is-none { color: var(--bone-3); background: none; border-color: transparent; padding-left: 0; font-weight: 600; white-space: normal; }
