@@ -1,5 +1,5 @@
 <div class="lb-line">
-    <div class="lb-name"><a href="{% url 'card_catalog' %}?search={{ row.name|urlencode }}">{{ row.name }}</a>{% if row.partly %}<small>O bot joga em parte</small>{% endif %}</div>
+    <div class="lb-name"><a href="{% url 'card_catalog' %}?search={{ row.name|urlencode }}">{{ row.name }}</a>{% if x.deck_id and row.pk %} <a class="lb-next" href="{% url 'lab_new' 'troca' %}?deck={{ x.deck_id }}&amp;out={{ row.pk }}">Testar troca</a>{% endif %}{% if row.partly %}<small>O bot joga em parte</small>{% endif %}</div>
     <div class="lb-band" tabindex="0" data-tip="Quando veio: {{ row.with_text }} em {{ row.drawn }} partidas. Quando não veio: {{ row.without_text }} em {{ row.missed }}."><span class="lb-band-range" style="left: {{ row.left }}%; width: {{ row.width }}%"></span><span class="lb-band-dot is-off" style="left: {{ row.without_css }}%"></span><span class="lb-band-dot" style="left: {{ row.with_css }}%"></span></div>
     <div class="lb-value">{{ row.with_text }} e {{ row.without_text }}<small>{{ word }}</small></div>
 </div>

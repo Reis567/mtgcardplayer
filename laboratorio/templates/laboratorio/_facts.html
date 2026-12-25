@@ -1,0 +1,7 @@
+{% if r.facts %}
+<section class="panel lb-card" style="margin-top: 18px" id="labFacts">
+    <h3>O que aconteceu com as cartas em teste</h3>
+    <p class="lb-note">Presa: ficou três turnos ou mais na mão sem ser jogada.</p>
+    <div class="lb-tested">{% for card in r.facts %}<div class="lb-tested-card">{% if card.image %}<img src="{{ card.image }}" alt="" loading="lazy" width="74" height="103">{% endif %}<div><b>{{ card.name }}</b><small>Veio em {{ card.came }} partidas</small><small>Jogada {{ card.played }} de {{ card.seen }} vezes</small>{% if card.stuck %}<small>Presa {{ card.stuck }} vez{{ card.stuck|pluralize:"es" }}</small>{% endif %}<button type="button" class="btn btn-ghost btn-sm" data-pasta-card="{{ card.pk }}" hidden></button></div></div>{% endfor %}</div>
+</section>
+{% endif %}

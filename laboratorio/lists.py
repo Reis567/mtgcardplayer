@@ -4,12 +4,10 @@ lista = {'deck': uuid, 'name', 'owner': apelido, 'commander': id, 'partner': id|
          'cards': [[id da carta, quantidade], ...],          (so a lista principal)
          'bot': {'total', 'full', 'part', 'none', 'cannot': [[nome, motivo]], 'partly': [nome]}}
 """
-import random
 import uuid
+from collections import Counter
 
 from cards.models import Card
-
-SEATS = 4
 
 
 def usable_decks():
@@ -58,6 +56,33 @@ def coverage(copies):
     return out
 
 
+def how_bot(card):
+    """('full' | 'part' | 'none' | 'land', motivo): como o bot joga esta carta."""
+    if 'Land' in (card.type_line or '').split(' // ')[0]:
+        return 'land', ''
+    bot = coverage([(card, 1)])
+    if bot['none']:
+        return 'none', bot['cannot'][0][1]
+    return ('part', 'o bot usa só uma parte do texto dela') if bot['part'] else ('full', '')
+
+
+def group_of(card):
+    """Os grupos de quantidade em que a carta entra, pela leitura do bot (service.GROUPS)."""
+    from engine.bot.cards import read_card
+    try:
+        info = read_card(card)
+    except Exception:
+        return set()
+    if info.is_land:
+        return {'lands'}
+    roles = set(info.roles)
+    out = {name for name, wanted in (('ramp', {'ramp'}), ('draw', {'draw'}), ('removal', {'removal', 'wipe', 'burn'}),
+                                     ('creatures', {'creature'})) if roles & wanted}
+    if info.cmc >= 5:
+        out.add('heavy')
+    return out
+
+
 def trust(bot):
     """O quanto da para confiar, pelo que o bot entende do deck: 'ok', 'fair' ou 'low'.
 
@@ -68,47 +93,25 @@ def trust(bot):
     return 'ok' if score >= 0.85 else 'fair' if score >= 0.7 else 'low'
 
 
-def seating(experiment, number):
-    """Quem enfrenta quem na partida `number`: (assento do deck, [indices dos adversarios na ordem dos assentos]).
-
-    Cada adversario aparece o mesmo tanto (diferenca maxima de um) e o assento do deck reveza."""
-    count = len(experiment.lists['opponents'])
-    if experiment.mode == experiment.DUEL:
-        return (number // count) % 2, [number % count]
-    # Mesa: baralhos de adversarios embaralhados um atras do outro, tres por partida, sem repetir na mesma mesa
-    rng = random.Random(experiment.seed)
-    need = SEATS - 1
-    queue, table = [], []
-    for _ in range(number + 1):
-        table = []
-        while len(table) < need:
-            if not any(index not in table for index in queue):
-                more = list(range(count))
-                rng.shuffle(more)
-                queue += more
-            index = next(index for index in queue if index not in table)
-            queue.remove(index)
-            table.append(index)
-    return number % SEATS, table
-
-
-def sandbox_rows(entries):
+def sandbox_rows(entries, orders=None):
     """Linhas para o banco a parte: um Deck por assento, na ordem, todos do mesmo dono de mentira.
 
-    Devolve (linhas, [id do deck de cada assento])."""
+    orders: o grimorio de cada assento (planos.py), quando a lista jogada nao e a do pedido.
+    Devolve (linhas, [id do deck de cada assento], ids dos terrenos)."""
     from accounts.models import PlayerProfile
     from decks.models import Deck, DeckCard
     from .sandbox import cards_by_id
     owner = PlayerProfile(nickname='Laboratorio', slug='laboratorio', active=False)
+    lists = [sorted(Counter(order).items()) for order in orders] if orders else [entry['cards'] for entry in entries]
     cards = {card.pk: card for card in cards_by_id(
-        {pk for entry in entries for pk, _ in entry['cards']} | {entry['commander'] for entry in entries}
+        {pk for entry in lists for pk, _ in entry} | {entry['commander'] for entry in entries}
         | {entry['partner'] for entry in entries if entry['partner']})}
     decks, rows = [], []
-    for entry in entries:
+    for entry, copies in zip(entries, lists):
         deck = Deck(id=uuid.uuid4(), owner=owner, name=entry['name'][:100], commander=cards[entry['commander']],
                     partner_commander=cards.get(entry['partner']), color_identity=entry['identity'], is_valid=True)
         decks.append(deck)
-        rows += [DeckCard(deck=deck, card=cards[pk], quantity=quantity) for pk, quantity in entry['cards'] if pk in cards]
+        rows += [DeckCard(deck=deck, card=cards[pk], quantity=quantity) for pk, quantity in copies if pk in cards]
     lands = {pk for pk, card in cards.items() if 'Land' in (card.type_line or '').split(' // ')[0]}
     return [(PlayerProfile, [owner]), (Card, list(cards.values())), (Deck, decks), (DeckCard, rows)], [deck.pk for deck in decks], lands
 

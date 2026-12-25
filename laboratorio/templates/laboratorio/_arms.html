@@ -1,0 +1,5 @@
+<section class="panel lb-card" style="margin-top: 18px" id="labArms">
+    <h3>Vitórias com cada lista</h3>
+    {% for row in r.arms %}<div class="lb-line"><div class="lb-name">{{ row.name }}</div>{% if row.games %}{% include 'laboratorio/_band.html' with b=row %}{% else %}<div class="lb-band"></div>{% endif %}<div class="lb-value">{{ row.rate_text }}<small>{{ row.wins }} de {{ row.games }}</small></div></div>{% endfor %}
+    <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div><span></span></div>
+</section>

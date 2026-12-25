@@ -42,7 +42,8 @@ def limited_match(job, lab):
 # ------------------------------------------------------------------ Laboratorio de decks
 
 GAME_SECONDS = 240          # de processador, por partida
-MAX_TURNS = {'duel': 60, 'table': 100}      # turnos da mesa toda; passou disso, partida sem vencedor
+MAX_TURNS = {'duel': 60, 'trio': 80, 'table': 100}      # turnos da mesa toda; passou disso, partida sem vencedor
+BROKEN = ('falha', 'tempo')                 # a partida nao chegou ao fim por nossa causa: nao vale como derrota
 
 
 def experiment_failed(job):
@@ -51,80 +52,190 @@ def experiment_failed(job):
     Experiment.objects.filter(pk=job.payload['experiment'], job=job).update(status=Experiment.FAILED, finished_at=timezone.now())
 
 
+def played(row):
+    """[(arm, block, resultado, valeu)] do que ja foi jogado, na ordem."""
+    return [(arm, block, result, end not in BROKEN) for arm, block, result, end in
+            row.games.order_by('number').values_list('arm', 'block', 'result', 'data__end')]
+
+
 @jobs.handler('experiment', seconds=GAME_SECONDS, on_fail=experiment_failed)
 def experiment(job, lab):
-    """Uma partida do Laboratorio por parte. O que falta sai das linhas gravadas, nao do trabalho:
+    """Uma partida do Laboratorio por parte. O que falta sai das linhas gravadas (planos.py), nao do trabalho:
     parar, cair e continuar nunca pula nem repete partida."""
     from django.db import IntegrityError, transaction
+    from django.db.models import Max
     from django.utils import timezone
     from .models import Experiment, ExperimentGame
+    from .narrar import prune
+    from .planos import plan_for
     from .worker import patient
     row = Experiment.objects.filter(pk=job.payload['experiment']).first()
     if row is None or row.job_id != job.pk or not row.is_open:
         raise jobs.Cancelled()          # apagada, parada, ou assumida por outro trabalho (continuar)
     if row.status == Experiment.QUEUED:
         Experiment.objects.filter(pk=row.pk, status=Experiment.QUEUED).update(status=Experiment.RUNNING)
-    done = set(ExperimentGame.objects.filter(experiment=row).values_list('number', flat=True))
-    number = next((n for n in range(row.games_total) if n not in done), None)
-    if number is not None:
+    done = played(row)
+    unit = plan_for(row, done).next()
+    if unit is not None:
+        arm, block = unit
         if lab.attempt >= 3:            # esta partida ja derrubou o trabalhador duas vezes: segue sem ela
             outcome = {'result': ExperimentGame.NONE, 'data': {'end': 'falha', 'foes': []}, 'seconds': 0}
         else:
-            outcome = play_experiment_game(row, number, lab)
+            outcome = copy_of(row, arm, block) or play_experiment_game(row, arm, block, lab)
 
         def save():
             with transaction.atomic():
                 if Experiment.objects.filter(pk=row.pk).exists():
-                    ExperimentGame.objects.create(experiment=row, number=number, **outcome)
+                    last = row.games.aggregate(last=Max('number'))['last']
+                    ExperimentGame.objects.create(experiment=row, number=0 if last is None else last + 1, arm=arm, block=block, **outcome)
+                    prune(row)
         try:
             patient(save)
         except IntegrityError:          # ja gravada, ou a experiencia foi apagada no meio
             pass
-        done.add(number)
-    if len(done) < row.games_total:
-        return lab.again(progress=len(done))
+        done.append((arm, block, outcome['result'], outcome['data'].get('end') not in BROKEN))
+        if plan_for(row, done).next() is not None:
+            return lab.again(progress=len(done))
     Experiment.objects.filter(pk=row.pk, status=Experiment.RUNNING).update(status=Experiment.DONE, finished_at=timezone.now())
     return {'games': len(done)}
 
 
-def play_experiment_game(row, number, lab):
-    """Joga a partida `number` no banco a parte e devolve os campos de ExperimentGame."""
+def arrange(game, table, seed):
+    """Devolve {posicao na lista: id da carta na mesa} do deck testado. Poe cada grimorio na ordem que o plano mandou e escolhe quem comeca. Dai em diante o sorteio geral
+    segue a semente do BLOCO: as listas comparadas passam pelos mesmos dados."""
+    import random
+    from game.models import GameObject
+    places = {}
+    for gp in game.players.all():
+        order = table['orders'][gp.seat_position]
+        objects = list(GameObject.objects.filter(game=game, owner=gp, is_commander=False).order_by('zone_position'))
+        if len(objects) != len(order):
+            raise ValueError('o grimório montado não bate com a lista')
+        for obj, card in zip(objects, order):
+            obj.card_id = card
+        GameObject.objects.bulk_update(objects, ['card'])
+        if gp.seat_position == table['seat']:
+            places = {slot: obj.pk for slot, obj in zip(table['slots'], objects)}
+    game.active_player_seat = table['starter']
+    game.save(update_fields=['active_player_seat'])
+    random.seed('%s-mesa' % seed)
+    return places
+
+
+def bring_up(game, table, places, seed):
+    """Depois do mulligan o grimorio foi embaralhado de novo: a carta em teste volta para perto do topo, no
+    mesmo lugar em todas as listas. A que o bot mandou de proposito para o fundo fica la."""
+    import random
+    from game.models import GameObject
+    slots, top, every = table['watch']
+    rng = random.Random('%s-mulligan' % seed)
+    draws = {slot: rng.random() for slot in slots}          # sorteadas antes de olhar: iguais em todas as listas
+    mine = GameObject.objects.filter(game=game, owner__seat_position=table['seat'], is_commander=False)
+    hand = set(mine.filter(zone='hand').values_list('pk', flat=True))
+    library = list(mine.filter(zone='library').order_by('zone_position'))
+    window = max(1, top - len(hand))
+    sunk = {obj.pk for obj in library[len(library) - max(0, 7 - len(hand)):]}
+    at = {obj.pk: place for place, obj in enumerate(library)}
+    deep = [slot for slot in slots if slot in places and places[slot] in at and places[slot] not in sunk and at[places[slot]] >= window]
+    near = [slot for slot in slots if slot in places and (places[slot] in hand or at.get(places[slot], window) < window)]
+    if not every:
+        deep = [] if near else sorted(deep, key=draws.get)[:1]
+    taken = {at[places[slot]] for slot in near if places[slot] in at}
+    for slot in deep:
+        free = [place for place in range(min(window, len(library))) if place not in taken]
+        if not free:
+            break
+        place = free[int(draws[slot] * len(free))]
+        taken.add(place)
+        one, other = library[at[places[slot]]], library[place]
+        one.zone_position, other.zone_position = other.zone_position, one.zone_position
+        GameObject.objects.bulk_update([one, other], ['zone_position'])
+
+
+class LibraryWatch:
+    """O bot do deck testado olhou o proprio grimorio (buscou, viu o topo)? Enquanto nao olhar, uma carta que
+    nunca saiu de la nao pode ter influido em nada, e a partida com outra carta no lugar seria a mesma."""
+
+    def __init__(self):
+        self.owner = None            # so comeca a valer depois do mulligan
+        self.looked = False
+
+    def __call__(self, execute, sql, params, many, context):
+        if (self.owner and not self.looked and params and not many and 'game_gameobject' in sql and sql.startswith('SELECT')
+                and 'library' in params and self.owner in params and 'COUNT(' not in sql and not sql.endswith('LIMIT 1')):
+            self.looked = True
+        elif not self.looked and self.owner and 'decks_deckcard' in sql:
+            self.looked = True
+        return execute(sql, params, many, context)
+
+
+def copy_of(row, arm, block):
+    """A partida do mesmo bloco com a lista de agora, quando ela serve para esta lista tambem (nada mudaria)."""
+    control = 100 if row.kind == 'combo' and arm > 100 else 0
+    if row.kind not in ('swap', 'amount', 'combo') or arm == control or (row.kind == 'combo' and arm < 100):
+        return None
+    first = row.games.filter(arm=control, block=block).values('result', 'data').first()
+    if first is None or not first['data'].get('same'):
+        return None
+    return {'result': first['result'], 'data': {**first['data'], 'copied': True}, 'seconds': 0}
+
+
+def play_experiment_game(row, arm, block, lab):
+    """Joga a partida (arm, block) no banco a parte e devolve os campos de ExperimentGame."""
     import time
+    from django.db import connections
     from decks.models import Deck
-    from engine.bot import sim
-    from game.models import Game
+    from engine.bot import setup, sim
+    from game.models import Game, GameObject
     from .collect import Collector, causes
-    from .lists import sandbox_rows, seating
+    from .lists import sandbox_rows
     from .models import ExperimentGame
+    from .narrar import tell
+    from .planos import plan_for
     from .sandbox import steady_ids
     started = time.monotonic()
-    seat, foes = seating(row, number)
-    entries = [row.lists['opponents'][index] for index in foes]
-    entries.insert(seat, row.lists['deck'])
+    done = played(row) if row.kind == 'combo' else ()       # a lista que se confirma depende da triagem
+    table = plan_for(row, done).table(arm, block)
+    seat, foes, seed = table['seat'], table['foes'], '%d-%d' % (row.seed, block)
     order = list(foes)
     order.insert(seat, None)            # assento -> indice do adversario
-    rows, deck_ids, lands = sandbox_rows(entries)
-    with lab.sandbox(rows=rows), steady_ids('%d-%d' % (row.seed, number)):
-        watch = Collector(seat, lands, lab.beat)
+    rows, deck_ids, lands = sandbox_rows(table['entries'], table['orders'])
+    with lab.sandbox(rows=rows), steady_ids(seed):
+        watch, library = Collector(seat, lands, lab.beat), LibraryWatch()
         decks = [Deck.objects.get(pk=pk) for pk in deck_ids]
         clock = {}
 
-        def on_step(game):
+        def create(rng):
+            game = setup.create_solo_game(None, None, [{'level': row.level, 'deck': deck} for deck in decks], rng=rng)
             clock['game'] = game.id
-            watch(game)
+            places = arrange(game, table, seed)
+            clock['mulligans'] = setup.opening_hands(game, rng)
+            if table['watch'] and clock['mulligans'].get(seat):
+                bring_up(game, table, places, seed)
+            clock['tested'] = {places[slot] for slot in (table['watch'] or ((),))[0] if slot in places}
+            library.owner = game.players.get(seat_position=seat).pk.hex
+            return game
         try:
-            result = sim.play_game([row.level] * len(decks), decks, max_turns=MAX_TURNS[row.mode], check=False, keep=True,
-                                   seed='%d-%d' % (row.seed, number), on_step=on_step)
+            with connections['default'].execute_wrapper(library):
+                result = sim.play_game([row.level] * len(decks), decks, max_turns=MAX_TURNS[row.mode], check=False, keep=True,
+                                       seed=seed, create=create, on_step=watch)
         except jobs.TimeLimit:
-            result = {'ended': 'tempo', 'mulligans': {}}
+            result = {'ended': 'tempo'}
         if result.get('error'):
             raise RuntimeError(result['error'] + '\n' + result.get('trace', ''))
-        data = watch.data(clock['game'], result)
+        if 'game' not in clock:                 # o tempo acabou antes de a mesa existir
+            return {'result': ExperimentGame.NONE, 'data': {'end': 'tempo', 'foes': foes}, 'seconds': round(time.monotonic() - started, 1)}
+        data = watch.data(clock['game'], {**result, 'mulligans': clock.get('mulligans')})
         game = Game.objects.get(id=clock['game'])
         winner = game.winner.seat_position if game.winner_id else None
         fell = causes(game.id)
-        nicks = {gp.seat_position: gp.player.nickname for gp in game.players.select_related('player')}
-        life = {gp.seat_position: gp.is_alive for gp in game.players.all()}
+        players = list(game.players.select_related('player'))
+        nicks = {gp.seat_position: gp.player.nickname for gp in players}
+        life = {gp.seat_position: gp.is_alive for gp in players}
+        story = tell(game.id, nicks, seat)
+        if table['watch'] and not library.looked and not clock['tested'] & set(watch.objects) and not GameObject.objects.filter(
+                pk__in=clock['tested']).exclude(zone='library').exists():
+            data['same'] = True             # nenhuma carta em teste foi vista: com outra no lugar dela, a mesma partida
     how = {place: fell.get(place) or fell.get(nicks[place]) or 'dano' for place in nicks if not life[place]}
     data['foes'] = foes
     data['fell'] = {str(order[place]): cause for place, cause in how.items() if place != seat}
@@ -135,4 +246,4 @@ def play_experiment_game(row, number, lab):
     won = ExperimentGame.NONE if winner is None else ExperimentGame.WIN if winner == seat else ExperimentGame.LOSS
     if won == ExperimentGame.NONE and seat in how and len(nicks) > 2:
         won = ExperimentGame.LOSS       # a mesa nao terminou, mas o deck ja tinha sido eliminado
-    return {'result': won, 'data': data, 'seconds': round(time.monotonic() - started, 1)}
+    return {'result': won, 'data': data, 'seconds': round(time.monotonic() - started, 1), 'story': story}

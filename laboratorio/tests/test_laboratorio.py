@@ -9,6 +9,7 @@ from accounts.models import PlayerProfile
 from decks.models import Deck, DeckCard
 from game.models import Game
 from laboratorio import jobs, lists, report, service, trabalhos, worker as W
+from laboratorio.planos import plan_for
 from laboratorio.models import Experiment, ExperimentGame, Job
 from lobby.models import Lobby
 
@@ -42,8 +43,8 @@ class LabBase(FilaBase):
         base = {'turn': 8, 'began': True, 'mull': 0, 'hand': 3, 'hand_size': 7, 'lands': [1, 2, 3, 4], 'seen': [8, 9, 10, 11],
                 'seen_lands': [3, 3, 4, 4], 'cards': {str(self.bears[0].pk): [1, 1, 0]}, 'cmd': 4, 'end': 'vitoria', 'fell': {}}
         ExperimentGame.objects.bulk_create([ExperimentGame(
-            experiment=experiment, number=start + n, result=result, seconds=5,
-            data={**base, 'foes': lists.seating(experiment, start + n)[1], **data}) for n, result in enumerate(results)])
+            experiment=experiment, number=start + n, block=start + n, result=result, seconds=5,
+            data={**base, 'foes': plan_for(experiment).seating(start + n)[1], **data}) for n, result in enumerate(results)])
 
     def finished(self, results, **kwargs):
         made = self.ask()
@@ -78,16 +79,16 @@ class SimularTests(LabBase):
         duel, table = self.ask(), self.ask(mode='table', foes=self.decks[1:5], games=40)
         met, seats = Counter(), Counter()
         for number in range(20):
-            seat, foes = lists.seating(duel, number)
+            seat, foes = plan_for(duel).seating(number)
             met[foes[0]] += 1
             seats[seat] += 1
         self.assertLessEqual(max(met.values()) - min(met.values()), 1)
         self.assertLessEqual(abs(seats[0] - seats[1]), 3)
         met, seats = Counter(), Counter()
         for number in range(40):
-            seat, foes = lists.seating(table, number)
+            seat, foes = plan_for(table).seating(number)
             self.assertEqual(len(set(foes)), 3)
-            self.assertEqual((seat, foes), lists.seating(table, number))
+            self.assertEqual((seat, foes), plan_for(table).seating(number))
             met.update(foes)
             seats[seat] += 1
         self.assertLessEqual(max(met.values()) - min(met.values()), 1)
@@ -206,8 +207,8 @@ class PedirTests(LabBase):
         self.assertFalse(service.resume(made))
         played = []
 
-        def play(row, number, lab):
-            played.append(number)
+        def play(row, arm, block, lab):
+            played.append(block)
             return {'result': 'loss', 'data': {'foes': [0]}, 'seconds': 1}
         with mock.patch.object(trabalhos, 'play_experiment_game', side_effect=play):
             self.drain()
@@ -229,7 +230,7 @@ class PedirTests(LabBase):
     def test_apagar_no_meio_da_partida(self):
         self.ask()
 
-        def play(row, number, lab):
+        def play(row, arm, block, lab):
             Experiment.objects.filter(pk=row.pk).delete()
             return {'result': 'win', 'data': {}, 'seconds': 1}
         with mock.patch.object(trabalhos, 'play_experiment_game', side_effect=play):
@@ -290,26 +291,22 @@ class RelatorioTests(LabBase):
         self.assertEqual(lists.trust({'total': 60, 'full': 34, 'part': 22, 'none': 4}), 'fair')
         self.assertEqual(lists.trust({'total': 60, 'full': 10, 'part': 40, 'none': 10}), 'low')
 
-    def test_comparar_versoes(self):
+    def test_comparacao_antiga_continua_aparecendo(self):
+        """Testes pedidos antes desta versao guardam a comparacao em `baseline`."""
         first = self.finished(['win'] * 4 + ['loss'] * 16)
         self.decks[0].all_cards.filter(card=self.bears[0]).delete()
         DeckCard.objects.create(deck=self.decks[0], card=self.odd)
-        second = service.retest(self.beto, first, self.decks[0])
-        self.assertEqual((second.owner, second.seed, second.lists['opponents']), (self.beto, first.seed, first.lists['opponents']))
-        self.fake(second, ['win'] * 18 + ['loss'] * 2)
-        self.assertEqual(report.compare(first, second)['verdict'], '')       # ainda nao terminou
-        Experiment.objects.filter(pk=second.pk).update(status='done')
+        second = self.finished(['win'] * 18 + ['loss'] * 2)
+        Experiment.objects.filter(pk=second.pk).update(baseline=first)
         second.refresh_from_db()
         out = report.compare(first, second)
         self.assertEqual((out['verdict'], out['came'], out['left']), ('above', [['Carta Estranha', 1]], [['Urso 00', 1]]))
-        running = self.ask()
-        with self.assertRaises(service.LabError):
-            service.retest(self.ana, running, self.decks[0])
 
 
 class PaginasTests(LabBase):
     def setUp(self):
         super().setUp()
+        self.new = reverse('lab_new', args=['confronto'])
         self.enter(self.ana)
 
     def enter(self, player):
@@ -322,8 +319,8 @@ class PaginasTests(LabBase):
                 'games': '20', **changes}
 
     def test_pedir_pela_pagina(self):
-        self.assertContains(self.client.get(reverse('lab')), 'fica na fila e começa sozinho')
-        answer = self.client.post(reverse('lab'), self.form())
+        self.assertContains(self.client.get(self.new), 'fica na fila e começa sozinho')
+        answer = self.client.post(self.new, self.form())
         made = Experiment.objects.get()
         self.assertRedirects(answer, reverse('lab_experiment', args=[made.pk]))
         page = self.client.get(reverse('lab_experiment', args=[made.pk]))
@@ -333,7 +330,7 @@ class PaginasTests(LabBase):
     def test_pedido_errado_volta_com_o_motivo(self):
         for wrong, text in (({'deck': 'x'}, 'Escolha o deck'), ({'foes': []}, 'pelo menos um'), ({'games': '9' * 50}, 'opções da tela'),
                             ({'mode': 'table', 'foes': [str(self.decks[1].pk)]}, 'três adversários')):
-            answer = self.client.post(reverse('lab'), self.form(**wrong))
+            answer = self.client.post(self.new, self.form(**wrong))
             self.assertContains(answer, text, status_code=400)
         self.assertFalse(Experiment.objects.exists())
 
@@ -376,16 +373,6 @@ class PaginasTests(LabBase):
         self.assertEqual(made.status, 'cancelled')
         self.assertRedirects(self.client.post(reverse('lab_action', args=[made.pk, 'apagar'])), reverse('lab'))
         self.assertFalse(Experiment.objects.exists())
-
-    def test_nova_versao_pela_pagina(self):
-        made = self.ask()
-        self.fake(made, ['win', 'loss'] * 10, fell={'0': 'combate'}, how='combate')
-        Experiment.objects.filter(pk=made.pk).update(status='done', finished_at=timezone.now())
-        self.assertContains(self.client.get(reverse('lab_experiment', args=[made.pk])), 'Não dá para dizer')
-        self.client.post(reverse('lab_action', args=[made.pk, 'versao']), {'deck': str(self.decks[0].pk)})
-        second = Experiment.objects.exclude(pk=made.pk).get()
-        self.assertEqual(second.baseline_id, made.pk)
-        self.assertContains(self.client.get(reverse('lab_experiment', args=[second.pk])), 'Comparação com a versão anterior')
 
     def test_nome_de_deck_com_html_sai_escapado(self):
         Deck.objects.filter(pk=self.decks[1].pk).update(name='<img src=x onerror=alert(1)>')

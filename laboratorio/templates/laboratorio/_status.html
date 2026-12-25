@@ -1,0 +1,8 @@
+{% if x.is_open %}
+<div class="lb-progress"><span>{% if x.kind == 'match' or x.kind == 'matrix' %}{{ p.done }} de {{ p.total }} partidas{% else %}{{ p.done }} partidas de no máximo {{ p.total }}{% endif %}</span><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ p.total }}" aria-valuenow="{{ p.done }}" aria-label="Partidas jogadas"><span style="width: {{ p.width }}%"></span></div>{% if p.eta %}<span class="muted">Falta{% if x.kind != 'match' and x.kind != 'matrix' %} até{% endif %} {{ p.eta }}</span>{% endif %}</div>
+{% if p.waiting %}<div class="notice">{% if p.idle %}{% icon 'pause' %}{% else %}{% icon 'hourglass' %}{% endif %}<span>{{ p.waiting }}</span></div>{% elif not p.done %}<p class="lb-note">A primeira partida está sendo jogada. Pode fechar a página: o teste continua sozinho.</p>{% endif %}
+{% elif x.status == 'cancelled' %}
+<div class="notice">{% icon 'pause' %}<span>Teste parado com {{ p.done }} de {{ p.total }} partidas. Os números abaixo são parciais, sem conclusão. Dá para continuar de onde parou.</span></div>
+{% elif x.status == 'failed' %}
+<div class="notice notice-error">{% icon 'warning-circle' %}<span>O teste parou por um erro, com {{ p.done }} de {{ p.total }} partidas jogadas. Dá para continuar de onde parou.</span></div>
+{% endif %}

@@ -8,9 +8,12 @@ from collections import Counter
 
 from cards.models import Card
 
+from . import comparar
 from . import numbers as N
+from . import pares
 from .lists import changes, trust
 from .models import Experiment, ExperimentGame, Job
+from .planos import SEATS
 
 EARLY = 15              # com menos partidas decididas que isto, a pagina so diz que e cedo
 SCREW_TURN, SCREW_LANDS = 4, 2
@@ -50,10 +53,10 @@ def columns(counter, first, last):
 def build(experiment):
     """Tudo o que a pagina mostra. Guardado por (experiencia, partidas, situacao): so muda quando muda."""
     count = experiment.games.count()
-    key = (experiment.pk, count, experiment.status)
+    key = (experiment.pk, count, experiment.status, experiment.games_total)
     if key in _cache:
         return _cache[key]
-    made = _build(experiment)
+    made = _build(experiment) if experiment.kind == Experiment.MATCH else comparar.build(experiment)
     if len(_cache) > 24:
         _cache.clear()
     _cache[key] = made
@@ -67,9 +70,11 @@ def _build(experiment):
     losses = [game for game in decided if game.result == ExperimentGame.LOSS]
     final = experiment.status == Experiment.DONE
     duel = experiment.mode == Experiment.DUEL
-    base = 0.5 if duel else 0.25
+    base = 1 / SEATS[experiment.mode]
     entry = experiment.lists['deck']
-    overall = band(len(wins), len(decided))
+    # A cada "mais partidas" a conclusao usa o degrau ja reservado para ela (pares.LADDER); o primeiro e o de sempre
+    share = [alpha for _, alpha in pares.LADDER[2:]][experiment.plan.get('extended', 0)] / 0.05
+    overall = band(len(wins), len(decided), 1 / share)
     overall['early'] = len(decided) < EARLY
     overall['verdict'] = N.verdict(overall['low'], overall['high'], base) if final and len(decided) >= EARLY else ''
     ids = {int(pk) for game in games for pk in game.data.get('cards', ())}
@@ -88,9 +93,18 @@ def _build(experiment):
         'bot': dict(entry['bot'], trust=trust(entry['bot']), full_css=css(entry['bot']['full'] / max(1, entry['bot']['total'])),
                     part_css=css(entry['bot']['part'] / max(1, entry['bot']['total']))),
         'weak_foes': weak_foes, 'trusted': all(trust(bot) == 'ok' for bot in bots),
+        'kind': 'match', 'stories': _stories(experiment, games),
         'failed': sum(1 for game in games if game.data.get('end') in ('falha', 'tempo')),
     }
     return out
+
+
+def _stories(experiment, games):
+    """As partidas guardadas para rever, das mais curtas para as mais longas em cada lado."""
+    foes = experiment.lists['opponents']
+    kept = sorted((game for game in games if game.story), key=lambda game: (game.result != ExperimentGame.WIN, game.data.get('turn') or 0))
+    return [{'number': game.number, 'text': 'Contra ' + ', '.join(foes[index]['name'] for index in game.data.get('foes', ())),
+             'result': '%s no turno %s' % (game.get_result_display(), game.data.get('turn'))} for game in kept]
 
 
 def _foes(experiment, decided, base, final):
@@ -183,6 +197,7 @@ def _cards(decided, cards, bot, final):
     skip = {name for name, _ in bot['cannot']} | {card.name for card in cards.values() if 'Land' in (card.type_line or '')}
     partly = set(bot['partly'])
     image = {card.name: card.image_normal or card.image_small or '' for card in cards.values()}
+    ids = {card.name: card.pk for card in cards.values()}
     rows, few = N.card_effects([{
         'won': game.result == ExperimentGame.WIN,
         'seen': set(_by_name(game, cards)) - skip,
@@ -191,7 +206,7 @@ def _cards(decided, cards, bot, final):
     for row in rows:
         (won_with, with_), (won_without, without) = row['with'], row['without']
         a, b = won_with / with_, won_without / without
-        row.update(name=row['card'], image=image.get(row['card'], ''), partly=row['card'] in partly, drawn=with_, missed=without,
+        row.update(name=row['card'], pk=ids.get(row['card']), image=image.get(row['card'], ''), partly=row['card'] in partly, drawn=with_, missed=without,
                    with_text=pct(a), without_text=pct(b), with_css=css(a), without_css=css(b), gap=a - b,
                    left=css(min(a, b)), width=css(abs(a - b)), verdict=row['verdict'] if final else '')
     rows.sort(key=lambda row: (-row['gap'], row['name']))
@@ -214,14 +229,28 @@ def _stuck(games, cards, bot, final):
                 held[name] += stuck
     usual = sum(held.values()) / sum(chance.values()) if sum(chance.values()) else 0
     known = [name for name in chance if chance[name] >= STUCK_MIN]
-    rows = []
+    rows, ids = [], {card.name: card.pk for card in cards.values()}
     for name in known:
         row = band(held[name], chance[name], looks=len(known))
-        row.update(name=name, verdict='above' if final and row['low'] > usual else '')
+        row.update(name=name, pk=ids.get(name), verdict='above' if final and row['low'] > usual else '')
         if held[name]:
             rows.append(row)
     rows.sort(key=lambda row: (not row['verdict'], -row['rate'], -row['games'], row['name']))
     return {'rows': rows[:8], 'usual_text': pct(usual), 'usual_css': css(usual), 'known': len(known), 'min': STUCK_MIN}
+
+
+def headline(experiment):
+    """{'kind', 'text', 'side'} do teste terminado, para as listas."""
+    made = build(experiment)
+    if experiment.kind != Experiment.MATCH:
+        return made['say']
+    overall = made['overall']
+    if not overall['games']:
+        return {'kind': 'flat', 'text': 'Nenhuma partida teve vencedor.'}
+    if overall['early']:
+        return {'kind': 'flat', 'text': '%d de %d, pouco para concluir' % (overall['wins'], overall['games'])}
+    return {'kind': {'above': 'good', 'below': 'bad'}.get(overall['verdict'], 'flat'),
+            'text': '%s de vitórias (entre %s e %s)' % (overall['rate_text'], overall['low_text'], overall['high_text'])}
 
 
 def compare(before, after):
@@ -239,20 +268,36 @@ def compare(before, after):
             'verdict': N.verdict(low, high, 0) if both else ''}
 
 
+# Segundos por partida quando ainda nao ha medida deste servidor: a produzida no computador de desenvolvimento, vezes tres
+PACE = {'duel': 18, 'trio': 40, 'table': 60}
+
+
 def pace():
-    """Segundos por partida nas ultimas simulacoes, por tipo de mesa (0 = ainda nao se sabe)."""
+    """{'duel-bom': segundos por partida} nas ultimas simulacoes; so entra o que ja tem 5 medidas."""
     out = {}
-    for mode, _ in Experiment.MODES:
-        times = list(ExperimentGame.objects.filter(experiment__mode=mode, seconds__gt=0).order_by('-id').values_list('seconds', flat=True)[:40])
-        out[mode] = round(sum(times) / len(times)) if len(times) >= 5 else 0
-    return out
+    recent = ExperimentGame.objects.filter(seconds__gt=0).order_by('-id').values_list('experiment__mode', 'experiment__level', 'seconds')[:600]
+    for mode, level, seconds in recent:
+        mine = out.setdefault('%s-%s' % (mode, level), [])
+        if len(mine) < 40:
+            mine.append(seconds)
+    return {key: round(sum(times) / len(times), 1) for key, times in out.items() if len(times) >= 5}
+
+
+def spell(minutes):
+    """Tempo por extenso, sem precisao que nao existe."""
+    if minutes < 1:
+        return 'menos de 1 minuto'
+    if minutes < 90:
+        return 'cerca de %d min' % round(minutes)
+    return 'cerca de %s h' % number(round(minutes / 30) / 2)
 
 
 def progress(experiment):
     """Andamento: barra, tempo que falta e recado da fila."""
     from . import jobs
     done = experiment.games.count()
-    out = {'done': done, 'total': experiment.games_total, 'width': css(done / experiment.games_total), 'eta': '', 'waiting': '', 'idle': False}
+    total = max(experiment.games_total, done if experiment.is_open else 0)
+    out = {'done': done, 'total': total, 'width': css(min(1, done / total)), 'eta': '', 'waiting': '', 'idle': False}
     if not experiment.is_open:
         return out
     if not jobs.worker_alive():
@@ -270,7 +315,16 @@ def progress(experiment):
     times = list(experiment.games.filter(seconds__gt=0).values_list('seconds', flat=True))
     if len(times) >= 3:
         turns = 1 + others.order_by().values('owner').distinct().count()
-        minutes = (experiment.games_total - done) * (sum(times) / len(times)) * turns / 60
-        out['eta'] = 'menos de 1 minuto' if minutes < 1 else 'cerca de %d min' % round(minutes) if minutes < 90 else \
-            'cerca de %s h' % number(round(minutes / 30) / 2)
+        # Partida copiada (nada mudaria) sai de graca: conta no tempo medio
+        out['eta'] = spell(max(0, total - done) * (sum(times) / done) * turns / 60)
     return out
+
+
+def queue():
+    """A fila agora, na ordem em que as pessoas sao atendidas: quem, o que, quanto falta."""
+    rows = []
+    busy = Job.objects.filter(status__in=Job.OPEN).exclude(kind='experiment').count()
+    for experiment in Experiment.objects.filter(status__in=(Experiment.QUEUED, Experiment.RUNNING)).select_related('owner', 'job').defer(
+            'lists').order_by('created_at')[:20]:
+        rows.append({'x': experiment, 'p': progress(experiment)})
+    return {'rows': rows, 'tournament': busy, 'people': len({row['x'].owner_id for row in rows})}
