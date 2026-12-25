@@ -502,32 +502,38 @@ def tribal_rows(names, rng):
     """({tribo: criaturas nas cores dela}, neutras nas cores da mesa)."""
     info = {row['key']: row for row in catalog.payload()['tribes']}
     colors = set(''.join(info[name]['colors'] for name in names))
-    members = {}
+    # Uma leitura so da tabela (sao dezenas de milhares de fichas); a separacao por tribo e papel e feita aqui
+    wanted, about = Q(), Q()
     for name in names:
-        own = set(info[name]['colors'])
-        rows = read_mixed(sampled(DraftCard.objects.filter(usable=True, role='creature', tribes__contains=f'|{name}|'), rng, FEW))
-        rows = [row for row in rows if _fits(row, own)]
-        members[name] = rows
-    neutral = []
-    for role in ('removal', 'trick', 'fixer', 'land'):
-        base = DraftCard.objects.filter(usable=True, score__gte=FLOOR, role=role, rarity__in=(COMMON, UNCOMMON))
-        for color in set(COLORS) - colors:
-            base = base.exclude(colors__contains=color)
-        neutral += read_mixed(sampled(base, rng, FEW))
-    cares = Q()
-    for name in names:
-        cares |= Q(cares__contains=f'|{name}|')
-    about = read_mixed(DraftCard.objects.filter(cares, usable=True, score__gte=26).exclude(role='creature'))
-    known = {row.key for row in neutral}
-    neutral += [row for row in about if row.key not in known and _fits(row, colors)]
+        wanted |= Q(tribes__contains=f'|{name}|')
+        about |= Q(cares__contains=f'|{name}|')
+    helpers = ('removal', 'trick', 'fixer', 'land')
+    base = DraftCard.objects.filter(usable=True).filter(
+        Q(role='creature') & wanted | Q(role__in=helpers, score__gte=FLOOR, rarity__in=(COMMON, UNCOMMON))
+        | ~Q(role='creature') & about & Q(score__gte=26))
+    pools, about_ids = defaultdict(lambda: defaultdict(list)), []
+    for pk, role, rarity, own, score, tribes, cares in base.order_by('oracle_id').values_list(
+            'pk', 'role', 'rarity', 'colors', 'score', 'tribes', 'cares'):
+        if role == 'creature':
+            for name in names:
+                if f'|{name}|' in tribes and set(own) <= set(info[name]['colors']):
+                    pools[name][rarity].append(pk)
+            continue
+        if score >= FLOOR and role in helpers and rarity in (COMMON, UNCOMMON) and set(own) <= colors:
+            pools[f' {role}'][rarity].append(pk)
+        if any(f'|{name}|' in cares for name in names) and set(own) <= colors:
+            about_ids.append(pk)
+    picked = {key: [pk for rarity, ids in found.items() for pk in (rng.sample(ids, FEW[rarity]) if len(ids) > FEW[rarity] else ids)]
+              for key, found in pools.items()}
+    every = set(about_ids).union(*picked.values())
+    where = {str(oracle): pk for oracle, pk in DraftCard.objects.filter(pk__in=every).values_list('oracle_id', 'pk')}
+    rows = {where[row.key]: row for row in read_mixed(DraftCard.objects.filter(pk__in=every))}
+    members = {name: [rows[pk] for pk in picked.get(name, ())] for name in names}
+    neutral = [rows[pk] for pk in dict.fromkeys([pk for role in helpers for pk in picked.get(f' {role}', ())] + about_ids)]
     # terreno neutro so serve se corrigir as cores da mesa
     makes = _land_colors([row for row in neutral if row.land])
     neutral = [row for row in neutral if not row.land or len(makes.get(row.key, set()) & colors) >= min(2, len(colors))]
     return members, neutral
-
-
-def _fits(row, colors):
-    return set(row.letters) <= colors
 
 
 def _land_colors(rows):
