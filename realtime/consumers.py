@@ -4120,6 +4120,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             with transaction.atomic():
                 game, events, turned = board.after(action, data if isinstance(data, dict) else {}, result,
                                                    held['ctx'], held['game'], held['player'])
+                if any(event.get('kind') in ('cast', 'draw') for event in events):
+                    # "second spell each turn": a mesa conta as magicas e as compras de cada um no turno
+                    counted_turn = game.turn_number
+                    update_table(self.game_id, lambda table: board.count_events(table, events, counted_turn))
                 fresh = board.event_reminders(game, events, held['flags'])
                 if turned:
                     fresh = board.phase_reminders(game, held['flags']) + fresh

@@ -197,6 +197,7 @@ def _patterns(target):
         (re.compile(r'(?:you )?draw (%s) cards?' % NUMBER, re.I), lambda m: Effect(DRAW, _n(m))),
         (re.compile(r'(?:you )?gain (\d+) life', re.I), lambda m: Effect(GAIN, int(m.group(1)))),
         (re.compile(r'(?:you )?lose (\d+) life', re.I), lambda m: Effect(LOSE, int(m.group(1)))),
+        (re.compile(r'%s deals (\d+) damage to you' % target, re.I), lambda m: Effect(LOSE, int(m.group(1)), word='damage')),
         (re.compile(r'(?:you )?mill (%s) cards?' % NUMBER, re.I), lambda m: Effect(MILL, _n(m))),
         (re.compile(r'(?:you )?scry (\d+)', re.I), lambda m: Effect(SCRY, int(m.group(1)))),
         (re.compile(r'put (%s) %s counters? on %s' % (NUMBER, COUNTER_KIND, target), re.I),
@@ -340,7 +341,7 @@ def describe(effect):
     if effect.kind == GAIN:
         return 'ganhar %d de vida' % amount
     if effect.kind == LOSE:
-        return 'perder %d de vida' % amount
+        return ('levar %d de dano' if effect.word == 'damage' else 'perder %d de vida') % amount
     if effect.kind == MILL:
         return 'triturar %d carta%s' % (amount, '' if amount == 1 else 's')
     if effect.kind == SCRY:

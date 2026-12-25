@@ -147,6 +147,45 @@ CARDS = {
                      '+2: Sorin Markov deals 2 damage to any target and you gain 2 life.\n'
                      "\u22123: Target opponent's life total becomes 10.\n"
                      "\u22127: You control target player during that player's next turn.", '4'),
+    'Scroll Thief': ('Creature \u2014 Merfolk Rogue', 'Whenever this creature deals combat damage to a player, draw a card.', ''),
+    'Thieving Magpie': ('Creature \u2014 Bird', 'Flying\nWhenever this creature deals damage to an opponent, draw a card.', ''),
+    'Toski, Bearer of Secrets': ('Legendary Creature \u2014 Squirrel',
+                                 "This spell can't be countered.\nIndestructible\nToski attacks each combat if able.\n"
+                                 'Whenever a creature you control deals combat damage to a player, draw a card.', ''),
+    'Coastal Piracy': ('Enchantment', 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.', ''),
+    'Curiosity': ('Enchantment \u2014 Aura', 'Enchant creature\nWhenever enchanted creature deals damage to an opponent, '
+                                             'you may draw a card.', ''),
+    'Edric, Spymaster of Trest': ('Legendary Creature \u2014 Elf Rogue', 'Whenever a creature deals combat damage to one of '
+                                  'your opponents, its controller may draw a card.', ''),
+    'Kozilek, Butcher of Truth': ('Legendary Creature \u2014 Eldrazi',
+                                  'When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, '
+                                  'defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a '
+                                  'graveyard from anywhere, its owner shuffles their graveyard into their library.', ''),
+    'Lotho, Corrupt Shirriff': ('Legendary Creature \u2014 Halfling Rogue',
+                                'Whenever a player casts their second spell each turn, you lose 1 life and create a Treasure '
+                                'token. (It\'s an artifact with "{T}, Sacrifice this token: Add one mana of any color.")', ''),
+    'Faerie Mastermind': ('Creature \u2014 Faerie Rogue', 'Flash\nFlying\nWhenever an opponent draws their second card each '
+                                                          'turn, you draw a card.\n{3}{U}: Each player draws a card.', ''),
+    'Exquisite Blood': ('Enchantment', 'Whenever an opponent loses life, you gain that much life.', ''),
+    'Waste Not': ('Enchantment', 'Whenever an opponent discards a creature card, create a 2/2 black Zombie creature token.\n'
+                                 'Whenever an opponent discards a land card, add {B}{B}.\n'
+                                 'Whenever an opponent discards a noncreature, nonland card, draw a card.', ''),
+    'Megrim': ('Enchantment', 'Whenever an opponent discards a card, this enchantment deals 2 damage to that player.', ''),
+    'Mystic Sanctuary': ('Land \u2014 Island', '({T}: Add {U}.)\nThis land enters tapped unless you control three or more '
+                                               'other Islands.\nWhen this land enters untapped, you may put target instant or '
+                                               'sorcery card from your graveyard on top of your library.', ''),
+    'Fathom Mage': ('Creature \u2014 Human Wizard',
+                    'Evolve (Whenever a creature you control enters, if that creature has greater power or toughness than '
+                    'this creature, put a +1/+1 counter on this creature.)\n'
+                    'Whenever a +1/+1 counter is put on this creature, you may draw a card.', ''),
+    'Evolution Witness': ('Creature \u2014 Elf Shaman Mutant',
+                          '{1}{G}: Adapt 2. (If this creature has no +1/+1 counters on it, put two +1/+1 counters on it.)\n'
+                          'Whenever one or more +1/+1 counters are put on this creature, return target permanent card from '
+                          'your graveyard to your hand.', ''),
+    'City of Brass': ('Land', 'Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.', ''),
+    'Korvold, Fae-Cursed King': ('Legendary Creature \u2014 Dragon Noble',
+                                 'Flying\nWhenever Korvold enters or attacks, sacrifice another permanent.\n'
+                                 'Whenever you sacrifice a permanent, put a +1/+1 counter on Korvold and draw a card.', ''),
     'Necropotence': ('Enchantment', 'Skip your draw step.\nWhenever you discard a card, exile that card from your '
                                     'graveyard.\nPay 1 life: Exile the top card of your library face down. Put that card '
                                     'into your hand at the beginning of your next end step.', ''),
@@ -617,23 +656,113 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual((mate.event, effects(mate)), (T.GAIN_LIFE, [(E.COUNTER, 1)]))
 
     def test_o_que_a_mesa_nao_ve_nao_vira_lembrete(self):
-        self.assertEqual([item.event for item in triggers('Sword of Fire and Ice')], [])   # dano de combate
-        self.assertEqual([item.event for item in triggers('Necropotence')], [])            # descarte
+        self.assertEqual([item.event for item in triggers('Necropotence')], [T.DISCARD])
+        self.assertEqual(triggers('Necropotence')[0].effects, ())      # "exile that card": com o jogador
         fblthp = triggers('Fblthp, the Lost')
         self.assertEqual([item.event for item in fblthp], [T.ENTERS_SELF])                 # "becomes the target": nao
         self.assertEqual(fblthp[0].effects, ())      # "draw two cards instead": a mesa nao escolhe entre um e dois
         self.assertEqual(triggers("Urza's Saga"), ())                                      # capitulo e do modulo de marcadores
         self.assertEqual(triggers('Underworld Connections'), ())
         for text in (
-            'Whenever this creature deals combat damage to a player, draw a card.',
+            'Whenever this creature deals combat damage to a creature, draw a card.',
+            'Whenever this creature is dealt damage, draw a card.',
             'Whenever this creature becomes blocked, it gets +2/+2 until end of turn.',
-            'Whenever you cast your second spell each turn, draw a card.',
+            'Whenever you cast your first spell each turn, draw a card.',      # a primeira de que tipo? fica de fora
             'Whenever a creature you control becomes tapped, you gain 1 life.',
             'When this creature is turned face up, draw a card.',
-            'Whenever an opponent discards a card, that player loses 2 life.',
-            'Whenever you sacrifice a permanent, draw a card.',
+            'Whenever you tap a land for mana, add {G}.',
+            'Whenever a source you control deals noncombat damage to an opponent, draw a card.',
         ):
             self.assertEqual(T.read_triggers('Teste', 'Creature \u2014 Bear', text), (), text)
+
+    def test_dano_de_combate_a_um_jogador(self):
+        thief = self.one('Scroll Thief')
+        self.assertEqual((thief.event, effects(thief)), (T.HIT_SELF, [(E.DRAW, 1)]))
+        self.assertEqual(self.one('Thieving Magpie').event, T.HIT_SELF)
+        me = {'id': 'thief', 'seat': 0, 'host': None}
+        hit = {'kind': 'hit', 'seat': 0, 'id': 'thief', 'defender': 1, 'thing': T.describe_thing('Creature \u2014 Merfolk')}
+        self.assertTrue(T.match(thief, hit, me))
+        self.assertFalse(T.match(thief, dict(hit, id='other'), me))
+        self.assertFalse(T.match(thief, dict(hit, kind='attacks'), me))     # atacar nao e causar dano
+        sword = self.one('Sword of Fire and Ice')
+        self.assertEqual(sword.event, T.HIT_ATTACHED)
+        self.assertEqual([(effect.kind, effect.who) for effect in sword.effects], [(E.PLAYER_LOSE, E.ANY_TARGET), (E.DRAW, '')])
+        self.assertTrue(T.match(sword, hit, {'id': 'sword', 'seat': 0, 'host': 'thief'}))
+        self.assertFalse(T.match(sword, hit, {'id': 'sword', 'seat': 0, 'host': None}))
+        self.assertEqual(self.one('Curiosity').event, T.HIT_ATTACHED)
+        toski = self.one('Toski, Bearer of Secrets')
+        self.assertEqual((toski.event, toski.scope, toski.once, effects(toski)), (T.HIT, T.YOU, False, [(E.DRAW, 1)]))
+        self.assertTrue(T.match(toski, hit, {'id': 'toski', 'seat': 0, 'host': None}))
+        self.assertFalse(T.match(toski, dict(hit, seat=1), {'id': 'toski', 'seat': 0, 'host': None}))   # criatura de outro
+        self.assertEqual(self.one('Coastal Piracy').event, T.HIT)
+        breaker = [item for item in triggers('Professional Face-Breaker') if item.event == T.HIT][0]
+        self.assertTrue(breaker.once)
+        edric = self.one('Edric, Spymaster of Trest')
+        self.assertEqual((edric.event, edric.scope, edric.versus), (T.HIT, T.EACH, T.OPPONENTS))
+        mine = {'id': 'edric', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(edric, dict(hit, seat=2, defender=1), mine))       # outro jogador bate em um oponente meu
+        self.assertFalse(T.match(edric, dict(hit, seat=2, defender=0), mine))      # bateram em mim
+
+    def test_gatilhos_novos_que_a_mesa_passou_a_ver(self):
+        kozilek = triggers('Kozilek, Butcher of Truth')
+        self.assertEqual([(item.event, effects(item)) for item in kozilek], [(T.CAST_SELF, [(E.DRAW, 4)])])
+        me = {'id': 'koz', 'seat': 0, 'host': None}
+        self.assertTrue(T.match(kozilek[0], {'kind': 'cast', 'seat': 0, 'id': 'koz'}, me))
+        self.assertFalse(T.match(kozilek[0], {'kind': 'cast', 'seat': 0, 'id': 'other'}, me))
+        # a permanente sendo conjurada nao ve a si mesma ("Whenever you cast a creature spell")
+        whisperer = self.one('Beast Whisperer')
+        creature = T.describe_thing('Creature \u2014 Elf')
+        self.assertFalse(T.match(whisperer, {'kind': 'cast', 'seat': 0, 'id': 'bw', 'thing': creature}, {'id': 'bw', 'seat': 0}))
+        self.assertTrue(T.match(whisperer, {'kind': 'cast', 'seat': 0, 'id': 'x', 'thing': creature}, {'id': 'bw', 'seat': 0}))
+        lotho = self.one('Lotho, Corrupt Shirriff')
+        self.assertEqual((lotho.event, lotho.scope, lotho.nth), (T.CAST, T.EACH, 2))
+        self.assertEqual([(effect.kind, effect.amount) for effect in lotho.effects], [(E.LOSE, 1), (E.TOKEN, 1)])
+        cast = {'kind': 'cast', 'seat': 1, 'id': 'x', 'thing': creature}
+        perm = {'id': 'lotho', 'seat': 0, 'host': None}
+        self.assertFalse(T.match(lotho, cast, perm))                                 # sem a conta da mesa, nada
+        self.assertFalse(T.match(lotho, dict(cast, first=1, last=1), perm))
+        self.assertTrue(T.match(lotho, dict(cast, first=2, last=2), perm))
+        self.assertFalse(T.match(lotho, dict(cast, first=3, last=3), perm))
+        mastermind = self.one('Faerie Mastermind')
+        self.assertEqual((mastermind.event, mastermind.scope, mastermind.nth, effects(mastermind)),
+                         (T.DRAW, T.OPPONENTS, 2, [(E.DRAW, 1)]))
+        draw = {'kind': 'draw', 'seat': 1}
+        self.assertTrue(T.match(mastermind, dict(draw, first=1, last=3), {'id': 'fm', 'seat': 0}))   # comprou tres de uma vez
+        self.assertFalse(T.match(mastermind, dict(draw, first=3, last=3), {'id': 'fm', 'seat': 0}))
+        self.assertFalse(T.match(mastermind, dict(draw, seat=0, first=2, last=2), {'id': 'fm', 'seat': 0}))
+        blood = self.one('Exquisite Blood')
+        self.assertEqual((blood.event, blood.scope, blood.effects), (T.LOSE_LIFE, T.OPPONENTS, ()))
+        waste = triggers('Waste Not')
+        self.assertEqual([(item.event, item.scope, item.filter.alternatives) for item in waste],
+                         [(T.DISCARD, T.OPPONENTS, (('creature',),)), (T.DISCARD, T.OPPONENTS, (('land',),)),
+                          (T.DISCARD, T.OPPONENTS, (('noncreature', 'nonland'),))])
+        land = {'kind': 'discard', 'seat': 1, 'thing': T.describe_thing('Land')}
+        self.assertEqual([T.match(item, land, {'id': 'w', 'seat': 0}) for item in waste], [False, True, False])
+        spell = dict(land, thing=T.describe_thing('Instant'))
+        self.assertEqual([T.match(item, spell, {'id': 'w', 'seat': 0}) for item in waste], [False, False, True])
+        megrim = self.one('Megrim')
+        self.assertEqual([(effect.kind, effect.amount, effect.who) for effect in megrim.effects],
+                         [(E.PLAYER_LOSE, 2, E.THAT_PLAYER)])
+        sanctuary = self.one('Mystic Sanctuary')
+        self.assertEqual((sanctuary.event, sanctuary.check, sanctuary.notes), (T.ENTERS_SELF, True, ('só se entrou desvirada',)))
+        mage = self.one('Fathom Mage')
+        self.assertEqual((mage.event, mage.counter, mage.once, effects(mage)), (T.COUNTERS_SELF, '+1/+1', False, [(E.DRAW, 1)]))
+        witness = self.one('Evolution Witness')
+        self.assertEqual((witness.event, witness.once), (T.COUNTERS_SELF, True))
+        put = {'kind': 'counter', 'seat': 0, 'id': 'mage', 'counter': '+1/+1', 'by': 0}
+        self.assertTrue(T.match(mage, put, {'id': 'mage', 'seat': 0}))
+        self.assertFalse(T.match(mage, dict(put, counter='stun'), {'id': 'mage', 'seat': 0}))
+        self.assertFalse(T.match(mage, dict(put, id='other'), {'id': 'mage', 'seat': 0}))
+        city = self.one('City of Brass')
+        self.assertEqual((city.event, [(effect.kind, effect.amount) for effect in city.effects]), (T.TAPPED_SELF, [(E.LOSE, 1)]))
+        korvold = [item for item in triggers('Korvold, Fae-Cursed King') if item.event == T.SACRIFICE][0]
+        self.assertEqual((korvold.scope, korvold.check, korvold.notes), (T.YOU, True, ('só se foi sacrifício',)))
+        self.assertEqual([(effect.kind, effect.amount) for effect in korvold.effects], [(E.COUNTER, 1), (E.DRAW, 1)])
+        gone = {'kind': 'leaves', 'seat': 0, 'id': 'x', 'to': 'graveyard', 'by': 0, 'thing': T.describe_thing('Artifact \u2014 Treasure')}
+        self.assertTrue(T.match(korvold, gone, {'id': 'k', 'seat': 0}))
+        self.assertFalse(T.match(korvold, dict(gone, by=1), {'id': 'k', 'seat': 0}))        # outro jogador tirou: nao foi sacrificio
+        self.assertFalse(T.match(korvold, dict(gone, to='exile'), {'id': 'k', 'seat': 0}))
+        self.assertFalse(T.match(korvold, dict(gone, seat=1, by=1), {'id': 'k', 'seat': 0}))
 
     def test_gatilho_que_so_vale_fora_do_campo_nao_vira_lembrete(self):
         # ASSIST-1: "this card" e a carta no cemiterio, no exilio ou suspensa; no campo o gatilho nao existe

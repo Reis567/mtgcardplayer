@@ -929,6 +929,8 @@ const AS = (function () {
         const later = !isNow(item);
         const card = myCard(item.obj);
         const acts = [];
+        // dano de combate a um jogador entre humanos: a mesa nao sabe se o dano passou, o jogador diz
+        const hit = item.hit === 2;
         let extra = '';
         const ctr = item.ctr;
         if (ctr) {
@@ -964,7 +966,7 @@ const AS = (function () {
             }
         });
         const ready = reminderTargets(item) !== null;
-        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o jogador"'}>${UI.icon('check-circle')}<span>Aplicar: ${esc(applyLabelFor(item))}</span></button>`);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}"${ready ? '' : ' disabled title="Escolha o jogador"'}>${UI.icon('check-circle')}<span>${hit ? 'Conectou' : 'Aplicar'}: ${esc(applyLabelFor(item))}</span></button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
         (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
@@ -974,8 +976,8 @@ const AS = (function () {
         if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
         if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
         const many = Number(item.n) > 1;
-        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${many ? 'Feito (um)' : 'Feito'}</span></button>`);
-        acts.push(`<button type="button" class="ap-btn as-ghost" data-act="rem-skip" data-id="${esc(item.id)}">${many ? 'Ignorar todos' : 'Ignorar'}</button>`);
+        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${hit ? (many ? 'Conectou (um)' : (apply ? 'Conectou, já fiz' : 'Conectou')) : (many ? 'Feito (um)' : 'Feito')}</span></button>`);
+        acts.push(`<button type="button" class="ap-btn as-ghost" data-act="rem-skip" data-id="${esc(item.id)}">${hit ? 'Não conectou' : (many ? 'Ignorar todos' : 'Ignorar')}</button>`);
         const cond = (item.cond || item.check) && !ctr ? '<p class="as-cond">O texto tem uma condição: confira antes de aplicar.</p>'
             : (item.check ? '<p class="as-cond">O texto tem uma condição: confira.</p>' : '');
         return `<li class="as-rem${later ? ' is-later' : ''}" data-obj="${esc(item.obj)}">
