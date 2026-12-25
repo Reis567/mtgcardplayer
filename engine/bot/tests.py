@@ -603,6 +603,30 @@ class BotTurnTests(BotTableBase):
         # as duas florestas foram viradas no turno dele (desviram so no proximo turno dele)
         self.assertEqual(GameObject.objects.filter(id__in=[land.id for land in lands], is_tapped=True).count(), 2)
 
+    def test_registro_da_tela_tem_uma_linha_por_jogada_do_bot(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 1)
+        self.put(self.bot, 'Forest', 'hand')
+        self.put(self.bot, 'Grizzly Bears', 'hand')
+        mine = self.put(self.me, 'Grizzly Bears', 'hand')
+        self.assertTrue(self.act(self.me, 'move_card', {'object_id': str(mine.id), 'zone': 'battlefield'})['success'])
+        self.turn_of(self.bot)
+        self.run_bot()
+        everything = self.texts()
+        shown = [row['display_text'] for row in self.public()['recent_actions']]
+        nick = self.bot.player.nickname
+        # No banco continua tudo (desfazer, replay e historico usam): virou, pagou, moveu
+        self.assertTrue(any(text.startswith(nick + ' virou') for text in everything), everything)
+        self.assertTrue(any('de hand para battlefield' in text and text.startswith(nick) for text in everything))
+        # Na tela, do bot ficam a compra, o terreno, a magica com o custo e a passagem do turno
+        from_bot = [text for text in shown if text.startswith(nick)]
+        self.assertIn('%s jogou o terreno Forest' % nick, from_bot)
+        self.assertIn('%s conjurou Grizzly Bears por {1}{G}' % nick, from_bot)
+        self.assertFalse([text for text in from_bot if ' virou ' in text or ' moveu ' in text or ' pagou ' in text], from_bot)
+        self.assertFalse([text for text in shown if text.startswith('Fase:')], shown)
+        # A jogada do humano continua la, do jeito que a mesa escreve
+        self.assertTrue(any(text.startswith(self.me.player.nickname + ' moveu Grizzly Bears') for text in shown), shown)
+
     def test_nao_conjura_o_que_nao_consegue_pagar(self):
         self.clear(self.bot)
         self.lands(self.bot, 1)
