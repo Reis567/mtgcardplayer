@@ -30,7 +30,7 @@ from .models import Card, CardUsage
 # Minimo de cartas de cada funcao na lista pronta. O que os decks do comandante
 # usam costuma passar disso sozinho; o piso so garante que nenhuma lista saia sem
 # resposta ou sem compra.
-ROLE_FLOORS = {'ramp': 9, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 2}
+ROLE_FLOORS = {'ramp': 11, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 3}
 # Com dados de uso de bastante deck, o piso desce ate aqui quando os decks do
 # comandante jogam menos do que o piso daquela funcao (goblins nao usam limpeza,
 # cEDH nao usa 9 pedras): a vaga fica para o que eles jogam de verdade.
@@ -389,10 +389,8 @@ class Plan:
         return use if use is not None else 0.05 * S.popularity(record[S.R_RANK])
 
     def roles_of(self, record, tag=''):
+        """Funcoes da carta, so pelo texto dela (cards.funcoes, gravado no indice): o mesmo numero do Medico."""
         roles = [role for role in S.ROLE_ORDER if record[S.R_ROLES] & ROLE_BITS[role]]
-        # A fonte separa as pedras de mana: vale como ramp mesmo que o texto nao tenha casado
-        if S.funcoes is None and tag == 'manaartifacts' and 'ramp' not in roles and not record[S.R_FLAGS] & S.F_LAND:
-            roles.insert(0, 'ramp')
         return roles
 
 
@@ -607,6 +605,7 @@ def role_floors(plan, spells, spell_total):
     daquela funcao um deck medio tem. A pagina so traz as mais usadas, entao a soma
     e esticada ate o tamanho do deck (no maximo 1,5x).
     """
+    from . import metas      # metas le o plano: importar no topo daria volta
     floors = dict(ROLE_FLOORS)
     expected = expected_roles(plan, spells, spell_total)
     if not expected:
@@ -615,7 +614,8 @@ def role_floors(plan, spells, spell_total):
         amount = expected[role]
         # Limpeza e protecao: a segunda so entra por piso se um deck medio tem duas inteiras
         amount = int(amount) if role in ('wipe', 'protection') else int(round(amount))
-        floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount))
+        # Nunca abaixo do minimo do Medico (cards.metas): a lista recem-montada nao pode nascer com aviso
+        floors[role] = max(ROLE_FLOORS_SOFT[role], min(default, amount), metas.minimo(int(round(expected[role]))))
     if floors.get('wipe') and expected['wipe'] < 1 and not _wipe_at_hand(plan, spells):
         # Os decks do comandante nao jogam limpeza e nas cores dele nao ha uma das que
         # todo mundo joga (verde puro): a lista sai sem, e o piso diz isso

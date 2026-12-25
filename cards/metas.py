@@ -2,7 +2,8 @@
 
     metas(plan) -> {'ramp': {'usual': 14, 'min': 10, 'fonte': 'comandante', 'decks': 12034}, ..., 'land': {...}}
 
-fonte: 'comandante' (media dos decks do proprio comandante, dados de uso guardados) ou 'padrao' (REFERENCIA).
+fonte: 'comandante' (media dos decks do proprio comandante, dados de uso guardados), 'plano' (so os dele que
+seguem o plano escolhido) ou 'padrao' (REFERENCIA).
 min:   abaixo dele o Medico avisa. Quem monta uma lista deve chegar pelo menos ate aqui.
 
 As funcoes sao contadas por cards.funcoes nos dois lados, no deck e nos decks do comandante: um erro de
@@ -12,7 +13,7 @@ from . import deckplan, funcoes
 from . import synergy as S
 from .models import Card
 
-COMANDANTE, PADRAO = 'comandante', 'padrao'
+COMANDANTE, PADRAO, PLANO = 'comandante', 'padrao', 'plano'
 CONTADAS = ('ramp', 'draw', 'removal', 'wipe', 'protection')
 
 # Mediana das medias de 171 comandantes com 100 decks ou mais (2,9 milhoes de decks, dados do EDHREC guardados
@@ -62,7 +63,7 @@ def medias(plan):
 
 def metas(plan):
     usual = medias(plan)
-    source, decks = (COMANDANTE, plan.shown_decks) if usual else (PADRAO, REFERENCIA_COMANDANTES)
+    source, decks = (PLANO if plan.theme else COMANDANTE, plan.shown_decks) if usual else (PADRAO, REFERENCIA_COMANDANTES)
     found = {}
     for role in CONTADAS:
         amount = int(round(usual[role])) if usual else REFERENCIA[role]

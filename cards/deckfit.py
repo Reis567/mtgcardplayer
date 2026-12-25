@@ -10,6 +10,8 @@ guarda em index['fit'] = {id: (pede, entrega, evita, vence)}). O construtor usa 
 """
 import re
 
+from . import funcoes
+
 # ---------------------------------------------------------------- pede / entrega
 KINDS = ('spells', 'artifacts', 'enchantments', 'gear', 'walkers', 'poison', 'vehicles')
 BIT = {kind: 1 << n for n, kind in enumerate(KINDS)}
@@ -116,35 +118,24 @@ def avoided(text, tutor):
 
 
 # ------------------------------------------------------------------------ vencer
-WINS = [
-    ('alt', 'Vence sem combate', re.compile(
-        r'you win the game|repeat (this process|the following process x times)|(target|each|that) (player|opponent)s? loses? the game|(opponents|players) lose the game')),
-    ('team', 'Time inteiro mais forte', None),   # vem do traco T_TEAM_PUMP
+# As formas comuns sao lidas por cards.funcoes (a mesma regua do Medico). Estas duas sao so do construtor:
+# encerram a partida, mas dependem de uma criatura ou de muita mana.
+_OWN_WINS = [
     ('big', 'Um atacante enorme', re.compile(
         r'(enchanted|equipped) creature (gets|has)[^.\n]{0,60}(\+x/\+x|for each|double strike)|(enchanted|equipped) creature[^.\n]*(for each|infect)')),
-    ('combat', 'Combate ou turno extra', re.compile(
-        r'additional combat phase|take an extra turn|creatures you control (gain|have) [^.\n]*(double strike|trample|infect)')),
-    ('drain', 'Dano ou perda de vida repetidos', re.compile(
-        r'(whenever|at the beginning)[^.\n]{0,170}(each opponent loses|(deals?|damage)[^.\n]{0,30} to (each opponent|each player|any target)|target (player|opponent) loses)'
-        r'|each opponent loses (x|half|life equal|that much)')),
     ('blast', 'Dano de X que encerra', re.compile(
         r'deals? (x|five times x|twice x|that much) damage (divided|to (any target|each opponent|target player|each of|up to))'
         r'|each opponent loses x life|deals \d\d damage to any target')),
-    ('poison', 'Veneno', _POISON),
-    ('mill', 'Esvaziar a biblioteca', re.compile(
-        r'(each|target) (opponent|player) mills? (x|half|ten|\d{2}|that many)|(opponent|player) mills? [^.\n]*(each|every)')),
 ]
-WIN_BIT = {row[0]: 1 << n for n, row in enumerate(WINS)}
-WIN_LABELS = {row[0]: row[1] for row in WINS}
+WIN_LABELS = {key: label for key, label, _ in list(funcoes.FORMAS) + _OWN_WINS}
+WIN_BIT = {key: 1 << n for n, key in enumerate(WIN_LABELS)}
 
 
-def wins(text, team_pump, cmc):
-    bits = 0
-    for kind, _, pattern in WINS:
-        if pattern is not None and pattern.search(text):
+def wins(text, cmc):
+    bits = sum(WIN_BIT[kind] for kind in funcoes.vitorias(text, cmc))
+    for kind, _, pattern in _OWN_WINS:
+        if pattern.search(text):
             bits |= WIN_BIT[kind]
-    if team_pump and cmc >= 4:
-        bits |= WIN_BIT['team']
     return bits
 
 

@@ -71,12 +71,12 @@ class FitTests(SimpleTestCase):
         self.assertNotIn('discard', kinds('each player discards their hand, then draws cards equal to the greatest number.'))
 
     def test_formas_de_vencer(self):
-        def kinds(text, pump=False, cmc=5):
-            return set(deckfit.names(deckfit.wins(text, pump, cmc), deckfit.WIN_BIT))
+        def kinds(text, cmc=5):
+            return set(deckfit.names(deckfit.wins(text, cmc), deckfit.WIN_BIT))
         self.assertIn('alt', kinds('you win the game.'))
         self.assertIn('drain', kinds('whenever a creature dies, each opponent loses 1 life.'))
-        self.assertIn('team', kinds('', True))
-        self.assertNotIn('team', kinds('', True, 2))
+        self.assertIn('team', kinds('creatures you control get +3/+3 until end of turn.'))
+        self.assertNotIn('team', kinds('creatures you control get +1/+1.', 2))
         self.assertEqual(kinds('draw a card.'), set())
 
     def test_niveis_seguem_os_limites_oficiais(self):

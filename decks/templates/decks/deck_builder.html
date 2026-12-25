@@ -629,7 +629,7 @@
                     <li>{% icon 'check' %}Cada carta diz por que entrou</li>
                     <li>{% icon 'check' %}Trave as que gostou, troque uma ou refaça só uma parte</li>
                 </ul>
-                <span class="way-go">Gerar a lista {% icon 'arrow-right' %}</span>
+                <span class="way-go" id="wayGo">Gerar a lista {% icon 'arrow-right' %}</span>
             </button>
             <button type="button" class="way reveal" data-way="sugestoes" style="--i: 0">
                 <span class="way-tag">Só consulta</span>
@@ -1850,9 +1850,21 @@
         $('moreNote').textContent = parts.length ? parts.join(' · ') : '(opcional)';
         var plan = (st.plans || []).filter(function (item) { return item.slug === st.theme; })[0];
         var level = CFG.levels.filter(function (item) { return item.id === st.level; })[0];
-        $('tuneSummary').textContent = [plan ? plan.name : st.theme ? st.theme : 'sem plano marcado', level ? 'mesa ' + level.name.toLowerCase() : 'sem limite de nível'].concat(parts).join(' · ');
+        $('tuneSummary').textContent = [plan ? plan.name : st.theme ? st.theme : st.planTouched ? 'um pouco de tudo' : 'nenhum plano marcado', level ? 'mesa ' + level.name.toLowerCase() : 'sem limite de nível'].concat(parts).join(' · ');
+        /* O botao diz com o que a lista vai sair: nada e escolhido sem a pessoa saber */
+        $('wayGo').firstChild.nodeValue = needsPlan() ? 'Escolha o plano acima ' : 'Gerar: ' + (plan ? plan.name : st.theme || 'um pouco de tudo') + (level ? ', mesa ' + level.name.toLowerCase() : '') + ' ';
         renderFolder();
     }
+    /* Leva a pessoa para a pergunta do plano quando ela pede a lista sem ter respondido */
+    function askPlan() {
+        if (!needsPlan()) return false;
+        if (st.mode !== 'ask') show('ask', '', null);
+        $('tune').open = true;
+        $('plans').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        UI.toast('Escolha antes o plano do deck. Sem preferência? Marque "Um pouco de tudo".', 'info');
+        return true;
+    }
+    function needsPlan() { return !EDITING && !st.planTouched && !st.theme && !!st.plans && st.plans.length > 0; }
     /* Os planos que o comandante apoia, com as cartas que mais separam um do outro */
     function renderPlans() {
         var box = $('plans');
@@ -1863,19 +1875,20 @@
             return;
         }
         var real = st.plansSource === 'usage';
+        var anyPlan = st.planTouched && !st.theme;
         note.textContent = !st.plans.length ? 'Não achei planos prontos para ' + WHO + '. A lista segue o texto dele e os estilos marcados abaixo.'
             : real ? 'O que os decks de ' + WHO + ' fazem, do mais montado para o menos. As cartas são as que mais marcam cada plano. Fonte: EDHREC.'
             : 'Ainda não há decks de ' + WHO + ' na fonte. Os planos vêm do texto dele e as cartas, de decks do mesmo tema nas mesmas cores.';
         box.innerHTML = st.plans.map(function (plan) {
             var on = plan.slug === st.theme;
             return '<button type="button" class="plan' + (on ? ' is-on' : '') + '" data-plan="' + E(plan.slug) + '" aria-pressed="' + on + '">' +
-                '<span class="plan-top">' + UI.icon(plan.icon) + '<span>' + E(plan.name) + (plan.decks ? ' <small>' + plan.share + '% dos decks</small>' : '') + '</span></span>' +
+                '<span class="plan-top">' + UI.icon(plan.icon) + '<span>' + E(plan.name) + (plan.decks ? ' <small>' + plan.decks.toLocaleString('pt-BR') + ' decks</small>' : '') + '</span></span>' +
                 '<span class="plan-cards">' + [0, 1, 2, 3].map(function (n) {
                     var card = plan.sample[n];
                     return card && card.img ? '<img src="' + E(card.img.replace('/normal/', '/small/')) + '" alt="' + E(card.name) + '" title="' + E(card.name) + '" loading="lazy">' : '<i></i>';
                 }).join('') + '</span>' +
                 '<small>' + E(plan.sample.length ? plan.sample.slice(0, 2).map(function (card) { return card.name.split(' // ')[0]; }).join(', ') : st.plansPending ? 'Buscando as cartas…' : 'Sem cartas de exemplo') + '</small></button>';
-        }).join('') + (st.plans.length ? '<button type="button" class="plan' + (st.theme ? '' : ' is-on') + '" data-plan="" aria-pressed="' + !st.theme + '"><span class="plan-top">' + UI.icon('shuffle') +
+        }).join('') + (st.plans.length ? '<button type="button" class="plan' + (anyPlan ? ' is-on' : '') + '" data-plan="" aria-pressed="' + anyPlan + '"><span class="plan-top">' + UI.icon('shuffle') +
             '<span>Um pouco de tudo</span></span><small>A média de todos os decks dele, sem escolher um plano. Costuma sair menos afiada.</small></button>' : '');
     }
     var planTries = 0;
@@ -1884,7 +1897,6 @@
             st.plans = data.plans || [];
             st.plansPending = !!data.pending;
             st.plansSource = data.source;
-            if (!st.planTouched && !EDITING && st.plans.length && !st.theme) st.theme = st.plans[0].slug;
             renderTune();
             if (data.pending && planTries < 8) { planTries += 1; setTimeout(loadPlans, 900); }
             else if (data.pending) { st.plansPending = false; renderPlans(); }
@@ -1983,6 +1995,7 @@
     }
     function choose(way) {
         if (way === 'sugestoes' || way === 'guiada') { placeMust(); show(way === 'guiada' ? 'montar' : way, way, true); return; }
+        if (askPlan()) return;
         var amount = total();
         if (!amount) { show('montar', way, true); autoBuild('new'); return; }
         confirmNew(function () { show('montar', way, true); autoBuild('new'); });
@@ -2123,6 +2136,7 @@
     $('totalBudget').addEventListener('change', function () { var value = Math.round(Number(this.value)); st.total = value >= 10 ? String(value) : ''; this.value = st.total; tuned(); });
 
     $('autoBtn').addEventListener('click', function () {
+        if (askPlan()) return;
         var amount = total();
         if (!amount) { autoBuild('new'); return; }
         confirmNew(function () { autoBuild('new'); });
@@ -2284,6 +2298,7 @@
     function start(push) {
         var way = new URL(location.href).searchParams.get('modo') || '';
         if (EDITING && !WAY_OF[way]) way = 'guiada';
+        if (way === 'pronta' && !total() && !st.planTouched) way = '';   /* sem plano escolhido, volta para a pergunta */
         show(WAY_OF[way] || 'ask', way, push);
         if (way === 'pronta' && !total() && push !== null) autoBuild('new');
     }

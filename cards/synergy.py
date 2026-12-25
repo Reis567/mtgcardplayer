@@ -490,7 +490,7 @@ def build_index(progress=None):
                 deckfit.gives(role_text, flags & F_INSTANT, flags & F_SORCERY, flags & F_ARTIFACT, flags & F_ENCHANTMENT,
                               flags & F_EQUIPMENT, flags & F_AURA, flags & F_PLANESWALKER, flags & F_VEHICLE),
                 deckfit.avoided(role_text, roles & ROLE_TUTOR),
-                deckfit.wins(role_text, found & T_TEAM_PUMP, int(row['cmc'] or 0)),
+                deckfit.wins(role_text, int(row['cmc'] or 0)),
             )
             if any(what):
                 fit[row['id']] = what
