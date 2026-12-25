@@ -299,15 +299,62 @@ const BT = (function () {
         if (!info) return '';
         const state = bot();
         const level = info.level_name || (state.levels || {})[info.level] || 'Bot';
-        let html = `<span class="cf-mark bt-mark" title="${esc('Bot, nível ' + level + '. ' + levelNote(player.seat_position))}">${UI.icon('robot')}${esc(level)}</span>`;
-        if (!player.is_alive || !playing()) return html;
+        const about = 'Bot, nível ' + level + '. ' + levelNote(player.seat_position);
+        const plain = `<span class="cf-mark bt-mark" title="${esc(about)}">${UI.icon('robot')}<b>${esc(level)}</b></span>`;
+        if (!player.is_alive || !playing()) return plain;
+        // Uma etiqueta so (o assento de uma mesa de 4 e estreito): o nivel e, na vez do bot, o que ele
+        // esta fazendo. A etiqueta amarela ja e o "na vez": a da mesa sai do assento do bot (bt-turn).
         const active = gameState.active_player_seat === player.seat_position;
         const combat = state.combat && Number(state.combat.attacker_seat) === player.seat_position;
-        if (state.paused) html += `<span class="cf-mark bt-mark is-paused" title="Os bots estão pausados">${UI.icon('pause')}pausado</span>`;
-        else if (combat) html += `<span class="cf-mark bt-mark is-live" title="Esperando os bloqueios">${UI.icon('sword')}atacando</span>`;
-        else if (info.thinking !== undefined ? info.thinking : (active && state.started)) html += `<span class="cf-mark bt-mark is-live" title="${esc(STAGES[info.stage] || 'jogando')}">jogando<i class="bt-dots"><i></i><i></i><i></i></i></span>`;
-        return html;
+        const thinking = info.thinking !== undefined ? info.thinking : (active && state.started);
+        const turn = active ? ' is-turn' : '';
+        const one = (cls, icon, what, tip) => `<span class="cf-mark bt-mark ${cls}${turn}" title="${esc((active ? 'Na vez: ' : '') + tip + '. ' + about)}">${UI.icon(icon)}<b>${esc(level)}</b><i class="bt-mark-st">${what}</i></span>`;
+        if (state.paused) return one('is-paused', 'pause', 'pausado', 'os bots estão pausados');
+        if (combat) return one('is-live', 'sword', 'atacando', 'esperando os bloqueios');
+        if (thinking) return one('is-live', 'robot', 'jogando<i class="bt-dots"><i></i><i></i><i></i></i>', STAGES[info.stage] || 'jogando');
+        if (active) return one('is-live', 'play', 'na vez', 'vai jogar');
+        return plain;
     });
+
+    // Classes no assento do bot: o nome nao encolhe (bt-seat) e o "Na vez" da mesa sai quando a etiqueta do bot ja diz (bt-turn)
+    function seatClasses() {
+        if (!gameState || !gameState.players) return;
+        gameState.players.forEach(player => {
+            const area = document.getElementById(`playerArea-${player.seat_position}`);
+            if (!area) return;
+            const isBot = isBotSeat(player.seat_position);
+            area.classList.toggle('bt-seat', isBot);
+            area.classList.toggle('bt-turn', isBot && !!area.querySelector('.bt-mark.is-turn'));
+        });
+    }
+
+    // "Vez de Bot Médio 2" no alto da tela: a barra e apertada e as reticencias comiam justamente o que
+    // distingue um bot do outro. Quando nao cabe, encurta o comeco ("Vez de", depois "Bot") e nunca o fim.
+    function paintWho() {
+        const span = document.querySelector('#activePlayer > span:last-child:not(.avatar)');
+        if (!span || !bot()) return;
+        const player = findPlayerBySeat(gameState.active_player_seat);
+        if (!player || !isBotSeat(player.seat_position)) return;
+        const nick = String(player.nickname || '');
+        const rest = nick.replace(/^bot\s+/i, '');
+        const tries = [`Vez de ${nick}`, nick];
+        if (rest && rest !== nick) tries.push(`B. ${rest}`, rest);
+        // (o relogio ao lado muda de largura a cada segundo: nada a refazer enquanto a largura for a mesma)
+        const sig = nick + '|' + span.clientWidth;
+        if (span.dataset.btWho === sig && tries.includes(span.textContent)) return;
+        span.title = `Vez de ${nick}`;
+        // mede com uns pixels de folga, para o texto nao ganhar reticencias no proximo segundo do relogio
+        span.style.paddingRight = '8px';
+        for (const text of tries) {
+            span.textContent = text;
+            if (span.scrollWidth <= span.clientWidth) break;
+        }
+        span.style.paddingRight = '';
+        span.dataset.btWho = nick + '|' + span.clientWidth;
+    }
+    setInterval(() => {
+        try { if (bot() && playing()) paintWho(); } catch (err) { console.error(err); }
+    }, 1000);
 
     // Bot nao tem conexao: nada de "fora da mesa" nem de "passar a vez de quem caiu" no assento dele
     const awaySecondsBase = awaySeconds;
@@ -401,7 +448,10 @@ const BT = (function () {
         }
         if (!spectator && canAct()) {
             if (isMyTurn() && state.started) {
-                html += `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
+                const kept = fight && fight.kind === 'attack' && minimized;
+                html += kept
+                    ? `<button type="button" class="bt-btn is-attack is-kept" data-bt="attack" title="Voltar ao ataque que você estava montando">${UI.icon('sword')}<span>Atacar</span><b>${fight.chosen.size}</b></button>`
+                    : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
             }
             if (state.started && (active || state.paused)) {
                 html += state.paused
@@ -466,8 +516,10 @@ const BT = (function () {
         if (act === 'pause') togglePause();
         else if (act === 'pass') forcePass();
         else if (act === 'bots') openBots(el);
-        else if (act === 'attack') openAttack();
-        else if (act === 'block') openBlock(true);
+        else if (act === 'attack') {
+            if (fight && fight.kind === 'attack' && minimized) restore();
+            else openAttack();
+        } else if (act === 'block') openBlock(true);
     }
 
     // ---------------------------------------------------------------- painel "Bots"
@@ -750,6 +802,7 @@ const BT = (function () {
 
     // ---------------------------------------------------------------- casca dos paineis de combate
     function openFight(kind, data) {
+        const from = fight && fight.corner ? fight.corner : null;
         closeFight(true);
         closeBots();
         hideContextMenu();
@@ -760,12 +813,14 @@ const BT = (function () {
         const shade = document.createElement('div');
         shade.className = 'bt-shade';
         shade.addEventListener('click', () => {
-            if (fight && fight.kind === 'block') minimize();
+            if (fight && fight.kind !== 'result') minimize();
             else closeFight();
         });
         root.addEventListener('click', onFightClick);
         root.addEventListener('change', onFightChange);
         fight = Object.assign({ kind, root, shade, pt: {}, error: '', busy: false }, data);
+        // O resumo do combate abre onde estava o painel de bloqueio ou de ataque que o gerou
+        if (kind === 'result' && from) fight.corner = from;
         minimized = false;
         document.body.appendChild(shade);
         document.body.appendChild(root);
@@ -787,11 +842,12 @@ const BT = (function () {
         }
     }
 
-    // Recolher o painel de bloqueio para olhar a mesa: o ataque continua esperando
+    // Recolher o painel para olhar a mesa: o ataque do bot continua esperando, o meu fica montado.
+    // Ao voltar, o painel reaparece no mesmo canto, com o que ja estava escolhido.
     function minimize() {
-        if (!fight || fight.kind !== 'block') return;
+        if (!fight || fight.kind === 'result') return;
         minimized = true;
-        dismissed = fight.combat.id;
+        if (fight.kind === 'block') dismissed = fight.combat.id;
         fight.root.hidden = true;
         fight.shade.hidden = true;
         paintDock();
@@ -881,8 +937,71 @@ const BT = (function () {
         root.setAttribute('aria-label', fight.kind === 'block' ? 'Bloqueio' : fight.kind === 'attack' ? 'Declarar ataque' : 'Resultado do combate');
     }
 
-    // No computador o painel fica no canto que menos cobre o meu assento e o do outro lado do combate
-    // (numa mesa de 4 o meu assento pode estar bem embaixo, a direita). Escolhe uma vez, ao abrir.
+    // ---- o canto do painel de combate (computador)
+    // O painel cobre um pedaco da mesa; o canto e o que cobre menos do que o jogador precisa ver agora.
+    // Numa mesa de 2 os assentos tem a largura toda e as cartas ficam a esquerda: sobra o lado direito,
+    // em cima (sobre o campo vazio do bot) ou embaixo (sobre as minhas zonas e a ponta da mao). Pesa
+    // mais cobrir os atacantes, depois as cartas dos dois lados do combate, a mao, as zonas e as faixas.
+    // Quem mudar o painel de canto pelos botoes do cabecalho fica com esse canto ate o fim da partida
+    // (vale para recolher e voltar, para o proximo painel e para recarregar a pagina).
+    function cornerKey() {
+        return 'bt-corner-' + gameId;
+    }
+
+    function savedCorner() {
+        try {
+            const raw = sessionStorage.getItem(cornerKey());
+            if (raw === null) return null;
+            const parts = raw.split('|');
+            return [parts[0] === 'is-left' ? 'is-left' : '', parts[1] === 'is-top' ? 'is-top' : ''];
+        } catch (err) { return null; }
+    }
+
+    function fightCover(corner) {
+        const root = fight.root;
+        const last = fight.last || {};
+        const other = fight.kind === 'block' ? Number(fight.combat.attacker_seat)
+            : fight.kind === 'attack' ? Number(fight.target)
+                : (Number(last.attacker_seat) === mySeat ? Number(last.defender_seat) : Number(last.attacker_seat));
+        const key = new Set(fight.kind === 'block' ? fight.combat.attackers.map(item => item.id)
+            : fight.kind === 'attack' ? Object.keys(fight.units || {}) : []);
+        const items = [];
+        const add = (el, weight) => {
+            if (el && el.getClientRects().length) items.push({ rect: el.getBoundingClientRect(), weight });
+        };
+        gameState.players.forEach(player => {
+            const seat = player.seat_position;
+            const area = document.getElementById(`playerArea-${seat}`);
+            if (!area || !area.getClientRects().length) return;
+            const party = seat === mySeat || seat === other;
+            area.querySelectorAll('.player-battlefield .card').forEach(card => add(card, key.has(card.dataset.id) ? 12 : party ? 5 : 2));
+            // da faixa do jogador o que nao pode sumir e o nome e a vida; os contadores da ponta pesam pouco
+            add(area.querySelector('.player-header'), 0.3);
+            area.querySelectorAll('.player-header .player-info, .player-header .life, .player-header .life-down, .player-header .life-up').forEach(el => add(el, party ? 8 : 3));
+        });
+        document.querySelectorAll('#myHand .card').forEach(card => add(card, 3));
+        add(document.querySelector('.my-zones-row'), 1.5);
+        const width = root.offsetWidth || 456;
+        const height = Math.max(root.offsetHeight || 0, 320);
+        const left = corner[0] === 'is-left' ? 12 : window.innerWidth - 12 - width;
+        const top = corner[1] === 'is-top' ? 112 : window.innerHeight - 12 - height;
+        // as cartas entram no campo pela esquerda: um painel desse lado tapa as proximas que chegarem
+        const growth = corner[0] === 'is-left' ? 40000 : 0;
+        return growth + items.reduce((sum, item) => sum + item.weight
+            * Math.max(0, Math.min(left + width, item.rect.right) - Math.max(left, item.rect.left))
+            * Math.max(0, Math.min(top + height, item.rect.bottom) - Math.max(top, item.rect.top)), 0);
+    }
+
+    function bestCorner() {
+        let best = null;
+        // (na ordem de preferencia quando empata: embaixo a direita, em cima a direita, e os da esquerda)
+        [['', ''], ['', 'is-top'], ['is-left', ''], ['is-left', 'is-top']].forEach(corner => {
+            const cover = fightCover(corner);
+            if (!best || cover < best.cover - 1500) best = { corner, cover };
+        });
+        return best.corner;
+    }
+
     function placeFight(sheet) {
         const root = fight.root;
         if (sheet) {
@@ -890,28 +1009,31 @@ const BT = (function () {
             return;
         }
         if (fight.corner === undefined) {
-            const last = fight.last || {};
-            const other = fight.kind === 'block' ? Number(fight.combat.attacker_seat)
-                : fight.kind === 'attack' ? Number(fight.target)
-                    : (Number(last.attacker_seat) === mySeat ? Number(last.defender_seat) : Number(last.attacker_seat));
-            const areas = [mySeat, other].map(seat => document.getElementById(`playerArea-${seat}`))
-                .filter(el => el && el.getClientRects().length).map(el => el.getBoundingClientRect());
-            const width = root.offsetWidth || 456;
-            const height = Math.max(root.offsetHeight || 0, 420);
-            const covered = (left, top) => areas.reduce((sum, rect) => sum
-                + Math.max(0, Math.min(left + width, rect.right) - Math.max(left, rect.left))
-                * Math.max(0, Math.min(top + height, rect.bottom) - Math.max(top, rect.top)), 0);
-            const xs = { '': window.innerWidth - 12 - width, 'is-left': 12 };
-            const ys = { '': window.innerHeight - 12 - height, 'is-top': 112 };
-            let best = null;
-            [['', ''], ['is-left', ''], ['', 'is-top'], ['is-left', 'is-top']].forEach(corner => {
-                const area = covered(xs[corner[0]], ys[corner[1]]);
-                if (!best || area < best.area - 2000) best = { corner, area };
-            });
-            fight.corner = best.corner;
+            const saved = savedCorner();
+            fight.corner = saved || bestCorner();
+            fight.cornerBy = saved ? 'saved' : 'auto';
         }
         root.classList.toggle('is-left', fight.corner[0] === 'is-left');
         root.classList.toggle('is-top', fight.corner[1] === 'is-top');
+    }
+
+    // Botoes do cabecalho: passar o painel para o outro lado, ou para cima/baixo
+    function moveCorner(axis) {
+        if (!fight || sheetMode()) return;
+        const corner = (fight.corner || ['', '']).slice();
+        if (axis === 'side') corner[0] = corner[0] ? '' : 'is-left';
+        else corner[1] = corner[1] ? '' : 'is-top';
+        fight.corner = corner;
+        fight.cornerBy = 'hand';
+        try { sessionStorage.setItem(cornerKey(), corner.join('|')); } catch (err) {}
+        placeFight(false);
+    }
+
+    function cornerTools() {
+        return `<span class="bt-tools">
+                <button type="button" class="bt-x is-tool" data-act="side" aria-label="Passar o painel para o outro lado da tela" title="Passar o painel para o outro lado da tela (a mesa lembra o canto)">${UI.icon('arrows-left-right')}</button>
+                <button type="button" class="bt-x is-tool" data-act="rise" aria-label="Passar o painel para cima ou para baixo" title="Passar o painel para cima ou para baixo (a mesa lembra o canto)">${UI.icon('arrows-down-up')}</button>
+            </span>`;
     }
 
     // Selo nas cartas do campo enquanto o painel esta aberto: quem bloqueia e quem vai atacar
@@ -1076,6 +1198,7 @@ const BT = (function () {
             <div class="bt-head">
                 ${attackerPlayer ? avatarHtml(attackerPlayer, 'md') : ''}
                 <div class="bt-title"><div class="bt-kicker">Ataque do bot</div><h3>${esc(combat.attacker_name || 'O bot')} ataca você com ${plural(view.attackers.length, 'criatura', 'criaturas')}</h3></div>
+                ${cornerTools()}
                 <button type="button" class="bt-x" data-act="min" aria-label="Recolher para olhar a mesa" title="Recolher para olhar a mesa (o ataque continua esperando)">${UI.icon('minus')}</button>
             </div>
             <div class="bt-body">
@@ -1183,7 +1306,8 @@ const BT = (function () {
             <div class="bt-head">
                 ${target ? avatarHtml(target, 'md') : ''}
                 <div class="bt-title"><div class="bt-kicker">Seu ataque</div><h3>Atacar ${esc(target ? target.nickname : 'o bot')}</h3></div>
-                <button type="button" class="bt-x" data-act="close" aria-label="Fechar">${UI.icon('x')}</button>
+                ${cornerTools()}
+                <button type="button" class="bt-x" data-act="min" aria-label="Recolher para olhar a mesa" title="Recolher para olhar a mesa (o ataque fica montado)">${UI.icon('minus')}</button>
             </div>
             <div class="bt-body">
                 ${targetsHtml}
@@ -1264,12 +1388,15 @@ const BT = (function () {
         };
     }
 
-    function resultHtml() {
-        const last = fight.last;
-        const iAttacked = !IS_SPECTATOR && Number(last.attacker_seat) === mySeat;
-        const iDefended = !IS_SPECTATOR && Number(last.defender_seat) === mySeat;
-        const defender = findPlayerBySeat(Number(last.defender_seat));
-        const rows = (last.rows || []).map(row => {
+    function resultTitle(last) {
+        if (!IS_SPECTATOR && Number(last.attacker_seat) === mySeat) return `Você atacou ${last.defender_name}`;
+        if (!IS_SPECTATOR && Number(last.defender_seat) === mySeat) return `${last.attacker_name} atacou você`;
+        return `${last.attacker_name} atacou ${last.defender_name}`;
+    }
+
+    // Quem atacou, quem bloqueou quem, quem morreu e o dano que passou
+    function resultRowsHtml(last) {
+        return (last.rows || []).map(row => {
             const attacker = resultUnit(row);
             const died = new Set(row.blockers_died || []);
             const blockers = (row.blockers || []).map(item => {
@@ -1283,6 +1410,27 @@ const BT = (function () {
                     ${row.to_player ? `<span class="bt-res-dmg">${UI.icon('sword')}${Number(row.to_player)} de dano</span>` : ''}</span>
             </li>`;
         }).join('');
+    }
+
+    // A vida de quem defendeu, antes e depois, e o dano
+    function resultSumHtml(last) {
+        const iDefended = !IS_SPECTATOR && Number(last.defender_seat) === mySeat;
+        const damage = Number(last.player_damage) || 0;
+        const link = Object.keys(last.lifelink || {}).map(seat => {
+            const player = findPlayerBySeat(Number(seat));
+            return player ? `${esc(player.nickname)} ganhou ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
+        }).join(' ');
+        return `<div class="bt-sum is-result${damage && iDefended ? ' is-lethal' : ''}">
+                    <span class="bt-sum-life"><small>${iDefended ? 'Sua vida' : 'Vida de ' + esc(last.defender_name)}</small><b>${Number(last.life_before)}</b>${UI.icon('arrow-right')}<b class="${damage ? 'is-down' : ''}">${Number(last.life_after)}</b></span>
+                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')} ${link}</span>
+                </div>`;
+    }
+
+    function resultHtml() {
+        const last = fight.last;
+        const iAttacked = !IS_SPECTATOR && Number(last.attacker_seat) === mySeat;
+        const defender = findPlayerBySeat(Number(last.defender_seat));
+        const rows = resultRowsHtml(last);
         const mineDead = (last.dead_human || []).filter(item => !IS_SPECTATOR && Number(item.seat) === mySeat);
         const stillThere = mineDead.filter(item => cardById(item.id) && !fight.moved.has(item.id));
         const deadRows = mineDead.map(item => {
@@ -1295,23 +1443,16 @@ const BT = (function () {
                     : `<span class="bt-dead-ok">${UI.icon('check')}saiu do campo</span>`}</li>`;
         }).join('');
         const botDead = (last.dead_bot || []).map(item => item.name);
-        const link = Object.keys(last.lifelink || {}).map(seat => {
-            const player = findPlayerBySeat(Number(seat));
-            return player ? `${esc(player.nickname)} ganhou ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
-        }).join(' ');
-        const title = iAttacked ? `Você atacou ${last.defender_name}` : iDefended ? `${last.attacker_name} atacou você` : `${last.attacker_name} atacou ${last.defender_name}`;
-        const damage = Number(last.player_damage) || 0;
+        const title = resultTitle(last);
         return `
             <div class="bt-head">
                 ${defender ? avatarHtml(iAttacked ? defender : (findPlayerBySeat(Number(last.attacker_seat)) || defender), 'md') : ''}
                 <div class="bt-title"><div class="bt-kicker">Combate resolvido · turno ${Number(last.turn) || 0}</div><h3>${esc(title)}</h3></div>
+                ${cornerTools()}
                 <button type="button" class="bt-x" data-act="close" aria-label="Fechar">${UI.icon('x')}</button>
             </div>
             <div class="bt-body">
-                <div class="bt-sum is-result${damage && iDefended ? ' is-lethal' : ''}">
-                    <span class="bt-sum-life"><small>${iDefended ? 'Sua vida' : 'Vida de ' + esc(last.defender_name)}</small><b>${Number(last.life_before)}</b>${UI.icon('arrow-right')}<b class="${damage ? 'is-down' : ''}">${Number(last.life_after)}</b></span>
-                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')} ${link}</span>
-                </div>
+                ${resultSumHtml(last)}
                 <ul class="bt-res">${rows}</ul>
                 ${botDead.length ? `<p class="bt-note">${UI.icon('skull')}<span>Do bot morreram e já saíram do campo: <b>${esc(botDead.join(', '))}</b>.</span></p>` : ''}
                 ${mineDead.length ? `<div class="bt-dead">
@@ -1352,6 +1493,7 @@ const BT = (function () {
         const id = el.dataset.id;
         if (act === 'close') { closeFight(); return; }
         if (act === 'min') { minimize(); return; }
+        if (act === 'side' || act === 'rise') { moveCorner(act); return; }
         if (act === 'edit') fight.editing = fight.editing === id ? null : id;
         else if (act === 'pt') changePt(el.closest('.bt-edit').dataset.id, el.dataset.which, Number(el.dataset.step));
         else if (act === 'pt-reset') delete fight.pt[id];
@@ -1396,6 +1538,228 @@ const BT = (function () {
     document.addEventListener('mouseout', function (e) {
         if (e.target.closest && e.target.closest('.bt-pic[data-big]')) hideCardHoverPreview();
     });
+
+    // ---------------------------------------------------------------- fim de jogo da partida contra a maquina
+    // A tela de fim de jogo e a da mesa (#winnerOverlay); aqui entra o que so a partida solo tem:
+    // quem eram os bots e de que nivel, e os caminhos para a proxima partida.
+    const TELA = window.BOT_TELA || {};
+
+    function isSolo() {
+        return TELA.kind ? TELA.kind === 'solo' : !!bot();
+    }
+
+    function levelOf(seat) {
+        const info = botSeat(seat);
+        const state = bot();
+        return info ? (info.level_name || ((state && state.levels) || {})[info.level] || 'Bot') : '';
+    }
+
+    function soloActionsHtml() {
+        if (IS_SPECTATOR) return `<a class="bt-btn" href="/game/${gameId}/resumo/">${UI.icon('clipboard-text')}<span>Ver o resumo</span></a>`;
+        const change = '/lobby/solo/' + (TELA.deck ? '?deck=' + encodeURIComponent(TELA.deck) : '');
+        return `<form method="post" action="/game/${gameId}/de-novo/" class="bt-again">
+                <input type="hidden" name="csrfmiddlewaretoken" value="${esc(csrfToken)}">
+                <button type="submit" class="bt-btn is-main" title="Outra partida com o mesmo deck e os mesmos bots">${UI.icon('arrow-clockwise')}<span>Jogar de novo</span></button>
+            </form>
+            <a class="bt-btn" data-end="change" href="${esc(change)}" title="Escolher outros bots, com este deck">${UI.icon('swap')}<span>Trocar oponentes</span></a>
+            <a class="bt-btn" data-end="summary" href="/game/${gameId}/resumo/" title="Turnos, tempo e o registro da partida">${UI.icon('clipboard-text')}<span>Ver o resumo</span></a>`;
+    }
+
+    // "Jogar de novo" vale uma vez por clique (o servidor tambem segura o clique duplo)
+    function onAgainSubmit(e) {
+        const form = e.target.closest && e.target.closest('form.bt-again');
+        if (!form) return;
+        if (form.dataset.sent === '1') {
+            e.preventDefault();
+            return;
+        }
+        form.dataset.sent = '1';
+        const button = form.querySelector('button');
+        if (button) {
+            button.classList.add('is-busy');
+            const label = button.querySelector('span');
+            if (label) label.textContent = 'Abrindo a mesa';
+        }
+    }
+    document.addEventListener('submit', onAgainSubmit, true);
+
+    // O combate que acabou a partida. A tela de fim de jogo cobre a mesa e o painel de resultado nao
+    // abre por baixo dela: o resumo daquele combate vem aqui dentro (quem atacou, quem bloqueou, o dano).
+    function endFightHtml() {
+        const state = bot();
+        const last = state && state.last;
+        if (!last || !last.id || Number(last.turn) !== Number(gameState.turn_number)) return '';
+        const defender = findPlayerBySeat(Number(last.defender_seat));
+        if (!defender || defender.is_alive) return '';
+        const final = !!last.lethal || Number(last.life_after) <= 0;
+        const rows = (last.rows || []).length;
+        return `<section class="bt-end-fight" data-combat="${esc(last.id)}">
+                <div class="bt-end-fight-head">
+                    <span class="bt-kicker">${final ? 'O golpe final' : 'Último combate'} · turno ${Number(last.turn) || 0}</span>
+                    <b>${esc(resultTitle(last))}</b>
+                    <small>${plural(rows, 'atacante', 'atacantes')}</small>
+                </div>
+                ${resultSumHtml(last)}
+                <ul class="bt-res">${resultRowsHtml(last)}</ul>
+            </section>`;
+    }
+
+    function endHtml() {
+        const winner = gameState.players.find(player => player.id === gameState.winner_id);
+        const iWon = !!winner && !IS_SPECTATOR && winner.seat_position === mySeat;
+        const bots = gameState.players.filter(player => isBotSeat(player.seat_position));
+        const turn = Number(gameState.turn_number) || 0;
+        let lead = '';
+        if (iWon) {
+            lead = bots.length === 1
+                ? `Você derrotou <b>${esc(bots[0].nickname)}</b>, nível ${esc(levelOf(bots[0].seat_position))}, no turno ${turn}.`
+                : `Você derrotou os ${bots.length} bots no turno ${turn}.`;
+        } else if (winner && isBotSeat(winner.seat_position)) {
+            lead = `<b>${esc(winner.nickname)}</b>, nível ${esc(levelOf(winner.seat_position))}, venceu no turno ${turn}.`;
+        } else if (winner) {
+            lead = `<b>${esc(winner.nickname)}</b> venceu no turno ${turn}.`;
+        }
+        const status = player => {
+            if (winner && player.id === winner.id) return `<span class="bt-end-st is-won">${UI.icon('crown')}venceu · ${Number(player.life)} de vida</span>`;
+            if (!player.is_alive) return `<span class="bt-end-st is-out">${UI.icon('skull')}eliminado</span>`;
+            return `<span class="bt-end-st">${Number(player.life)} de vida</span>`;
+        };
+        const rows = gameState.players.slice().sort((a, b) => a.seat_position - b.seat_position).map(player => {
+            const isBot = isBotSeat(player.seat_position);
+            const mine = !IS_SPECTATOR && player.seat_position === mySeat;
+            const sub = isBot ? `Bot · nível <b>${esc(levelOf(player.seat_position))}</b>` : (player.commander_name ? esc(player.commander_name) : 'Jogador');
+            return `<li class="bt-end-seat${winner && player.id === winner.id ? ' is-winner' : ''}" data-seat="${Number(player.seat_position)}"${isBot ? ` data-level="${esc(levelOf(player.seat_position))}"` : ''}>
+                ${avatarHtml(player, 'sm')}
+                <span class="bt-end-tx"><b>${mine ? 'Você' : esc(player.nickname)}</b><small>${sub}</small></span>
+                ${status(player)}
+            </li>`;
+        }).join('');
+        return `
+            ${lead ? `<p class="bt-end-lead">${lead}</p>` : ''}
+            ${endFightHtml()}
+            <ul class="bt-end-seats">${rows}</ul>
+            <div class="bt-end-acts">${soloActionsHtml()}</div>`;
+    }
+
+    function paintEnd() {
+        const overlay = document.getElementById('winnerOverlay');
+        if (!overlay) return;
+        const ended = !!bot() && isSolo() && gameState.status === 'finished' && !!gameState.winner_id;
+        let box = document.getElementById('btEnd');
+        const lobby = document.getElementById('lobbyLink');
+        const more = overlay.querySelector('.winner-more');
+        document.body.classList.toggle('bt-ended', ended);
+        if (!ended) {
+            if (box) box.remove();
+            // O fim de jogo foi desfeito: o "Voltar ao lobby" volta para o lugar dele
+            if (lobby && more && lobby.parentNode === more) overlay.insertBefore(lobby, more);
+            return;
+        }
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'btEnd';
+            box.className = 'bt-end';
+            overlay.insertBefore(box, lobby && lobby.parentNode === overlay ? lobby : more);
+        }
+        // Os caminhos da partida solo sao os botoes principais; "Voltar ao lobby" desce para a fila de baixo
+        if (lobby && more && lobby.parentNode !== more) more.insertBefore(lobby, more.firstChild);
+        const html = endHtml();
+        if (box.dataset.sig !== html) {
+            box.dataset.sig = html;
+            box.innerHTML = html;
+        }
+    }
+
+    // ---------------------------------------------------------------- encerrar e conceder na partida solo
+    // As perguntas da mesa falam em "todos os jogadores" e em "os outros continuam jogando". Contra a
+    // maquina nao ha outros: encerrar e so meu, e conceder com mais de um bot vivo encerra a partida.
+    let conceded = false;   // fui eu que desisti (o aviso de partida encerrada diz isso)
+
+    function soloTable() {
+        return isSolo() && !!bot() && !IS_SPECTATOR;
+    }
+
+    function soloConcede() {
+        const alive = gameState.players.filter(player => isBotSeat(player.seat_position) && player.is_alive);
+        const again = 'Depois dá para jogar de novo com o mesmo deck e os mesmos bots.';
+        const many = alive.length > 1;
+        const title = many ? 'Conceder e encerrar a partida?' : 'Conceder a partida?';
+        const text = many
+            ? `Ainda há ${alive.length} bots vivos: se você sair, ninguém vence e a partida contra a máquina termina aqui, sem vencedor. ${again}`
+            : `${alive.length ? alive[0].nickname : 'O bot'} vence e a partida contra a máquina termina. ${again}`;
+        return askConfirm(title, text, many ? 'Conceder e encerrar' : 'Conceder', true).then(ok => {
+            if (!ok) return false;
+            conceded = true;
+            sendAction('concede');
+            return true;
+        });
+    }
+
+    function soloClose() {
+        return askConfirm('Encerrar esta partida contra a máquina?',
+            `Ela termina sem vencedor e sai do início. Não dá para reabrir, mas dá para jogar de novo com o mesmo deck e os mesmos bots.`,
+            'Encerrar partida', true).then(ok => {
+            if (!ok) return false;
+            if (typeof closeSettingsModal === 'function') closeSettingsModal();
+            sendAction('close_game');
+            return true;
+        });
+    }
+
+    if (typeof confirmConcede === 'function') {
+        const confirmConcedeBase = confirmConcede;
+        confirmConcede = function () {
+            if (!soloTable()) return confirmConcedeBase.apply(this, arguments);
+            soloConcede();
+        };
+    }
+    if (typeof closeGameForAll === 'function') {
+        const closeGameForAllBase = closeGameForAll;
+        closeGameForAll = function () {
+            if (!soloTable()) return closeGameForAllBase.apply(this, arguments);
+            soloClose();
+        };
+    }
+    if (typeof showClosedNotice === 'function') {
+        const showClosedNoticeBase = showClosedNotice;
+        showClosedNotice = function (by) {
+            showClosedNoticeBase.apply(this, arguments);
+            try { soloClosedNotice(by); } catch (err) { console.error(err); }
+        };
+    }
+
+    // O aviso de partida encerrada, na partida solo: sem "para todos", e com os caminhos para a proxima
+    function soloClosedNotice(by) {
+        if (!isSolo() || IS_SPECTATOR) return;
+        const box = document.querySelector('.closed-overlay');
+        if (!box || box.dataset.bt) return;
+        box.dataset.bt = '1';
+        box.classList.add('bt-closed');
+        const text = box.querySelector('p');
+        if (text) {
+            text.textContent = conceded ? 'Você desistiu com mais de um bot vivo: a partida contra a máquina terminou sem vencedor.'
+                : by ? 'Você encerrou a partida contra a máquina: ela terminou sem vencedor.'
+                    : 'Esta partida contra a máquina foi encerrada sem vencedor.';
+        }
+        const acts = box.querySelector('.co-actions');
+        if (!acts) return;
+        const old = acts.querySelector('a[href*="/resumo/"]');
+        if (old) old.remove();
+        const mine = document.createElement('div');
+        mine.className = 'bt-end-acts';
+        mine.innerHTML = soloActionsHtml();
+        acts.parentNode.insertBefore(mine, acts);
+    }
+
+    // O botao da janela de configuracoes: "Encerrar a partida para todos" vira "Encerrar a partida"
+    function soloLabels() {
+        const button = document.getElementById('closeGameBtn');
+        if (!button || button.dataset.bt || !soloTable()) return;
+        button.dataset.bt = '1';
+        [...button.childNodes].filter(node => node.nodeType === 3 && /para todos/i.test(node.textContent))
+            .forEach(node => { node.textContent = node.textContent.replace(/\s*para todos/i, ''); });
+        button.title = 'Termina a partida contra a máquina sem vencedor';
+    }
 
     // ---------------------------------------------------------------- a mesa mudou
     function onState() {
@@ -1443,6 +1807,7 @@ const BT = (function () {
     }
     window.addEventListener('resize', () => {
         if (!bot()) return;
+        paintWho();
         paintDock();
         if (feedBox && feedBox.children.length) placeTicker(null);
     });
@@ -1452,9 +1817,15 @@ const BT = (function () {
         paintDock();
         paintStart();
         paintBots();
+        paintEnd();
+        soloLabels();
+        seatClasses();
+        paintWho();
         if (fight && !minimized) paintFight();
         markField();
         showFeed();
+        // Enquanto um ataque espera os meus bloqueios, os avisos de jogada saem da frente dos atacantes
+        if (feedBox) feedBox.classList.toggle('is-off', !!pendingBlock());
     });
 
     const handleMessageBase = handleMessage;
@@ -1494,7 +1865,7 @@ const BT = (function () {
             e.preventDefault();
             e.stopPropagation();
             if (botsBox) closeBots();
-            else if (fight.kind === 'block') minimize();
+            else if (fight.kind !== 'result') minimize();
             else closeFight();
             return;
         }
@@ -1526,6 +1897,9 @@ const BT = (function () {
             if (!bot()) return;
             const grid = document.querySelector('.tq-sheet[data-kind="menu"] .tq-grid') || document.querySelector('.tq-sheet .tq-grid');
             if (!grid || grid.querySelector('.is-bots')) return;
+            // Conceder contra a maquina: a pergunta diz o que acontece (o bot vence, ou a partida encerra)
+            const concede = grid.querySelector('.tq-tile.is-danger');
+            if (concede && soloTable()) concede.onclick = () => { TQ.closeSheet(); soloConcede(); };
             const tile = document.createElement('button');
             tile.type = 'button';
             tile.className = 'tq-tile is-bots';
@@ -1535,5 +1909,5 @@ const BT = (function () {
         };
     }
 
-    return { openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }) };
+    return { openBots, closeBots, openAttack, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();

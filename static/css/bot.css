@@ -11,7 +11,18 @@
 /* "Vez de Bot Hard" no alto: quando nao cabe, reticencias em vez de letra cortada ao meio */
 body.bt-on .turn-info .active > .avatar { flex: none; }
 body.bt-on .turn-info .active > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cf-mark.bt-mark .icon { width: 11px; height: 11px; color: var(--bone-2); }
+/* a barra de cima e apertada: com a conexao boa o ponto verde basta, e o lugar da palavra vai para o nome de quem esta na vez */
+@media (max-width: 1560px) { body.bt-on .connection-dot.connected + #connectionText { display: none; } }
+.cf-mark.bt-mark .icon { flex: none; width: 11px; height: 11px; color: var(--bone-2); }
+/* uma etiqueta so no assento do bot: o nivel e, na vez dele, o que ele esta fazendo */
+.cf-mark.bt-mark { min-width: 0; }
+.cf-mark.bt-mark b { flex: none; font-weight: 800; }
+.cf-mark.bt-mark .bt-mark-st { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; font-style: normal; white-space: nowrap; }
+.cf-mark.bt-mark .bt-mark-st::before { content: '\00b7'; flex: none; margin: 0 4px 0 0; opacity: .6; }
+/* o nome do bot nao vira "Bot ...": quem cede e a etiqueta; e o "Na vez" da mesa sai quando a etiqueta ja diz */
+body.bt-on .player-area.bt-seat .player-info .name .name-text { flex-shrink: 0; }
+body.bt-on .player-area.bt-seat .player-info .name .cf-marks { flex: 0 1 auto; min-width: 0; }
+body.bt-on .player-area.bt-turn .player-info .name .turn-tag { display: none; }
 .cf-mark.bt-mark.is-live { color: #111216; background: var(--w); }
 .cf-mark.bt-mark.is-live .icon { color: #111216; }
 .cf-mark.bt-mark.is-paused { color: var(--bone-2); background: transparent; border-style: dashed; border-color: var(--bone-3); }
@@ -106,6 +117,12 @@ body.tq .bt-dock.is-float:not(.is-phone) .bt-btn, body.tq .bt-dock.is-float:not(
     color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506;
 }
 .bt-x:hover { background: #3a3e4a; }
+/* mudar o painel de canto: dois botoes pequenos, so no computador */
+.bt-tools { display: inline-flex; gap: 4px; flex: none; align-self: flex-start; }
+.bt-x.is-tool { width: 26px; height: 32px; color: var(--bone-2); background: transparent; border-color: #3a3f4a; box-shadow: none; }
+.bt-x.is-tool:hover { color: var(--bone); background: #2a2d36; }
+.bt-panel.is-sheet .bt-tools, .bt-panel.is-bots .bt-tools { display: none; }
+.bt-btn.is-kept b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; font-size: .7rem; color: #111216; background: var(--w); border-radius: 6px; }
 .bt-x .icon { width: 13px; height: 13px; }
 .bt-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 10px; }
 .bt-body > * + * { margin-top: 9px; }
@@ -364,6 +381,72 @@ body.tq .cf-mark.bt-mark { height: 20px; font-size: .66rem; }
     .bt-start .bt-btn { flex: 1 1 auto; height: 46px; white-space: normal; }
     .bt-start .bt-btn.is-main { flex: 2 1 auto; }
 }
+/* ---- fim de jogo da partida contra a maquina: entra na tela de fim de jogo da mesa (#winnerOverlay) */
+body.bt-ended .winner-overlay { justify-content: flex-start; padding: 16px 14px; overflow-y: auto; }
+body.bt-ended .winner-overlay > * { flex: none; }
+body.bt-ended .winner-overlay > :first-child { margin-top: auto; }
+body.bt-ended .winner-overlay > :last-child { margin-bottom: auto; }
+body.bt-ended .winner-crown .icon { width: 38px; height: 38px; }
+body.bt-ended .winner-avatar { margin: 2px 0 8px; }
+body.bt-ended .winner-avatar .avatar { --size: 92px; }
+body.bt-ended .winner-overlay h1 { margin-bottom: 6px; font-size: clamp(1.9rem, 5vw, 3.1rem); }
+.bt-end { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-top: 2px; text-align: left; animation: bt-in .3s var(--ease) both; }
+.bt-end-lead { margin: 0 0 4px; text-align: center; font-size: .96rem; line-height: 1.35; color: var(--bone-2); }
+.bt-end-lead b { color: var(--bone); }
+/* o combate que acabou a partida */
+.bt-end-fight { display: flex; flex-direction: column; gap: 7px; padding: 9px; background: #1b1d23; border: 2px solid #050506; border-radius: 13px; box-shadow: 2px 2px 0 #050506; }
+.bt-end-fight-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding: 0 2px; }
+.bt-end-fight-head .bt-kicker { flex: 1 1 100%; }
+.bt-end-fight-head b { flex: 1; min-width: 0; font-size: .98rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-end-fight-head small { flex: none; font-size: .74rem; font-weight: 600; color: var(--bone-3); }
+.bt-end-fight .bt-res { max-height: 190px; overflow-y: auto; overscroll-behavior: contain; }
+.bt-end-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.bt-end-seat { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; background: #1b1d23; border: 2px solid #050506; border-radius: 11px; box-shadow: 2px 2px 0 #050506; }
+.bt-end-seat.is-winner { border-color: var(--w); }
+.bt-end-seat .avatar { flex: none; }
+.bt-end-tx { flex: 1; min-width: 0; }
+.bt-end-tx b { display: block; font-size: .9rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-end-tx small { display: block; font-size: .74rem; font-weight: 600; color: var(--bone-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-end-tx small b { display: inline; font-size: inherit; color: var(--bone); }
+.bt-end-st { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: .78rem; font-weight: 800; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+.bt-end-st .icon { width: 13px; height: 13px; }
+.bt-end-st.is-won { color: var(--w); }
+.bt-end-st.is-out { color: #ff9484; }
+.bt-end-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.bt-end-acts form { display: flex; flex: 2 1 190px; margin: 0; }
+.bt-end-acts .bt-btn { flex: 1 1 140px; height: 46px; padding: 0 14px; font-size: .9rem; }
+.bt-end-acts .bt-btn.is-main { font-size: .98rem; box-shadow: 3px 3px 0 #050506; }
+.bt-end-acts .bt-btn .icon { width: 15px; height: 15px; }
+.bt-btn.is-busy { pointer-events: none; opacity: .75; }
+/* A mesa pinta todo link da tela de fim de jogo como botao principal: os da partida solo tem a hierarquia deles */
+:root body .winner-overlay .bt-end a.bt-btn { min-height: 0; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506; font-weight: 700; text-decoration: none; animation: none; }
+:root body .winner-overlay .bt-end a.bt-btn:hover { background: #3a3e4a; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 #050506; }
+:root body .winner-overlay .bt-end a.bt-btn .icon { color: inherit; }
+/* o aviso de partida encerrada (sem vencedor) leva os mesmos caminhos */
+.closed-overlay .bt-end-acts { width: min(520px, 100%); margin: 0 0 2px; }
+:root body .closed-overlay .bt-end-acts .bt-btn { min-height: 0; height: 46px; padding: 0 14px; font-family: inherit; font-size: .9rem; font-weight: 700; color: var(--bone); background: #2a2d36; border: 2px solid #050506; border-radius: 9px; box-shadow: 2px 2px 0 #050506; text-decoration: none; }
+:root body .closed-overlay .bt-end-acts .bt-btn:hover { background: #3a3e4a; }
+:root body .closed-overlay .bt-end-acts .bt-btn.is-main { font-size: .98rem; color: #111216; background: var(--w); box-shadow: 3px 3px 0 #050506; }
+:root body .closed-overlay .bt-end-acts .bt-btn.is-main:hover { background: #ffd669; }
+:root body .closed-overlay .bt-end-acts .bt-btn .icon { width: 15px; height: 15px; color: inherit; }
+.closed-overlay.bt-closed { background: rgba(10, 11, 14, .96); }
+.closed-overlay.bt-closed p { max-width: 520px; }
+/* "Voltar ao lobby" vai para a fila de baixo, igual aos vizinhos (desfazer, replay) */
+:root body.bt-ended .winner-overlay .winner-more #lobbyLink { min-height: 44px; padding: 0 18px; font-size: .9rem; font-weight: 600; color: var(--bone); background: var(--ink-3); border: 1px solid var(--line); border-radius: 9px; box-shadow: none; transform: none; animation: none; }
+:root body.bt-ended .winner-overlay .winner-more #lobbyLink:hover { background: var(--ink-4); }
+:root body.bt-ended .winner-overlay .winner-more #lobbyLink .icon { color: var(--brass); }
+body.bt-ended .winner-more { margin-top: 12px; }
+@media (max-width: 640px) {
+    body.bt-ended .winner-crown { display: none; }
+    body.bt-ended .winner-avatar .avatar { --size: 68px; }
+    .bt-end-acts form { flex-basis: 100%; }
+    .bt-end-fight .bt-res { max-height: 128px; }
+    body.bt-ended .winner-more { gap: 8px; margin-top: 10px; padding: 0; }
+    :root body.bt-ended .winner-overlay .winner-more button, :root body.bt-ended .winner-overlay .winner-more #lobbyLink { min-height: 42px; padding: 0 12px; font-size: .84rem; }
+    body.bt-ended .winner-more #winnerUndoBtn { order: -1; }
+}
+
+.bt-ticker.is-off { display: none; }
 @media (prefers-reduced-motion: reduce) {
     .bt-panel, .bt-tick, .bt-btn.is-alert, .bt-dots i { animation: none; }
     .bt-btn { transition: none; }

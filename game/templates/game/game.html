@@ -13703,6 +13703,8 @@
     <script src="{% asset 'js/assist.js' %}"></script>
     {# ASSISTENTES: os outros tres modulos do Assistente de Jogo; vem depois do Auto-Pay, que ele fecha ao abrir um painel #}
     <script src="{% asset 'js/assistentes.js' %}"></script>
+    {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
+    <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
 </body>

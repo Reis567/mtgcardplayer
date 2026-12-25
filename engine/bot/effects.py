@@ -8,6 +8,7 @@ pode ajustar a mao depois: a mesa continua manual.
 from . import seats as S
 from .actor import BotActionFailed, actor_for_seat
 from .brains import legal_targets_all
+from .cards import KEYWORD_NAMES
 from .view import read_table
 
 ZONE_AFTER = {'destroy': 'graveyard', 'exile': 'exile', 'bounce': 'hand', 'damage': 'graveyard'}
@@ -30,12 +31,48 @@ def mark(marks, perm, view=None):
 
 
 def remove_perm(actor, perm, how, inner=False):
-    """Tira a permanente do campo. Comandante que morreria ou seria exilado volta para a zona de comando."""
+    """Tira a permanente do campo. Comandante que morreria ou seria exilado volta para a zona de comando.
+
+    Criatura que morre com uma aura do tipo Unhallowed Pact volta ao campo na hora (a aura vai para o
+    cemiterio, ou volta presa nela no caso de Gift of Immortality)."""
     zone = ZONE_AFTER[how]
     if perm.is_commander and zone in ('graveyard', 'exile'):
         zone = 'command'
+    guard = None
+    if zone == 'graveyard' and how in ('destroy', 'damage') and not perm.is_token:
+        guard = next((extra for extra in perm.attachments if extra.info.attach_return), None)
     actor.ok('move_card', {'object_id': perm.id, 'zone': zone}, inner=inner)
+    if guard is not None:
+        try:
+            actor.ok('move_card', {'object_id': perm.id, 'zone': 'battlefield'}, inner=inner)
+        except BotActionFailed:
+            return zone
+        try:
+            if guard.info.attach_return == 'both':
+                from game.models import Game
+                owner = actor_for_seat(Game.objects.get(id=actor.game_id), guard.seat) or actor
+                owner.ok('attach', {'object_id': guard.id, 'target_id': perm.id}, inner=inner)
+            else:
+                actor.ok('move_card', {'object_id': guard.id, 'zone': 'graveyard'}, inner=inner)
+        except BotActionFailed:
+            pass
+        S.mark_fresh(actor.game_id, perm.seat, [perm.id])
+        actor.say('%s morreu e voltou ao campo (%s)' % (perm.name, guard.name), 'manual',
+                  {'bot': True, 'seat': actor.seat, 'card': perm.name, 'image': perm.image}, inner=inner)
     return zone
+
+
+def pump_perm(game_id, perm_id, turn, power, toughness, keywords=()):
+    """Anota o bonus de uma criatura ate o fim do turno (a leitura da mesa soma enquanto o turno for o mesmo)."""
+    def apply(state):
+        pumped = {key: value for key, value in (state.get('pump') or {}).items()
+                  if isinstance(value, dict) and value.get('turn') == turn}
+        old = pumped.get(str(perm_id)) or {}
+        pumped[str(perm_id)] = {'turn': turn, 'power': int(old.get('power') or 0) + power,
+                                'toughness': int(old.get('toughness') or 0) + toughness,
+                                'keywords': sorted(set(old.get('keywords') or ()) | set(keywords))}
+        state['pump'] = pumped
+    S.change(game_id, apply)
 
 
 def change_life(actor, seat, delta, inner=False):
@@ -134,13 +171,17 @@ class Applier:
         view = self.view()
         amount = effect.amount
         if effect.to in ('each_creature', 'each_opp_creature', 'each_creature_player'):
+            shrink = effect.how == 'shrink'       # -N/-N: indestrutivel nao salva
             dead = [perm for perm in view.field if perm.is_creature and perm.toughness <= amount
-                    and not perm.has('indestructible') and (effect.to != 'each_opp_creature' or perm.seat != self.seat)]
+                    and (shrink or not perm.has('indestructible'))
+                    and (effect.to != 'each_opp_creature' or perm.seat != self.seat)]
             for perm in dead:
                 remove_perm(self.actor, perm, 'damage', self.inner)
                 mark(self.marks, perm)
             names = ', '.join(perm.name for perm in dead[:8]) + ('...' if len(dead) > 8 else '')
-            self.parts.append('causou %d de dano a cada criatura%s' % (amount, ': morreram ' + names if dead else ''))
+            self.parts.append(('deu -%d/-%d a cada criatura%s' % (amount, amount, ': morreram ' + names if dead else ''))
+                              if shrink else
+                              'causou %d de dano a cada criatura%s' % (amount, ': morreram ' + names if dead else ''))
             if effect.to != 'each_creature_player':
                 return
         if effect.to in ('each_opp', 'each_player', 'each_creature_player'):
@@ -254,6 +295,31 @@ class Applier:
             self.parts.append('devolveu do cemitério %s: %s' % (where, ', '.join(card.name for card in chosen)))
         elif spell:
             self.parts.append('não havia criatura no cemitério')
+
+    # ---- bonus ate o fim do turno
+    def do_pump(self, effect, spell):
+        view = self.view()
+        turn = view.turn
+        bonus = '+%d/+%d' % (effect.power, effect.toughness)
+        if effect.keywords:
+            bonus += ' e ' + ', '.join(KEYWORD_NAMES.get(word, word) for word in effect.keywords)
+        if effect.on == 'team':
+            def apply(mine):
+                old = mine.get('temp') if isinstance(mine.get('temp'), dict) and mine['temp'].get('turn') == turn else {}
+                mine['temp'] = {'turn': turn, 'power': int(old.get('power') or 0) + effect.power,
+                                'toughness': int(old.get('toughness') or 0) + effect.toughness,
+                                'keywords': sorted(set(old.get('keywords') or ()) | set(effect.keywords))}
+            S.change_seat(self.game_id, self.seat, apply)
+            self.parts.append('as criaturas dele ganham %s até o fim do turno' % bonus)
+            return
+        target = self.brain.pump_target(view, effect)
+        if target is None:
+            if spell:
+                self.parts.append('não havia criatura para receber o bônus')
+            return
+        pump_perm(self.game_id, target.id, turn, effect.power, effect.toughness, effect.keywords)
+        mark(self.marks, target)
+        self.parts.append('%s ganha %s até o fim do turno' % (target.name, bonus))
 
     def do_counters(self, effect, spell, own_id=None):
         view = self.view()

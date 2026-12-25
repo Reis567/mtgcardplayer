@@ -14,6 +14,7 @@ Arquivos:
     brains.py   os quatro niveis (Noob, Medio, Bom, Hard): decisoes diferentes de verdade
     turn.py     o turno do bot, um passo por vez (o mesmo codigo roda ao vivo e na simulacao)
     fight.py    protocolo de combate: bot ataca humano, humano ataca bot, bot contra bot
+    instant.py  jogadas fora da propria vez (Bom e Hard): resposta a ataque, truque de combate, fim do turno alheio
     runner.py   ritmo ao vivo: uma tarefa por partida, pausa, forcar passar, retomada apos reinicio
     setup.py    cria a partida solo (perfis de sistema dos bots, assentos, mulligans)
     sim.py      partidas bot contra bot sem navegador, com conferencia de estado
@@ -33,11 +34,17 @@ MAX_BOTS = 3
 
 # O que o bot nao sabe fazer nesta versao (texto unico: tela de entrada e relatorio)
 LIMITS = (
-    'Não anula mágicas e não joga nada no turno dos outros: remoção e truques só no turno dele.',
-    'Não ativa habilidades (fora gerar mana e equipar) nem usa planeswalkers: não os joga.',
+    'Não anula mágicas: a mesa não tem pilha, então não há como responder a uma mágica sua. Fora da vez dele só o '
+    'Bom e o Hard jogam, e só três coisas: remoção instantânea em resposta a um ataque contra ele (antes de bloquear), '
+    'truque de combate (+X/+X) quando muda a conta, e remoção instantânea no fim do turno de quem joga antes dele. '
+    'Noob e Médio só jogam na própria vez.',
+    'Habilidades ativadas: só as de custo simples (mana, virar, vida, sacrificar a própria carta) com efeito que ele '
+    'lê inteiro, na segunda fase principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
+    'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
     '(entrar em campo com efeito simples, bônus de equipamento e aura). O resto aparece no registro para você aplicar.',
-    'Não joga mágicas de custo X, com custo adicional ou alternativo, nem cartas que não entende.',
+    'Custo X: só quando o X é dano, compra, fichas, vida ou marcadores que ele lê na carta. Não joga mágicas com '
+    'custo adicional ou alternativo, nem cartas que não entende.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
 )
 
