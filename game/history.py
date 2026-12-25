@@ -25,6 +25,7 @@ from django.utils import timezone
 
 COUNTED_KIND = 'normal'
 TEST_KIND = 'test'
+SOLO_KIND = 'solo'         # contra a maquina: nao conta e so existe para quem joga nela
 
 KEEP_HOURS = 24            # partida de teste encerrada fica esse tempo antes de ser apagada
 PURGE_KINDS = (TEST_KIND,)  # a partida contra a maquina ('solo') nao e apagada aqui
@@ -59,6 +60,12 @@ class GamePlayerQuerySet(models.QuerySet):
 
     def uncounted(self):
         return self.exclude(counted_q('game__'))
+
+
+def closed_to(game, seat):
+    """Partida contra a maquina e de quem joga nela: quem nao esta sentado (seat None) nao
+    entra, nao assiste, nao ve o resumo nem o replay."""
+    return game.kind == SOLO_KIND and seat is None
 
 
 def kind_tag(kind):

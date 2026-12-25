@@ -34,13 +34,15 @@ def watchable_games(player, now=None):
     sem mao de ninguem. A partida em que o jogador esta sentado fica de fora: ela ja aparece
     no alto do inicio, com "Voltar para a partida".
     """
+    from game.history import SOLO_KIND
     from game.models import Game
     from game.stats import format_duration, last_plays
 
     now = now or timezone.now()
+    # PAGINAS: partida contra a maquina nao tem plateia: nunca entra nesta lista
     games = list(Game.objects.filter(
         status__in=('active', 'mulligans', 'paused'), created_at__gte=now - timedelta(days=LIVE_GAME_DAYS),
-    ).exclude(players__player=player).select_related('lobby').prefetch_related(
+    ).exclude(kind=SOLO_KIND).exclude(players__player=player).select_related('lobby').prefetch_related(
         'players__player', 'players__deck__commander').order_by('-created_at')[:40])
     plays = last_plays(games)
     recent = []
@@ -48,7 +50,7 @@ def watchable_games(player, now=None):
         seats = list(game.players.all())
         last = plays.get(game.id) or game.created_at
         # Partida so de perfis ocultos ou de teste nao aparece para a turma
-        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.active for seat in seats):
+        if not seats or last < now - timedelta(hours=WATCH_HOURS) or not any(seat.player.listed for seat in seats):
             continue
         game.seats = seats
         game.last_play = last
@@ -96,7 +98,7 @@ class LobbyListView(View):
     """Home: abrir ou entrar em uma mesa, decks do jogador, atalhos e placar."""
 
     def get(self, request):
-        from game.history import counted_q, purge_finished_tests
+        from game.history import SOLO_KIND, counted_q, purge_finished_tests
         from game.models import Game, GamePlayer
 
         player = get_current_player(request)
@@ -140,6 +142,13 @@ class LobbyListView(View):
         # Clique duplo ou mesa esquecida deixam partidas abertas: todas precisam ter como encerrar
         more_live = len(my_seats) > HOME_LIVE_GAMES
         my_seats = my_seats[:HOME_LIVE_GAMES]
+        # PAGINAS: as contra a maquina vem a parte, como "Continuar contra a maquina", com os
+        # bots no lugar do nome da mesa. So as do proprio jogador chegam aqui (consulta acima).
+        for seat in my_seats:
+            seat.is_solo = seat.game.kind == SOLO_KIND
+            seat.bots = [gp.player for gp in seat.game.players.all() if gp.player.is_bot] if seat.is_solo else []
+        table_seats = [seat for seat in my_seats if not seat.is_solo]
+        solo_seats = [seat for seat in my_seats if seat.is_solo]
         watch_games = watchable_games(player, now)   # REPLAY: partidas dos outros, para assistir
 
         own = Deck.visible().filter(owner=player)
@@ -156,18 +165,19 @@ class LobbyListView(View):
         # So partidas que contam (game/history.py): teste e contra a maquina nao entram no placar
         decided = Q(gameplayer__game__status='finished', gameplayer__game__winner__isnull=False) & counted_q(
             'gameplayer__game__')
-        ranking = list(PlayerProfile.objects.filter(active=True).annotate(
+        ranking = list(PlayerProfile.people().annotate(
             played=Count('gameplayer', filter=decided),
             won=Count('gameplayer', filter=decided & Q(gameplayer__has_won=True)),
         ).filter(played__gt=0).order_by('-won', '-played', 'nickname'))
         me = next((row for row in ranking if row.id == player.id), None)
 
-        recent_games = list(Game.objects.counted().filter(status='finished', winner__player__active=True).select_related(
+        recent_games = list(Game.objects.counted().filter(
+            status='finished', winner__player__active=True, winner__player__is_bot=False).select_related(
             'winner__player', 'winner__deck__commander').prefetch_related('players__player').order_by(
             F('finished_at').desc(nulls_last=True), '-created_at')[:4])
         for game in recent_games:
             game.when = game.finished_at or game.created_at
-            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.active]
+            game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.listed]
 
         hero_art = next((deck.commander.image_normal for deck in my_decks
                          if deck.commander and deck.commander.image_normal), '')
@@ -178,6 +188,8 @@ class LobbyListView(View):
             'player': player,
             'has_decks': has_decks,
             'my_seats': my_seats,
+            'table_seats': table_seats,
+            'solo_seats': solo_seats,
             'more_live': more_live,
             'watch_games': watch_games,   # REPLAY
             'my_decks': my_decks,

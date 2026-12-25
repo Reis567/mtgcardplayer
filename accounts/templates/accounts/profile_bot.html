@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% comment %}PAGINAS: pagina curta do perfil de um bot. Bot nao e jogador: sem historico, decks nem numeros.{% endcomment %}
+{% block title %}{{ profile.nickname }} - New XMagé{% endblock %}
+
+{% block extra_css %}
+<style>
+    .bot-card { --player: {{ profile.avatar_color|default:'#8d93a3' }}; display: flex; align-items: center; gap: 28px; padding: 30px; }
+    .bot-card h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); overflow-wrap: anywhere; }
+    .bot-card .eyebrow .icon { width: 14px; height: 14px; }
+    .bot-level { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .bot-level strong { font-size: 1.05rem; }
+    .bot-level span { color: var(--bone-2); }
+    .bot-note { margin: 14px 0 0; color: var(--bone-2); max-width: 58ch; }
+    .bot-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+    @media (max-width: 640px) {
+        .bot-card { flex-direction: column; align-items: flex-start; gap: 18px; padding: 20px; }
+        .bot-actions .btn { width: 100%; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="page page-narrow">
+    <section class="panel bot-card" id="botProfile">
+        {% avatar profile 'xl' %}
+        <div>
+            <div class="eyebrow">{% icon 'robot' %} Oponente da máquina</div>
+            <h1>{{ profile.nickname }}</h1>
+            {% if level_name %}
+            <div class="bot-level"><strong>Nível {{ level_name }}</strong><span>{{ level_note }}</span></div>
+            {% endif %}
+            <p class="bot-note">Este perfil é de um bot das partidas contra a máquina. Ele não é um jogador da turma: não tem decks, histórico nem estatísticas, e as partidas contra ele não contam para ninguém.</p>
+            <div class="bot-actions">
+                {% if can_play %}<a class="btn btn-primary" href="{% url 'solo_new' %}">{% icon 'robot' %} Jogar contra a máquina</a>{% endif %}
+                <a class="btn btn-ghost" href="{% url 'lobby_list' %}">{% icon 'arrow-left' %} Voltar ao início</a>
+            </div>
+        </div>
+    </section>
+</main>
+{% endblock %}

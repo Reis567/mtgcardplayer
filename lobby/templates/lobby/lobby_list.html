@@ -8,6 +8,7 @@
     .live-head { display: flex; align-items: center; gap: 8px; padding: 11px 18px 0; font-size: .7rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--bone); font-weight: 800; }
     .live-row { display: flex; align-items: center; gap: 12px 16px; padding: 13px 18px; color: var(--bone); transition: background .16s; }
     .live-row + .live-row { border-top: 2px solid var(--line); }
+    .live-row + .live-head { border-top: 2px solid var(--line); padding-top: 13px; }   /* PAGINAS: bloco "contra a maquina" depois das mesas */
     .live-row:hover { background: rgba(52, 214, 164, .2); }
     .live-main { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; color: var(--bone); }
     .live-main:hover { color: var(--bone); }
@@ -181,8 +182,10 @@
 <main class="page">
     {% if my_seats %}
     <section class="panel live reveal" aria-label="Partidas em andamento">
-        <div class="live-head">{% icon 'play' %} Você tem {% if my_seats|length > 1 or more_live %}partidas{% else %}uma partida{% endif %} em andamento</div>
-        {% for seat in my_seats %}
+        {% if table_seats %}
+        <div class="live-head">{% icon 'play' %} Você tem {% if table_seats|length > 1 or more_live %}partidas{% else %}uma partida{% endif %} em andamento</div>
+        {% endif %}
+        {% for seat in table_seats %}
         <div class="live-row">
             <a href="/game/{{ seat.game_id }}/" class="live-main">
                 <span class="dot dot-on"></span>
@@ -196,6 +199,27 @@
                 <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
                 <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Voltar<span class="live-long"> para a partida</span></span></a>
                 {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}
+            </div>
+        </div>
+        {% endfor %}
+        {# PAGINAS: partidas contra a maquina do proprio jogador, para continuar de onde parou #}
+        {% if solo_seats %}
+        <div class="live-head" id="soloLive">{% icon 'robot' %} Continuar contra a máquina</div>
+        {% endif %}
+        {% for seat in solo_seats %}
+        <div class="live-row live-solo" data-solo-game="{{ seat.game_id }}">
+            <a href="/game/{{ seat.game_id }}/" class="live-main">
+                <span class="dot dot-on"></span>
+                <span class="live-text">
+                    <strong><span class="truncate">Contra {% for bot in seat.bots %}{% if not forloop.first %}{% if forloop.last %} e {% else %}, {% endif %}{% endif %}{{ bot.nickname }}{% empty %}a máquina{% endfor %}</span></strong>
+                    <span class="small muted truncate" style="display: block">{{ seat.deck.commander.name|default:seat.deck.name }} &middot; turno {{ seat.game.turn_number }} &middot; começou em {{ seat.game.created_at|date:"d/m \à\s H:i" }}</span>
+                </span>
+                <span class="avatar-stack">{% for bot in seat.bots %}{% avatar bot 'sm' %}{% endfor %}</span>
+            </a>
+            <div class="live-actions">
+                <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
+                <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Continuar<span class="live-long"> contra a máquina</span></span></a>
+                {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' kind='solo' %}
             </div>
         </div>
         {% endfor %}

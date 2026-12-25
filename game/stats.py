@@ -449,7 +449,7 @@ def player_history(profile):
                         key=lambda entry: (-entry['games'], 'WUBRGC'.index(entry['letter'])))
     for entry in color_rows:
         entry['share'] = round(100 * entry['games'] / totals['games']) if totals['games'] else 0
-    rival_rows = sorted((_finish(entry) for entry in rivals.values() if entry['player'].active),
+    rival_rows = sorted((_finish(entry) for entry in rivals.values() if entry['player'].listed),
                         key=lambda entry: (-entry['games'], entry['player'].nickname.lower()))
     size_rows = [_finish(sizes[size]) for size in sorted(sizes)]
 
