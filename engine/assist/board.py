@@ -491,7 +491,8 @@ def ask_reminder(game, seat, asker, obj, said, effect, source_name):
 def ask_player(game, seat, asker, info, object_id, effect, source_name):
     """Pedido para outro jogador fazer a parte dele de um efeito ("each player draws a card")."""
     own = E.own_part(effect)
-    text = '%s usou %s: %s.' % (asker, source_name, E.describe(effect))
+    said = E.describe(effect)
+    text = said[:1].upper() + said[1:] + '.'       # quem usou o que ja esta no titulo
     made = _reminder('triggers', seat, game.turn_number, object_id, info, '%s usou %s' % (asker, source_name), text,
                      'people|%s|%s' % (effect.word, asker), False, fx=[own.as_dict()], ask=asker)
     made['n'] = effect.amount if effect.word == 'sacrifice' else 1

@@ -4499,6 +4499,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     told.append(f"agora é com você: descartar {read.amount}")
                 elif holder.player.is_bot:
                     bot_does(holder, read)
+                elif read.word == 'sacrifice' and not board.aim_choices(game, holder, assist_effects.own_part(read), limit=1):
+                    told.append(f"{'você' if each == seat else who} não tem o que sacrificar")
                 elif each == seat or board.flags(game.id).get(each, {}).get('triggers'):
                     fresh.append(board.ask_player(game, each, nick, info, source.id if source is not None else game.id, read, source_name))
                     if each != seat:

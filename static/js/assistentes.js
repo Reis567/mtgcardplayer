@@ -1418,7 +1418,8 @@ const AS = (function () {
         if (times > 1) acts.push(`<button type="button" class="ap-btn" data-act="rem-apply" data-id="${esc(item.id)}" data-times="1"${ready ? '' : ' disabled'}>Só uma</button>`);
         const byHand = (item.fx || []).filter(effect => effect.hand).map(effect => effect.text);
         if (byHand.length) extra += `<p class="as-cond">Depois, com você: ${esc(byHand.join(' e '))}.</p>`;
-        (item.notes || []).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
+        // "so se nao for pago" ja esta dito nos botoes "Não pagou" e "Pagou"
+        (item.notes || []).filter(line => !(item.unpaid && line.startsWith('só se não for pago'))).forEach(line => { extra += `<p class="as-cond">${esc(line.charAt(0).toUpperCase() + line.slice(1))}.</p>`; });
         const token = reminderToken(item);
         if (token) acts.push(`<button type="button" class="ap-btn" data-act="rem-token" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>Criar a ficha ${esc(tokenLabel(token))}</span></button>`);
         const search = (item.fx || []).find(effect => effect.kind === 'search');

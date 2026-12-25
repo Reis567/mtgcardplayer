@@ -1923,6 +1923,17 @@ class LooseEquipmentTests(AssistentesBase):
         self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.a, is_token=True, token_name='Elvish Visionary').count(), 1)
 
 
+class NothingToSacrificeTests(AssistentesBase):
+    def test_grave_pact_nao_pede_a_quem_nao_tem_criatura(self):
+        self.turn_on(self.b, triggers=True)
+        self.permanent(self.a, 'Grave Pact')
+        self.play(self.a, self.permanent(self.a, 'Elvish Visionary'), zone='graveyard')
+        (pact,) = self.reminders()
+        result = self.act(self.a, 'reminder_apply', {'id': pact['id'], 'key': self.new_key()})
+        self.assertEqual(result['told'], [f'{self.b.player.nickname} não tem o que sacrificar'])
+        self.assertEqual(self.reminders(self.b), [])
+
+
 class BoostedCounterTests(AssistentesBase):
     """Hardened Scales, Doubling Season e parecidas: a mesa conta antes de por."""
 
