@@ -16,6 +16,7 @@ import unicodedata
 from pathlib import Path
 
 from django.conf import settings
+from django.db import connection
 from django.db.models import Count, Max, Q
 
 from .commander_archetypes import ARCHETYPES, BY_ID, score
@@ -239,6 +240,7 @@ _ANY_TRIBE = re.compile(
     r'\bchangeling\b|creature type of your choice|is every creature type|are every creature type'
 )
 
+_TESTING = bool(getattr(settings, 'TESTING', False))
 _lock = threading.Lock()
 _cache = {'signature': None, 'checked': 0.0, 'index': None}
 
@@ -624,17 +626,23 @@ def _cache_file():
 
 def _load_saved():
     """(assinatura, indice) gravados pela ultima montagem com este mesmo codigo, ou None."""
+    if _TESTING:
+        return None  # nos testes o catalogo e o do teste, nunca o do disco
     try:
         with open(_cache_file(), 'rb') as handle:
             saved = pickle.load(handle)
     except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError):
         return None
-    if saved.get('code') == _code_version():
+    # Indice vazio nunca vale: e resto de um banco sem cartas (os testes gravavam um aqui), e quem
+    # abrisse o site com ele veria "0 comandantes" ate a remontagem terminar
+    if saved.get('code') == _code_version() and saved['index'].get('entries'):
         return saved['signature'], saved['index']
     return None
 
 
 def _save(signature, index):
+    if _TESTING or not index['entries']:
+        return
     try:
         path = _cache_file()
         path.parent.mkdir(exist_ok=True)
@@ -659,6 +667,7 @@ def _refresh_in_background():
     if _cache.get('building'):
         return
     _cache['building'] = True
+    done = _cache['done'] = threading.Event()
 
     def run():
         try:
@@ -667,8 +676,28 @@ def _refresh_in_background():
             pass  # fica com o indice anterior e tenta de novo na proxima checagem
         finally:
             _cache['building'] = False
+            done.set()
+            connection.close()
 
     threading.Thread(target=run, name='commander-index', daemon=True).start()
+
+
+def ready():
+    """Ha indice para usar agora? Se nao ha, comeca a montar em segundo plano e devolve False.
+
+    Para as telas que preferem dizer "preparando" a segurar a pagina os segundos da primeira
+    montagem. Quem precisa do indice de qualquer jeito chama get_index, que espera.
+    """
+    if _cache['index'] is not None or _TESTING:
+        return True
+    with _lock:
+        if _cache['index'] is None and not _cache.get('building'):
+            saved = _load_saved()
+            if saved:
+                _cache.update(signature=saved[0], index=saved[1], built=0.0)
+            else:
+                _refresh_in_background()
+        return _cache['index'] is not None
 
 
 CHECK_EVERY = 120        # segundos entre conferencias do catalogo
@@ -691,6 +720,8 @@ def get_index(force=False):
         if force:
             _cache['checked'] = time.time()
             return _build_and_store()
+        if _cache['index'] is None and _cache.get('building'):
+            _cache['done'].wait(120)  # ja esta sendo montado: esperar custa menos que montar dois
         if _cache['index'] is None:
             saved = _load_saved()
             if saved:

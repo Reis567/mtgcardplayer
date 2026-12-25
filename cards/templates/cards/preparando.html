@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Preparando os comandantes - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page=active_page %}{% endblock %}
+
+{% block content %}
+<main class="page">
+    <div class="panel empty" id="preparing" role="status" style="margin-top: 40px">
+        {% icon 'crown' %}
+        <h3>Preparando a lista de comandantes</h3>
+        <p id="preparingText">O catálogo está sendo lido. Leva menos de um minuto e a página abre sozinha quando terminar.</p>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="location.reload()">{% icon 'arrow-clockwise' %} Tentar agora</button>
+    </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var tries = 0;
+    function look() {
+        tries += 1;
+        fetch('/cards/commanders/?partial=1', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (response) { return response.json(); })
+            .then(function (data) {
+                if (!data.building) { location.reload(); return; }
+                if (tries > 40) {
+                    document.getElementById('preparingText').textContent = 'Está demorando mais que o normal. Tente de novo daqui a pouco.';
+                    return;
+                }
+                setTimeout(look, 3000);
+            })
+            .catch(function () { if (tries <= 40) setTimeout(look, 5000); });
+    }
+    setTimeout(look, 2500);
+})();
+</script>
+{% endblock %}
