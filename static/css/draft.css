@@ -14,6 +14,7 @@
 .dc-text small { color: var(--bone-2); }
 .d-preview { position: fixed; z-index: 300; display: flex; gap: 12px; pointer-events: none; animation: fade .12s; }
 .d-preview img { width: var(--pw); aspect-ratio: 488 / 680; border-radius: 16px; box-shadow: 0 0 0 3px var(--tinta), var(--shadow-2); background: var(--ink-3); }
+.d-zoom { background: rgba(0, 0, 0, .88); }
 .d-zoom-box { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .d-zoom-card { width: min(360px, 84vw, calc((100dvh - 190px) / 1.394)); animation: rise .2s var(--ease); }
 .d-zoom-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
@@ -28,7 +29,7 @@
 .dpack-mark .icon { width: 42%; height: auto; aspect-ratio: 1; color: var(--brass); }
 .dpack-label { padding: 9px 12px 10px; background: var(--ink-2); }
 .dpack-label small { display: block; color: var(--bone-2); font-size: .74rem; font-weight: 600; }
-.dpack-label b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; font-size: 1rem; }
+.dpack-label b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; font-size: 1rem; }
 .dpack-foot { padding: 5px 12px 11px; font-size: .8rem; clip-path: polygon(0 0, 100% 0, 100% 84%, 95% 100%, 90% 84%, 85% 100%, 80% 84%, 75% 100%, 70% 84%, 65% 100%, 60% 84%, 55% 100%, 50% 84%, 45% 100%, 40% 84%, 35% 100%, 30% 84%, 25% 100%, 20% 84%, 15% 100%, 10% 84%, 5% 100%, 0 84%); }
 
 /* ---------- Sala de espera ---------- */

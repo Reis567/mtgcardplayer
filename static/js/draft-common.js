@@ -113,6 +113,12 @@
     /* ---------- Previa grande ao passar o mouse: qualquer elemento com data-card="token" ---------- */
     let box = null, timer = 0, shown = null;
     function hidePreview() { clearTimeout(timer); shown = null; if (box) box.hidden = true; }
+    function sharpen(target, card) {
+        if (!target || !card.image_large || card.image_large === card.image) return;
+        const big = new Image();
+        big.onload = () => { if (document.contains(target)) target.src = big.src; };
+        big.src = card.image_large;
+    }
     function showPreview(el, card) {
         if (!document.contains(el)) return;
         if (!box) {
@@ -125,11 +131,7 @@
         if (!faces.length) return;
         // A imagem que ja esta na tela entra na hora; a grande troca quando chegar
         box.innerHTML = faces.map((src, i) => '<img src="' + esc(i || !card.image ? src : card.image) + '" alt="">').join('');
-        if (card.image_large && card.image_large !== card.image) {
-            const big = new Image(), target = box.firstChild;
-            big.onload = () => { if (document.contains(target)) target.src = big.src; };
-            big.src = card.image_large;
-        }
+        sharpen(box.firstChild, card);
         const width = Math.min(340, (window.innerHeight - 40) / 1.394, (window.innerWidth - 40) / faces.length - 10);
         const total = width * faces.length + 12 * (faces.length - 1), height = width * 1.394;
         const r = el.getBoundingClientRect();
@@ -165,8 +167,7 @@
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-modal', 'true');
         el.setAttribute('aria-label', card.name);
-        const large = card.image_large || card.image;
-        el.innerHTML = '<div class="d-zoom-box"><div class="d-zoom-card dc">' + face({ ...card, image: large }) + '</div>' + (note ? '<p class="d-zoom-note">' + esc(note) + '</p>' : '') +
+        el.innerHTML = '<div class="d-zoom-box"><div class="d-zoom-card dc">' + face(card) + '</div>' + (note ? '<p class="d-zoom-note">' + esc(note) + '</p>' : '') +
             '<div class="d-zoom-actions">' +
             (card.back_image ? '<button type="button" class="btn" data-z="flip">' + icon('arrows-clockwise') + ' Ver o verso</button>' : '') +
             (actions || []).map((a, i) => '<button type="button" class="btn ' + (a.primary ? 'btn-primary' : '') + '" data-z="' + i + '">' + icon(a.icon) + ' ' + esc(a.label) + '</button>').join('') +
@@ -179,7 +180,8 @@
             if (!button) { if (!event.target.closest('.d-zoom-card')) close(); return; }
             if (button.dataset.z === 'flip') {
                 back = !back;
-                el.querySelector('.d-zoom-card').innerHTML = face(back ? { ...card, name: card.back_name || card.name, image: card.back_image } : { ...card, image: large });
+                el.querySelector('.d-zoom-card').innerHTML = face(back ? { ...card, name: card.back_name || card.name, image: card.back_image } : card);
+                if (!back) sharpen(el.querySelector('.d-zoom-card img'), card);
                 button.innerHTML = icon('arrows-clockwise') + (back ? ' Ver a frente' : ' Ver o verso');
                 return;
             }
@@ -188,6 +190,7 @@
         });
         document.addEventListener('keydown', key, true);
         document.body.appendChild(el);
+        sharpen(el.querySelector('.d-zoom-card img'), card);
         el.querySelector('[data-z="close"]').focus({ preventScroll: true });
         return close;
     }
