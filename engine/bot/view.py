@@ -6,12 +6,12 @@ quando uma carta manda procurar nela.
 """
 from dataclasses import dataclass, field
 
+from engine import stats
+
 from . import cards as C
 from .combat import Unit
 
 BOT_KEY = 'bot'            # onde o estado dos bots mora em Game.table_state
-_SYMBOL = __import__('re').compile(r'\{([^}]+)\}')
-_PLUS, _MINUS = '+1/+1', '-1/-1'
 
 
 @dataclass
@@ -39,6 +39,13 @@ class Perm:
     tax: int = 0              # imposto de comandante (na zona de comando)
     card_id: object = None
     colors: str = ''
+    not_creature: bool = False   # BONUS: deus sem devocao, reconfigurar preso, Song of the Dryads: nao e criatura agora
+    base: tuple = (0, 0)         # BONUS: de onde a soma parte (impresso, asterisco contado ou valor de base trocado)
+    parts: list = field(default_factory=list)   # BONUS: [(de onde vem, poder, resistencia, detalhe)], para mostrar ao jogador
+    notes: list = field(default_factory=list)   # BONUS: [(carta, o que a mesa nao soube calcular)]
+    raw: tuple = (0, 0)          # BONUS: a soma antes do ajuste a mao
+    doubt: bool = False          # BONUS: havia bonus nao calculado antes do ajuste
+    adjusted: bool = False       # BONUS: o jogador ajustou o numero a mao
     unknown: frozenset = frozenset()   # 'power' / 'toughness' que o texto define e o bot nao sabe calcular (valor = palpite)
 
     def dies_to(self, amount):
@@ -47,7 +54,14 @@ class Perm:
 
     @property
     def is_creature(self):
-        return self.face_down or self.info.is_creature
+        return self.face_down or (self.info.is_creature and not self.not_creature)
+
+    @property
+    def types(self):
+        """Tipos que valem agora (BONUS: o deus sem devocao nao e criatura)."""
+        if self.face_down:
+            return {'creature'}
+        return set(self.info.types) - {'creature'} if self.not_creature else set(self.info.types)
 
     @property
     def is_land(self):
@@ -76,7 +90,13 @@ class Perm:
         return Unit(id=self.id, name=self.name, power=self.power, toughness=self.toughness, keywords=self.keywords,
                     seat=self.seat, tapped=self.tapped, is_commander=self.is_commander, is_token=self.is_token,
                     value=value, can_attack=self.can_attack, can_block=self.can_block, image=self.image,
-                    unknown=self.unknown)
+                    unknown=self.unknown, note=self.note)
+
+    @property
+    def note(self):
+        """BONUS: por que o numero nao e certo, quando a culpa e de um bonus que a mesa nao le."""
+        names = list(dict.fromkeys(name for name, _ in self.notes if name != self.name))
+        return 'Bônus não calculado (%s): ajuste no lápis' % ', '.join(names[:3]) if self.unknown and names else ''
 
 
 @dataclass
@@ -172,6 +192,99 @@ def info_of(obj, card=None):
 _FACE_DOWN = C.read('Carta virada para baixo', 'Creature', '', '', 0, '2', '2')
 
 
+def perm_of(obj, card, seat_of):
+    """Perm com o que a propria carta diz (sem bonus de ninguem)."""
+    face_down = bool(obj.is_face_down and obj.zone == 'battlefield')
+    info = _FACE_DOWN if face_down else info_of(obj, card)
+    seat = seat_of.get(obj.controller_id)
+    image = ''
+    if card is not None and not face_down:
+        back = bool(obj.is_transformed and card.is_double_faced() and card.back_face_name)
+        image = (card.back_face_image_small if back else card.image_small) or ''
+    return Perm(
+        id=str(obj.id), name='Carta virada para baixo' if face_down else info.name, info=info, seat=seat,
+        owner_seat=seat_of.get(obj.owner_id, seat), zone=obj.zone, tapped=obj.is_tapped,
+        counters=dict(obj.counters or {}), is_commander=bool(obj.is_commander and not face_down),
+        is_token=obj.is_token, face_down=face_down, power=info.power, toughness=info.toughness,
+        keywords=info.keywords, image=image, card_id=obj.card_id, colors=info.colors,
+        tax=2 * int(obj.commander_cast_count or 0) if obj.is_commander else 0,
+    )
+
+
+def link(perms, links):
+    """Liga cada anexo a quem o segura."""
+    by_id = {perm.id: perm for perm in perms}
+    for child, host in (links if isinstance(links, dict) else {}).items():
+        if child in by_id and host in by_id:
+            by_id[child].attached_to = host
+            by_id[host].attachments.append(by_id[child])
+
+
+def once(make):
+    """A conta so e feita se alguem pedir, e uma vez so."""
+    kept = []
+
+    def value():
+        if not kept:
+            kept.append(make())
+        return kept[0]
+    return value
+
+
+def front_line(type_line):
+    return (type_line or '').split(' // ')[0].lower()
+
+
+def commander_casts(objects, seat_of):
+    total = {}
+    for obj in objects:
+        seat = seat_of.get(obj.owner_id)
+        total[seat] = total.get(seat, 0) + int(obj.commander_cast_count or 0)
+    return total
+
+
+def field_stats(game, table_state, objects, cards, seat_of, players):
+    """BONUS: {id: o que mostrar} das criaturas do campo, sem consulta nenhuma: tudo ja foi lido por quem monta o
+    estado da partida. `objects` = cartas fora da biblioteca; `players` = [{'seat_position', 'life', 'is_alive'}]."""
+    perms, printed, hands = [], {}, {}
+    for obj in objects:
+        if obj.zone == 'hand':
+            seat = seat_of.get(obj.owner_id)
+            hands[seat] = hands.get(seat, 0) + 1
+        if obj.zone != 'battlefield' or seat_of.get(obj.controller_id) is None:
+            continue
+        card = cards.get(obj.card_id) if obj.card_id else None
+        perm = perm_of(obj, card, seat_of)
+        perms.append(perm)
+        if perm.face_down:
+            printed[perm.id] = ('2', '2')
+        elif card is None or (obj.is_token and obj.token_type):
+            printed[perm.id] = (str(obj.token_power or ''), str(obj.token_toughness or ''))
+        elif obj.is_transformed and card.is_double_faced() and card.back_face_name:
+            printed[perm.id] = (str(card.back_face_power or ''), str(card.back_face_toughness or ''))
+        else:
+            printed[perm.id] = (str(card.power or ''), str(card.toughness or ''))
+    link(perms, table_state.get('attach'))
+    ctx = stats.context(
+        table_state, game.turn_number, game.active_player_seat, hands=hands,
+        life={item['seat_position']: item['life'] for item in players},
+        alive=tuple(item['seat_position'] for item in players if item['is_alive']),
+        graves=once(lambda: [
+            (seat_of.get(obj.owner_id), front_line(cards[obj.card_id].type_line)) for obj in objects
+            if obj.zone == 'graveyard' and obj.card_id in cards]),
+        casts=once(lambda: commander_casts([obj for obj in objects if obj.is_commander and not obj.is_token], seat_of)))
+    stats.apply(perms, ctx)
+    out = {}
+    for perm in perms:
+        entry = stats.shown(perm, printed[perm.id])
+        ask = stats.asks(perm)
+        if ask:
+            entry = {**(entry or {}), 'ask': ask, 'pick': ctx.choices.get(perm.id, '')}
+        if entry is not None:
+            out[perm.id] = entry
+    return out
+
+
 def read_table(game, me=None, cards=None):
     """Monta a Table. `me` e o assento do bot que vai decidir (so a mao dele entra)."""
     from django.db.models import Count
@@ -207,121 +320,24 @@ def read_table(game, me=None, cards=None):
         from realtime.consumers import cached_cards   # o mesmo guardado de cartas que a mesa usa
         cards = cached_cards(obj.card_id for obj in objects + mine)
 
-    links = table_state.get('attach') or {}
     fresh = {str(seat): set(saved.get('fresh') or ()) for seat, saved in seat_states.items() if isinstance(saved, dict)}
-    # Bonus de uma criatura so ate o fim do turno (Giant Growth do bot): {id: {turn, power, toughness, keywords}}
-    pumped = {str(key): value for key, value in (state.get('pump') or {}).items()
-              if isinstance(value, dict) and value.get('turn') == game.turn_number}
-    temp = {str(seat): saved.get('temp') for seat, saved in seat_states.items()
-            if isinstance(saved, dict) and isinstance(saved.get('temp'), dict)
-            and saved['temp'].get('turn') == game.turn_number}
 
     def make(obj):
-        card = cards.get(obj.card_id) if obj.card_id else None
-        face_down = bool(obj.is_face_down and obj.zone == 'battlefield')
-        info = _FACE_DOWN if face_down else info_of(obj, card)
-        seat = seat_of.get(obj.controller_id)
-        image = ''
-        if card is not None and not face_down:
-            back = bool(obj.is_transformed and card.is_double_faced() and card.back_face_name)
-            image = (card.back_face_image_small if back else card.image_small) or ''
-        return Perm(
-            id=str(obj.id), name='Carta virada para baixo' if face_down else info.name, info=info, seat=seat,
-            owner_seat=seat_of.get(obj.owner_id, seat), zone=obj.zone, tapped=obj.is_tapped,
-            counters=dict(obj.counters or {}), is_commander=bool(obj.is_commander and not face_down),
-            is_token=obj.is_token, face_down=face_down, power=info.power, toughness=info.toughness,
-            keywords=info.keywords, image=image, card_id=obj.card_id, colors=info.colors,
-            tax=2 * int(obj.commander_cast_count or 0) if obj.is_commander else 0,
-        )
+        return perm_of(obj, cards.get(obj.card_id) if obj.card_id else None, seat_of)
 
     field_perms = [perm for perm in (make(obj) for obj in objects) if perm.seat is not None]
-    by_id = {perm.id: perm for perm in field_perms}
-    for child, host in links.items():
-        if child in by_id and host in by_id:
-            by_id[child].attached_to = host
-            by_id[host].attachments.append(by_id[child])
-    # Hinos ("Creatures you control get +1/+1"), por quem controla
-    anthems = {}
+    link(field_perms, table_state.get('attach'))
+    ctx = stats.context(
+        table_state, game.turn_number, game.active_player_seat, life={seat: item.life for seat, item in seats.items()},
+        hands={seat: item.hand_count for seat, item in seats.items()},
+        alive=tuple(seat for seat, item in seats.items() if item.alive),
+        graves=once(lambda: [(seat_of.get(owner), front_line(type_line)) for owner, type_line in
+                             GameObject.objects.filter(game=game, zone='graveyard').values_list('owner_id', 'card__type_line')]),
+        casts=once(lambda: commander_casts(GameObject.objects.filter(game=game, is_commander=True, is_token=False), seat_of)))
+    stats.apply(field_perms, ctx)
     for perm in field_perms:
-        info = perm.info
-        if perm.face_down or not (info.anthem_power or info.anthem_toughness or info.anthem_keywords):
-            continue
-        anthems.setdefault(perm.seat, []).append(perm)
-    graves = []
-
-    def graveyards():
-        """(assento do dono, linha de tipo) de cada carta nos cemiterios; lido so se alguma carta contar isso."""
-        if not graves:
-            graves.append([(seat_of.get(owner), (type_line or '').lower()) for owner, type_line in
-                           GameObject.objects.filter(game=game, zone='graveyard').values_list('owner_id', 'card__type_line')])
-        return graves[0]
-
-    def star_value(perm, kind, arg, plus):
-        seat = perm.seat
-        if kind == 'hand':
-            total = seats[seat].hand_count if seat in seats else 0
-        elif kind in ('control', 'field'):
-            total = sum(1 for other in field_perms if not other.face_down and (kind == 'field' or other.seat == seat)
-                        and (arg == 'permanent' or arg in other.info.types or arg in other.info.subtypes))
-        elif kind in ('grave', 'graves'):
-            total = sum(1 for owner, type_line in graveyards() if (kind == 'graves' or owner == seat) and arg in type_line)
-        else:   # devocao: simbolos de mana das cores nos custos das permanentes que ele controla
-            total = 0
-            for other in field_perms:
-                if other.seat != seat or other.face_down or other.is_token:
-                    continue
-                cost = (other.info.mana_cost or '').split(' // ')[0]
-                total += sum(1 for symbol in _SYMBOL.findall(cost) if set(symbol.split('/')) & set(arg))
-        return total + plus
-
-    for perm in field_perms:
-        if not perm.is_creature:
-            continue
-        info = perm.info
-        if info.variable_pt and not perm.face_down:
-            # Poder/resistencia com asterisco: o que da para contar e contado; o resto fica marcado como
-            # desconhecido, com um palpite pelo custo no lugar do zero (a conta de combate nao mata por ele)
-            for stat, kind, arg, plus in info.star:
-                setattr(perm, stat, star_value(perm, kind, arg, plus))
-            guess = max(1, min(int(info.cmc or 0), 6))
-            for index, stat in enumerate(('power', 'toughness')):
-                if stat in info.star_unknown:
-                    setattr(perm, stat, info.star_fixed[index] + guess)
-            perm.unknown = frozenset(info.star_unknown)
-        power, toughness = perm.power, perm.toughness
-        keywords = set(perm.keywords)
-        plus = _count(perm.counters.get(_PLUS)) - _count(perm.counters.get(_MINUS))
-        power += plus
-        toughness += plus
-        for extra in perm.attachments:
-            power += extra.info.attach_power
-            toughness += extra.info.attach_toughness
-            if extra.info.attach_each:
-                each_power, each_toughness, what = extra.info.attach_each
-                amount = count_of(field_perms, extra.seat, what)
-                power += each_power * amount
-                toughness += each_toughness * amount
-            keywords.update(extra.info.attach_keywords)
-            if extra.info.attach_lock:
-                perm.locked = True
-        for source in anthems.get(perm.seat, ()):
-            if source.info.anthem_others and source.id == perm.id:
-                continue
-            power += source.info.anthem_power
-            toughness += source.info.anthem_toughness
-            keywords.update(source.info.anthem_keywords)
-        bonus = temp.get(str(perm.seat))
-        if bonus:
-            power += int(bonus.get('power') or 0)
-            toughness += int(bonus.get('toughness') or 0)
-            keywords.update(bonus.get('keywords') or ())
-        bonus = pumped.get(perm.id)
-        if bonus:
-            power += int(bonus.get('power') or 0)
-            toughness += int(bonus.get('toughness') or 0)
-            keywords.update(bonus.get('keywords') or ())
-        perm.power, perm.toughness, perm.keywords = max(0, power), toughness, frozenset(keywords)
-        perm.fresh = perm.id in fresh.get(str(perm.seat), ())
+        if perm.is_creature:
+            perm.fresh = perm.id in fresh.get(str(perm.seat), ())
 
     table = Table(game=game, turn=game.turn_number, phase=game.current_phase, active_seat=game.active_player_seat,
                   seats=seats, field=field_perms, me=me, state=state, cards=cards, seat_of=seat_of)
@@ -348,7 +364,7 @@ def filter_match(flt, perm, me=None):
         return False
     if flt.controller == 'you' and not mine:
         return False
-    types = {'creature'} if perm.face_down else set(perm.info.types)
+    types = perm.types
     if flt.types and not (set(flt.types) & types):
         return False
     if any(word in types for word in flt.exclude):
@@ -428,7 +444,7 @@ def count_value(view, seat, spec):
         return (view.seats[seat].hand_count if seat in view.seats else 0) + plus
     if kind in ('control', 'field'):
         return sum(1 for perm in view.field if not perm.face_down and (kind == 'field' or perm.seat == seat)
-                   and (arg == 'permanent' or arg in perm.info.types or arg in perm.info.subtypes)) + plus
+                   and (arg == 'permanent' or arg in perm.types or arg in perm.info.subtypes)) + plus
     if kind == 'grave' and seat == view.me:
         return sum(1 for card in view.graveyard if not arg or arg in card.info.types) + plus
     return 0
@@ -441,7 +457,7 @@ def count_of(field_perms, seat, what):
     for perm in field_perms:
         if perm.seat != seat or perm.face_down:
             continue
-        if word in perm.info.types or what in perm.info.subtypes:
+        if word in perm.types or what in perm.info.subtypes:
             total += 1
     return total
 

@@ -247,6 +247,9 @@ const BN = (function () {
             else paintPick();
         }
         nextInQueue();
+        if (before) fieldOf(mySeat).forEach(card => { if (!before.has(card.id) && (ptOf(card.id) || {}).ask && !ptOf(card.id).pick && !asked.includes(card.id)) asked.push(card.id); });
+        if (panel) paintPanel();
+        nextChoice();
     }
 
     // Aura sem ninguem: marca discreta; a minha abre a escolha com um toque
@@ -305,22 +308,31 @@ const BN = (function () {
         return hostOf(card.id) ? 'Anexar a outra carta...' : 'Anexar a uma carta';
     }
 
+    const COLOR_NAMES = { W: 'branco', U: 'azul', B: 'preto', R: 'vermelho', G: 'verde' };
+    const CHOOSE = { type: 'Escolher o tipo de criatura...', color: 'Escolher a cor...' };
+
     function menuItems(card) {
-        if (!attaches(card)) return [];
-        return [{ label: attachLabel(card), icon: 'link', action: `BN.open('${card.id}');` }];
+        const items = [], now = ptOf(card.id);
+        if (attaches(card)) items.push({ label: attachLabel(card), icon: 'link', action: `BN.open('${card.id}');` });
+        if (now && now.ask) items.push({ label: now.pick ? `Trocar a escolha (${now.ask === 'color' ? COLOR_NAMES[now.pick] || now.pick : now.pick})...` : CHOOSE[now.ask], icon: 'question', action: `BN.choice('${card.id}');` });
+        if (isCreature(card) && !(now && now.nc)) items.push({ label: 'Poder e resistência...', icon: 'pencil-simple', action: `BN.size('${card.id}');` });
+        return items;
     }
 
     function decorateSheet() {
         const sheet = document.querySelector('.tq-sheet.show[data-kind="card"]');
-        if (!sheet || sheet.querySelector('.bn-sheet-row') || typeof TQ === 'undefined' || !TQ.st) return;
+        if (!sheet || sheet.querySelector('.bn-sheet-row, .bn-why') || typeof TQ === 'undefined' || !TQ.st) return;
         const open = TQ.st.sheet;
         if (!open || open.kind !== 'card' || open.zone !== 'battlefield') return;
         const card = findCardById(open.id);
         const acts = sheet.querySelector('.tq-acts');
         if (!card || !acts) return;
         const mine = !!myCard(card.id) && !watching;
-        const buttons = [];
+        const buttons = [], now = ptOf(card.id), why = whyHtml(card);
+        if (why) sheet.querySelector('.tq-card').insertAdjacentHTML('afterend', why);
         if (mine && attaches(card)) buttons.push(`<button type="button" onclick="BN.open('${card.id}')">${UI.icon('link')}<span>${attachLabel(card)}</span></button>`);
+        if (canAdjust(card) && now && now.ask) buttons.push(`<button type="button" onclick="BN.choice('${card.id}')">${UI.icon('question')}<span>${now.pick ? 'Trocar a escolha' : (now.ask === 'color' ? 'Escolher a cor' : 'Escolher o tipo')}</span></button>`);
+        if (canAdjust(card) && isCreature(card) && !(now && now.nc)) buttons.push(`<button type="button" onclick="BN.size('${card.id}')">${UI.icon('pencil-simple')}<span>Poder e resistência</span></button>`);
         if (buttons.length) acts.insertAdjacentHTML('beforebegin', `<div class="as-sheet-row bn-sheet-row">${buttons.join('')}</div>`);
     }
 
@@ -378,18 +390,256 @@ const BN = (function () {
         return overBase(e, hostId);
     };
 
-    // ---------------------------------------------------------------- numero na carta (parte 2)
-    function shownSize(card) {
-        if (!isCreature(card)) return '';
-        return card.power !== null && card.power !== undefined && card.power !== '' ? `${card.power}/${card.toughness}` : '';
+    // ---------------------------------------------------------------- numero na carta
+    // A conta e do servidor (engine/stats.py), a mesma do combate: aqui so se mostra gameState.pt.
+    const ptOf = id => ((gameState && gameState.pt) || {})[id] || null;
+    const sized = now => !!now && now.p !== undefined;
+    const signed = value => (value < 0 ? '\u2212' + (-value) : '+' + value);
+
+    function printedSize(card) {
+        const has = value => value !== null && value !== undefined && value !== '';
+        return has(card.power) && has(card.toughness) ? `${card.power}/${card.toughness}` : '';
     }
+
+    function shownSize(card) {
+        const now = ptOf(card.id);
+        if (now && now.nc || !isCreature(card)) return '';
+        return sized(now) ? `${now.p}/${now.t}${now.un ? '?' : ''}` : (card.is_face_down ? '2/2' : printedSize(card));
+    }
+
+    const isBotSeat = seat => !!(((gameState.bot || {}).seats || {})[seat]);
+    const canAdjust = card => !watching && !!card && (card.controller_seat === mySeat || card.owner_seat === mySeat || isBotSeat(card.controller_seat));
+
+    // De onde vem o numero: impresso, cada parcela e o que a mesa nao calcula. '' quando nao ha o que explicar.
+    function whyHtml(card) {
+        const now = card && ptOf(card.id);
+        if (!now) return '';
+        if (now.nc) return '<div class="bn-why"><p class="bn-why-total"><b>Não é criatura agora</b></p><p class="bn-why-line"><span>O texto da carta diz que ela só é criatura quando a condição se cumpre.</span></p></div>';
+        if (!sized(now) || (!now.parts && !now.un && !now.adj && `${now.p}/${now.t}` === printedSize(card))) return '';
+        const base = (now.b || []).join('/');
+        const printed = card.is_face_down ? '2/2' : printedSize(card);
+        const swapped = (now.parts || []).some(part => part[3] === 'base');
+        const line = (what, value, cls) => `<p class="bn-why-line ${cls || ''}"><span>${what}</span><b>${value}</b></p>`;
+        const detail = text => text && !['marcador', 'turno', 'mao'].includes(text) ? ` <i>${esc(text)}</i>` : '';
+        return `<div class="bn-why"><p class="bn-why-total"><span>Agora</span><b>${now.p}/${now.t}${now.un ? '?' : ''}</b></p>`
+            + (base === printed ? line('Impresso', esc(base)) : (swapped ? line('Impresso', esc(printed)) : line(`Pelo texto da carta${printed ? ` <i>impresso ${esc(printed)}</i>` : ''}`, esc(base))))
+            + (now.parts || []).map(part => part[3] === 'base' ? line(`${esc(part[0])} <i>valor de base</i>`, `${part[1]}/${part[2]}`)
+                : line(esc(part[0]) + detail(part[3]), `${signed(part[1])}/${signed(part[2])}`)).join('')
+            + (now.un || []).map(note => line(`${esc(note[0])} <i>${esc(note[1])}</i>`, '?', 'is-open')).join('') + '</div>';
+    }
+
+    function drawSizes() {
+        document.querySelectorAll('.bn-pt, .bn-ask').forEach(el => el.remove());
+        document.querySelectorAll('.card.bn-sized').forEach(el => el.classList.remove('bn-sized'));
+        seats().forEach(seat => fieldOf(seat).forEach(card => {
+            const now = ptOf(card.id);
+            const el = now && fieldCardEl(card.id);
+            if (!el) return;
+            const act = (tag, run) => {
+                tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); run(); });
+                tag.addEventListener('dblclick', e => e.stopPropagation());
+            };
+            if (now.ask && !now.pick) {
+                const can = canAdjust(card);
+                const tag = document.createElement(can ? 'button' : 'span');
+                tag.className = 'bn-loose bn-ask';
+                tag.innerHTML = `${UI.icon('question')}<span>${now.ask === 'color' ? 'cor?' : 'tipo?'}</span>`;
+                tag.title = 'O bônus desta carta só entra na conta depois da escolha';
+                if (can) { tag.type = 'button'; act(tag, () => openChoice(card.id)); }
+                el.appendChild(tag);
+            }
+            const plain = sized(now) && !now.un && !now.adj && `${now.p}/${now.t}` === (card.is_face_down ? '' : printedSize(card));
+            if (!now.nc && (!sized(now) || plain)) return;
+            const tag = document.createElement('span');
+            tag.className = 'bn-pt' + (now.nc ? ' is-nc' : '') + (now.un ? ' is-open' : '') + (`${now.p}/${now.t}${now.un ? '?' : ''}`.length > 4 ? ' is-long' : '');
+            tag.textContent = now.nc ? 'não é criatura' : `${now.p}/${now.t}${now.un ? '?' : ''}`;
+            tag.title = now.nc ? 'Não é criatura agora' : (now.un ? `Falta um bônus que a mesa não calcula: ${now.un.map(note => note[0]).join(', ')}` : 'Poder e resistência de agora: clique para ver a conta');
+            if (!now.nc) act(tag, () => openSize(card.id));
+            el.classList.add('bn-sized');
+            el.appendChild(tag);
+        }));
+    }
+
+    // ---------------------------------------------------------------- painel da conta e do ajuste a mao
+    let panel = null;        // { kind: 'size' | 'choice', id, root, ... }
+    let asked = [];          // cartas que entraram e esperam a escolha do tipo
+
+    function closePanel() {
+        if (!panel) return;
+        panel.root.remove();
+        panel = null;
+        setTimeout(nextChoice, 0);
+    }
+
+    function openPanel(kind, id, extra) {
+        hideContextMenu();
+        if (typeof TQ !== 'undefined' && TQ.closeSheet) { try { TQ.closeSheet(); } catch (err) {} }
+        if (panel) panel.root.remove();
+        const root = document.createElement('div');
+        root.className = 'bn-panel';
+        root.setAttribute('role', 'dialog');
+        document.body.appendChild(root);
+        panel = Object.assign({ kind, id, root }, extra);
+        root.addEventListener('click', onPanelClick);
+        root.addEventListener('input', () => { if (panel && panel.kind === 'size') panel.dirty = true; });
+        root.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Escape') closePanel();
+            else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); savePanel(); }
+        });
+        paintPanel();
+        placePanel();
+    }
+
+    function placePanel() {
+        if (!panel || document.body.classList.contains('tq-one')) return;
+        const el = fieldCardEl(panel.id), root = panel.root;
+        const box = el ? el.getBoundingClientRect() : { left: innerWidth / 2, right: innerWidth / 2, top: innerHeight / 3 };
+        const left = box.right + 12 + root.offsetWidth < innerWidth - 8 ? box.right + 12 : box.left - root.offsetWidth - 12;
+        root.style.left = Math.max(8, Math.min(left, innerWidth - root.offsetWidth - 8)) + 'px';
+        root.style.top = Math.max(8, Math.min(box.top, innerHeight - root.offsetHeight - 8)) + 'px';
+    }
+
+    const openSize = id => { const card = findCardById(id); if (card && ptOf(id) || card && isCreature(card)) openPanel('size', id); };
+    const openChoice = id => { const card = findCardById(id); if (card && canAdjust(card)) openPanel('choice', id); };
+
+    function paintPanel() {
+        const card = panel && findCardById(panel.id);
+        if (!card) return closePanel();
+        const head = title => `<div class="bn-panel-head"><b>${title}</b><button type="button" class="bn-x" data-bn="close" aria-label="Fechar">${UI.icon('x')}</button></div>`;
+        const now = ptOf(card.id);
+        if (panel.kind === 'choice') {
+            if (!now || !now.ask) return closePanel();
+            const sig = JSON.stringify([now.ask, now.pick]);
+            if (panel.sig === sig) return;
+            panel.sig = sig;
+            const options = now.ask === 'color'
+                ? [['W', 'Branco'], ['U', 'Azul'], ['B', 'Preto'], ['R', 'Vermelho'], ['G', 'Verde']].map(([key, name]) => [key, `${UI.mana(`{${key}}`)}<span>${name}</span>`])
+                : creatureTypes(card).map(name => [name, `<span>${esc(name)}</span>`]);
+            panel.root.innerHTML = head(`${now.ask === 'color' ? 'Que cor' : 'Que tipo'} ${esc(card.name)} escolheu?`)
+                + `<div class="bn-options">${options.map(([key, html]) => `<button type="button" data-pick="${esc(key)}" class="${now.pick === key ? 'is-on' : ''}">${html}</button>`).join('')}</div>`
+                + (now.ask === 'color' ? '' : `<div class="bn-type"><input type="text" maxlength="30" autocomplete="off" spellcheck="false" placeholder="Outro, em inglês" aria-label="Outro tipo de criatura" value="${esc(now.pick || '')}"><button type="button" data-bn="save">Escolher</button></div>`)
+                + `<div class="bn-foot">${now.pick ? '<button type="button" data-bn="unpick">Apagar a escolha</button>' : '<button type="button" data-bn="close">Agora não</button>'}</div>`;
+            return;
+        }
+        if (now && now.nc || !isCreature(card) && !sized(now)) return closePanel();
+        const sig = JSON.stringify([now, card.power, card.toughness]);
+        if (panel.sig === sig) return;
+        panel.sig = sig;
+        const size = sized(now) ? [now.p, now.t] : (card.is_face_down ? [2, 2] : [parseInt(card.power, 10) || 0, parseInt(card.toughness, 10) || 0]);
+        const old = panel.dirty ? [...panel.root.querySelectorAll('input[type=number]')].map(input => input.value) : size;
+        const turn = panel.dirty && panel.root.querySelector('[name=turn]').checked;
+        const step = (name, label, value) => `<div class="bn-step"><span>${label}</span><button type="button" data-step="${name}:-1" aria-label="Tirar um de ${label}">${UI.icon('minus')}</button><input type="number" name="${name}" value="${esc(String(value))}" aria-label="${label}"><button type="button" data-step="${name}:1" aria-label="Somar um em ${label}">${UI.icon('plus')}</button></div>`;
+        panel.root.innerHTML = head(esc(card.name || 'Criatura'))
+            + (whyHtml(card) || `<div class="bn-why"><p class="bn-why-total"><span>Agora</span><b>${esc(shownSize(card) || size.join('/'))}</b></p></div>`)
+            + (canAdjust(card) ? `<p class="bn-hint">${now && now.un ? 'A mesa não calcula tudo desta carta. Ponha o número certo:' : 'Falta algo na conta? Ponha o número certo:'}</p>
+                <div class="bn-steps">${step('power', 'Poder', old[0])}${step('toughness', 'Resistência', old[1])}</div>
+                <label class="bn-turn"><input type="checkbox" name="turn" ${turn ? 'checked' : ''}><span>Só neste turno</span></label>
+                <div class="bn-foot">${now && now.adj ? '<button type="button" data-bn="clear">Tirar o ajuste</button>' : ''}<button type="button" class="is-main" data-bn="save">Usar este número</button></div>` : '');
+    }
+
+    // Os tipos mais provaveis: os das minhas criaturas (campo, mao e comando), do mais comum para o menos
+    function creatureTypes(source) {
+        const zones = gameState.zones_data[source.controller_seat] || {}, times = {};
+        ['battlefield', 'command', 'hand'].forEach(name => (zones[name] || []).forEach(card => {
+            const line = typeOf(card);
+            if (card.id === source.id || card.is_face_down || !/\bCreature\b/.test(line)) return;
+            (line.split('\u2014')[1] || '').trim().split(/\s+/).filter(Boolean).forEach(name => { times[name] = (times[name] || 0) + 1; });
+        }));
+        return Object.keys(times).sort((a, b) => times[b] - times[a] || a.localeCompare(b)).slice(0, 8);
+    }
+
+    function sendChoice(value) {
+        if (sendAction('pt_choice', { object_id: panel.id, value })) closePanel();
+    }
+
+    function savePanel() {
+        if (!panel) return;
+        if (panel.kind === 'choice') {
+            const value = panel.root.querySelector('input').value.trim();
+            return value ? sendChoice(value) : undefined;
+        }
+        const number = name => parseInt(panel.root.querySelector(`[name=${name}]`).value, 10);
+        const power = number('power'), toughness = number('toughness');
+        if (Number.isNaN(power) || Number.isNaN(toughness)) return showToast('Escreva os dois números.');
+        const turn = panel.root.querySelector('[name=turn]').checked;
+        if (sendAction('pt_adjust', { object_id: panel.id, power, toughness, turn })) closePanel();
+    }
+
+    function onPanelClick(e) {
+        e.stopPropagation();
+        const button = e.target.closest('button');
+        if (!button || !panel) return;
+        if (button.dataset.step) {
+            const [name, by] = button.dataset.step.split(':');
+            const input = panel.root.querySelector(`[name=${name}]`);
+            const value = (parseInt(input.value, 10) || 0) + Number(by);
+            input.value = name === 'power' ? Math.max(0, value) : value;
+            panel.dirty = true;
+        } else if (button.dataset.pick) sendChoice(button.dataset.pick);
+        else if (button.dataset.bn === 'unpick') sendChoice('');
+        else if (button.dataset.bn === 'save') savePanel();
+        else if (button.dataset.bn === 'clear') { if (sendAction('pt_adjust', { object_id: panel.id, clear: true })) closePanel(); }
+        else if (button.dataset.bn === 'close') closePanel();
+    }
+
+    document.addEventListener('pointerdown', e => { if (panel && !e.target.closest('.bn-panel, .bn-pt, .bn-ask')) closePanel(); }, true);
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && panel) { e.stopPropagation(); closePanel(); } }, true);
+
+    function nextChoice() {
+        while (!panel && !pick && asked.length) {
+            const id = asked.shift(), now = ptOf(id);
+            if (myCard(id) && now && now.ask && !now.pick) openChoice(id);
+        }
+    }
+
+    // Zoom do mouse e janela "Ver carta": a conta embaixo da imagem
+    const previewBase = showCardHoverPreview;
+    const previewMoveBase = updateCardHoverPosition;
+    function fitPreview() {
+        const preview = document.getElementById('cardHoverPreview');
+        const why = preview.querySelector('.bn-why');
+        if (!why) return;
+        const img = document.getElementById('cardHoverPreviewImg');
+        const room = innerHeight - 16 - why.offsetHeight;
+        const width = parseInt(img.style.width, 10) || 280;
+        if (width * 680 / 488 > room) img.style.width = Math.max(200, Math.floor(room * 488 / 680)) + 'px';
+        const height = Math.round(preview.offsetWidth * 680 / 488) + why.offsetHeight;
+        const top = parseFloat(preview.style.top) || 0;
+        if (top + height > innerHeight - 8) preview.style.top = Math.max(8, innerHeight - height - 8) + 'px';
+    }
+    showCardHoverPreview = function (e, imageUrl) {
+        const preview = document.getElementById('cardHoverPreview');
+        const old = preview.querySelector('.bn-why');
+        if (old) old.remove();
+        previewBase(e, imageUrl);
+        try {
+            const el = e && e.target && e.target.closest && e.target.closest('.player-battlefield .card[data-id]');
+            const html = el ? whyHtml(findCardById(el.dataset.id)) : '';
+            if (html) { preview.insertAdjacentHTML('beforeend', html); fitPreview(); }
+        } catch (err) { console.error(err); }
+    };
+    updateCardHoverPosition = function (e) { previewMoveBase(e); fitPreview(); };
+
+    const showCardBase = showCard;
+    showCard = function (objId, imageUrl, cardName, zone, isMe, cardData) {
+        const result = showCardBase(objId, imageUrl, cardName, zone, isMe, cardData);
+        const old = document.getElementById('bnModalWhy');
+        if (old) old.remove();
+        const card = zone === 'battlefield' ? findCardById(objId) : null;
+        const actions = document.getElementById('modalActions');
+        const html = card ? whyHtml(card) : '';
+        if (html && actions) actions.insertAdjacentHTML('beforebegin', `<div id="bnModalWhy">${html}</div>`);
+        return result;
+    };
 
     cfAfterRender.push(function () {
         if (!gameState || !gameState.zones_data) return;
         drawLoose();
+        drawSizes();
         onState();
         watchSheet();
     });
 
-    return { open: openPick, dropHost, attaches };
+    return { open: openPick, size: openSize, choice: openChoice, shownSize, why: whyHtml, dropHost, attaches };
 })();

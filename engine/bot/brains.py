@@ -108,7 +108,7 @@ def legal_targets(view, flt, me, how=''):
             continue
         if mine and perm.has('shroud'):
             continue
-        types = {'creature'} if perm.face_down else set(perm.info.types)
+        types = perm.types   # BONUS
         if flt.types and not (set(flt.types) & types):
             continue
         if any(word in types for word in flt.exclude):
@@ -880,7 +880,7 @@ def legal_targets_all(view, flt, how):
     """Quem um efeito de 'todos' pega (nao mira: resistencia a magia nao salva)."""
     found = []
     for perm in view.field:
-        types = {'creature'} if perm.face_down else set(perm.info.types)
+        types = perm.types   # BONUS
         if flt is None:
             if not perm.is_token:
                 continue
