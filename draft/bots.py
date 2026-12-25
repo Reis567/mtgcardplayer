@@ -42,7 +42,7 @@ def _pair_odds(pool, seen, progress):
     return {pair: value / total for pair, value in odds.items()}
 
 
-def choose(pool, pack, *, total=45, seen=(), level='hard', rng=None, for_bot=False):
+def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
     """Posicao, em `pack`, da carta que este lugar pega. pool e pack: listas de Sheet."""
     if not pack:
         raise ValueError('pacote vazio')
@@ -90,16 +90,18 @@ def choose(pool, pack, *, total=45, seen=(), level='hard', rng=None, for_bot=Fal
 
 
 # ------------------------------------------------------------------ montagem do deck
-def _fill(cards, count):
+def _fill(cards, count, for_bot=False):
     """As `count` melhores de `cards`, olhando curva e criaturas: (escolhidas, nota do conjunto)."""
     left = sorted(cards, key=lambda item: -item[1].score)
     taken = []
     total = 0.0
-    creatures = cheap = heavy = tricks = others = fixers = 0
+    creatures = cheap = heavy = tricks = others = fixers = small = 0
     while left and len(taken) < count:
         best, best_value = None, None
         for index, (_, sheet) in enumerate(left):
-            value = sheet.score
+            value = sheet.score - (25 if for_bot and not sheet.bot_ok else 0)
+            if sheet.cmc <= 2 and small >= 9:
+                value -= 3 * (small - 8)
             if sheet.creature:
                 if creatures < 15:
                     value += 7
@@ -122,6 +124,7 @@ def _fill(cards, count):
         creatures += sheet.creature
         cheap += sheet.creature and sheet.cmc <= 2
         heavy += sheet.cmc >= 5
+        small += sheet.cmc <= 2
         tricks += sheet.role == TRICK
         others += sheet.role == OTHER
         fixers += sheet.role == FIXER
@@ -129,7 +132,7 @@ def _fill(cards, count):
     return taken, total
 
 
-def split_basics(sheets, count, nonbasic=(), minimum=5):
+def split_basics(sheets, count, nonbasic=(), minimum=6):
     """Reparte `count` terrenos basicos pelas cores do deck, contando os que a pilha ja traz."""
     weight = dict.fromkeys(COLORS, 0.0)
     cards = dict.fromkeys(COLORS, 0)
@@ -148,10 +151,12 @@ def split_basics(sheets, count, nonbasic=(), minimum=5):
     have = {color: sum(1 for land in nonbasic if color in land.makes) for color in used}
     total = sum(weight[color] for color in used) or 1
     lands = count + len(nonbasic)
-    want = {color: max(minimum if cards[color] >= 4 else 2 + min(cards[color], 2) - 1, lands * weight[color] / total) for color in used}
+    least = {color: minimum if cards[color] >= 5 else (2, 2, 3, 4, 5)[cards[color]] for color in used}
+    want = {color: max(least[color], lands * weight[color] / total) for color in used}
     basics = dict.fromkeys(COLORS, 0)
     for _ in range(max(0, count)):
-        color = max(used, key=lambda item: (want[item] - have[item] - basics[item], weight[item]))
+        # primeiro o minimo de cada cor, depois a proporcao dos simbolos
+        color = max(used, key=lambda item: (have[item] + basics[item] < least[item], want[item] - have[item] - basics[item], weight[item]))
         basics[color] += 1
     return basics
 
@@ -159,14 +164,10 @@ def split_basics(sheets, count, nonbasic=(), minimum=5):
 def auto_build(pool, for_bot=False):
     """Melhor deck de 40 com a pilha. pool: [(token, Sheet)]. Devolve {'main': [tokens], 'basics': {cor: n}, 'colors'}."""
     spells = [item for item in pool if not item[1].land and not item[1].basic]
-    if for_bot:
-        known = [item for item in spells if item[1].bot_ok]
-        if len(known) >= SPELLS + 4:
-            spells = known
     best = None
     for colors in list(COLORS) + PAIRS:
         cards = [item for item in spells if item[1].castable(colors)]
-        taken, value = _fill(cards, SPELLS)
+        taken, value = _fill(cards, SPELLS, for_bot)
         if len(colors) == 1:
             value += 12          # uma cor so nunca trava na mana
         if best is None or value > best[1]:
@@ -175,7 +176,7 @@ def auto_build(pool, for_bot=False):
     if len(taken) < SPELLS:       # pilha rala: abre a terceira cor, que e melhor que faltar carta
         for three in TRIPLES:
             cards = [item for item in spells if item[1].castable(three)]
-            found, worth = _fill(cards, SPELLS)
+            found, worth = _fill(cards, SPELLS, for_bot)
             if len(found) > len(taken) or (len(found) == len(taken) and worth > value and len(colors) == 3):
                 taken, value, colors = found, worth, three
     if len(taken) < SPELLS:

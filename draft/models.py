@@ -128,6 +128,7 @@ class DraftCard(models.Model):
     """
     oracle_id = models.UUIDField(unique=True)
     card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name='+')    # impressao que aparece no pacote
+    first = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')    # a primeira impressao
     name = models.CharField(max_length=255)
     year = models.PositiveSmallIntegerField(db_index=True)     # ano da PRIMEIRA impressao em papel
     released = models.DateField()
