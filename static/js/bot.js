@@ -2567,14 +2567,15 @@ const BT = (function () {
             fight.error = '';
             paintFight();
         };
+        const how = Object.keys(blocks).length ? 'Com esses bloqueios' : 'Sem bloquear,';
         const lethal = view.outcome.lethal !== undefined ? view.outcome.lethal : lifeOf(mySeat) - view.outcome.playerDamage <= 0;
         const cmd = lethal && view.outcome.lethalBy === 'commander' ? view.outcome.lethalCommander : null;
         if (cmd) {
             // BOT-7: a vida fica positiva; quem mata e o dano de comandante, e a pergunta diz isso
-            askConfirm('Você perde por dano de comandante', `Com esses bloqueios ${cmd.name || 'o comandante'} chega a ${Number(cmd.total) || 21} de dano de comandante em você: com 21 de um mesmo comandante você perde a partida, mesmo com ${lifeOf(mySeat) - view.outcome.playerDamage} de vida.`, 'Confirmar mesmo assim', true)
+            askConfirm('Você perde por dano de comandante', `${how} ${cmd.name || 'o comandante'} chega a ${Number(cmd.total) || 21} de dano de comandante em você: com 21 de um mesmo comandante você perde a partida, mesmo com ${lifeOf(mySeat) - view.outcome.playerDamage} de vida.`, 'Confirmar mesmo assim', true)
                 .then(ok => { if (ok && fight && fight.kind === 'block') send(); });
         } else if (lethal) {
-            askConfirm('Esse dano mata você', `Com esses bloqueios você leva ${view.outcome.playerDamage} de dano e fica com ${lifeOf(mySeat) - view.outcome.playerDamage} de vida.`, 'Confirmar mesmo assim', true)
+            askConfirm('Esse dano mata você', `${how} você leva ${view.outcome.playerDamage} de dano e fica com ${lifeOf(mySeat) - view.outcome.playerDamage} de vida.`, 'Confirmar mesmo assim', true)
                 .then(ok => { if (ok && fight && fight.kind === 'block') send(); });
         } else send();
     }

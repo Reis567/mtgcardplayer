@@ -25,7 +25,8 @@ import re
 from dataclasses import dataclass, field, replace
 
 from . import memory
-from .combat import can_block, resolve
+from .combat import Outcome, can_block, resolve
+from .cards import Filter
 from .view import filter_match          # bot-cartas
 
 NEG = -1000.0          # jogada impossivel (sem alvo)
@@ -167,9 +168,9 @@ def is_lethal(outcome, life, cmd_taken=None):
     return False
 
 
-def block_score(attackers, assign, life, cmd_taken=None):
+def block_score(attackers, assign, life, cmd_taken=None, memo=None):
     """Saldo do bloqueio para quem DEFENDE."""
-    outcome = resolve(attackers, assign)
+    outcome = resolve(attackers, assign) if memo is None else clash(attackers, assign, memo)
     if is_lethal(outcome, life, cmd_taken):
         return -1000.0 - outcome.player_damage, outcome
     score = -outcome.player_damage * life_weight(life)
@@ -184,6 +185,27 @@ def block_score(attackers, assign, life, cmd_taken=None):
     return score, outcome
 
 
+def clash(attackers, assign, memo):
+    """O mesmo que combat.resolve, somando os duelos: cada atacante so luta com quem o bloqueia. memo guarda os
+    duelos de uma conta para a outra (as mesmas criaturas, sem mudar poder nem palavra-chave no meio)."""
+    out = Outcome()
+    for attacker in attackers:
+        group = assign.get(attacker.id) or ()
+        key = (attacker.id, tuple([unit.id for unit in group]))
+        found = memo.get(key)
+        if found is None:
+            found = memo[key] = resolve([attacker], {attacker.id: list(group)} if group else {})
+        out.player_damage += found.player_damage
+        out.commander_damage.update(found.commander_damage)
+        out.unblocked.update(found.unblocked)
+        out.dead |= found.dead
+        out.damage.update(found.damage)
+        out.killed_by.update(found.killed_by)
+        for seat, amount in found.lifelink.items():
+            out.lifelink[seat] = out.lifelink.get(seat, 0) + amount
+    return out
+
+
 def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
     """Bloqueio bem feito, um atacante por vez (o mais perigoso primeiro), com a conta completa.
 
@@ -196,14 +218,13 @@ def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
     order = sorted(attackers, key=lambda unit: -(unit.power * (1.5 if unit.has('trample') else 1) + unit.value * 0.2))
 
     def duel(attacker, group):
-        key = (attacker.id, tuple(unit.id for unit in group))
+        key = (attacker.id, tuple([unit.id for unit in group]))
         found = memo.get(key)
         if found is None:
-            outcome = resolve([attacker], {attacker.id: group} if group else {})
-            found = (outcome.player_damage, attacker.id in outcome.dead,
-                     sum(unit.value for unit in group if unit.id in outcome.dead))
-            memo[key] = found
-        return found
+            found = memo[key] = resolve([attacker], {attacker.id: group} if group else {})
+        if not found.dead:
+            return found.player_damage, False, 0
+        return found.player_damage, attacker.id in found.dead, sum([unit.value for unit in group if unit.id in found.dead])
 
     for attacker in order:
         options = [unit for unit in free if can_block(unit, attacker)]
@@ -229,12 +250,13 @@ def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
         if best:
             assign[attacker.id] = best
             free = [unit for unit in free if all(unit.id != used.id for used in best)]
-    return chump_if_lethal(attackers, assign, free, life, cmd_taken)
+    return chump_if_lethal(attackers, assign, free, life, cmd_taken, memo)
 
 
-def chump_if_lethal(attackers, assign, free, life, cmd_taken=None):
+def chump_if_lethal(attackers, assign, free, life, cmd_taken=None, memo=None):
     """Se o que passa mata, poe os bloqueadores mais baratos na frente dos maiores atacantes."""
-    outcome = resolve(attackers, assign)
+    memo = {} if memo is None else memo
+    outcome = clash(attackers, assign, memo)
     if not is_lethal(outcome, life, cmd_taken):
         return assign
     free = list(free)
@@ -248,18 +270,19 @@ def chump_if_lethal(attackers, assign, free, life, cmd_taken=None):
         chosen = options[:need]
         assign[attacker.id] = chosen
         free = [unit for unit in free if all(unit.id != used.id for used in chosen)]
-        if not is_lethal(resolve(attackers, assign), life, cmd_taken):
+        if not is_lethal(clash(attackers, assign, memo), life, cmd_taken):
             break
     return assign
 
 
-def search_blocks(attackers, blockers, life, cmd_taken=None, limit=4000):
+def search_blocks(attackers, blockers, life, cmd_taken=None, limit=4000, memo=None):
     """Todos os bloqueios possiveis (cada bloqueador escolhe um atacante ou nenhum); devolve o melhor.
 
     Passou do limite de combinacoes, fica o bloqueio guloso (que tambem entra na comparacao)."""
     usable = [unit for unit in blockers if unit.can_block and not unit.tapped]
-    best = greedy_blocks(attackers, usable, life, cmd_taken)
-    best_score = block_score(attackers, best, life, cmd_taken)[0]
+    memo = {} if memo is None else memo
+    best = greedy_blocks(attackers, usable, life, cmd_taken, memo)
+    best_score = block_score(attackers, best, life, cmd_taken, memo)[0]
     choices = []
     for unit in usable:
         options = [None] + [attacker for attacker in attackers if can_block(unit, attacker)]
@@ -277,7 +300,7 @@ def search_blocks(attackers, blockers, life, cmd_taken=None, limit=4000):
         if any(len(group) == 1 and attacker.has('menace') for attacker in attackers
                for group in [assign.get(attacker.id) or []]):
             continue
-        score = block_score(attackers, assign, life, cmd_taken)[0]
+        score = block_score(attackers, assign, life, cmd_taken, memo)[0]
         if score > best_score + 1e-9:
             best, best_score = assign, score
     return best
@@ -413,8 +436,8 @@ class Brain:
             options = self.removal_candidates(view, effect)
             if not options:
                 if not spell and not effect.optional:
-                    own = legal_targets(view, effect.target, me, effect.how)
-                    return -min((perm_value(perm) for perm in own), default=0.0)
+                    own = self.own_removal_target(view, effect)
+                    return -self.own_loss(effect, own) if own is not None else 0.0
                 return NEG if spell else 0.0
             best = max(self.target_value(view, perm) for perm in options)
             if best < self.hold_value and spell:
@@ -738,8 +761,67 @@ class Brain:
             value = 0.8 + 0.6 * info.cmc
         for effect in info.etb:
             worth = self.effect_value(view, effect, spell=False)
-            value += max(0.0, worth)
+            forced = self.forced_worth(view, effect, play.perm)
+            value += max(0.0, worth) if forced is None else forced
         return value
+
+    def forced_worth(self, view, effect, card):
+        """Efeito obrigatorio de entrada que sobra para o meu lado (Man-o'-War com a mesa dele vazia): quanto custa,
+        contando a propria carta que entra. None: nao e o caso, vale a nota de sempre."""
+        if effect.optional or effect.need:
+            return None
+        info = card.info
+        newcomer = replace(card, seat=view.me, zone='battlefield', power=info.power + info.etb_counters,
+                           toughness=info.toughness + info.etb_counters, keywords=frozenset(info.keywords))
+        if effect.kind == 'edict' and effect.who == 'each_player':
+            total = 0.0
+            for seat in view.seats.values():
+                if seat.alive:
+                    pool = [perm for perm in view.of(seat.seat) if filter_match(effect.target, perm, None)]
+                    if seat.seat == view.me and filter_match(effect.target, newcomer, None):
+                        pool.append(newcomer)
+                    lost = sum(sorted(perm_value(perm) for perm in pool)[:effect.amount])
+                    total += -lost if seat.seat == view.me else lost
+            return total - 0.1
+        if effect.kind == 'remove' and effect.target is not None and effect.on != 'group':
+            if self.removal_candidates(view, effect):
+                return None
+        elif not (effect.kind == 'damage' and effect.to == 'creature') or self.creature_foes(view, effect):
+            return None
+        own = self.own_targets(view, effect)
+        if filter_match(effect.target, newcomer, view.me) and not (effect.target is not None and effect.target.others) \
+                and not newcomer.has('shroud'):
+            own.append(newcomer)
+        if not own:
+            return None
+        def loss(perm):
+            cost = self.own_loss(effect, perm)
+            # A propria carta indo embora: tudo o que ela valia, mais a mana do turno
+            return max(cost, perm_value(perm)) + 0.5 if perm is newcomer and cost > 0 else cost
+        return -min(loss(perm) for perm in own)
+
+    def creature_foes(self, view, effect):
+        """Criaturas dos outros que o dano pode mirar, morrendo ou nao."""
+        return [perm for perm in legal_targets(view, effect.target or Filter(types=('creature',)), view.me)
+                if perm.seat != view.me and perm.is_creature]
+
+    def own_targets(self, view, effect):
+        """As minhas permanentes que um efeito obrigatorio pode mirar (a indestrutivel tambem: nada acontece com ela)."""
+        flt = effect.target or Filter(types=('creature',))
+        return [perm for perm in legal_targets(view, flt, view.me) if perm.seat == view.me
+                and not (flt.others and perm.id == (view.own_id or view.source_id))]
+
+    @staticmethod
+    def own_loss(effect, perm):
+        """Quanto perco se um efeito obrigatorio cair nesta permanente minha."""
+        if effect.kind == 'damage':
+            if not perm.dies_to(effect.amount) or (perm.has('indestructible') and effect.how != 'shrink'):
+                return 0.0
+        elif effect.how == 'destroy' and perm.has('indestructible'):
+            return 0.0
+        elif effect.how == 'bounce' and not perm.is_token:
+            return 0.3 + 0.8 * (perm.info.cmc or 0) + sum(0.3 * extra.info.cmc for extra in perm.attachments)     # jogar de novo
+        return perm_value(perm)
 
     @staticmethod
     def attach_bonus(info):
@@ -785,8 +867,8 @@ class Brain:
 
     def own_removal_target(self, view, effect):
         """Efeito obrigatorio sem alvo de oponente: o proprio alvo que menos doi."""
-        own = legal_targets(view, effect.target, view.me, effect.how)
-        return min(own, key=perm_value) if own else None
+        own = self.own_targets(view, effect)
+        return min(own, key=lambda perm: self.own_loss(effect, perm)) if own else None
 
     def burn_target(self, view, effect):
         """('player', assento) ou ('creature', Perm) ou None."""
@@ -1192,8 +1274,9 @@ class Bom(Brain):
             return score
 
         def played(walls, key):       # os duelos se repetem de um ataque para o outro: guardados por truque e bloqueador
-            blocks = greedy_blocks(units, walls, other.life, other.commander_damage, memos.setdefault(key, {}))
-            return self.attack_score(units, blocks, resolve(units, blocks), other) + 1.0     # ele gastou uma carta
+            memo = memos.setdefault(key, {})
+            blocks = greedy_blocks(units, walls, other.life, other.commander_damage, memo)
+            return self.attack_score(units, blocks, clash(units, blocks, memo), other) + 1.0     # ele gastou uma carta
 
         def with_trick(trick):
             power, toughness, keywords = trick
@@ -1405,11 +1488,12 @@ class Bom(Brain):
         blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
         chosen, best = [], 0.0
         order = sorted(candidates, key=lambda perm: (-(perm.has('flying') or perm.has('unblockable')), -perm.power))
+        memo = {}
         for perm in order:
             trial = chosen + [perm]
             units = self.units(trial)
-            blocks = greedy_blocks(units, blockers, other.life, other.commander_damage)
-            score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, resolve(units, blocks), other),
+            blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
+            score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, clash(units, blocks, memo), other),
                               guessing=False)
             if score > best + 0.05:
                 chosen, best = trial, score
@@ -1843,10 +1927,10 @@ class Hard(Bom):
             for combo in options:
                 units = [unit_of[perm.id] for perm in combo]
                 if small and len(units) <= 4:
-                    blocks = search_blocks(units, blockers, other.life, other.commander_damage, limit=400)
+                    blocks = search_blocks(units, blockers, other.life, other.commander_damage, limit=400, memo=memo)
                 else:
                     blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
-                outcome = resolve(units, blocks)
+                outcome = clash(units, blocks, memo)
                 score = self.attack_score(units, blocks, outcome, other) + bias
                 ranked.append((score, other.seat, combo, outcome))
         ranked.sort(key=lambda item: -item[0])
