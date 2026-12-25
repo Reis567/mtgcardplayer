@@ -907,8 +907,11 @@ const BT = (function () {
         const saved = fight.preview;
         if (!saved || saved.sig !== fight.sig || !saved.data || !(saved.data.rows || []).length) return null;
         const data = saved.data;
-        const out = { playerDamage: Number(data.player_damage) || 0, commanderDamage: Number(data.commander_damage) || 0, unblocked: {}, dead: new Set(), lethal: !!data.lethal, exact: true };
+        const out = { playerDamage: Number(data.player_damage) || 0, commanderDamage: Number(data.commander_damage) || 0, unblocked: {}, dead: new Set(), lethal: !!data.lethal, exact: true,
+            // por que e letal: 'life' (a vida chega a zero) ou 'commander' (um comandante chega a 21, com a vida ainda positiva)
+            lethalBy: String(data.lethal_by || ''), lethalCommander: data.lethal_commander || null, warnings: {} };
         data.rows.forEach(row => {
+            if (row.warning) out.warnings[row.id] = String(row.warning);
             if (row.to_player) out.unblocked[row.id] = Number(row.to_player);
             if (row.died) out.dead.add(row.id);
             (row.blockers_died || []).forEach(id => out.dead.add(id));
@@ -1132,6 +1135,11 @@ const BT = (function () {
         return { attackers, mine, byId, assign, used, outcome: serverOutcome() || resolve(attackers, assign) };
     }
 
+    // "21 de dano de comandante de X: você perde" (ou "... perde", quando quem leva e o bot)
+    function commanderLossText(cmd, who) {
+        return `${Number(cmd.total) || 21} de dano de comandante de ${esc(cmd.name || 'um comandante')}: ${who}.`;
+    }
+
     // O que acontece se ESTA criatura entrar no bloqueio deste atacante (para ajudar a escolher)
     function blockHint(view, attacker, blocker) {
         const group = view.assign[attacker.id].concat([blocker]);
@@ -1139,10 +1147,13 @@ const BT = (function () {
         const out = resolve(view.attackers, assign);
         const kills = out.dead.has(attacker.id);
         const dies = out.dead.has(blocker.id);
-        if (kills && !dies) return ['mata e sobrevive', 'good'];
-        if (kills && dies) return ['troca: as duas morrem', 'even'];
-        if (!kills && dies) return ['morre sem matar', 'bad'];
-        return ['segura o dano', 'even'];
+        const hint = kills && !dies ? ['mata e sobrevive', 'good']
+            : kills && dies ? ['troca: as duas morrem', 'even']
+                : !kills && dies ? ['morre sem matar', 'bad'] : ['segura o dano', 'even'];
+        // BOT-8: contra ameacar uma criatura so nao bloqueia. A conta acima vale com outra junto (a pior
+        // hipotese para esta: o atacante da todo o dano nela), e a opcao diz isso antes de qualquer promessa.
+        if (attacker.kw.has('menace') && group.length < 2) return [`sozinha não vale (ameaçar pede duas); com outra junto: ${hint[0]}`, 'warn'];
+        return hint;
     }
 
     function blockHtml() {
@@ -1154,14 +1165,16 @@ const BT = (function () {
         const after = life - out.playerDamage;
         const rows = view.attackers.map(attacker => {
             const group = view.assign[attacker.id];
-            const problem = group.length ? blockProblem(attacker, group) : '';
+            const problem = group.length ? (blockProblem(attacker, group) || out.warnings && out.warnings[attacker.id] || '') : '';
             const dead = out.dead.has(attacker.id);
             const through = out.unblocked[attacker.id] || 0;
             let verdict;
             if (!group.length) verdict = `<span class="bt-verdict is-bad">${UI.icon('sword')}passa: você leva <b>${through}</b></span>`;
             else {
                 const lost = group.filter(blocker => out.dead.has(blocker.id)).map(blocker => blocker.name);
-                verdict = `<span class="bt-verdict ${dead ? 'is-good' : ''}">${UI.icon(dead ? 'skull' : 'shield')}${dead ? 'atacante morre' : 'atacante sobrevive'}</span>`
+                // bloqueio que a regra nao aceita (uma so contra ameacar, sem voar contra voar): a conta so vale se eu confirmar assim mesmo
+                verdict = (problem ? `<span class="bt-verdict is-void">${UI.icon('warning')}não vale pela regra; se confirmar assim mesmo:</span>` : '')
+                    + `<span class="bt-verdict ${dead ? 'is-good' : ''}">${UI.icon(dead ? 'skull' : 'shield')}${dead ? 'atacante morre' : 'atacante sobrevive'}</span>`
                     + (lost.length ? `<span class="bt-verdict is-bad">${UI.icon('skull')}você perde ${esc(lost.join(', '))}</span>` : `<span class="bt-verdict is-good">${UI.icon('shield-check')}seus bloqueadores sobrevivem</span>`)
                     + (through ? `<span class="bt-verdict is-bad">${UI.icon('sword')}atropela: passam <b>${through}</b></span>` : '');
             }
@@ -1183,7 +1196,7 @@ const BT = (function () {
             return `<li class="bt-atk${group.length ? ' is-blocked' : ''}">
                 ${unitRow(attacker, fight.units[attacker.id], { side })}
                 ${chips ? `<div class="bt-chips">${chips}</div>` : ''}
-                ${problem ? `<p class="bt-warn">${UI.icon('warning')}<span>${esc(problem)}. Se um efeito seu permite, confirme assim mesmo.</span></p>` : ''}
+                ${problem ? `<p class="bt-warn">${UI.icon('warning')}<span>${esc(problem.replace(/\.$/, ''))}. Do jeito que está, esse bloqueio não vale: escolha mais uma criatura ou tire esta. Se um efeito seu permite, confirme assim mesmo.</span></p>` : ''}
                 <div class="bt-verdicts">${verdict}</div>
                 ${chooser}
             </li>`;
@@ -1192,6 +1205,7 @@ const BT = (function () {
         const killed = view.attackers.filter(unit => out.dead.has(unit.id)).map(unit => unit.name);
         const total = Object.values(fight.blocks).reduce((sum, ids) => sum + ids.length, 0);
         const lethal = out.lethal !== undefined ? out.lethal : after <= 0;
+        const byCommander = lethal && out.lethalBy === 'commander' && out.lethalCommander ? out.lethalCommander : null;
         const anyProblem = view.attackers.some(attacker => view.assign[attacker.id].length && blockProblem(attacker, view.assign[attacker.id]));
         const inexact = Object.values(fight.units).some(unit => !unit.exact);
         return `
@@ -1210,7 +1224,7 @@ const BT = (function () {
                 <div class="bt-sum${lethal ? ' is-lethal' : ''}">
                     <span class="bt-sum-life"><small>Sua vida</small><b>${life}</b>${UI.icon('arrow-right')}<b class="${out.playerDamage ? 'is-down' : ''}">${after}</b></span>
                     <span class="bt-sum-tx">${out.playerDamage ? `Você leva <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.` : 'Nenhum dano passa.'}
-                        ${killed.length ? ` Morre do bot: ${esc(killed.join(', '))}.` : ''}${lost.length ? ` Você perde: ${esc(lost.join(', '))}.` : ''}${lethal ? ' <b>Isso mata você.</b>' : ''}</span>
+                        ${killed.length ? ` Morre do bot: ${esc(killed.join(', '))}.` : ''}${lost.length ? ` Você perde: ${esc(lost.join(', '))}.` : ''}${byCommander ? ` <b>${commanderLossText(byCommander, 'você perde')}</b>` : lethal ? ' <b>Isso mata você.</b>' : ''}</span>
                 </div>
                 ${fight.error ? `<p class="bt-warn is-error">${UI.icon('warning-circle')}<span>${esc(fight.error)}</span></p>` : ''}
                 <div class="bt-acts">
@@ -1241,7 +1255,12 @@ const BT = (function () {
             paintFight();
         };
         const lethal = view.outcome.lethal !== undefined ? view.outcome.lethal : lifeOf(mySeat) - view.outcome.playerDamage <= 0;
-        if (lethal) {
+        const cmd = lethal && view.outcome.lethalBy === 'commander' ? view.outcome.lethalCommander : null;
+        if (cmd) {
+            // BOT-7: a vida fica positiva; quem mata e o dano de comandante, e a pergunta diz isso
+            askConfirm('Você perde por dano de comandante', `Com esses bloqueios ${cmd.name || 'o comandante'} chega a ${Number(cmd.total) || 21} de dano de comandante em você: com 21 de um mesmo comandante você perde a partida, mesmo com ${lifeOf(mySeat) - view.outcome.playerDamage} de vida.`, 'Confirmar mesmo assim', true)
+                .then(ok => { if (ok && fight && fight.kind === 'block') send(); });
+        } else if (lethal) {
             askConfirm('Esse dano mata você', `Com esses bloqueios você leva ${view.outcome.playerDamage} de dano e fica com ${lifeOf(mySeat) - view.outcome.playerDamage} de vida.`, 'Confirmar mesmo assim', true)
                 .then(ok => { if (ok && fight && fight.kind === 'block') send(); });
         } else send();
@@ -1324,7 +1343,7 @@ const BT = (function () {
             <div class="bt-foot">
                 <div class="bt-sum${lethal ? ' is-good' : ''}">
                     <span class="bt-sum-life"><small>Vida de ${esc(target ? target.nickname : 'o bot')}</small><b>${life}</b>${UI.icon('arrow-right')}<b class="${out.playerDamage ? 'is-down' : ''}">${life - out.playerDamage}</b></span>
-                    <span class="bt-sum-tx">${count ? `Se nada for bloqueado: <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.${lethal ? ' <b>É letal se passar.</b>' : ''}` : 'Marque as criaturas que atacam.'}</span>
+                    <span class="bt-sum-tx">${count ? `Se nada for bloqueado: <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.${lethal ? (out.lethalBy === 'commander' && out.lethalCommander ? ` <b>${commanderLossText(out.lethalCommander, 'o bot perde se passar')}</b>` : ' <b>É letal se passar.</b>') : ''}` : 'Marque as criaturas que atacam.'}</span>
                 </div>
                 ${fight.error ? `<p class="bt-warn is-error">${UI.icon('warning-circle')}<span>${esc(fight.error)}</span></p>` : ''}
                 <div class="bt-acts">
@@ -1420,9 +1439,11 @@ const BT = (function () {
             const player = findPlayerBySeat(Number(seat));
             return player ? `${esc(player.nickname)} ganhou ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
         }).join(' ');
+        const cmd = last.lethal_by === 'commander' && last.lethal_commander ? last.lethal_commander : null;
+        const loss = cmd ? ` <b>${commanderLossText(cmd, iDefended ? 'você perdeu' : esc(last.defender_name) + ' perdeu')}</b>` : '';
         return `<div class="bt-sum is-result${damage && iDefended ? ' is-lethal' : ''}">
                     <span class="bt-sum-life"><small>${iDefended ? 'Sua vida' : 'Vida de ' + esc(last.defender_name)}</small><b>${Number(last.life_before)}</b>${UI.icon('arrow-right')}<b class="${damage ? 'is-down' : ''}">${Number(last.life_after)}</b></span>
-                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')} ${link}</span>
+                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')}${loss} ${link}</span>
                 </div>`;
     }
 
@@ -1460,7 +1481,8 @@ const BT = (function () {
                     <ul>${deadRows}</ul>
                     <p class="bt-fine">${UI.icon('info')}<span>A mesa é manual: as suas cartas só saem do campo quando você mandar. Se alguma sobrevive por um efeito seu, é só deixar onde está.</span></p>
                 </div>` : ''}
-                ${last.adjusted ? `<p class="bt-fine">${UI.icon('pencil-simple')}<span>Combate resolvido com poder/resistência ajustados à mão ou bloqueio forçado.</span></p>` : ''}
+                ${last.forced ? `<p class="bt-fine">${UI.icon('warning')}<span>Bloqueio confirmado fora da regra${(last.rows || []).filter(row => row.warning).length ? ': ' + esc((last.rows || []).filter(row => row.warning).map(row => String(row.warning).replace(/\.$/, '')).join('; ')) : ''}.</span></p>` : ''}
+                ${last.adjusted ? `<p class="bt-fine">${UI.icon('pencil-simple')}<span>Combate resolvido com poder/resistência ajustados à mão.</span></p>` : ''}
             </div>
             <div class="bt-foot">
                 <div class="bt-acts">
@@ -1761,6 +1783,47 @@ const BT = (function () {
         button.title = 'Termina a partida contra a máquina sem vencedor';
     }
 
+    // Fui eliminado (vida, ou 21 de um comandante) e ainda ha mais de um bot vivo: ninguem venceu, os bots
+    // nao continuam sem o humano e a mesa ficaria parada sem dizer nada. O cartao diz e da a saida.
+    function paintOut() {
+        const player = soloTable() ? me() : null;
+        const alive = player ? botTargets().length : 0;
+        const show = !!player && !player.is_alive && playing() && alive > 1 && !!bot().started;
+        let box = document.getElementById('btOut');
+        if (!show) {
+            if (box) box.remove();
+            return;
+        }
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'btOut';
+            box.className = 'bt-start bt-out';
+            box.setAttribute('role', 'dialog');
+            box.setAttribute('aria-label', 'Você foi eliminado');
+            box.addEventListener('click', e => {
+                const el = e.target.closest('button');
+                if (!el || el.disabled) return;
+                if (el.dataset.out === 'undo') undoLast();
+                else if (el.dataset.out === 'close') soloClose();
+            });
+            document.body.appendChild(box);
+        }
+        const html = `
+            <div class="bt-start-ico">${UI.icon('skull')}</div>
+            <div class="bt-start-tx">
+                <b>Você foi eliminado</b>
+                <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Encerre a partida para jogar outra${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
+            </div>
+            <div class="bt-start-acts">
+                ${canUndo() ? `<button type="button" class="bt-btn" data-out="undo" title="${esc('Desfazer: ' + (gameState.undo.label || 'a última jogada'))}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>` : ''}
+                <button type="button" class="bt-btn is-main" data-out="close">${UI.icon('flag')}<span>Encerrar a partida</span></button>
+            </div>`;
+        if (box.dataset.sig !== html) {
+            box.dataset.sig = html;
+            box.innerHTML = html;
+        }
+    }
+
     // ---------------------------------------------------------------- a mesa mudou
     function onState() {
         const state = bot();
@@ -1818,6 +1881,7 @@ const BT = (function () {
         paintStart();
         paintBots();
         paintEnd();
+        paintOut();
         soloLabels();
         seatClasses();
         paintWho();

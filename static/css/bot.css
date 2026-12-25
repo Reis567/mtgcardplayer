@@ -447,6 +447,10 @@ body.bt-ended .winner-more { margin-top: 12px; }
 }
 
 .bt-ticker.is-off { display: none; }
+/* opcao de bloqueio que sozinha nao vale (ameacar) e conta de um bloqueio fora da regra */
+.bt-opt-tx small.is-warn { color: var(--w); white-space: normal; }
+.bt-verdict.is-void { color: var(--w); }
+.bt-out .bt-start-ico { color: #fff; background: var(--r); }
 @media (prefers-reduced-motion: reduce) {
     .bt-panel, .bt-tick, .bt-btn.is-alert, .bt-dots i { animation: none; }
     .bt-btn { transition: none; }
