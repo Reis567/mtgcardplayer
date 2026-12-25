@@ -66,9 +66,9 @@
             '<label class="field"><span class="label">Nome</span><input class="input" name="name" maxlength="60" value="' + esc(f.name) + '" placeholder="Remoções boas" required autocomplete="off"></label>' +
             '<label class="field"><span class="label">Anotação</span><textarea class="textarea" name="note" maxlength="500" placeholder="Opcional">' + esc(f.note) + '</textarea></label>' +
             '<div class="field"><label class="label" for="ptCommander">Comandante</label><div class="pt-find"><input class="input" id="ptCommander" value="' + esc(commander ? commander.name : '') + '" placeholder="Opcional. Digite o nome" autocomplete="off"><div class="pt-find-list" hidden></div></div></div>' +
-            '<label class="field"><span class="label">Deck</span><select class="select" name="deck"><option value="">Nenhum</option>' + (f.deck && !known ? '<option value="' + esc(f.deck) + '" selected>Deck atual</option>' : '') +
+            (f.review ? '' : '<label class="field"><span class="label">Deck</span><select class="select" name="deck"><option value="">Nenhum</option>' + (f.deck && !known ? '<option value="' + esc(f.deck) + '" selected>Deck atual</option>' : '') +
             boot.decks.map(deck => '<option value="' + esc(deck.id) + '"' + (deck.id === f.deck ? ' selected' : '') + '>' + esc(deck.name) + '</option>').join('') + '</select></label>' +
-            '<label class="switch"><input type="checkbox" name="shared"' + (f.shared ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Mostrar ao grupo<small>Os outros veem e copiam as cartas; só você muda</small></span></label>' +
+            '<label class="switch"><input type="checkbox" name="shared"' + (f.shared ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Mostrar ao grupo<small>Os outros veem e copiam as cartas; só você muda</small></span></label>') +
             '<p class="pt-error" role="alert" hidden></p></form>',
             '<button type="button" class="btn btn-ghost" data-shut>Cancelar</button><button type="submit" form="ptForm" class="btn btn-primary">' + (folder ? 'Salvar' : 'Criar pasta') + '</button>');
         const form = box.querySelector('form'), field = box.querySelector('#ptCommander'), list = box.querySelector('.pt-find-list'), error = box.querySelector('.pt-error');
@@ -99,8 +99,8 @@
             const button = box.querySelector('[type=submit]');
             button.disabled = true;
             call(folder ? folder.id + '/editar/' : 'criar/', {
-                name: form.elements.name.value, note: form.elements.note.value, deck: form.elements.deck.value,
-                shared: form.elements.shared.checked, commander: commander ? commander.id : null
+                name: form.elements.name.value, note: form.elements.note.value, deck: f.review ? f.deck : form.elements.deck.value,
+                shared: !f.review && form.elements.shared.checked, commander: commander ? commander.id : null
             }).then(answer => { if (folder) location.reload(); else location.href = answer.url; })
                 .catch(problem => { button.disabled = false; error.textContent = problem.message; error.hidden = false; });
         });

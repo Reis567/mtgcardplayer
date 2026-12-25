@@ -6,7 +6,7 @@ Toda escrita confere o dono aqui dentro, nao so na tela.
 import uuid
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Max, Q
 from django.utils import timezone
 
@@ -16,6 +16,8 @@ from decks.service import (
     BOARD_LABELS, DeckError, calculate_color_identity, card_info, copy_limit, fold, legal_status, name_index, read_list,
     store_deck,
 )
+
+from game.models import GamePlayer
 
 from .models import Folder, FolderCard
 
@@ -43,8 +45,8 @@ def short(card):
 
 
 def owned(player):
-    """Pastas do jogador, a usada por ultimo primeiro."""
-    return Folder.objects.filter(owner=player, removed_at=None).order_by(F('used_at').desc(nulls_last=True), '-created_at')
+    """Pastas do jogador, a usada por ultimo primeiro; as "Rever" ficam no fim."""
+    return Folder.objects.filter(owner=player, removed_at=None).order_by('review', F('used_at').desc(nulls_last=True), '-created_at')
 
 
 def shared_with(player):
@@ -79,8 +81,8 @@ def cards_in(folder):
 
 def folder_list(player):
     """Pastas do jogador para o seletor: leve, uma consulta."""
-    rows = owned(player).annotate(total=Count('rows')).values('id', 'name', 'total', 'shared')
-    return [{'id': str(row['id']), 'name': row['name'], 'count': row['total'], 'shared': row['shared']} for row in rows]
+    rows = owned(player).annotate(total=Count('rows')).values('id', 'name', 'total', 'shared', 'review')
+    return [{'id': str(row['id']), 'name': row['name'], 'count': row['total'], 'shared': row['shared'], 'review': row['review']} for row in rows]
 
 
 def saved_map(player, card_ids):
@@ -146,6 +148,8 @@ def edit(folder, player, data):
         deck = folder.deck
     else:
         commander, deck = link_from(player, data)
+    if folder.review:       # continua ligada ao deck e so do dono
+        deck, data = folder.deck, dict(data, shared=False)
     folder.name, folder.note = name, str(data.get('note') or '').strip()[:500]
     folder.commander, folder.deck, folder.shared = commander, deck, data.get('shared') is True
     folder.save(update_fields=['name', 'note', 'commander', 'deck', 'shared', 'updated_at'])
@@ -161,8 +165,9 @@ def remove(folder):
 
 def restore(player, folder_id):
     try:
-        done = Folder.objects.filter(id=uuid.UUID(str(folder_id)), owner=player).exclude(removed_at=None).update(removed_at=None)
-    except ValueError:
+        with transaction.atomic():
+            done = Folder.objects.filter(id=uuid.UUID(str(folder_id)), owner=player).exclude(removed_at=None).update(removed_at=None)
+    except (ValueError, IntegrityError):        # ja nasceu outra "Rever" do mesmo deck
         done = 0
     if not done:
         raise FolderError('Não dá mais para trazer essa pasta de volta.')
@@ -214,7 +219,37 @@ def save_card(player, card_id, folder_id=None):
     if folder_id:
         folder = mine(player, folder_id)
     else:
-        folder = owned(player).first() or create(player, {'name': FIRST_NAME})
+        folder = owned(player).filter(review=False).first() or create(player, {'name': FIRST_NAME})
+    added, _repeated = put(folder, [(card, '')])
+    return folder, card, bool(added)
+
+
+def review_folder(player, deck):
+    """A pasta "Rever" do jogador para o deck, ou None."""
+    if player is None or deck is None:
+        return None
+    return Folder.objects.filter(owner=player, deck=deck, review=True, removed_at=None).first()
+
+
+def mark_review(player, game_id, card_id):
+    """ "Rever depois", na mesa: guarda na pasta "Rever" do deck que o jogador usa nessa partida.
+    Nada disso passa pela partida: nao ha registro nem aviso para os outros."""
+    try:
+        seat = GamePlayer.objects.select_related('deck').filter(game_id=uuid.UUID(str(game_id)), player=player).first()
+    except ValueError:
+        seat = None
+    if seat is None:
+        raise FolderError('Você não está nesta partida.')
+    card = Card.objects.filter(id=card_id).first()
+    if card is None:
+        raise FolderError('Essa carta não está mais no catálogo.')
+    folder = review_folder(player, seat.deck)
+    if folder is None:
+        try:
+            with transaction.atomic():
+                folder = Folder.objects.create(owner=player, deck=seat.deck, review=True, name=f'Rever: {seat.deck.name}'[:60])
+        except IntegrityError:      # dois toques ao mesmo tempo
+            folder = review_folder(player, seat.deck)
     added, _repeated = put(folder, [(card, '')])
     return folder, card, bool(added)
 

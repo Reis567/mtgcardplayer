@@ -18,6 +18,8 @@ class Folder(models.Model):
     commander = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     deck = models.ForeignKey(Deck, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     shared = models.BooleanField(default=False)
+    # "Rever": cartas marcadas na mesa para o deck. Nasce sozinha e nunca e mostrada ao grupo
+    review = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -29,6 +31,7 @@ class Folder(models.Model):
     class Meta:
         ordering = ['name']
         indexes = [models.Index(fields=['owner', 'removed_at', '-used_at'], name='pasta_do_dono')]
+        constraints = [models.UniqueConstraint(fields=['owner', 'deck'], condition=models.Q(review=True, removed_at=None), name='pasta_rever_unica')]
 
     def __str__(self):
         return f'{self.name} ({self.owner.nickname})'

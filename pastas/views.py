@@ -73,6 +73,15 @@ class SaveView(ApiView):
                 'folders': service.folder_list(player), 'saved': service.saved_map(player, [card.id])[card.id]}
 
 
+class ReviewView(ApiView):
+    """Na mesa: marcar a carta para rever depois. Resposta so para quem marcou."""
+
+    def run(self, player, data):
+        folder, card, added = service.mark_review(player, data.get('game'), int(data.get('card')))
+        return {'folder': {'id': str(folder.id), 'name': folder.name}, 'added': added, 'card': card.id,
+                'folders': service.folder_list(player), 'saved': service.saved_map(player, [card.id])[card.id]}
+
+
 class DropView(ApiView):
     def run(self, player, data):
         card = int(data.get('card'))
@@ -208,7 +217,7 @@ def my_decks(player):
 
 def folder_json(folder):
     commander = folder.commander
-    return {'id': str(folder.id), 'name': folder.name, 'note': folder.note, 'shared': folder.shared,
+    return {'id': str(folder.id), 'name': folder.name, 'note': folder.note, 'shared': folder.shared, 'review': folder.review,
             'commander': {'id': commander.id, 'name': commander.name} if commander else None,
             'deck': str(folder.deck_id) if folder.deck_id else ''}
 

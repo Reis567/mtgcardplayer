@@ -104,3 +104,16 @@
 .tq-sheet-head .pasta-btn .pasta-seta { display: none; }
 /* No celular a linha do editor ja tem quatro botoes: a carta se guarda pela pagina do deck */
 @media (max-width: 640px) { .erow .pasta-btn { display: none; } }
+
+/* ---------- Para rever, na pagina do deck ---------- */
+.pasta-rever { margin-top: 18px; padding: 16px 18px; }
+.pasta-rever-topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 10px; }
+.pasta-rever h2 { display: flex; align-items: center; gap: 9px; font-size: 1.1rem; }
+.pasta-rever h2 .icon { color: var(--brass); }
+.pasta-rever ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pasta-rever li { display: flex; align-items: center; min-width: 0; background: var(--ink-3); border-radius: 10px; }
+.pasta-rever li a { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 6px 8px; color: var(--bone); font-weight: 600; font-size: .92rem; }
+.pasta-rever li img { flex: none; width: 30px; border-radius: 3px; }
+.pasta-rever li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pasta-rever .pasta-x { flex: none; }
+.pasta-rever-aviso { margin-top: 14px; }

@@ -12,6 +12,7 @@ from django.utils import timezone
 from cards.models import Card
 from decks.models import DeckCard
 from decks.service import forget_names
+from game.models import Game, GameAction, GamePlayer
 from game.tests import TableTestCase, make_card, make_deck, make_profile
 
 from . import service
@@ -255,6 +256,55 @@ class DeckTests(FolderCase):
             self.assertEqual(self.ask(other, **data).status_code, 400)
         self.assertEqual(other.cards.count(), 0)
         self.assertEqual(self.ask(cards=[self.elf.id]).status_code, 400)
+
+
+class ReviewTests(FolderCase):
+    """Rever depois: marca na mesa, aparece no deck, e de mais ninguem."""
+
+    def setUp(self):
+        super().setUp()
+        self.deck = make_deck(self.ana, 'Verde', self.elf)
+        self.theirs = make_deck(self.bia, 'Dela', self.elf)
+        self.game = Game.objects.create()
+        for seat, deck in enumerate((self.deck, self.theirs)):
+            GamePlayer.objects.create(game=self.game, player=deck.owner, deck=deck, seat_position=seat)
+
+    def mark(self, card, game=None):
+        return self.client.post(reverse('pastas_rever'), {'card': card.id, 'game': str(game or self.game.id)}, content_type='application/json')
+
+    def test_marca_uma_vez_e_aparece_so_no_deck_de_quem_marcou(self):
+        before = GameAction.objects.count()
+        self.assertTrue(self.mark(self.ring).json()['added'])
+        self.assertFalse(self.mark(self.ring).json()['added'])
+        self.assertTrue(self.mark(self.bolt).json()['added'])
+        folder = Folder.objects.get()
+        self.assertEqual((folder.name, folder.deck, folder.owner, folder.shared, folder.rows.count()), ('Rever: Verde', self.deck, self.ana, False, 2))
+        self.assertEqual(GameAction.objects.count(), before)
+        page = reverse('deck_detail', args=[self.deck.id])
+        self.assertContains(self.client.get(page), 'id="pastaRever"')
+        self.assertContains(self.client.get(reverse('game_summary', args=[self.game.id])), 'Rever 2 cartas marcadas')
+        self.login(self.bia)
+        self.assertNotContains(self.client.get(page), 'pastaRever')
+        self.assertNotContains(self.client.get(reverse('game_summary', args=[self.game.id])), 'marcadas')
+        self.assertEqual(self.client.get(reverse('pasta', args=[folder.id])).status_code, 404)
+
+    def test_nunca_vira_do_grupo_nem_a_pasta_do_proximo_toque(self):
+        self.mark(self.ring)
+        folder = Folder.objects.get()
+        self.client.post(reverse('pasta_acao', args=[folder.id, 'editar']), {'name': 'Pensar', 'shared': True, 'deck': ''}, content_type='application/json')
+        folder.refresh_from_db()
+        self.assertEqual((folder.name, folder.shared, folder.deck), ('Pensar', False, self.deck))
+        self.assertEqual(service.save_card(self.ana, self.bolt.id)[0].name, service.FIRST_NAME)
+
+    def test_fora_da_partida_nao_marca_e_apagada_nasce_outra(self):
+        self.assertEqual(self.mark(self.ring, uuid.uuid4()).status_code, 400)
+        self.assertEqual(self.mark(self.ring, 'x').status_code, 400)
+        self.mark(self.ring)
+        old = Folder.objects.get()
+        service.remove(old)
+        self.assertTrue(self.mark(self.ring).json()['added'])
+        self.assertEqual(self.client.post(reverse('pasta_restaurar', args=[old.id]), {}, content_type='application/json').status_code, 400)
+        self.assertEqual(service.owned(self.ana).count(), 1)
 
 
 class ButtonTests(FolderCase):

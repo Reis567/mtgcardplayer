@@ -7,6 +7,7 @@ urlpatterns = [
     path('api/estado/', views.StateView.as_view(), name='pastas_estado'),
     path('api/guardar/', views.SaveView.as_view(), name='pastas_guardar'),
     path('api/tirar/', views.DropView.as_view(), name='pastas_tirar'),
+    path('api/rever/', views.ReviewView.as_view(), name='pastas_rever'),
     path('api/criar/', views.CreateView.as_view(), name='pastas_criar'),
     path('api/<uuid:folder_id>/restaurar/', views.RestoreView.as_view(), name='pasta_restaurar'),
     path('api/<uuid:folder_id>/deck/<uuid:deck_id>/', views.DeckView.as_view(), name='pasta_deck'),

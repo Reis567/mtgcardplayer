@@ -267,6 +267,8 @@
                 {% endif %}
                 {# REPLAY: a partida turno a turno #}
                 <a href="{% url 'game_replay' game.id %}" class="btn btn-ghost">{% icon 'film-strip' %} Replay</a>
+                {% load pasta_tags %}{# PASTAS: cartas marcadas na mesa; cada um ve so as suas #}
+                {% if my_seat %}{% review_of player my_seat.deck as review %}{% if review %}<a href="{% url 'deck_detail' my_seat.deck_id %}#pastaRever" class="btn btn-ghost" id="toReview">{% icon 'flag' %} Rever {{ review.items|length }} carta{{ review.items|length|pluralize }} marcada{{ review.items|length|pluralize }}</a>{% endif %}{% endif %}
                 {% if my_seat and not finished %}
                 <a href="{% url 'game_play' game.id %}" class="btn btn-primary">{% icon 'play' %} Voltar para a mesa</a>
                 {% if game.kind != 'draft' %}{% include 'game/_close_form.html' with game_id=game.id next=request.path btn_class='' kind=game.kind %}{% endif %}

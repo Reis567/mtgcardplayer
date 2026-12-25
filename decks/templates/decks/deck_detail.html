@@ -345,6 +345,7 @@
         </div>
     </section>
 
+    {% include 'pastas/_review.html' %}{# PASTAS #}
     {% if not deck.is_valid and deck.validation_errors %}
     <div class="notice notice-error" id="deckProblems" style="margin-top: 18px">
         {% icon 'warning-circle' %}

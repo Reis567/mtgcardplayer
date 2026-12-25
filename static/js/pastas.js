@@ -68,7 +68,7 @@
         var id = idOf(button), on = isSaved(id);
         button.classList.toggle('is-guardada', on);
         var where = on ? saved[id].map(nameOf).filter(Boolean).join(', ') : '';
-        var last = folders && folders[0] ? folders[0].name : '';
+        var last = folders && folders[0] && !folders[0].review ? folders[0].name : '';
         var title = on ? 'Guardada em ' + where + '. Toque para mudar' : 'Guardar' + (last ? ' em ' + last : ' em uma pasta') + '. Segure para escolher a pasta';
         if (button.title !== title) {
             button.title = title;
@@ -159,6 +159,42 @@
             if (!quiet) say('Tirada de ' + answer.folder.name, [{ label: 'Desfazer', run: function () { save(id, folder); } }]);
         }).catch(function (error) { busy[id] = false; fail(error); });
     }
+
+    /* "Rever depois", na mesa: o servidor acha o deck pela partida. So quem marcou fica sabendo */
+    function review(id) {
+        var game = (location.pathname.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [])[0];
+        call('rever/', { card: Number(id), game: game }).then(function (answer) {
+            asked[id] = true;
+            take(answer, id);
+            say(answer.added ? 'Marcada para rever. Fica na página do deck' : 'Já estava marcada para rever',
+                [{ label: answer.added ? 'Desfazer' : 'Desmarcar', run: function () { drop(id, answer.folder.id, true).then(function () { if (bar) say('Desmarcada'); }); } }]);
+        }).catch(fail);
+    }
+    /* So as cartas do proprio jogador: a pasta e do deck dele */
+    function isMine(id) {
+        try {
+            return Object.keys(gameState.zones_data).some(function (seat) {
+                var zones = gameState.zones_data[seat];
+                return ['hand', 'battlefield', 'graveyard', 'exile', 'command'].some(function (zone) {
+                    return Array.isArray(zones[zone]) && zones[zone].some(function (card) { return card.card_id === id && (card.owner_seat === undefined ? +seat : card.owner_seat) === mySeat; });
+                });
+            });
+        } catch (problem) { return false; }
+    }
+    document.addEventListener('click', function (event) {
+        var done = event.target.closest && event.target.closest('[data-pasta-visto]');
+        if (!done) return;
+        var panel = done.closest('.pasta-rever'), row = done.closest('li'), id = done.dataset.pastaVisto;
+        done.disabled = true;
+        call('tirar/', { card: Number(id), folder: panel.dataset.folder }).then(function (answer) {
+            take(answer, id);
+            row.hidden = true;
+            panel.hidden = !panel.querySelector('li:not([hidden])');
+            say('Tirada de Para rever', [{ label: 'Desfazer', run: function () {
+                save(id, panel.dataset.folder, true).then(function () { row.hidden = panel.hidden = done.disabled = !isSaved(id); });
+            } }]);
+        }).catch(function (error) { done.disabled = false; fail(error); });
+    });
 
     /* O mesmo botao pode ter sido redesenhado (a mesa refaz a folha): procura o que esta na tela agora */
     function anchorOf(id) {
@@ -351,14 +387,15 @@
     });
 
     window.Pastas = {
-        scan: scan, call: call, say: say, save: save, choose: choose,
+        scan: scan, call: call, say: say, save: save, choose: choose, review: review,
         /* Um toque num menu que nao e o botao: guarda, ou abre as pastas se ja estava guardada */
         tap: function (id) {
             (asked[id] ? Promise.resolve() : (asked[id] = true, load([Number(id)]))).then(function () { if (isSaved(id)) choose(id, null); else save(id); });
         },
         /* Item do menu de contexto da mesa */
         menuItem: function (id) {
-            return id ? [{ label: 'Guardar em uma pasta', icon: 'folder', action: "hideContextMenu(); Pastas.tap('" + esc(id) + "');" }] : [];
+            return id ? [{ label: 'Guardar em uma pasta', icon: 'folder', action: "hideContextMenu(); Pastas.tap('" + esc(id) + "');" }].concat(
+                isMine(id) ? [{ label: 'Rever depois', icon: 'flag', action: "hideContextMenu(); Pastas.review('" + esc(id) + "');" }] : []) : [];
         },
         /* Botao com a cara da tela em volta (a carta ampliada da mesa) */
         plainButton: function (id) {
