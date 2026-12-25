@@ -371,12 +371,68 @@ const PD = (function () {
         if (['graveyard', 'exile'].includes(done.to)) openWipe(done.id);
     }
 
-    // No celular a faixa do Resolver flutua no mesmo canto: as minhas caixas ficam acima dela
-    function lift() {
-        const bar = document.querySelector('#mgBar.is-float');
-        const high = bar && one() && (tray || taxBox) ? bar.getBoundingClientRect() : null;
-        const px = high && high.height ? Math.round(window.innerHeight - high.top + 8) + 'px' : '';
-        if (document.body.style.getPropertyValue('--pd-lift') !== px) px ? document.body.style.setProperty('--pd-lift', px) : document.body.style.removeProperty('--pd-lift');
+    // ---------------------------------------------------------------- onde as caixas flutuantes ficam
+    // A bandeja de pedidos e o imposto medem o que se toca em volta (lembretes, Resolver, controles do bot,
+    // Respondo, mao, cabecalhos) e param no lugar livre mais perto do seu canto. So saem dali se algo encostar.
+    const GAP = 6, STEP = 10;
+    const KEEP_CLEAR = '#asPill, #mgBar, .bt-dock, .bt-start, .cf-respond, .game-header, .phase-tracker, #myHandContainer.show, #handToggleBtn, .my-zones-row, .player-area .player-header';
+    const boxOf = el => { const box = el.getBoundingClientRect(); return box.width > 2 && box.height > 2 && getComputedStyle(el).visibility !== 'hidden' ? box : null; };
+    const touching = (a, b) => a.left < b.right + GAP && a.right > b.left - GAP && a.top < b.bottom + GAP && a.bottom > b.top - GAP;
+
+    function around(self, other) {
+        const found = [];
+        const add = el => { if (!el || el === self || self.contains(el)) return; const box = boxOf(el); if (box) found.push(box); };
+        document.querySelectorAll(KEEP_CLEAR).forEach(add);
+        const area = document.getElementById(`playerArea-${mySeat}`);
+        if (area) area.querySelectorAll('button, [role="button"], input, .ap-row > *, .mg-tag, .pd-tag').forEach(el => { if (!el.closest('.card') || el.matches('.mg-tag, .pd-tag')) add(el); });
+        if (other) add(other);
+        return found;
+    }
+
+    function settle(node, side, other) {
+        if (!node || !node.getClientRects().length) return true;
+        const wide = one(), hard = around(node, other);
+        const size = { w: node.offsetWidth, h: node.offsetHeight };
+        const now = node.getBoundingClientRect();
+        const inside = now.left >= 2 && now.top >= 2 && now.right <= innerWidth - 2 && now.bottom <= innerHeight - 2;
+        // ja escolheu um lugar e ele continua livre: nao anda debaixo do dedo
+        if (node.dataset.at === `${size.w}x${size.h}` && inside && !hard.some(box => touching(now, box))) return true;
+        const cards = [...document.querySelectorAll('#playersGrid .card')].map(boxOf).filter(Boolean);
+        const area = document.getElementById(`playerArea-${mySeat}`), home = area && boxOf(area);
+        const corner = { left: side === 'left' ? 12 : (home ? home.right - 8 : innerWidth - 100) - size.w, bottom: home ? home.bottom - 8 : innerHeight - 60 };
+        let best = null;
+        for (let bottom = innerHeight - 8; bottom - size.h >= 8; bottom -= STEP) {
+            for (let left = wide ? now.left : 8; left + size.w <= innerWidth - (wide ? 0 : 8); left += STEP) {
+                const spot = { left, right: left + size.w, top: bottom - size.h, bottom };
+                if (!hard.some(box => touching(spot, box))) {
+                    let cost = Math.abs(bottom - corner.bottom) + (wide ? 0 : Math.abs(left - corner.left));
+                    // carta tapada pesa pouco: vale andar um pouco para tapar menos
+                    cards.forEach(box => { cost += Math.max(0, Math.min(spot.right, box.right) - Math.max(left, box.left)) * Math.max(0, Math.min(bottom, box.bottom) - Math.max(spot.top, box.top)) / 80; });
+                    if (!best || cost < best.cost) best = { left, bottom, cost };
+                }
+                if (wide) break;
+            }
+        }
+        if (!best) return false;
+        if (!wide) { node.style.left = best.left + 'px'; node.style.right = 'auto'; } else { node.style.left = ''; node.style.right = ''; }
+        node.style.bottom = Math.round(innerHeight - best.bottom) + 'px';
+        node.dataset.at = `${size.w}x${size.h}`;
+        return true;
+    }
+
+    // Sem lugar para a caixa inteira (tela baixa): a bandeja encolhe a lista; o imposto fica recolhido na barra
+    function arrange() {
+        if (!gameState) return;
+        if (tray) {
+            const list = tray.querySelector('ul');
+            let fits = false;
+            for (const high of ['', '230px', '150px']) {
+                if (list) list.style.maxHeight = high;
+                if (settle(tray, 'left', null)) { fits = true; break; }
+            }
+            if (!fits && !folded && !trayAsked) { folded = trayAuto = true; paintTray(); settle(tray, 'left', null); }
+        }
+        if (taxBox && !settle(taxBox, 'right', tray) && !taxFold && !taxAsked) { taxFold = taxAuto = true; paintTax(); settle(taxBox, 'right', tray); }
     }
 
     function drawTags() {
@@ -392,7 +448,9 @@ const PD = (function () {
             if (!el) return;
             const tag = document.createElement('button');
             tag.type = 'button';
-            tag.className = 'bn-loose pd-tag' + (el.offsetWidth > 0 && el.offsetWidth < 74 ? ' is-tiny' : '');   // carta pequena: so o icone
+            const tiny = el.offsetWidth > 0 && el.offsetWidth < 74;
+            // Carta pequena: so o icone. No toque, ali, ela e so um sinal: o dedo pega a carta (arrastar, virar, abrir), e a acao esta no topo do painel
+            tag.className = 'bn-loose pd-tag' + (tiny ? ' is-tiny' : '') + (tiny && document.body.classList.contains('tq') ? ' is-mark' : '');
             tag.setAttribute('aria-label', aim ? 'Escolher o alvo' : 'Limpar a mesa');
             tag.innerHTML = aim ? `${UI.icon('crosshair')}<span>alvo?</span>` : `${UI.icon('broom')}<span>limpar</span>`;
             tag.title = aim ? 'Escolher a carta de outro jogador que recebe este efeito' : 'Cada jogador recebe as próprias cartas atingidas para conferir';
@@ -416,6 +474,7 @@ const PD = (function () {
 
     // ---------------------------------------------------------------- pedidos esperando resposta
     let tray = null, folded = false;
+    let trayAuto = false, trayAsked = false;    // recolhida por falta de lugar; aberta de novo pela pessoa
     const seen = new Map();      // id -> status, para avisar so quando muda
     let firstLoad = true;
 
@@ -471,7 +530,7 @@ const PD = (function () {
         if (!incoming.length && !outgoing.length && !cleaning.length) {
             if (tray) tray.remove();
             tray = null;
-            folded = false;
+            folded = trayAuto = trayAsked = false;
             document.body.classList.remove('pd-has-tray');
             return;
         }
@@ -502,7 +561,7 @@ const PD = (function () {
         const button = e.target.closest('button');
         if (!button) return;
         const data = button.dataset;
-        if (data.pd === 'fold') { folded = !folded; return paintTray(); }
+        if (data.pd === 'fold') { trayAsked = folded; trayAuto = false; folded = !folded; paintTray(); return arrange(); }
         if (data.wipe) { showMine(data.wipe); return; }
         if (data.wend) {
             if (sendAction('wipe_end', { id: data.wend })) button.disabled = true;
@@ -793,7 +852,8 @@ const PD = (function () {
     const taxes = () => gameState.taxes || [];
     const quietNames = () => ((gameState.tax_quiet || {})[mySeat] || []);
     const isBotSeat = seat => !!(((gameState.bot || {}).seats || {})[seat]);
-    let taxBox = null, taxMore = null, taxFold = false;
+    let taxBox = null, taxMore = null, taxFold = false, taxAt = '';
+    let taxAuto = false, taxAsked = false;      // recolhido por falta de lugar; aberto de novo pela pessoa
 
     const EFFECTS = {
         draw: (owner, n) => `${owner} compra ${n}`,
@@ -830,6 +890,8 @@ const PD = (function () {
             if (taxBox) taxBox.remove();
             taxBox = null;
             taxMore = null;
+            if (taxAuto) taxFold = false;
+            taxAuto = taxAsked = false;
             return;
         }
         if (!taxBox) {
@@ -841,10 +903,11 @@ const PD = (function () {
         }
         const total = mineNow.concat(owed).reduce((sum, tax) => sum + tax.n, 0);
         const title = mineNow.length ? 'Você paga?' : 'Esperando pagarem';
-        // no celular uma pergunta por vez, para nao tapar o campo
-        const all = mineNow.concat(owed), shown = one() ? all.slice(0, 1) : all, rest = all.length - shown.length;
-        const html = `<button type="button" class="pd-bar" data-pd="fold" aria-expanded="${!taxFold}">${UI.icon('coins')}<b>${title}</b>${taxFold ? `<em>${total}</em>` : rest ? `<em>e mais ${rest}</em>` : ''}${UI.icon(taxFold ? 'caret-up' : 'caret-down')}</button>
-            ${taxFold ? '' : `<ul>${shown.map(taxRow).join('')}</ul>`}`;
+        // uma pergunta por vez, para nao tapar o campo; a seta mostra a proxima
+        const all = mineNow.concat(owed), at = Math.max(0, all.findIndex(tax => tax.id === taxAt));
+        taxAt = all[at].id;
+        const html = `<div class="pd-bars"><button type="button" class="pd-bar" data-pd="fold" aria-expanded="${!taxFold}">${UI.icon('coins')}<b>${title}</b>${taxFold ? `<em>${total}</em>` : all.length > 1 ? `<em>${at + 1} de ${all.length}</em>` : ''}${UI.icon(taxFold ? 'caret-up' : 'caret-down')}</button>${!taxFold && all.length > 1 ? `<button type="button" class="pd-x" data-pd="next" title="Próxima pergunta" aria-label="Próxima pergunta">${UI.icon('caret-right')}</button>` : ''}</div>
+            ${taxFold ? '' : `<ul>${taxRow(all[at])}</ul>`}`;
         if (taxBox.dataset.html === html) return;
         const list = taxBox.querySelector('ul'), top = list ? list.scrollTop : 0;
         taxBox.innerHTML = html;
@@ -860,7 +923,14 @@ const PD = (function () {
         const data = button.dataset;
         const find = id => taxes().find(tax => tax.id === id);
         let ok = null;
-        if (data.pd === 'fold') { taxFold = !taxFold; return paintTax(); }
+        if (data.pd === 'fold') { taxAsked = taxFold; taxAuto = false; taxFold = !taxFold; paintTax(); return arrange(); }
+        if (data.pd === 'next') {
+            const all = taxes().filter(tax => tax.payer === mySeat && !quietNames().includes(tax.src.name)).concat(taxes().filter(tax => tax.owner === mySeat && !isBotSeat(tax.payer)));
+            taxAt = (all[(all.findIndex(tax => tax.id === taxAt) + 1) % all.length] || {}).id;
+            taxMore = null;
+            paintTax();
+            return arrange();
+        }
         if (data.pick) { taxMore = { id: data.pick, paid: 1 }; return paintTax(); }
         if (data.some) {
             const tax = find(taxMore.id);
@@ -892,7 +962,8 @@ const PD = (function () {
         return menuBase(e, items, openUpward);
     };
 
-    function menuItems(card) {
+    // `short`: a folha do celular so oferece a limpeza de quem limpa; o resto fica em "Mais..."
+    function menuItems(card, short = false) {
         const now = inField(card.id);
         if (!now) return [];
         if (now.controller_seat !== mySeat) {
@@ -902,7 +973,7 @@ const PD = (function () {
         }
         const can = canOf(now.id), items = [];
         if (can.includes('a')) items.push({ label: 'Usar na carta de outro...', icon: 'crosshair', action: `PD.ask({source:'${now.id}'}); hideContextMenu();` });
-        if (can.includes('w') || isSpell(now)) items.push({ label: 'Limpar a mesa...', icon: 'broom', action: `PD.wipe('${now.id}'); hideContextMenu();` });
+        if (can.includes('w') || isSpell(now) && !short) items.push({ label: 'Limpar a mesa...', icon: 'broom', action: `PD.wipe('${now.id}'); hideContextMenu();` });
         return items;
     }
 
@@ -912,7 +983,7 @@ const PD = (function () {
         const open = TQ.st.sheet;
         if (!open || open.kind !== 'card' || open.zone !== 'battlefield') return;
         const card = findCardById(open.id), acts = sheet.querySelector('.tq-acts');
-        const items = card ? menuItems(card) : [];
+        const items = card ? menuItems(card, true) : [];
         if (!items.length || !(acts || sheet.querySelector('.tq-card'))) return;
         const html = `<div class="as-sheet-row pd-sheet-row">${items.map(item => `<button type="button" onclick="${item.action}">${UI.icon(item.icon)}<span>${item.label.replace('...', '')}</span></button>`).join('')}</div>`;
         if (acts) acts.insertAdjacentHTML('beforebegin', html);
@@ -969,9 +1040,16 @@ const PD = (function () {
         paintMine();
         paintTax();
         watchSheet();
-        setTimeout(lift, 0);     // depois da faixa do Resolver, que e desenhada em seguida
+        arrange();
+        setTimeout(arrange, 0);     // de novo depois da faixa do Resolver, que e desenhada em seguida
     });
-    setInterval(lift, 500);
+    setInterval(arrange, 400);     // a mao, a faixa e os controles do bot mudam sem a mesa redesenhar
+    window.addEventListener('resize', () => setTimeout(() => {
+        // girou o aparelho: o que foi recolhido por falta de lugar tenta abrir de novo
+        if (trayAuto && tray) { folded = trayAuto = false; paintTray(); }
+        if (taxAuto && taxBox) { taxFold = taxAuto = false; paintTax(); }
+        arrange();
+    }, 0));
 
     return { ask: openAsk, wipe: openWipe, hear: id => { const card = inField(id); if (card) sendAction('tax_quiet', { name: card.name, on: false }); }, dropTarget: el => dropTarget({ target: el }) };
 })();

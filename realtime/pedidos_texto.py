@@ -192,6 +192,7 @@ def _clean(name, text):
 def aims(name, type_line, text):
     """O que a carta pode fazer com um alvo, na ordem do texto e sem repetir."""
     out = []
+    text = re.sub(r'\byou own(?: or control)?\b', 'you control', text or '')     # "target creature you own": nunca e a do outro
     for line in _clean(name, text):
         body = line.body
         if '"' in body:
