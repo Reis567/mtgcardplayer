@@ -1,0 +1,8 @@
+{% load pasta_tags %}{# PASTAS: cartas marcadas durante a partida com "Rever depois". So o dono das marcas recebe este bloco #}
+{% review_of player deck as review %}{% if review %}
+<section class="panel pasta-rever" id="pastaRever" data-folder="{{ review.id }}">
+    <div class="pasta-rever-topo"><h2>{% icon 'flag' %} Para rever</h2><span class="small muted">Você marcou durante a partida. Só você vê.</span></div>
+    <ul>{% for card in review.items %}
+        <li><a href="{% url 'card_detail' card_id=card.id %}">{% if card.image_small %}<img src="{{ card.image_small }}" alt="" loading="lazy">{% endif %}<span>{{ card.name }}</span></a><button type="button" class="pasta-x" data-pasta-visto="{{ card.id }}" title="Já revi" aria-label="Já revi {{ card.name }}">{% icon 'check' %}</button></li>
+    {% endfor %}</ul>
+</section>{% endif %}

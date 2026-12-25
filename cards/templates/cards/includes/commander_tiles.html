@@ -13,6 +13,7 @@
         <div class="tile-art">
             <span class="card-art">
                 {% if item.image %}<img src="{{ item.image }}" alt="{{ item.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ item.name }}</span>{% endif %}
+                <button type="button" data-pasta-card="{{ item.id }}" data-pasta-modo="capa"></button>
             </span>
             {% if item.position %}<span class="tile-badge tile-badge-tr" title="Posição entre os comandantes pela popularidade da carta no EDHREC">#{{ item.position }}</span>{% endif %}
             {% if item.legal == 'banned' %}<span class="tile-badge tile-badge-bl cmd-flag-bad">{% icon 'prohibit' %} Banida</span>

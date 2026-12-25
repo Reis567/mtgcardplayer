@@ -92,7 +92,10 @@
        resistencia (ou lealdade), identidade de cor, raridade e colecao. A lista tem largura
        maxima de leitura: nada de vao entre o nome e o resto. */
     .card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; max-width: 760px; border: var(--bw) solid var(--line); border-radius: var(--radius-lg); background: var(--ink-2); overflow: hidden; }
-    .is-list .cat-card { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 16px; padding: 10px 18px 10px 14px; border-bottom: 2px solid var(--line-soft); transition: background .12s; }
+    .is-list .cat-card { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 10px 18px 10px 14px; border-bottom: 2px solid var(--line-soft); transition: background .12s; }
+    /* PASTAS: na grade o botao fica na carta; na lista, na ponta da linha */
+    .card-grid:not(.is-list) .cat-card > .pasta-btn, .is-list .card-art .pasta-btn { display: none; }
+    .is-list .cat-card > .pasta-btn { grid-column: 3; grid-row: 1; }
     .is-list .cat-card:nth-child(even) { background: rgba(255, 255, 255, .022); }
     .is-list .cat-card:last-child { border-bottom: 0; }
     .is-list .cat-card:hover, .is-list .cat-card:focus-visible { background: var(--ink-3); outline: 0; box-shadow: inset 4px 0 0 var(--brass); }
@@ -149,7 +152,7 @@
         .cat-tools .select { order: 2; flex: 1 1 40%; min-width: 0; }
         /* PAGINAS: no celular a linha vira um cartao compacto de duas linhas:
            nome + custo em cima; tipo + forca/resistencia e raridade embaixo */
-        .is-list .cat-card { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 8px 12px 8px 10px; }
+        .is-list .cat-card { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; padding: 8px 12px 8px 10px; }
         .is-list .card-art { width: 44px; }
         .is-list .cat-info { grid-template-areas: "head head" "type side"; gap: 4px 10px; align-items: center; }
         .is-list .cl-head { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
@@ -361,6 +364,7 @@
                         {% else %}
                         <span class="cat-noimg">{% icon 'cards' %}{{ card.name }}</span>
                         {% endif %}
+                        <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
                     </span>
                     <span class="cat-info">
                         <span class="cl-head">
@@ -377,6 +381,7 @@
                             <span class="cl-set" title="{{ card.get_rarity_display }} &middot; {{ card.set_name }}"><span class="gem rarity-{{ card.rarity }}"></span><b>{{ card.set_code|upper }}</b></span>
                         </span>
                     </span>
+                    <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="linha"></button>
                 </a>
                 {% endwith %}
                 {% endfor %}

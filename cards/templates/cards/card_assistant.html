@@ -164,7 +164,7 @@
         </a>
         <div>
             <div class="eyebrow">Carta de referência</div>
-            <h2>{{ selected_card.name }} {% if selected_card.mana_cost %}<span class="mana-row">{{ selected_card.mana_cost|mana }}</span>{% endif %}</h2>
+            <h2>{{ selected_card.name }} <button type="button" data-pasta-card="{{ selected_card.id }}" data-pasta-modo="linha"></button> {% if selected_card.mana_cost %}<span class="mana-row">{{ selected_card.mana_cost|mana }}</span>{% endif %}</h2>
             <div class="ref-type">{{ selected_card.type_line }}</div>
             {% if selected_card.oracle_text %}<div class="oracle" data-oracle>{{ selected_card.oracle_text }}</div>{% endif %}
             <div class="ref-facts">
@@ -199,6 +199,7 @@
                 <div class="tile-art">
                     <span class="card-art">
                         {% if item.card.image_normal %}<img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ item.card.name }}</span>{% endif %}
+                        <button type="button" data-pasta-card="{{ item.card.id }}" data-pasta-modo="capa"></button>
                     </span>
                     {% if item.rank %}<span class="tile-badge tile-badge-tr tile-badge-use" title="Posição entre as cartas mais usadas no Commander (EDHREC)">#{{ item.rank }}</span>{% endif %}
                 </div>
@@ -220,6 +221,7 @@
                 <div class="tile-art">
                     <span class="card-art">
                         {% if item.card.image_normal %}<img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}" loading="lazy" onerror="tileNoArt(this)">{% else %}<span class="tile-noart">{{ item.card.name }}</span>{% endif %}
+                        <button type="button" data-pasta-card="{{ item.card.id }}" data-pasta-modo="capa"></button>
                     </span>
                     <span class="tile-badge tile-badge-tr tile-badge-score" title="Afinidade com {{ selected_card.name }}">{% if item.score > 100 %}100{% else %}{{ item.score|floatformat:0 }}{% endif %}%</span>
                 </div>

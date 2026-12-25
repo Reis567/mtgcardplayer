@@ -5,6 +5,8 @@ A fonte e o JSON publico do EDHREC (o mesmo que alimenta as paginas do site dele
     pages/commanders/<comandante>.json            cartas dos decks daquele comandante
     pages/commanders/<a>-<b>.json                 o mesmo para uma dupla (Partner, Background...)
     pages/commanders/<comandante>/<tema>.json     so os decks de um tema
+    pages/commanders/<comandante>/<nivel>[/<tema>].json   so os decks de um nivel de mesa
+    pages/tags/<tema>/<cores>.json                decks de um tema nas cores, de qualquer comandante
     pages/cards/<carta>.json                      cartas jogadas junto com a carta e quem a usa
     pages/partners/<comandante>.json              com quem ele divide o comando, e em quantos decks
     pages/commanders/year.json                    os comandantes mais jogados
@@ -217,6 +219,8 @@ def parse_commander(raw):
     info = _card_info(raw)
     cards, seen = [], set()
     for tag, views in _views(raw):
+        if tag == 'topcommanders':
+            continue   # pagina de tema: quem lidera, nao o que se joga
         for view in views:
             name = view['name'].strip()
             decks = int(_number(view.get('num_decks')))
@@ -336,6 +340,8 @@ def _paths(kind, key):
         return ['partners/' + key]
     if kind == TOP:
         return ['commanders/' + key]
+    if key.startswith('tag/'):
+        return ['tags/' + key[len('tag/'):]]
     if key.startswith('pair/'):
         rest = key[len('pair/'):]
         pair, _, theme = rest.partition('/')
@@ -568,16 +574,24 @@ def commander_key(names_and_layouts):
 
 
 def commander(names_and_layouts, theme='', wait=0.0):
-    """Uso de um comandante (ou dupla), opcionalmente so dos decks de um tema."""
+    """Uso de um comandante (ou dupla), opcionalmente so dos decks de um tema ("elves"), de um nivel de
+    mesa ("upgraded") ou dos dois ("upgraded/elves")."""
     key = commander_key(names_and_layouts)
     label = ' + '.join(name.split(' // ')[0] for name, _ in names_and_layouts if name)
     if not key:
         return Usage(COMMANDER, key)
-    if theme and re.fullmatch(r'[a-z0-9-]{1,60}', theme):
+    if theme and re.fullmatch(r'[a-z0-9-]{1,60}(/[a-z0-9-]{1,60})?', theme):
         if key.startswith('pair/') and not cached(COMMANDER, key):
             return Usage(COMMANDER, key + '/' + theme)
         return get(COMMANDER, key + '/' + theme, label, wait)
     return get(COMMANDER, key, label, wait)
+
+
+def tag(theme, colors, wait=0.0):
+    """Decks de um tema em certas cores, de qualquer comandante: tag('aristocrats', 'mardu')."""
+    if not re.fullmatch(r'[a-z0-9-]{1,60}', theme or '') or not re.fullmatch(r'[a-z-]{1,20}', colors or ''):
+        return Usage(COMMANDER, '')
+    return get(COMMANDER, 'tag/%s/%s' % (theme, colors), '', wait)
 
 
 def card(name, layout='', wait=0.0):

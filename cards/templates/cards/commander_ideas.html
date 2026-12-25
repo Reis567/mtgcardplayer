@@ -549,6 +549,7 @@
             })
             .then(function (data) {
                 if (mine !== requestId) return;
+                if (data.building) { window.location.reload(); return; }
                 if (append) grid.insertAdjacentHTML('beforeend', data.html);
                 else grid.innerHTML = data.html;
                 page = data.page;

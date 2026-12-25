@@ -3,6 +3,7 @@
     <span class="dn-item-text">
         <b>{{ item.name }}</b>
         <span>{{ item.kind_line }}</span>
+        <span class="dn-item-when">{{ item.when }}{% if item.people %}, {{ item.people }}{% endif %}{% if item.winner %}. Venceu: {{ item.winner }}{% endif %}</span>
         <span class="dn-item-foot"><span class="avatar-stack">{% for seat in item.seats %}{% avatar seat.player 'xs' %}{% endfor %}</span><em>{{ item.line }}</em></span>
     </span>
 </a>

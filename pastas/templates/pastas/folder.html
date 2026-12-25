@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{# PASTAS: uma pasta. As cartas sao desenhadas por pastas-pagina.js #}
+{% block title %}{{ folder.name }} - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='folders' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/pastas-pagina.css' %}">{% endblock %}
+
+{% block content %}
+<main class="page pt">
+    <a class="pt-back" href="{% url 'pastas' %}">{% icon 'arrow-left' %} Minhas pastas</a>
+    <header class="page-head pt-head">
+        <div>
+            <h1>{{ folder.name }}</h1>
+            {% if folder.note %}<p class="pt-note">{{ folder.note|linebreaksbr }}</p>{% endif %}
+            <div class="pt-meta">
+                <span id="ptCount"></span>
+                {% if mine %}<span>{% if folder.shared %}{% icon 'users' 'icon-sm' %} O grupo vê{% else %}{% icon 'lock' 'icon-sm' %} Só você vê{% endif %}</span>
+                {% else %}<a href="{% url 'profile_detail' folder.owner.slug %}">{% avatar folder.owner 'xs' %} {{ folder.owner.nickname }}</a>{% endif %}
+                {% if folder.commander %}<a href="{% url 'card_detail' card_id=folder.commander.id %}">{% icon 'crown' 'icon-sm' %} {{ folder.commander.name }}</a>{% endif %}
+                {% if folder.deck %}<a href="{% url 'deck_detail' folder.deck.id %}">{% icon 'stack' 'icon-sm' %} {{ folder.deck.name }}</a>{% endif %}
+            </div>
+        </div>
+        <div class="page-actions">
+            <a href="{{ builder_url }}" class="btn btn-primary" id="ptBuilder" hidden>{# aparece quando o construtor aceitar ?pasta= #}{% icon 'magic-wand' %} Abrir no construtor</a>
+            <button type="button" class="btn" data-do="deck">{% icon 'stack' %} Adicionar a um deck</button>
+            {% if mine %}<button type="button" class="btn btn-ghost" data-do="paste">{% icon 'clipboard-text' %} Colar lista</button>{% endif %}
+            <button type="button" class="btn btn-ghost" data-do="export">{% icon 'export' %} Exportar</button>
+            {% if mine %}<button type="button" class="btn btn-ghost" data-do="edit">{% icon 'pencil-simple' %} Editar</button>
+            <button type="button" class="btn btn-ghost btn-icon" data-do="delete" title="Apagar a pasta" aria-label="Apagar a pasta">{% icon 'trash' %}</button>{% endif %}
+        </div>
+    </header>
+
+    <div class="pt-tools" id="ptTools" hidden>
+        <div class="input-icon pt-search">{% icon 'magnifying-glass' %}<input type="search" class="input" id="ptText" placeholder="Nome, tipo ou anotação" aria-label="Filtrar as cartas" autocomplete="off"></div>
+        <div class="pt-colors" id="ptColors" role="group" aria-label="Cor"></div>
+        <select class="select" id="ptType" aria-label="Tipo"></select>
+        <select class="select" id="ptCost" aria-label="Custo"></select>
+        <select class="select" id="ptOrder" aria-label="Ordem"></select>
+        <button type="button" class="btn btn-ghost" id="ptSelect" aria-pressed="false">{% icon 'check-square' %} <span>Selecionar</span></button>
+    </div>
+    <p class="pt-hits" id="ptHits" role="status"></p>
+    <div class="pt-grid" id="ptGrid"></div>
+    <div id="ptNone"></div>
+    <div class="pt-bar" id="ptBar" hidden></div>
+</main>
+{{ client|json_script:'pastaDados' }}
+{% endblock %}
+{% block extra_js %}<script defer src="{% asset 'js/pastas-pagina.js' %}"></script>{% endblock %}

@@ -24,9 +24,15 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Count, Max
 
+from . import deckfit
 from .commander_archetypes import ARCHETYPES, BY_ID, score
 from .commanders import rules_text
 from .models import Card
+
+try:
+    from . import funcoes       # a leitura unica de funcoes (Medico, Analise e construtor)
+except ImportError:
+    funcoes = None
 
 # ----------------------------------------------------------------- registro
 # Cada carta do indice e uma tupla compacta (o indice tem ~32 mil cartas).
@@ -51,6 +57,8 @@ F_VALUE_BODY = 1 << 31  # criatura que rende ao entrar, morrer ou se sacrificar
 # Funcoes no deck (R_ROLES)
 ROLE_RAMP, ROLE_DRAW, ROLE_REMOVAL, ROLE_WIPE, ROLE_PROTECTION, ROLE_COUNTER, ROLE_TUTOR, ROLE_RECURSION = (
     1 << n for n in range(8))
+ROLE_BIT = {'ramp': ROLE_RAMP, 'draw': ROLE_DRAW, 'removal': ROLE_REMOVAL, 'wipe': ROLE_WIPE, 'protection': ROLE_PROTECTION,
+            'counter': ROLE_COUNTER, 'tutor': ROLE_TUTOR, 'recursion': ROLE_RECURSION}
 
 ROLE_IDS = [
     (ROLE_RAMP, 'ramp'), (ROLE_DRAW, 'draw'), (ROLE_REMOVAL, 'removal'), (ROLE_WIPE, 'wipe'),
@@ -126,8 +134,9 @@ ROLE_PATTERNS = [
         r'creates? (two|three|four|five|x|that many|\d+) [^.]{0,40}treasure tokens?',
         r'(whenever|at the beginning of)[^\n]{0,160}creates? a[^.]{0,30}treasure token',
         r'whenever you tap a[^.]{0,30} for mana, add',
+        r'whenever a player taps a land for mana, (that player|they) adds?',
         r'lands? you control[^.]{0,40}(has|have|gains?) "\{t\}: add',
-        r'enchanted land is tapped for mana[^.]{0,40}adds?',
+        r'enchanted (land|forest) is tapped for mana[^.]{0,40}adds?',
         r'^sacrifice an? [^:\n]{0,30}: add ',
         # Rituais: a magica em si da mana (Dark Ritual, Brightstone Ritual, Jeska's Will)
         _RITUAL_TEXT,
@@ -143,6 +152,12 @@ ROLE_PATTERNS = [
         r'^draw a card\.?$',
         r'look at the top [^\n]{0,60}put (one|two|\w+) of them into your hand',
         r'exile the top [^.]{0,60}of your library.{0,120}you may (play|cast)',
+        r'draws? (two|three|x) additional cards|draws? an additional card',
+        # Todo mundo compra (Howling Mine, Temple Bell) ou troca a mao (Windfall)
+        r'draws cards equal|^\{t\}[^:\n]*: each player draws a card',
+        r'scry \d, then draw a card',
+        r'reveal the top [^\n]{0,90}put (all|any number of|up to \w+) [^.\n]{0,60}into your hand',
+        r'put one pile into your hand|exile the top card of your library face down\. put that card into your hand',
     ]),
     (ROLE_REMOVAL, [
         r'(destroy|exile) (up to (one|two|three|x) )?(other |another )?target (?!card|spell|player|opponent)[^.]{0,60}(creature|permanent|artifact|enchantment|planeswalker|nonland)s?\b(?! (card|spell|you control|you own))'
@@ -162,6 +177,8 @@ ROLE_PATTERNS = [
         r'target (creature|permanent)[^.]{0,40}loses all abilities',
         # So artefatos e encantamentos, mesmo que todos: e resposta, nao limpeza de mesa
         r'(destroy|exile) (all|each) (other )?(non[a-z]+ )?(artifacts?|enchantments?)\b(?! cards?)',
+        # Aura que tira a criatura ou a permanente do jogo sem destruir (Darksteel Mutation, Song of the Dryads)
+        r"^enchanted (creature|permanent)[^.\n]{0,130}loses? all (other )?abilities|^enchanted permanent is an? |^enchanted (creature|permanent) can't attack or block",
     ]),
     (ROLE_WIPE, [
         r'(destroy|exile) (all|each) (other )?(non-?[a-z]+ |[a-z]+ )?((artifacts?|enchantments?|lands?|planeswalkers?)(, and |, | and | or )){0,3}(creatures?|permanents?|planeswalkers?)\b(?! cards?)'
@@ -174,6 +191,7 @@ ROLE_PATTERNS = [
         r"return all (attacking |nonland |other |nontoken )?(creatures|permanents)[^.]{0,40}to their owner(s'|'s) hands?",
         r'each (opponent|player) sacrifices all',
         r'\bsacrifices all (creatures|permanents|nonland permanents)',
+        r'creatures (your opponents control|target (player|opponent) controls) get -(\d+|x)/-(\d+|x)',
     ]),
     (ROLE_PROTECTION, [
         r'(creatures|permanents|creature|permanent)s? you control[^.]{0,30}(gains?|have|has) [^.]{0,30}(hexproof|indestructible|protection from|shroud)',
@@ -182,6 +200,11 @@ ROLE_PATTERNS = [
         r'(permanents?|creatures?) you control phases? out',
         r'you have (hexproof|shroud)|your (commander|permanents)[^.]{0,30}hexproof',
         r'regenerate (target|each|all)',
+        r'^enchanted (creature|permanent)[^.\n]{0,60}\bha(s|ve)\b[^.\n]{0,40}(hexproof|shroud|indestructible|protection from)',
+        r'^(umbra|totem) armor',
+        r'target (creature|permanent|artifact|enchantment|commander)[^.\n]{0,40} gains? [^.\n]{0,40}(hexproof|indestructible|protection from|shroud)',
+        r'on target (creature|permanent) you control\. (it|that creature) gains [^.\n]{0,30}(hexproof|indestructible)',
+        r'\b\w+s you control (have|gain) [^.\n]{0,40}(hexproof|shroud|indestructible)',
     ]),
     (ROLE_COUNTER, [r'counter target (spell|noncreature|creature|instant|activated|triggered|artifact|enchantment)']),
     (ROLE_TUTOR, [r'search your library for (a|an|up to \w+|any number of|two|three) (?![^.]{0,40}(land|forest|plains|island|swamp|mountain))[^.]{0,60}cards?']),
@@ -244,7 +267,7 @@ def graveyard_objects(text, creature=False):
 # Um tipo citado assim nao e apoio a tribo ("bloqueada por um Goblin", "nao-Elfo")
 _TRIBE_AGAINST = r"(blocked by an? |blocking an? |protection from |non-?|destroy (target|all|each) |damage to (target|each|all) |isn't an? |other than an? |except (for )?)"
 _NOT_RAMP = re.compile(
-    r'as an additional cost to cast this spell, sacrifice a land|'
+    r'as an additional cost to cast this spell, sacrifice a land\.(?!\s*search your library for up to two)|'
     r'(its controller|that player|that spell\'s controller|target opponent|each opponent) creates? [^.]{0,30}treasure|'
     r'becomes? a treasure'
 )
@@ -270,14 +293,23 @@ _RITUAL = re.compile(_RITUAL_TEXT, re.M)
 _LAND_FETCH = re.compile(r"search your library|land cards? [^.]{0,60}onto the battlefield|additional lands?")
 
 
-def card_roles(role_text):
-    """Bits ROLE_* de uma carta que nao e terreno, pelo texto normalizado (rules_text)."""
+def card_roles(role_text, type_line='', cmc=None):
+    """Bits ROLE_* de uma carta que nao e terreno, pelo texto normalizado (rules_text).
+
+    Quem le e cards.funcoes, a mesma regua do Medico; os padroes daqui so valem sem aquele modulo.
+    """
+    if funcoes is not None:
+        found = funcoes.do_texto(role_text, type_line, cmc)
+        return sum(bit for name, bit in ROLE_BIT.items() if name in found)
     roles = 0
     for bit, patterns in ROLE_PATTERNS:
         if any(p.search(role_text) for p in patterns):
             roles |= bit
     if roles & ROLE_RAMP and _NOT_RAMP.search(role_text):
         roles &= ~ROLE_RAMP
+    # Aura que transforma e protege a propria criatura (indestrutivel no texto) nao e protecao se ela tira tudo
+    if roles & ROLE_PROTECTION and roles & ROLE_REMOVAL and re.search(r'^enchanted [^\n]*loses? all', role_text, re.M):
+        roles &= ~ROLE_PROTECTION
     # Uma limpeza de mesa nao conta tambem como remocao pontual
     if roles & ROLE_WIPE:
         roles &= ~ROLE_REMOVAL
@@ -509,6 +541,7 @@ def build_index(progress=None):
     cards = []
     basics = {}
     traits = {}
+    fit = {}
     empty = ()
     interned = {}
     done = 0
@@ -553,10 +586,19 @@ def build_index(progress=None):
             role_text = text
             if row['back_face_oracle_text'] and row['layout'] in FRONT_ONLY_LAYOUTS:
                 role_text = rules_text(name, row['oracle_text'])
-            roles = card_roles(role_text)
+            roles = card_roles(role_text, front_type, int(row['cmc'] or 0))
             found = card_traits(flags, roles, role_text)
             if found:
                 traits[row['id']] = found
+            what = (
+                deckfit.needs(role_text, False, flags & F_ARTIFACT, flags & F_ENCHANTMENT, flags & F_EQUIPMENT, flags & F_AURA, flags & F_VEHICLE),
+                deckfit.gives(role_text, flags & F_INSTANT, flags & F_SORCERY, flags & F_ARTIFACT, flags & F_ENCHANTMENT,
+                              flags & F_EQUIPMENT, flags & F_AURA, flags & F_PLANESWALKER, flags & F_VEHICLE),
+                deckfit.avoided(role_text, roles & ROLE_TUTOR),
+                deckfit.wins(role_text, found & T_TEAM_PUMP, int(row['cmc'] or 0)),
+            )
+            if any(what):
+                fit[row['id']] = what
 
         types = empty
         if flags & F_LAND:
@@ -581,6 +623,7 @@ def build_index(progress=None):
         'cards': cards,
         'basics': basics,
         'traits': traits,
+        'fit': fit,
         'has_rank': any(r[R_RANK] for r in cards),
         'built': time.time(),
     }
@@ -593,8 +636,10 @@ def _signature():
 
 def _code_version():
     digest = hashlib.sha1()
-    for name in ('synergy.py', 'commander_archetypes.py'):
-        digest.update((Path(__file__).parent / name).read_bytes())
+    for name in ('synergy.py', 'commander_archetypes.py', 'deckfit.py', 'funcoes.py', 'leitura.py'):
+        path = Path(__file__).parent / name
+        if path.exists():
+            digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
 

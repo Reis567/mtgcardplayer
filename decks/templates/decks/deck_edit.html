@@ -467,6 +467,7 @@
             '<span class="mana-row">' + UI.mana(card.mana_cost) + '</span>' +
             '<span class="erow-set" title="' + E(card.set_name || '') + '">' + E(card.set_code || '') + '</span>' +
             '<span class="erow-moves">' + moves + '</span>' +
+            '<button type="button" data-pasta-card="' + card.id + '" data-pasta-modo="linha"></button>' +   // PASTAS
             '<button type="button" class="erow-btn" data-act="art" title="Trocar a arte de ' + E(card.name) + '">' + UI.icon('image') + '</button>' +
             '<button type="button" class="erow-btn is-danger" data-act="remove" title="Tirar ' + E(card.name) + (side ? ' da lista' : ' do deck') + '">' + UI.icon('x') + '</button></div>';
     }

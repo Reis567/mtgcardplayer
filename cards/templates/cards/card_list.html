@@ -87,6 +87,7 @@
                 {% else %}
                 <span class="cl-noimg">{% icon 'cards' %}{{ card.name }}</span>
                 {% endif %}
+                <button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="capa"></button>
             </span>
             <span class="card-tile-name truncate" style="display: block">{{ card.name }}</span>
             {% if card.name_pt %}<span class="name-pt truncate" lang="pt-BR">{{ card.name_pt }}</span>{% endif %}

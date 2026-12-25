@@ -156,7 +156,7 @@
             </a>
             <div class="duel-top">
                 <div style="min-width: 0">
-                    <div class="duel-name">{{ data.card.name }}</div>
+                    <div class="duel-name">{{ data.card.name }} <button type="button" data-pasta-card="{{ data.card.id }}" data-pasta-modo="linha"></button></div>
                     <div class="small muted">{{ data.type_line }}</div>
                 </div>
                 {% if data.card.name == overall_winner %}<span class="chip chip-brass">{% icon 'trophy' %} Melhor</span>{% endif %}

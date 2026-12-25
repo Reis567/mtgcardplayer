@@ -389,6 +389,7 @@
                             <span class="ins-thumb">{% if card.image %}<img src="{{ card.image|art }}" alt="" loading="lazy">{% endif %}</span>
                             <span class="truncate">{{ card.name }}</span>
                             <span class="ins-value">{{ card.times }}&times; <small>em {{ card.games }} partida{{ card.games|pluralize }}</small></span>
+                            {% if card.id %}<button type="button" data-pasta-card="{{ card.id }}" data-pasta-modo="linha"></button>{% endif %}
                         {% if card.id %}</a>{% else %}</div>{% endif %}
                         {% endfor %}
                     </div>

@@ -6819,6 +6819,7 @@
                 { label: 'Exilar', action: `moveCard('${card.id}', 'exile'); hideContextMenu();` },
                 { divider: true },
                 { label: 'Revelar para todos', action: `sendAction('reveal_card', {object_id: '${card.id}'}); hideContextMenu();` },
+                ...(window.Pastas ? Pastas.menuItem(card.card_id) : []),   // PASTAS
                 { divider: true },
                 { label: 'Devolver ao topo', action: `sendToLibrary(['${card.id}'], 'top');` },
                 { label: 'Devolver ao fundo', action: `sendToLibrary(['${card.id}'], 'bottom');` },
@@ -6851,6 +6852,7 @@
 
             // Ver carta option (always single card) - use helper for tokens
             items.push({ label: 'Ver carta', action: `showBattlefieldCardModal();` });
+            if (window.Pastas && !isMultiSelect) items.push(...Pastas.menuItem(card.card_id));   // PASTAS
             // Vale para carta de qualquer jogador: a copia entra como ficha no seu campo
             items.push({ label: 'Criar ficha de cópia', icon: 'copy', action: `sendAction('copy_object', {object_id: '${card.id}'}); hideContextMenu();` });
             items.push({ label: 'Criar várias cópias...', icon: 'copy', action: `promptCopies('${card.id}'); hideContextMenu();` });
@@ -7610,6 +7612,7 @@
             } else if (zoneName === 'command') {
                 items.push({ label: 'Lançar no Campo', action: `moveCardFromZone('${cardId}', 'battlefield'); hideContextMenu();` });
             }
+            if (window.Pastas && !isMultiSelect) items.push(...Pastas.menuItem((findCardById(cardId) || {}).card_id));   // PASTAS
 
             if (items.length > 0) {
                 showContextMenu(e, items, false);
@@ -7934,7 +7937,9 @@
                     `;
                 }
             }
+            if (known && known.card_id && window.Pastas) actions += Pastas.plainButton(known.card_id);   // PASTAS
             document.getElementById('modalActions').innerHTML = actions;
+            if (window.Pastas) Pastas.scan(document.getElementById('modalActions'));   // PASTAS
             decorateActionButtons(document.getElementById('modalActions'));
             document.getElementById('cardModal').classList.add('show');
         }
@@ -12516,6 +12521,7 @@
                 st.sheet = Object.assign({ kind }, data || {});
                 el.sheet.dataset.kind = kind;
                 el.sheet.innerHTML = html;
+                if (kind === 'card' && window.Pastas) Pastas.scan(el.sheet);   // PASTAS
                 el.sheet.classList.add('show');
                 el.shade.classList.toggle('show', kind === 'menu' || kind === 'life');
                 clearInterval(st.clockTimer);
@@ -12889,6 +12895,7 @@
                     <div class="tq-sheet-head">
                         <h3>${escapeHtml(card.name || 'Carta')}</h3>
                         <span class="tq-cost">${UI.mana(card.mana_cost || '')}</span>${CardText.keyOf(card) ? CardText.button() : ''}
+                        ${window.Pastas ? Pastas.button(card.card_id, 'linha') : ''}<!-- PASTAS -->
                         <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
                     </div>
                     <div class="tq-sheet-body">
@@ -12955,6 +12962,7 @@
                         const bodyBox = el.sheet.querySelector('.tq-sheet-body');
                         const bodyScroll = bodyBox ? bodyBox.scrollTop : 0;
                         el.sheet.innerHTML = cardHtml(card, ctx);
+                        if (window.Pastas) Pastas.scan(el.sheet);   // PASTAS
                         const textNow = el.sheet.querySelector('.tq-card-text');
                         if (textNow) textNow.scrollTop = scroll;
                         const bodyNow = el.sheet.querySelector('.tq-sheet-body');
@@ -13019,7 +13027,8 @@
                     const keep = ctx.zone === 'battlefield' && ctx.mine;
                     closeSheet('card');
                     if (keep) { selectedCards.add(id); updateCardSelectionVisual(); }
-                    fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2);
+                    // PASTAS: depois deste clique, senao ele mesmo fecha o menu que acabou de abrir
+                    setTimeout(() => fireMenu(ctx.node, window.innerWidth / 2, window.innerHeight / 2), 0);
                 }
             }
 
@@ -13093,7 +13102,7 @@
                 } else if (kind === 'more') {
                     const node = cardNode([...selectedCards][0]);
                     endMulti(false);
-                    if (node) fireMenu(node, window.innerWidth / 2, window.innerHeight / 2);
+                    if (node) setTimeout(() => fireMenu(node, window.innerWidth / 2, window.innerHeight / 2), 0);   // PASTAS: idem
                 } else if (kind === 'attack') {
                     endMulti(false);
                     BT.openAttack();   // o painel abre com as selecionadas marcadas
@@ -13585,7 +13594,7 @@
                 cancelGesture();
                 if (!e.isPrimary || !gameState) return;
                 const target = e.target;
-                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose')) return;   // BONUS
+                if (!target || !target.closest || target.closest('.tq-sheet, .context-menu, .bn-pick, .bn-panel, button.bn-loose, .pasta-escolha, .pasta-aviso')) return;   // BONUS, PASTAS
                 const cardEl = target.closest('.card[data-id]');
                 const pass = arrowMode || !!attachSource || document.body.classList.contains('as-aiming');   // nesses modos o toque escolhe o alvo, como o clique (ASSISTENTES: as-aiming)
                 const cur = {

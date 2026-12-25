@@ -445,6 +445,7 @@ def dynamic_sections():
             block('Criar o draft', bullets(
                 'No menu [[Jogar mais]], em Draft, escolha o tipo e use [[Criar draft]]. O resto já vem pronto; se quiser mudar, está em [[Mais opções]].',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
+                'Em [[Selado]] ninguém passa pacote: cada um abre seis, só seus, e monta o deck.',
                 'Quando todos sentarem, quem criou usa [[Começar o draft]].',
             )),
             block('Os tipos', terms(
@@ -461,16 +462,20 @@ def dynamic_sections():
                 'No celular, toque na carta para marcar e confirme em [[Escolher]].',
                 'Se o tempo acabar, vai a carta que você marcou; sem nada marcado, o servidor escolhe uma boa para o seu deck. '
                 'Depois de %d vezes seguidas ele escolhe sozinho, até você voltar a mexer.' % MISSES_TO_AUTO,
+                'Precisa sair? Um bot segura o seu lugar até você voltar. Quem criou pode pausar para todos.',
+                'A lâmpada mostra uma sugestão e o motivo. É só uma opinião do app.',
                 'Primeira vez? Fique em duas cores, pegue criaturas e as cartas que tiram criaturas do adversário.',
             ), note='Ninguém vê o pacote, as escolhas nem o deck dos outros até o torneio acabar.'),
             block('Montar o deck', bullets(
                 'O deck tem no mínimo %d cartas. Uma boa medida é 17 terrenos e 23 das cartas que você pegou. Os terrenos básicos são grátis.' % MIN_DECK,
                 'Clique ou arraste para pôr e tirar. [[Montar para mim]] faz um deck inteiro, e [[Desfazer]] volta ao que era.',
+                '[[Montar para mim]] mostra as duplas de cores que cabem nas suas cartas; escolha uma.',
                 'Terminou, use [[Pronto para jogar]]. Enquanto faltar alguém, [[Voltar a mexer]] reabre o seu deck.',
                 'O que ficar de fora é o seu sideboard: dá para trocar cartas entre um jogo e outro.',
             )),
             block('O torneio', bullets(
                 'Começa sozinho quando todos estão prontos. As partidas são de um contra um, com 20 de vida e sem comandante.',
+                'Os decks ficam em Meus decks de draft, para copiar a lista ou jogar um amistoso contra um bot.',
                 'Ninguém é eliminado: a cada rodada você enfrenta alguém com pontuação parecida. De 3 a 8 jogadores são 3 rodadas; com 2, uma só.',
                 'Vitória vale 3 pontos e empate vale 1. Com número ímpar, quem folga na rodada ganha os 3 pontos.',
                 'Na sua vez de jogar, a página do torneio mostra [[Entrar no jogo]]. Em melhor de 3, a troca de cartas entre os jogos dura até %d minutos.' % (BETWEEN_SECONDS // 60),

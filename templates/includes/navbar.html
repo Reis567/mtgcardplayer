@@ -11,6 +11,7 @@
                 <summary class="nav-link {% if active_page == 'decks' or active_page == 'lab' or active_page == 'deck_doctor' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
                     <a href="/decks/" class="menu-item {% if active_page == 'decks' %}is-active{% endif %}">{% icon 'stack' %}<span>Todos os decks<small>Os seus e os do grupo</small></span></a>
+                    <a href="{% url 'pastas' %}" class="menu-item {% if active_page == 'folders' %}is-active{% endif %}">{% icon 'folder' %}<span>Minhas pastas<small>Cartas guardadas para usar depois</small></span></a>
                     <a href="/laboratorio/" class="menu-item {% if active_page == 'lab' %}is-active{% endif %}">{% icon 'flask' %}<span>Laboratório de decks<small>O deck joga sozinho contra os do grupo</small></span></a>
                     {% url 'medico' as medico_url %}{% if medico_url %}<a href="{{ medico_url }}" class="menu-item {% if active_page == 'deck_doctor' %}is-active{% endif %}">{% icon 'heartbeat' %}<span>Médico do deck<small>Exames, partidas e trocas receitadas</small></span></a>{% endif %}
                 </div>
@@ -34,6 +35,7 @@
                 <summary class="nav-link {% if active_page == 'draft' or active_page == 'tournaments' %}is-active{% endif %}">{% icon 'cards-three' %} Jogar mais {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
                     <a href="/draft/" class="menu-item {% if active_page == 'draft' %}is-active{% endif %}">{% icon 'cards-three' %}<span>Draft<small>Abra pacotes e monte o deck com o grupo</small></span></a>
+                    <a href="/draft/decks/" class="menu-item {% if active_page == 'draft_decks' %}is-active{% endif %}">{% icon 'stack' %}<span>Meus decks de draft<small>Copie a lista ou jogue um amistoso</small></span></a>
                     <a href="/torneios/" class="menu-item {% if active_page == 'tournaments' %}is-active{% endif %}">{% icon 'trophy' %}<span>Torneios<small>Rodadas e classificação dos drafts</small></span></a>
                 </div>
             </details>

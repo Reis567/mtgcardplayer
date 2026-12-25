@@ -696,6 +696,7 @@ class DeckAnalyzerView(View):
         total_cmc = 0
         non_land_count = 0
         card_names = [deck.commander.name]
+        deck_list = [deck.commander] + [dc.card for dc in deck_cards]   # PASTAS
 
         for dc in deck_cards:
             card = dc.card
@@ -730,7 +731,9 @@ class DeckAnalyzerView(View):
 
         analysis['avg_cmc'] = round(total_cmc / non_land_count, 2) if non_land_count > 0 else 0
 
-        found_combos = self.detect_combos(card_names)
+        # PASTAS: as cartas do deck que formam cada combo, para guardar daqui
+        found_combos = [dict(combo, saveable=[card for name in combo['cards'] for card in deck_list if name.lower() in card.name.lower()])
+                        for combo in self.detect_combos(card_names)]
 
         alerts = []
         warnings = []
