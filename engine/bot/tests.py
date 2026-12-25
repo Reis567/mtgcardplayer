@@ -90,6 +90,64 @@ class CardReadingTests(SimpleTestCase):
         self.assertEqual(catacombs.sac_fetch.how, 'typed')
         self.assertEqual(catacombs.unread, [])
 
+    def test_custo_com_x_vira_marca_e_depois_o_x_escolhido(self):
+        hydra = read('Wildwood Scourge', 'Creature — Hydra', 'This creature enters with X +1/+1 counters on it.\n'
+                     'Whenever one or more +1/+1 counters are put on another non-Hydra creature you control, put a +1/+1 '
+                     'counter on this creature.', '{X}{G}', 1, '0', '0')
+        self.assertTrue(hydra.playable)
+        self.assertEqual((hydra.x_count, hydra.etb_counters), (1, C.X_MARK))
+        three = C.with_x(hydra, 3)
+        self.assertEqual((three.etb_counters, three.cmc, three.x_value), (3, 4, 3))
+        massacre = read('The Meathook Massacre', 'Legendary Enchantment', 'When The Meathook Massacre enters, each creature '
+                        'gets -X/-X until end of turn.', '{X}{B}{B}', 2)
+        self.assertTrue(massacre.playable)
+        effect = C.with_x(massacre, 2).etb[0]
+        self.assertEqual((effect.kind, effect.to, effect.amount, effect.how), ('damage', 'each_creature', 2, 'shrink'))
+        blast = read('Fireball', 'Sorcery', 'Fireball deals X damage to any target.', '{X}{R}', 1)
+        self.assertTrue(blast.playable)
+        self.assertEqual(C.with_x(blast, 5).effects[0].amount, 5)
+        # X que o bot nao sabe para que serve: nao joga. X so na metade de aventura: a frente joga normal.
+        odd = read('Heliod\'s Intervention', 'Instant', 'Choose one —\n• Destroy X target artifacts and/or enchantments.\n'
+                   '• Target player gains twice X life.', '{X}{W}{W}', 2)
+        self.assertFalse(odd.playable)
+        horn = read('Horn of Valhalla // Ysgard\'s Call', 'Artifact — Equipment // Sorcery — Adventure',
+                    'Equipped creature gets +1/+1 for each creature you control.\nEquip {3}', '{1}{W} // {X}{W}{W}', 2)
+        self.assertTrue(horn.playable and not horn.has_x)
+        self.assertEqual(horn.attach_each, (1, 1, 'creature'))
+
+    def test_planeswalker_e_habilidades_que_o_bot_usa(self):
+        liliana = C.read('Liliana, Dreadhorde General', 'Legendary Planeswalker — Liliana',
+                         'Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n'
+                         '\u22124: Each player sacrifices two creatures of their choice.', '{4}{B}{B}', 6, loyalty='6')
+        self.assertTrue(liliana.playable)
+        self.assertEqual(liliana.loyalty, 6)
+        self.assertEqual([(a.kind, a.loyalty, a.effects[0].kind) for a in liliana.abilities], [('loyalty', 1, 'tokens')])
+        castle = read('Castle Ardenvale', 'Land', '{T}: Add {W}.\n{2}{W}{W}, {T}: Create a 1/1 white Human creature token.')
+        self.assertEqual([(a.kind, a.mana, a.tap, a.sac) for a in castle.abilities], [('activated', '{2}{W}{W}', True, False)])
+        self.assertEqual(castle.unread, [])
+        sphere = read("Commander's Sphere", 'Artifact', "{T}: Add one mana of any color in your commander's color identity.\n"
+                      "Sacrifice Commander's Sphere: Draw a card.", '{3}', 3)
+        self.assertEqual([(a.sac, a.effects[0].kind) for a in sphere.abilities], [(True, 'draw')])
+        wilds = read('Evolving Wilds', 'Land', '{T}, Sacrifice this land: Search your library for a basic land card, '
+                     'put it onto the battlefield tapped, then shuffle.')
+        self.assertEqual(wilds.abilities, ())             # continua sendo o terreno que busca, nao uma habilidade a mais
+        seer = read('Viscera Seer', 'Creature — Vampire Wizard', 'Sacrifice a creature: Scry 1.', '{B}', 1, '1', '1')
+        self.assertEqual(seer.abilities, ())              # custo que o bot nao sabe pagar
+
+    def test_auras_que_antes_ficavam_na_mao(self):
+        armor = read('Blanchwood Armor', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1 for each '
+                     'Forest you control.', '{2}{G}', 3)
+        self.assertTrue(armor.playable)
+        self.assertEqual(armor.attach_each, (1, 1, 'Forest'))
+        pact = read('Unhallowed Pact', 'Enchantment — Aura', 'Enchant creature\nWhen enchanted creature dies, return that '
+                    'card to the battlefield under your control.', '{2}{B}', 3)
+        self.assertTrue(pact.playable)
+        self.assertEqual(pact.attach_return, 'creature')
+        gift = read('Gift of Immortality', 'Enchantment — Aura', 'Enchant creature\nWhen enchanted creature dies, return '
+                    "that card to the battlefield under its owner's control. Return this card to the battlefield attached "
+                    'to that creature at the beginning of the next end step.', '{2}{W}', 3)
+        self.assertEqual(gift.attach_return, 'both')
+
     def test_rampa_que_busca_terreno(self):
         growth = read('Rampant Growth', 'Sorcery', 'Search your library for a basic land card, put that card onto the '
                       'battlefield tapped, then shuffle.', '{1}{G}', 2)
@@ -169,7 +227,7 @@ class CardReadingTests(SimpleTestCase):
                         'of targets.', '{X}{R}', 1)
         self.assertFalse(fireball.playable)
         walker = read('Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card.', '{1}{U}{U}', 3)
-        self.assertFalse(walker.playable)
+        self.assertFalse(walker.playable)                 # nenhuma habilidade de lealdade que ele entenda
         growth = read('Giant Growth', 'Instant', 'Target creature gets +3/+3 until end of turn.', '{G}', 1)
         self.assertFalse(growth.playable)
         self.assertTrue(all(reason for reason in (counter.why_not, tutor.why_not, fireball.why_not, walker.why_not)))
@@ -712,6 +770,93 @@ class BotTurnTests(BotTableBase):
         self.turn_of(self.bot, number=5)
         self.run_bot()
         self.assertEqual(self.zone(knight), 'battlefield')
+
+    # ----- custo com X, planeswalker, habilidades ativadas, auras
+    def test_criatura_de_custo_x_entra_com_x_marcadores(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 5)
+        hydra = self.new_card(self.bot, 'Hidra', 'Creature — Hydra', '{X}{G}', 'This creature enters with X +1/+1 counters on it.',
+                              power='0', toughness='0')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(hydra), 'battlefield')
+        self.assertEqual(GameObject.objects.get(id=hydra.id).counters.get('+1/+1'), 4)
+        self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield',
+                                                   card__name='Forest', is_tapped=True).count(), 5)
+        self.assertTrue(any('conjurou Hidra por {4}{G} com X = 4' in text for text in self.texts(data__bot=True)),
+                        self.texts(data__bot=True))
+
+    def test_magica_de_dano_x_mata_a_criatura_sem_pagar_a_mais(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 6)
+        giant = self.put(self.me, 'Hill Giant', 'battlefield')
+        bolt = self.new_card(self.bot, 'Raio medido', 'Sorcery', '{X}{G}', 'Raio medido deals X damage to target creature.')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(bolt), 'graveyard')
+        self.assertEqual(self.zone(giant), 'graveyard')
+        self.assertTrue(any('com X = 3' in text for text in self.texts(data__bot=True)), self.texts(data__bot=True))
+
+    def test_planeswalker_entra_com_lealdade_e_usa_uma_habilidade_por_turno(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        walker = self.new_card(self.bot, 'Andarilha', 'Legendary Planeswalker — Teste', '{2}{G}',
+                               '+1: Create a 2/2 black Zombie creature token.\n\u22123: Destroy target creature.')
+        Card.objects.filter(id=walker.card_id).update(loyalty='4')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(walker), 'battlefield')
+        self.assertEqual(GameObject.objects.get(id=walker.id).counters.get('loyalty'), 5)
+        tokens = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield', is_token=True)
+        self.assertEqual(tokens.count(), 1)
+        used = [text for text in self.texts(data__bot=True) if 'ativou Andarilha' in text]
+        self.assertEqual(len(used), 1, used)
+        # No turno seguinte ha uma criatura que vale a pena destruir: usa o -3, uma vez so
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        self.assertEqual(self.zone(wurm), 'graveyard')
+        self.assertEqual(GameObject.objects.get(id=walker.id).counters.get('loyalty'), 2)
+        used = [text for text in self.texts(data__bot=True) if 'ativou Andarilha' in text]
+        self.assertEqual(len(used), 2, used)
+
+    def test_habilidade_ativada_de_terreno_na_segunda_fase(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 4)
+        castle = self.new_card(self.bot, 'Castelo', 'Land', '', '{T}: Add {G}.\n{2}{G}{G}, {T}: Create a 1/1 green Human '
+                               'creature token.', zone='battlefield')
+        self.turn_of(self.bot)
+        self.run_bot()
+        tokens = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield', is_token=True)
+        self.assertEqual(tokens.count(), 1)
+        self.assertTrue(GameObject.objects.get(id=castle.id).is_tapped)
+        self.assertTrue(any('ativou Castelo ({2}{G}{G}, {T})' in text for text in self.texts(data__bot=True)),
+                        self.texts(data__bot=True))
+
+    def test_aura_que_conta_florestas_e_aura_que_devolve_a_criatura(self):
+        from .effects import remove_perm
+        from .actor import Actor
+        self.clear(self.bot)
+        self.lands(self.bot, 3)
+        bears = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        armor = self.new_card(self.bot, 'Blanchwood Armor', 'Enchantment — Aura', '{2}{G}',
+                              'Enchant creature\nEnchanted creature gets +1/+1 for each Forest you control.')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(armor), 'battlefield')
+        view = read_table(self.fresh_game(), me=1)
+        self.assertEqual((view.perm(str(bears.id)).power, view.perm(str(bears.id)).toughness), (5, 5))
+        pact = self.new_card(self.bot, 'Unhallowed Pact', 'Enchantment — Aura', '{2}{G}', 'Enchant creature\nWhen enchanted '
+                             'creature dies, return that card to the battlefield under your control.', zone='battlefield')
+        self.assertTrue(self.act(self.bot, 'attach', {'object_id': str(pact.id), 'target_id': str(bears.id)})['success'])
+        view = read_table(self.fresh_game(), me=1)
+        remove_perm(Actor(self.game.id, self.bot), view.perm(str(bears.id)), 'destroy')
+        self.assertEqual(self.zone(bears), 'battlefield')
+        self.assertEqual(self.zone(pact), 'graveyard')
+        self.assertTrue(any('Grizzly Bears morreu e voltou ao campo (Unhallowed Pact)' in text
+                            for text in self.texts(data__bot=True)))
 
     def test_so_joga_um_terreno_por_turno(self):
         self.clear(self.bot)

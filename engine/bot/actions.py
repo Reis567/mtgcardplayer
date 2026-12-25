@@ -3,6 +3,7 @@
 Do bot (so aceitas quando quem age e o proprio servidor, por Actor):
     bot_say      linha do registro escrita pelo bot
     bot_tap      vira ou desvira varias cartas de uma vez, sem uma linha de registro por carta
+                 (e, com `counter`, acerta um marcador de uma carta de uma vez: lealdade, X marcadores)
 
 Do humano sentado numa partida com bot:
     bot_control  comecar, pausar, continuar, forcar o bot a passar, ritmo
@@ -44,7 +45,18 @@ def handle(consumer, action, data, game, game_player):
                 display_text=str(data.get('text') or '')[:600], turn_number=game.turn_number, phase=game.current_phase)
             return {'success': True}
         ids = [str(item) for item in (data.get('object_ids') or [])][:200]
-        GameObject.objects.filter(game=game, id__in=ids, zone='battlefield').update(is_tapped=bool(data.get('tapped')))
+        if ids:
+            GameObject.objects.filter(game=game, id__in=ids, zone='battlefield').update(is_tapped=bool(data.get('tapped')))
+        counter = data.get('counter')
+        if isinstance(counter, dict):
+            # Marcador posto de uma vez so (lealdade de planeswalker, X marcadores ao entrar)
+            obj = GameObject.objects.filter(game=game, id=str(counter.get('object_id') or ''), zone='battlefield').first()
+            kind = str(counter.get('type') or '')[:30]
+            if obj is not None and kind:
+                counters = dict(obj.counters or {})
+                counters[kind] = max(0, min(999, int(counter.get('value') or 0)))
+                obj.counters = counters
+                obj.save(update_fields=['counters'])
         return {'success': True}
 
     if is_bot or str(game_player.seat_position) in state['seats']:

@@ -34,10 +34,13 @@ MAX_BOTS = 3
 # O que o bot nao sabe fazer nesta versao (texto unico: tela de entrada e relatorio)
 LIMITS = (
     'Não anula mágicas e não joga nada no turno dos outros: remoção e truques só no turno dele.',
-    'Não ativa habilidades (fora gerar mana e equipar) nem usa planeswalkers: não os joga.',
+    'Habilidades ativadas: só as de custo simples (mana, virar, vida, sacrificar a própria carta) com efeito que ele '
+    'lê inteiro, na segunda fase principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
+    'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
     '(entrar em campo com efeito simples, bônus de equipamento e aura). O resto aparece no registro para você aplicar.',
-    'Não joga mágicas de custo X, com custo adicional ou alternativo, nem cartas que não entende.',
+    'Custo X: só quando o X é dano, compra, fichas, vida ou marcadores que ele lê na carta. Não joga mágicas com '
+    'custo adicional ou alternativo, nem cartas que não entende.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
 )
 

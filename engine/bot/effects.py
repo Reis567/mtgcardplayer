@@ -30,11 +30,34 @@ def mark(marks, perm, view=None):
 
 
 def remove_perm(actor, perm, how, inner=False):
-    """Tira a permanente do campo. Comandante que morreria ou seria exilado volta para a zona de comando."""
+    """Tira a permanente do campo. Comandante que morreria ou seria exilado volta para a zona de comando.
+
+    Criatura que morre com uma aura do tipo Unhallowed Pact volta ao campo na hora (a aura vai para o
+    cemiterio, ou volta presa nela no caso de Gift of Immortality)."""
     zone = ZONE_AFTER[how]
     if perm.is_commander and zone in ('graveyard', 'exile'):
         zone = 'command'
+    guard = None
+    if zone == 'graveyard' and how in ('destroy', 'damage') and not perm.is_token:
+        guard = next((extra for extra in perm.attachments if extra.info.attach_return), None)
     actor.ok('move_card', {'object_id': perm.id, 'zone': zone}, inner=inner)
+    if guard is not None:
+        try:
+            actor.ok('move_card', {'object_id': perm.id, 'zone': 'battlefield'}, inner=inner)
+        except BotActionFailed:
+            return zone
+        try:
+            if guard.info.attach_return == 'both':
+                from game.models import Game
+                owner = actor_for_seat(Game.objects.get(id=actor.game_id), guard.seat) or actor
+                owner.ok('attach', {'object_id': guard.id, 'target_id': perm.id}, inner=inner)
+            else:
+                actor.ok('move_card', {'object_id': guard.id, 'zone': 'graveyard'}, inner=inner)
+        except BotActionFailed:
+            pass
+        S.mark_fresh(actor.game_id, perm.seat, [perm.id])
+        actor.say('%s morreu e voltou ao campo (%s)' % (perm.name, guard.name), 'manual',
+                  {'bot': True, 'seat': actor.seat, 'card': perm.name, 'image': perm.image}, inner=inner)
     return zone
 
 
@@ -134,13 +157,17 @@ class Applier:
         view = self.view()
         amount = effect.amount
         if effect.to in ('each_creature', 'each_opp_creature', 'each_creature_player'):
+            shrink = effect.how == 'shrink'       # -N/-N: indestrutivel nao salva
             dead = [perm for perm in view.field if perm.is_creature and perm.toughness <= amount
-                    and not perm.has('indestructible') and (effect.to != 'each_opp_creature' or perm.seat != self.seat)]
+                    and (shrink or not perm.has('indestructible'))
+                    and (effect.to != 'each_opp_creature' or perm.seat != self.seat)]
             for perm in dead:
                 remove_perm(self.actor, perm, 'damage', self.inner)
                 mark(self.marks, perm)
             names = ', '.join(perm.name for perm in dead[:8]) + ('...' if len(dead) > 8 else '')
-            self.parts.append('causou %d de dano a cada criatura%s' % (amount, ': morreram ' + names if dead else ''))
+            self.parts.append(('deu -%d/-%d a cada criatura%s' % (amount, amount, ': morreram ' + names if dead else ''))
+                              if shrink else
+                              'causou %d de dano a cada criatura%s' % (amount, ': morreram ' + names if dead else ''))
             if effect.to != 'each_creature_player':
                 return
         if effect.to in ('each_opp', 'each_player', 'each_creature_player'):

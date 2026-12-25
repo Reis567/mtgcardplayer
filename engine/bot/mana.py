@@ -160,25 +160,25 @@ class Wallet:
             best[extra.id] = max(best.get(extra.id, 0), gain)
         return total + sum(best.values())
 
-    def preview_spell(self, spell, pool=None, used=None):
+    def preview_spell(self, spell, pool=None, used=None, x=0):
         found = self.found
         sources = self.sources() if used is None else [
             replace(source, tapped=True) if source.id in used else source for source in found['sources']]
-        return build_preview(spell, {}, found['pool'] if pool is None else pool, sources, rules=found['rules'],
+        return build_preview(spell, {'x': int(x or 0)}, found['pool'] if pool is None else pool, sources, rules=found['rules'],
                              life=found['life'], identity=found['identity'], blockers=found['blockers'],
                              no_life=found['no_life'], node_limit=PLAN_NODES)
 
-    def payable(self, obj, keep_life=1):
+    def payable(self, obj, keep_life=1, x=0):
         """Plano de pagamento da carta (da mao ou da zona de comando), ou None se nao da para pagar.
 
         Quando o plano normal nao paga e ha mana que so o bot ativa, o plano volta com `bot_prep`:
-        as ativacoes a fazer antes de chamar o Auto-Pay.
+        as ativacoes a fazer antes de chamar o Auto-Pay. x: o valor escolhido para o X do custo.
         """
         spell = T.spell_of(obj, self.gp)
         if spell is None:
             return None
-        preview = self._good(self.preview_spell(spell), keep_life)
-        if preview is None and self.extras:
+        preview = self._good(self.preview_spell(spell, x=x), keep_life)
+        if preview is None and self.extras and not x:
             preview = self.with_extras(spell, keep_life)
         return preview
 
@@ -314,13 +314,17 @@ def prepare(actor, steps):
     return names
 
 
-def cast(actor, object_id, keep_life=1, prep=None):
+def cast(actor, object_id, keep_life=1, prep=None, x=0):
     """Paga e joga a carta pelas acoes do Auto-Pay. Devolve o resumo do pagamento ou None se nao deu.
 
     prep: ativacoes do plano (`bot_prep`) a fazer antes; a mana delas vai para a reserva e o Auto-Pay a gasta.
+    x: o valor do X do custo.
     """
     prepared = prepare(actor, prep)
-    result = actor.act('autopay_preview', {'object_id': str(object_id)})
+    asked = {'object_id': str(object_id)}
+    if x:
+        asked['x'] = int(x)
+    result = actor.act('autopay_preview', asked)
     if not (isinstance(result, dict) and result.get('success')):
         return None
     preview = result['preview']
@@ -338,10 +342,12 @@ def cast(actor, object_id, keep_life=1, prep=None):
     return {'cost': plan['mana_used'], 'taps': prepared + [tap['name'] for tap in plan['taps']], 'face': preview['face']}
 
 
-def pay_cost(actor, game, cost_text, name, keep_life=1):
-    """Paga um custo de mana solto (equipar) virando as fontes do plano. True se pagou."""
+def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=()):
+    """Paga um custo de mana solto (equipar, ativar) virando as fontes do plano. True se pagou.
+
+    exclude: fontes que nao podem entrar no plano (a permanente que vai virar como parte do custo)."""
     from realtime.consumers import update_table
-    wallet = Wallet(game, actor.gp)
+    wallet = Wallet(game, actor.gp, used=frozenset(str(item) for item in exclude))
     preview = wallet.payable_cost(cost_text, name, keep_life=keep_life)
     if preview is None:
         return False

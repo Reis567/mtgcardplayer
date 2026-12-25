@@ -15,13 +15,14 @@ principal -> descartar ate 7 -> passar.
 """
 import logging
 import random
+from dataclasses import replace
 
 from . import seats as S
 from . import fight
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
-from .cards import COLOR_NAMES
+from .cards import COLOR_NAMES, X_MARK, with_x
 from .mana import Wallet, cast, empty_pool, pay_cost, plan_taps
 from .view import bot_state
 
@@ -31,6 +32,10 @@ MAX_ACTS = 70          # passos por turno; passou disso o bot passa a vez (trava
 HAND_LIMIT = 7
 COMMANDER_LETHAL = 21
 POISON_LETHAL = 10
+
+
+def x_text(x):
+    return ' com X = %d' % x if x else ''
 
 
 def paid_text(paid):
@@ -239,6 +244,9 @@ class Turn:
             if status:
                 return status
             return None          # nao deu: a carta entrou na lista do que pular e a fase e tentada de novo
+        play = self.pick_ability(view, after_combat=next_stage == 'end')
+        if play is not None:
+            return self.activate(view, play)       # None: nao deu, a habilidade ja esta na lista do que pular
         self.save(stage=next_stage)
         return None
 
@@ -310,13 +318,31 @@ class Turn:
                     continue
                 if card.zone == 'command' and not card.is_commander:
                     continue
-                if info.cmc + (card.tax if card.zone == 'command' else 0) > capacity:
+                tax = card.tax if card.zone == 'command' else 0
+                if info.cmc + tax > capacity:
                     continue
-                preview = wallet.payable(objects[card.id], self.keep_life)
-                if preview is None:
-                    continue
+                x = 0
+                if info.x_count:
+                    # Custo com X: o maior X que a mana paga e que o nivel acha que vale
+                    x = self.brain.choose_x(view, card, (capacity - info.cmc - tax) // info.x_count)
+                    preview = None
+                    for _ in range(3):
+                        if x < 1:
+                            break
+                        preview = wallet.payable(objects[card.id], self.keep_life, x=x)
+                        if preview is not None:
+                            break
+                        x -= 1
+                    if preview is None or x < 1:
+                        continue
+                    card = replace(card, info=with_x(info, x))
+                    info = card.info
+                else:
+                    preview = wallet.payable(objects[card.id], self.keep_life)
+                    if preview is None:
+                        continue
                 taps = plan_taps(preview)
-                plays.append(Play('cast', card, cost=info.cmc + (card.tax if card.zone == 'command' else 0), taps=taps,
+                plays.append(Play('cast', card, cost=info.cmc + tax, taps=taps, x=x,
                                   prep=tuple(preview.get('bot_prep') or ())))
             if view.creatures(self.seat):
                 for perm in view.of(self.seat):
@@ -335,17 +361,19 @@ class Turn:
             return self.equip(view, play)
         card = play.perm
         info = card.info
-        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep)
+        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep, x=play.x)
         if paid is None:
             self.skip(card.id)
             return None
         data = {'card': info.name, 'image': card.image, 'card_id': card.id, 'paid': paid['cost'], 'sources': paid['taps']}
+        if play.x:
+            data['x'] = play.x
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
             effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
             done = Applier(self.game.id, self.actor, self.brain, info.name).run(effects)
-            text = '%s conjurou %s%s' % (self.actor.nick, info.name, paid_text(paid))
+            text = '%s conjurou %s%s%s' % (self.actor.nick, info.name, paid_text(paid), x_text(play.x))
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
             self.say(text, 'cast_spell', marks=done.marks, todo=done.todo, **data)
@@ -358,9 +386,19 @@ class Turn:
         S.mark_fresh(self.game.id, self.seat, [card.id])
         if info.enters_tapped:
             self.actor.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})
-        for _ in range(min(info.etb_counters, 20)):
-            self.actor.ok('add_counter', {'object_id': card.id, 'counter_type': '+1/+1'})
+        if info.x_value is not None and info.etb_counters:
+            self.actor.ok('bot_tap', {'object_ids': [], 'counter': {
+                'object_id': card.id, 'type': '+1/+1', 'value': info.etb_counters}})
+        else:
+            for _ in range(min(info.etb_counters, 20)):
+                self.actor.ok('add_counter', {'object_id': card.id, 'counter_type': '+1/+1'})
         parts, todo, marks = [], [], []
+        if info.x_value is not None and info.etb_counters:
+            parts.append('entrou com %d marcadores +1/+1' % info.etb_counters)
+        if 'planeswalker' in info.types and info.loyalty:
+            self.actor.ok('bot_tap', {'object_ids': [], 'counter': {
+                'object_id': card.id, 'type': 'loyalty', 'value': info.loyalty}})
+            parts.append('lealdade %d' % info.loyalty)
         if info.aura:
             target = self.brain.lock_target(view) if info.attach_lock else self.brain.buff_target(view)
             if target is None:
@@ -378,11 +416,11 @@ class Turn:
             parts.extend(applier.parts)
             todo.extend(applier.todo)
             marks.extend(applier.marks)
-        text = '%s conjurou %s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name,
-                                       paid_text({'cost': data.get('paid')}))
+        text = '%s conjurou %s%s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name,
+                                         paid_text({'cost': data.get('paid')}), x_text(data.get('x')))
         if parts:
             text += ': ' + '; '.join(parts)
-        unread = [line for line in info.unread if line]
+        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line for line in info.unread if line]
         if unread and not info.is_land:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)
@@ -400,6 +438,73 @@ class Turn:
         self.say('%s pagou %s e equipou %s em %s' % (self.actor.nick, equipment.info.equip_cost, equipment.name, target.name),
                  card=equipment.name, image=equipment.image,
                  marks=[{'id': target.id, 'name': target.name, 'image': target.image, 'seat': target.seat}])
+        return 'acted'
+
+    # ---- habilidades ativadas e de lealdade
+    def pick_ability(self, view, after_combat):
+        """Uma habilidade de permanente do bot que vale usar agora (ActivatePlay), ou None."""
+        skipped = set(self.me.get('skip') or ())
+        wallet = None
+        life = view.seats[self.seat].life
+        options = []
+        for perm in view.of(self.seat):
+            if perm.face_down or not perm.info.abilities:
+                continue
+            walker = 'planeswalker' in perm.info.types
+            for ability in perm.info.abilities:
+                key = ('pw:%s' % perm.id) if ability.kind == 'loyalty' else 'ab:%s:%d' % (perm.id, ability.index)
+                if key in skipped:
+                    continue
+                if ability.kind == 'loyalty':
+                    if not walker or perm.loyalty + ability.loyalty < 0:
+                        continue
+                else:
+                    if not after_combat:
+                        continue          # a mana e as criaturas do turno primeiro: habilidade so na segunda fase
+                    if ability.tap and (perm.tapped or (perm.is_creature and perm.fresh and not perm.has('haste'))):
+                        continue
+                    if ability.life and life - ability.life < self.keep_life:
+                        continue
+                    if ability.mana:
+                        if wallet is None:
+                            wallet = Wallet(self.game, self.gp)
+                        purse = wallet.spend([perm.id]) if ability.tap else wallet
+                        if purse.payable_cost(ability.mana, perm.name, keep_life=self.keep_life) is None:
+                            continue
+                options.append(Play('ability', perm, ability=ability, mark=key))
+        if not options:
+            return None
+        return self.brain.pick_ability(view, options)
+
+    def activate(self, view, play):
+        perm, ability = play.perm, play.ability
+        self.skip(play.mark)
+        gone = False
+        if ability.kind == 'loyalty':
+            after = perm.loyalty + ability.loyalty
+            self.actor.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': perm.id, 'type': 'loyalty', 'value': after}})
+            cost = '%s, lealdade %d' % (ability.cost_text, after)
+        else:
+            if ability.mana and not pay_cost(self.actor, self.game, ability.mana, perm.name, self.keep_life,
+                                             exclude=[perm.id] if ability.tap else ()):
+                return None
+            if ability.tap:
+                self.actor.ok('bot_tap', {'object_ids': [perm.id], 'tapped': True})
+            if ability.life:
+                self.actor.ok('change_life', {'target_seat': self.seat, 'delta': -ability.life})
+            if ability.sac:
+                self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'graveyard'})
+                gone = True
+            cost = ability.cost_text.replace('~', perm.name)
+        applier = Applier(self.game.id, self.actor, self.brain, perm.name)
+        applier.self_id = '' if gone else perm.id
+        applier.run(ability.effects)
+        text = '%s ativou %s (%s)' % (self.actor.nick, perm.name, cost)
+        text += ': ' + ('; '.join(applier.parts) if applier.parts else ability.text.replace('~', perm.name))
+        self.say(text, 'cast_spell', card=perm.name, image=perm.image, card_id=perm.id, ability=ability.cost_text,
+                 marks=applier.marks, todo=applier.todo)
+        if ability.kind == 'loyalty' and perm.loyalty + ability.loyalty <= 0:
+            self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'graveyard'})
         return 'acted'
 
     def sweep_auras(self, view):

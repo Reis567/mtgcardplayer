@@ -287,6 +287,9 @@ class Play:
     target: object = None     # criatura que recebe o equipamento
     mode: int = None          # modo escolhido de uma magica modal
     prep: tuple = ()          # mana que o bot ativa a mao antes de pagar (mana.Wallet.with_extras)
+    x: int = 0                # X escolhido para o custo
+    ability: object = None    # kind 'ability': a cards.BotAbility
+    mark: str = ''            # kind 'ability': marca de "ja usei neste turno"
 
     @property
     def key(self):
@@ -481,6 +484,68 @@ class Brain:
             return 1.2 * effect.amount * (len(mine) if effect.on == 'each' else 1)
         return 0.0
 
+    # ------------------------------------------------------------ custo com X
+    def choose_x(self, view, card, most):
+        """O X de uma carta de custo {X}: o maior que a mana paga, sem pagar a mais do que o efeito usa."""
+        most = min(int(most), 30)
+        if most < 1:
+            return 0
+        info = card.info
+        effects = list(info.effects) + list(info.etb) + [effect for mode in info.modes for effect in mode]
+        from .cards import X_MARK
+        cap = most
+        for effect in effects:
+            if effect.kind == 'damage' and effect.amount == X_MARK:
+                if effect.to == 'creature':
+                    # so criatura: o X que mata a melhor que da para matar
+                    targets = [perm for perm in view.field if perm.is_creature and perm.seat != view.me
+                               and perm.toughness <= most and not perm.has('indestructible')]
+                    if not targets:
+                        return 0
+                    cap = min(cap, max(targets, key=lambda perm: self.target_value(view, perm)).toughness)
+                elif effect.to in ('each_creature', 'each_opp_creature'):
+                    cap = min(cap, self.best_sweep(view, most, effect.to == 'each_opp_creature'))
+            elif effect.kind == 'draw' and effect.amount == X_MARK:
+                cap = min(cap, max(1, view.my.library_count - 3))
+        return max(0, cap)
+
+    def best_sweep(self, view, most, only_opp):
+        """O dano em massa (ate `most`) com o melhor saldo entre o que morre deles e o que morre meu."""
+        best, best_net = 0, 0.0
+        for amount in range(1, most + 1):
+            mine = theirs = 0.0
+            for perm in view.field:
+                if perm.is_creature and perm.toughness <= amount:
+                    if perm.seat == view.me:
+                        mine += 0.0 if only_opp else perm_value(perm)
+                    else:
+                        theirs += perm_value(perm)
+            if theirs - mine > best_net:
+                best, best_net = amount, theirs - mine
+        return best
+
+    # ------------------------------------------------------------ habilidades ativadas
+    def ability_value(self, view, play):
+        ability, perm = play.ability, play.perm
+        value = self.spell_value(view, list(ability.effects))
+        if value <= NEG / 2 or value == HOLD:
+            return NEG
+        if ability.kind == 'loyalty':
+            return value + 0.5 * ability.loyalty + 1.0
+        if ability.sac:
+            value -= perm_value(perm)
+        if ability.life:
+            value -= ability.life * life_weight(view.my.life) * 0.6
+        return value - 0.3
+
+    def pick_ability(self, view, plays):
+        best, best_value = None, 0.0
+        for play in plays:
+            value = self.ability_value(view, play)
+            if value > best_value:
+                best, best_value = play, value
+        return best
+
     def burn_candidates(self, view, effect):
         flt = effect.target
         if flt is None:
@@ -539,6 +604,9 @@ class Brain:
                 value += self.ramp_value(view) * 0.8
         elif info.is_mana_source:
             value = self.ramp_value(view) + info.mana_amount
+        elif 'planeswalker' in info.types:
+            usable = sum(1 for ability in info.abilities if ability.kind == 'loyalty')
+            value = 1.0 + 0.5 * info.cmc + 0.25 * info.loyalty + 1.2 * usable
         elif info.aura:
             mine = view.creatures(view.me)
             if info.attach_lock:
@@ -551,6 +619,11 @@ class Brain:
             if not mine or info.attach_power + info.attach_toughness < 0:
                 return NEG
             value = 0.4 + self.attach_bonus(info)
+            if info.attach_each:
+                from .view import count_of
+                value += 0.45 * (info.attach_each[0] + info.attach_each[1]) * count_of(view.field, view.me, info.attach_each[2])
+            if info.attach_return:
+                value += 0.5 * max(creature_value(perm) for perm in mine)
         elif info.equip_cost:
             value = 0.8 + (0.5 * self.attach_bonus(info) if view.creatures(view.me) else 0.0)
         else:
@@ -750,6 +823,17 @@ class Noob(Brain):
 
     def choose_land(self, view, lands):
         return self.rng.choice(lands) if lands else None
+
+    def choose_x(self, view, card, most):
+        most = min(int(most), 30)
+        return self.rng.randint(1, most) if most >= 1 else 0
+
+    def pick_ability(self, view, plays):
+        # Usa habilidade sem fazer conta, mas nem sempre lembra que tem
+        plays = [play for play in plays if not play.ability.sac]
+        if not plays or self.rng.random() < 0.5:
+            return None
+        return self.rng.choice(plays)
 
     def pick_play(self, ctx):
         # Quase ao acaso entre o que da para pagar; as vezes para antes de gastar tudo
