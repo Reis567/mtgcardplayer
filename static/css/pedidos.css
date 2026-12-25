@@ -86,7 +86,7 @@ body:not(.hand-open) .pd-tray { bottom: 58px; }
 .pd-row.is-wipe .pd-acts:empty { display: none; }
 
 /* imposto: um canto so, sem cobrir a mesa */
-.pd-tax { right: calc(var(--rail-w, 76px) + 16px); bottom: calc(var(--hand-h, 152px) + 18px); width: 312px; z-index: 1670; }
+.pd-tax { right: calc(var(--rail-w, 76px) + 16px); bottom: calc(var(--hand-h, 152px) + 18px); width: 350px; z-index: 1670; }
 body:not(.hand-open) .pd-tax { bottom: 58px; }
 .pd-tax ul { list-style: none; margin: 0; padding: 0 10px 10px; max-height: 290px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #50555f transparent; }
 .pd-tax .pd-bar em { font-style: normal; font-weight: 800; color: #ffc83d; }
@@ -125,6 +125,9 @@ body:not(.hand-open) .pd-tax { bottom: 58px; }
 .card .pd-mark { position: absolute; z-index: 9; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 3px; padding: 5px; color: #14151a; background: #ffc83d; border: 2px solid #050506; border-radius: 9px; font: 800 .72rem/1 var(--font-body); pointer-events: none; }
 .card .pd-mark .icon { width: 15px; height: 15px; }
 .card button.pd-tag { color: #14151a; background: #ffc83d; border: 1px solid #050506; }
+.card button.pd-tag.is-tiny { padding: 5px; }
+.card button.pd-tag.is-tiny span { display: none; }
+.card button.pd-tag.is-tiny .icon { width: 14px; height: 14px; }
 .card button.pd-tag:hover { color: #14151a; background: #ffd566; border-color: #050506; }
 
 /* toque */

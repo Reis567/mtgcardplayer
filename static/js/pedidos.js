@@ -392,7 +392,8 @@ const PD = (function () {
             if (!el) return;
             const tag = document.createElement('button');
             tag.type = 'button';
-            tag.className = 'bn-loose pd-tag';
+            tag.className = 'bn-loose pd-tag' + (el.offsetWidth > 0 && el.offsetWidth < 74 ? ' is-tiny' : '');   // carta pequena: so o icone
+            tag.setAttribute('aria-label', aim ? 'Escolher o alvo' : 'Limpar a mesa');
             tag.innerHTML = aim ? `${UI.icon('crosshair')}<span>alvo?</span>` : `${UI.icon('broom')}<span>limpar</span>`;
             tag.title = aim ? 'Escolher a carta de outro jogador que recebe este efeito' : 'Cada jogador recebe as próprias cartas atingidas para conferir';
             tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (aim) openAsk({ source: card.id }); else openWipe(card.id); });
@@ -688,6 +689,7 @@ const PD = (function () {
     function closeMine() {
         if (mine) mine.root.remove();
         mine = null;
+        if (tray) paintTray();
     }
 
     function showMine(id) {
@@ -707,6 +709,7 @@ const PD = (function () {
         root.addEventListener('click', onMineClick);
         root.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') closeMine(); });
         paintMine(true);
+        paintTray();     // com o painel aberto, a bandeja nao repete o botao
     }
 
     function paintMine(force = false) {
@@ -838,8 +841,10 @@ const PD = (function () {
         }
         const total = mineNow.concat(owed).reduce((sum, tax) => sum + tax.n, 0);
         const title = mineNow.length ? 'Você paga?' : 'Esperando pagarem';
-        const html = `<button type="button" class="pd-bar" data-pd="fold" aria-expanded="${!taxFold}">${UI.icon('coins')}<b>${title}</b>${taxFold ? `<em>${total}</em>` : ''}${UI.icon(taxFold ? 'caret-up' : 'caret-down')}</button>
-            ${taxFold ? '' : `<ul>${mineNow.map(taxRow).join('')}${owed.map(taxRow).join('')}</ul>`}`;
+        // no celular uma pergunta por vez, para nao tapar o campo
+        const all = mineNow.concat(owed), shown = one() ? all.slice(0, 1) : all, rest = all.length - shown.length;
+        const html = `<button type="button" class="pd-bar" data-pd="fold" aria-expanded="${!taxFold}">${UI.icon('coins')}<b>${title}</b>${taxFold ? `<em>${total}</em>` : rest ? `<em>e mais ${rest}</em>` : ''}${UI.icon(taxFold ? 'caret-up' : 'caret-down')}</button>
+            ${taxFold ? '' : `<ul>${shown.map(taxRow).join('')}</ul>`}`;
         if (taxBox.dataset.html === html) return;
         const list = taxBox.querySelector('ul'), top = list ? list.scrollTop : 0;
         taxBox.innerHTML = html;
