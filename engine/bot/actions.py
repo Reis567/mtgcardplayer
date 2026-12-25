@@ -103,8 +103,15 @@ def control(consumer, data, game, game_player, state):
         return {'success': True}
     if op in ('pause', 'resume'):
         paused = op == 'pause'
-        if bool(state.get('paused')) != paused:
-            S.change(game.id, lambda saved: saved.update(paused=paused))
+        # bot-tela, passo a passo: `one` = solta so uma jogada ('play') ou ate o fim do turno ('turn'); runner._after para
+        one = data.get('one') if op == 'resume' and data.get('one') in ('play', 'turn') else None
+        if bool(state.get('paused')) != paused or one or state.get('one'):
+            def change(saved):
+                saved['paused'] = paused
+                saved.pop('one', None)
+                if one:
+                    saved['one'] = {'what': one, 'key': '%s:%s' % (game.turn_number, game.active_player_seat)}
+            S.change(game.id, change)
             # bot-tela: o "passo a passo" da tela pausa e solta a cada jogada do bot; com `quiet` nao escreve no registro
             if not data.get('quiet'):
                 log('%s %s' % (nick, 'pausou os bots' if paused else 'soltou os bots'))

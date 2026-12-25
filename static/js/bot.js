@@ -543,7 +543,8 @@ const BT = (function () {
 
     // ---------------------------------------------------------------- passo a passo
     // Um quarto ritmo, so da tela: os bots ficam pausados e cada "Proximo passo" solta UMA jogada (uma
-    // linha do registro) e pausa de novo. O servidor so conhece pausar e continuar; quem conta e a tela.
+    // linha do registro) e pausa de novo. Quem para o bot e o servidor (`one`, em engine/bot/runner.py); a
+    // conta daqui fica de reserva.
     function loadStep() {
         try { stepMode = sessionStorage.getItem(playsStore('step')) === '1' || sessionStorage.getItem('bt-step-next') === '1'; } catch (err) { stepMode = false; }
         try { if (sessionStorage.getItem('bt-step-next')) { sessionStorage.removeItem('bt-step-next'); sessionStorage.setItem(playsStore('step'), stepMode ? '1' : '0'); } } catch (err) { /* sem sessionStorage */ }
@@ -577,7 +578,7 @@ const BT = (function () {
         const state = bot();
         if (!stepMode || !state || !activeBot() || stepGo || !canAct()) return;
         stepGo = { top: feedTop(), key: turnKey(), whole: !!whole, at: Date.now() };
-        if (state.paused) control('resume', { quiet: true });
+        if (state.paused) control('resume', { quiet: true, one: whole ? 'turn' : 'play' });
         paintDock();
         paintBots();
     }
@@ -599,7 +600,7 @@ const BT = (function () {
             const moved = stepGo.key !== turnKey();
             const line = !stepGo.whole && stepGo.top !== feedTop();
             if (!moved && !line && Date.now() - stepGo.at < 20000) {
-                if (state.paused && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true });
+                if (state.paused && !(waiting === 'resume' && Date.now() - waitingAt < 1500)) control('resume', { quiet: true, one: stepGo.whole ? 'turn' : 'play' });
                 return;
             }
             stepGo = null;

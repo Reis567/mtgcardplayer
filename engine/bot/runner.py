@@ -56,6 +56,55 @@ def _look(game_id):
     return bool(state.get('seats')), state.get('speed') or 'normal'
 
 
+# bot-tela: tempo de leitura. Terreno passa no ritmo escolhido; magica pede mais tempo, e a que mexe em
+# alguma coisa (alvo) ou em gente de verdade pede mais ainda. Vale como multiplo da pausa do ritmo.
+PLAIN, SPELL, TARGET = 1.0, 2.0, 3.2
+
+
+def weight(lines, humans):
+    """Quanto esperar pelas linhas que este passo escreveu: [(tipo, dados, texto)]."""
+    top = PLAIN
+    for kind, data, text in lines:
+        data = data if isinstance(data, dict) else {}
+        if data.get('control'):
+            continue
+        if data.get('marks') or data.get('counter') or any(name in text for name in humans):
+            top = max(top, TARGET)
+        elif kind == 'cast_spell':
+            top = max(top, SPELL)
+    return top
+
+
+def _after(game_id, since):
+    """Depois de um passo: (ritmo, peso da leitura). No passo a passo, quem para o bot e o servidor: a tela
+    so pede uma jogada (`one`), e a demora da rede nao deixa escapar a seguinte."""
+    from game.models import Game, GameAction
+    from .view import bot_state
+    game = Game.objects.filter(id=game_id).first()
+    if game is None:
+        return 'normal', PLAIN
+    state = bot_state(game.table_state)
+    lines = list(GameAction.objects.filter(game_id=game_id, data__bot=True, timestamp__gte=since).values_list(
+        'action_type', 'data', 'display_text'))
+    one = state.get('one')
+    if isinstance(one, dict):
+        moved = one.get('key') != turn_key(game)
+        mine = str(game.active_player_seat) not in state['seats']
+        played = one.get('what') == 'play' and any(not data.get('control') and not data.get('trigger') for _, data, _ in lines)
+        if moved or played:
+            def hold(saved):
+                saved.pop('one', None)
+                if not mine:
+                    saved['paused'] = True
+            S.change(game_id, hold)
+    humans = [gp.player.nickname for gp in game.players.select_related('player') if str(gp.seat_position) not in state['seats']]
+    return state.get('speed') or 'normal', weight(lines, humans)
+
+
+def turn_key(game):
+    return '%s:%s' % (game.turn_number, game.active_player_seat)
+
+
 async def _broadcast(game_id):
     from channels.layers import get_channel_layer
     from realtime import consumers
@@ -69,6 +118,7 @@ async def _broadcast(game_id):
 
 
 async def _run(game_id):
+    from django.utils import timezone
     from .turn import step
     try:
         has_bots, speed = await database_sync_to_async(_look)(game_id)
@@ -81,15 +131,17 @@ async def _run(game_id):
         await asyncio.sleep(min(0.35, delay_for(speed)))
         for _ in range(MAX_STEPS):
             _poked.discard(game_id)
+            since = timezone.now()
             status = await database_sync_to_async(step)(game_id)
+            if status == 'acted':
+                speed, heavy = await database_sync_to_async(_after)(game_id, since)
             if status in ('acted', 'wait'):
                 await _broadcast(game_id)
             if status != 'acted':
                 if game_id in _poked:
                     continue
                 return
-            _, speed = await database_sync_to_async(_look)(game_id)
-            await asyncio.sleep(delay_for(speed))
+            await asyncio.sleep(delay_for(speed) * (1 if os.environ.get('BOT_DELAY') else heavy))
     except asyncio.CancelledError:
         raise
     except Exception:
