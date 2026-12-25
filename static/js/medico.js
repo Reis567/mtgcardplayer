@@ -91,7 +91,7 @@
             count = answer.count;
             addDone(answer.done);
             paint(button.closest('.md-swap'), answer.done);
-            UI.toast(describe(answer.done) + '.', 'success');
+            UI.toast('Feito. O deck já está salvo.', 'success', 2200);
         });
     }
 

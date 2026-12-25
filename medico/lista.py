@@ -227,7 +227,8 @@ class Lista:
 
     @property
     def pending(self):
-        return self.index is None or bool(self.plan and self.plan.pending)
+        # Sem o comandante no indice enquanto ele e remontado (catalogo novo): e questao de segundos
+        return self.index is None or bool(self.plan.pending if self.plan else commanders._cache.get('building'))
 
     def role_count(self, role):
         return sum(item.qty for item in self.spells if role in item.roles)
