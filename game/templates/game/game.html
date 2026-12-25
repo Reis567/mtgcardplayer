@@ -4753,13 +4753,57 @@
             if (!gameState.recent_actions) return;
             // Apelidos mais longos primeiro, para "Ana Maria" não casar com "Ana"
             const names = gameState.players.slice().sort((a, b) => b.nickname.length - a.nickname.length);
-            container.innerHTML = gameState.recent_actions.map(action => {
-                const text = String(action.display_text ?? '');
-                const who = names.find(p => text.startsWith(p.nickname + ' ') || text.startsWith(p.nickname + ':') || text === p.nickname);
+            const whoOf = text => names.find(p => text.startsWith(p.nickname + ' ') || text.startsWith(p.nickname + ':') || text === p.nickname);
+            // ASSISTENTES: uma confirmação do Assistente de Jogo (Auto-Pay, habilidade, gatilho, marcador)
+            // escreve várias linhas de uma vez só. A tela mostra a linha que resume e guarda os passos
+            // atrás dela (abrem ao clicar). Só a tela agrupa: registro, desfazer e replay seguem com todas.
+            const rows = gameState.recent_actions;
+            const textOf = row => String(row.display_text ?? '');
+            const LOG_HEADS = [['cast_spell', ' com o Auto-Pay'], ['activate', ' ativou '], ['manual', ' aplicou o gatilho de '],
+                               ['manual', ' aplicou a sugestão de marcador de '], ['counter_change', ' proliferou: ']];
+            const isHead = row => LOG_HEADS.some(([kind, mark]) => row.action_type === kind && textOf(row).includes(mark));
+            const stepCount = {}, headOf = {};
+            rows.forEach((row, index) => {
+                if (headOf[index] !== undefined || !isHead(row)) return;
+                const who = whoOf(textOf(row));
+                const first = Date.parse(row.timestamp);
+                if (!who || !row.id || Number.isNaN(first)) return;
+                let last = first;
+                for (let next = index + 1; next < rows.length; next++) {
+                    const step = rows[next];
+                    const at = Date.parse(step.timestamp);
+                    // o passo é do mesmo jogador, do mesmo turno, e foi escrito junto (mesma confirmação)
+                    if (isHead(step) || step.turn_number !== row.turn_number || whoOf(textOf(step)) !== who) break;
+                    if (Number.isNaN(at) || last - at > 600 || last - at < 0 || first - at > 4000) break;
+                    headOf[next] = row.id;
+                    stepCount[index] = (stepCount[index] || 0) + 1;
+                    last = at;
+                }
+            });
+            const open = renderActionLog.open || (renderActionLog.open = new Set());
+            if (!container.dataset.logGroups) {
+                container.dataset.logGroups = '1';
+                container.addEventListener('click', event => {
+                    const button = event.target.closest('[data-log-group]');
+                    if (!button) return;
+                    const id = button.dataset.logGroup;
+                    if (open.has(id)) open.delete(id); else open.add(id);
+                    renderActionLog();
+                });
+            }
+            container.innerHTML = rows.map((action, index) => {
+                const text = textOf(action);
+                const who = whoOf(text);
                 const body = who
                     ? `<span class="who" style="--player: ${playerColor(who)}">${escapeHtml(who.nickname)}</span>${escapeHtml(text.slice(who.nickname.length))}`
                     : escapeHtml(text);
-                return `<div class="log-entry"><span class="turn-num">T${Number(action.turn_number)}</span><span>${body}</span></div>`;
+                const steps = stepCount[index] || 0;
+                const more = steps
+                    ? ` <button type="button" class="as-log-more" data-log-group="${escapeHtml(action.id)}" aria-expanded="${open.has(action.id)}" title="${open.has(action.id) ? 'Esconder' : 'Mostrar'} os passos desta confirmação">${UI.icon('caret-right')}${steps} passo${steps === 1 ? '' : 's'}</button>`
+                    : '';
+                const step = headOf[index] !== undefined;
+                const hidden = step && !open.has(headOf[index]);
+                return `<div class="log-entry${step ? ' as-log-step' : ''}"${hidden ? ' style="display: none"' : ''}><span class="turn-num">T${Number(action.turn_number)}</span><span>${body}${more}</span></div>`;
             }).join('');
         }
 
