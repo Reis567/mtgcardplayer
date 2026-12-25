@@ -16,6 +16,7 @@ from .reader import subtypes, front_types
 
 FIELD = 'battlefield'
 GRAVE = 'graveyard'
+HAND = 'hand'            # so a propria mao ("a land card from your hand")
 MINE = 'mine'          # "you control" / "your graveyard"
 OPP = 'opp'            # "an opponent controls" / "an opponent's graveyard"
 ANYONE = ''
@@ -37,7 +38,7 @@ TARGET = _HEAD + r'(%s(?:(?:, (?:and/or |or |and )?| or | and/or )%s)*)' % (_ITE
 _TARGET = re.compile(TARGET)
 # "target creature card from your graveyard", "target card in a graveyard"
 _CARD = re.compile(_HEAD + r'(?:((?:%s)(?:(?:, (?:or )?| or )(?:%s))*) )?card' % (_ITEM, _ITEM) + _LIMIT
-                   + r" (?:from|in) (your|a|an opponent's) graveyard")
+                   + r" (?:from|in) (your|a|an opponent's) (graveyard|hand)")
 _SPLIT = re.compile(r', (?:and/or |or |and )?| or | and/or ')
 _SPLIT_ADJ = re.compile(r'(?<=[a-z]), (?=(?:non|tapped|untapped))')
 
@@ -72,11 +73,13 @@ def read_aim(text):
     text = text[:1].lower() + text[1:]
     match = _CARD.fullmatch(text)
     if match:
-        up_to, other, what, key, value, way, whose = match.groups()
+        up_to, other, what, key, value, way, whose, place = match.groups()
+        if place == 'hand' and whose != 'your':
+            return None
         items = _items(what) if what else (('card',),)
         side = {'your': MINE, 'a': ANYONE}.get(whose, OPP)
         limit = (key, int(value), way) if key else ()
-        return Aim(GRAVE, side, items, bool(other), bool(up_to), False, limit) if items else None
+        return Aim(HAND if place == 'hand' else GRAVE, side, items, bool(other), bool(up_to), False, limit) if items else None
     match = _TARGET.fullmatch(text)
     if not match:
         return None
@@ -186,8 +189,8 @@ def aim_label(text):
     if aim.limit:
         key, value, way = aim.limit
         said += ' com %s %d ou %s' % (_LIMITS[key], value, 'menos' if way == 'less' else 'mais')
-    if aim.zone == GRAVE:
-        where = {MINE: 'do seu cemitério', OPP: 'do cemitério de um oponente'}.get(aim.side, 'de um cemitério')
+    if aim.zone in (GRAVE, HAND):
+        where = 'da sua mão' if aim.zone == HAND else {MINE: 'do seu cemitério', OPP: 'do cemitério de um oponente'}.get(aim.side, 'de um cemitério')
         if said != 'carta':
             said = 'carta histórica' if said == 'histórica' else 'carta de ' + said
         return '%s %s%s' % (said, where, ', que não seja esta' if aim.other else '')
@@ -195,4 +198,4 @@ def aim_label(text):
     return said + (', que não seja esta' if aim.other else '')
 
 
-__all__ = ['Aim', 'read_aim', 'make_facts', 'fits', 'aim_label', 'TARGET', 'FIELD', 'GRAVE', 'MINE', 'OPP']
+__all__ = ['Aim', 'read_aim', 'make_facts', 'fits', 'aim_label', 'TARGET', 'FIELD', 'GRAVE', 'HAND', 'MINE', 'OPP']

@@ -198,3 +198,6 @@ body.as-aiming .player-battlefield .card:not(.as-can) { filter: brightness(.55);
 .log-entry.as-log-step { padding-left: 34px; font-size: .74rem; color: var(--bone-3); }
 .log-entry.as-log-step .turn-num { display: none; }
 body.tq .as-log-more { padding: 4px 10px 4px 7px; font-size: .72rem; }
+
+/* Surveil na janela de videncia: a dica do toque fala do cemiterio */
+body.tq.as-surveil #scryTitle::after { content: 'Toque na carta: fica no topo. Toque de novo: vai para o cemitério. Ou arraste.'; }
