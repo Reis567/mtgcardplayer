@@ -1372,7 +1372,6 @@ class Hard(Bom):
             return max(dying or others, key=lambda other: ranks[other.seat]).seat
         return others[0].seat
 
-    # ---- remocao: guardar para o alvo certo
     # ---- anulacao
     def wants_counter(self, view, info, caster, commander, options):
         """Hard: a anulacao e contada. Com uma so na mao ela espera o que decide a partida (comandante, bomba,
@@ -1413,6 +1412,7 @@ class Hard(Bom):
             return True
         return spare >= 3 and spare >= min(max(plays), 5)
 
+    # ---- remocao: guardar para o alvo certo
     def removal_bar(self, view, best):
         """Quanto o alvo precisa valer para a remocao sair agora."""
         bar = self.hold_value

@@ -1671,6 +1671,7 @@ class CardInfo:
     tribe_keywords: tuple = ()
     playable: bool = True                # o bot joga esta carta?
     why_not: str = ''                    # motivo, em portugues, quando nao joga
+    text: str = ''                       # CEREBRO: o texto da face, para triggers.py ler os gatilhos
 
     @property
     def is_creature(self):
@@ -1897,6 +1898,7 @@ def read(name, type_line, oracle_text, mana_cost='', cmc=0, power=None, toughnes
     info = _read(name or '', type_line or '', oracle_text or '', mana_cost or '', cmc, power, toughness, colors or '', layout)
     if 'planeswalker' in info.types and str(loyalty or '').isdigit():
         info.loyalty = int(loyalty)
+    info.text = oracle_text or ''        # CEREBRO
     _cache[key] = info
     return info
 

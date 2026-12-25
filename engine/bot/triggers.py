@@ -132,6 +132,7 @@ def _qualifier(trigger):
 
 def _read_effect(trigger):
     """(efeitos, opcional, em quem cai o "it", motivo de nao aplicar, limite por turno, condicao a mais)."""
+    from .effects import Applier
     qualifier = ()
     if trigger.check:
         qualifier = _qualifier(trigger)
@@ -171,6 +172,10 @@ def _read_effect(trigger):
             it = 'subject'
         else:
             return (), optional, '', '"it" que o bot não sabe a quem se refere', 0, ()
+    if any(getattr(Applier, 'do_' + effect.kind, None) is None for effect in effects):
+        return (), optional, '', 'efeito que o bot lê, mas não aplica num gatilho', 0, ()
+    if it == 'subject' and any(effect.kind in ('sacrifice', 'exile_self', 'shuffle_self') for effect in effects):
+        return (), optional, '', 'o efeito mexe em duas cartas diferentes', 0, ()
     if optional:
         effects = [replace(effect, optional=True) for effect in effects]
     return tuple(effects), optional, it, '', turn_limit, qualifier
@@ -200,6 +205,23 @@ def applied_lines(name, type_line, text):
     return tuple(dict.fromkeys(ready.trigger.text for ready in read(name, type_line, text) if ready.effects))
 
 
+@lru_cache(maxsize=4096)
+def _automatic(name, type_line, text):
+    by_line = {}
+    for ready in read(name, type_line, text):
+        by_line.setdefault(ready.trigger.text, []).append(bool(ready.effects))
+    return frozenset(line for raw, applied in by_line.items() if all(applied) for line in C.clean_text(raw, name))
+
+
+def still_unread(info):
+    """As linhas de info.unread que o bot NAO aplica mesmo: sem as dos gatilhos que ele resolve sozinho (senao
+    a tela mandaria o humano aplicar a mao o que o bot tambem vai aplicar)."""
+    if not info.unread or not info.is_permanent:
+        return list(info.unread)
+    done = _automatic(info.name, info.type_line, info.text)
+    return [line for line in info.unread if line not in done]
+
+
 # ---------------------------------------------------------------- retrato da mesa
 _FIELD_COLUMNS = ('id', 'controller_id', 'owner_id', 'card_id', 'is_token', 'is_face_down', 'is_transformed',
                   'token_name', 'token_type', 'token_abilities', 'token_colors')
@@ -218,6 +240,7 @@ class Watch:
 
     def __init__(self, game_id):
         self.game_id = str(game_id)
+        self.handled = set()      # permanentes cujo "When ~ enters" ja foi aplicado por quem as pos em campo
         self.take()
 
     def take(self):
@@ -319,6 +342,14 @@ def open_watch(game_id):
     return watch
 
 
+def etb_done(game_id, object_id):
+    """Quem pos esta permanente em campo ja aplicou o "When ~ enters" dela (effects.Applier.arrive,
+    turn.play_land): o gatilho nao resolve de novo."""
+    watch = _open().get(str(game_id))
+    if watch is not None:
+        watch.handled.add(str(object_id))
+
+
 def close_watch(watch):
     if watch is not None:
         opened = _open()
@@ -339,19 +370,28 @@ def flush(game_id, events=(), rng=None, inner=False, cast_ids=()):
         return 0
 
 
+def cast_now(game_id, event):
+    """Resolve so os gatilhos de uma magica que o humano acabou de conjurar, sem olhar o que mais mudou na mesa
+    (a carta que "entrou" ainda pode ser anulada): o resto e do flush que vem depois."""
+    try:
+        return resolve(str(game_id), [event], inner=True)
+    except Exception:
+        log.exception('gatilhos: falha na partida %s', game_id)
+        return 0
+
+
 def _flush(key, pending, rng, inner, cast_ids):
     watch = _open().get(key)
     if watch is None:
         watch = Watch(key)          # ninguem abriu retrato: valem so os avisados (e o que eles encadearem)
     else:
         pending = watch.diff() + pending
-    from .effects import take_entered          # bot-cartas: "When ~ enters" que o aplicador ja fez (terreno, reanimar)
     total = 0
     for round_number in range(MAX_ROUNDS):
-        done_etb = take_entered(key)
         if not pending:
             break
-        done = resolve(key, pending, rng, inner, done_etb | (cast_ids if round_number == 0 else frozenset()))
+        handled, watch.handled = frozenset(watch.handled), set()
+        done = resolve(key, pending, rng, inner, handled | cast_ids if round_number == 0 else handled)
         total += done
         if not done:
             break
@@ -649,6 +689,6 @@ def human_phase(game_id, phase_name, seat, inner=True):
     return flush(game_id, [{'kind': T.PHASE, 'phase': phase_name, 'active': seat}], inner=inner)
 
 
-__all__ = ['read', 'applied_lines', 'Watch', 'open_watch', 'close_watch', 'flush', 'resolve', 'note_cast', 'phase',
+__all__ = ['read', 'applied_lines', 'still_unread', 'etb_done', 'Watch', 'open_watch', 'close_watch', 'flush', 'resolve', 'note_cast', 'phase',
            'after_step', 'attack', 'combat', 'human_phase', 'thing_of', 'matches', 'MAX_ROUNDS', 'MAX_PER_TRIGGER',
            'MAX_PER_TURN']

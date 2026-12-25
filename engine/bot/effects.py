@@ -5,7 +5,6 @@ acrescenta em `marks` as cartas envolvidas, para a tela mostrar com imagem. Quan
 mexe em carta de um humano, a carta e movida pelo bot (o registro diz quem moveu) e o humano
 pode ajustar a mao depois: a mesa continua manual.
 """
-import threading
 from dataclasses import replace
 
 from . import seats as S
@@ -18,22 +17,6 @@ from .view import count_value, filter_match, library_cards, read_table
 ZONE_AFTER = {'destroy': 'graveyard', 'exile': 'exile', 'bounce': 'hand', 'damage': 'graveyard'}
 VERB = {'destroy': 'destruiu', 'exile': 'exilou', 'bounce': 'devolveu para a mão', 'damage': 'matou'}
 BASIC_NAMES = ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes')
-
-
-# Permanentes cujo "When ~ enters" o aplicador ja fez nesta jogada (terreno jogado, carta que voltou do cemiterio):
-# triggers.py pergunta aqui para nao aplicar o mesmo gatilho outra vez.
-_entered = threading.local()
-
-
-def note_entered(game_id, card_id):
-    if getattr(_entered, 'ids', None) is None:
-        _entered.ids = {}
-    _entered.ids.setdefault(str(game_id), set()).add(str(card_id))
-
-
-def take_entered(game_id):
-    """Os ids anotados desde a ultima pergunta (e esquece deles)."""
-    return frozenset((getattr(_entered, 'ids', None) or {}).pop(str(game_id), ()))
 
 
 def fresh(game_id, seat):
@@ -462,7 +445,8 @@ class Applier:
                 mine['extra_land'] = int(mine.get('extra_land') or 0) + info.land_drops
             S.change_seat(self.game_id, self.seat, more)
         if info.etb:
-            note_entered(self.game_id, card.id)
+            from . import triggers
+            triggers.etb_done(self.game_id, card.id)      # CEREBRO: aplicado aqui, o gatilho nao repete
             inner = Applier(self.game_id, self.actor, self.brain, info.name, inner=self.inner)
             inner.self_id = card.id
             inner.run(info.etb, spell=False)
@@ -1922,5 +1906,5 @@ def fetch_lands(game_id, actor, effect, inner=False):
 
 
 __all__ = ['Applier', 'Choices', 'apply', 'base_value', 'remove_perm', 'change_life', 'fetch_lands', 'fresh',
-           'note_entered', 'take_entered', 'creature_type_choice', 'note_choice', 'static_land_drops', 'no_hand_limit', 'playable_lands',
+           'creature_type_choice', 'note_choice', 'static_land_drops', 'no_hand_limit', 'playable_lands',
            'BotActionFailed']

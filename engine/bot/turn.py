@@ -24,7 +24,7 @@ from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
-from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit, note_entered,
+from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit,
                       open_jails, playable_lands, static_land_drops)      # bot-cartas
 from .cards import COLOR_NAMES, X_MARK, with_x
 from .mana import Wallet, cast, empty_pool, pay_cost, plan_taps
@@ -314,7 +314,7 @@ class Turn:
         extra = {}
         if card.info.etb:
             # bot-cartas: terreno com efeito ao entrar ("When ~ enters, scry 1")
-            note_entered(self.game.id, card.id)         # triggers.py nao aplica o mesmo gatilho outra vez
+            triggers.etb_done(self.game.id, card.id)       # CEREBRO: aplicado aqui, o gatilho nao repete
             applier = Applier(self.game.id, self.actor, self.brain, card.name)
             applier.self_id = card.id
             applier.run(card.info.etb, spell=False)
@@ -515,7 +515,8 @@ class Turn:
                                          paid_text({'cost': data.get('paid')}), x_text(data.get('x')) + cast_note)
         if parts:
             text += ': ' + '; '.join(parts)
-        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line for line in info.unread if line]
+        unread = [line.replace(str(X_MARK), 'X') if info.x_count else line
+                  for line in triggers.still_unread(info) if line]      # CEREBRO: sem os gatilhos que ele aplica
         if unread and not info.is_land:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)

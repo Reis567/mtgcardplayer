@@ -567,6 +567,18 @@ class CounterTableTests(BotTableBase):
         self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='hand').count(), hand)   # -1 +1
         self.assertIn('a carta foi para a mão do dono; comprou 1 carta', self.countered()[1].display_text)
 
+    def test_a_anulacao_e_a_ultima_linha_e_a_carta_anulada_nao_entrou(self):
+        self.give(self.bot, counter_card('Counterspell'))
+        self.lands(self.bot, 3)
+        self.give(self.bot, real('Soul Warden'), 'battlefield')
+        self.give(self.bot, real('Rhystic Study'), 'battlefield')
+        wurm = self.give(self.me, real('Craw Wurm'))
+        self.assertEqual(self.cast(wurm), 'graveyard')
+        feed = self.public()['bot']['feed']
+        self.assertTrue(feed[0]['counter'], feed[:3])
+        self.assertEqual((feed[1]['card'], feed[1]['trigger']), ('Rhystic Study', {'applied': False}))
+        self.assertEqual(self.life(self.bot), 40)       # Soul Warden: a carta anulada nao chegou a entrar
+
     def test_medio_e_noob_nao_anulam(self):
         from .brains import brain_for
         for level in ('noob', 'medio'):
@@ -617,3 +629,50 @@ class CounterHoldTests(BotTableBase):
         free = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield', card__name='Forest',
                                          is_tapped=False).count()
         self.assertGreaterEqual(free, 2)
+
+
+class EtbOnceTests(BotTableBase):
+    """O "When ~ enters" de quem chega ao campo por efeito e aplicado uma vez so (effects.arrive ou o gatilho)."""
+    levels = ('medio',)
+
+    def test_criatura_reanimada_compra_uma_carta_so(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 2)
+        GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='graveyard',
+                                  card=real('Elvish Visionary'))
+        GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand', card=make_card(
+            'Reanimate', 'Sorcery', '{G}', 'Put target creature card from a graveyard onto the battlefield under your '
+            "control. You lose life equal to that card's mana value."))
+        GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand', card=make_card(
+            'Zombify', 'Sorcery', '{G}{G}', 'Return target creature card from your graveyard to the battlefield.'))
+        self.turn_of(self.bot)
+        before = GameObject.objects.filter(game=self.game, owner=self.bot, zone='library').count()
+        self.run_bot()
+        texts = self.texts(data__bot=True)
+        self.assertTrue(any('Elvish Visionary: comprou 1 carta' in text for text in texts), texts)
+        self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='library').count(), before - 2, texts)
+        self.assertFalse(GameAction.objects.filter(game=self.game, data__trigger__isnull=False).exists(), texts)
+
+    def test_terreno_com_efeito_ao_entrar_uma_vez(self):
+        self.clear(self.bot)
+        GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand', card=make_card(
+            'Radiant Fountain', 'Land', '', 'When this land enters, you gain 2 life.\n{T}: Add {C}.'))
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.life(self.bot), 42)
+
+    def test_efeito_lido_mas_sem_aplicador_nao_vira_gatilho_calado(self):
+        (ready,) = triggers.read('Carta de teste', 'Enchantment', 'Whenever an opponent casts a spell, counter target spell.')
+        self.assertEqual(ready.effects, ())
+
+    def test_o_que_o_bot_aplica_nao_aparece_como_texto_para_o_humano(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 5)
+        for name in ('Soul Warden', 'Sheoldred, the Apocalypse'):
+            GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand', card=real(name))
+        self.turn_of(self.bot)
+        self.run_bot()
+        unread = {row.data['card']: row.data.get('unread') or [] for row in GameAction.objects.filter(
+            game=self.game, action_type='cast_spell', data__bot=True)}
+        self.assertEqual(unread, {'Soul Warden': [],
+                                  'Sheoldred, the Apocalypse': ['Whenever an opponent draws a card, they lose 2 life.']})

@@ -14,7 +14,8 @@ Arquivos:
     brains.py   os quatro niveis (Noob, Medio, Bom, Hard): decisoes diferentes de verdade
     turn.py     o turno do bot, um passo por vez (o mesmo codigo roda ao vivo e na simulacao)
     fight.py    protocolo de combate: bot ataca humano, humano ataca bot, bot contra bot
-    instant.py  jogadas fora da propria vez (Bom e Hard): resposta a ataque, truque de combate, fim do turno alheio
+    triggers.py gatilhos das permanentes dos bots: o que a mesa percebe e o bot le inteiro, ele aplica
+    instant.py  jogadas fora da propria vez (Bom e Hard): anulacao, resposta a ataque, truque de combate, fim do turno alheio
     runner.py   ritmo ao vivo: uma tarefa por partida, pausa, forcar passar, retomada apos reinicio
     setup.py    cria a partida solo (perfis de sistema dos bots, assentos, mulligans)
     sim.py      partidas bot contra bot sem navegador, com conferencia de estado
@@ -37,18 +38,23 @@ MAX_BOTS = 3
 
 # O que o bot nao sabe fazer nesta versao (texto unico: tela de entrada e relatorio)
 LIMITS = (
-    'Não anula mágicas: a mesa não tem pilha, então não há como responder a uma mágica sua. Fora da vez dele só o '
-    'Bom e o Hard jogam, e só três coisas: remoção instantânea em resposta a um ataque contra ele (antes de bloquear), '
-    'truque de combate (+X/+X) quando muda a conta, e remoção instantânea no fim do turno de quem joga antes dele. '
-    'Noob e Médio só jogam na própria vez.',
+    # bot-cerebro (rodada 4): anulacao e gatilhos
+    'Anular: só o Bom e o Hard, só com anulação que eles leem inteira (Counterspell, Negate, Swan Song...) e mana aberta, '
+    'e só a carta que vai da sua mão ou da zona de comando para o campo. A mesa não tem pilha: a carta anulada sai do campo '
+    'na hora, e o Desfazer volta tudo. Não anula o que não pode ser anulado, nem habilidades. Dá para desligar no painel Bots.',
+    'Fora da vez dele só o Bom e o Hard jogam: anulação, remoção instantânea em resposta a um ataque contra ele (antes de '
+    'bloquear), truque de combate (+X/+X) quando muda a conta, e remoção, compra, vida ou fichas instantâneas no fim do turno '
+    'de quem joga antes dele.',
     'Habilidades ativadas: só as de efeito que ele lê inteiro e custo que ele sabe pagar (mana, virar, vida, tirar '
     'marcador, sacrificar ou exilar a própria carta, e uma parte a mais: sacrificar outra, descartar ou virar outra). Cada uma '
     'no máximo uma vez por turno, só no turno dele: bônus e "não pode ser bloqueada" antes do combate, o resto na segunda fase '
     'principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
-    'Não aplica gatilhos nem efeitos contínuos das próprias cartas além dos que lê com certeza '
-    '(entrar em campo com efeito simples, bônus de equipamento e aura, hino das criaturas dele, de um tipo ou de uma cor, terreno '
-    'a mais por turno, mão sem limite). O resto aparece no registro para você aplicar.',
+    'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
+    'combate): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
+    'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',
+    'Efeitos contínuos: só bônus de equipamento e aura, hino das criaturas dele, de um tipo ou de uma cor, terreno a mais por '
+    'turno e mão sem limite, quando ele lê com certeza.',
     # bot-cartas (rodada 4): o que ele faz pela metade nas permanentes
     'Terreno que entra desvirado se pagar vida ou revelar uma carta: ele nunca paga nem revela, então entra virado. '
     'Equipamento que dá proteção: ele conta só o +X/+X; a proteção aparece no registro para você respeitar. O tipo de '
@@ -58,7 +64,7 @@ LIMITS = (
     'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Nunca usa custo '
     'alternativo (conjurar sem pagar, convocar, escavar, reforço). Não joga cartas que não entende.',
     'Buscar no grimório, devolver do cemitério, vidência e lutar: ele escolhe por uma regra simples (terreno se falta '
-    'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra). Busca sem revelar não '
+    'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra, a não ser que a carta obrigue). Busca sem revelar não '
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
     'é sua. Reanimar e devolver à mão: só do cemitério dele.',
     'Olhar as cartas do topo e pegar, exilar até a permanente sair do campo, proliferar: ele faz. Quem ficou exilado assim volta '
