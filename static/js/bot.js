@@ -648,6 +648,7 @@ const BT = (function () {
                     ? `<button type="button" class="bt-btn is-attack is-kept" data-bt="attack" title="Voltar ao ataque que você estava montando">${UI.icon('sword')}<span>Atacar</span><b>${fight.chosen.size}</b></button>`
                     : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
             }
+            html += resultButton();
             if (stepMode && state.started) {
                 // passo a passo: no lugar de pausar/continuar, soltar uma jogada ou o turno inteiro do bot
                 if (active) {
@@ -667,6 +668,13 @@ const BT = (function () {
         html += playsButton();
         html += `<button type="button" class="bt-btn is-icon" data-bt="bots" title="Bots: níveis, ritmo e o que eles não fazem" aria-label="Bots">${UI.icon('robot')}</button>`;
         return html;
+    }
+
+    // O resumo do combate recolhido (D4)
+    function resultButton() {
+        if (!fight || fight.kind !== 'result' || !minimized) return '';
+        const left = deadHere().length;
+        return `<button type="button" class="bt-btn is-result${left ? ' is-todo' : ''}" data-bt="result" title="${left ? 'Criaturas suas que morreram no combate e ainda estão no campo' : 'Ver o resumo do último combate'}">${UI.icon(left ? 'skull' : 'sword')}<span>${left ? 'Mover as mortas' : 'Combate'}</span>${left ? `<b>${left}</b>` : ''}</button>`;
     }
 
     // "Jogadas": rever o que os bots fizeram, turno a turno. Com pendencia para mim, o botao chama.
@@ -715,7 +723,7 @@ const BT = (function () {
             dock.innerHTML = html;
         }
         // No celular a doca so aparece quando ha o que fazer com ela (o painel "Bots" fica no menu "...")
-        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"], .bt-btn.is-todo');
+        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"], [data-bt="result"], .bt-btn.is-todo');
         // (eliminado, no celular: o cartao "Voce foi eliminado" ja traz os mesmos botoes)
         dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || !!playsBox || humanOut());
     }
@@ -736,7 +744,8 @@ const BT = (function () {
         else if (act === 'close-game') soloClose();
         else if (act === 'attack') {
             openAttack();
-        } else if (act === 'block') openBlock(true);
+        } else if (act === 'result') restore();
+        else if (act === 'block') openBlock(true);
     }
 
     // ---------------------------------------------------------------- painel "Bots"
@@ -2004,12 +2013,24 @@ const BT = (function () {
     // Recolher o painel para olhar a mesa: o ataque do bot continua esperando, o meu fica montado.
     // Ao voltar, o painel reaparece no mesmo canto, com o que ja estava escolhido.
     function minimize() {
-        if (!fight || fight.kind === 'result') return;
+        if (!fight) return;
         minimized = true;
         if (fight.kind === 'block') dismissed = fight.combat.id;
         fight.root.hidden = true;
         fight.shade.hidden = true;
         paintDock();
+    }
+
+    // As minhas criaturas que morreram neste combate e continuam no campo (a mesa espera eu mandar)
+    function deadHere() {
+        if (!fight || fight.kind !== 'result' || IS_SPECTATOR) return [];
+        return (fight.last.dead_human || []).filter(item => Number(item.seat) === mySeat && cardById(item.id) && !fight.moved.has(item.id));
+    }
+
+    // D4: o resumo do combate nao atrapalha o jogo. Quando a vez volta para mim (ou quando eu jogo com ele aberto)
+    // ele se recolhe num botao da doca, que diz quantas criaturas ainda faltam mover.
+    function tuckResult() {
+        if (fight && fight.kind === 'result' && !minimized) minimize();
     }
 
     function restore() {
@@ -2606,7 +2627,10 @@ const BT = (function () {
 
     function openResult(last, byHand) {
         if (!last || !last.id) return;
-        if (fight && fight.kind === 'result' && fight.last.id === last.id) return;
+        if (fight && fight.kind === 'result' && fight.last.id === last.id) {
+            if (byHand) { fight.byHand = true; restore(); }   // pedido pelo painel Jogadas com ele recolhido na doca
+            return;
+        }
         markLast(last.id);
         const waiting = pendingBlock();
         openFight('result', { last, byHand: !!byHand, moved: new Set(), waiting: waiting ? waiting.id : '' });
@@ -3273,7 +3297,12 @@ const BT = (function () {
         if (feedBox && feedBox.children.length) placeTicker(null);
         // Ataque novo com o resumo do anterior ainda aberto: o resumo sai, senao o bot espera os bloqueios e parece travado
         const asked = pendingBlock();
-        if (asked && fight && fight.kind === 'result' && asked.id !== fight.waiting && asked.id !== dismissed) closeFight(true);
+        if (asked && fight && fight.kind === 'result' && (minimized || asked.id !== fight.waiting) && asked.id !== dismissed) closeFight(true);
+        if (fight && fight.kind === 'result' && !fight.byHand) {
+            // D4: a vez voltou para mim com o resumo aberto: ele sai da frente da mao; recolhido e sem nada a mover, some no fim da vez
+            if (isMyTurn() && Number(fight.last.turn) !== Number(gameState.turn_number) && !fight.tucked) { fight.tucked = true; tuckResult(); }
+            else if (minimized && !isMyTurn() && !deadHere().length) closeFight(true);
+        }
         if (!fight && asked) openBlock(false);
         if (!pendingBlock()) dismissed = '';
         paintRecap();
@@ -3360,11 +3389,17 @@ const BT = (function () {
             if (playsBox) closePlays();
             else if (recapBox) closeRecap();
             else if (botsBox) closeBots();
+            else if (!fight || minimized) return;
             else if (fight.kind !== 'result') minimize();
             else closeFight();
             return;
         }
         if (!fight || minimized || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab') return;
+        // D4: o resumo so informa. As teclas da mesa continuam valendo com ele aberto (e jogar o recolhe)
+        if (fight.kind === 'result' && e.key !== 'Enter') {
+            if (/^[dnp]$/i.test(e.key) && !field) setTimeout(tuckResult, 0);
+            return;
+        }
         e.stopPropagation();
         if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button, input, textarea, select'))) {
             e.preventDefault();
@@ -3375,6 +3410,8 @@ const BT = (function () {
     }, true);
 
     document.addEventListener('mousedown', function (e) {
+        // D4: pegar uma carta da mao com o resumo do combate aberto: ele se recolhe na doca
+        if (fight && fight.kind === 'result' && !minimized && !sheetMode() && e.target.closest('#myHand .card')) tuckResult();
         // jogar (clicar na mesa ou na mao) fecha o quadro da rodada sozinho
         if (recapBox && !sheetMode() && !recapBox.root.contains(e.target) && !e.target.closest('#btDock, .cf-dialog')) closeRecap();
         if (botsBox && !sheetMode() && !botsBox.root.contains(e.target) && !e.target.closest('#btDock, .cf-dialog')) closeBots();
