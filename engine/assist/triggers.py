@@ -139,6 +139,8 @@ def _word_allows(word, thing):
         return not (thing.get('colors') or '')
     if low == 'multicolored':
         return len(thing.get('colors') or '') > 1
+    if word.startswith('non-') and word[4:5].isupper():      # "non-Gnome creature"
+        return word[4:] not in thing.get('subtypes', ())
     # Subtipo ("Dragon", "Elf", "Equipment"), no singular
     return word in thing.get('subtypes', ())
 
@@ -157,6 +159,9 @@ def read_filter(phrase):
         words = []
         for word in chunk.split():
             if word in ('a', 'an'):
+                continue
+            if word.startswith('non-') and word[4:5].isupper():
+                words.append(word)
                 continue
             if word[0].isupper():
                 words.append(word[:-1] if word.endswith('s') and len(word) > 3 and not word.endswith('ss') else word)
@@ -453,6 +458,22 @@ def _attacks_me_many(match):
     return [{'event': ATTACKED, 'scope': YOU, 'once': True, 'check': True, 'note': 'só se atacou com essa quantidade de criaturas'}]
 
 
+@_rule(r'Whenever you attack with one or more (non-[A-Z][a-z]+ creatures|[A-Z][a-z]+)')
+def _you_attack_kind(match):
+    flt = read_filter(match.group(1))
+    return [] if flt is None else [{'event': ATTACKS, 'scope': YOU, 'filter': flt, 'once': True}]
+
+
+@_rule(r'Whenever you cast a spell from exile')
+def _cast_from_exile(match):
+    return [{'event': CAST, 'scope': YOU, 'zone': 'exile'}]
+
+
+@_rule(r'When you play another land')
+def _another_land(match):
+    return [{'event': ENTERS, 'scope': YOU, 'zone': 'hand', 'filter': Filter(alternatives=(('land',),), another=True)}]
+
+
 @_rule(r'Whenever you attack(?: with one or more creatures)?')
 def _you_attack(match):
     return [{'event': ATTACKS, 'scope': YOU, 'filter': Filter(alternatives=(('creature',),)), 'once': True}]
@@ -706,6 +727,12 @@ def _split_two(body):
     return match.group(2)[:1].upper() + match.group(2)[1:], _TWO_FIRST[match.group(1)]
 
 
+def _same_words(body):
+    """A condicao com as palavras que as regras conhecem: "creatures your opponents control" = "an opponent controls"."""
+    head, comma, rest = body.partition(', ')
+    return re.sub(r' your opponents control\b', ' an opponent controls', head) + comma + rest
+
+
 def read_triggers(name, type_line, oracle_text):
     """Gatilhos da face que a mesa sabe acompanhar. Devolve tupla de Trigger."""
     return tuple(item for item in every_trigger(name, type_line, oracle_text) if not item.level)
@@ -726,7 +753,7 @@ def every_trigger(name, type_line, oracle_text):
             continue
         if line.chapters or line.level or (line.gated and not level):
             continue   # capitulo de Saga e do modulo de marcadores; carta de nivel a mesa nao confere
-        body, also = _split_two(line.body)
+        body, also = _split_two(_same_words(line.body))
         if '"' in body.split(', ')[0]:
             continue
         for pattern, build in _RULES:

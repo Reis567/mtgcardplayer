@@ -448,6 +448,20 @@ CARDS = {
         "As this enchantment enters, choose a creature type.\nWhenever a nontoken creature you control of the chosen type enters, create a token that's a copy of that creature. That token gains haste. Exile it at the beginning of the next end step.", ''),
     'Regisaur Alpha': ('Creature \u2014 Dinosaur',
         'Other Dinosaurs you control have haste.\nWhen this creature enters, create a 3/3 green Dinosaur creature token with trample.', ''),
+    'Ivy Lane Denizen': ('Creature \u2014 Elf Warrior',
+        'Whenever another green creature you control enters, put a +1/+1 counter on target creature.', ''),
+    'Midnight Reaper': ('Creature \u2014 Zombie Knight',
+        'Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.', ''),
+    'Amulet of Vigor': ('Artifact',
+        'Whenever a permanent you control enters tapped, untap it.', ''),
+    'Anim Pakal, Thousandth Moon': ('Legendary Creature \u2014 Human Soldier',
+        'Whenever you attack with one or more non-Gnome creatures, put a +1/+1 counter on Anim Pakal, then create X 1/1 colorless Gnome artifact creature tokens that are tapped and attacking, where X is the number of +1/+1 counters on Anim Pakal.', ''),
+    'Nalfeshnee': ('Creature \u2014 Beast Demon',
+        'Flying\nWhenever you cast a spell from exile, copy it. You may choose new targets for the copy. If it\'s a permanent spell, the copy gains haste and "At the beginning of the end step, sacrifice this permanent." (A copy of a permanent spell becomes a token.)', ''),
+    'City of Traitors': ('Land',
+        'When you play another land, sacrifice this land.\n{T}: Add {C}{C}.', ''),
+    'Kambal, Profiteering Mayor': ('Legendary Creature \u2014 Human Advisor',
+        "Whenever one or more tokens your opponents control enter, for each of them, create a tapped token that's a copy of it. This ability triggers only once each turn.\nWhenever one or more tokens you control enter, each opponent loses 1 life and you gain 1 life.", ''),
 }
 
 
@@ -1436,6 +1450,24 @@ class MoreTriggerReadingTests(SimpleTestCase):
         self.assertTrue(triggers('Fynn, the Fangbearer')[0].check)                # "with deathtouch": o jogador confere
         self.assertEqual(self.events('Witch-king of Angmar')[0], T.HIT_ME)
         self.assertIn('exilada', triggers("Kaya's Ghostform")[0].notes[-1])
+
+    def test_menos_um_tipo_do_exilio_e_outro_terreno(self):
+        (pakal,) = triggers('Anim Pakal, Thousandth Moon')
+        self.assertEqual((pakal.event, pakal.once), (T.ATTACKS, True))
+        self.assertTrue(pakal.filter.allows(T.describe_thing('Creature \u2014 Human Soldier')))
+        self.assertFalse(pakal.filter.allows(T.describe_thing('Artifact Creature \u2014 Gnome')))
+        me = {'id': 'x', 'seat': 0, 'host': None}
+        (fish,) = triggers('Nalfeshnee')
+        cast = {'kind': 'cast', 'seat': 0, 'id': 'y', 'from': 'exile', 'thing': T.describe_thing('Sorcery')}
+        self.assertTrue(T.match(fish, cast, me))
+        self.assertFalse(T.match(fish, dict(cast, **{'from': 'hand'}), me))
+        (city,) = triggers('City of Traitors')
+        land = {'kind': 'enters', 'seat': 0, 'id': 'y', 'from': 'hand', 'thing': T.describe_thing('Land')}
+        self.assertTrue(T.match(city, land, me))
+        self.assertFalse(T.match(city, dict(land, id='x'), me))              # ela mesma entrando
+        self.assertFalse(T.match(city, dict(land, **{'from': ''}), me))      # posta no campo, nao jogada
+        self.assertEqual([(item.event, item.scope) for item in triggers('Kambal, Profiteering Mayor')],
+                         [(T.ENTERS, T.OPPONENTS), (T.ENTERS, T.YOU)])
 
     def test_gatilho_de_nivel_de_classe_fica_fora_de_read_triggers(self):
         self.assertEqual([item for item in triggers('Wizard Class')], [])
