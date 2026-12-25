@@ -165,11 +165,15 @@
         .live-row { flex-wrap: wrap; padding: 14px 16px; }
         .live-main { flex: 1 1 100%; gap: 12px; }
         .live-row .avatar-stack { display: none; }
-        .live-actions { flex: 1 1 100%; }
-        .live-actions > .btn:not(.btn-icon), .live-actions > form { flex: 1 1 auto; min-width: 0; }   /* PAGINAS: pelo conteudo, "Encerrar partida" nao cabia na metade */
+        /* PAGINAS: tres acoes nao cabem numa fileira de 390: em cima o resumo e o botao de voltar
+           (que ocupa o resto), embaixo "Encerrar" e "Apagar" lado a lado, com o texto inteiro */
+        .live-actions { flex: 1 1 100%; flex-wrap: wrap; }
+        .live-actions > .btn:not(.btn-icon) { flex: 1 1 60%; min-width: 0; }
+        .live-actions > form { flex: 1 1 40%; min-width: 0; }
         .live-actions form .btn { width: 100%; }
         .live-more { padding: 10px 16px; }
         .live-long { display: none; }
+        .live-actions form .live-long { display: inline; }
         .block-actions .btn { flex: 1; }
         .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
         .tool { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 2px 14px; padding: 14px; align-items: center; }
@@ -199,6 +203,7 @@
                 <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
                 <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Voltar<span class="live-long"> para a partida</span></span></a>
                 {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' %}
+                {% include 'game/_delete_form.html' with game_id=seat.game_id next='/lobby/' mode=seat.delete_mode kind=seat.game.kind %}
             </div>
         </div>
         {% endfor %}
@@ -223,6 +228,7 @@
                 <a href="{% url 'game_summary' seat.game_id %}" class="btn btn-quiet btn-sm btn-icon" title="Resumo da partida" aria-label="Resumo da partida">{% icon 'chart-bar' %}</a>
                 <a href="/game/{{ seat.game_id }}/" class="btn btn-success btn-sm">{% icon 'play' %} <span>Continuar<span class="live-long"> contra a máquina</span></span></a>
                 {% include 'game/_close_form.html' with game_id=seat.game_id next='/lobby/' kind='solo' %}
+                {% include 'game/_delete_form.html' with game_id=seat.game_id next='/lobby/' mode=seat.delete_mode kind='solo' %}
             </div>
         </div>
         {% endfor %}

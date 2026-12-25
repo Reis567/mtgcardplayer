@@ -3476,6 +3476,13 @@
                 case 'game_closed':
                     showClosedNotice(data.by || '');
                     break;
+                case 'game_deleted':
+                    // PAGINAS: a partida foi apagada pelo inicio: nao ha o que reconectar
+                    NET.fatal = { code: 'not_found', message: 'Esta partida foi apagada.' };
+                    NET.online = false;
+                    clearTimeout(reconnectTimer);
+                    showDeletedNotice(data.by || '');
+                    break;
                 case 'presence':
                     // Conexão de cada assento (no ar, latencia, ha quanto tempo caiu) e o que cada
                     // um silenciou ou esta olhando
@@ -8919,6 +8926,23 @@
                 <div class="co-actions"><a href="/game/${gameId}/resumo/">Ver o resumo da partida</a><button type="button" onclick="location.href='/'">Voltar ao início</button><button type="button" data-stay>Continuar olhando a mesa</button></div>`;
             box.querySelector('p').textContent = by ? `${by} encerrou a partida para todos.` : 'Esta partida foi encerrada sem vencedor.';
             box.querySelector('[data-stay]').addEventListener('click', () => box.remove());
+            document.body.appendChild(box);
+        }
+
+        // PAGINAS: a partida foi apagada (botao "Apagar partida" do inicio) com esta mesa aberta.
+        // Tela inteira, sem "continuar olhando": nao sobrou partida nem resumo para abrir.
+        function showDeletedNotice(by) {
+            if (document.getElementById('deletedOverlay')) return;
+            document.querySelectorAll('.closed-overlay').forEach(el => el.remove());
+            const box = document.createElement('div');
+            box.className = 'closed-overlay';
+            box.id = 'deletedOverlay';
+            box.style.background = 'rgb(10, 12, 12)';
+            box.innerHTML = `${UI.icon('trash')}<h3>Partida apagada</h3><p></p><p>Ela não existe mais: não foi para o histórico nem para os números de ninguém.</p>
+                <div class="co-actions"><a href="/lobby/">Voltar ao início</a></div>`;
+            box.querySelector('p').textContent = by ? `${by} apagou esta partida.` : 'Esta partida foi apagada.';
+            const banner = document.getElementById('netBanner');
+            if (banner) banner.style.display = 'none';   // a tela ja diz tudo: sem a faixa de conexao por cima
             document.body.appendChild(box);
         }
 

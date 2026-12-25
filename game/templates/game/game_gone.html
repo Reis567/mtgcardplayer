@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{# PAGINAS: mesa, resumo ou replay de uma partida que nao existe mais #}
+{% block title %}Essa partida não existe mais - New XMagé{% endblock %}
+
+{% block content %}
+<main class="page" id="gameGone">
+    <section class="panel" style="max-width: 640px; margin: 48px auto; text-align: center; padding: 36px 24px">
+        <div style="color: var(--brass-hi)">{% icon 'trash' 'icon-xl' %}</div>
+        <h1 style="margin: 12px 0 8px">Essa partida não existe mais</h1>
+        <p class="muted" style="margin: 0 auto 6px; max-width: 46ch">Ela foi apagada por quem jogava nela, ou era uma partida de teste ou contra a máquina que já passou do prazo de guarda.</p>
+        <p class="muted" style="margin: 0 auto; max-width: 46ch">Partida apagada não entra no histórico nem nos números de ninguém.</p>
+        <div class="row row-wrap" style="justify-content: center; gap: 10px; margin-top: 24px">
+            <a href="/lobby/" class="btn btn-primary">{% icon 'sword' %} Voltar às mesas</a>
+            {% if player %}<a href="/perfis/{{ player.slug }}/" class="btn btn-ghost">{% icon 'user' %} Ver o meu histórico</a>{% endif %}
+        </div>
+    </section>
+</main>
+{% endblock %}

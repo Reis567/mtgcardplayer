@@ -4995,6 +4995,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # Vem daqui (acao close_game) ou da pagina que encerra partidas pela lista
         await self.send_json({'type': 'game_closed', 'by': event.get('by', '')})
 
+    async def game_deleted(self, event):
+        # PAGINAS: a partida foi apagada de vez pelo inicio (game.history.delete_now). A mesa
+        # aberta mostra a tela que explica e para de reconectar; a conexao fecha aqui.
+        try:
+            await self.send_json({'type': 'game_deleted', 'by': event.get('by', '')})
+            await self.close(code=FATAL_CLOSE_CODES['not_found'])
+        except Exception:
+            pass   # a conexao ja tinha caido
+
     async def hand_revealed(self, event):
         if self.watcher or self.seat is None:   # PENDENCIAS: mao mostrada a mesa nao vai para quem assiste
             return
