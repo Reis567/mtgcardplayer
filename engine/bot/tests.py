@@ -1303,6 +1303,40 @@ class CombatProtocolTests(BotTableBase):
         self.assertEqual(self.life(self.me), 40)
         self.assertEqual(self.state()['combat']['id'], combat['id'])
 
+    def test_desfazer_o_bloqueio_vale_mesmo_depois_de_o_bot_seguir_jogando(self):
+        # BOT-11: o bot termina o turno logo depois do combate; o "Desfazer" do resumo ainda volta o combate
+        self.bot_swings('Craw Wurm')
+        self.run_bot()
+        combat = self.state()['combat']
+        turn_before = self.fresh_game().turn_number
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+        self.assertEqual(self.life(self.me), 34)
+        self.run_bot()
+        game = self.fresh_game()
+        self.assertEqual(game.active_player_seat, self.me.seat_position)      # o bot ja passou o turno
+        self.assertGreater(game.turn_number, turn_before)
+        undone = self.act(self.me, 'undo')
+        self.assertTrue(undone['success'], undone)
+        self.assertEqual(self.life(self.me), 40)
+        game = self.fresh_game()
+        self.assertEqual((game.active_player_seat, game.turn_number), (self.bot.seat_position, turn_before))
+        self.assertEqual(self.state()['combat']['id'], combat['id'])
+        # O ataque volta a esperar o bloqueio, e a partida segue dali
+        self.assertEqual(self.run_bot(), ['idle'])
+        self.assertEqual(self.life(self.me), 40)
+        self.assertTrue(self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})['success'])
+        self.assertEqual(self.life(self.me), 34)
+
+    def test_jogada_comum_do_humano_nao_se_desfaz_por_cima_das_do_bot(self):
+        self.turn_of(self.me)
+        self.assertTrue(self.act(self.me, 'change_life', {'target_seat': 0, 'delta': -1})['success'])
+        self.assertTrue(self.act(self.me, 'next_turn')['success'])
+        self.run_bot()
+        self.assertEqual(self.fresh_game().active_player_seat, self.me.seat_position)
+        refused = self.act(self.me, 'undo')
+        self.assertFalse(refused['success'])
+        self.assertIn('não foi sua', refused['error'])
+
     def test_humano_ataca_e_o_bot_bloqueia_conforme_o_nivel(self):
         self.clear(self.bot)
         self.clear(self.me)

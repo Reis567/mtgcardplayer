@@ -857,6 +857,33 @@ def bot_recent_actions(game, table, rows):
         return rows
 
 
+BOT_UNDO_THROUGH = ('bot_block', 'bot_attack', 'bot_bury')
+
+
+def bot_undo_skip(game_id, stack, seat):
+    """BOT: contra a maquina, o bot segue jogando logo depois do combate e a ultima jogada da mesa passa
+    a ser dele. Devolve quantas entradas do topo da pilha sao de bots quando logo abaixo delas esta um
+    combate deste assento (bloqueio, ataque, mover as mortas): o desfazer do humano volta tudo junto."""
+    try:
+        from game.models import Game
+        table = Game.objects.filter(id=game_id).values_list('table_state', flat=True).first() or {}
+        bots = {int(key) for key in ((table.get('bot') or {}).get('seats') or {})}
+        if not bots or seat in bots:
+            return 0
+        count = 0
+        for entry in reversed(stack):
+            if entry['seat'] not in bots:
+                break
+            count += 1
+        if 0 < count < len(stack):
+            mine = stack[-1 - count]
+            if mine['seat'] == seat and mine['action'] in BOT_UNDO_THROUGH:
+                return count
+    except Exception:
+        log.exception('falha ao olhar a pilha de desfazer da partida %s', game_id)
+    return 0
+
+
 def bot_end_of_turn(game):
     """BOT: o turno de alguem vai acabar: o bot que joga em seguida pode usar uma instantanea (so Bom e Hard)."""
     try:
@@ -1859,6 +1886,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         if not stack:
             return {'success': False, 'error': 'Não há jogada para desfazer.'}
         entry = stack[-1]
+        # BOT: o combate com o bot se desfaz mesmo depois de o bot ter seguido jogando
+        bot_skipped = bot_undo_skip(self.game_id, stack, self.seat)
+        if bot_skipped:
+            entry = stack[-1 - bot_skipped]
         if entry['seat'] != self.seat:
             return {'success': False, 'error': 'A última jogada da mesa não foi sua.'}
         # REPLAY: partida encerrada a mao (sem vencedor) nao aceita desfazer, como nao aceita jogada
@@ -1899,6 +1930,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 table['bot'] = {**bot_old, **{k: bot_now[k] for k in BOT_KEPT_ON_UNDO if k in bot_now}}
                 game.table_state = table
                 game.save(update_fields=['table_state'])
+        if bot_skipped:
+            del stack[-bot_skipped:]   # BOT: as jogadas dos bots que voltaram junto
         stack.pop()
         game_player = GamePlayer.objects.select_related('player').filter(game=game, seat_position=self.seat).first()
         GameAction.objects.create(
