@@ -491,6 +491,75 @@ def _sentence(text, source):
     return out
 
 
+# bot-cartas: hino que so da palavras ("Creatures you control with ... have trample", "As long as ..., ~ has flying")
+_WORDS_ONLY = re.compile(r"^(?P<who>.+?) (?:ha(?:s|ve) (?P<words>[a-z][a-z, ]*)|(?P<free>can't be blocked)|(?P<wall>can't block))$")
+
+
+def _only_words(text, source):
+    """Frase que so da palavras-chave de combate, lida inteira -> Grant, ou None (a palavra que a mesa nao conhece recusa)."""
+    when = ()
+    match = re.match(r'^As long as (.+?), (.+)$', text)
+    if match:
+        when, text = parse_when(match.group(1)), match.group(2)
+        if re.match(r'^~ ', match.group(1)):
+            text = re.sub(r'^it (?=has )', '~ ', text)
+    else:
+        match = re.match(r'^During your turn, (.+)$', text) or re.match(r'^(.+) during your turn$', text)
+        if match:
+            when, text = (('my_turn',),), match.group(1)
+        else:
+            match = re.match(r'^(.+) as long as ([^"]+)$', text)
+            if match:
+                when, text = parse_when(match.group(2)), match.group(1)
+    match = _WORDS_ONLY.match(text) if when is not None else None
+    if not match:
+        return None
+    if match.group('words'):
+        words = tuple(part.strip() for part in re.split(r', and |, | and ', match.group('words')) if part.strip())
+        if not words or any(word not in KEYWORDS or word == 'ward' for word in words):
+            return None
+    else:
+        words = ('unblockable',) if match.group('free') else ('cant_block',)
+    subject = _subject(match.group('who'))
+    if subject is None or subject[0] == 'attach' and not when:
+        return None                 # equipamento e aura sem condicao: cards.py ja le
+    return Grant(subject[0], groups=subject[1], when=when, keywords=words, text=source)
+
+
+_CLEAN_TAIL = re.compile(r"(?: and|,) (?:(?:has|have) (?P<words>[a-z, ]+)|can't be blocked|can't block|attacks? each combat if able)$")
+
+
+_NOT_A_TYPE = re.compile(r'(?:(?:un)?tapped|equipped|enchanted|blocking|modified|goaded|fortified|hosted|premium|suspected|'
+                         r'face-\w+|non\w+|\w+-bordered)$', re.I)
+
+
+def applied_line(name, type_line, line):
+    """Esta linha inteira ja vale na mesa (poder, resistencia, palavras de combate)? Com qualquer sobra, nao."""
+    found = read(name, type_line, line)
+    if not found.grants or any(grant.unread or grant.lose or grant.base for grant in found.grants):
+        return False
+    # "Equipped creatures", "Nonblack creatures": o leitor guarda como se fosse um tipo, e na mesa nao vale
+    if any(check[0] == 'sub' and any(_NOT_A_TYPE.match(word) for word in check[1])
+           for grant in found.grants for group in grant.groups for option in group.match.options for check in option):
+        return False
+    pieces = _split(line.rstrip('.'))
+    if len(pieces) != 1 or '"' in line or len(_clauses(pieces[0])) != 1 or 'attacks' in line:
+        return False
+    if all(not grant.sized for grant in found.grants):
+        return True
+    text = re.sub(r'^As long as .+?, ', '', pieces[0])
+    text = re.sub(r' as long as [^"]+$| during your turn$', '', re.sub(r'^During your turn, ', '', text))
+    rest = re.sub(r"^.+? gets? [+-][\dX]+/[+-][\dX]+", '', text)
+    rest = re.sub(r"(?: for each |, where X is )(?:(?! and (?:has|have|can't)\b).)+", '', rest)
+    if not rest:
+        return True
+    tail = _CLEAN_TAIL.fullmatch(rest)
+    if not tail:
+        return False
+    return not tail.group('words') or all(part.strip() in KEYWORDS and part.strip() != 'ward'
+                                          for part in re.split(r', and |, | and ', tail.group('words')) if part.strip())
+
+
 def _unread(text, source, scope=None):
     low = text.lower()
     if scope is None:
@@ -579,6 +648,9 @@ def _read(name, type_line, oracle_text):
                 r'\b(?:equipped|enchanted) creature (?:has|gets)|\bcreatures? you control ha(?:s|ve)\b', sentence, re.I) \
                 and not re.search(r'\bcreates?\b', quoted) and not re.search(r'"(?:When|Whenever|At |[^"]*: )', sentence)
             if not touches and not in_quotes:
+                words = None if line.gated or line.raw.startswith('\u2022') or '"' in sentence else _only_words(sentence, line.raw)
+                if words is not None:
+                    grants.append(words)
                 continue
             if line.gated or line.raw.startswith('\u2022') or in_quotes:
                 grants.append(_unread(sentence, line.raw))

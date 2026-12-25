@@ -37,6 +37,7 @@ from engine.assist import triggers as T
 from engine.assist.reader import front_types, lines as oracle_lines
 
 from . import cards as C
+from . import phrases
 from . import seats as S
 from .view import bot_state
 
@@ -67,15 +68,13 @@ _OWN_RULES = (
 # assistentes acrescentar fica de fora ate ser tratado aqui (nunca e aplicado por engano).
 _KNOWN_EVENTS = frozenset([
     T.PHASE, T.ENTERS_SELF, T.ENTERS, T.CAST, T.DRAW, T.ATTACKS_SELF, T.ATTACKS, T.ATTACKED, T.ATTACHED_ATTACKS,
-    T.ATTACHED_DIES, T.DIES_SELF, T.DIES, T.LEAVES_SELF, T.GRAVE_SELF, T.GAIN_LIFE])
+    T.ATTACHED_DIES, T.DIES_SELF, T.DIES, T.LEAVES_SELF, T.GRAVE_SELF, T.GAIN_LIFE, T.LOSE_LIFE, T.DISCARD, T.COUNTERS_SELF, T.COUNTERS,
+    T.SACRIFICE, T.LEAVES, T.GRAVE, T.CREATED, T.HIT_SELF, T.HIT_ATTACHED, T.HIT, T.HIT_ME])
 # "put a +1/+1 counter on it": nestes acontecimentos "it" e a propria permanente...
-_IT_SELF = frozenset([T.ENTERS_SELF, T.ATTACKS_SELF, T.PHASE, T.GAIN_LIFE, T.DRAW, COMBAT_DAMAGE, DEALT_DAMAGE])
+_IT_SELF = frozenset([T.ENTERS_SELF, T.ATTACKS_SELF, T.PHASE, T.GAIN_LIFE, T.DRAW, T.COUNTERS_SELF, T.HIT_SELF, COMBAT_DAMAGE, DEALT_DAMAGE])
 # ...e nestes e a carta do acontecimento (a que entrou, a que atacou, a que causou o dano)
-_IT_SUBJECT = frozenset([T.ENTERS, T.ATTACKS, COMBAT_DAMAGE_ANY])
-_ON_IT = re.compile(r'\bon it$', re.I)
-_MAY = re.compile(r'^you may (.+)$', re.I)
+_IT_SUBJECT = frozenset([T.ENTERS, T.ATTACKS, T.CREATED, T.COUNTERS, T.HIT, T.ATTACHED_ATTACKS, T.HIT_ATTACHED, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST])
 _PLAIN_ETB = re.compile(r'^When ~ enters(?: the battlefield)?, ')
-_ONCE_A_TURN = re.compile(r'^This ability triggers only once (?:each|per) turn$', re.I)
 # A parte da condicao que read_triggers marca como "a mesa nao confere" e o bot confere pela carta do acontecimento
 _QUALIFIER = re.compile(r' with (power|toughness) (\d+) or (greater|less) (?:enters|attacks)$')
 
@@ -130,6 +129,18 @@ def _qualifier(trigger):
     return (found.group(1), int(found.group(2)), found.group(3))
 
 
+# O que cada acontecimento oferece ao texto do efeito (phrases.context)
+_HAS_PLAYER = frozenset([T.DRAW, T.CAST, T.LOSE_LIFE, T.DISCARD, T.HIT_SELF, T.HIT_ATTACHED, T.HIT, COMBAT_DAMAGE, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST])
+# ...e de quem e a carta do acontecimento ("its controller"; "that player" quando ela e de um oponente)
+_HAS_CONTROLLER = frozenset([T.DIES, T.ENTERS, T.GRAVE, T.LEAVES, T.SACRIFICE, T.CREATED])
+_HAS_AMOUNT = frozenset([T.GAIN_LIFE, T.LOSE_LIFE, T.HIT_SELF, T.HIT_ATTACHED, COMBAT_DAMAGE, COMBAT_DAMAGE_HOST, DEALT_DAMAGE])
+_HAS_DEFENDER = frozenset([T.ATTACKS_SELF, T.ATTACKS, T.ATTACHED_ATTACKS])
+_GONE_SELF = frozenset([T.DIES_SELF, T.GRAVE_SELF])
+# Mana que se perde quando a etapa acaba: so vale gerar nos gatilhos das fases principais e do que acontece nelas
+_MANA_TIMES = frozenset([T.ENTERS_SELF, T.ENTERS, T.CAST])
+_NEEDS_SELF = frozenset(['mark', 'boost', 'counters', 'untap', 'tap', 'double', 'explore', 'connive', 'transform', 'fight', 'adapt', 'clone'])
+
+
 def _read_effect(trigger):
     """(efeitos, opcional, em quem cai o "it", motivo de nao aplicar, limite por turno, condicao a mais)."""
     from .effects import Applier
@@ -138,60 +149,68 @@ def _read_effect(trigger):
         qualifier = _qualifier(trigger)
         if qualifier is None:
             return (), False, '', 'a condição tem uma parte que a mesa não confere', 0, ()
-    sentences = C._sentences(trigger.effect_text)
-    turn_limit = 0
-    if len(sentences) > 1 and _ONCE_A_TURN.match(sentences[-1]):
-        sentences, turn_limit = sentences[:-1], 1
-    if not sentences:
-        return (), False, '', 'sem efeito lido', 0, ()
-    optional = False
-    tries = [sentences]
-    may = _MAY.match(sentences[0])
-    if may:
-        optional = True
-        # "you may draw a card" / "you may gain 1 life": a frase sem o "you may", com e sem o sujeito
-        tries = [[may.group(1)] + sentences[1:], ['you ' + may.group(1)] + sentences[1:]]
-    effects = []
-    for sentences in tries:
-        effects, unread = C.parse_sentences(sentences)
-        if effects and not unread:
-            break
-        effects = []
+    event = trigger.event
+    subject = 'self' if event in _IT_SELF or event in _GONE_SELF else 'other' if event in _IT_SUBJECT and not trigger.once else ''
+    each_other = event == T.PHASE and trigger.scope != T.YOU
+    told = phrases.tell(trigger.effect_text, modes=[mode[0] for mode in trigger.modes], subject=subject,
+                        player=event in _HAS_PLAYER and not trigger.once or each_other or event in _HAS_CONTROLLER and trigger.scope != T.YOU and not trigger.once,
+                        controller=event in _HAS_CONTROLLER and not trigger.once, defending=event in _HAS_DEFENDER and not trigger.once,
+                        amount=event in _HAS_AMOUNT and not trigger.once, gone=event in _GONE_SELF)
+    effects = told.effects
     if not effects:
-        return (), optional, '', 'efeito que o bot não lê inteiro', 0, ()
-    it = ''
-    for position, sentence in enumerate(sentences):
-        if not _ON_IT.search(sentence):
-            continue
-        # "it" depois de uma frase com alvo pode ser o alvo: nao se sabe
-        if any(re.search(r'\btarget\b', earlier, re.I) for earlier in sentences[:position]):
-            return (), optional, '', '"it" que o bot não sabe a quem se refere', 0, ()
-        if trigger.event in _IT_SELF:
-            it = 'self'
-        elif trigger.event in _IT_SUBJECT and not trigger.once:
-            it = 'subject'
-        else:
-            return (), optional, '', '"it" que o bot não sabe a quem se refere', 0, ()
-    if any(getattr(Applier, 'do_' + effect.kind, None) is None for effect in effects):
-        return (), optional, '', 'efeito que o bot lê, mas não aplica num gatilho', 0, ()
-    if it == 'subject' and any(effect.kind in ('sacrifice', 'exile_self', 'shuffle_self') for effect in effects):
-        return (), optional, '', 'o efeito mexe em duas cartas diferentes', 0, ()
-    if optional:
-        effects = [replace(effect, optional=True) for effect in effects]
-    return tuple(effects), optional, it, '', turn_limit, qualifier
+        return (), told.optional, '', 'efeito que o bot não lê inteiro', 0, ()
+    if any(getattr(Applier, 'do_' + effect.kind, None) is None and not effect.cost for effect in _flat(effects)):
+        return (), told.optional, '', 'efeito que o bot lê, mas não aplica num gatilho', 0, ()
+    it = subject if told.uses else ''
+    if it == 'other':
+        it = 'subject'
+        if any(effect.kind == 'shuffle_self' for effect in _flat(effects)):
+            return (), told.optional, '', 'o efeito mexe em duas cartas diferentes', 0, ()
+    if event in _GONE_SELF and any(effect.kind in _NEEDS_SELF and effect.on == 'self' and not effect.about for effect in _flat(effects)):
+        return (), told.optional, '', 'o efeito cai numa carta que já saiu do campo', 0, ()
+    if event in _GONE_SELF and any(spec and spec[0] in ('me', 'ctr') for effect in _flat(effects) for spec in (effect.count,)):
+        return (), told.optional, '', 'a conta depende de como a carta estava ao sair', 0, ()
+    if any(effect.kind == 'mana' for effect in _flat(effects)) and event not in _MANA_TIMES \
+            and not (event == T.PHASE and trigger.phase in ('main1', 'main2')):
+        return (), told.optional, '', 'mana que se perde fora das fases principais', 0, ()
+    return tuple(effects), told.optional, it, '', told.limit, qualifier
+
+
+def _flat(effects):
+    for effect in effects:
+        yield effect
+        yield from _flat(effect.riders)
+        for mode in effect.modes:
+            yield from _flat(mode)
+
+
+def _modes_below(rows, line):
+    """Os modos ("• ...") que vem logo abaixo da linha do gatilho, no formato de Trigger.modes."""
+    found = []
+    for raw in rows[line + 1:]:
+        if not raw.strip().startswith('\u2022'):
+            break
+        found.append((re.sub(r'\s*\([^()]*\)', '', raw).strip(),))
+    return tuple(found)
 
 
 @lru_cache(maxsize=4096)
 def read(name, type_line, text):
     """Os gatilhos de uma face que o bot acompanha: tupla de Ready."""
+    text = phrases.spell_out(text)
     try:
         known = [trigger for trigger in T.read_triggers(name, type_line, text) if trigger.event in _KNOWN_EVENTS]
     except Exception:
         log.exception('falha ao ler os gatilhos de %s', name)
         known = []
-    own = _own_triggers(name, type_line, text, {trigger.line for trigger in known})
+    own = _own_triggers(name, type_line, text, {trigger.line for trigger in known if trigger.event not in T.HIT_EVENTS})
+    taken = {trigger.line for trigger in own}
+    known = [trigger for trigger in known if trigger.line not in taken]
     found = []
+    rows = (text or '').split('\n')
     for trigger in known + own:
+        if trigger.effect_text.endswith('\u2014') and not trigger.modes:
+            trigger = replace(trigger, modes=_modes_below(rows, trigger.line))
         effects, optional, it, why, turn_limit, qualifier = _read_effect(trigger)
         cleaned = C.clean_text(trigger.text, name)
         plain = trigger.event == T.ENTERS_SELF and bool(cleaned and _PLAIN_ETB.match(cleaned[0]))
@@ -222,9 +241,30 @@ def still_unread(info):
     return [line for line in info.unread if line not in done]
 
 
+# O que a carta PODE fazer e o bot simplesmente nao usa: ninguem precisa fazer nada na mesa
+_COST_HEAD = re.compile(r"^(?:(?:\{[^}]+\})+|[+\u2212-]?\d+|[+\u2212-]?X|\{[^}]+\}[^:\"]*|(?:Sacrifice|Discard|Pay|Tap|Untap|Exile|Remove|Return|Put|Reveal|Mill|Collect evidence|Waterbend|Exert)\b[^:\"]*): ")
+_CHOICE = re.compile(
+    r"^(?:You may (?!have\b)|(?:During|Once during|Once each) (?:each of )?(?:your turns?|turn)\b[^.]*\byou may |(?:When|Whenever|At) [^\"]*?, (?:if [^,]+, )?you may (?!have\b)"
+    r"|(?:If|As long as) [^.]*, you may |Activate |Partner\b|Level up\b|Spend this mana |This ability costs |Any player may activate |Choose (?:one|two)|\u2022 "
+    r"|(?:Sorcery|Instant|Creature) (?:spells|cards) you |~ can't be countered|Ward\b|Prowess$|Equip\b|Fortify\b|Enlist$|Exert\b|Warp\b|Station$|Craft\b|Saddle\b|Specialize\b"
+    r"|Look at the top card of your library any time)", re.I)
+
+
+def for_person(info):
+    """O que da carta fica mesmo para uma pessoa aplicar: efeito obrigatorio que a mesa nao faz. Habilidade que o bot
+    podia ativar e nao ativa, e "you may" que ele nao usa, ficam de fora: nao ha nada a fazer."""
+    left = []
+    for line in still_unread(info):
+        plain = phrases.plain_line(line)
+        if _COST_HEAD.match(plain) or _CHOICE.match(plain) and ' unless ' not in plain:
+            continue
+        left.append(line)
+    return left
+
+
 # ---------------------------------------------------------------- retrato da mesa
 _FIELD_COLUMNS = ('id', 'controller_id', 'owner_id', 'card_id', 'is_token', 'is_face_down', 'is_transformed',
-                  'token_name', 'token_type', 'token_abilities', 'token_colors')
+                  'token_name', 'token_type', 'token_abilities', 'token_colors', 'counters')
 _local = threading.local()
 
 
@@ -241,6 +281,8 @@ class Watch:
     def __init__(self, game_id):
         self.game_id = str(game_id)
         self.handled = set()      # permanentes cujo "When ~ enters" ja foi aplicado por quem as pos em campo
+        self.sacked = set()       # permanentes que o dono sacrificou (effects.Applier.bury, custos de habilidade)
+        self.dropped = []         # descartes: (assento, objeto da carta como view.Perm)
         self.take()
 
     def take(self):
@@ -265,6 +307,8 @@ class Watch:
         from game.models import GameAction, GameObject
         from engine.assist import board
         old_field, old_life, old_draws, old_attach = self.field, self.life, self.draws, self.attach
+        sacked, self.sacked = self.sacked, set()
+        dropped, self.dropped = self.dropped, []
         self.take()
         events = []
         new_ids = [key for key in self.field if key not in old_field]
@@ -280,7 +324,7 @@ class Watch:
             info = board.face(obj)
             events.append({'kind': 'enters', 'seat': self.seat_of.get(obj.controller_id), 'id': key,
                            'name': 'uma carta virada para baixo' if obj.is_face_down else info['name'],
-                           'thing': board.thing(obj, info)})
+                           'thing': board.thing(obj, info), 'made': bool(obj.is_token)})
         # Ficha que sai do campo deixa de existir: para onde ia (cemiterio ou mao) so o registro sabe
         vanished = [key for key in gone_ids if key not in objects]
         fates = {}
@@ -311,7 +355,7 @@ class Watch:
                 name, gone = info['name'], {'id': key, 'info': info, 'seat': seat}
             base = {'seat': seat, 'id': key, 'name': name, 'thing': what, 'to': to, 'gone': gone,
                     'children': [child for child, host in old_attach.items() if host == key]}
-            events.append(dict(base, kind='leaves'))
+            events.append(dict(base, kind='leaves', by=seat if key in sacked else None))
             if to == 'graveyard' and 'creature' in [item.lower() for item in what['types']]:
                 events.append(dict(base, kind='dies'))
         for player_id, total in self.draws.items():
@@ -321,6 +365,22 @@ class Watch:
         for seat, life in self.life.items():
             if seat in old_life and life > old_life[seat]:
                 events.append({'kind': 'gain_life', 'seat': seat, 'amount': life - old_life[seat]})
+            elif seat in old_life and life < old_life[seat]:
+                events.append({'kind': 'lose_life', 'seat': seat, 'amount': old_life[seat] - life})
+        for seat, card in dropped:
+            events.append({'kind': 'discard', 'seat': seat, 'id': card.id, 'name': card.name, 'thing': thing_of(card)})
+        grown = [(key, row['counters'] or {}, (old_field[key] if key in old_field else {}).get('counters') or {})
+                 for key, row in self.field.items() if row['counters'] and row['counters'] != (old_field.get(key) or {}).get('counters')]
+        more = {key: {kind: _int(value) - _int(old.get(kind)) for kind, value in now.items() if _int(value) > _int(old.get(kind))}
+                for key, now, old in grown}
+        more = {key: kinds for key, kinds in more.items() if kinds}
+        if more:
+            for obj in GameObject.objects.filter(game_id=self.game_id, id__in=list(more)).select_related('card', 'controller'):
+                info, seat = board.face(obj), self.seat_of.get(obj.controller_id)
+                for kind, amount in more[str(obj.id)].items():
+                    # Quem pos: a mesa nao guarda; marcador que ajuda quase sempre e de quem controla, o que atrapalha nao conta
+                    events.append({'kind': 'counter', 'seat': seat, 'id': str(obj.id), 'name': info['name'], 'thing': board.thing(obj, info),
+                                   'counter': kind, 'count': min(amount, MAX_PER_TRIGGER), 'amount': amount, 'by': None if kind.startswith('-') else seat})
         return events
 
 
@@ -348,6 +408,27 @@ def etb_done(game_id, object_id):
     watch = _open().get(str(game_id))
     if watch is not None:
         watch.handled.add(str(object_id))
+
+
+def sacrificed(game_id, object_id):
+    """O dono sacrificou esta permanente (custo ou efeito): vale para "whenever you sacrifice"."""
+    watch = _open().get(str(game_id))
+    if watch is not None:
+        watch.sacked.add(str(object_id))
+
+
+def discarded(game_id, seat, card):
+    """O assento descartou esta carta (view.Perm): vale para "whenever you discard a card"."""
+    watch = _open().get(str(game_id))
+    if watch is not None:
+        watch.dropped.append((seat, card))
+
+
+def _int(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def close_watch(watch):
@@ -387,6 +468,11 @@ def _flush(key, pending, rng, inner, cast_ids):
     else:
         pending = watch.diff() + pending
     total = 0
+    for event in [event for event in pending if event['kind'] == T.PHASE and event.get('phase') in ('upkeep', 'end')]:
+        extra = phase_duties(key, event, rng, inner)
+        if extra:
+            pending = pending + watch.diff()
+            total += extra
     for round_number in range(MAX_ROUNDS):
         if not pending:
             break
@@ -397,6 +483,30 @@ def _flush(key, pending, rng, inner, cast_ids):
             break
         pending = watch.diff()
     return total
+
+
+def phase_duties(game_id, event, rng=None, inner=False):
+    """O que nao e gatilho de permanente: efeitos guardados para esta etapa e a carta do monarca."""
+    from game.models import Game, GamePlayer
+    from .actor import Actor
+    from .deeds import run_later
+    table = Game.objects.filter(id=game_id).values_list('table_state', flat=True).first() or {}
+    state = bot_state(table)
+    seats = state.get('seats') or {}
+    if not seats or state.get('paused'):
+        return 0
+    done = 0
+    if any(isinstance(saved, dict) and saved.get('later') for saved in seats.values()):
+        done += run_later(game_id, event['phase'], inner=inner, rng=rng)
+    holder = (table.get('titles') or {}).get('monarch')
+    if event['phase'] == 'end' and holder is not None and holder == event.get('active') and str(holder) in seats:
+        gp = GamePlayer.objects.select_related('player').filter(game_id=game_id, seat_position=holder, is_alive=True).first()
+        if gp is not None:
+            actor = Actor(game_id, gp)
+            (actor.inner if inner else actor.act)('draw_card', {})
+            actor.say('%s é o monarca: comprou 1 carta' % actor.nick, 'manual', {'bot': True, 'seat': holder}, inner=inner)
+            done += 1
+    return done
 
 
 # ---------------------------------------------------------------- quem dispara
@@ -450,7 +560,38 @@ def reason(trigger, event, perm, nick_of):
         return 'dano de combate em %s' % nick_of(event.get('defender'))
     if kind == DEALT_DAMAGE:
         return 'recebeu dano'
+    if kind == 'hit':
+        return '%s causou dano em %s' % (name, nick_of(event.get('defender')))
+    if kind == 'lose_life':
+        return '%sperdeu vida' % who
+    if kind == 'discard':
+        return '%sdescartou %s' % (who, name)
+    if kind == 'counter':
+        return 'recebeu marcador' if is_self else '%s recebeu marcador' % name
     return 'gatilho'
+
+
+def _player_of(event, perm):
+    """Quem e "that player" / "defending player" neste acontecimento."""
+    if event['kind'] in ('hit', 'attacks', COMBAT_DAMAGE):
+        return event.get('defender')
+    if event['kind'] == T.PHASE:
+        return event.get('active')
+    return event.get('seat')
+
+
+def number_it(game, event, players):
+    """Que magica ou compra do turno e esta ("your second spell each turn"): preenche first / last do acontecimento."""
+    if 'last' in event or event.get('seat') not in players:
+        return
+    from game.models import GameAction
+    rows = GameAction.objects.filter(game=game, player=players[event['seat']], turn_number=game.turn_number)
+    if event['kind'] == 'draw':
+        last = rows.filter(action_type='draw').count()
+        first = last - max(1, int(event.get('count') or 1)) + 1
+    else:
+        first = last = rows.filter(action_type='cast_spell', data__autopay=True).count()
+    event['first'], event['last'] = first, last
 
 
 def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
@@ -521,12 +662,14 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
             for event in events:
                 kind = event['kind']
                 is_self = str(event.get('id')) == perm['id']
-                if is_gone and not is_self and kind not in ('dies', COMBAT_DAMAGE, DEALT_DAMAGE):
+                if is_gone and not is_self and kind not in ('dies', 'leaves', 'hit', COMBAT_DAMAGE, DEALT_DAMAGE):
                     continue      # quem ja saiu so ve a propria saida, as mortes da mesma leva e o combate em que estava
                 if kind == 'cast' and (is_self or perm['id'] in arrived):
                     continue      # "whenever you cast" so vale de quem ja estava no campo quando a magica foi conjurada
                 if ready.plain_etb and kind == 'enters' and is_self and perm['id'] in cast_ids:
                     continue      # carta que o bot conjurou: o "When ~ enters" ja foi aplicado (ou avisado) por turn.entered
+                if ready.trigger.nth and kind in ('cast', 'draw'):
+                    number_it(game, event, players)
                 if matches(ready, event, perm) and (not ready.qualifier or qualifies(ready.qualifier, event)):
                     hits.append(event)
             if not hits:
@@ -535,7 +678,8 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
                 plan.append((perm, info, ready, hits[0], 1))
             else:
                 for event in hits:
-                    plan.append((perm, info, ready, event, max(1, int(event.get('count') or 1))))
+                    # "your second card each turn": uma vez, mesmo comprando duas de uma vez
+                    plan.append((perm, info, ready, event, 1 if ready.trigger.nth else max(1, int(event.get('count') or 1))))
     if not plan:
         return 0
 
@@ -573,10 +717,19 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
                 break
             actor = Actor(game_id, gp)
             brain = brain_for(level, rng)
-            if ready.optional and not brain.wants_may(fresh(game_id, perm['seat']), ready.effects):
-                break
+            told_by = {'player': _player_of(event, perm), 'amount': event.get('amount') or 0,
+                       'subject': str(event.get('id') or '') if ready.trigger.event in _IT_SUBJECT else ''}
+            if ready.optional:
+                view = fresh(game_id, perm['seat'])
+                view.source_id = view.own_id = str(event.get('id')) if ready.it == 'subject' else perm['id']
+                view.event = told_by
+                if not brain.wants_may(view, ready.effects):
+                    break
             applier = Applier(game_id, actor, brain, info['name'], inner=inner)
             applier.self_id = str(event.get('id')) if ready.it == 'subject' else perm['id']
+            applier.event = told_by
+            if event['kind'] == 'cast' and ready.it == 'subject':
+                applier.self_id = perm['id']
             applier.run(ready.effects, spell=False)
             counts[key] = counts.get(key, 0) + 1
             total += 1
@@ -681,10 +834,35 @@ def combat(game_id, attacker_seat, defender_seat, attackers, outcome, rng=None, 
         if amount > 0:
             events.append({'kind': COMBAT_DAMAGE, 'seat': unit.seat, 'id': unit.id, 'name': unit.name,
                            'defender': defender_seat, 'amount': amount})
+    if events:
+        events.extend(_hits(game_id, events))
+        crown(game_id, events, defender_seat, inner)
     for unit_id, amount in outcome.damage.items():
         if amount > 0:
             events.append({'kind': DEALT_DAMAGE, 'id': unit_id, 'amount': amount})
     return flush(game_id, events, rng=rng, inner=inner)
+
+
+def _hits(game_id, events):
+    """Os mesmos golpes no formato de engine.assist.triggers ('hit'), com o que cada criatura e."""
+    from engine.assist import board
+    from game.models import GameObject
+    by_id = {event['id']: event for event in events}
+    return [dict(by_id[str(obj.id)], kind='hit', thing=board.thing(obj, board.face(obj)))
+            for obj in GameObject.objects.filter(game_id=game_id, id__in=list(by_id)).select_related('card', 'controller')]
+
+
+def crown(game_id, events, defender_seat, inner=False):
+    """Criatura que causa dano de combate ao monarca leva o titulo para quem a controla."""
+    from game.models import Game
+    from .actor import actor_for_seat
+    game = Game.objects.filter(id=game_id).first()
+    if game is None or ((game.table_state or {}).get('titles') or {}).get('monarch') != defender_seat:
+        return
+    seat = events[0]['seat']
+    actor = actor_for_seat(game, seat)
+    if actor is not None:
+        (actor.inner if inner else actor.act)('set_title', {'title': 'monarch', 'seat': seat})
 
 
 def human_phase(game_id, phase_name, seat, inner=True):
@@ -692,6 +870,6 @@ def human_phase(game_id, phase_name, seat, inner=True):
     return flush(game_id, [{'kind': T.PHASE, 'phase': phase_name, 'active': seat}], inner=inner)
 
 
-__all__ = ['read', 'applied_lines', 'still_unread', 'etb_done', 'Watch', 'open_watch', 'close_watch', 'flush', 'resolve', 'note_cast', 'phase',
+__all__ = ['read', 'applied_lines', 'still_unread', 'for_person', 'etb_done', 'sacrificed', 'discarded', 'phase_duties', 'Watch', 'open_watch', 'close_watch', 'flush', 'resolve', 'note_cast', 'phase',
            'after_step', 'attack', 'combat', 'human_phase', 'thing_of', 'matches', 'MAX_ROUNDS', 'MAX_PER_TRIGGER',
            'MAX_PER_TURN']

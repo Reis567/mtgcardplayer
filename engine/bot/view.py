@@ -166,6 +166,11 @@ class Table:
     seat_of: dict = field(default_factory=dict)    # id do GamePlayer -> assento
     source_id: str = ''                            # a permanente cuja habilidade esta sendo avaliada (brains.ability_value)
     source_cost: int = 0                           # quanta mana ela custa
+    # bot-cartas: o que a frase chama de "~", "that player / that much", "the sacrificed creature" e "that creature"
+    own_id: str = ''
+    event: dict = field(default_factory=dict)
+    paid: object = None                            # a permanente sacrificada para pagar (como estava)
+    that: object = None                            # a permanente que o efeito anterior mexeu (como estava)
     _library: list = None                          # a propria biblioteca, lida so quando uma carta manda procurar nela
 
     @property
@@ -451,6 +456,23 @@ def filter_match(flt, perm, me=None):
         return False
     if flt.subtypes and not has_subtype(perm, flt.subtypes):
         return False
+    # ---- pecas de phrases.group
+    if flt.not_id and perm.id == flt.not_id:
+        return False
+    if flt.token is not None and bool(perm.is_token) != flt.token:
+        return False
+    if flt.commander is not None and bool(perm.is_commander) != flt.commander:
+        return False
+    if flt.not_subtypes and has_subtype(perm, flt.not_subtypes):
+        return False
+    if any(not perm.has(word) for word in flt.keywords) or any(perm.has(word) for word in flt.not_keywords):
+        return False
+    if flt.toughness_min is not None and not (perm.is_creature and 'toughness' not in perm.unknown and perm.toughness >= flt.toughness_min):
+        return False
+    if flt.counter and not any(_count(value) > 0 for name, value in (perm.counters or {}).items() if flt.counter in ('any', name)):
+        return False
+    if flt.alts and not any(filter_match(alt, perm, me) for alt in flt.alts):
+        return False
     return True
 
 
@@ -498,6 +520,8 @@ def count_value(view, seat, spec):
     if not spec:
         return 0
     kind, arg, plus = spec
+    if kind in _NEW_COUNTS:
+        return _NEW_COUNTS[kind](view, seat, arg) + plus
     if kind == 'max_power':
         return max((perm.power for perm in view.creatures(seat) if 'power' not in perm.unknown), default=0) + plus
     if kind == 'hand':
@@ -520,6 +544,73 @@ def count_value(view, seat, spec):
     if kind == 'grave' and seat == view.me:
         return sum(1 for card in view.graveyard if not arg or arg in card.info.types) + plus
     return 0
+
+
+def _own(view):
+    return view.perm(view.own_id or view.source_id) if (view.own_id or view.source_id) else None
+
+
+def _stat(perm, stat):
+    """Poder, resistencia ou valor de mana de uma permanente (ou de como ela estava ao sair)."""
+    if perm is None:
+        return 0
+    if stat == 'mv':
+        return 0 if perm.is_token or perm.face_down else _count(perm.info.cmc)
+    return 0 if stat in perm.unknown else max(0, getattr(perm, stat))
+
+
+def _matching(view, seat, flt):
+    """As permanentes de uma contagem, do ponto de vista do assento ("other" = menos a propria carta)."""
+    own = view.own_id or view.source_id
+    return [perm for perm in view.field if filter_match(flt, perm, seat) and not (flt.others and perm.id == own)]
+
+
+def _stat_of(view, seat, arg):
+    how, stat, flt = arg
+    values = [_stat(perm, stat) for perm in _matching(view, seat, flt)]
+    return (max(values, default=0) if how == 'max' else sum(values))
+
+
+def _grave_cards(view, seat, arg):
+    flt, who = arg
+    if who == 'you' and seat == view.me:
+        return sum(1 for card in view.graveyard if C.card_matches(flt, card.info))
+    from game.models import GameObject
+    total = 0
+    for other in view.seats.values():
+        if who == 'all' or (who == 'opp') == (other.seat != seat):
+            total += sum(1 for card in zone_cards(view, list(GameObject.objects.filter(
+                game=view.game, owner=other.gp, zone='graveyard')), other.seat) if C.card_matches(flt, card.info))
+    return total
+
+
+def _own_counters(view, seat, kind):
+    perm = _own(view)
+    return _count(perm.counters.get(kind)) if perm is not None else 0
+
+
+def _event_value(view, seat, what):
+    if what == 'hand':
+        other = view.seats.get(view.event.get('player'))
+        return other.hand_count if other is not None else 0
+    return _count(view.event.get(what))
+
+
+_NEW_COUNTS = {
+    'perms': lambda view, seat, arg: len(_matching(view, seat, arg)),
+    'stat': _stat_of,
+    'gravecards': _grave_cards,
+    'opponents': lambda view, seat, arg: len(view.opponents(seat)),
+    'life': lambda view, seat, arg: max(0, view.seats[seat].life),
+    'domain': lambda view, seat, arg: len({word for perm in view.lands(seat) for word in perm.info.subtypes if word in C.BASIC_LAND_NAMES[:5]}),
+    'me': lambda view, seat, arg: _stat(_own(view), arg),
+    'ctr': _own_counters,
+    'event': _event_value,
+    'paid': lambda view, seat, arg: _stat(view.paid, arg),
+    'that': lambda view, seat, arg: _stat(view.that, arg),
+    'times': lambda view, seat, arg: arg[0] * count_value(view, seat, arg[1]),
+    'half': lambda view, seat, arg: (count_value(view, seat, arg[0]) + (1 if arg[1] else 0)) // 2,
+}
 
 
 def count_of(field_perms, seat, what):

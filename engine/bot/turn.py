@@ -25,6 +25,7 @@ from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for
 from .effects import Applier, fresh
+from .deeds import land_to_enchant
 from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit,
                       open_jails, playable_lands, static_land_drops)      # bot-cartas
 from .cards import COLOR_NAMES, X_MARK, with_x
@@ -518,10 +519,11 @@ class Turn:
         if info.land_drops:             # bot-cartas: o terreno a mais vale ja neste turno
             self.save(extra_land=int(self.me.get('extra_land') or 0) + info.land_drops)
         if info.aura:
-            target = self.brain.lock_target(view) if info.attach_lock else self.brain.buff_target(view)
+            target = (land_to_enchant(view, info) if info.enchants else self.brain.lock_target(view) if info.attach_lock
+                      else self.brain.buff_target(view))
             if target is None:
                 self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
-                parts.append('sem criatura para encantar: foi para o cemitério')
+                parts.append('sem %s para encantar: foi para o cemitério' % ('terreno' if info.enchants else 'criatura'))
             else:
                 self.actor.ok('attach', {'object_id': card.id, 'target_id': target.id})
                 owner = '' if target.seat == self.seat else ' (de %s)' % view.seats[target.seat].nickname
@@ -539,7 +541,7 @@ class Turn:
         if parts:
             text += ': ' + '; '.join(parts)
         unread = [line.replace(str(X_MARK), 'X') if info.x_count else line
-                  for line in triggers.still_unread(info) if line]      # CEREBRO: sem os gatilhos que ele aplica
+                  for line in triggers.for_person(info) if line]      # so o que alguem precisa aplicar a mao
         if unread and not info.is_land:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)
@@ -592,8 +594,8 @@ class Turn:
                         if wallet is None:
                             wallet = Wallet(self.game, self.gp, used=frozenset(self.me.get('reserved') or ()))
                         busy = [item.id for cost in ability.costs for item in cost_objects(self.brain, view, cost, perm.id)]
-                        if ability.tap or ability.sac or ability.exile:
-                            busy.append(perm.id)
+                        if ability.tap or ability.sac or ability.exile or any(effect.kind == 'animate' for effect in ability.effects):
+                            busy.append(perm.id)      # bot-cartas: o terreno que vai virar criatura nao paga a propria mana
                         purse = wallet.spend(busy) if busy else wallet
                         if purse.payable_cost(ability.mana, perm.name, keep_life=self.keep_life) is None:
                             continue
@@ -617,7 +619,7 @@ class Turn:
             if any(items is None for _, items in given):
                 return None
             busy = [item.id for _, items in given for item in items]
-            if ability.tap or ability.sac or ability.exile:
+            if ability.tap or ability.sac or ability.exile or any(effect.kind == 'animate' for effect in ability.effects):
                 busy.append(perm.id)
             if ability.mana and not pay_cost(self.actor, self.game, ability.mana, perm.name, self.keep_life, exclude=busy):
                 return None
@@ -626,6 +628,7 @@ class Turn:
             if ability.life:
                 self.actor.ok('change_life', {'target_seat': self.seat, 'delta': -ability.life})
             if ability.sac:
+                triggers.sacrificed(self.game.id, perm.id)       # bot-cartas
                 self.actor.ok('move_card', {'object_id': perm.id, 'zone': 'command' if perm.is_commander else 'graveyard'})
                 gone = True
             if ability.exile:            # bot-cartas
@@ -643,6 +646,10 @@ class Turn:
                     self.actor.ok('bot_tap', {'object_ids': [item.id for item in items], 'tapped': True})
                 else:
                     for item in items:
+                        if part.kind == 'sacrifice':
+                            triggers.sacrificed(self.game.id, item.id)
+                        else:
+                            triggers.discarded(self.game.id, self.seat, item)
                         back = 'command' if part.kind == 'sacrifice' and item.is_commander else 'graveyard'
                         self.actor.ok('move_card', {'object_id': item.id, 'zone': back})
                 spent.extend(items)
@@ -651,6 +658,7 @@ class Turn:
                 cost += ': ' + ', '.join(item.name for item in spent)
         applier = Applier(self.game.id, self.actor, self.brain, perm.name)
         applier.self_id = '' if gone else perm.id
+        applier.paid = next((item for item in spent if item.zone == 'battlefield'), perm if ability.sac else None)      # bot-cartas
         applier.run(ability.effects)
         text = '%s ativou %s (%s)' % (self.actor.nick, perm.name, cost)
         text += ': ' + ('; '.join(applier.parts) if applier.parts else ability.text.replace('~', perm.name))

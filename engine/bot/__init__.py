@@ -54,7 +54,7 @@ LIMITS = (
     'principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
-    'combate): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
+    'combate, ganhar ou perder vida, descartar, sacrificar): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
     'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',
     'Efeitos contínuos: poder e resistência são os que a mesa mostra na carta (equipamento, aura, hino e marcadores já somados; '
     'com "?" há bônus que a mesa não calcula). Além disso, só terreno a mais por turno e mão sem limite.',
@@ -69,13 +69,16 @@ LIMITS = (
     'Buscar no grimório, devolver do cemitério, vidência e lutar: ele escolhe por uma regra simples (terreno se falta '
     'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra, a não ser que a carta obrigue). Busca sem revelar não '
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
-    'é sua. Reanimar e devolver à mão: só do cemitério dele.',
+    'é sua. Devolver à mão: só do cemitério dele.',
     'Olhar as cartas do topo e pegar, exilar até a permanente sair do campo, proliferar: ele faz. Quem ficou exilado assim volta '
     'na próxima ação de um bot, não na hora. Ao proliferar ele só mexe em marcador que com certeza ajuda. Oponente que '
     'descarta: se for você, a escolha é sua e aparece no registro.',
-    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), cópias, rituais de mana, turnos extras, rodas de '
-    'descarte, névoas, piscar, entrar como cópia, tripular veículo, níveis de classe, monarca, provocar, infectar e habilidade '
-    'ativada com modos.',
+    'Também faz (rodada 6): efeito que depende de uma conta na mesa (criaturas, artefatos, cartas no cemitério), rodas de descarte, '
+    'monarca, piscar, ficha que copia criatura, tomar o controle até o fim do turno, explorar, bônus em grupo e o que fica marcado '
+    'para o fim do turno, tripular veículo, terreno que vira criatura, equipamento que já entra equipado, aura de terreno que dá mana '
+    'e escolher mais de um modo na mesma mágica.',
+    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), copiar mágica, turnos extras, névoas, '
+    'entrar como cópia, níveis de classe, provocar, infectar e habilidade ativada com modos.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '

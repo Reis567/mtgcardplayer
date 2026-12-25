@@ -462,7 +462,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(read('Treasure Cruise').unread, [])
         revelation = read('Shamanic Revelation')
         self.assertEqual(revelation.effects[0].count, ('control', 'creature', 0))
-        self.assertFalse(revelation.playable)               # a segunda frase (Ferocious) o bot nao le
+        self.assertEqual(kinds(revelation.effects), ['draws', 'counted'])    # Ferocious: 4 de vida por criatura forte
 
     def test_cemiterio(self):
         reanimate = read('Reanimate').effects[0]
@@ -555,7 +555,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(C.parse_sentences(['Destroy target artifact and target enchantment']),
                          ([], ['Destroy target artifact and target enchantment']))
         self.assertEqual(C.parse_sentences(['Draw a card and goad target creature'])[1], ['Draw a card and goad target creature'])
-        self.assertEqual(C.parse_sentences(['Each player discards their hand, then draws seven cards'])[0], [])
+        self.assertEqual(kinds(C.parse_sentences(['Each player discards their hand, then draws seven cards'])[0]), ['wheel'])
 
 
 # ================================================================ na mesa
@@ -821,8 +821,8 @@ class NewEffectTests(BotTableBase):
         self.run_bot()
         self.assertEqual((self.zone(bears), self.zone(wurm)), ('battlefield', 'battlefield'))
         row = self.row('Diabolic Edict')
-        self.assertIn('%s precisa sacrificar 1 creature' % self.human.nickname, row.display_text)
-        self.assertEqual(row.data['todo'], ['%s sacrifica 1 creature (a escolha é dele)' % self.human.nickname])
+        self.assertIn('%s precisa sacrificar 1 criatura' % self.human.nickname, row.display_text)
+        self.assertEqual(row.data['todo'], ['%s sacrifica 1 criatura (a escolha é dele)' % self.human.nickname])
 
     def test_fleshbag_marauder_faz_cada_jogador_sacrificar(self):
         self.start(3)
@@ -1470,12 +1470,16 @@ class AbilityReadingTests(SimpleTestCase):
     def test_hino_de_um_grupo(self):
         self.assertEqual([(others, flt.subtypes, power, toughness) for others, flt, power, toughness, _ in read('Elvish Archdruid').lords],
                          [(True, ('Elf',), 1, 1)])
-        for text in ('Attacking creatures you control get +1/+0.', 'Commander creatures you control get +2/+2.',
-                     'Tapped creatures you control have hexproof.', 'Equipped creatures you control get +1/+1.',
-                     'Other Elves you control get +1/+1 as long as you have 30 life.'):
+        for text in ('Attacking creatures you control get +1/+0.', 'Tapped creatures you control have hexproof.',
+                     'Equipped creatures you control get +1/+1.', 'Nonblack creatures get -1/-1.',
+                     'Other Elves you control get +1/+1 and have "{T}: Add {G}."'):
             with self.subTest(text=text):
                 info = C.read('Estranha', 'Enchantment', text, '{2}', 2)
                 self.assertEqual((info.lords, info.unread), ((), [text]))
+        # Estas a mesa ja soma sozinha (engine/bonus.py): nada sobra para a pessoa
+        for text in ('Commander creatures you control get +2/+2.', 'Other Elves you control get +1/+1 as long as you have 30 life.'):
+            with self.subTest(text=text):
+                self.assertEqual(C.read('Estranha', 'Enchantment', text, '{2}', 2).unread, [])
 
     def test_entrada_com_condicao_modal_e_troca(self):
         self.assertEqual(read("Garruk's Uprising").etb[0].need[1], 1)
@@ -1486,10 +1490,11 @@ class AbilityReadingTests(SimpleTestCase):
         self.assertEqual((trade.kind, kinds(trade.riders), trade.optional), ('trade', ['sacrifice', 'fetch'], True))
 
     def test_it_depois_de_mexer_em_outra_carta_nao_e_a_propria(self):
-        for text in ('Untap target creature you control. Put a +1/+1 counter on it.', 'Destroy target creature. It deals 3 damage to any target.',
+        self.assertFalse(C.read_text('Destroy target creature. It deals 3 damage to any target.').ok)
+        for text in ('Untap target creature you control. Put a +1/+1 counter on it.',
                      'Create a 1/1 white Soldier creature token. Put a +1/+1 counter on it.'):
             with self.subTest(text=text):
-                self.assertFalse(C.read_text(text).ok)
+                self.assertEqual(C.read_text(text).effects[1].about, 'last')
         self.assertTrue(C.read_text('You gain 2 life. Put a +1/+1 counter on ~.').ok)
 
     def test_pode_no_meio_do_texto(self):
@@ -1501,7 +1506,6 @@ class AbilityReadingTests(SimpleTestCase):
     def test_so_aplica_o_que_le_inteiro(self):
         for text in ('Look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand.',
                      'You may sacrifice a creature. If you do, take an extra turn after this one.',
-                     'Untap target creature. It gains trample until end of turn.',
                      'Create X 1/1 green Elf creature tokens, where X is the number of creatures that died this turn.',
                      "Exile target creature until it's your next turn."):
             with self.subTest(text=text):
