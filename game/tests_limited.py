@@ -90,6 +90,7 @@ class LimitedGameTests(LimitedBase):
             self.assertEqual(GameObject.objects.filter(owner=gp, zone='hand').count(), 7)
             self.assertEqual(GameObject.objects.filter(owner=gp, zone='library').count(), 33)
         self.assertEqual(limited.match_of(game), {'match': 7, 'tournament': 3, 'best_of': 3, 'game_number': 1})
+        self.assertEqual(game.table_state['steady'], {'turn': 1, 'ids': []})
         self.assertFalse(Game.objects.counted().exists())
 
     def test_recusa_entrada_errada(self):
