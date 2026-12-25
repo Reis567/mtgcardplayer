@@ -888,6 +888,74 @@ def autopay_state(game, table, players):
     }
 
 
+# ---------------------------------------------------------------- ASSISTENTES
+# ASSISTENTES: os outros tres modulos do Assistente de Jogo, no mesmo padrao do Auto-Pay (opcao
+# por jogador no perfil, nada muda sem o jogador confirmar, o servidor refaz e confere tudo).
+# A leitura das cartas mora em engine/assist (abilities, triggers, counters, effects; board.py le
+# a partida); aqui ficam so as acoes da mesa:
+#   ability_list / ability_preview   o que a carta oferece e a previa de uma ativacao; nao mudam nada
+#   ability_confirm    paga o custo de uma vez, aplica os efeitos simples que o jogador marcou e registra
+#   reminder_done      fecha um lembrete de gatilho (feito ou ignorado); nao muda a mesa
+#   reminder_apply     aplica o efeito simples de um lembrete (comprar, vida, marcador...)
+#   counter_list / counter_apply     sugestoes de marcador da carta, e a que o jogador confirmou
+#   proliferate        mais um marcador de cada tipo no que o jogador marcou
+# Os lembretes moram em Game.table_state: assist_rem {assento: [lembrete]} e assist_done
+# {assento: [ids fechados]}. Cada assento so recebe os seus (state_for_seat).
+ASSISTENTES_MODULE = {
+    'ability_list': 'abilities', 'ability_preview': 'abilities', 'ability_confirm': 'abilities',
+    'reminder_done': None, 'reminder_apply': None,
+    'counter_list': 'counters', 'counter_apply': 'counters', 'proliferate': 'counters',
+}
+ASSISTENTES_ACTIONS = frozenset(ASSISTENTES_MODULE)
+ASSISTENTES_UNDO = {
+    'ability_confirm': 'ativar habilidade', 'reminder_apply': 'aplicar lembrete',
+    'counter_apply': 'marcadores (assistente)', 'proliferate': 'proliferar',
+}
+GAME_ACTIONS = GAME_ACTIONS | ASSISTENTES_ACTIONS
+UNDOABLE.update(ASSISTENTES_UNDO)
+# Cada confirmacao do assistente e uma entrada do desfazer, nunca junta com a anterior
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(ASSISTENTES_UNDO)
+ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
+_REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
+
+
+def assistentes_state(game, table, objects, cards, seat_of):
+    """ASSISTENTES: o que os tres modulos acrescentam ao estado (nada, se ninguem ligou nenhum)."""
+    from engine.assist import board
+    try:
+        seat_flags = board.flags(game.id)
+        if not board.any_on(seat_flags):
+            return {}
+        return {
+            'assist_hints': board.hints(objects, cards, seat_of, seat_flags),
+            # de todos os assentos aqui; state_for_seat deixa em cada copia so os de quem recebe
+            'assist_rem': {
+                str(seat): board.shown_reminders(table, seat, game.turn_number)
+                for seat, item in seat_flags.items() if item.get('triggers') or item.get('counters')
+            },
+        }
+    except Exception:
+        log.exception('assistentes: falha ao montar o estado da partida %s', game.id)
+        return {}
+
+
+def assistentes_for_seat(state, seat):
+    """ASSISTENTES: lembrete e privado. Cada jogador recebe so os seus; quem assiste, nenhum."""
+    if 'assist_rem' not in state:
+        return state
+    everyone = _as_dict(state.get('assist_rem'))
+    return {**state, 'assist_rem': list(everyone.get(str(seat)) or []) if seat is not None else []}
+
+
+def assistentes_after_undo(game, current):
+    """ASSISTENTES: o desfazer devolve a mesa, mas lembrete que o jogador ja fechou continua fechado."""
+    from engine.assist import board
+    table = dict(game.table_state or {})
+    if board.keep_closed(table, current):
+        game.table_state = table
+        game.save(update_fields=['table_state'])
+
+
 @database_sync_to_async
 def resolve_player_id(scope):
     """Identifica o jogador pela sessao (cookie), nunca so pela URL.
@@ -952,7 +1020,7 @@ def state_for_seat(state, seat):
             'front_face': None,
         } for card in zones['hand']]
         zones_data[zone_seat] = {**zones, 'hand': hidden_hand}
-    return {**state, 'zones_data': zones_data}
+    return assistentes_for_seat({**state, 'zones_data': zones_data}, seat)   # ASSISTENTES: lembretes so de quem recebe
 
 
 # Sala de espera: quem esta com a pagina aberta. Uma queda de conexao (trocar de aba no
@@ -1677,6 +1745,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 },
                 **conforto_state(game, table_now, on_field, players),  # CONFORTO
                 **autopay_state(game, table_now, players),  # AUTOPAY
+                **assistentes_state(game, table_now, objects, cards, seat_of),  # ASSISTENTES
                 **bot_public_state(game, table_now, players),  # BOT
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
@@ -1739,7 +1808,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     and action not in AUTOPAY_UNDO_ALONE   # AUTOPAY: cada pagamento tem a sua entrada
                 )
                 snap = take_snapshot(game_key) if action in UNDOABLE and self.seat is not None and not merge else None
+                assist_held = self._assistentes_before(action, data)   # ASSISTENTES: lembretes de gatilho
                 result = self._execute_game_action(action, data)
+                self._assistentes_after(action, data, result, assist_held)   # ASSISTENTES
                 done = isinstance(result, dict) and result.get('success')
                 if done and action in UNDOABLE and self.seat is not None:
                     if merge:
@@ -1806,6 +1877,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 table['prefs'] = current.get('prefs') or {}
                 game.table_state = table
                 game.save(update_fields=['table_state'])
+            assistentes_after_undo(game, current)   # ASSISTENTES: lembrete ja fechado continua fechado
             # BOT: pausa, ritmo e "comecar" tambem ficam como estao agora
             bot_now = current.get('bot') if isinstance(current.get('bot'), dict) else None
             bot_old = (game.table_state or {}).get('bot')
@@ -1853,6 +1925,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             # AUTOPAY: assistente de jogo e reserva de mana, tambem em metodo proprio
             if action in AUTOPAY_ACTIONS:
                 return self._autopay_action(action, data, game, game_player)
+            # ASSISTENTES: habilidades ativadas, lembretes de gatilho e marcadores, tambem em metodo proprio
+            if action in ASSISTENTES_ACTIONS:
+                return self._assistentes_action(action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from engine.bot import actions as bot_actions
@@ -3822,6 +3897,476 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             _autopay_keys.pop(next(iter(_autopay_keys)))
         return {'success': True, 'req': req, 'paid': {
             'card': face.name, 'taps': len(plan['taps']), 'life': plan['life_loss'], 'pool': pool_after}}
+
+    # ------------------------------------------------------------ ASSISTENTES
+    def _assistentes_before(self, action, data):
+        """ASSISTENTES: antes de uma jogada que pode disparar lembrete, guarda o que so se sabe antes."""
+        from engine.assist import board
+        if action not in board.WATCHED or not self.player_id:
+            return None
+        try:
+            seat_flags = board.flags(self.game_id)
+            if not board.any_on(seat_flags, 'triggers', 'counters'):
+                return None
+            from game.models import Game, GamePlayer
+            game = Game.objects.filter(id=self.game_id).first()
+            game_player = GamePlayer.objects.filter(game_id=self.game_id, player_id=self.player_id).first()
+            if game is None or game_player is None:
+                return None
+            data = data if isinstance(data, dict) else {}
+            return {'flags': seat_flags, 'game': game, 'player': game_player,
+                    'ctx': board.before(action, data, game, game_player)}
+        except Exception:
+            log.exception('assistentes: falha antes da acao "%s" da partida %s', action, self.game_id)
+            return None
+
+    def _assistentes_after(self, action, data, result, held):
+        """ASSISTENTES: depois de uma jogada que deu certo, gera os lembretes que ela dispara.
+
+        Um erro aqui nunca desfaz a jogada: fica no registro do servidor e a mesa segue sem o lembrete.
+        """
+        from engine.assist import board
+        if not (isinstance(result, dict) and result.get('success')):
+            return
+        try:
+            if action == 'assist_set':
+                if result.get('module') in board.MODULES:
+                    with transaction.atomic():
+                        self._assistentes_toggled(result['module'])
+                return
+            if held is None:
+                return
+            with transaction.atomic():
+                game, events, turned = board.after(action, data if isinstance(data, dict) else {}, result,
+                                                   held['ctx'], held['game'], held['player'])
+                fresh = board.event_reminders(game, events, held['flags'])
+                if turned:
+                    fresh = board.phase_reminders(game, held['flags']) + fresh
+                if not fresh and not turned:
+                    return
+                turn = game.turn_number
+
+                def change(table):
+                    board.drop_old(table, turn)
+                    board.merge_reminders(table, fresh, turn)
+                update_table(self.game_id, change)
+        except Exception:
+            log.exception('assistentes: falha depois da acao "%s" da partida %s', action, self.game_id)
+
+    def _assistentes_toggled(self, module):
+        """ASSISTENTES: o jogador ligou ou desligou um modulo: os lembretes dele acompanham na hora."""
+        from game.models import Game
+        from engine.assist import board
+        board.forget_flags()   # a preferencia e do perfil: vale para qualquer partida em que ele esteja
+        if module not in ('triggers', 'counters') or self.seat is None:
+            return
+        seat_flags = board.flags(self.game_id, fresh=True)
+        game = Game.objects.get(id=self.game_id)
+        fresh = board.current_reminders(game, seat_flags, self.seat)
+        seat, turn = self.seat, game.turn_number
+
+        def change(table):
+            board.drop_old(table, turn, seat=seat, modules=(module,))
+            board.merge_reminders(table, fresh, turn)
+        update_table(self.game_id, change)
+
+    def _assistentes_run(self, action, data):
+        """ASSISTENTES: uma jogada feita por dentro de outra (passo de uma confirmacao), com os lembretes."""
+        held = self._assistentes_before(action, data)
+        result = self._execute_game_action(action, data)
+        self._assistentes_after(action, data, result, held)
+        return result
+
+    def _assistentes_action(self, action, data, game, game_player):
+        """ASSISTENTES: habilidades ativadas, lembretes de gatilho e marcadores. Cada um so mexe no que e dele."""
+        from game.models import Game, GameObject, GameAction, GamePlayer
+        from engine import assist
+        from engine.assist import abilities as assist_abilities, board, counters as assist_counters
+        from engine.assist import effects as assist_effects
+        from engine.assist.costs import TYPES
+        from engine.assist.plan import clean_pool, mana_text
+        seat = game_player.seat_position
+        seat_key = str(seat)
+        nick = game_player.player.nickname
+        req = to_int(data.get('req'), 0, 0, 10 ** 9)
+        enabled = assist.clean_assist(game_player.player.assist)
+
+        def log_line(kind, text, extra=None):
+            GameAction.objects.create(
+                game=game, action_type=kind, player=game_player, data=extra or {},
+                display_text=text[:250], turn_number=game.turn_number, phase=game.current_phase
+            )
+
+        def refuse(code, error, **extra):
+            # 'private': a tela do assistente trata a recusa no proprio painel, sem o aviso geral
+            return {'success': False, 'private': True, 'code': code, 'error': error, 'req': req, **extra}
+
+        def step(name, payload):
+            # As mesmas acoes que o jogador faria a mao: mesmas regras, mesmo registro, mesmos lembretes
+            result = self._assistentes_run(name, payload)
+            if not (isinstance(result, dict) and result.get('success')):
+                raise AutopayAbort(name)
+            return result
+
+        def my_permanent(object_id):
+            if not isinstance(object_id, str) or not _ID_RE.fullmatch(object_id):
+                return None
+            found = GameObject.objects.select_related('card').filter(id=object_id, game=game, zone='battlefield').first()
+            if found is None or found.is_face_down or found.controller_id != game_player.id:
+                return None
+            return found
+
+        def change_counter(target, counter, delta=0, value=None, note=''):
+            target.refresh_from_db(fields=['counters'])
+            counters = dict(target.counters or {})
+            old = to_int(counters.get(counter), 0, 0, 9999)
+            new = max(0, min(9999, old + delta if value is None else value))
+            if new == old:
+                return old, new
+            counters[counter] = new
+            target.counters = counters
+            target.save(update_fields=['counters'])
+            name = public_name(target)
+            moved = abs(new - old)
+            many = '' if moved == 1 else 'es'
+            if new > old:
+                text = f"{nick} pôs {moved} marcador{many} {assist_effects.counter_name(counter)} em {name}"
+            else:
+                text = f"{nick} tirou {moved} marcador{many} {assist_effects.counter_name(counter)} de {name}"
+            log_line('counter_change', f"{text} ({old} -> {new}){note}",
+                     {'card': name, 'counter': counter, 'add': new > old, 'old': old, 'new': new, 'assist': True})
+            return old, new
+
+        def add_mana(produced):
+            def change_pool(table):
+                everyone = dict(_as_dict(table.get('mana')))
+                pool = clean_pool(everyone.get(seat_key))
+                for mana in produced:
+                    if mana in TYPES:
+                        pool[mana] = min(99, pool[mana] + 1)
+                everyone[seat_key] = pool
+                table['mana'] = everyone
+                return pool
+            pool = update_table(self.game_id, change_pool)
+            log_line('manual', f"{nick} gerou {mana_text(produced)} para a reserva de mana", {'mana_pool': pool})
+
+        def apply_effect(effect, target, pick=0):
+            kind = effect.get('kind')
+            amount = to_int(effect.get('amount'), 0, -99, 99)
+            if kind == assist_effects.DRAW:
+                for _ in range(amount):
+                    step('draw_card', {})
+            elif kind == assist_effects.GAIN:
+                step('change_life', {'target_seat': seat, 'delta': amount})
+            elif kind == assist_effects.LOSE:
+                step('change_life', {'target_seat': seat, 'delta': -amount})
+            elif kind == assist_effects.MILL:
+                step('mill', {'count': amount})
+            elif kind == assist_effects.MANA:
+                options = [option for option in effect.get('options') or [] if isinstance(option, (list, tuple))]
+                if not options:
+                    raise AutopayAbort('mana')
+                add_mana(list(options[max(0, min(pick, len(options) - 1))]))
+            elif kind == assist_effects.COUNTER:
+                if target is None:
+                    raise AutopayAbort('counter')
+                change_counter(target, str(effect.get('counter') or ''), delta=amount)
+            else:
+                raise AutopayAbort(str(kind))
+
+        def used(key):
+            return key in _autopay_keys.get((str(game.id), seat), ())
+
+        def remember(key):
+            done = _autopay_keys.setdefault((str(game.id), seat), [])
+            done.append(key)
+            del done[:-AUTOPAY_KEYS_KEPT]
+            while len(_autopay_keys) > RESPONSE_GAMES_KEPT * 6:
+                _autopay_keys.pop(next(iter(_autopay_keys)))
+
+        def my_reminders():
+            table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+            return board.shown_reminders(table, seat, game.turn_number)
+
+        module = ASSISTENTES_MODULE[action]
+        if module is not None and not enabled.get(module):
+            return refuse('off', 'Esse módulo do Assistente de Jogo está desligado nas suas configurações.')
+        confirming = action in ASSISTENTES_UNDO
+        key = data.get('key')
+        if confirming:
+            # Antes de tudo: o segundo clique (ou o reenvio) chega quando a mesa ja mudou
+            if not isinstance(key, str) or not _CID_RE.fullmatch(key):
+                return refuse('bad_key', 'Pedido inválido.')
+            if used(key):
+                return refuse('duplicate', 'Isso já foi feito.')
+
+        # ---------------------------------------------------- habilidades ativadas
+        if module == 'abilities':
+            obj = my_permanent(data.get('object_id'))
+            if obj is None:
+                return refuse('gone', 'Essa carta não está mais no seu campo.')
+            if action == 'ability_list':
+                info, rows = board.ability_rows(obj)
+                return {'success': True, 'private': True, 'req': req, 'object_id': str(obj.id),
+                        'name': info['name'], 'image': info['image'], 'abilities': rows}
+            info, offered = board.abilities_of(obj)
+            index = to_int(data.get('index'), -1, -1, 80)
+            ability = next((item for item in offered if item.index == index), None)
+            if ability is None:
+                return refuse('gone', 'Essa habilidade não existe mais nesta carta.')
+            perm, found, blocked, rev = board.ability_context(game, game_player, obj, ability)
+            preview = assist_abilities.build_preview(
+                ability, perm, data, found['pool'], found['sources'], life=found['life'], identity=found['identity'],
+                blockers=found['blockers'], no_life=found['no_life'], blocked=blocked)
+            preview.update(rev=rev, req=req, effect_shown=board.shown(ability.effect_text, info['name']),
+                           cost_shown=board.shown(ability.cost_text, info['name']),
+                           unrecognized=found['unrecognized'], held=found['held'], partial=found['partial'],
+                           table_warnings=found['warnings'])
+            if action == 'ability_preview':
+                return {'success': True, 'private': True, 'preview': preview, 'req': req}
+
+            # ability_confirm
+            if data.get('rev') != rev or data.get('sig') != preview['sig']:
+                return refuse('stale', ASSISTENTES_STALE, preview=preview)
+            if preview['problems']:
+                return refuse('problem', preview['problems'][0], preview=preview)
+            mana = preview['mana']
+            plan = mana.get('plan') if mana else None
+            if mana is not None:
+                if mana.get('manual') or plan is None:
+                    return refuse('mana_manual', 'A mesa não sabe pagar esta mana: marque que vai pagar a mana à mão.',
+                                  preview=preview)
+                if mana.get('invalid_sources'):
+                    return refuse('invalid', 'Uma das fontes escolhidas não pode ser usada.', preview=preview)
+                if not plan['payable']:
+                    return refuse('unpayable', 'As fontes escolhidas não pagam o custo.', preview=preview)
+            if preview['manual'] and data.get('manual_ok') is not True:
+                return refuse('manual_ok', 'Marque que você já pagou a parte do custo que é feita à mão.', preview=preview)
+            if preview['lethal'] and data.get('lethal_ok') is not True:
+                return refuse('lethal', 'Este custo leva a sua vida a zero.', preview=preview)
+            object_id = str(obj.id)
+            chosen = [preview['effects'][position] for position in preview['request']['apply']]
+            picks = preview['request']['mana_pick']
+            token = None
+            if isinstance(data.get('token'), dict) and re.search(r'\bcreates?\b', ability.effect_text, re.I):
+                # A ficha que a tela leu do texto: e a mesma criacao de ficha que o jogador faria a mao
+                token = {name: data['token'].get(name) for name in (
+                    'token_name', 'token_type', 'token_power', 'token_toughness', 'token_colors', 'token_abilities',
+                    'is_tapped', 'row', 'token_image', 'token_image_small')}
+                token['count'] = to_int(data['token'].get('count'), 1, 1, 20)
+            try:
+                with transaction.atomic():
+                    if plan is not None:
+                        for tap in plan['taps']:
+                            if step('tap_card', {'object_id': tap['id']}).get('is_tapped') is not True:
+                                raise AutopayAbort('tap_card')
+                        if plan['life_loss']:
+                            step('change_life', {'target_seat': seat, 'delta': -plan['life_loss']})
+                        pool_after = clean_pool(plan['pool_after'])
+
+                        def change_pool(table):
+                            everyone = dict(_as_dict(table.get('mana')))
+                            everyone[seat_key] = pool_after
+                            table['mana'] = everyone
+                        update_table(self.game_id, change_pool)
+                    leaves = None
+                    for part in preview['steps']:
+                        kind = part['kind']
+                        if kind == assist_abilities.TAP:
+                            if step('tap_card', {'object_id': object_id}).get('is_tapped') is not True:
+                                raise AutopayAbort('tap_card')
+                        elif kind == assist_abilities.UNTAP:
+                            if step('tap_card', {'object_id': object_id}).get('is_tapped') is not False:
+                                raise AutopayAbort('tap_card')
+                        elif kind == assist_abilities.LIFE:
+                            step('change_life', {'target_seat': seat, 'delta': -part['amount']})
+                        elif kind == assist_abilities.REMOVE_COUNTER:
+                            change_counter(obj, part['counter'], delta=-part['amount'])
+                        elif kind == assist_abilities.LOYALTY:
+                            change_counter(obj, 'loyalty', value=part['to'])
+                        elif kind == assist_abilities.SAC_SELF:
+                            leaves = 'graveyard'
+                        elif kind == assist_abilities.EXILE_SELF:
+                            leaves = 'exile'
+                    if leaves:
+                        step('move_card', {'object_id': object_id, 'zone': leaves})
+                    for effect in chosen:
+                        apply_effect(effect, None if leaves else obj, to_int(picks.get(str(effect['i'])), 0, 0, 11))
+                    if token is not None:
+                        step('create_token', token)
+                    cost = preview['cost_shown'] + (f", X = {preview['x']}" if preview['x_needed'] else '')
+                    shown = preview['effect_shown']
+                    label = f"{ability.word} de {info['name']}" if ability.kind == assist_abilities.KEYWORD else info['name']
+                    log_line('activate', f"{nick} ativou {label} ({cost}): {shown}", {
+                        'assist': True, 'card': info['name'], 'cost': preview['cost_shown'], 'effect': shown,
+                        'x': preview['x'], 'by_hand': preview['manual'], 'applied': [effect['text'] for effect in chosen],
+                    })
+            except AutopayAbort as failed:
+                log.warning('ativacao desfeita na partida %s, assento %s: falhou "%s"', self.game_id, seat, failed)
+                return refuse('failed', 'Não foi possível concluir a ativação. Nada foi alterado.')
+            remember(key)
+            scry = next((effect['amount'] for effect in preview['effects'] if effect['kind'] == assist_effects.SCRY), 0)
+            return {'success': True, 'req': req, 'activated': {
+                'object_id': object_id, 'name': info['name'], 'after': '' if leaves else ability.after, 'scry': scry,
+                'applied': [effect['text'] for effect in chosen]}}
+
+        # ---------------------------------------------------- lembretes de gatilho e de marcador
+        if action in ('reminder_done', 'reminder_apply'):
+            ident = data.get('id')
+            if not isinstance(ident, str) or not _REMINDER_ID_RE.fullmatch(ident):
+                return refuse('gone', 'Lembrete desconhecido.')
+            if action == 'reminder_done':
+                whole = data.get('all') is True
+                shown = to_int(data.get('n'), 0, 0, 99) or None
+                update_table(self.game_id, lambda table: board.close_reminder(table, seat, ident, whole, True, shown))
+                return {'success': True, 'private': True, 'req': req, 'reminders': my_reminders()}
+
+            table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+            mine = [item for item in _as_dict(table.get('assist_rem')).get(seat_key) or [] if isinstance(item, dict)]
+            reminder = next((item for item in mine if item.get('id') == ident), None)
+            if reminder is None or to_int(reminder.get('turn'), -1, -1, 10 ** 6) != game.turn_number:
+                return refuse('gone', 'Esse lembrete não está mais aberto.', reminders=my_reminders())
+            if not enabled.get(reminder.get('m')):
+                return refuse('off', 'Esse módulo do Assistente de Jogo está desligado nas suas configurações.')
+            effects = [effect for effect in reminder.get('fx') or []
+                       if isinstance(effect, dict) and effect.get('kind') != assist_effects.SCRY]
+            suggestion = reminder.get('ctr') if isinstance(reminder.get('ctr'), dict) else None
+            if not effects and suggestion is None:
+                return refuse('nothing', 'Este lembrete não tem efeito que a mesa saiba aplicar.')
+            target = None
+            if suggestion is not None or any(effect.get('kind') == assist_effects.COUNTER for effect in effects):
+                target = my_permanent(reminder.get('obj'))
+                if target is None:
+                    return refuse('gone', 'A carta deste lembrete não está mais no seu campo.')
+            amount = 0
+            if suggestion is not None:
+                amount = to_int(suggestion.get('amount'), 0, -99, 99)
+                if suggestion.get('ask'):
+                    amount = to_int(data.get('amount'), 0, 0, 99)
+                    if amount <= 0:
+                        return refuse('amount', 'Diga quantos marcadores.')
+                have = to_int((target.counters or {}).get(suggestion.get('counter')), 0, 0, 9999)
+                if amount < 0 and have <= 0:
+                    return refuse('empty', 'Não há marcador para tirar desta carta.')
+            lost = sum(to_int(effect.get('amount'), 0, 0, 99) for effect in effects if effect.get('kind') == assist_effects.LOSE)
+            if lost and game_player.life - lost <= 0 and data.get('lethal_ok') is not True:
+                return refuse('lethal', 'Este efeito leva a sua vida a zero.')
+            pick = to_int(data.get('pick'), 0, 0, 11)
+            done = []
+            try:
+                with transaction.atomic():
+                    for effect in effects:
+                        apply_effect(effect, target, pick)
+                        done.append(assist_effects.describe(assist_effects.Effect(
+                            effect['kind'], to_int(effect.get('amount'), 0, -99, 99), str(effect.get('counter') or ''),
+                            tuple(tuple(option) for option in effect.get('options') or ()))))
+                    if suggestion is not None:
+                        counter = str(suggestion.get('counter') or '')
+                        old, new = change_counter(target, counter, delta=amount)
+                        if reminder.get('saga'):
+                            done.append(f"capítulo {new}")
+                        else:
+                            done.append(f"{'pôr' if amount > 0 else 'tirar'} {abs(amount)} {counter}")
+                    update_table(self.game_id, lambda saved: board.close_reminder(saved, seat, ident, False, False))
+                    what = 'a sugestão de marcador' if suggestion is not None else 'o gatilho'
+                    log_line('manual', f"{nick} aplicou {what} de {reminder.get('name', 'uma carta')}: {', '.join(done)}",
+                             {'assist': True, 'reminder': reminder.get('m'), 'card': reminder.get('name', ''), 'applied': done})
+            except AutopayAbort as failed:
+                log.warning('lembrete nao aplicado na partida %s, assento %s: falhou "%s"', self.game_id, seat, failed)
+                return refuse('failed', 'Não foi possível aplicar. Nada foi alterado.')
+            remember(key)
+            return {'success': True, 'req': req, 'applied': done}
+
+        # ---------------------------------------------------- marcadores da carta
+        if action in ('counter_list', 'counter_apply'):
+            obj = my_permanent(data.get('object_id'))
+            if obj is None:
+                return refuse('gone', 'Essa carta não está mais no seu campo.')
+            info, rows = board.counter_rows(obj)
+            if action == 'counter_list':
+                return {'success': True, 'private': True, 'req': req, 'object_id': str(obj.id),
+                        'name': info['name'], 'image': info['image'], 'suggestions': rows,
+                        'counters': dict(obj.counters or {})}
+            row = next((item for item in rows if item['key'] == data.get('suggestion')), None)
+            if row is None:
+                return refuse('gone', 'Essa sugestão não vale mais para esta carta.')
+            amount = row['amount']
+            if row['ask']:
+                amount = to_int(data.get('amount'), 0, 0, 99)
+                if amount <= 0:
+                    return refuse('amount', 'Diga quantos marcadores.')
+            if amount < 0 and row['have'] <= 0:
+                return refuse('empty', 'Não há marcador para tirar desta carta.')
+            note = f": capítulo {row['chapter']}" if row.get('chapter') else ''
+            old, new = change_counter(obj, row['counter'], delta=amount, note=note)
+            object_id = str(obj.id)
+            update_table(self.game_id, lambda saved: board.close_for_object(saved, seat, object_id, row['counter']))
+            remember(key)
+            return {'success': True, 'req': req, 'counter': row['counter'], 'old': old, 'new': new}
+
+        # ---------------------------------------------------- proliferar
+        if action == 'proliferate':
+            ids = [item for item in (data.get('objects') if isinstance(data.get('objects'), list) else [])
+                   if isinstance(item, str) and _ID_RE.fullmatch(item)][:200]
+            seats = [item for item in (data.get('players') if isinstance(data.get('players'), list) else [])
+                     if isinstance(item, int) and not isinstance(item, bool)][:20]
+            chosen = {str(item.id): item for item in GameObject.objects.select_related('card').filter(
+                game=game, zone='battlefield', id__in=set(ids))}
+            if len(chosen) != len(set(ids)):
+                return refuse('stale', 'Uma das cartas marcadas saiu do campo. Confira a lista de novo.')
+            players = {item.seat_position: item for item in GamePlayer.objects.select_related('player').filter(
+                game=game, seat_position__in=set(seats))}
+            if len(players) != len(set(seats)):
+                return refuse('stale', 'Um dos jogadores marcados não está na partida.')
+            parts = []
+            cards = 0
+            with transaction.atomic():
+                for object_id in dict.fromkeys(ids):
+                    target = chosen[object_id]
+                    kinds = assist_counters.proliferate_kinds(target.counters)
+                    if not kinds:
+                        continue
+                    counters = dict(target.counters or {})
+                    for kind in kinds:
+                        counters[kind] = min(9999, to_int(counters.get(kind), 0, 0, 9999) + 1)
+                    target.counters = counters
+                    target.save(update_fields=['counters'])
+                    cards += 1
+                    shown_kinds = [assist_effects.counter_name(kind).removeprefix('de ') for kind in kinds]
+                    parts.append(f"{public_name(target)} ({', '.join(shown_kinds)})")
+                for target_seat in dict.fromkeys(seats):
+                    target = players[target_seat]
+                    got = []
+                    if target.poison_counters > 0:
+                        target.poison_counters = min(999, target.poison_counters + 1)
+                        target.save(update_fields=['poison_counters'])
+                        got.append('veneno')
+                    wanted = [kind for kind, _ in assist_counters.PLAYER_KINDS if kind in NAMED_COUNTERS]
+
+                    def bump(table, target_key=str(target_seat), wanted=wanted):
+                        everyone = dict(_as_dict(table.get('named')))
+                        named = dict(_as_dict(everyone.get(target_key)))
+                        raised = []
+                        for kind in wanted:
+                            value = to_int(named.get(kind), 0, 0, 9999)
+                            if value > 0:
+                                named[kind] = min(9999, value + 1)
+                                raised.append(NAMED_COUNTERS[kind])
+                        if raised:
+                            everyone[target_key] = named
+                            table['named'] = everyone
+                        return raised
+                    got.extend(update_table(self.game_id, bump) or [])
+                    if got:
+                        parts.append(f"{target.player.nickname} ({', '.join(got)})")
+                if not parts:
+                    return refuse('nothing', 'Nada do que foi marcado tem marcador para proliferar.')
+                shown = '; '.join(parts[:10]) + (f' e mais {len(parts) - 10}' if len(parts) > 10 else '')
+                log_line('counter_change', f"{nick} proliferou: {shown}", {'assist': True, 'proliferate': parts[:40]})
+            remember(key)
+            return {'success': True, 'req': req, 'proliferated': len(parts), 'cards': cards}
+
+        return {'success': False, 'error': 'Unknown action'}
 
     async def conforto_notice(self, event):
         """CONFORTO: aviso para a mesa inteira (alguem quer responder)."""
