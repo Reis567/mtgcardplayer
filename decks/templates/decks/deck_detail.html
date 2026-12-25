@@ -323,6 +323,8 @@
                     {# BOT-TELA: testar este deck sozinho, contra os bots #}
                     {% if not deck.is_archived and check.is_valid %}<a href="{% url 'solo_new' %}?deck={{ deck.id }}" class="btn btn-ghost" id="soloButton">{% icon 'robot' %} Jogar contra a máquina</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
+                    {# MEDICO: exames da lista, partidas jogadas e trocas receitadas #}
+                    {% if not deck.is_archived and deck.format|default:'commander' == 'commander' %}<a href="{% url 'medico_deck' deck.id %}" class="btn btn-ghost" id="doctorButton">{% icon 'heartbeat' %} Médico do deck</a>{% endif %}
                     {# PAGINAS: maos iniciais e numeros deste deck #}
                     {% if not deck.is_archived %}<a href="{% url 'hand_test' %}?deck={{ deck.id }}" class="btn btn-ghost" id="handTestButton">{% icon 'hand' %} Testar a mão</a>{% endif %}
                     {% load combo_tags %}{% has_combos as combos_ready %}{% if combos_ready and not deck.is_archived %}<a href="{% url 'combo_deck' %}?deck={{ deck.id }}" class="btn btn-ghost" id="combosButton">{% icon 'infinity' %} Combos</a>{% endif %}
@@ -729,6 +731,12 @@
                 <span><b>Análise completa</b><span class="tiny dim">Ramp, remoção, compra, limpezas de mesa e combos</span></span>
                 {% icon 'caret-right' %}
             </a>
+            {# MEDICO #}
+            {% if not deck.is_archived and deck.format|default:'commander' == 'commander' %}<a class="panel more-link" href="{% url 'medico_deck' deck.id %}">
+                {% icon 'heartbeat' %}
+                <span><b>Médico do deck</b><span class="tiny dim">O que ficou preso na mão e o que trocar</span></span>
+                {% icon 'caret-right' %}
+            </a>{% endif %}
         </aside>
     </div>
 </main>

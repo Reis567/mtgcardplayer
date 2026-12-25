@@ -1,0 +1,5 @@
+<a class="panel md-deck" href="{% url 'medico_deck' deck.id %}">
+    {% if deck.commander.image_normal %}<img src="{{ deck.commander.image_normal|art }}" alt="" loading="lazy" width="88" height="66">{% endif %}
+    <span class="grow"><b>{{ deck.name }}</b><small>{{ deck.commander.name }}{% if owner %} · {{ deck.owner.nickname }}{% endif %}</small></span>
+    {% icon 'caret-right' %}
+</a>
