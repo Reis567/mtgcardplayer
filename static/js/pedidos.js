@@ -425,10 +425,12 @@ const PD = (function () {
         if (!gameState) return;
         if (tray) {
             const list = tray.querySelector('ul');
+            let fits = false;
             for (const high of ['', '230px', '150px']) {
                 if (list) list.style.maxHeight = high;
-                if (settle(tray, 'left', null)) break;
+                if (settle(tray, 'left', null)) { fits = true; break; }
             }
+            if (!fits && !folded && !trayAsked) { folded = trayAuto = true; paintTray(); settle(tray, 'left', null); }
         }
         if (taxBox && !settle(taxBox, 'right', tray) && !taxFold && !taxAsked) { taxFold = taxAuto = true; paintTax(); settle(taxBox, 'right', tray); }
     }
@@ -446,7 +448,9 @@ const PD = (function () {
             if (!el) return;
             const tag = document.createElement('button');
             tag.type = 'button';
-            tag.className = 'bn-loose pd-tag' + (el.offsetWidth > 0 && el.offsetWidth < 74 ? ' is-tiny' : '');   // carta pequena: so o icone
+            const tiny = el.offsetWidth > 0 && el.offsetWidth < 74;
+            // Carta pequena: so o icone. No toque, ali, ela e so um sinal: o dedo pega a carta (arrastar, virar, abrir), e a acao esta no topo do painel
+            tag.className = 'bn-loose pd-tag' + (tiny ? ' is-tiny' : '') + (tiny && document.body.classList.contains('tq') ? ' is-mark' : '');
             tag.setAttribute('aria-label', aim ? 'Escolher o alvo' : 'Limpar a mesa');
             tag.innerHTML = aim ? `${UI.icon('crosshair')}<span>alvo?</span>` : `${UI.icon('broom')}<span>limpar</span>`;
             tag.title = aim ? 'Escolher a carta de outro jogador que recebe este efeito' : 'Cada jogador recebe as próprias cartas atingidas para conferir';
@@ -470,6 +474,7 @@ const PD = (function () {
 
     // ---------------------------------------------------------------- pedidos esperando resposta
     let tray = null, folded = false;
+    let trayAuto = false, trayAsked = false;    // recolhida por falta de lugar; aberta de novo pela pessoa
     const seen = new Map();      // id -> status, para avisar so quando muda
     let firstLoad = true;
 
@@ -525,7 +530,7 @@ const PD = (function () {
         if (!incoming.length && !outgoing.length && !cleaning.length) {
             if (tray) tray.remove();
             tray = null;
-            folded = false;
+            folded = trayAuto = trayAsked = false;
             document.body.classList.remove('pd-has-tray');
             return;
         }
@@ -556,7 +561,7 @@ const PD = (function () {
         const button = e.target.closest('button');
         if (!button) return;
         const data = button.dataset;
-        if (data.pd === 'fold') { folded = !folded; return paintTray(); }
+        if (data.pd === 'fold') { trayAsked = folded; trayAuto = false; folded = !folded; paintTray(); return arrange(); }
         if (data.wipe) { showMine(data.wipe); return; }
         if (data.wend) {
             if (sendAction('wipe_end', { id: data.wend })) button.disabled = true;
@@ -1039,7 +1044,12 @@ const PD = (function () {
         setTimeout(arrange, 0);     // de novo depois da faixa do Resolver, que e desenhada em seguida
     });
     setInterval(arrange, 400);     // a mao, a faixa e os controles do bot mudam sem a mesa redesenhar
-    window.addEventListener('resize', () => setTimeout(arrange, 0));
+    window.addEventListener('resize', () => setTimeout(() => {
+        // girou o aparelho: o que foi recolhido por falta de lugar tenta abrir de novo
+        if (trayAuto && tray) { folded = trayAuto = false; paintTray(); }
+        if (taxAuto && taxBox) { taxFold = taxAuto = false; paintTax(); }
+        arrange();
+    }, 0));
 
     return { ask: openAsk, wipe: openWipe, hear: id => { const card = inField(id); if (card) sendAction('tax_quiet', { name: card.name, on: false }); }, dropTarget: el => dropTarget({ target: el }) };
 })();

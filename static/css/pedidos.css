@@ -139,6 +139,7 @@ body.tq .pd-x { width: 44px; height: 44px; }
 body.tq .pd-table { display: flex; }
 body.tq .pd-ask.is-table .pd-list { display: none; }
 body.tq .card button.pd-tag { padding: 6px 7px; }
+body.tq .card button.pd-tag.is-mark { padding: 3px; pointer-events: none; }
 /* um jogador por vez (celular): folha presa embaixo; os pedidos ficam acima da mao */
 body.tq-one .pd-ask { left: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: 86dvh; overflow-y: auto; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 2px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); z-index: 2500; }
 body.tq-one .pd-foot { flex-direction: column; align-items: stretch; gap: 8px; }
