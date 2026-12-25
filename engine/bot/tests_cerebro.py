@@ -716,3 +716,53 @@ class ClashTests(SimpleTestCase):
             memo = {}
             self.assertEqual(resolve(attackers, blocks), clash(attackers, blocks, memo))
             self.assertEqual(resolve(attackers, blocks), clash(attackers, blocks, memo))
+
+
+class ForcedEffectTests(BotTableBase):
+    """Efeito obrigatorio sem alvo bom: a carta espera; se entrar assim mesmo, leva o que menos custa."""
+
+    MAN = "When Man-o'-War enters, return target creature to its owner's hand."
+    KAVU = 'When Flametongue Kavu enters, it deals 4 damage to target creature.'
+
+    def value(self, text, field, name="Man-o'-War", level='hard'):
+        from . import brains
+        from .tests import HardPlanTests as scene
+        card = scene.card('nova', name, 'Creature - Test', text, '{2}{U}', 3, 2, 2)
+        self.assertEqual(card.info.unread, [])
+        play = brains.Play('cast', card, cost=3)
+        view = scene.table(field, {0: 20, 1: 20}, hand=[card])
+        return brains.brain_for(level, random.Random(1)).play_value(brains.Context(view=view, plays=[play], capacity=9), play)
+
+    def test_a_carta_espera_um_alvo_do_outro_lado(self):
+        from .tests import HardPlanTests as scene
+        destroy = 'When Slime enters, destroy target creature.'
+        exile = 'When Slime enters, exile target creature.'
+        each = 'When Fleshbag Marauder enters, each player sacrifices a creature of their choice.'
+        for level in ('medio', 'bom', 'hard'):
+            for name, text in (("Man-o'-War", self.MAN), ('Slime', destroy), ('Slime', exile), ('Flametongue Kavu', self.KAVU),
+                               ('Fleshbag Marauder', each)):
+                self.assertLess(self.value(text, [], name, level), 0, (level, text))
+                self.assertGreater(self.value(text, [scene.creature('dele', 1, 4, 4)], name, level), 2, (level, text))
+
+    def test_sem_obrigacao_a_carta_entra(self):
+        text = 'When Slime enters, you may return target creature to its owner\'s hand.'
+        self.assertGreater(self.value(text, [], 'Slime'), 2)
+        self.assertGreater(self.value('When Slime enters, destroy target creature an opponent controls.', [], 'Slime'), 2)
+
+    def test_na_mesa_segura_e_depois_devolve_a_criatura_do_outro(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        man = GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand', card=make_card(
+            "Man-o'-War", 'Creature - Jellyfish', '{2}{G}', self.MAN, '2', '2'))
+        self.turn_of(self.bot)
+        self.run_bot()
+        man.refresh_from_db()
+        self.assertEqual(man.zone, 'hand', self.texts(data__bot=True))
+        bear = GameObject.objects.create(game=self.game, owner=self.me, controller=self.me, zone='battlefield', card=make_card(
+            'Urso de teste', 'Creature - Bear', '{1}{G}', '', '2', '2'))
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        man.refresh_from_db()
+        bear.refresh_from_db()
+        self.assertEqual((man.zone, bear.zone), ('battlefield', 'hand'), self.texts(data__bot=True))

@@ -304,6 +304,11 @@ class Applier(D.Deeds):
             self.parts.append('causou %d de dano a %s' % (amount, ', '.join(other.nickname for other in hit)))
             return
         choice = self.brain.burn_target(view, effect)
+        if choice is None and not spell and not effect.optional and effect.to == 'creature':
+            # Obrigatorio (Flametongue Kavu): sem morte do outro lado, a criatura dele; so sem nenhuma, uma minha
+            foes = self.brain.creature_foes(view, effect)
+            hit = min(foes, key=lambda perm: perm.toughness) if foes else self.brain.own_removal_target(view, effect)
+            choice = ('creature', hit) if hit is not None else None
         if choice is None:
             if spell:
                 self.parts.append('não havia alvo')

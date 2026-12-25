@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, replace
 
 from . import memory
 from .combat import Outcome, can_block, resolve
+from .cards import Filter
 from .view import filter_match          # bot-cartas
 
 NEG = -1000.0          # jogada impossivel (sem alvo)
@@ -435,8 +436,8 @@ class Brain:
             options = self.removal_candidates(view, effect)
             if not options:
                 if not spell and not effect.optional:
-                    own = legal_targets(view, effect.target, me, effect.how)
-                    return -min((perm_value(perm) for perm in own), default=0.0)
+                    own = self.own_removal_target(view, effect)
+                    return -self.own_loss(effect, own) if own is not None else 0.0
                 return NEG if spell else 0.0
             best = max(self.target_value(view, perm) for perm in options)
             if best < self.hold_value and spell:
@@ -760,8 +761,67 @@ class Brain:
             value = 0.8 + 0.6 * info.cmc
         for effect in info.etb:
             worth = self.effect_value(view, effect, spell=False)
-            value += max(0.0, worth)
+            forced = self.forced_worth(view, effect, play.perm)
+            value += max(0.0, worth) if forced is None else forced
         return value
+
+    def forced_worth(self, view, effect, card):
+        """Efeito obrigatorio de entrada que sobra para o meu lado (Man-o'-War com a mesa dele vazia): quanto custa,
+        contando a propria carta que entra. None: nao e o caso, vale a nota de sempre."""
+        if effect.optional or effect.need:
+            return None
+        info = card.info
+        newcomer = replace(card, seat=view.me, zone='battlefield', power=info.power + info.etb_counters,
+                           toughness=info.toughness + info.etb_counters, keywords=frozenset(info.keywords))
+        if effect.kind == 'edict' and effect.who == 'each_player':
+            total = 0.0
+            for seat in view.seats.values():
+                if seat.alive:
+                    pool = [perm for perm in view.of(seat.seat) if filter_match(effect.target, perm, None)]
+                    if seat.seat == view.me and filter_match(effect.target, newcomer, None):
+                        pool.append(newcomer)
+                    lost = sum(sorted(perm_value(perm) for perm in pool)[:effect.amount])
+                    total += -lost if seat.seat == view.me else lost
+            return total - 0.1
+        if effect.kind == 'remove' and effect.target is not None and effect.on != 'group':
+            if self.removal_candidates(view, effect):
+                return None
+        elif not (effect.kind == 'damage' and effect.to == 'creature') or self.creature_foes(view, effect):
+            return None
+        own = self.own_targets(view, effect)
+        if filter_match(effect.target, newcomer, view.me) and not (effect.target is not None and effect.target.others) \
+                and not newcomer.has('shroud'):
+            own.append(newcomer)
+        if not own:
+            return None
+        def loss(perm):
+            cost = self.own_loss(effect, perm)
+            # A propria carta indo embora: tudo o que ela valia, mais a mana do turno
+            return max(cost, perm_value(perm)) + 0.5 if perm is newcomer and cost > 0 else cost
+        return -min(loss(perm) for perm in own)
+
+    def creature_foes(self, view, effect):
+        """Criaturas dos outros que o dano pode mirar, morrendo ou nao."""
+        return [perm for perm in legal_targets(view, effect.target or Filter(types=('creature',)), view.me)
+                if perm.seat != view.me and perm.is_creature]
+
+    def own_targets(self, view, effect):
+        """As minhas permanentes que um efeito obrigatorio pode mirar (a indestrutivel tambem: nada acontece com ela)."""
+        flt = effect.target or Filter(types=('creature',))
+        return [perm for perm in legal_targets(view, flt, view.me) if perm.seat == view.me
+                and not (flt.others and perm.id == (view.own_id or view.source_id))]
+
+    @staticmethod
+    def own_loss(effect, perm):
+        """Quanto perco se um efeito obrigatorio cair nesta permanente minha."""
+        if effect.kind == 'damage':
+            if not perm.dies_to(effect.amount) or (perm.has('indestructible') and effect.how != 'shrink'):
+                return 0.0
+        elif effect.how == 'destroy' and perm.has('indestructible'):
+            return 0.0
+        elif effect.how == 'bounce' and not perm.is_token:
+            return 0.3 + 0.8 * (perm.info.cmc or 0) + sum(0.3 * extra.info.cmc for extra in perm.attachments)     # jogar de novo
+        return perm_value(perm)
 
     @staticmethod
     def attach_bonus(info):
@@ -807,8 +867,8 @@ class Brain:
 
     def own_removal_target(self, view, effect):
         """Efeito obrigatorio sem alvo de oponente: o proprio alvo que menos doi."""
-        own = legal_targets(view, effect.target, view.me, effect.how)
-        return min(own, key=perm_value) if own else None
+        own = self.own_targets(view, effect)
+        return min(own, key=lambda perm: self.own_loss(effect, perm)) if own else None
 
     def burn_target(self, view, effect):
         """('player', assento) ou ('creature', Perm) ou None."""
