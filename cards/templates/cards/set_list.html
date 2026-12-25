@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{# PAGINAS: Descobrir > Colecoes. Os dados vem de cards/sets.py. #}
+{% block title %}Coleções - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='sets' %}{% endblock %}
+{% block extra_css %}{% include 'cards/includes/sets_css.html' %}{% endblock %}
+
+{% block content %}
+<main class="page">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Cartas</div>
+            <h1>Coleções</h1>
+            <p>Da mais recente para a mais antiga. Dentro de cada uma, as cartas mais usadas no Commander vêm primeiro.</p>
+        </div>
+    </header>
+
+    <div class="st-tools">
+        <nav class="st-kinds" aria-label="Grupos de coleções">
+            {% for row in kinds %}<a href="?grupo={{ row.key }}" class="chip {% if not q and row.key == kind %}is-on{% endif %}" {% if not q and row.key == kind %}aria-current="true"{% endif %}>{{ row.label }} <b>{{ row.count }}</b></a>{% endfor %}
+        </nav>
+        <form class="st-search" method="get" role="search">
+            <div class="input-icon">{% icon 'magnifying-glass' %}<input class="input" type="search" name="q" value="{{ q }}" placeholder="Nome ou sigla da coleção" aria-label="Buscar coleção" maxlength="80"></div>
+            <button class="btn btn-ghost" type="submit">Buscar</button>
+        </form>
+    </div>
+
+    {% if q and shown %}<p class="muted">{{ shown }} {{ shown|pluralize:"coleção,coleções" }} com “{{ q }}”, em todos os grupos. <a href="{% url 'set_list' %}">Limpar</a></p>{% endif %}
+
+    {% for year in years %}
+    <h2 class="st-year">{{ year.year|default:"Sem data"|stringformat:"s" }}</h2>
+    <div class="st-grid">
+        {% for row in year.sets %}
+        <a class="st-tile" href="{% url 'set_detail' row.code %}">
+            <span class="st-art">{% if row.image %}<img src="{{ row.image|art }}" alt="" loading="lazy">{% endif %}{% if row.soon %}<span class="chip chip-brass">Ainda vai sair</span>{% endif %}</span>
+            <span class="st-body">
+                <span class="st-name">{{ row.name }}</span>
+                <span class="st-meta">{{ row.code|upper }}{% if row.date %} · {{ row.date|date:"d/m/Y" }}{% endif %}</span>
+                <span class="st-meta">{{ row.cards }} carta{{ row.cards|pluralize }}{% if row.new %} · <b>{{ row.new }} nova{{ row.new|pluralize }}</b>{% endif %}</span>
+            </span>
+        </a>
+        {% endfor %}
+    </div>
+    {% empty %}
+    <div class="panel empty">
+        {% icon 'magnifying-glass' %}
+        <h3>Nenhuma coleção encontrada</h3>
+        <p>Os nomes estão em inglês, como nas cartas. <a href="{% url 'set_list' %}">Ver todas</a>.</p>
+    </div>
+    {% endfor %}
+</main>
+{% endblock %}

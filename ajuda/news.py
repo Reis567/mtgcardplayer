@@ -1,0 +1,73 @@
+"""PAGINAS: Ajuda > Novidades. O que mudou no app, em linguagem de jogador.
+
+Como acrescentar a cada publicacao: ponha a linha em NEWS, no dia em que a mudanca subiu
+(o dia mais novo fica em cima). Um dia que ja existe recebe so a linha nova.
+
+    ('AAAA-MM-DD', 'Titulo do dia', (
+        (NOVO | MELHOR | CORRIGIDO, 'Frase curta: o que da para fazer agora.', '/endereco/' ou ''),
+    )),
+
+So entra o que o jogador percebe. Vale escrever [[Rotulo]] e ((Tecla)), como no guia; os
+enderecos sao conferidos por ajuda/tests_novidades.py.
+"""
+from datetime import date
+
+NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
+
+NEWS = (
+    ('2026-12-25', 'Menu Ajuda e páginas novas', (
+        (NOVO, 'Guia do app: atalhos, gestos no celular, assistentes, partida contra a máquina e replay, com busca.', '/ajuda/'),
+        (NOVO, 'Regras rápidas: o Commander em uma tela, 87 palavras-chave explicadas, cartas banidas e Game Changers.', '/ajuda/regras/'),
+        (NOVO, 'Teste de mão: compre mãos iniciais de qualquer deck do grupo, faça mulligan e veja as chances de cada mão.', '/decks/teste-de-mao/'),
+        (NOVO, 'Coleções: as cartas de cada coleção, da mais usada no Commander para a menos usada, e só as novas se você quiser.', '/cards/colecoes/'),
+        (NOVO, 'Combos: os mais jogados do Commander, os que o seu deck já tem e os que ficam completos com mais uma carta.', '/combos/'),
+        (NOVO, 'Apagar partida, no início: some com uma partida em andamento sem guardar no histórico.', '/lobby/'),
+    )),
+    ('2026-12-24', 'Partida contra a máquina, assistentes e replay', (
+        (NOVO, 'Partida contra a máquina, com quatro níveis de bot. Ela não conta para o histórico nem para os números.', '/lobby/'),
+        (NOVO, 'Assistente de Jogo: Auto-Pay para pagar mana, habilidades, lembretes de gatilho e marcadores. Cada um liga e desliga nas configurações da mesa.', '/ajuda/#assistentes'),
+        (NOVO, 'Replay: reveja a partida jogada a jogada, com a vida de cada um, linha do tempo e gráfico.', '/ajuda/#replay'),
+        (NOVO, 'Partida de teste: jogue sem mexer no histórico. E o resumo de uma partida normal ganhou Tirar do histórico.', '/ajuda/#teste-e-historico'),
+        (NOVO, 'Assistir: quem não está sentado acompanha a mesa, sem ver nada privado.', '/ajuda/#assistir'),
+        (NOVO, 'Mulligan pela mesa: o primeiro é grátis com três ou mais jogadores, e você escolhe o que vai para o fundo.', ''),
+        (NOVO, 'Aviso de sua vez, compra automática do turno e os botões Respondo e Sem resposta.', ''),
+        (NOVO, 'Desfazer a última jogada. Vale mesmo se o servidor reiniciar no meio da partida.', '/ajuda/#desfazer'),
+        (NOVO, 'Fichas pelo texto da carta e busca de fichas oficiais com imagem.', ''),
+        (NOVO, 'Marcadores de jogador com nome: energia, experiência, radiação e outros.', ''),
+        (NOVO, 'Dia e noite, anexar uma carta a outra e anotação na carta.', ''),
+        (NOVO, 'Editar o deck sem importar de novo, escolher a arte de cada carta, sideboard e lista de talvez.', '/decks/'),
+        (NOVO, 'Importar listas do Moxfield, Archidekt, Arena, MTGO e Liga Magic, com a lista do que não foi encontrado.', '/decks/'),
+        (NOVO, 'Página do grupo: ranking, comandantes, cores e recordes da mesa.', '/grupo/'),
+        (NOVO, 'Senha opcional no perfil, de 4 a 8 números, pedida uma vez por aparelho.', '/perfis/editar/'),
+        (MELHOR, 'Mesa no celular: um jogador por vez, arrastar com o dedo, toque duplo e toque longo.', '/ajuda/#celular'),
+        (MELHOR, 'A mão com muitas cartas vira um leque, sem carta fora da tela.', ''),
+        (MELHOR, 'Construtor, cartas relacionadas e cartas parecidas usam o que se joga de verdade com cada comandante.', '/decks/builder/'),
+        (MELHOR, 'Catálogo com uma linha por carta, as mais usadas primeiro, e um modo lista feito para ler.', '/cards/'),
+        (MELHOR, 'Visual escuro em todas as telas e a marca New XMagé.', ''),
+        (MELHOR, 'Aviso para a mesa aos 21 de dano de comandante ou 10 de veneno.', ''),
+        (CORRIGIDO, 'Queda de conexão: a mesa reconecta sozinha e não repete a jogada.', ''),
+        (CORRIGIDO, 'Quem desiste ou sai na própria vez não faz mais o turno pular um jogador.', ''),
+        (CORRIGIDO, 'Carta sem imagem aparece com outra impressão ou em texto, no lugar de um buraco.', ''),
+    )),
+    ('2026-12-23', 'Perfis, resumo da partida e construtor', (
+        (NOVO, 'Perfis com foto no lugar do apelido, com números, decks, adversários e histórico.', ''),
+        (NOVO, 'Resumo da partida: jogadores, números e o registro completo.', ''),
+        (NOVO, 'Encerrar uma partida pelo início ou pelo perfil.', '/lobby/'),
+        (NOVO, 'Reações com carinha e voz na mesa.', ''),
+        (NOVO, 'Dano de comandante, veneno, monarca, iniciativa e carta virada para baixo.', ''),
+        (NOVO, 'Construtor de deck com três formas de montar.', '/decks/builder/'),
+        (MELHOR, 'Busca de comandantes por estilo e por tribo.', '/cards/commanders/'),
+        (MELHOR, 'Página da carta com as cartas que combinam com ela.', '/cards/'),
+        (CORRIGIDO, 'A mão de cada um ficou privada de verdade: os outros só veem quantas cartas você tem.', ''),
+        (CORRIGIDO, 'Queda de conexão na sala de espera não tira mais o jogador nem apaga a mesa.', ''),
+    )),
+)
+
+ICONS = {NOVO: 'sparkle', MELHOR: 'trend-up', CORRIGIDO: 'check-circle'}
+
+
+def build_news():
+    return [{
+        'date': date.fromisoformat(day), 'title': title,
+        'rows': [{'kind': kind, 'icon': ICONS[kind], 'text': text, 'url': url} for kind, text, url in rows],
+    } for day, title, rows in NEWS]

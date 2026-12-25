@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     'game',
     'realtime',
     'ajuda',   # PAGINAS: guia do app, regras rapidas e novidades (sem modelos)
+    'combos',  # PAGINAS: combos conhecidos (comando import_combos)
 ]
 
 # Channels

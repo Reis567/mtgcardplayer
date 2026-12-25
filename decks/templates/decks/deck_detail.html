@@ -325,6 +325,7 @@
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
                     {# PAGINAS: maos iniciais e numeros deste deck #}
                     {% if not deck.is_archived %}<a href="{% url 'hand_test' %}?deck={{ deck.id }}" class="btn btn-ghost" id="handTestButton">{% icon 'hand' %} Testar a mão</a>{% endif %}
+                    {% load combo_tags %}{% has_combos as combos_ready %}{% if combos_ready and not deck.is_archived %}<a href="{% url 'combo_deck' %}?deck={{ deck.id }}" class="btn btn-ghost" id="combosButton">{% icon 'infinity' %} Combos</a>{% endif %}
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
                     {% if is_owner %}
