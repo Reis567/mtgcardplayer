@@ -19,6 +19,10 @@ from .sources import read_card
 
 # nome -> (linha de tipo, texto, lealdade)
 CARDS = {
+    # ----- rodada 4: ate o fim do turno
+    "Slayers' Stronghold": ('Land', '{T}: Add {C}.\n{R}{W}, {T}: Target creature gets +2/+0 and gains vigilance and haste until end of turn.', ''),
+    'Elvish Warmaster': ('Creature \u2014 Elf Warrior', 'Whenever one or more other Elves you control enter, create a 1/1 green Elf Warrior creature token. This ability triggers only once each turn.\n{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn.', ''),
+    'Massacre Wurm': ('Creature \u2014 Phyrexian Wurm', 'When this creature enters, creatures your opponents control get -2/-2 until end of turn.\nWhenever a creature an opponent controls dies, that player loses 2 life.', ''),
     # ----- rodada 4: efeito em uma carta escolhida (texto Oracle do banco)
     'Reclamation Sage': ('Creature \u2014 Elf Shaman', 'When this creature enters, you may destroy target artifact or enchantment.', ''),
     'Eternal Witness': ('Creature \u2014 Human Shaman', 'When this creature enters, you may return target card from your graveyard to your hand.', ''),
@@ -517,6 +521,30 @@ class EffectReadingTests(SimpleTestCase):
         self.assertEqual(E.read('Create a Food token and put a +1/+1 counter on it.', it_is_self=True)['effects'], [])
         bolt = one('~ deals 1 damage to any target.')
         self.assertEqual((bolt.kind, bolt.who, bolt.aim), (E.PLAYER_LOSE, E.ANY_TARGET, 'target creature, planeswalker, or battle'))
+
+    def test_ate_o_fim_do_turno(self):
+        def one(text, **how):
+            (effect,) = E.read(text, **how)['effects']
+            return effect.word, effect.aim, effect.size, effect.words
+        self.assertEqual(one('~ gets +1/+0 until end of turn.'), ('self', '', '+1/+0', ()))
+        self.assertEqual(one('Until end of turn, ~ gets +2/+2 and gains lifelink.'), ('self', '', '+2/+2', ('lifelink',)))
+        self.assertEqual(one("It can't be blocked this turn.", it_is_self=True), ('self', '', '', ('unblockable',)))
+        self.assertEqual(one('Equipped creature gains first strike until end of turn.'), ('host', '', '', ('first strike',)))
+        self.assertEqual(one('Target creature gets +2/+0 and gains vigilance and haste until end of turn.'),
+                         ('', 'target creature', '+2/+0', ('vigilance', 'haste')))
+        self.assertEqual(one('Elves you control get +2/+2 and gain deathtouch until end of turn.'),
+                         ('all', 'target Elf you control', '+2/+2', ('deathtouch',)))
+        self.assertEqual(one('Other creatures you control get +2/+2 and gain vigilance and trample until end of turn.')[:2],
+                         ('all', 'another target creature you control'))
+        self.assertEqual(one('Creature tokens you control gain indestructible until end of turn.')[1], 'target token creature you control')
+        self.assertEqual(one('Creatures your opponents control get -2/-2 until end of turn.')[1:3], ('target creature your opponents control', '-2/-2'))
+        for text in ('Creatures get +1/+1 until end of turn.',                      # de quem?
+                     'Attacking creatures you control get +1/+0 until end of turn.',   # a mesa nao sabe quem ataca
+                     '~ gets +X/+0 until end of turn.',
+                     'Target creature gains protection from the color of your choice until end of turn.',
+                     'Target creature gets +1/+1.',
+                     "Target creature can't be blocked this turn except by Walls."):
+            self.assertEqual(E.read(text)['effects'], [], text)
 
     def test_quem_pode_ser_o_alvo(self):
         def ok(text, type_line, **facts):

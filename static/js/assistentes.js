@@ -437,6 +437,11 @@ const AS = (function () {
             `<button type="button" class="ap-mini${seat === chosen ? ' is-on' : ''}" data-act="${act}" ${attrs} data-seat="${Number(seat)}" aria-pressed="${seat === chosen}">${esc(seatNick(seat))}</button>`).join('')}</div>`;
     }
 
+    // O jogador escolhe uma carta para este efeito? ("creatures you control get +1/+1" vale para todas)
+    function picks(effect) {
+        return !!effect.aim && effect.word !== 'all';
+    }
+
     // ---------------------------------------------------------------- escolher o alvo na mesa
     // Efeito em uma carta ("destroy target artifact"): o servidor manda as cartas que podem ser o alvo. O painel
     // mostra as miniaturas delas e o botao "Escolher na mesa", que esconde o painel e deixa tocar na carta.
@@ -510,7 +515,7 @@ const AS = (function () {
         clearTimeout(aimTimer);
         aimTimer = setTimeout(() => {
             if (!box || box.kind !== 'tray' || !online()) return;
-            reminders().filter(item => (item.fx || []).some(effect => effect.aim && !effect.card)).slice(0, 12)
+            reminders().filter(item => (item.fx || []).some(effect => picks(effect) && !effect.card)).slice(0, 12)
                 .forEach(item => sendAction('reminder_targets', { id: item.id }));
         }, 120);
     }
@@ -536,13 +541,13 @@ const AS = (function () {
         let rest = 0;       // efeitos que se aplicam sem alvo, ou com o alvo ja escolhido
         (item.fx || []).forEach((effect, position) => {
             if (effect.client || effect.hand) return;
-            if ((!effect.who && !effect.aim) || effect.card) { rest += 1; return; }
+            if ((!effect.who && !picks(effect)) || effect.card) { rest += 1; return; }
             const choices = reminderChoices(item, effect);
             const valid = choices.includes(picked[position]) || aimCards(item, position).some(card => card.id === picked[position]);
-            const chosen = valid ? picked[position] : (choices.length === 1 && !effect.aim ? choices[0] : null);
+            const chosen = valid ? picked[position] : (choices.length === 1 && !picks(effect) ? choices[0] : null);
             if (chosen !== null) { out[position] = chosen; rest += 1; }
             // "up to one", "you may": sem alvo escolhido, so este efeito fica de fora
-            else if (!effect.aim || !(effect.optional || /^up to/.test(effect.aim))) missing = true;
+            else if (!picks(effect) || !(effect.optional || /^up to/.test(effect.aim))) missing = true;
         });
         return missing || !rest ? null : out;
     }
@@ -691,7 +696,7 @@ const AS = (function () {
                 extra = `<div class="ap-opts">${effect.options.map((option, position) =>
                     `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
             }
-            if (effect.aim) {
+            if (picks(effect)) {
                 const cards = effect.cards || [];
                 const asks = applied.has(effect.i) && (effect.target === null || effect.target === undefined);
                 const attrs = `data-effect="${Number(effect.i)}"`;
@@ -1122,7 +1127,16 @@ const AS = (function () {
         });
     }
 
-    // O que vale so ate o fim do turno (dano marcado): uma etiqueta na carta, que some sozinha na virada
+    const TURN_WORDS = { flying: 'voar', trample: 'atropelar', haste: 'ímpeto', vigilance: 'vigilância', lifelink: 'vínculo', deathtouch: 'toque mortífero',
+        'first strike': 'iniciativa', 'double strike': 'golpe duplo', reach: 'alcance', menace: 'ameaçar', hexproof: 'resist. a magia',
+        indestructible: 'indestrutível', shroud: 'manto', unblockable: 'sem bloqueio', creature: 'criatura', saddled: 'selada', regenerate: 'regenera' };
+
+    function signed(value) {
+        const amount = Number(value) || 0;
+        return (amount < 0 ? '−' : '+') + Math.abs(amount);
+    }
+
+    // O que vale so ate o fim do turno (dano marcado, bonus, palavras-chave): uma etiqueta na carta, que some sozinha na virada
     function drawTurnTags() {
         document.querySelectorAll('.as-eot').forEach(el => el.remove());
         const cards = (gameState && gameState.assist_eot) || {};
@@ -1132,10 +1146,13 @@ const AS = (function () {
             const entry = cards[id];
             const parts = [];
             if (Number(entry.dmg) > 0) parts.push(`<b class="${entry.dead ? 'is-dead' : ''}">${Number(entry.dmg)} de dano</b>`);
+            if (Number(entry.p) || Number(entry.t)) parts.unshift(`<b>${signed(entry.p)}/${signed(entry.t)}</b>`);
+            const words = (entry.kw || []).map(word => TURN_WORDS[word] || word);
+            if (words.length) parts.push(`<i>${esc(words.length > 2 ? words.slice(0, 2).join(', ') + ` +${words.length - 2}` : words.join(', '))}</i>`);
             if (!parts.length) return;
             const span = document.createElement('span');
             span.className = 'as-eot';
-            span.title = 'Até o fim do turno';
+            span.title = 'Até o fim do turno' + (words.length ? ': ' + words.join(', ') : '');
             span.innerHTML = parts.join('');
             el.appendChild(span);
         });
@@ -1165,7 +1182,7 @@ const AS = (function () {
         return (item.fx || []).map((effect, position) => {
             if (effect.client || effect.hand || effect.kind === 'scry') return null;
             if (effect.card) return effect.text;
-            if (effect.aim && targets[position] === undefined) return effect.optional || /^up to/.test(effect.aim) ? null : effect.text;
+            if (picks(effect) && targets[position] === undefined) return effect.optional || /^up to/.test(effect.aim) ? null : effect.text;
             if (typeof targets[position] === 'string') {
                 const card = aimCards(item, position).find(entry => entry.id === targets[position]);
                 return onCard(effect.text, card ? card.name : 'o alvo');
@@ -1213,7 +1230,7 @@ const AS = (function () {
         if (!isNow(item) || item.hit === 2 || item.cond || item.check) return false;
         if (item.ctr) return !item.saga && !item.ctr.ask && Number(item.ctr.amount) > 0;
         if (!applyLabel(item) || reminderTargets(item) === null) return false;
-        if ((item.fx || []).some(effect => effect.aim)) return false;
+        if ((item.fx || []).some(picks)) return false;
         if ((item.fx || []).some(effect => effect.who && effect.who !== 'that' && !effect.client && !effect.hand)) return false;
         return !wouldDie(item);
     }
@@ -1249,9 +1266,9 @@ const AS = (function () {
         }
         const apply = applyLabel(item);
         (item.fx || []).forEach((effect, position) => {
-            if ((!effect.who && !effect.aim) || effect.card || effect.client || effect.hand) return;
+            if ((!effect.who && !picks(effect)) || effect.card || effect.client || effect.hand) return;
             const choices = reminderChoices(item, effect);
-            if (effect.aim) {
+            if (picks(effect)) {
                 const cards = aimCards(item, position);
                 const picked = (remTargets[item.id] || {})[position];
                 const attrs = `data-id="${esc(item.id)}" data-effect="${position}"`;

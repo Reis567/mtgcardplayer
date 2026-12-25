@@ -58,7 +58,9 @@ COUNTER_ON = 'counter_on'   # marcador no alvo
 HIT = 'hit_it'           # `amount` de dano na carta escolhida
 RECUR = 'recur'          # do cemiterio para `dest`
 BLINK = 'blink'          # exila e devolve na hora
-AIMED = (DESTROY, EXILE, BOUNCE, TAP, UNTAP, COUNTER_ON, HIT, RECUR, BLINK)
+PUMP = 'pump'            # ate o fim do turno: `size` ("+2/+0") e palavras (`words`). word: 'self', 'host' (a criatura
+                         # encantada ou equipada), 'all' (todas as que casam com `aim`) ou '' (a escolhida)
+AIMED = (DESTROY, EXILE, BOUNCE, TAP, UNTAP, COUNTER_ON, HIT, RECUR, BLINK, PUMP)
 ANY_CARD = 'target creature, planeswalker, or battle'   # a parte de "any target" que e carta
 CLIENT_KINDS = (SCRY, PROLIFERATE, SEARCH)
 HAND_KINDS = (DISCARD,)
@@ -79,6 +81,8 @@ class Effect:
     dest: str = ''           # SEARCH: para onde vai a carta buscada ('hand', 'battlefield', 'tapped', 'top')
     most: int = -1           # SEARCH: valor de mana maximo da carta buscada (-1 = o texto nao limita)
     aim: str = ''            # texto do alvo que e uma carta ("target creature you control")
+    size: str = ''           # PUMP: "+2/+0"
+    words: tuple = ()        # PUMP: palavras-chave ganhas, em ingles
 
     def as_dict(self):
         out = {'kind': self.kind, 'amount': self.amount}
@@ -100,7 +104,16 @@ class Effect:
             out['most'] = self.most
         if self.aim:
             out['aim'] = self.aim
+        if self.size:
+            out['size'] = self.size
+        if self.words:
+            out['words'] = list(self.words)
         return out
+
+    @property
+    def picks(self):
+        """O jogador escolhe uma carta para este efeito? ("creatures you control get..." vale para todas)"""
+        return bool(self.aim) and self.word != 'all'
 
     @classmethod
     def from_dict(cls, raw):
@@ -118,7 +131,8 @@ class Effect:
                    raw.get('optional') is True, str(raw.get('word') or ''),
                    tuple(sorted((str(key), value) for key, value in token.items())), str(raw.get('who') or ''),
                    str(raw.get('dest') or ''), raw['most'] if isinstance(raw.get('most'), int) else -1,
-                   str(raw.get('aim') or ''))
+                   str(raw.get('aim') or ''), str(raw.get('size') or ''),
+                   tuple(str(word) for word in raw.get('words') or () if isinstance(raw.get('words'), (list, tuple))))
 
 
 def _n(match, group=1):
@@ -252,6 +266,71 @@ def _hit(match):
     return made
 
 
+# ---------------------------------------------------------------- ate o fim do turno
+KEYWORDS = {
+    'flying': 'voar', 'trample': 'atropelar', 'haste': 'ímpeto', 'vigilance': 'vigilância', 'lifelink': 'vínculo com a vida',
+    'deathtouch': 'toque mortífero', 'first strike': 'iniciativa', 'double strike': 'golpe duplo', 'reach': 'alcance',
+    'menace': 'ameaçar', 'hexproof': 'resistência a magia', 'indestructible': 'indestrutível', 'shroud': 'manto',
+    'defender': 'defensor', 'fear': 'medo', 'intimidate': 'intimidar', 'infect': 'infectar', 'wither': 'definhar',
+    'skulk': 'esgueirar-se', 'prowess': 'destreza', 'flash': 'lampejo', 'islandwalk': 'travessia de ilhas',
+    'swampwalk': 'travessia de pântanos', 'forestwalk': 'travessia de florestas',
+    'unblockable': 'não pode ser bloqueada', 'creature': 'é criatura', 'saddled': 'está selada', 'regenerate': 'regenera',
+}
+_WORD = '(?:%s)' % '|'.join(word for word in KEYWORDS if word not in ('unblockable', 'creature', 'saddled', 'regenerate'))
+_WORDS = r'%s(?:, %s)*(?:,? and %s)?' % (_WORD, _WORD, _WORD)
+_SIZE = r'[+\u2212-]\d+/[+\u2212-]\d+'
+_GETS = (r'(?:gets? (?P<size>%s)(?: and gains? (?P<words>%s))?|gains? (?P<words2>%s)(?: and gets? (?P<size2>%s))?) until end of turn'
+         % (_SIZE, _WORDS, _WORDS, _SIZE))
+_MANY = (r'(?P<head>all |each |other |each other |all other )?(?P<what>(?:nontoken |legendary |tapped |untapped |attacking )?[A-Za-z]+(?: (?:creatures?|tokens?))?)'
+         r'(?P<side> you control| your opponents control)?')
+_PLURALS = {'Elves': 'Elf', 'Wolves': 'Wolf', 'Dwarves': 'Dwarf', 'Werewolves': 'Werewolf', 'Mice': 'Mouse'}
+
+
+def _gains(match):
+    raw = match.group('words') or match.group('words2') or ''
+    words = tuple(word.strip().lower() for word in re.split(r',? and |, ', raw) if word.strip())
+    return (match.group('size') or match.group('size2') or '').replace('\u2212', '-'), words
+
+
+def _pump(who):
+    def build(match):
+        size, words = _gains(match) if 'size' in match.groupdict() else ('', ('unblockable',))
+        if who != 'aim':
+            return Effect(PUMP, 1, word=who, size=size, words=words)
+        aim = read_aim(match.group('aim'))
+        if aim is None or aim.zone != 'battlefield':
+            return None
+        text = match.group('aim')
+        return Effect(PUMP, 1, aim=text[:1].lower() + text[1:], size=size, words=words)
+    return build
+
+
+_PLAIN = ('creature', 'nontoken', 'legendary', 'tapped', 'untapped', 'attacking', 'permanent', 'artifact')
+
+
+def many_aim(head, what, side):
+    """'other', 'Elves', ' you control' -> 'another target Elf you control' (o mesmo leitor de alvos), ou None."""
+    head, side = (head or '').strip().lower(), side or ''
+    parts = what.split(' ')
+    if not side and head not in ('all', 'each', 'each other', 'all other'):
+        return None                     # "creatures" sem dizer de quem nem "each": nao adivinhar
+    parts = [_PLURALS.get(word, word[:-1] if word.endswith('s') and len(word) > 3 else word) for word in parts]
+    if parts[-1].lower() == 'token':
+        parts = ['token'] + [word for word in parts[:-1]]
+    # maiuscula so por estar no comeco da frase
+    parts = [word.lower() if word.lower() in _PLAIN else word for word in parts]
+    text = '%starget %s%s' % ('another ' if 'other' in head else '', ' '.join(parts), side)
+    return text if read_aim(text) is not None else None
+
+
+def _pump_many(match):
+    aim = many_aim(match.group('head'), match.group('what'), match.group('side'))
+    if aim is None:
+        return None
+    size, words = _gains(match)
+    return Effect(PUMP, 1, word='all', aim=aim, size=size, words=words)
+
+
 _RECUR_DEST = {'to your hand': 'hand', 'to the battlefield': 'battlefield', 'to the battlefield tapped': 'tapped',
                'on top of your library': 'top', 'on the bottom of your library': 'bottom'}
 
@@ -280,6 +359,16 @@ def _patterns(target):
          _aimed(COUNTER_ON, group=3, amount=_n, counter=lambda m: m.group(2).lower())),
         (re.compile(r'%s deals (\d+) damage to %s' % (target, _AT), re.I), _hit),
         (_SEARCH, _search),
+        (re.compile(r'%s %s' % (target, _GETS), re.I), _pump('self')),
+        (re.compile(r"%s can't be blocked this turn" % target, re.I), _pump('self')),
+        (re.compile(r'regenerate %s' % target, re.I), lambda m: Effect(PUMP, 1, word='self', words=('regenerate',))),
+        (re.compile(r'(?:enchanted|equipped) creature %s' % _GETS, re.I), _pump('host')),
+        (re.compile(r"(?:enchanted|equipped) creature can't be blocked this turn", re.I), _pump('host')),
+        (re.compile(r'(?P<aim>%s) %s' % (_AT[1:-1], _GETS), re.I), _pump('aim')),
+        (re.compile(r"(?P<aim>%s) can't be blocked this turn" % _AT[1:-1], re.I), _pump('aim')),
+        (re.compile(r'regenerate (?P<aim>%s)' % _AT[1:-1], re.I),
+         lambda m: next((replace(made, words=('regenerate',)) for made in (_pump('aim')(m),) if made), None)),
+        (re.compile(r'%s %s' % (_MANY, _GETS), re.I), _pump_many),
         (_TOKEN_NAMED, _named_token),
         (_TOKEN_CREATURE, _creature_token),
         (re.compile(r'investigate', re.I),
@@ -397,11 +486,17 @@ def _one(clause, it_is_self=False, that_player=False):
 
 def _takes_it(effects):
     """Depois de um alvo, de uma ficha ou de uma carta buscada, "it" e essa carta, nao mais a propria permanente."""
-    return any(effect.aim or effect.who or effect.kind in (TOKEN, SEARCH, EXILE_TOP) for effect in effects)
+    return any(effect.aim or effect.who or effect.word == 'host' or effect.kind in (TOKEN, SEARCH, EXILE_TOP) for effect in effects)
+
+
+_UNTIL_FIRST = re.compile(r'Until end of turn, ([^"]+)', re.I)
 
 
 def _clauses(sentence, it_is_self=False, that_player=False):
     """Uma frase -> lista de Effect, ou None se algum pedaco nao for conhecido."""
+    first = _UNTIL_FIRST.fullmatch(sentence)
+    if first:
+        sentence = first.group(1) + ' until end of turn'
     whole = _one(sentence, it_is_self, that_player)
     if whole is not None:
         return [whole]
@@ -468,10 +563,32 @@ _VERBS = {
     UNTAP: lambda effect: 'desvirar %s',
     COUNTER_ON: lambda effect: 'pôr %d marcador%s %s em %%s' % (
         effect.amount, '' if effect.amount == 1 else 'es', counter_name(effect.counter)),
+    PUMP: lambda effect: '%%s %s até o fim do turno' % gain_text(effect),
     HIT: lambda effect: 'causar %d de dano em %%s' % effect.amount,
     RECUR: lambda effect: _RECUR_TO.get(effect.dest, 'voltar %s'),
     BLINK: lambda effect: 'exilar e devolver %s ao campo',
 }
+
+
+def gain_text(effect):
+    """'recebe +2/+0 e ganha atropelar', 'não pode ser bloqueada'."""
+    words = [KEYWORDS.get(word, word) for word in effect.words if word not in _STATES]
+    said = ['recebe ' + effect.size] if effect.size else []
+    if words:
+        said.append('ganha ' + ', '.join(words[:-1]) + (' e ' if len(words) > 1 else '') + words[-1])
+    said += [KEYWORDS[word] for word in effect.words if word in _STATES]
+    return ' e '.join(said)
+
+
+_STATES = ('unblockable', 'creature', 'saddled', 'regenerate')
+
+
+def _pump_where(effect):
+    if effect.word == 'self':
+        return 'esta permanente'
+    if effect.word == 'host':
+        return 'a criatura encantada ou equipada'
+    return 'cada ' + aim_label(effect.aim)
 
 
 def describe_on(effect, name):
@@ -538,6 +655,8 @@ def describe(effect):
         return 'descartar %d carta%s (você escolhe, à mão)' % (amount, '' if amount == 1 else 's')
     if effect.kind == MONARCH:
         return 'virar o monarca'
+    if effect.kind == PUMP and effect.word:
+        return _VERBS[PUMP](effect) % _pump_where(effect)
     if effect.kind in AIMED:
         return (_VERBS[effect.kind](effect) % ('o alvo (%s)' % aim_label(effect.aim))).replace(' em o alvo', ' no alvo')
     if effect.kind in (PLAYER_LOSE, PLAYER_GAIN):
@@ -586,7 +705,7 @@ def counter_name(kind):
     return COUNTER_NAMES.get(kind, kind)
 
 
-__all__ = ['DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
+__all__ = ['PUMP', 'KEYWORDS', 'gain_text', 'many_aim', 'DESTROY', 'EXILE', 'BOUNCE', 'TAP', 'UNTAP', 'COUNTER_ON', 'HIT', 'RECUR', 'BLINK', 'AIMED', 'describe_on',
            'Effect', 'read', 'describe', 'counter_name', 'token_label', 'DRAW', 'GAIN', 'LOSE', 'MILL', 'MANA',
            'COUNTER', 'SCRY', 'OPP_LOSE', 'TOKEN', 'LEVEL', 'PROLIFERATE', 'UNTAP_SELF', 'TRANSFORM', 'COUNTER_EACH',
            'EXILE_TOP', 'DISCARD', 'MONARCH', 'NAMED', 'PLAYER_LOSE', 'PLAYER_GAIN', 'ANY_PLAYER', 'OPPONENT', 'ANY_TARGET',

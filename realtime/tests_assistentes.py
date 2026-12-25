@@ -1326,6 +1326,55 @@ class AimedEffectTests(AssistentesBase):
         self.assertEqual(self.state(self.a).get('assist_eot'), {})
 
 
+class UntilEndOfTurnTests(AssistentesBase):
+    """Bonus e palavras-chave ate o fim do turno: etiqueta que vence sozinha."""
+
+    def tags(self):
+        return self.state(self.a).get('assist_eot') or {}
+
+    def creature(self, gp, name, power='2', toughness='2'):
+        return GameObject.objects.create(game=self.game, card=self.make(name, power=power, toughness=toughness),
+                                         owner=gp, controller=gp, zone='battlefield')
+
+    def test_bonus_no_alvo_soma_e_some_na_virada(self):
+        hold = self.permanent(self.a, "Slayers' Stronghold")
+        sage = self.creature(self.a, 'Reclamation Sage')
+        self.lands(self.a, 'Mountain', 1)
+        self.lands(self.a, 'Plains', 1)
+        preview = self.ability(self.a, hold, targets={'0': str(sage.id)})
+        self.assertEqual(preview['effects'][0]['text'], 'Reclamation Sage recebe +2/+0 e ganha vigilância e ímpeto até o fim do turno')
+        self.assertTrue(self.activate(self.a, hold, preview)['success'])
+        self.assertEqual(self.tags(), {str(sage.id): {'p': 2, 'kw': ['vigilance', 'haste']}})
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.tags(), {})
+        self.assertTrue(self.activate(self.a, hold, self.ability(self.a, hold, targets={'0': str(sage.id)}))['success'])
+        self.pass_turn(self.a)
+        self.assertEqual(self.tags(), {})
+
+    def test_todas_as_de_um_tipo_sem_escolher(self):
+        war = self.creature(self.a, 'Elvish Warmaster')
+        sage = self.creature(self.a, 'Reclamation Sage')
+        human = self.creature(self.a, 'Eternal Witness')
+        elf = self.creature(self.b, 'Royal Assassin')
+        self.lands(self.a, 'Forest', 7)
+        preview = self.ability(self.a, war)
+        self.assertNotIn('cards', preview['effects'][0])
+        self.assertTrue(self.activate(self.a, war, preview)['success'])
+        self.assertEqual(set(self.tags()), {str(war.id), str(sage.id)})
+        self.assertNotIn(str(human.id), self.tags())
+        self.assertNotIn(str(elf.id), self.tags())
+
+    def test_menos_dois_nas_dos_oponentes_avisa_quem_ficou_sem_resistencia(self):
+        mine = self.creature(self.a, 'Reclamation Sage')
+        small, big = self.creature(self.b, 'Royal Assassin', '1', '1'), self.creature(self.b, 'Darksteel Colossus', '11', '11')
+        self.play(self.a, self.in_hand(self.a, 'Massacre Wurm'))
+        (wurm,) = self.reminders(self.a)
+        result = self.act(self.a, 'reminder_apply', {'id': wurm['id'], 'key': self.new_key()})
+        self.assertEqual(result['told'], ['Royal Assassin ficou sem resistência'])
+        self.assertEqual(set(self.tags()), {str(small.id), str(big.id)})
+        self.assertNotIn(str(mine.id), self.tags())
+
+
 class BotReminderTests(BotTableBase):
     """ASSISTENTES na partida contra a maquina: as jogadas do bot disparam os lembretes do humano,
     eles chegam vivos a vez do humano, e o bot nunca recebe lembrete nem previa."""

@@ -180,13 +180,13 @@ def read_abilities(name, type_line, oracle_text):
     found = []
     walker = 'Planeswalker' in front_types(type_line)
 
-    def add(line, kind, cost_text, effect_text, parts, word='', after='', simple=False, gate=None):
+    def add(line, kind, cost_text, effect_text, parts, word='', after='', simple=False, gate=None, effects=None):
         # "Remove a counter from ~: It deals 1 damage...": com o custo falando so da propria carta, "it" e ela
         own_cost = '~' in cost_text and not any(part.kind == MANUAL for part in parts)
         read = E.read(effect_text, it_is_self=own_cost)
         found.append(Ability(
             index=len(found), line=line.index, kind=kind, cost_text=cost_text, effect_text=effect_text,
-            parts=tuple(parts), effects=tuple(read['effects']), notes=tuple(read['notes']),
+            parts=tuple(parts), effects=tuple(read['effects']) if effects is None else effects, notes=tuple(read['notes']),
             conditional=read['conditional'], word=word, gate=_gate(line) if gate is None else gate,
             after=after, simple_mana=simple))
 
@@ -231,7 +231,8 @@ def read_abilities(name, type_line, oracle_text):
         if match:
             word, power = match.groups()
             manual = 'Virar criaturas desviradas suas com poder total %s ou mais' % power
-            add(line, KEYWORD, '%s %s' % (word, power), KEYWORD_EFFECTS[word][0], [CostPart(MANUAL, manual)], word=word)
+            add(line, KEYWORD, '%s %s' % (word, power), KEYWORD_EFFECTS[word][0], [CostPart(MANUAL, manual)], word=word,
+                effects=(E.Effect(E.PUMP, 1, word='self', words=('creature' if word == 'Crew' else 'saddled',)),))
             continue
         # ---- custo: efeito
         head, colon, effect = body.partition(': ')
@@ -401,16 +402,16 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
             entry['have'] = have
         if effect.kind == E.MANA and len(effect.options) > 1:
             entry['pick'] = min(request['mana_pick'].get(str(position), 0), len(effect.options) - 1)
-        if effect.who or effect.aim:
+        if effect.who or effect.picks:
             # efeito em um jogador ou em uma carta: quem pode ser, e quem foi escolhido. Um jogador so
             # possivel ja vem escolhido; carta nunca (o jogador sempre aponta o alvo)
             choices = E.player_choices(effect.who, seat, players) if effect.who else []
             cards = list((aims or {}).get(position) or ())
             chosen = request['targets'].get(str(position))
             if chosen not in choices and chosen not in [card['id'] for card in cards]:
-                chosen = choices[0] if len(choices) == 1 and not effect.aim else None
+                chosen = choices[0] if len(choices) == 1 and not effect.picks else None
             entry.update(choices=choices, target=chosen)
-            if effect.aim:
+            if effect.picks:
                 entry['cards'] = cards
                 named = next((card['name'] for card in cards if card['id'] == chosen), None)
                 if named:
@@ -434,7 +435,7 @@ def build_preview(ability, perm, raw_request, pool, sources, life=40, identity=N
     request['apply'] = [item for item in request['apply'] if item < len(effects)
                         and effects[item]['kind'] not in E.CLIENT_KINDS + E.HAND_KINDS
                         # sem nenhum alvo possivel agora, o efeito nao tem o que fazer
-                        and not (effects[item].get('aim') and not effects[item]['cards'] and not effects[item]['choices'])]
+                        and not (ability.effects[item].picks and not effects[item]['cards'] and not effects[item]['choices'])]
     request['targets'] = {str(entry['i']): entry['target'] for entry in effects if entry.get('target') is not None}
     out = {
         'object_id': str(perm['id']), 'index': ability.index, 'name': perm.get('name', ''), 'image': perm.get('image', ''),

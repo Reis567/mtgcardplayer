@@ -332,7 +332,7 @@ def _aim_warning(effect, obj, info, mine, unknown):
     return '; '.join(said)
 
 
-def aim_choices(game, game_player, effect, source=None, leaves=False):
+def aim_choices(game, game_player, effect, source=None, leaves=False, limit=AIMS_KEPT):
     """Cartas que podem ser o alvo de `effect` agora: [{id, name, image, seat, warn}].
 
     source: a permanente de onde vem o efeito ("another" a tira da lista); leaves: ela sai do campo
@@ -354,7 +354,9 @@ def aim_choices(game, game_player, effect, source=None, leaves=False):
         mine = holder.id == game_player.id
         info = face(obj)
         power, toughness = body_of(obj, bonus.get(str(obj.id)))
-        facts = AIM.make_facts('Creature' if obj.is_face_down else info['type_line'], '' if obj.is_face_down else info['colors'],
+        # Veiculo tripulado e criatura ate o fim do turno
+        crewed = 'creature' in (bonus.get(str(obj.id)) or {}).get('kw', ())
+        facts = AIM.make_facts('Creature' if obj.is_face_down else ('Creature ' if crewed else '') + info['type_line'], '' if obj.is_face_down else info['colors'],
                                tapped=obj.is_tapped, token=obj.is_token, commander=obj.is_commander, mine=mine,
                                owned=obj.owner_id == game_player.id, power=power, toughness=toughness,
                                mana_value=0 if obj.is_face_down or not obj.card_id else int(obj.card.cmc or 0))
@@ -370,13 +372,30 @@ def aim_choices(game, game_player, effect, source=None, leaves=False):
     # as que o texto quer costumam ser as dos outros (destruir) ou as minhas (marcador, desvirar)
     away = effect.kind in (E.DESTROY, E.EXILE, E.BOUNCE, E.TAP, E.HIT, E.PLAYER_LOSE)
     out.sort(key=lambda item: ((item['seat'] == game_player.seat_position) == away, item['seat']))
-    return out[:AIMS_KEPT]
+    return out[:limit]
 
 
 def aim_lists(game, game_player, effects, source=None, leaves=False):
     """{posicao do efeito: aim_choices} dos efeitos que pedem uma carta."""
     return {position: aim_choices(game, game_player, effect, source, leaves)
-            for position, effect in enumerate(effects) if effect.aim}
+            for position, effect in enumerate(effects) if effect.picks}
+
+
+def pump_targets(game, game_player, effect, source):
+    """Quem recebe um PUMP que nao pede escolha: a propria permanente, a criatura em que ela esta, ou todas."""
+    from game.models import Game, GameObject
+    if effect.word == 'all':
+        ids = [item['id'] for item in aim_choices(game, game_player, effect, source, limit=None)]
+    elif source is None:
+        return []
+    elif effect.word == 'host':
+        table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
+        links = table.get('attach') if isinstance(table.get('attach'), dict) else {}
+        ids = [links.get(str(source.id))]
+    else:
+        ids = [str(source.id)]
+    return list(GameObject.objects.select_related('card').filter(
+        game_id=game.id, zone='battlefield', id__in=[item for item in ids if item]))
 
 
 def ask_reminder(game, seat, asker, obj, said, effect, source_name):
@@ -1060,4 +1079,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'aim_choices', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
+           'aim_choices', 'pump_targets', 'aim_lists', 'ask_reminder', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
