@@ -1,0 +1,684 @@
+"""ASSISTENTES: testes das acoes da mesa dos tres modulos (habilidades, gatilhos, marcadores).
+
+A leitura das cartas esta em engine/assist/tests_assistentes.py. Aqui fica o que depende da
+partida gravada: previa que nao muda nada, confirmacao que aplica tudo de uma vez (ou nada),
+recusas, mesa que mudou, duplo clique, desfazer, lembrete que so o dono recebe, modulo
+desligado que nao muda nada na mesa.
+"""
+from accounts.models import PlayerProfile
+from cards.models import Card
+from engine.assist import board
+from engine.assist.tests_assistentes import CARDS
+from game.models import Game, GameAction, GameObject, GamePlayer
+
+from . import consumers
+from .tests_autopay import AutopayBase, LAND_TEXT, card
+
+ALL_ON = {'abilities': True, 'triggers': True, 'counters': True}
+
+
+class AssistentesBase(AutopayBase):
+    modules = ALL_ON
+
+    def setUp(self):
+        super().setUp()
+        board.forget_flags()
+        self.turn_on(self.a, **self.modules)
+
+    def turn_on(self, gp, **modules):
+        PlayerProfile.objects.filter(id=gp.player_id).update(assist=dict(modules))
+        board.forget_flags()
+
+    # ----- montar a mesa
+    def make(self, name, **extra):
+        if name in LAND_TEXT:
+            return card(name, 'Basic Land \u2014 %s' % name, text='({T}: Add {%s}.)' % LAND_TEXT[name])
+        type_line, text, loyalty = CARDS[name]
+        return card(name, type_line, text=text, loyalty=loyalty or None, **extra)
+
+    def permanent(self, gp, name, tapped=False, **extra):
+        return GameObject.objects.create(game=self.game, card=self.make(name), owner=gp, controller=gp,
+                                         zone='battlefield', is_tapped=tapped, **extra)
+
+    def in_hand(self, gp, name, **extra):
+        return GameObject.objects.create(game=self.game, card=self.make(name, **extra), owner=gp, controller=gp, zone='hand')
+
+    def lands(self, gp, name, amount):
+        return [self.permanent(gp, name) for _ in range(amount)]
+
+    def play(self, gp, obj, zone='battlefield'):
+        result = self.act(gp, 'move_card', {'object_id': str(obj.id), 'zone': zone})
+        self.assertTrue(result['success'], result)
+        return result
+
+    # ----- habilidades
+    def ability(self, gp, obj, index=None, **request):
+        if index is None:     # a primeira do menu (a habilidade de mana simples nao entra nele)
+            index = self.act(gp, 'ability_list', {'object_id': str(obj.id)})['abilities'][0]['index']
+        result = self.act(gp, 'ability_preview', {'object_id': str(obj.id), 'index': index, **request})
+        self.assertTrue(result['success'], result)
+        self.assertTrue(result['private'])
+        return result['preview']
+
+    def activate(self, gp, obj, preview, key=None, **extra):
+        data = {'object_id': str(obj.id), 'index': preview['index'], 'rev': preview['rev'], 'sig': preview['sig'],
+                'key': key or self.new_key(), **preview['request'], **extra}
+        return self.act(gp, 'ability_confirm', data)
+
+    # ----- conferir
+    def seat_state(self, gp):
+        return consumers.state_for_seat(self.state(gp), gp.seat_position if gp is not None else None)
+
+    def reminders(self, gp=None):
+        gp = gp or self.a
+        return consumers.state_for_seat(self.state(gp), gp.seat_position).get('assist_rem', [])
+
+    def hand(self, gp=None):
+        return GameObject.objects.filter(game=self.game, owner=gp or self.a, zone='hand').count()
+
+    def log(self):
+        return list(GameAction.objects.filter(game=self.game).values_list('display_text', flat=True))
+
+    def counters(self, obj):
+        return GameObject.objects.get(id=obj.id).counters or {}
+
+    def pass_turn(self, gp):
+        result = self.act(gp, 'next_turn')
+        self.assertTrue(result['success'], result)
+
+    def snapshot(self):
+        game = Game.objects.get(id=self.game.id)
+        objects = sorted((str(o.id), o.zone, o.is_tapped, str(o.counters), str(o.controller_id))
+                         for o in GameObject.objects.filter(game=self.game))
+        players = sorted((p.seat_position, p.life, p.poison_counters) for p in GamePlayer.objects.filter(game=self.game))
+        table = {key: value for key, value in (game.table_state or {}).items() if key not in ('assist_done',)}
+        return objects, players, table, GameAction.objects.filter(game=self.game).count()
+
+
+class AbilityActionTests(AssistentesBase):
+    def test_lista_e_previa_nao_mudam_nada(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        self.lands(self.a, 'Island', 4)
+        before = self.snapshot()
+        listed = self.act(self.a, 'ability_list', {'object_id': str(tome.id)})
+        self.assertTrue(listed['success'] and listed['private'])
+        self.assertEqual([(row['cost'], row['effect']) for row in listed['abilities']], [('{4}, {T}', 'Draw a card.')])
+        self.assertEqual(listed['abilities'][0]['effects'], ['comprar 1 carta'])
+        preview = self.ability(self.a, tome)
+        self.assertTrue(preview['payable'])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(consumers._undo, {})
+
+    def test_confirmar_paga_tudo_aplica_o_efeito_e_registra(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        lands = self.lands(self.a, 'Island', 4)
+        cards = self.hand()
+        preview = self.ability(self.a, tome, apply=[0])
+        result = self.activate(self.a, tome, preview)
+        self.assertTrue(result['success'], result)
+        self.assertNotIn('private', result)                       # a mesa inteira recebe o estado novo
+        self.assertTrue(self.fresh(tome).is_tapped)
+        self.assertTrue(all(self.fresh(land).is_tapped for land in lands))
+        self.assertEqual(self.hand(), cards + 1)
+        nick = self.a.player.nickname
+        self.assertIn('%s ativou Jayemdae Tome ({4}, {T}): Draw a card.' % nick, self.log())
+        self.assertEqual(GameAction.objects.filter(game=self.game, action_type='activate').count(), 1)
+
+    def test_sem_marcar_o_efeito_a_mesa_so_anuncia(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        self.lands(self.a, 'Island', 4)
+        cards = self.hand()
+        preview = self.ability(self.a, tome)
+        self.assertEqual(preview['request']['apply'], [0])        # a sugestao e aplicar; o jogador pode desmarcar
+        result = self.activate(self.a, tome, self.ability(self.a, tome, apply=[]))
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.hand(), cards)
+        self.assertTrue(self.fresh(tome).is_tapped)
+
+    def test_um_desfazer_devolve_a_ativacao_inteira(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        lands = self.lands(self.a, 'Island', 4)
+        before = self.snapshot()
+        self.assertTrue(self.activate(self.a, tome, self.ability(self.a, tome, apply=[0]))['success'])
+        self.assertEqual(len(consumers._undo[str(self.game.id)]), 1)
+        self.assertEqual(consumers._undo[str(self.game.id)][-1]['label'], 'ativar habilidade')
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        after = self.snapshot()
+        self.assertEqual(after[:3], before[:3])                   # cartas, vida e mesa como antes
+        self.assertFalse(self.fresh(tome).is_tapped)
+        self.assertFalse(any(self.fresh(land).is_tapped for land in lands))
+
+    def test_duas_ativacoes_seguidas_sao_duas_entradas_do_desfazer(self):
+        staff = self.permanent(self.a, 'Staff of Domination')
+        self.lands(self.a, 'Island', 4)
+        self.assertTrue(self.activate(self.a, staff, self.ability(self.a, staff, index=1, apply=[0]))['success'])
+        self.assertEqual(self.life(), 41)
+        self.assertTrue(self.activate(self.a, staff, self.ability(self.a, staff, index=0))['success'])   # {1}: desvira
+        self.assertEqual(len(consumers._undo[str(self.game.id)]), 2)
+
+    def test_mesa_que_mudou_recusa_e_devolve_a_previa_nova(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        lands = self.lands(self.a, 'Island', 4)
+        preview = self.ability(self.a, tome, apply=[0])
+        self.act(self.a, 'tap_card', {'object_id': str(lands[0].id)})     # uma fonte virou depois da previa
+        before = self.snapshot()
+        result = self.activate(self.a, tome, preview)
+        self.assertFalse(result['success'])
+        self.assertEqual((result['code'], result['private']), ('stale', True))
+        self.assertFalse(result['preview']['payable'])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_duplo_clique_nao_ativa_duas_vezes(self):
+        staff = self.permanent(self.a, 'Staff of Domination')
+        self.lands(self.a, 'Island', 6)
+        preview = self.ability(self.a, staff, index=0)            # {1}: Untap this artifact
+        self.assertTrue(self.activate(self.a, staff, preview, key='mesma-chave-1')['success'])
+        again = self.activate(self.a, staff, preview, key='mesma-chave-1')
+        self.assertEqual((again['success'], again['code']), (False, 'duplicate'))
+        self.assertEqual(GameAction.objects.filter(game=self.game, action_type='activate').count(), 1)
+        self.assertEqual(self.activate(self.a, staff, preview, key='x')['code'], 'bad_key')
+
+    def test_custo_manual_pede_a_confirmacao_do_jogador(self):
+        good = self.permanent(self.a, 'Greater Good')
+        preview = self.ability(self.a, good)
+        self.assertEqual(preview['manual'], ['Sacrifice a creature'])
+        refused = self.activate(self.a, good, preview)
+        self.assertEqual((refused['success'], refused['code']), (False, 'manual_ok'))
+        self.assertEqual(GameAction.objects.filter(game=self.game, action_type='activate').count(), 0)
+        self.assertTrue(self.activate(self.a, good, preview, manual_ok=True)['success'])
+        self.assertTrue(any('ativou Greater Good (Sacrifice a creature)' in line for line in self.log()))
+
+    def test_lealdade_parte_da_impressa_e_aplica_compra_e_vida(self):
+        walker = self.permanent(self.a, 'Ob Nixilis Reignited')
+        cards = self.hand()
+        preview = self.ability(self.a, walker, index=0, apply=[0, 1])
+        self.assertEqual(preview['steps'][0]['text'], 'lealdade 5 \u2192 6')
+        self.assertTrue(self.activate(self.a, walker, preview)['success'])
+        self.assertEqual(self.counters(walker), {'loyalty': 6})
+        self.assertTrue(any('de lealdade em Ob Nixilis' in text for text in self.log()), self.log())   # ASSIST-2
+        self.assertEqual((self.hand(), self.life()), (cards + 1, 39))
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.counters(walker), {})
+        self.assertEqual((self.hand(), self.life()), (cards, 40))
+
+    def test_lealdade_insuficiente_e_recusada(self):
+        jace = self.permanent(self.a, 'Jace Beleren')
+        preview = self.ability(self.a, jace, index=2)             # -10 com lealdade 3
+        self.assertFalse(preview['payable'])
+        result = self.activate(self.a, jace, preview)
+        self.assertEqual((result['success'], result['code']), (False, 'problem'))
+        self.assertEqual(self.counters(jace), {})
+
+    def test_lealdade_x(self):
+        ugin = self.permanent(self.a, 'Ugin, the Spirit Dragon', counters={'loyalty': 7})
+        preview = self.ability(self.a, ugin, index=1, x=3)
+        self.assertTrue(self.activate(self.a, ugin, preview)['success'])
+        self.assertEqual(self.counters(ugin), {'loyalty': 4})
+        self.assertTrue(any('X = 3' in line for line in self.log()))
+
+    def test_sacrificar_a_propria_carta(self):
+        stone = self.permanent(self.a, 'Mind Stone')
+        self.lands(self.a, 'Island', 1)
+        cards = self.hand()
+        preview = self.ability(self.a, stone, apply=[0])
+        self.assertEqual([step['kind'] for step in preview['steps']], ['tap', 'sac_self'])
+        self.assertTrue(self.activate(self.a, stone, preview)['success'])
+        self.assertEqual(self.fresh(stone).zone, 'graveyard')
+        self.assertEqual(self.hand(), cards + 1)
+
+    def test_marcador_como_custo_e_como_efeito(self):
+        ballista = self.permanent(self.a, 'Walking Ballista', counters={'+1/+1': 2})
+        self.lands(self.a, 'Island', 4)
+        self.assertTrue(self.activate(self.a, ballista, self.ability(self.a, ballista, index=0, apply=[0]))['success'])
+        self.assertEqual(self.counters(ballista), {'+1/+1': 3})
+        self.assertTrue(self.activate(self.a, ballista, self.ability(self.a, ballista, index=1))['success'])
+        self.assertEqual(self.counters(ballista), {'+1/+1': 2})
+
+    def test_mana_como_efeito_vai_para_a_reserva(self):
+        chandra = self.permanent(self.a, 'Chandra, Torch of Defiance')
+        self.assertTrue(self.activate(self.a, chandra, self.ability(self.a, chandra, index=1, apply=[0]))['success'])
+        self.assertEqual(self.pool(), {'R': 2})
+        self.assertEqual(self.counters(chandra), {'loyalty': 5})
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.pool(), {})
+
+    def test_pagar_vida_que_mata_pede_confirmacao(self):
+        greed = self.permanent(self.a, 'Greed')
+        self.lands(self.a, 'Swamp', 1)
+        GamePlayer.objects.filter(id=self.a.id).update(life=2)
+        preview = self.ability(self.a, greed)
+        self.assertTrue(preview['lethal'])
+        refused = self.activate(self.a, greed, preview)
+        self.assertEqual((refused['success'], refused['code']), (False, 'lethal'))
+        self.assertEqual(self.life(), 2)
+        self.assertTrue(self.activate(self.a, greed, preview, lethal_ok=True)['success'])
+        self.assertEqual(self.life(), 0)
+
+    def test_null_rod_bloqueia_habilidade_de_artefato(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        self.lands(self.a, 'Island', 4)
+        Card.objects.create(scryfall_id=__import__('uuid').uuid4(), name='Null Rod', type_line='Artifact',
+                            oracle_text="Activated abilities of artifacts can't be activated.", set_code='tst',
+                            set_name='Teste', rarity='rare')
+        GameObject.objects.create(game=self.game, card=Card.objects.get(name='Null Rod'), owner=self.b,
+                                  controller=self.b, zone='battlefield')
+        preview = self.ability(self.a, tome)
+        self.assertFalse(preview['payable'])
+        self.assertIn('Null Rod', preview['problems'][0])
+        self.assertEqual(self.activate(self.a, tome, preview)['code'], 'problem')
+        self.assertFalse(self.fresh(tome).is_tapped)
+
+    def test_carta_de_outro_jogador_virada_para_baixo_ou_fora_do_campo(self):
+        theirs = self.permanent(self.b, 'Jayemdae Tome')
+        self.assertEqual(self.act(self.a, 'ability_list', {'object_id': str(theirs.id)})['code'], 'gone')
+        self.assertEqual(self.act(self.a, 'ability_preview', {'object_id': str(theirs.id), 'index': 0})['code'], 'gone')
+        hidden = self.permanent(self.a, 'Jayemdae Tome', is_face_down=True)
+        self.assertEqual(self.act(self.a, 'ability_list', {'object_id': str(hidden.id)})['code'], 'gone')
+        mine = self.permanent(self.a, 'Jayemdae Tome')
+        self.assertEqual(self.act(self.a, 'ability_preview', {'object_id': str(mine.id), 'index': 7})['code'], 'gone')
+        self.assertEqual(self.act(self.a, 'ability_list', {'object_id': 'nao-e-id'})['code'], 'gone')
+
+    def test_falha_no_meio_nao_deixa_nada_pela_metade(self):
+        # Comprar com a biblioteca vazia falha: a mana e a carta virada voltam junto
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        lands = self.lands(self.a, 'Island', 4)
+        GameObject.objects.filter(game=self.game, owner=self.a, zone='library').delete()
+        preview = self.ability(self.a, tome, apply=[0])
+        before = self.snapshot()
+        result = self.activate(self.a, tome, preview)
+        self.assertEqual((result['success'], result['code']), (False, 'failed'))
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(any(self.fresh(land).is_tapped for land in lands))
+
+    def test_ficha_descrita_pela_tela_so_quando_o_texto_cria_ficha(self):
+        outpost = self.permanent(self.a, 'Kjeldoran Outpost')
+        self.lands(self.a, 'Plains', 2)
+        token = {'token_name': 'Soldier', 'token_type': 'Creature \u2014 Soldier', 'token_power': '1',
+                 'token_toughness': '1', 'token_colors': 'W', 'count': 1}
+        self.assertTrue(self.activate(self.a, outpost, self.ability(self.a, outpost), token=token)['success'])
+        self.assertEqual(GameObject.objects.filter(game=self.game, is_token=True, token_name='Soldier').count(), 1)
+        self.assertTrue(self.act(self.a, 'undo')['success'])       # a ficha sai junto: uma entrada so
+        self.assertEqual(GameObject.objects.filter(game=self.game, is_token=True).count(), 0)
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        self.lands(self.a, 'Island', 4)
+        self.assertTrue(self.activate(self.a, tome, self.ability(self.a, tome), token=token)['success'])
+        self.assertEqual(GameObject.objects.filter(game=self.game, is_token=True).count(), 0)
+
+    def test_dicas_do_estado(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        ring = self.permanent(self.a, 'Sol Ring')
+        theirs = self.permanent(self.b, 'Jayemdae Tome')          # B nao ligou nada
+        ballista = self.permanent(self.a, 'Walking Ballista')
+        hints = self.state()['assist_hints']
+        self.assertEqual(hints[str(tome.id)], {'a': 1})
+        self.assertNotIn(str(ring.id), hints)
+        self.assertNotIn(str(theirs.id), hints)
+        self.assertEqual(hints[str(ballista.id)]['a'], 2)
+
+
+class ModulesOffTests(AssistentesBase):
+    modules = {}
+
+    def test_desligado_nada_muda_na_mesa(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        self.permanent(self.a, 'Phyrexian Arena')
+        self.permanent(self.a, 'Rhystic Study')
+        state = self.state()
+        self.assertNotIn('assist_hints', state)
+        self.assertNotIn('assist_rem', state)
+        for action in ('ability_list', 'ability_preview', 'counter_list'):
+            result = self.act(self.a, action, {'object_id': str(tome.id), 'index': 0})
+            self.assertEqual((result['success'], result['code']), (False, 'off'), action)
+        self.assertEqual(self.act(self.a, 'proliferate', {'key': 'chave-teste-9', 'objects': []})['code'], 'off')
+        self.play(self.b, self.in_hand(self.b, 'Elvish Visionary'))
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        self.assertEqual((Game.objects.get(id=self.game.id).table_state or {}).get('assist_rem'), None)
+        self.assertEqual(consumers.state_for_seat(self.state(), 0).get('assist_rem'), None)
+
+    def test_so_o_modulo_ligado_vale(self):
+        tome = self.permanent(self.a, 'Jayemdae Tome')
+        self.turn_on(self.a, counters=True)
+        self.assertEqual(self.act(self.a, 'ability_list', {'object_id': str(tome.id)})['code'], 'off')
+        self.assertTrue(self.act(self.a, 'counter_list', {'object_id': str(tome.id)})['success'])
+        self.assertNotIn(str(tome.id), self.state()['assist_hints'])
+
+
+class TriggerReminderTests(AssistentesBase):
+    def test_gatilho_de_manutencao_aparece_so_para_o_dono(self):
+        arena = self.permanent(self.a, 'Phyrexian Arena')
+        self.turn_on(self.b, triggers=True)
+        self.pass_turn(self.a)                                    # turno de B: a Arena de A nao dispara
+        self.assertEqual(self.reminders(self.a), [])
+        self.pass_turn(self.b)                                    # turno de A
+        (mine,) = self.reminders(self.a)
+        self.assertEqual((mine['name'], mine['phase'], mine['obj']), ('Phyrexian Arena', 'upkeep', str(arena.id)))
+        self.assertEqual([effect['text'] for effect in mine['fx']], ['comprar 1 carta', 'perder 1 de vida'])
+        self.assertIn('At the beginning of your upkeep', mine['text'])
+        self.assertEqual(self.reminders(self.b), [])              # B ligou o modulo e nao ve o lembrete de A
+        self.assertEqual(consumers.state_for_seat(self.state(), None)['assist_rem'], [])   # quem assiste, nada
+
+    def test_aplicar_o_lembrete_e_desfazer(self):
+        self.permanent(self.a, 'Phyrexian Arena')
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        (mine,) = self.reminders()
+        cards = self.hand()
+        result = self.act(self.a, 'reminder_apply', {'id': mine['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual((self.hand(), self.life()), (cards + 1, 39))
+        self.assertEqual(self.reminders(), [])
+        self.assertTrue(any('aplicou o gatilho de Phyrexian Arena' in line for line in self.log()))
+        self.assertEqual(consumers._undo[str(self.game.id)][-1]['label'], 'aplicar lembrete')
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual((self.hand(), self.life()), (cards, 40))
+        self.assertEqual([item['id'] for item in self.reminders()], [mine['id']])    # volta para o jogador decidir de novo
+
+    def test_feito_fecha_sem_mudar_a_mesa_e_nao_volta_com_o_desfazer_de_outro(self):
+        self.permanent(self.a, 'Phyrexian Arena')
+        land = self.permanent(self.b, 'Island')
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        (mine,) = self.reminders()
+        self.assertTrue(self.act(self.b, 'tap_card', {'object_id': str(land.id)})['success'])
+        before = self.snapshot()
+        result = self.act(self.a, 'reminder_done', {'id': mine['id']})
+        self.assertTrue(result['success'] and result['private'])
+        self.assertEqual(result['reminders'], [])
+        after = self.snapshot()
+        self.assertEqual((after[0], after[1], after[3]), (before[0], before[1], before[3]))   # sem jogada e sem registro
+        self.assertTrue(self.act(self.b, 'undo')['success'])      # B desfaz a jogada dele, de antes do "Feito"
+        self.assertEqual(self.reminders(), [])
+        self.assertEqual(self.act(self.a, 'reminder_apply', {'id': mine['id'], 'key': self.new_key()})['code'], 'gone')
+
+    def test_lembrete_velho_some_quando_o_turno_passa(self):
+        self.permanent(self.a, 'Phyrexian Arena')
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        self.assertEqual(len(self.reminders()), 1)
+        self.pass_turn(self.a)
+        self.assertEqual(self.reminders(), [])
+        saved = (Game.objects.get(id=self.game.id).table_state or {}).get('assist_rem')
+        self.assertFalse(any(saved.values()))
+
+    def test_gatilho_que_depende_do_oponente(self):
+        self.permanent(self.a, 'Rhystic Study')
+        self.permanent(self.a, 'Smothering Tithe')
+        mine = self.in_hand(self.a, 'Elvish Visionary')
+        self.play(self.a, mine)                                   # a minha magica nao dispara o Rhystic Study
+        self.assertEqual([item['name'] for item in self.reminders()], ['Elvish Visionary'])
+        self.play(self.b, self.in_hand(self.b, 'Soul Warden'))
+        names = sorted(item['name'] for item in self.reminders())
+        self.assertEqual(names, ['Elvish Visionary', 'Rhystic Study'])
+        study = next(item for item in self.reminders() if item['name'] == 'Rhystic Study')
+        self.assertIn('conjurou Soul Warden', study['title'])
+        self.assertNotIn('fx', study)                             # "unless that player pays": so lembrete
+        self.play(self.b, self.in_hand(self.b, 'Mind Stone'))
+        study = next(item for item in self.reminders() if item['name'] == 'Rhystic Study')
+        self.assertEqual(study['n'], 2)                           # dois disparos, um lembrete
+        self.assertTrue(self.act(self.b, 'draw_card')['success'])
+        tithe = next(item for item in self.reminders() if item['name'] == 'Smothering Tithe')
+        self.assertIn('comprou carta', tithe['title'])
+        self.assertTrue(self.act(self.a, 'draw_card')['success'])   # a minha compra nao
+        self.assertEqual(next(item for item in self.reminders() if item['name'] == 'Smothering Tithe')['n'], 1)
+        # "Feito" num lembrete de dois disparos tira um; "Ignorar" tira todos
+        left = self.act(self.a, 'reminder_done', {'id': study['id'], 'n': 2})['reminders']
+        self.assertEqual(next(item for item in left if item['name'] == 'Rhystic Study')['n'], 1)
+        left = self.act(self.a, 'reminder_done', {'id': study['id'], 'n': 2})['reminders']     # reenvio: nao tira outro
+        self.assertEqual(next(item for item in left if item['name'] == 'Rhystic Study')['n'], 1)
+        left = self.act(self.a, 'reminder_done', {'id': tithe['id'], 'all': True})['reminders']
+        self.assertNotIn('Smothering Tithe', [item['name'] for item in left])
+
+    def test_terreno_e_carta_que_vai_para_o_cemiterio_nao_sao_magica_conjurada(self):
+        self.permanent(self.a, 'Rhystic Study')
+        self.play(self.b, GameObject.objects.create(game=self.game, card=self.make('Island'), owner=self.b,
+                                                    controller=self.b, zone='hand'))
+        self.play(self.b, self.in_hand(self.b, 'Mind Stone'), zone='graveyard')   # descarte
+        self.assertEqual(self.reminders(), [])
+
+    def test_magica_que_passa_pela_pilha_conta_uma_vez(self):
+        self.permanent(self.a, 'Rhystic Study')
+        spell = self.in_hand(self.b, 'Soul Warden')
+        self.play(self.b, spell, zone='stack')
+        self.play(self.b, spell, zone='battlefield')
+        (study,) = self.reminders()
+        self.assertEqual(study['n'], 1)
+
+    def test_entrada_de_criatura_de_outro_jogador_e_aplicar_vida(self):
+        self.permanent(self.a, 'Soul Warden')
+        self.play(self.b, self.in_hand(self.b, 'Elvish Visionary'))
+        (warden,) = self.reminders()
+        self.assertEqual((warden['name'], warden['fx'][0]['text']), ('Soul Warden', 'ganhar 1 de vida'))
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': warden['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.life(), 41)
+        self.play(self.b, self.in_hand(self.b, 'Mind Stone'))     # artefato: nao e criatura
+        self.assertEqual(self.reminders(), [])
+
+    def test_ficha_criada_tambem_entra(self):
+        self.permanent(self.a, 'Soul Warden')
+        made = self.act(self.b, 'create_token', {'token_name': 'Soldier', 'token_type': 'Creature \u2014 Soldier', 'count': 3})
+        self.assertTrue(made['success'])
+        (warden,) = self.reminders()
+        self.assertEqual(warden['n'], 3)
+
+    def test_morte_e_equipamento(self):
+        artist = self.permanent(self.a, 'Blood Artist')
+        clamp = self.permanent(self.a, 'Skullclamp')
+        bear = self.permanent(self.a, 'Elvish Visionary')
+        self.assertTrue(self.act(self.a, 'attach', {'object_id': str(clamp.id), 'target_id': str(bear.id)})['success'],
+                        'anexar')
+        self.play(self.a, bear, zone='graveyard')
+        names = sorted(item['name'] for item in self.reminders())
+        self.assertEqual(names, ['Blood Artist', 'Skullclamp'])
+        clamp_reminder = next(item for item in self.reminders() if item['name'] == 'Skullclamp')
+        self.assertEqual(clamp_reminder['fx'][0]['text'], 'comprar 2 cartas')
+        self.play(self.a, artist, zone='exile')                   # exilar nao e morrer
+        self.assertEqual(sorted(item['name'] for item in self.reminders()), ['Blood Artist', 'Skullclamp'])
+        self.assertEqual(next(item for item in self.reminders() if item['name'] == 'Blood Artist')['n'], 1)
+
+    def test_a_propria_morte(self):
+        artist = self.permanent(self.a, 'Blood Artist')
+        self.play(self.a, artist, zone='graveyard')
+        (reminder,) = self.reminders()
+        self.assertEqual((reminder['name'], reminder['title']), ('Blood Artist', 'Morreu'))
+
+    def test_ataque(self):
+        rider = self.permanent(self.a, 'Hellrider')
+        other = self.permanent(self.a, 'Elvish Visionary')
+        arcanist = self.permanent(self.a, 'Dreadhorde Arcanist')
+        Game.objects.filter(id=self.game.id).update(current_phase='combat_attackers')
+        ids = [str(rider.id), str(other.id), str(arcanist.id)]
+        result = self.act(self.a, 'declare_attack', {'object_ids': ids, 'target_seat': self.b.seat_position})
+        self.assertTrue(result['success'], result)
+        found = {item['name']: item for item in self.reminders()}
+        self.assertEqual(sorted(found), ['Dreadhorde Arcanist', 'Hellrider'])
+        self.assertEqual(found['Hellrider']['n'], 3)              # uma vez por criatura atacante
+        self.assertEqual(found['Dreadhorde Arcanist']['title'], 'Atacou')
+
+    def test_carta_que_entra_no_meio_do_turno_lembra_as_etapas_que_faltam(self):
+        self.play(self.a, self.in_hand(self.a, "Atraxa, Praetors' Voice"))
+        (atraxa,) = self.reminders()
+        self.assertEqual((atraxa['phase'], atraxa['prolif']), ('end', True))
+        self.play(self.a, self.in_hand(self.a, 'Phyrexian Arena'))       # manutencao ja passou (fase principal)
+        self.assertEqual(len(self.reminders()), 1)
+
+    def test_ganhar_vida(self):
+        mate = self.permanent(self.a, "Ajani's Pridemate")
+        self.assertTrue(self.act(self.a, 'change_life', {'target_seat': 0, 'delta': 2})['success'])
+        (reminder,) = self.reminders()
+        self.assertEqual(reminder['fx'][0]['text'], 'pôr 1 marcador +1/+1 nesta permanente')
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': reminder['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(mate), {'+1/+1': 1})
+        self.assertTrue(self.act(self.a, 'change_life', {'target_seat': 0, 'delta': -3})['success'])   # perder nao dispara
+        self.assertEqual(self.reminders(), [])
+        self.assertTrue(self.act(self.b, 'change_life', {'target_seat': 1, 'delta': 3})['success'])    # vida de B nao
+        self.assertEqual(self.reminders(), [])
+
+    def test_ligar_e_desligar_no_meio_do_turno(self):
+        self.turn_on(self.a)
+        self.permanent(self.a, "Atraxa, Praetors' Voice")
+        self.assertNotIn('assist_rem', self.state())
+        self.assertTrue(self.act(self.a, 'assist_set', {'module': 'triggers', 'value': True})['success'])
+        (atraxa,) = self.reminders()
+        self.assertEqual(atraxa['phase'], 'end')
+        self.assertTrue(self.act(self.a, 'assist_set', {'module': 'triggers', 'value': False})['success'])
+        self.assertEqual((Game.objects.get(id=self.game.id).table_state or {}).get('assist_rem'), {})
+
+    def test_carta_virada_para_baixo_nao_revela_nada(self):
+        self.permanent(self.a, 'Rhystic Study')
+        self.permanent(self.a, 'Soul Warden')
+        hidden = self.in_hand(self.b, 'Elvish Visionary')
+        result = self.act(self.b, 'move_card', {'object_id': str(hidden.id), 'zone': 'battlefield', 'face_down': True})
+        self.assertTrue(result['success'], result)
+        for item in self.reminders():
+            self.assertNotIn('Elvish Visionary', item['title'] + item['text'] + item['name'])
+        self.assertEqual(self.reminders(self.b), [])
+
+    def test_um_erro_no_assistente_nunca_impede_a_jogada(self):
+        self.permanent(self.a, 'Soul Warden')
+        original = board.event_reminders
+        board.event_reminders = lambda *args, **kwargs: 1 / 0
+        try:
+            with self.assertLogs('realtime.game', level='ERROR'):
+                spell = self.in_hand(self.b, 'Elvish Visionary')
+                self.play(self.b, spell)
+        finally:
+            board.event_reminders = original
+        self.assertEqual(self.fresh(spell).zone, 'battlefield')
+
+
+class CounterActionTests(AssistentesBase):
+    def test_entra_com_marcadores_vira_sugestao_e_um_clique_confirma(self):
+        trike = self.in_hand(self.a, 'Triskelion')
+        self.play(self.a, trike)
+        self.assertEqual(self.counters(trike), {})                # nada muda sozinho
+        (suggestion,) = self.reminders()
+        self.assertEqual((suggestion['m'], suggestion['ctr']['counter'], suggestion['ctr']['amount']), ('counters', '+1/+1', 3))
+        result = self.act(self.a, 'reminder_apply', {'id': suggestion['id'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.counters(trike), {'+1/+1': 3})
+        self.assertEqual(self.reminders(), [])
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.counters(trike), {})
+        self.assertEqual(len(self.reminders()), 1)
+
+    def test_x_vem_do_autopay(self):
+        self.turn_on(self.a, autopay=True, **ALL_ON)
+        self.lands(self.a, 'Island', 4)
+        ballista = self.in_hand(self.a, 'Walking Ballista', mana_cost='{X}{X}')
+        preview = self.act(self.a, 'autopay_preview', {'object_id': str(ballista.id), 'x': 2})['preview']
+        paid = self.act(self.a, 'autopay_confirm', {'object_id': str(ballista.id), 'rev': preview['rev'],
+                                                    'sig': preview['sig'], 'key': self.new_key(), **preview['request']})
+        self.assertTrue(paid['success'], paid)
+        (suggestion,) = self.reminders()
+        self.assertEqual((suggestion['ctr']['ask'], suggestion['ctr']['x']), (True, 2))
+        refused = self.act(self.a, 'reminder_apply', {'id': suggestion['id'], 'key': self.new_key()})
+        self.assertEqual(refused['code'], 'amount')               # quantidade que o texto nao fixa: o jogador diz
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': suggestion['id'], 'key': self.new_key(), 'amount': 2})['success'])
+        self.assertEqual(self.counters(ballista), {'+1/+1': 2})
+
+    def test_lealdade_inicial(self):
+        jace = self.in_hand(self.a, 'Jace Beleren')
+        self.play(self.a, jace)
+        (suggestion,) = self.reminders()
+        self.assertEqual((suggestion['ctr']['counter'], suggestion['ctr']['amount']), ('loyalty', 3))
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': suggestion['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(jace), {'loyalty': 3})
+
+    def test_saga_capitulo_ao_entrar_e_na_fase_principal(self):
+        saga = self.in_hand(self.a, 'History of Benalia')
+        self.play(self.a, saga)
+        first = next(item for item in self.reminders() if item.get('ctr'))
+        self.assertEqual(sorted(first['saga']), ['1', '2', '3'])
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': first['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(saga), {'lore': 1})
+        self.assertTrue(any('capítulo 1' in line for line in self.log()))
+        self.pass_turn(self.a)
+        self.assertEqual(self.reminders(), [])                    # turno de B: a Saga nao anda
+        self.pass_turn(self.b)
+        (second,) = self.reminders()
+        self.assertEqual((second['phase'], second['ctr']['counter'], second['ctr']['amount']), ('main1', 'lore', 1))
+        # pelo menu da carta da no mesmo, e a sugestao aberta sai junto
+        listed = self.act(self.a, 'counter_list', {'object_id': str(saga.id)})
+        (row,) = listed['suggestions']
+        self.assertEqual((row['chapter'], row['label']), (2, 'Saga: capítulo 2'))
+        self.assertIn('Knight creature token', row['text'])
+        applied = self.act(self.a, 'counter_apply', {'object_id': str(saga.id), 'suggestion': row['key'],
+                                                     'key': self.new_key()})
+        self.assertTrue(applied['success'], applied)
+        self.assertEqual(self.counters(saga), {'lore': 2})
+        self.assertEqual(self.reminders(), [])
+        self.assertTrue(any('capítulo 2' in line for line in self.log()))
+
+    def test_marcadores_pelo_menu_da_carta(self):
+        saga = self.permanent(self.a, 'History of Benalia', counters={'lore': 2})
+        listed = self.act(self.a, 'counter_list', {'object_id': str(saga.id)})
+        (row,) = listed['suggestions']
+        self.assertEqual(row['chapter'], 3)
+        result = self.act(self.a, 'counter_apply', {'object_id': str(saga.id), 'suggestion': row['key'], 'key': self.new_key()})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.counters(saga), {'lore': 3})
+        self.assertEqual(self.act(self.a, 'counter_list', {'object_id': str(saga.id)})['suggestions'], [])   # acabou
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.counters(saga), {'lore': 2})
+
+    def test_fading_e_manutencao_cumulativa(self):
+        wire = self.permanent(self.a, 'Tangle Wire', counters={'fade': 1})
+        remora = self.permanent(self.a, 'Mystic Remora')
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        found = {item['name']: item for item in self.reminders() if item.get('ctr')}
+        self.assertEqual((found['Tangle Wire']['ctr']['counter'], found['Tangle Wire']['ctr']['amount']), ('fade', -1))
+        self.assertEqual((found['Mystic Remora']['ctr']['counter'], found['Mystic Remora']['ctr']['amount']), ('age', 1))
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': found['Tangle Wire']['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(wire), {'fade': 0})
+        self.assertTrue(self.act(self.a, 'reminder_apply', {'id': found['Mystic Remora']['id'], 'key': self.new_key()})['success'])
+        self.assertEqual(self.counters(remora), {'age': 1})
+        # sem marcador para tirar: a sugestao continua (e hora de sacrificar), mas aplicar e recusado
+        self.pass_turn(self.a)
+        self.pass_turn(self.b)
+        again = next(item for item in self.reminders() if item['name'] == 'Tangle Wire' and item.get('ctr'))
+        self.assertEqual(self.act(self.a, 'reminder_apply', {'id': again['id'], 'key': self.new_key()})['code'], 'empty')
+
+    def test_sugestao_de_outro_modulo_desligado(self):
+        self.turn_on(self.a, triggers=True)
+        trike = self.in_hand(self.a, 'Triskelion')
+        self.play(self.a, trike)
+        self.assertEqual(self.reminders(), [])                    # marcadores desligado: sem sugestao
+        self.assertEqual(self.act(self.a, 'counter_list', {'object_id': str(trike.id)})['code'], 'off')
+
+    def test_proliferar(self):
+        mine = self.permanent(self.a, 'Walking Ballista', counters={'+1/+1': 2, 'marker-red': 1})
+        theirs = self.permanent(self.b, 'Jace Beleren', counters={'loyalty': 4})
+        plain = self.permanent(self.a, 'Sol Ring')
+        GamePlayer.objects.filter(id=self.b.id).update(poison_counters=3)
+        Game.objects.filter(id=self.game.id).update(table_state={'named': {'0': {'energy': 2, 'storm': 5}}})
+        result = self.act(self.a, 'proliferate', {
+            'key': self.new_key(), 'objects': [str(mine.id), str(theirs.id), str(plain.id)], 'players': [0, 1]})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.counters(mine), {'+1/+1': 3, 'marker-red': 1})     # etiqueta colorida nao e marcador
+        self.assertEqual(self.counters(theirs), {'loyalty': 5})
+        self.assertEqual(self.counters(plain), {})
+        self.assertEqual(GamePlayer.objects.get(id=self.b.id).poison_counters, 4)
+        self.assertEqual(GamePlayer.objects.get(id=self.a.id).poison_counters, 0)
+        named = Game.objects.get(id=self.game.id).table_state['named']['0']
+        self.assertEqual((named['energy'], named['storm']), (3, 5))             # storm nao prolifera
+        line = next(text for text in self.log() if 'proliferou' in text)
+        self.assertIn('Walking Ballista (+1/+1)', line)
+        self.assertIn('Jace Beleren (lealdade)', line)        # o registro fala portugues (ASSIST-2)
+        self.assertEqual(consumers._undo[str(self.game.id)][-1]['label'], 'proliferar')
+        self.assertTrue(self.act(self.a, 'undo')['success'])
+        self.assertEqual(self.counters(theirs), {'loyalty': 4})
+        self.assertEqual(GamePlayer.objects.get(id=self.b.id).poison_counters, 3)
+        self.assertEqual(Game.objects.get(id=self.game.id).table_state['named']['0']['energy'], 2)
+
+    def test_proliferar_recusas(self):
+        plain = self.permanent(self.a, 'Sol Ring')
+        nothing = self.act(self.a, 'proliferate', {'key': self.new_key(), 'objects': [str(plain.id)], 'players': [1]})
+        self.assertEqual((nothing['success'], nothing['code']), (False, 'nothing'))
+        gone = self.act(self.a, 'proliferate', {'key': self.new_key(),
+                                               'objects': ['00000000-0000-0000-0000-000000000000'], 'players': []})
+        self.assertEqual(gone['code'], 'stale')
+        self.assertEqual(self.act(self.a, 'proliferate', {'objects': [], 'players': []})['code'], 'bad_key')
+        in_hand = self.in_hand(self.a, 'Triskelion')
+        self.assertEqual(self.act(self.a, 'proliferate', {'key': self.new_key(), 'objects': [str(in_hand.id)]})['code'], 'stale')

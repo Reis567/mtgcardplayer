@@ -10,9 +10,13 @@ inteira com um padrao daqui ou fica marcada como nao lida:
 (para aplicar). Quem aplica os efeitos na mesa e effects.py.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+from engine.assist import abilities as A
+from engine.assist import effects as AE
 from engine.assist.sources import read_ability
+
+X_MARK = 77            # numero que fica no lugar do X ao ler a carta; with_x troca pelo X escolhido
 
 NUMBER_WORDS = {
     'a': 1, 'an': 1, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7,
@@ -40,6 +44,8 @@ _KEYWORD_PART = re.compile(
 
 BASIC_LAND_NAMES = ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes')
 _COLOR_WORDS = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
+_BASIC_COLORS = {'Plains': 'W', 'Island': 'U', 'Swamp': 'B', 'Mountain': 'R', 'Forest': 'G'}
+COLOR_NAMES = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde', 'C': 'incolor'}
 
 
 def number(text):
@@ -171,9 +177,13 @@ class Effect:
       fetch       busca terreno(s) basico(s) na biblioteca           (amount, to: 'battlefield' | 'hand' | 'split', tapped, land_types)
       recur       devolve criatura do proprio cemiterio              (amount, to: 'hand' | 'battlefield')
       counters    poe N marcadores +1/+1                             (amount, on: 'target' | 'each' | 'self')
+      pump        +P/+T (e palavras-chave) ate o fim do turno        (power, toughness, keywords, on: 'target' | 'team')
     """
     kind: str
     amount: int = 0
+    power: int = 0
+    toughness: int = 0
+    keywords: tuple = ()
     how: str = ''
     to: str = ''
     target: Filter = None
@@ -298,7 +308,7 @@ def parse_effect(sentence):
         if target is not None:
             return Effect('remove', how=match.group(1).lower(), target=target)
         return None
-    match = re.match(r"^return target (.+) to its owner's hand$", text, re.I)
+    match = re.match(r"^return (?:up to one )?target (.+) to its owner's hand$", text, re.I)
     if match:
         target = parse_target(match.group(1))
         if target is not None and 'card' not in match.group(1):
@@ -310,6 +320,26 @@ def parse_effect(sentence):
         if group is not None:
             return Effect('wipe', how=match.group(1).lower(), target=group)
         return None
+    match = re.match(r'^target creature(?: you control)? gets \+(\d+)/\+(\d+)(?: and gains (.+?))? until end of turn$', text, re.I)
+    if match:
+        extra = _keyword_list(match.group(3)) if match.group(3) else []
+        if extra is not None:
+            return Effect('pump', on='target', power=int(match.group(1)), toughness=int(match.group(2)), keywords=tuple(extra))
+        return None
+    match = re.match(r'^creatures you control get \+(\d+)/\+(\d+)(?: and gain (.+?))? until end of turn$', text, re.I)
+    if match:
+        extra = _keyword_list(match.group(3)) if match.group(3) else []
+        if extra is not None:
+            return Effect('pump', on='team', power=int(match.group(1)), toughness=int(match.group(2)), keywords=tuple(extra))
+        return None
+    match = re.match(r'^each creature gets -(\d+)/-(\d+) until end of turn$', text, re.I)
+    if match and match.group(1) == match.group(2) and int(match.group(1)):
+        return Effect('damage', amount=int(match.group(1)), to='each_creature', how='shrink')
+    match = re.match(r'^target (creature(?: an opponent controls| you don\'t control)?) gets -(\d+)/-(\d+) until end of turn$', text, re.I)
+    if match and int(match.group(3)):
+        target = parse_target(match.group(1))
+        if target is not None:
+            return Effect('damage', amount=int(match.group(3)), to='creature', target=target, how='shrink')
     match = _DAMAGE_RE.match(text)
     if match:
         amount = number(match.group(1))
@@ -436,6 +466,146 @@ def parse_sentences(sentences):
 
 
 # ---------------------------------------------------------------- a carta inteira
+@dataclass(frozen=True)
+class ExtraMana:
+    """Habilidade de mana que o motor do Auto-Pay deixa de fora e o bot ativa por conta propria.
+
+    cost     '' (so virar), '{1}' ou '{W/B}' (hibrido de um terreno de filtro)
+    kind     'fixed'      gera uma das combinacoes de `outputs`
+             'any'        uma mana de qualquer cor
+             'identity'   uma mana de uma cor da identidade do comandante
+             'chosen'     uma mana da cor escolhida quando entrou (o bot anota a cor que escolheu)
+             'opponents'  uma mana de cor que um terreno de oponente geraria (Exotic Orchard)
+             'mine'       uma mana de cor que um terreno meu geraria (Reflecting Pool)
+    """
+    cost: str = ''
+    kind: str = 'fixed'
+    outputs: tuple = ()
+
+
+_X_OPPONENTS = re.compile(r'^\{T\}: Add one mana of any (?:color|type) that a land an opponent controls could produce$')
+_X_MINE = re.compile(r'^\{T\}: Add one mana of any (?:color|type) that a land you control could produce$')
+_X_PAY_FIXED = re.compile(r'^\{1\}, \{T\}: Add ((?:\{[WUBRGC]\}){2})$')
+_X_FILTER = re.compile(r'^\{([WUBRG])/([WUBRG])\}, \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}, \{([WUBRG])\}\{([WUBRG])\}, '
+                       r'or \{([WUBRG])\}\{([WUBRG])\}$')
+_X_PAY_ANY = re.compile(r'^\{1\}, \{T\}: Add one mana of any color$')
+_X_PAY_IDENTITY = re.compile(
+    r"^\{1\}, \{T\}: Add one mana of any color in your commander's color identity"
+    r"(?:\. If you spend this mana to cast your commander, it enters with a number of additional \+1/\+1 counters on it "
+    r"equal to the number of times it's been cast from the command zone this game)?$")
+_X_CHOSEN = re.compile(r'^\{T\}: Add (?:\{[WUBRGC]\} or )?one mana of the chosen color$')
+_CHOOSE_COLOR = re.compile(
+    r'^(~ enters(?: the battlefield)? tapped\. )?As (?:~|it|this land|this artifact) enters(?: the battlefield)?, '
+    r'choose a color(?: other than (white|blue|black|red|green))?$', re.I)
+
+
+def read_extra_mana(bare):
+    """ExtraMana da linha (sem o ponto final), ou None."""
+    if _X_OPPONENTS.match(bare):
+        return ExtraMana('', 'opponents')
+    if _X_MINE.match(bare):
+        return ExtraMana('', 'mine')
+    match = _X_PAY_FIXED.match(bare)
+    if match:
+        return ExtraMana('{1}', 'fixed', (tuple(re.findall(r'\{([WUBRGC])\}', match.group(1))),))
+    match = _X_FILTER.match(bare)
+    if match:
+        symbols = match.groups()
+        pairs = tuple((symbols[i], symbols[i + 1]) for i in (2, 4, 6))
+        if all(set(pair) <= set(symbols[:2]) for pair in pairs):
+            return ExtraMana('{%s/%s}' % symbols[:2], 'fixed', pairs)
+        return None
+    if _X_PAY_ANY.match(bare):
+        return ExtraMana('{1}', 'any')
+    if _X_PAY_IDENTITY.match(bare):
+        return ExtraMana('{1}', 'identity')
+    if _X_CHOSEN.match(bare):
+        return ExtraMana('', 'chosen')
+    return None
+
+
+@dataclass(frozen=True)
+class BotAbility:
+    """Habilidade ativada (ou de lealdade) que o bot sabe pagar e aplicar sozinho."""
+    index: int
+    kind: str              # 'activated' | 'loyalty'
+    cost_text: str
+    effects: tuple
+    text: str = ''         # o efeito como esta na carta
+    mana: str = ''         # parte de mana do custo
+    tap: bool = False
+    life: int = 0
+    sac: bool = False      # sacrifica a propria permanente
+    loyalty: int = 0       # variacao da lealdade (com sinal)
+
+
+_PAYABLE_PARTS = frozenset([A.MANA, A.TAP, A.LIFE, A.SAC_SELF, A.LOYALTY])
+
+
+def usable_ability(ability):
+    """BotAbility de uma engine.assist.abilities.Ability, ou None se o bot nao sabe pagar ou aplicar."""
+    if ability.simple_mana or ability.kind not in (A.ACTIVATED, A.LOYALTY_ABILITY):
+        return None
+    if ability.has_x or ability.gate or ability.conditional:
+        return None
+    if any(part.kind not in _PAYABLE_PARTS for part in ability.parts):
+        return None
+    sentences = [sentence for sentence in _sentences(ability.effect_text)
+                 if not any(pattern.fullmatch(sentence) for pattern, _ in AE.TIMING)]
+    effects, unread = parse_sentences(sentences)
+    if not effects or unread:
+        return None
+    made = {'mana': '', 'tap': False, 'life': 0, 'sac': False, 'loyalty': 0}
+    for part in ability.parts:
+        if part.kind == A.MANA:
+            made['mana'] = part.text
+        elif part.kind == A.TAP:
+            made['tap'] = True
+        elif part.kind == A.LIFE:
+            made['life'] = part.amount
+        elif part.kind == A.SAC_SELF:
+            made['sac'] = True
+        elif part.kind == A.LOYALTY:
+            made['loyalty'] = part.amount
+    return BotAbility(index=ability.index, kind='loyalty' if ability.kind == A.LOYALTY_ABILITY else 'activated',
+                      cost_text=ability.cost_text, effects=tuple(effects), text=ability.effect_text.strip(), **made)
+
+
+def bot_abilities(name, type_line, oracle_text):
+    try:
+        found = A.read_abilities(name or '', type_line or '', oracle_text or '')
+    except Exception:
+        return ()
+    return tuple(made for made in (usable_ability(ability) for ability in found) if made is not None)
+
+
+def _swap_x(effect, x):
+    changes = {}
+    if effect.amount == X_MARK:
+        changes['amount'] = x
+    if effect.gain == X_MARK:
+        changes['gain'] = x
+    if effect.token:
+        changes['token'] = {key: (x if value == X_MARK else str(x) if value == str(X_MARK) else value)
+                            for key, value in effect.token.items()}
+    return replace(effect, riders=[_swap_x(rider, x) for rider in effect.riders], **changes)
+
+
+def _marked(effect):
+    token = effect.token or {}
+    return (effect.amount == X_MARK or effect.gain == X_MARK or any(value in (X_MARK, str(X_MARK)) for value in token.values())
+            or any(_marked(rider) for rider in effect.riders))
+
+
+def with_x(info, x):
+    """Copia da carta com o X escolhido no lugar da marca (efeitos, marcadores ao entrar e custo)."""
+    return replace(
+        info, effects=[_swap_x(effect, x) for effect in info.effects], etb=[_swap_x(effect, x) for effect in info.etb],
+        modes=[[_swap_x(effect, x) for effect in mode] for mode in info.modes],
+        etb_counters=x if info.etb_counters == X_MARK else info.etb_counters,
+        cmc=info.cmc + x * info.x_count, x_value=x)
+
+
 @dataclass
 class CardInfo:
     name: str = ''
@@ -469,6 +639,18 @@ class CardInfo:
     anthem_others: bool = False          # "Other creatures you control..."
     anthem_keywords: tuple = ()
     sac_fetch: Effect = None             # "{T}, Sacrifice ~: Search your library for a basic land..." (Evolving Wilds)
+    sac_fetch_life: int = 0              # vida paga para isso (Verdant Catacombs)
+    x_count: int = 0                     # quantos {X} no custo (0 = sem X)
+    x_value: int = None                  # X ja escolhido (copia feita por with_x)
+    loyalty: int = 0                     # lealdade impressa do planeswalker
+    abilities: tuple = ()                # habilidades ativadas e de lealdade que o bot sabe usar (BotAbility)
+    attach_each: tuple = ()              # (poder, resistencia, o que conta): "+1/+1 for each Forest you control"
+    attach_return: str = ''              # aura: a criatura volta ao campo quando morre ('creature' | 'both')
+    extra_mana: tuple = ()               # habilidades de mana que o Auto-Pay nao usa e o bot ativa sozinho (ExtraMana)
+    chooses_color: bool = False          # "As ~ enters, choose a color"
+    not_color: str = ''                  # "...other than green" -> 'G'
+    land_colors: frozenset = frozenset() # cores que o terreno gera (para avaliar a mao inicial)
+    land_any: bool = False               # terreno que gera qualquer cor (ou que busca o basico que faltar)
     unread: list = field(default_factory=list)         # linhas que o bot nao entendeu
     playable: bool = True                # o bot joga esta carta?
     why_not: str = ''                    # motivo, em portugues, quando nao joga
@@ -484,6 +666,11 @@ class CardInfo:
     @property
     def is_permanent(self):
         return not (self.types & {'instant', 'sorcery'})
+
+    @property
+    def instant_speed(self):
+        """Da para jogar fora da propria vez (instantanea ou lampejo)."""
+        return 'instant' in self.types or 'flash' in self.keywords
 
     @property
     def vanilla(self):
@@ -531,10 +718,18 @@ _EQUIP = re.compile(r'^Equip (\{[^}]+\}(?:\{[^}]+\})*)$')
 _ATTACH_GETS = re.compile(r'^(?:Equipped|Enchanted) creature gets ([+-]\d+)/([+-]\d+)(?: and (?:has|gains) (.+))?$')
 _ATTACH_HAS = re.compile(r'^(?:Equipped|Enchanted) creature (?:has|gains) (.+)$')
 _ATTACH_LOCK = re.compile(r"^Enchanted creature can't attack or block(?:, and its activated abilities can't be activated)?$")
+_ATTACH_EACH = re.compile(
+    r'^(?:Equipped|Enchanted) creature gets \+(\d+)/\+(\d+) for each '
+    r'(Plains|Island|Swamp|Mountain|Forest|creature|land|artifact|enchantment) you control$')
+_ATTACH_RETURN = re.compile(
+    r"^When enchanted creature dies, return that card to the battlefield under (?:your|its owner's) control"
+    r'(\. Return (?:~|this card) to the battlefield attached to that creature at the beginning of the next end step)?$')
 _ANTHEM = re.compile(r'^(Other creatures|Creatures) you control get ([+-]\d+)/([+-]\d+)(?: and have (.+))?$')
 _ANTHEM_HAVE = re.compile(r'^(Other creatures|Creatures) you control have (.+)$')
 
-_SAC_FETCH = re.compile(r'^\{T\}, Sacrifice (?:~|this land|this artifact): (Search your library for .+)$')
+_SAC_FETCH = re.compile(
+    r'^\{T\}, (?:Pay (\d+) life, )?Sacrifice (?:~|this land|this artifact): (Search your library for .+?)'
+    r'(?:\. Then if you control four or more lands, untap that land)?$')
 
 _ROLE_HINTS = (
     ('counter', re.compile(r'\bcounter target\b[^.]*\bspell', re.I)),
@@ -553,27 +748,39 @@ _ROLE_HINTS = (
 _cache = {}
 
 
-def read(name, type_line, oracle_text, mana_cost='', cmc=0, power=None, toughness=None, colors='', layout='normal'):
+def read(name, type_line, oracle_text, mana_cost='', cmc=0, power=None, toughness=None, colors='', layout='normal',
+         loyalty=''):
     """Le a face da frente de uma carta. Resultado guardado: o texto de uma carta nao muda."""
-    key = (name, type_line, oracle_text, mana_cost, power, toughness)
+    key = (name, type_line, oracle_text, mana_cost, power, toughness, loyalty)
     cached = _cache.get(key)
     if cached is not None:
         return cached
     if len(_cache) > 20000:
         _cache.clear()
     info = _read(name or '', type_line or '', oracle_text or '', mana_cost or '', cmc, power, toughness, colors or '', layout)
+    if 'planeswalker' in info.types and str(loyalty or '').isdigit():
+        info.loyalty = int(loyalty)
     _cache[key] = info
     return info
 
 
 def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors, layout):
+    raw_text = oracle_text
+    front_cost = mana_cost.split(' // ')[0]
+    if '{X}' in front_cost:
+        # O X do custo vira uma marca numerica: as frases com X sao lidas pelos padroes de sempre
+        oracle_text = re.sub(r'\bX\b', str(X_MARK), oracle_text)
+        # e o valor de mana conta o X como zero (with_x soma o X escolhido)
+        cmc = sum(int(symbol) if symbol.isdigit() else 0 if symbol == 'X' else 1
+                  for symbol in re.findall(r'\{([^}]+)\}', front_cost))
     front_type = type_line.split(' // ')[0]
     head, _, tail = front_type.partition('—')
     types = frozenset(word.lower() for word in head.split() if word.lower() in (
         'creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle', 'legendary', 'basic'))
     subtypes = tuple(tail.split())
     info = CardInfo(name=name.split(' // ')[0], type_line=front_type, types=types, subtypes=subtypes,
-                    mana_cost=mana_cost, cmc=int(float(cmc or 0)), has_x='{X}' in mana_cost, colors=colors)
+                    mana_cost=mana_cost, cmc=int(float(cmc or 0)), has_x='{X}' in front_cost,
+                    x_count=front_cost.count('{X}'), colors=colors)
     if power is not None and toughness is not None and str(power) != '' and 'creature' in types:
         info.variable_pt = '*' in str(power) or '*' in str(toughness)
         info.power = to_int(power, 0)
@@ -587,6 +794,15 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         _read_spell(info, oracle_lines, roles)
     else:
         _read_permanent(info, oracle_lines, keywords, roles)
+        info.abilities = bot_abilities(name.split(' // ')[0], front_type, raw_text)
+        if info.sac_fetch is not None:
+            # Evolving Wilds: ja e tratado como terreno que busca (turn.crack_land)
+            info.abilities = tuple(ability for ability in info.abilities
+                                   if not (ability.sac and ability.effects[0].kind == 'fetch'))
+        if info.abilities:
+            # Linha de habilidade que o bot usa sozinho nao e "texto nao lido"
+            texts = [ability.text.rstrip('.') for ability in info.abilities]
+            info.unread = [line for line in info.unread if not any(line.rstrip('.').endswith(text) for text in texts)]
 
     info.keywords = frozenset(keywords)
     # ---- papeis: dos efeitos lidos e, para o que nao foi lido, de pistas soltas do texto
@@ -598,7 +814,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
     for effect in list(info.effects) + list(info.etb) + [e for mode in info.modes for e in mode]:
         roles.add({'remove': 'removal', 'wipe': 'wipe', 'damage': 'burn', 'draw': 'draw', 'gain': 'lifegain',
                    'drain': 'burn', 'tokens': 'tokens', 'fetch': 'ramp', 'recur': 'recursion',
-                   'counters': 'pump', 'lose': 'other', 'discard': 'other'}.get(effect.kind, 'other'))
+                   'counters': 'pump', 'pump': 'pump', 'lose': 'other', 'discard': 'other'}.get(effect.kind, 'other'))
         if effect.kind == 'damage' and effect.to in ('each_creature', 'each_opp_creature', 'each_creature_player'):
             roles.add('wipe')
     for role, pattern in _ROLE_HINTS:
@@ -615,10 +831,13 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
     info.roles = frozenset(roles)
 
     # ---- o bot joga?
-    if info.has_x:
-        info.playable, info.why_not = False, 'custo com X'
-    elif 'planeswalker' in types:
-        info.playable, info.why_not = False, 'planeswalker (o bot não usa)'
+    x_used = info.etb_counters == X_MARK or any(
+        _marked(effect) for effect in list(info.effects) + list(info.etb) + [e for mode in info.modes for e in mode])
+    if info.has_x and (not x_used or any(str(X_MARK) in line for line in info.unread)):
+        # Sem saber o que o X faz, nao ha como escolher o X
+        info.playable, info.why_not = False, 'custo com X que o bot não sabe usar'
+    elif 'planeswalker' in types and not any(ability.kind == 'loyalty' for ability in info.abilities):
+        info.playable, info.why_not = False, 'planeswalker sem habilidade que o bot entenda'
     elif 'battle' in types:
         info.playable, info.why_not = False, 'batalha (o bot não usa)'
     elif layout in ('split', 'adventure', 'flip') and is_spell:
@@ -626,7 +845,8 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
     elif is_spell and (info.unread or not (info.effects or info.modes)):
         info.playable = False
         info.why_not = 'anulação (o bot não anula)' if 'counter' in roles else 'efeito que o bot não sabe aplicar'
-    elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock):
+    elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
+                            or info.attach_each or info.attach_return):
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
     elif 'land' not in types and not mana_cost and not is_spell:
         info.playable, info.why_not = False, 'sem custo de mana'
@@ -660,17 +880,42 @@ def _read_spell(info, lines, roles):
 
 def _read_permanent(info, lines, keywords, roles):
     mana_options = 0
+    land_colors = set()
     for line in lines:
         found = _keyword_line(line)
         if found is not None:
             keywords.update(word for word in found if word not in _HARMLESS_KEYWORDS)
             continue
-        options, _ = read_ability(line, {})
+        bare = line.rstrip('.')
+        options, pattern = read_ability(line, {})
         if options is not None:
             info.is_mana_source = True
             mana_options = max([mana_options, 1] + [len(option.mana) for option in options])
+            for option in options:
+                land_colors.update(color for color in option.mana if color in 'WUBRG')
+            if 'identidade' in (pattern or ''):
+                info.land_any = True
+            if _X_CHOSEN.match(bare):
+                info.extra_mana += (ExtraMana('', 'chosen'),)
+                info.land_any = True
             continue
-        bare = line.rstrip('.')
+        extra = read_extra_mana(bare)
+        if extra is not None:
+            info.extra_mana += (extra,)
+            info.is_mana_source = True
+            mana_options = max(mana_options, 1)
+            if extra.kind == 'fixed':
+                for output in extra.outputs:
+                    land_colors.update(color for color in output if color in 'WUBRG')
+            else:
+                info.land_any = True
+            continue
+        match = _CHOOSE_COLOR.match(bare)
+        if match:
+            info.chooses_color = True
+            info.enters_tapped = info.enters_tapped or bool(match.group(1))
+            info.not_color = _COLOR_WORDS.get((match.group(2) or '').lower(), '')
+            continue
         if _IGNORABLE.match(bare) or _OPTIONAL_LINE.match(line):
             continue
         if _SHOCK.match(line) or _ENTERS_TAPPED.match(bare):
@@ -710,6 +955,14 @@ def _read_permanent(info, lines, keywords, roles):
         if _ATTACH_LOCK.match(bare):
             info.attach_lock = True
             continue
+        match = _ATTACH_EACH.match(bare)
+        if match:
+            info.attach_each = (int(match.group(1)), int(match.group(2)), match.group(3))
+            continue
+        match = _ATTACH_RETURN.match(bare)
+        if match:
+            info.attach_return = 'both' if match.group(1) else 'creature'
+            continue
         match = _ANTHEM.match(bare)
         if match:
             extra = _keyword_list(match.group(4)) if match.group(4) else []
@@ -728,9 +981,11 @@ def _read_permanent(info, lines, keywords, roles):
                 continue
         match = _SAC_FETCH.match(bare)
         if match:
-            effect = parse_effect(match.group(1))
+            effect = parse_effect(match.group(2))
             if effect is not None and effect.kind == 'fetch':
                 info.sac_fetch = effect
+                info.sac_fetch_life = int(match.group(1) or 0)
+                info.land_any = True
                 continue
         match = _ETB_RE.match(line)
         if match:
@@ -742,11 +997,16 @@ def _read_permanent(info, lines, keywords, roles):
                 continue
         info.unread.append(line)
     info.mana_amount = mana_options
-    if 'land' in info.types and not info.is_mana_source:
-        # Terreno basico (a mana vem do tipo, sem texto) ou terreno que o Auto-Pay le pelo tipo
-        if any(word in info.subtypes for word in BASIC_LAND_NAMES[:5]):
-            info.is_mana_source = True
-            info.mana_amount = 1
+    if 'land' in info.types:
+        for word, color in _BASIC_COLORS.items():
+            if word in info.subtypes:
+                land_colors.add(color)
+        if not info.is_mana_source:
+            # Terreno basico (a mana vem do tipo, sem texto) ou terreno que o Auto-Pay le pelo tipo
+            if any(word in info.subtypes for word in BASIC_LAND_NAMES[:5]):
+                info.is_mana_source = True
+                info.mana_amount = 1
+        info.land_colors = frozenset(land_colors)
 
 
 def read_card(card, back=False):
@@ -756,7 +1016,7 @@ def read_card(card, back=False):
                     card.back_face_mana_cost or '', 0, card.back_face_power, card.back_face_toughness,
                     card.colors or '', card.layout or 'normal')
     return read(card.name, card.type_line or '', card.oracle_text or '', card.mana_cost or '', card.cmc or 0,
-                card.power, card.toughness, card.colors or '', card.layout or 'normal')
+                card.power, card.toughness, card.colors or '', card.layout or 'normal', card.loyalty or '')
 
 
 def read_token(name, type_line, abilities, power, toughness, colors=''):

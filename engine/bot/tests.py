@@ -54,6 +54,100 @@ class CardReadingTests(SimpleTestCase):
         self.assertEqual(wilds.unread, [])
         self.assertFalse(wilds.is_mana_source)
 
+    def test_terrenos_cuja_mana_o_bot_ativa_sozinho(self):
+        orchard = read('Exotic Orchard', 'Land', '{T}: Add one mana of any color that a land an opponent controls could produce.')
+        self.assertEqual([(e.cost, e.kind) for e in orchard.extra_mana], [('', 'opponents')])
+        self.assertTrue(orchard.is_mana_source and orchard.land_any)
+        mire = read('Desolate Mire', 'Land', '{1}, {T}: Add {W}{B}.')
+        self.assertEqual(mire.extra_mana, (C.ExtraMana('{1}', 'fixed', (('W', 'B'),)),))
+        self.assertEqual(mire.land_colors, frozenset('WB'))
+        heath = read('Fetid Heath', 'Land', '{T}: Add {C}.\n{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}.')
+        self.assertEqual(heath.extra_mana, (C.ExtraMana('{W/B}', 'fixed', (('W', 'W'), ('W', 'B'), ('B', 'B'))),))
+        self.assertEqual(heath.unread, [])
+        cave = read('Captivating Cave', 'Land', '{T}: Add {C}.\n{1}, {T}: Add one mana of any color.\n'
+                    '{4}, {T}: Put two +1/+1 counters on target creature. Activate only as a sorcery.')
+        self.assertEqual([(e.cost, e.kind) for e in cave.extra_mana], [('{1}', 'any')])
+        palace = read('Opal Palace', 'Land', "{T}: Add {C}.\n{1}, {T}: Add one mana of any color in your commander's "
+                      'color identity. If you spend this mana to cast your commander, it enters with a number of additional '
+                      "+1/+1 counters on it equal to the number of times it's been cast from the command zone this game.")
+        self.assertEqual([(e.cost, e.kind) for e in palace.extra_mana], [('{1}', 'identity')])
+        self.assertEqual(palace.unread, [])
+        grove = read('Thriving Grove', 'Land', 'Thriving Grove enters tapped. As it enters, choose a color other than green.\n'
+                     '{T}: Add {G} or one mana of the chosen color.')
+        self.assertTrue(grove.enters_tapped and grove.chooses_color)
+        self.assertEqual(grove.not_color, 'G')
+        self.assertEqual([(e.cost, e.kind) for e in grove.extra_mana], [('', 'chosen')])
+        self.assertEqual(grove.unread, [])
+
+    def test_terrenos_de_busca_com_vida_e_com_tipo(self):
+        passage = read('Fabled Passage', 'Land', '{T}, Sacrifice this land: Search your library for a basic land card, put it '
+                       'onto the battlefield tapped, then shuffle. Then if you control four or more lands, untap that land.')
+        self.assertEqual((passage.sac_fetch.kind, passage.sac_fetch.tapped, passage.sac_fetch_life), ('fetch', True, 0))
+        catacombs = read('Verdant Catacombs', 'Land', '{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp '
+                         'or Forest card, put it onto the battlefield, then shuffle.')
+        self.assertEqual(catacombs.sac_fetch_life, 1)
+        self.assertEqual(catacombs.sac_fetch.land_types, ('Swamp', 'Forest'))
+        self.assertEqual(catacombs.sac_fetch.how, 'typed')
+        self.assertEqual(catacombs.unread, [])
+
+    def test_custo_com_x_vira_marca_e_depois_o_x_escolhido(self):
+        hydra = read('Wildwood Scourge', 'Creature — Hydra', 'This creature enters with X +1/+1 counters on it.\n'
+                     'Whenever one or more +1/+1 counters are put on another non-Hydra creature you control, put a +1/+1 '
+                     'counter on this creature.', '{X}{G}', 1, '0', '0')
+        self.assertTrue(hydra.playable)
+        self.assertEqual((hydra.x_count, hydra.etb_counters), (1, C.X_MARK))
+        three = C.with_x(hydra, 3)
+        self.assertEqual((three.etb_counters, three.cmc, three.x_value), (3, 4, 3))
+        massacre = read('The Meathook Massacre', 'Legendary Enchantment', 'When The Meathook Massacre enters, each creature '
+                        'gets -X/-X until end of turn.', '{X}{B}{B}', 2)
+        self.assertTrue(massacre.playable)
+        effect = C.with_x(massacre, 2).etb[0]
+        self.assertEqual((effect.kind, effect.to, effect.amount, effect.how), ('damage', 'each_creature', 2, 'shrink'))
+        blast = read('Fireball', 'Sorcery', 'Fireball deals X damage to any target.', '{X}{R}', 1)
+        self.assertTrue(blast.playable)
+        self.assertEqual(C.with_x(blast, 5).effects[0].amount, 5)
+        # X que o bot nao sabe para que serve: nao joga. X so na metade de aventura: a frente joga normal.
+        odd = read('Heliod\'s Intervention', 'Instant', 'Choose one —\n• Destroy X target artifacts and/or enchantments.\n'
+                   '• Target player gains twice X life.', '{X}{W}{W}', 2)
+        self.assertFalse(odd.playable)
+        horn = read('Horn of Valhalla // Ysgard\'s Call', 'Artifact — Equipment // Sorcery — Adventure',
+                    'Equipped creature gets +1/+1 for each creature you control.\nEquip {3}', '{1}{W} // {X}{W}{W}', 2)
+        self.assertTrue(horn.playable and not horn.has_x)
+        self.assertEqual(horn.attach_each, (1, 1, 'creature'))
+
+    def test_planeswalker_e_habilidades_que_o_bot_usa(self):
+        liliana = C.read('Liliana, Dreadhorde General', 'Legendary Planeswalker — Liliana',
+                         'Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n'
+                         '\u22124: Each player sacrifices two creatures of their choice.', '{4}{B}{B}', 6, loyalty='6')
+        self.assertTrue(liliana.playable)
+        self.assertEqual(liliana.loyalty, 6)
+        self.assertEqual([(a.kind, a.loyalty, a.effects[0].kind) for a in liliana.abilities], [('loyalty', 1, 'tokens')])
+        castle = read('Castle Ardenvale', 'Land', '{T}: Add {W}.\n{2}{W}{W}, {T}: Create a 1/1 white Human creature token.')
+        self.assertEqual([(a.kind, a.mana, a.tap, a.sac) for a in castle.abilities], [('activated', '{2}{W}{W}', True, False)])
+        self.assertEqual(castle.unread, [])
+        sphere = read("Commander's Sphere", 'Artifact', "{T}: Add one mana of any color in your commander's color identity.\n"
+                      "Sacrifice Commander's Sphere: Draw a card.", '{3}', 3)
+        self.assertEqual([(a.sac, a.effects[0].kind) for a in sphere.abilities], [(True, 'draw')])
+        wilds = read('Evolving Wilds', 'Land', '{T}, Sacrifice this land: Search your library for a basic land card, '
+                     'put it onto the battlefield tapped, then shuffle.')
+        self.assertEqual(wilds.abilities, ())             # continua sendo o terreno que busca, nao uma habilidade a mais
+        seer = read('Viscera Seer', 'Creature — Vampire Wizard', 'Sacrifice a creature: Scry 1.', '{B}', 1, '1', '1')
+        self.assertEqual(seer.abilities, ())              # custo que o bot nao sabe pagar
+
+    def test_auras_que_antes_ficavam_na_mao(self):
+        armor = read('Blanchwood Armor', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1 for each '
+                     'Forest you control.', '{2}{G}', 3)
+        self.assertTrue(armor.playable)
+        self.assertEqual(armor.attach_each, (1, 1, 'Forest'))
+        pact = read('Unhallowed Pact', 'Enchantment — Aura', 'Enchant creature\nWhen enchanted creature dies, return that '
+                    'card to the battlefield under your control.', '{2}{B}', 3)
+        self.assertTrue(pact.playable)
+        self.assertEqual(pact.attach_return, 'creature')
+        gift = read('Gift of Immortality', 'Enchantment — Aura', 'Enchant creature\nWhen enchanted creature dies, return '
+                    "that card to the battlefield under its owner's control. Return this card to the battlefield attached "
+                    'to that creature at the beginning of the next end step.', '{2}{W}', 3)
+        self.assertEqual(gift.attach_return, 'both')
+
     def test_rampa_que_busca_terreno(self):
         growth = read('Rampant Growth', 'Sorcery', 'Search your library for a basic land card, put that card onto the '
                       'battlefield tapped, then shuffle.', '{1}{G}', 2)
@@ -133,9 +227,15 @@ class CardReadingTests(SimpleTestCase):
                         'of targets.', '{X}{R}', 1)
         self.assertFalse(fireball.playable)
         walker = read('Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card.', '{1}{U}{U}', 3)
-        self.assertFalse(walker.playable)
+        self.assertFalse(walker.playable)                 # nenhuma habilidade de lealdade que ele entenda
         growth = read('Giant Growth', 'Instant', 'Target creature gets +3/+3 until end of turn.', '{G}', 1)
-        self.assertFalse(growth.playable)
+        self.assertTrue(growth.playable)                  # truque de combate: agora ele joga
+        self.assertEqual([(e.kind, e.on, e.power, e.toughness) for e in growth.effects], [('pump', 'target', 3, 3)])
+        overrun = read('Overrun', 'Sorcery', 'Creatures you control get +3/+3 and gain trample until end of turn.',
+                       '{2}{G}{G}{G}', 5)
+        self.assertEqual([(e.kind, e.on, e.keywords) for e in overrun.effects], [('pump', 'team', ('trample',))])
+        shrink = read('Disfigure', 'Instant', 'Target creature gets -2/-2 until end of turn.', '{B}', 1)
+        self.assertEqual([(e.kind, e.to, e.amount, e.how) for e in shrink.effects], [('damage', 'creature', 2, 'shrink')])
         self.assertTrue(all(reason for reason in (counter.why_not, tutor.why_not, fireball.why_not, walker.why_not)))
 
     def test_permanente_com_texto_nao_lido_e_jogada_e_o_texto_fica_guardado(self):
@@ -259,6 +359,37 @@ class LevelDecisionTests(SimpleTestCase):
         hard = brains.brain_for('hard', random.Random(1)).choose_blocks(attackers, blockers, 12, {})
         self.assertGreaterEqual(brains.block_score(attackers, hard, 12)[0], brains.block_score(attackers, bom, 12)[0])
 
+    def hand(self, *cards):
+        from types import SimpleNamespace
+        return [SimpleNamespace(info=info, name=info.name) for info in cards]
+
+    def test_mulligan_olha_cores_e_curva_conforme_o_nivel(self):
+        forest = read('Forest', 'Basic Land — Forest')
+        plains = read('Plains', 'Basic Land — Plains')
+        bears = read('Grizzly Bears', 'Creature — Bear', '', '{1}{G}', 2, '2', '2')
+        knight = read('White Knight', 'Creature — Human Knight', '', '{W}{W}', 2, '2', '2')
+        angel = read('Serra Angel', 'Creature — Angel', 'Flying, vigilance', '{3}{W}{W}', 5, '4', '4')
+        wurm = read('Craw Wurm', 'Creature — Wurm', '', '{4}{G}{G}', 6, '6', '4')
+        levels = {name: brains.brain_for(name, random.Random(1)) for name in ('medio', 'bom', 'hard')}
+        # Tres terrenos que pagam as cores das magicas baratas: todo mundo fica
+        good = self.hand(forest, forest, plains, bears, knight, angel, wurm)
+        for name, brain in levels.items():
+            self.assertFalse(brain.wants_mulligan(good, 0), name)
+        # Dois terrenos verdes e a mao toda branca: o Medio so conta terrenos e fica; Bom e Hard trocam
+        off = self.hand(forest, forest, knight, knight, angel, angel, angel)
+        self.assertFalse(levels['medio'].wants_mulligan(off, 0))
+        self.assertTrue(levels['bom'].wants_mulligan(off, 0))
+        self.assertTrue(levels['hard'].wants_mulligan(off, 0))
+        # Mao mediana (dois terrenos, uma jogada barata, resto caro): o Hard so troca se for de graca
+        fair = self.hand(forest, forest, bears, wurm, wurm, wurm, wurm)
+        self.assertGreater(brains.hand_score(good), brains.hand_score(fair))
+        self.assertFalse(levels['hard'].wants_mulligan(fair, 0, free=False))
+        self.assertTrue(levels['hard'].wants_mulligan(fair, 0, free=True))
+        # Com cinco cartas ninguem troca uma mao que tem terreno e magica
+        five = self.hand(forest, wurm, wurm, wurm, wurm)
+        for name, brain in levels.items():
+            self.assertFalse(brain.wants_mulligan(five, 2), name)
+
     def race_view(self, my_life, their_life):
         from .view import Perm, Seat, Table
 
@@ -306,6 +437,35 @@ class LevelDecisionTests(SimpleTestCase):
             seen.add(bool(chosen.get('a')))
         self.assertEqual(seen, {True, False})   # as vezes bloqueia, as vezes morre sem bloquear
 
+    def test_noob_erra_mas_nao_deixa_o_turno_em_branco(self):
+        from .view import Perm, Seat, Table
+
+        def view(did, phase):
+            info = C.read('urso', 'Creature - Teste', '', '{1}{G}', 2, 2, 2)
+            bear = Perm(id='urso', name='urso', info=info, seat=0, owner_seat=0, power=2, toughness=2)
+            card = Perm(id='carta', name='urso', info=info, seat=0, owner_seat=0, zone='hand')
+            seats_now = {0: Seat(0, None, 'noob', 40, True, True, 'noob'), 1: Seat(1, None, 'outro', 40, True, False)}
+            state = {'seats': {'0': {'did': did}}}
+            return Table(game=None, turn=5, phase=phase, active_seat=0, seats=seats_now, me=0, field=[bear],
+                         hand=[card], state=state), card
+
+        def tries(did, phase):
+            plays, attacks = set(), set()
+            for seed in range(60):
+                noob = brains.brain_for('noob', random.Random(seed))
+                table, card = view(did, phase)
+                ctx = brains.Context(view=table, plays=[brains.Play('cast', card, cost=2)], capacity=2)
+                plays.add(noob.pick_play(ctx) is not None)
+                attacks.add(noob.choose_attacks(table) is not None)
+            return plays, attacks
+        # Ja fez alguma coisa no turno: continua esquecendo de jogar e de atacar de vez em quando
+        self.assertEqual(tries(True, 'main2'), ({True, False}, {True, False}))
+        # Turno em branco: na primeira fase ainda pode deixar a carta para depois, mas o ataque sai...
+        plays, attacks = tries(False, 'main1')
+        self.assertEqual((plays, attacks), ({True, False}, {True}))
+        # ...e na segunda fase principal, sem ter feito nada, ele joga
+        self.assertEqual(tries(False, 'main2')[0], {True})
+
     def test_bom_nao_entrega_criatura_sem_matar_nada_com_a_vida_alta(self):
         attackers = [unit('a', 5, 5, value=8.0)]
         blockers = [unit('x', 1, 1, seat=1, value=1.4)]
@@ -316,6 +476,155 @@ class LevelDecisionTests(SimpleTestCase):
     def test_quatro_niveis_sao_classes_diferentes(self):
         kinds = {type(brains.brain_for(level)) for level in LEVELS}
         self.assertEqual(len(kinds), 4)
+
+
+# ================================================================ Hard: o que ele faz e o Bom nao
+class HardPlanTests(SimpleTestCase):
+    """Decisoes puras do Hard: ameaca em mesa cheia, remocao guardada, limpa-mesa, dois turnos."""
+
+    def setUp(self):
+        self.hard = brains.brain_for('hard', random.Random(1))
+        self.bom = brains.brain_for('bom', random.Random(1))
+
+    @staticmethod
+    def creature(uid, seat, power, toughness, *keywords, commander=False, fresh=False, cost=3):
+        from .view import Perm
+        info = C.read(uid, 'Creature - Teste', '', '{%d}' % cost, cost, power, toughness)
+        return Perm(id=uid, name=uid, info=info, seat=seat, owner_seat=seat, power=power, toughness=toughness,
+                    keywords=frozenset(keywords), is_commander=commander, fresh=fresh)
+
+    @staticmethod
+    def land(uid, seat):
+        from .view import Perm
+        info = C.read('Forest', 'Basic Land - Forest', '({T}: Add {G}.)', '', 0)
+        return Perm(id=uid, name='Forest', info=info, seat=seat, owner_seat=seat)
+
+    @staticmethod
+    def card(uid, name, type_line, text, cost, cmc, power=None, toughness=None):
+        from .view import Perm
+        info = C.read(name, type_line, text, cost, cmc, power, toughness)
+        return Perm(id=uid, name=name, info=info, seat=0, owner_seat=0, zone='hand')
+
+    @staticmethod
+    def table(field, lives, hand=(), me=0, turn=13):
+        from .view import Seat, Table
+        seats_now = {seat: Seat(seat, None, 'j%d' % seat, life, True, seat != 3, hand_count=3)
+                     for seat, life in lives.items()}
+        return Table(game=None, turn=turn, phase='main1', active_seat=me, seats=seats_now, me=me, field=list(field),
+                     hand=list(hand))
+
+    def test_em_mesa_cheia_ataca_quem_pode_mata_lo_e_nao_quem_esta_so_na_frente(self):
+        # Assento 1: mais terrenos e mais cartas (esta na frente), sem ataque. Assento 2: duas 5/5 que levam
+        # metade da minha vida por turno. O meu voador nao tem quem o bloqueie em nenhum dos dois.
+        field = [self.creature('voador', 0, 3, 3, 'flying')]
+        field += [self.land('t1-%d' % index, 1) for index in range(9)]
+        field += [self.land('t2-%d' % index, 2) for index in range(4)]
+        field += [self.creature('g1', 2, 5, 5), self.creature('g2', 2, 5, 5)]
+        view = self.table(field, {0: 20, 1: 40, 2: 40})
+        self.assertGreater(brains.seat_threat(view, 1, 0), 0)
+        self.assertEqual(self.hard.reach(view, 2), 10)
+        self.assertEqual(self.hard.top_threat(view), 2)
+        seat, chosen = self.hard.choose_attacks(view)
+        self.assertEqual((seat, [perm.id for perm in chosen]), (2, ['voador']))
+        # Sem as duas 5/5 o alvo volta a ser quem esta na frente
+        calm = self.table([perm for perm in field if perm.id not in ('g1', 'g2')], {0: 20, 1: 40, 2: 40})
+        self.assertEqual(self.hard.choose_attacks(calm)[0], 1)
+
+    def test_dano_direto_em_mesa_cheia_vai_em_quem_ameaca_e_nao_no_de_menos_vida(self):
+        field = [self.creature('g1', 2, 5, 5), self.creature('g2', 2, 5, 5)]
+        view = self.table(field, {0: 20, 1: 12, 2: 40})
+        self.assertEqual(self.bom.player_target(view, 3), 1)        # o Bom vai no de menos vida
+        self.assertEqual(self.hard.player_target(view, 3), 2)
+        self.assertEqual(self.hard.player_target(view, 12), 1)      # mas quem morre com o dano vem primeiro
+
+    def removal_scene(self, target, commander_out, extra_hand=()):
+        murder = self.card('murder', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        field = [target] + [self.land('t1-%d' % index, 1) for index in range(5)]
+        if not commander_out:
+            field.append(self.creature('chefe', 1, 1, 1, commander=True, cost=2))
+        view = self.table(field, {0: 40, 1: 40}, hand=[murder] + list(extra_hand))
+        return view, murder.info.effects[0]
+
+    def test_remocao_unica_espera_o_comandante_que_ainda_vai_voltar(self):
+        strong = self.creature('forte', 1, 3, 3)
+        value = brains.perm_value(strong)
+        self.assertGreaterEqual(value, self.hard.hold_value)        # o Bom ja atiraria neste alvo
+        self.assertLess(value, self.hard.hold_value + 1.2)
+        # O comandante do oponente esta fora da mesa e ele tem mana para trazer: a resposta unica espera
+        view, effect = self.removal_scene(strong, commander_out=True)
+        self.assertEqual(self.hard.effect_value(view, effect), brains.HOLD)
+        self.assertGreater(self.bom.effect_value(view, effect), 0)
+        # Com o comandante ja na mesa nao ha o que esperar
+        view, effect = self.removal_scene(strong, commander_out=False)
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+        # Com duas respostas na mao tambem nao
+        other = self.card('murder2', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        view, effect = self.removal_scene(strong, commander_out=True, extra_hand=[other])
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+
+    def test_remocao_sai_em_alvo_menor_quando_ele_mata_em_dois_ataques(self):
+        small = self.creature('rapida', 1, 2, 1, cost=2)
+        murder = self.card('murder', 'Murder', 'Instant', 'Destroy target creature.', '{1}{B}{B}', 3)
+        safe = self.table([small], {0: 40, 1: 40}, hand=[murder])
+        self.assertLess(self.hard.target_value(safe, small), self.hard.hold_value)
+        self.assertEqual(self.hard.effect_value(safe, murder.info.effects[0]), brains.HOLD)
+        hurt = self.table([small], {0: 4, 1: 40}, hand=[murder])
+        self.assertGreater(self.hard.effect_value(hurt, murder.info.effects[0]), 0)
+
+    def wipe_scene(self, mine, theirs, lives):
+        wrath = self.card('wrath', 'Day of Judgment', 'Sorcery', 'Destroy all creatures.', '{2}{W}{W}', 4)
+        field = [self.creature('m%d' % index, 0, power, toughness) for index, (power, toughness) in enumerate(mine)]
+        for seat, creatures in theirs.items():
+            field += [self.creature('o%d-%d' % (seat, index), seat, power, toughness)
+                      for index, (power, toughness) in enumerate(creatures)]
+        return self.table(field, lives, hand=[wrath]), wrath.info.effects[0]
+
+    def test_limpa_mesa_fica_na_mao_na_frente_e_sai_quando_esta_atras(self):
+        # Mesa de 4, eu com a melhor mesa: a soma dos tres oponentes passa a minha, e o Bom limpa; o Hard segura
+        view, effect = self.wipe_scene([(4, 4), (4, 4), (3, 3)], {1: [(3, 3), (2, 2)], 2: [(3, 3), (2, 2)], 3: [(3, 3), (2, 2)]},
+                                       {0: 40, 1: 40, 2: 40, 3: 40})
+        self.assertGreater(self.bom.effect_value(view, effect), 0)
+        self.assertEqual(self.hard.effect_value(view, effect), brains.HOLD)
+        # Atras (um oponente com a mesa bem maior): o Hard solta mesmo perdendo as dele
+        view, effect = self.wipe_scene([(2, 2)], {1: [(5, 5), (4, 4), (3, 3)]}, {0: 40, 1: 40})
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+        # Na frente, mas o proximo ataque mata: solta
+        view, effect = self.wipe_scene([(6, 6), (6, 6), (6, 6)], {1: [(4, 4), (4, 4), (4, 4), (4, 4), (4, 4)]}, {0: 6, 1: 40})
+        self.assertEqual(self.hard.pressure(view), 1.0)
+        self.assertGreater(self.hard.effect_value(view, effect), 0)
+
+    def test_planeja_dois_turnos_a_pedra_de_mana_que_destrava_a_carta_cara(self):
+        rock = self.card('pedra', 'Mind Stone', 'Artifact', '{T}: Add {C}.', '{2}', 2)
+        body = self.card('corpo', 'Hill Giant', 'Creature - Giant', '', '{3}{R}', 4, 3, 3)
+        bomb = self.card('bomba', 'Colossus', 'Creature - Giant', 'Trample', '{5}{R}{R}', 7, 8, 8)
+        field = [self.land('t0-%d' % index, 0) for index in range(6)]
+        view = self.table(field, {0: 40, 1: 40}, hand=[rock, body, bomb])
+
+        def context(land_next):
+            plays = [brains.Play('cast', rock, cost=2), brains.Play('cast', body, cost=4)]
+            return brains.Context(view=view, plays=plays, capacity=4,
+                                  notes={'later': [brains.Play('cast', bomb, cost=7)], 'land_next': land_next})
+        # Sem terreno para o turno seguinte: 6 de mana nao pagam a carta de 7; a pedra agora paga
+        self.assertEqual(self.hard.pick_play(context(False)).perm.id, 'pedra')
+        # Com terreno na mao a carta de 7 ja sai no turno seguinte: melhor o corpo agora
+        self.assertEqual(self.hard.pick_play(context(True)).perm.id, 'corpo')
+        # O Bom joga a de maior valor agora, nos dois casos
+        self.assertEqual({self.bom.pick_play(context(flag)).perm.id for flag in (False, True)}, {'corpo'})
+
+    def test_ataque_que_prepara_o_letal_do_turno_seguinte(self):
+        from .combat import resolve as fight
+        # Eu: 4/4 pronta e uma 5/5 que acabou de entrar. Ele: 8 de vida e um bloqueador 3/3.
+        field = [self.creature('pronta', 0, 4, 4), self.creature('nova', 0, 5, 5, fresh=True), self.creature('muro', 1, 3, 3)]
+        view = self.table(field, {0: 40, 1: 8})
+        attackers = self.hard.units([view.perm('pronta')])
+        outcome = fight(attackers, {})
+        self.assertEqual(outcome.player_damage, 4)
+        # Com 4 de vida, o ataque seguinte (4/4 + 5/5 contra um bloqueador) mata; sem este ataque nao mataria
+        self.assertTrue(self.hard.sets_up_lethal(view, 1, outcome))
+        self.assertFalse(self.hard.sets_up_lethal(view, 1, fight([], {})))
+        # Se o proximo ataque ja mata de qualquer jeito, este nao "prepara" nada
+        view = self.table(field, {0: 40, 1: 4})
+        self.assertFalse(self.hard.sets_up_lethal(view, 1, outcome))
 
 
 # ================================================================ partida gravada
@@ -536,6 +845,65 @@ class SoloCreationTests(BotTableBase):
         self.assertFalse(PlayerProfile.objects.filter(is_bot=True, active=True).exists())
 
 
+class Lazy(random.Random):
+    """Sorteio que sempre cai no "esqueceu": random() devolve 0."""
+
+    def random(self):
+        return 0.0
+
+
+class NoobTurnTests(BotTableBase):
+    levels = ('noob',)
+
+    def lazy_turn(self):
+        statuses = []
+        for _ in range(40):
+            statuses.append(turn.step(self.game.id, Lazy(1)))
+            if statuses[-1] != 'acted':
+                break
+        return statuses
+
+    def test_noob_com_carta_que_a_mana_paga_nao_passa_o_turno_em_branco(self):
+        # O sorteio manda "parar antes de gastar a mana" todas as vezes: mesmo assim a criatura sai na
+        # segunda fase principal, porque o turno ainda estava em branco
+        self.clear(self.bot)
+        self.lands(self.bot, 4)
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.turn_of(self.bot)
+        self.lazy_turn()
+        self.assertEqual(self.zone(bears), 'battlefield')
+        self.assertEqual(self.fresh_game().active_player_seat, self.me.seat_position)
+        cast = [text for text in self.texts(data__bot=True) if 'Grizzly Bears' in text]
+        self.assertTrue(cast, self.texts())
+
+    def test_noob_sem_nada_na_mao_ataca_em_vez_de_passar_em_branco(self):
+        # O sorteio manda "esquecer de atacar": sem mais nada para fazer no turno, a criatura ataca
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.put(self.bot, 'Hill Giant', 'battlefield')
+        self.turn_of(self.bot)
+        self.lazy_turn()
+        combat = self.state().get('combat')
+        self.assertTrue(combat and combat.get('attackers'), self.texts())
+        self.assertTrue(self.state()['seats']['1'].get('did'))
+
+    def test_noob_que_ja_jogou_terreno_ainda_pode_esquecer_o_resto(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        self.put(self.bot, 'Forest', 'hand')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        giant = self.put(self.bot, 'Hill Giant', 'battlefield')
+        self.turn_of(self.bot)
+        self.lazy_turn()
+        # Jogou o terreno (o turno nao ficou em branco) e, com o sorteio do esquecimento, nao conjurou nem atacou
+        self.assertEqual(GameObject.objects.filter(game=self.game, owner=self.bot, zone='battlefield',
+                                                   card__name='Forest').count(), 4)
+        self.assertEqual(self.zone(bears), 'hand')
+        self.assertFalse(GameObject.objects.get(id=giant.id).is_tapped)
+        self.assertEqual(self.fresh_game().active_player_seat, self.me.seat_position)
+
+
 class BotTurnTests(BotTableBase):
     def test_bot_espera_o_humano_mandar_comecar(self):
         Game.objects.filter(id=self.game.id).update(active_player_seat=1)
@@ -580,6 +948,178 @@ class BotTurnTests(BotTableBase):
         self.assertEqual(forests.count(), 1)
         self.assertTrue(forests.first().is_tapped or self.fresh_game().active_player_seat == 0)
         self.assertTrue(any('sacrificou Evolving Wilds e buscou Forest' in text for text in self.texts(data__bot=True)))
+
+    # ----- mana que o Auto-Pay nao usa e o bot ativa sozinho
+    def new_card(self, gp, name, type_line, cost, text='', zone='hand', power=None, toughness=None, **extra):
+        return GameObject.objects.create(game=self.game, owner=gp, controller=gp, zone=zone,
+                                         card=make_card(name, type_line, cost, text, power, toughness), **extra)
+
+    def test_terreno_de_filtro_paga_duas_brancas(self):
+        self.clear(self.bot)
+        plains = self.new_card(self.bot, 'Plains', 'Basic Land — Plains', '', zone='battlefield')
+        heath = self.new_card(self.bot, 'Fetid Heath', 'Land', '', '{T}: Add {C}.\n{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}.',
+                              zone='battlefield')
+        knight = self.new_card(self.bot, 'White Knight', 'Creature — Human Knight', '{W}{W}', '', power='2', toughness='2')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+        line = GameAction.objects.filter(game=self.game, data__bot=True, data__card='White Knight').first()
+        self.assertEqual(line.data['sources'][0], 'Fetid Heath')
+        self.assertEqual(line.data['paid'], '{W}{W}')
+        # A reserva do bot nao fica com sobra depois do turno
+        pool = (self.fresh_game().table_state.get('mana') or {}).get('1') or {}
+        self.assertFalse(any(pool.values()), pool)
+        for land in (plains, heath):
+            self.assertEqual(self.zone(land), 'battlefield')
+
+    def test_exotic_orchard_gera_a_cor_do_terreno_do_oponente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.new_card(self.bot, 'Exotic Orchard', 'Land', '',
+                      '{T}: Add one mana of any color that a land an opponent controls could produce.', zone='battlefield')
+        knight = self.new_card(self.bot, 'Soldado', 'Creature — Human Soldier', '{W}', '', power='1', toughness='1')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'hand')          # nenhum oponente tem terreno branco
+        self.new_card(self.me, 'Plains', 'Basic Land — Plains', '', zone='battlefield')
+        GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield').update(is_tapped=False)
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+
+    def test_captivating_cave_troca_uma_mana_por_qualquer_cor(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 1)
+        self.new_card(self.bot, 'Captivating Cave', 'Land', '', '{T}: Add {C}.\n{1}, {T}: Add one mana of any color.',
+                      zone='battlefield')
+        knight = self.new_card(self.bot, 'Soldado', 'Creature — Human Soldier', '{W}', '', power='1', toughness='1')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+
+    def test_terreno_de_cor_escolhida_o_bot_escolhe_e_usa(self):
+        Card.objects.filter(id=self.bot_deck.commander_id).update(color_identity='GW')
+        self.clear(self.bot)
+        grove = self.new_card(self.bot, 'Thriving Grove', 'Land', '', 'Thriving Grove enters tapped. As it enters, choose a '
+                              'color other than green.\n{T}: Add {G} or one mana of the chosen color.')
+        knight = self.new_card(self.bot, 'Soldado', 'Creature — Human Soldier', '{W}', '', power='1', toughness='1')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(grove), 'battlefield')
+        self.assertEqual(self.state()['seats']['1']['chosen'], {str(grove.id): 'W'})
+        self.assertTrue(any('cor escolhida: branco' in text for text in self.texts(data__bot=True)))
+        self.assertEqual(self.zone(knight), 'hand')          # entrou virado
+        GameObject.objects.filter(id=grove.id).update(is_tapped=False)
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        self.assertEqual(self.zone(knight), 'battlefield')
+
+    # ----- custo com X, planeswalker, habilidades ativadas, auras
+    def test_criatura_de_custo_x_entra_com_x_marcadores(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 5)
+        hydra = self.new_card(self.bot, 'Hidra', 'Creature — Hydra', '{X}{G}', 'This creature enters with X +1/+1 counters on it.',
+                              power='0', toughness='0')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(hydra), 'battlefield')
+        self.assertEqual(GameObject.objects.get(id=hydra.id).counters.get('+1/+1'), 4)
+        self.assertEqual(GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield',
+                                                   card__name='Forest', is_tapped=True).count(), 5)
+        self.assertTrue(any('conjurou Hidra por {4}{G} com X = 4' in text for text in self.texts(data__bot=True)),
+                        self.texts(data__bot=True))
+
+    def test_magica_de_dano_x_mata_a_criatura_sem_pagar_a_mais(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 6)
+        giant = self.put(self.me, 'Hill Giant', 'battlefield')
+        bolt = self.new_card(self.bot, 'Raio medido', 'Sorcery', '{X}{G}', 'Raio medido deals X damage to target creature.')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(bolt), 'graveyard')
+        self.assertEqual(self.zone(giant), 'graveyard')
+        self.assertTrue(any('com X = 3' in text for text in self.texts(data__bot=True)), self.texts(data__bot=True))
+
+    def test_planeswalker_entra_com_lealdade_e_usa_uma_habilidade_por_turno(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        walker = self.new_card(self.bot, 'Andarilha', 'Legendary Planeswalker — Teste', '{2}{G}',
+                               '+1: Create a 2/2 black Zombie creature token.\n\u22123: Destroy target creature.')
+        Card.objects.filter(id=walker.card_id).update(loyalty='4')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(walker), 'battlefield')
+        self.assertEqual(GameObject.objects.get(id=walker.id).counters.get('loyalty'), 5)
+        tokens = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield', is_token=True)
+        self.assertEqual(tokens.count(), 1)
+        used = [text for text in self.texts(data__bot=True) if 'ativou Andarilha' in text]
+        self.assertEqual(len(used), 1, used)
+        # No turno seguinte ha uma criatura que vale a pena destruir: usa o -3, uma vez so
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.turn_of(self.bot, number=5)
+        self.run_bot()
+        self.assertEqual(self.zone(wurm), 'graveyard')
+        self.assertEqual(GameObject.objects.get(id=walker.id).counters.get('loyalty'), 2)
+        used = [text for text in self.texts(data__bot=True) if 'ativou Andarilha' in text]
+        self.assertEqual(len(used), 2, used)
+
+    def test_habilidade_ativada_de_terreno_na_segunda_fase(self):
+        self.clear(self.bot)
+        self.lands(self.bot, 4)
+        castle = self.new_card(self.bot, 'Castelo', 'Land', '', '{T}: Add {G}.\n{2}{G}{G}, {T}: Create a 1/1 green Human '
+                               'creature token.', zone='battlefield')
+        self.turn_of(self.bot)
+        self.run_bot()
+        tokens = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield', is_token=True)
+        self.assertEqual(tokens.count(), 1)
+        self.assertTrue(GameObject.objects.get(id=castle.id).is_tapped)
+        self.assertTrue(any('ativou Castelo ({2}{G}{G}, {T})' in text for text in self.texts(data__bot=True)),
+                        self.texts(data__bot=True))
+
+    def test_aura_que_conta_florestas_e_aura_que_devolve_a_criatura(self):
+        from .effects import remove_perm
+        from .actor import Actor
+        self.clear(self.bot)
+        self.lands(self.bot, 3)
+        bears = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        armor = self.new_card(self.bot, 'Blanchwood Armor', 'Enchantment — Aura', '{2}{G}',
+                              'Enchant creature\nEnchanted creature gets +1/+1 for each Forest you control.')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(armor), 'battlefield')
+        view = read_table(self.fresh_game(), me=1)
+        self.assertEqual((view.perm(str(bears.id)).power, view.perm(str(bears.id)).toughness), (5, 5))
+        pact = self.new_card(self.bot, 'Unhallowed Pact', 'Enchantment — Aura', '{2}{G}', 'Enchant creature\nWhen enchanted '
+                             'creature dies, return that card to the battlefield under your control.', zone='battlefield')
+        self.assertTrue(self.act(self.bot, 'attach', {'object_id': str(pact.id), 'target_id': str(bears.id)})['success'])
+        view = read_table(self.fresh_game(), me=1)
+        remove_perm(Actor(self.game.id, self.bot), view.perm(str(bears.id)), 'destroy')
+        self.assertEqual(self.zone(bears), 'battlefield')
+        self.assertEqual(self.zone(pact), 'graveyard')
+        self.assertTrue(any('Grizzly Bears morreu e voltou ao campo (Unhallowed Pact)' in text
+                            for text in self.texts(data__bot=True)))
+
+    def test_bonus_para_todas_as_criaturas_antes_do_combate(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 5)
+        first = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        overrun = self.new_card(self.bot, 'Atropelo', 'Sorcery', '{2}{G}{G}{G}',
+                                'Creatures you control get +3/+3 and gain trample until end of turn.')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.assertEqual(self.zone(overrun), 'graveyard')
+        combat = self.state()['combat']
+        self.assertEqual(len(combat['attackers']), 2)
+        self.assertEqual((combat['attackers'][0]['power'], combat['attackers'][0]['toughness']), (5, 5))
+        self.assertEqual(combat['attackers'][0]['kw'], ['trample'])
+        # No turno seguinte o bonus acabou
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+        Game.objects.filter(id=self.game.id).update(turn_number=9)
+        self.assertEqual(read_table(self.fresh_game(), me=1).perm(str(first.id)).power, 2)
 
     def test_so_joga_um_terreno_por_turno(self):
         self.clear(self.bot)
@@ -839,6 +1379,44 @@ class CombatProtocolTests(BotTableBase):
         forced = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': blocks, 'force': True})
         self.assertTrue(forced['success'], forced)
         self.assertEqual(self.life(self.me), 40)
+        # O registro diz o que o humano fez (confirmou fora da regra), nao que mexeu em poder/resistencia
+        last = self.state()['last']
+        self.assertTrue(last['forced'])
+        self.assertFalse(last['adjusted'])
+        line = self.texts(action_type='damage')[-1]
+        self.assertIn('bloqueio confirmado fora da regra', line)
+        self.assertNotIn('ajustados', line)
+
+    def test_um_bloqueador_so_contra_ameacar_tem_aviso_na_previa_e_no_registro(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        venom = GameObject.objects.create(
+            game=self.game, owner=self.bot, controller=self.bot, zone='battlefield',
+            card=make_card('Agente', 'Creature — Symbiote', '{2}{G}', 'Menace', '2', '3'))
+        self.turn_of(self.bot)
+        self.run_bot()
+        mine = self.put(self.me, 'Hill Giant', 'battlefield')
+        combat = self.state()['combat']
+        blocks = {str(venom.id): [str(mine.id)]}
+        # Sem forcar: a previa recusa o bloqueio com o motivo
+        plain = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': blocks})['preview']
+        self.assertIn('ameaçar', plain['problem'])
+        # Forcando: a conta vem, mas a linha avisa que um bloqueador sozinho nao vale
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': blocks, 'force': True})['preview']
+        self.assertEqual(seen['problem'], '')
+        self.assertTrue(seen['forced'])
+        self.assertFalse(seen['adjusted'])
+        self.assertIn('ameaçar', seen['rows'][0]['warning'])
+        self.assertTrue(seen['rows'][0]['died'])
+        done = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': blocks, 'force': True})
+        self.assertTrue(done['success'], done)
+        line = self.texts(action_type='damage')[-1]
+        self.assertIn('bloqueio confirmado fora da regra', line)
+        self.assertIn('ameaçar', line)
+        self.assertNotIn('ajustados', line)
+        last = self.state()['last']
+        self.assertEqual((last['forced'], last['adjusted']), (True, False))
+        self.assertIn('ameaçar', last['rows'][0]['warning'])
 
     def test_poder_ajustado_pelo_humano_entra_na_conta(self):
         attacker, = self.bot_swings('Hill Giant')
@@ -881,6 +1459,75 @@ class CombatProtocolTests(BotTableBase):
         self.assertEqual(table['cmd_damage']['0'][str(commander.id)], 3)
         self.assertEqual(self.life(self.me), 37)
         self.assertEqual(self.state()['last']['commander_damage'], 3)
+        self.assertFalse(self.state()['last']['commander_loss'])
+
+    def test_humano_com_21_de_dano_de_comandante_perde_como_o_bot(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        commander = GameObject.objects.get(game=self.game, owner=self.bot, is_commander=True)
+        commander.zone = 'battlefield'
+        commander.save()
+        self.act(self.me, 'commander_damage', {'target_seat': 0, 'commander_id': str(commander.id), 'delta': 18,
+                                               'affect_life': False})
+        self.turn_of(self.bot)
+        self.run_bot()
+        combat = self.state()['combat']
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertTrue(seen['lethal'])
+        # A previa diz POR QUE mata: nao e a vida (40 -> 37), e o dano de comandante (18 -> 21)
+        self.assertEqual(seen['lethal_by'], 'commander')
+        self.assertEqual(seen['life_after'], 37)
+        self.assertEqual((seen['lethal_commander']['id'], seen['lethal_commander']['total']), (str(commander.id), 21))
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+        me = GamePlayer.objects.get(id=self.me.id)
+        self.assertEqual(me.life, 37)
+        self.assertFalse(me.is_alive)
+        game = self.fresh_game()
+        self.assertEqual(game.status, 'finished')
+        self.assertEqual(game.winner_id, self.bot.id)
+        self.assertTrue(self.state()['last']['commander_loss'])
+        self.assertEqual(self.state()['last']['lethal_by'], 'commander')
+        name = self.me.player.nickname
+        self.assertIn('%s recebeu 21 de dano de um comandante e perdeu' % name, self.texts(data__bot=True))
+        # Desfazer o bloqueio devolve o humano a partida
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assertTrue(GamePlayer.objects.get(id=self.me.id).is_alive)
+        self.assertEqual(self.fresh_game().status, 'active')
+
+    def test_previa_diz_quando_o_letal_e_pela_vida(self):
+        self.bot_swings('Craw Wurm')
+        self.run_bot()
+        GamePlayer.objects.filter(id=self.me.id).update(life=5)
+        combat = self.state()['combat']
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertEqual((seen['lethal'], seen['lethal_by'], seen['lethal_commander']), (True, 'life', None))
+        GamePlayer.objects.filter(id=self.me.id).update(life=40)
+        seen = self.act(self.me, 'bot_preview', {'combat_id': combat['id'], 'blocks': {}})['preview']
+        self.assertEqual((seen['lethal'], seen['lethal_by']), (False, ''))
+
+    def test_humano_com_21_de_comandante_ou_10_de_veneno_posto_a_mao_tambem_perde(self):
+        name = self.me.player.nickname
+        commander = GameObject.objects.get(game=self.game, owner=self.bot, is_commander=True)
+        seats.change(self.game.id, lambda state: state.update(started=True))
+        # Veneno: o humano marca 10 em si mesmo; no passo seguinte dos bots ele sai da partida
+        self.assertTrue(self.act(self.me, 'poison', {'target_seat': 0, 'delta': 10})['success'])
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assertFalse(GamePlayer.objects.get(id=self.me.id).is_alive)
+        self.assertEqual(self.fresh_game().status, 'finished')
+        self.assertIn('%s chegou a 10 marcadores de veneno e perdeu' % name, self.texts(data__bot=True))
+        # O desfazer volta a jogada que o levou ali (o veneno), nao so a derrota
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        me = GamePlayer.objects.get(id=self.me.id)
+        self.assertTrue(me.is_alive)
+        self.assertEqual(me.poison_counters, 0)
+        self.assertEqual(self.fresh_game().status, 'active')
+        # Dano de comandante posto a mao (sem mexer na vida): a mesma regra e a mesma linha do bot
+        self.act(self.me, 'commander_damage', {'target_seat': 0, 'commander_id': str(commander.id), 'delta': 21,
+                                               'affect_life': False})
+        self.assertEqual(turn.step(self.game.id), 'acted')
+        self.assertFalse(GamePlayer.objects.get(id=self.me.id).is_alive)
+        self.assertIn('%s recebeu 21 de dano de um comandante e perdeu' % name, self.texts(data__bot=True))
+        self.assertEqual(self.fresh_game().winner_id, self.bot.id)
 
     def test_desfazer_o_bloqueio_volta_o_ataque_pendente(self):
         self.bot_swings('Craw Wurm')
@@ -892,6 +1539,40 @@ class CombatProtocolTests(BotTableBase):
         self.assertTrue(undone['success'], undone)
         self.assertEqual(self.life(self.me), 40)
         self.assertEqual(self.state()['combat']['id'], combat['id'])
+
+    def test_desfazer_o_bloqueio_vale_mesmo_depois_de_o_bot_seguir_jogando(self):
+        # BOT-11: o bot termina o turno logo depois do combate; o "Desfazer" do resumo ainda volta o combate
+        self.bot_swings('Craw Wurm')
+        self.run_bot()
+        combat = self.state()['combat']
+        turn_before = self.fresh_game().turn_number
+        self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+        self.assertEqual(self.life(self.me), 34)
+        self.run_bot()
+        game = self.fresh_game()
+        self.assertEqual(game.active_player_seat, self.me.seat_position)      # o bot ja passou o turno
+        self.assertGreater(game.turn_number, turn_before)
+        undone = self.act(self.me, 'undo')
+        self.assertTrue(undone['success'], undone)
+        self.assertEqual(self.life(self.me), 40)
+        game = self.fresh_game()
+        self.assertEqual((game.active_player_seat, game.turn_number), (self.bot.seat_position, turn_before))
+        self.assertEqual(self.state()['combat']['id'], combat['id'])
+        # O ataque volta a esperar o bloqueio, e a partida segue dali
+        self.assertEqual(self.run_bot(), ['idle'])
+        self.assertEqual(self.life(self.me), 40)
+        self.assertTrue(self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})['success'])
+        self.assertEqual(self.life(self.me), 34)
+
+    def test_jogada_comum_do_humano_nao_se_desfaz_por_cima_das_do_bot(self):
+        self.turn_of(self.me)
+        self.assertTrue(self.act(self.me, 'change_life', {'target_seat': 0, 'delta': -1})['success'])
+        self.assertTrue(self.act(self.me, 'next_turn')['success'])
+        self.run_bot()
+        self.assertEqual(self.fresh_game().active_player_seat, self.me.seat_position)
+        refused = self.act(self.me, 'undo')
+        self.assertFalse(refused['success'])
+        self.assertIn('não foi sua', refused['error'])
 
     def test_humano_ataca_e_o_bot_bloqueia_conforme_o_nivel(self):
         self.clear(self.bot)
@@ -1051,6 +1732,171 @@ class CombatProtocolTests(BotTableBase):
         self.turn_of(self.me)
         self.act(self.me, 'bot_attack', {'attackers': [str(mine.id)], 'target_seat': 1, 'pt': {str(mine.id): [9, 9]}})
         self.assertEqual(self.life(self.bot), 31)
+
+
+class OutOfTurnTests(BotTableBase):
+    """Bom e Hard jogam fora da propria vez: resposta a ataque, truque de combate, fim do turno de quem joga antes."""
+    levels = ('bom',)
+
+    def card(self, gp, name, type_line, cost, text='', zone='hand', power=None, toughness=None):
+        return GameObject.objects.create(game=self.game, owner=gp, controller=gp, zone=zone,
+                                         card=make_card(name, type_line, cost, text, power, toughness))
+
+    def human_turn(self, number=4):
+        Game.objects.filter(id=self.game.id).update(active_player_seat=0, turn_number=number, current_phase='main1')
+        seats.change(self.game.id, lambda state: state.update(started=True))
+
+    def armed_bot(self, text='Destroy target creature.', name='Golpe'):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 1)
+        return self.card(self.bot, name, 'Instant', '{G}', text)
+
+    def test_responde_ao_ataque_removendo_o_atacante_antes_de_bloquear(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(wurm.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.zone(wurm), 'graveyard')
+        self.assertEqual(self.zone(spell), 'graveyard')
+        self.assertEqual(self.life(self.bot), 40)
+        said = self.texts(data__bot=True)
+        self.assertTrue(any(text.startswith('Em resposta ao ataque, Bot Bom conjurou Golpe por {G}: destruiu Craw Wurm')
+                            for text in said), said)
+        self.assertTrue(any('Nenhum atacante sobrou' in text for text in self.texts(action_type='damage')))
+        # Desfazer o ataque devolve tudo: a criatura, a carta do bot e a mana dele
+        self.assertTrue(self.act(self.me, 'undo')['success'])
+        self.assertEqual(self.zone(wurm), 'battlefield')
+        self.assertEqual(self.zone(spell), 'hand')
+
+    def test_nao_gasta_a_remocao_num_ataque_que_nao_pesa(self):
+        spell = self.armed_bot()
+        self.put(self.bot, 'Craw Wurm', 'battlefield')          # o bloqueio resolve sozinho
+        bears = self.put(self.me, 'Grizzly Bears', 'battlefield')
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'bot_attack', {'attackers': [str(bears.id)], 'target_seat': 1})['success'])
+        self.assertEqual(self.zone(spell), 'hand')
+
+    def test_truque_de_combate_vira_a_conta_depois_dos_bloqueios(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        bears = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        self.lands(self.bot, 1)
+        growth = self.card(self.bot, 'Crescer', 'Instant', '{G}', 'Target creature gets +3/+3 until end of turn.')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.assertEqual(self.zone(growth), 'hand')              # guardou o truque para o combate
+        giant = self.put(self.me, 'Hill Giant', 'battlefield')
+        combat = self.state()['combat']
+        done = self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {str(bears.id): [str(giant.id)]}})
+        self.assertTrue(done['success'], done)
+        self.assertEqual(self.zone(growth), 'graveyard')
+        self.assertEqual(self.zone(bears), 'battlefield')
+        last = self.state()['last']
+        self.assertEqual([entry['id'] for entry in last['dead_human']], [str(giant.id)])
+        self.assertEqual((last['rows'][0]['power'], last['rows'][0]['toughness']), (5, 5))
+        said = self.texts(data__bot=True)
+        self.assertTrue(any(text.startswith('No combate, Bot Bom conjurou Crescer por {G}: Grizzly Bears ganha +3/+3')
+                            for text in said), said)
+
+    def test_remocao_instantanea_no_fim_do_turno_de_quem_joga_antes(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        passed = self.act(self.me, 'next_turn', {})
+        self.assertTrue(passed['success'], passed)
+        self.assertEqual(self.zone(wurm), 'graveyard')
+        self.assertEqual(self.zone(spell), 'graveyard')
+        game = self.fresh_game()
+        self.assertEqual((game.active_player_seat, game.turn_number), (1, 5))
+        said = self.texts(data__bot=True)
+        self.assertTrue(any(text.startswith('No fim do turno de %s, Bot Bom conjurou Golpe' % self.me.player.nickname)
+                            for text in said), said)
+
+    def test_no_fim_do_turno_nao_gasta_em_alvo_pequeno_nem_sem_mana(self):
+        spell = self.armed_bot()
+        bears = self.put(self.me, 'Grizzly Bears', 'battlefield')     # nao vale a carta
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual((self.zone(bears), self.zone(spell)), ('battlefield', 'hand'))
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield').update(is_tapped=True)
+        self.human_turn(number=6)
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual((self.zone(wurm), self.zone(spell)), ('battlefield', 'hand'))
+
+    def test_na_vez_dele_guarda_a_remocao_e_a_mana_dela_quando_nao_e_urgente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        spell = self.card(self.bot, 'Golpe', 'Instant', '{G}', 'Destroy target creature.')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        giant = self.put(self.me, 'Hill Giant', 'battlefield', tapped=True)
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(bears), 'battlefield')
+        self.assertEqual(self.zone(spell), 'hand')                   # nao tinha atacante: guardou
+        self.assertEqual(self.zone(giant), 'battlefield')
+        open_lands = GameObject.objects.filter(game=self.game, controller=self.bot, zone='battlefield',
+                                               card__name='Forest', is_tapped=False).count()
+        self.assertEqual(open_lands, 1)                              # e deixou a mana dela aberta
+        # O humano ataca com o gigante no turno dele: a resposta sai com a mana guardada
+        GameObject.objects.filter(id=giant.id).update(is_tapped=False)
+        result = self.act(self.me, 'bot_attack', {'attackers': [str(giant.id)], 'target_seat': 1})
+        self.assertTrue(result['success'], result)
+        self.assertEqual(self.zone(giant), 'graveyard')
+        self.assertEqual(self.zone(spell), 'graveyard')
+
+
+class OutOfTurnMedioTests(OutOfTurnTests):
+    """O Medio nao joga fora da vez dele: nada disso acontece."""
+    levels = ('medio',)
+
+    def test_responde_ao_ataque_removendo_o_atacante_antes_de_bloquear(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'bot_attack', {'attackers': [str(wurm.id)], 'target_seat': 1})['success'])
+        self.assertEqual((self.zone(wurm), self.zone(spell)), ('battlefield', 'hand'))
+        self.assertEqual(self.life(self.bot), 34)
+
+    def test_remocao_instantanea_no_fim_do_turno_de_quem_joga_antes(self):
+        spell = self.armed_bot()
+        wurm = self.put(self.me, 'Craw Wurm', 'battlefield')
+        self.human_turn()
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual((self.zone(wurm), self.zone(spell)), ('battlefield', 'hand'))
+
+    def test_truque_de_combate_vira_a_conta_depois_dos_bloqueios(self):
+        # O Medio usa o truque antes do combate, na criatura que vai atacar
+        self.clear(self.bot)
+        self.clear(self.me)
+        bears = self.put(self.bot, 'Grizzly Bears', 'battlefield')
+        self.lands(self.bot, 1)
+        growth = self.card(self.bot, 'Crescer', 'Instant', '{G}', 'Target creature gets +3/+3 until end of turn.')
+        self.turn_of(self.bot)
+        self.assertEqual(self.run_bot()[-1], 'wait')
+        self.assertEqual(self.zone(growth), 'graveyard')
+        combat = self.state()['combat']
+        self.assertEqual((combat['attackers'][0]['power'], combat['attackers'][0]['toughness']), (5, 5))
+        self.assertEqual(combat['attackers'][0]['id'], str(bears.id))
+
+    def test_na_vez_dele_guarda_a_remocao_e_a_mana_dela_quando_nao_e_urgente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 3)
+        spell = self.card(self.bot, 'Golpe', 'Instant', '{G}', 'Destroy target creature.')
+        giant = self.put(self.me, 'Hill Giant', 'battlefield', tapped=True)
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual((self.zone(spell), self.zone(giant)), ('graveyard', 'graveyard'))   # usa assim que tem
+
+    def test_nao_gasta_a_remocao_num_ataque_que_nao_pesa(self):
+        pass
+
+    def test_no_fim_do_turno_nao_gasta_em_alvo_pequeno_nem_sem_mana(self):
+        pass
 
 
 class BotControlTests(BotTableBase):

@@ -1,0 +1,1186 @@
+/* ASSISTENTES: Assistente de Jogo na mesa: habilidades ativadas, lembretes de gatilho e marcadores.
+
+   Carregado depois de assist.js (Auto-Pay) e usa o que a mesa ja tem: gameState, mySeat, sendAction,
+   showToast, askConfirm, UI... Aqui fica SO a tela. Quem le as cartas, monta a previa, confere e
+   aplica e o servidor (engine/assist e as acoes ability_*, reminder_*, counter_*, proliferate):
+   nada do que a tela manda e aceito sem ser recalculado la.
+
+   Cada modulo e ligado por jogador nas configuracoes (Assistente de Jogo). Desligado, este arquivo
+   nao acrescenta nem muda nada na mesa. Ligado:
+     habilidades  o menu das minhas cartas no campo ganha "Ativar habilidade..."; a previa mostra o
+                  custo e o efeito, e so o Confirmar muda a mesa
+     gatilhos     um botao discreto na minha area conta os lembretes; a lista abre por cima da mesa
+     marcadores   as sugestoes entram na mesma lista e no menu da carta; "Proliferar..." lista o que
+                  tem marcador na mesa */
+const AS = (function () {
+    'use strict';
+
+    const esc = escapeHtml;
+    const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat_begin', 'combat_attackers', 'combat_blockers',
+        'combat_damage', 'combat_end', 'main2', 'end', 'cleanup'];
+    // O comeco do turno e uma coisa so para quem joga: manutencao, compra e a entrada na fase principal
+    const TURN_START = PHASES.indexOf('main1');
+    const PLAYER_KINDS = [['energy', 'energia'], ['experience', 'experiência'], ['rad', 'radiação'], ['tickets', 'ingressos']];
+    const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+    const MODULE_OF = { list: 'abilities', ability: 'abilities', counters: 'counters', prolif: 'counters' };
+    const KICKER = { list: 'Habilidades', ability: 'Habilidade', counters: 'Marcadores', prolif: 'Proliferar', tray: 'Lembretes' };
+
+    let box = null;          // painel aberto: { kind, root, shade, ... }
+    let reqSeq = 500000;     // numero de cada pedido: resposta de pedido antigo e descartada
+    let asking = false;      // pergunta de confirmacao aberta: Esc e Enter sao dela, nao do painel
+    let menuCard = null;     // carta cujo menu esta sendo montado agora
+    let menuRow = false;     // menu do fundo do meu campo sendo montado agora
+    const seen = new Set();  // lembretes que o jogador ja viu na lista (o botao so chama atencao para os novos)
+    const amounts = {};      // quantidade digitada em cada sugestao de marcador que pergunta
+
+    // ---------------------------------------------------------------- leitura do estado
+    function mine() {
+        return (((gameState && gameState.assist) || {}).seats || {})[mySeat] || {};
+    }
+
+    function on(module) {
+        return !IS_SPECTATOR && mine()[module] === true;
+    }
+
+    function moduleInfo(key) {
+        return (((gameState && gameState.assist) || {}).modules || []).find(item => item.key === key) || null;
+    }
+
+    function online() {
+        return NET.online && socket && socket.readyState === WebSocket.OPEN;
+    }
+
+    function sheetMode() {
+        return document.body.classList.contains('tq') || window.innerWidth <= 700;
+    }
+
+    function fieldOf(seat) {
+        const zones = gameState && gameState.zones_data && gameState.zones_data[seat];
+        return (zones && zones.battlefield) || [];
+    }
+
+    function myCard(id) {
+        return fieldOf(mySeat).find(card => card.id === id) || null;
+    }
+
+    function hintOf(id) {
+        return ((gameState && gameState.assist_hints) || {})[id] || {};
+    }
+
+    function reminders() {
+        return (gameState && Array.isArray(gameState.assist_rem)) ? gameState.assist_rem : [];
+    }
+
+    function plural(count, one, many) {
+        return `${count} ${count === 1 ? one : many}`;
+    }
+
+    function text(value) {
+        return UI.mana(esc(value));
+    }
+
+    function note(html, bad, icon) {
+        return `<div class="ap-note${bad ? ' is-bad' : ''}">${UI.icon(icon || (bad ? 'warning-circle' : 'info'))}<div>${html}</div></div>`;
+    }
+
+    function pic(image) {
+        return image ? `<img class="ap-pic" src="${esc(image)}" alt="" loading="lazy">` : '<span class="ap-pic"></span>';
+    }
+
+    function symbols(list) {
+        return UI.mana((list || []).map(mana => `{${mana}}`).join(''));
+    }
+
+    function newKey() {
+        return 'as' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    }
+
+    function counterLabel(kind) {
+        const names = { loyalty: 'lealdade', lore: 'conhecimento', level: 'nível', time: 'tempo', fade: 'desvanecimento',
+            age: 'idade', charge: 'carga', oil: 'óleo', quest: 'missão', verse: 'verso', storage: 'armazenamento',
+            stun: 'atordoamento', shield: 'escudo' };
+        return names[kind] || kind;
+    }
+
+    function proliferable(counters) {
+        return Object.keys(counters || {}).filter(kind => Number(counters[kind]) > 0 && !kind.startsWith('marker-')).sort();
+    }
+
+    // ---------------------------------------------------------------- casca dos paineis
+    function openBox(kind, state) {
+        closeBox();
+        if (typeof AP !== 'undefined') AP.close();
+        hideContextMenu();
+        hideCardHoverPreview();
+        if (typeof TQ !== 'undefined' && TQ.closeSheet && kind !== 'tray') TQ.closeSheet();
+        const root = document.createElement('div');
+        root.className = `ap-panel as-panel as-k-${kind}`;
+        root.id = 'asPanel';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-label', KICKER[kind]);
+        const shade = document.createElement('div');
+        shade.className = 'ap-shade';
+        shade.addEventListener('click', () => closeBox());
+        root.addEventListener('click', onClick);
+        root.addEventListener('mouseover', onHover);
+        root.addEventListener('mouseleave', () => mark(null));
+        box = Object.assign({ kind, root, shade, key: newKey(), req: 0, loading: false, busy: false, error: '', note: '', help: false, timer: null }, state);
+        document.body.appendChild(shade);
+        document.body.appendChild(root);
+        paint();
+    }
+
+    function closeBox() {
+        if (!box) return;
+        clearTimeout(box.timer);
+        box.root.remove();
+        box.shade.remove();
+        box = null;
+        mark(null);
+        drawPill();
+    }
+
+    function request(action, data) {
+        if (!box) return false;
+        box.req = ++reqSeq;
+        const sent = sendAction(action, Object.assign({ req: box.req }, data));
+        if (!sent) {
+            box.loading = false;
+            box.busy = false;
+            box.error = 'Sem conexão: o pedido não foi enviado.';
+        }
+        return sent;
+    }
+
+    // A carta do painel (ou a do lembrete sob o mouse) fica marcada no campo
+    function mark(id) {
+        document.querySelectorAll('.card.as-mark').forEach(el => el.classList.remove('as-mark'));
+        const target = id || (box && box.id);
+        if (!target) return;
+        document.querySelectorAll(`.player-battlefield .card[data-id="${target}"]`).forEach(el => el.classList.add('as-mark'));
+    }
+
+    function onHover(e) {
+        const row = e.target.closest('[data-obj]');
+        if (row) mark(row.dataset.obj);
+    }
+
+    function head(image, title, sub) {
+        return `<div class="ap-head">
+            ${image ? `<img class="ap-thumb" src="${esc(image)}" alt="">` : ''}
+            <div class="ap-title"><div class="ap-kicker">${KICKER[box.kind]}</div>${title ? `<h3>${esc(title)}</h3>` : ''}
+            ${sub ? `<div class="ap-cost">${sub}</div>` : ''}</div>
+            <button type="button" class="ap-x" data-act="close" aria-label="Fechar" title="Fechar (Esc)">${UI.icon('x')}</button>
+        </div>`;
+    }
+
+    // O que o modulo cobre e o que nao cobre, com as palavras do registro de modulos do servidor
+    function help(key) {
+        const info = moduleInfo(key);
+        if (!info || !info.covers) return '';
+        const open = box && box.help;
+        return `<div class="as-help">
+            <button type="button" class="as-link" data-act="help" aria-expanded="${!!open}">${UI.icon('question')}O que este assistente cobre</button>
+            ${open ? `<p><b>Cobre:</b> ${esc(info.covers)}</p><p><b>Não cobre:</b> ${esc(info.limits || '')}</p>` : ''}
+        </div>`;
+    }
+
+    function paint() {
+        if (!box) return;
+        const root = box.root;
+        const old = root.querySelector('.ap-body');
+        const scroll = old ? old.scrollTop : 0;
+        const focused = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+        const draw = { list: paintList, ability: paintAbility, counters: paintCounters, prolif: paintProlif, tray: paintTray }[box.kind];
+        root.innerHTML = draw();
+        const body = root.querySelector('.ap-body');
+        if (body) body.scrollTop = box.note || box.error ? 0 : scroll;
+        if (focused) {
+            const again = root.querySelector(`.ap-foot [data-act="${focused}"]:not(:disabled)`);
+            if (again) again.focus({ preventScroll: true });
+        }
+        place();
+        mark(null);
+    }
+
+    function anchorRect() {
+        if (box.kind === 'tray') {
+            const pill = document.getElementById('asPill');
+            return pill ? pill.getBoundingClientRect() : null;
+        }
+        const el = box.id ? document.querySelector(`.player-area.is-me .player-battlefield .card[data-id="${box.id}"]`) : null;
+        return el ? el.getBoundingClientRect() : null;
+    }
+
+    // Computador: ao lado da carta (ou acima do botao dos lembretes), inteiro dentro da tela e sem
+    // cobrir a carta. Celular: folha de baixo, como o Auto-Pay.
+    function place() {
+        const root = box.root;
+        const sheet = sheetMode();
+        root.classList.toggle('is-sheet', sheet);
+        box.shade.classList.toggle('is-sheet', sheet);
+        if (sheet) {
+            root.style.left = root.style.top = root.style.bottom = '';
+            return;
+        }
+        const rect = anchorRect();
+        const width = root.offsetWidth || 396;
+        const height = root.offsetHeight || 300;
+        const maxLeft = window.innerWidth - width - 12;
+        const maxTop = window.innerHeight - height - 12;
+        let left = maxLeft;
+        let top = 80;
+        if (rect && box.kind === 'tray') {
+            left = rect.right - width;
+            top = rect.top - height - 8;
+            if (top < 12) top = rect.bottom + 8;
+        } else if (rect) {
+            left = rect.right + 14;
+            if (left > maxLeft) left = rect.left - width - 14;
+            top = rect.top + rect.height / 2 - height / 2;
+        }
+        root.style.left = Math.round(Math.max(12, Math.min(left, maxLeft))) + 'px';
+        root.style.top = Math.round(Math.max(12, Math.min(top, maxTop))) + 'px';
+        root.style.bottom = 'auto';
+    }
+
+    function guard(module) {
+        if (IS_SPECTATOR || !gameState || !on(module)) return false;
+        if (!online()) {
+            warnOffline();
+            return false;
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------------- habilidades: lista da carta
+    function abilities(id) {
+        if (!guard('abilities')) return;
+        const card = myCard(id);
+        if (!card) {
+            showToast('Essa carta não está no seu campo.');
+            return;
+        }
+        openBox('list', { id, name: card.name || 'Carta', image: card.image_small || card.image_normal || '', rows: null, loading: true });
+        request('ability_list', { object_id: id });
+        paint();
+    }
+
+    function paintList() {
+        let body = '';
+        if (box.error) body = note(esc(box.error), true);
+        else if (!box.rows) body = `<div class="ap-loading">${UI.icon('circle-notch', 'icon-spin')}<span>Lendo a carta...</span></div>`;
+        else if (!box.rows.length) body = note('Esta carta não tem habilidade ativada que o assistente reconheça.');
+        else {
+            body = `<p class="ap-label">Qual habilidade</p>` + box.rows.map(row => `
+                <button type="button" class="ap-alt as-ability" data-act="pick" data-index="${Number(row.index)}">
+                    <span class="as-cost">${text(row.cost)}</span>
+                    <span class="as-effect">${text(row.effect)}${row.gate ? `<small>vale no ${esc(row.gate)}</small>` : ''}</span>
+                    ${UI.icon('caret-right')}
+                </button>`).join('');
+        }
+        return `${head(box.image, box.name, '')}<div class="ap-body">${body}${help('abilities')}</div>
+            <div class="ap-foot is-two"><button type="button" class="ap-btn" data-act="close">Fechar<kbd>Esc</kbd></button></div>`;
+    }
+
+    // ---------------------------------------------------------------- habilidades: previa
+    function openAbility(id, index, from) {
+        const card = myCard(id);
+        if (!card) return;
+        openBox('ability', {
+            id, index, name: (from && from.name) || card.name || 'Carta', image: (from && from.image) || card.image_small || '',
+            back: !!(from && from.back), request: {}, preview: null, edit: false, manualOk: false, scry: true, token: null,
+            tokenOn: true, loading: true,
+        });
+        askPreview(false);
+    }
+
+    function askPreview(quiet) {
+        if (!box || box.kind !== 'ability') return;
+        box.quiet = !!quiet;
+        if (!quiet) box.loading = true;
+        request('ability_preview', Object.assign({ object_id: box.id, index: box.index }, box.request));
+        paint();
+    }
+
+    function takePreview(preview) {
+        box.preview = preview;
+        const asked = preview.request || {};
+        box.request = {
+            x: asked.x || 0, sources: Array.isArray(asked.sources) ? asked.sources : null, choices: asked.choices || {},
+            prefer: asked.prefer === 'few' ? 'few' : 'safe', apply: asked.apply || [], mana_pick: asked.mana_pick || {},
+            mana_by_hand: asked.mana_by_hand === true,
+        };
+        if (!(preview.manual || []).length) box.manualOk = false;
+        // A ficha que o texto manda criar, quando a mesa sabe descrever exatamente uma
+        const tokens = /\bcreates?\b/i.test(preview.effect_text || '') ? tokensFromText(preview.effect_text) : [];
+        box.token = tokens.length === 1 && tokens[0].count > 0 ? tokens[0] : null;
+        box.loading = false;
+    }
+
+    function change(patch) {
+        if (!box || box.busy) return;
+        Object.assign(box.request, patch);
+        box.note = '';
+        box.error = '';
+        askPreview(false);
+    }
+
+    function chosenSources() {
+        if (Array.isArray(box.request.sources)) return box.request.sources.slice();
+        const plan = box.preview && box.preview.mana && box.preview.mana.plan;
+        return plan ? plan.taps.map(tap => tap.id) : [];
+    }
+
+    const STEP_ICONS = { tap: 'arrow-clockwise', untap: 'arrow-counter-clockwise', life: 'heart', sac_self: 'skull',
+        exile_self: 'prohibit', remove_counter: 'minus-circle', loyalty: 'shield-star' };
+
+    function costRows(preview) {
+        const rows = [];
+        const mana = preview.mana;
+        const plan = mana && mana.plan;
+        if (plan && Object.keys(plan.pool_used || {}).length) {
+            rows.push(`<li class="ap-tap"><span class="ap-pic is-pool">${UI.icon('drop')}</span>
+                <div class="ap-tap-text"><b>Reserva de mana</b><span>usar ${symbols(Object.keys(plan.pool_used).reduce((all, kind) => all.concat(Array(plan.pool_used[kind]).fill(kind)), []))}</span></div></li>`);
+        }
+        ((plan && plan.taps) || []).forEach(tap => {
+            const hurt = tap.damage || tap.life ? `<span class="ap-hurt">custa ${Number(tap.damage || 0) + Number(tap.life || 0)} de vida</span>` : '';
+            rows.push(`<li class="ap-tap" data-obj="${esc(tap.id)}">${pic(tap.image)}
+                <div class="ap-tap-text"><b>${esc(tap.name)}</b><span>virar para gerar ${symbols(tap.mana)}</span>${hurt}
+                ${tap.warn ? `<span class="ap-warn">${esc(tap.warn)}</span>` : ''}</div></li>`);
+        });
+        (preview.steps || []).forEach(step => {
+            rows.push(`<li class="ap-tap"><span class="ap-pic is-pool${step.kind === 'life' ? ' is-life' : ''}">${UI.icon(STEP_ICONS[step.kind] || 'check')}</span>
+                <div class="ap-tap-text"><b>${esc(step.text.charAt(0).toUpperCase() + step.text.slice(1))}</b></div></li>`);
+        });
+        if (!rows.length && !(preview.manual || []).length) rows.push('<li class="ap-tap"><div class="ap-tap-text"><span>Nada a pagar: o custo é zero.</span></div></li>');
+        let html = rows.length ? `<div><p class="ap-label">Ao confirmar, a mesa paga</p><div class="ap-box"><ul class="ap-taps">${rows.join('')}</ul></div></div>` : '';
+        if (preview.x_needed) {
+            html += `<div class="ap-box"><div class="ap-line"><span>Valor de X</span><span class="ap-step">
+                <button type="button" class="ap-mini" data-act="x" data-step="-1" ${preview.x > 0 ? '' : 'disabled'} aria-label="X: menos 1">${UI.icon('minus')}</button>
+                <b>${Number(preview.x)}</b>
+                <button type="button" class="ap-mini" data-act="x" data-step="1" ${preview.x < 99 ? '' : 'disabled'} aria-label="X: mais 1">${UI.icon('plus')}</button>
+            </span></div></div>`;
+        }
+        return html;
+    }
+
+    function manaTrouble(preview) {
+        const mana = preview.mana;
+        if (box.request.mana_by_hand) {
+            return `<button type="button" class="ap-alt" data-act="byhand" data-on="0">${UI.icon('magic-wand')}<span>Deixar a mesa pagar a mana<small>hoje ${text(preview.mana_cost)} fica por sua conta</small></span></button>`;
+        }
+        if (!mana) return '';
+        const plan = mana.plan;
+        let why = '';
+        if (mana.manual) why = esc(mana.manual.text);
+        else if (!plan || !plan.payable) {
+            const missing = plan ? UI.mana((plan.missing || []).join('')) : '';
+            why = plan && plan.exhaustive === false ? 'Há fontes diferentes demais na mesa para a mesa calcular este pagamento.'
+                : `Falta ${missing || 'mana'} nas suas fontes desviradas.`;
+            const blind = (preview.unrecognized || []).concat(preview.partial || []);
+            if (blind.length) why += ` A mesa não usa sozinha: <b>${esc(blind.join(', '))}</b>.`;
+        } else if ((mana.invalid_sources || []).length) why = 'Uma das fontes escolhidas não pode ser usada agora.';
+        if (!why) return '';
+        return note(`<b>A mesa não paga esta mana sozinha.</b> ${why}`, true)
+            + `<button type="button" class="ap-alt" data-act="byhand" data-on="1">${UI.icon('hand-palm')}<span>Vou pagar a mana à mão<small>vire as fontes você mesmo; a mesa cuida do resto do custo</small></span></button>`;
+    }
+
+    function sourceRows(preview) {
+        const mana = preview.mana;
+        if (!mana || !mana.sources || !mana.sources.length) return note('Nenhuma permanente sua foi reconhecida como fonte de mana.');
+        const chosen = new Set(chosenSources());
+        const used = {};
+        ((mana.plan && mana.plan.taps) || []).forEach(tap => { used[tap.id] = tap.option; });
+        const rows = mana.sources.map(source => {
+            const usable = !source.tapped && source.options.length > 0;
+            const active = chosen.has(source.id) && usable;
+            let state = '';
+            if (source.tapped) state = '<span class="ap-dim">já virada</span>';
+            else if (!source.options.length) state = `<span class="ap-dim">${esc(source.blocked || 'não paga este custo')}</span>`;
+            const options = usable ? source.options.map(option => {
+                const lit = active && used[source.id] === option.i;
+                const hurt = option.damage || option.life;
+                return `<button type="button" class="ap-mini${lit ? ' is-on' : ''}${hurt ? ' is-hurt' : ''}" data-act="opt" data-id="${esc(source.id)}" data-option="${Number(option.i)}"
+                    aria-pressed="${lit}" title="${hurt ? 'essa mana custa vida' : 'gerar esta mana'}">${symbols(option.mana)}</button>`;
+            }).join('') : '';
+            return `<li class="ap-tap${usable ? '' : ' is-off'}" data-obj="${esc(source.id)}">
+                <button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="src" data-id="${esc(source.id)}" ${usable ? '' : 'disabled'}
+                    aria-pressed="${active}" aria-label="${active ? 'Tirar' : 'Usar'} ${esc(source.name)}">${UI.icon('check')}</button>
+                ${pic(source.image)}
+                <div class="ap-tap-text"><b>${esc(source.name)}</b>${state}${options ? `<div class="ap-opts">${options}</div>` : ''}
+                ${source.warn ? `<span class="ap-warn">${esc(source.warn)}</span>` : ''}</div></li>`;
+        }).join('');
+        return `<div><p class="ap-label">Suas fontes de mana: marque as que vai virar</p><div class="ap-box"><ul class="ap-taps">${rows}</ul></div></div>`
+            + (mana.mode === 'custom' ? `<button type="button" class="ap-alt" data-act="suggest">${UI.icon('magic-wand')}<span>Voltar à sugestão da mesa</span></button>` : '');
+    }
+
+    function tokenLabel(token) {
+        const size = token.power !== '' ? ` ${token.power}/${token.toughness}` : '';
+        return `${token.count > 1 ? token.count + 'x ' : ''}${token.name}${size}`;
+    }
+
+    function effectRows(preview) {
+        const rows = [];
+        const applied = new Set(box.request.apply || []);
+        (preview.effects || []).forEach(effect => {
+            const scry = effect.kind === 'scry';
+            const active = scry ? box.scry : applied.has(effect.i);
+            let extra = '';
+            if (effect.kind === 'mana' && (effect.options || []).length > 1) {
+                const now = Number((box.request.mana_pick || {})[effect.i] || 0);
+                extra = `<div class="ap-opts">${effect.options.map((option, position) =>
+                    `<button type="button" class="ap-mini${position === now ? ' is-on' : ''}" data-act="pickmana" data-effect="${Number(effect.i)}" data-option="${position}" aria-pressed="${position === now}">${symbols(option)}</button>`).join('')}</div>`;
+            }
+            const label = scry ? `${effect.text}: abrir a janela de vidência` : effect.text;
+            const may = effect.optional ? '<span class="ap-dim">o texto diz “você pode”</span>' : '';
+            rows.push(`<li class="ap-tap">
+                <button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="${scry ? 'scry' : 'apply'}" data-effect="${Number(effect.i)}" aria-pressed="${!!active}" aria-label="${esc(label)}">${UI.icon('check')}</button>
+                <div class="ap-tap-text"><b>${esc(label.charAt(0).toUpperCase() + label.slice(1))}</b>${may}${extra}</div></li>`);
+        });
+        if (box.token) {
+            rows.push(`<li class="ap-tap">
+                <button type="button" class="ap-check${box.tokenOn ? ' is-on' : ''}" data-act="token" aria-pressed="${!!box.tokenOn}" aria-label="Criar a ficha">${UI.icon('check')}</button>
+                <div class="ap-tap-text"><b>Criar a ficha ${esc(tokenLabel(box.token))}</b></div></li>`);
+        }
+        if (!rows.length) return '';
+        const cond = preview.conditional ? '<p class="as-cond">O texto tem uma condição (“se...”): confira antes de aplicar.</p>' : '';
+        return `<div><p class="ap-label">Aplicar junto, ao confirmar</p><div class="ap-box"><ul class="ap-taps">${rows.join('')}</ul></div>${cond}</div>`;
+    }
+
+    function abilityBody() {
+        const preview = box.preview;
+        if (!preview) {
+            return box.error ? note(esc(box.error), true)
+                : `<div class="ap-loading">${UI.icon('circle-notch', 'icon-spin')}<span>Lendo a habilidade...</span></div>`;
+        }
+        let html = '';
+        if (box.note) html += note(esc(box.note), false, 'arrows-clockwise');
+        if (box.error) html += note(esc(box.error), true);
+        (preview.problems || []).forEach(item => { html += note(`<b>${esc(item)}</b>`, true); });
+        const extras = (preview.notes || []).map(item => `<span class="ap-dim">${esc(item)}</span>`).join('')
+            + (preview.gate ? `<span class="ap-warn">só vale no ${esc(preview.gate)}: confira os marcadores de nível</span>` : '');
+        html += `<div><p class="ap-label">Efeito${preview.word && preview.kind !== 'keyword' ? ` · ${esc(preview.word)}` : ''}</p>
+            <div class="ap-box as-text"><p>${text(preview.effect_shown || preview.effect_text)}</p>${extras}</div></div>`;
+        if (box.edit && preview.mana && !box.request.mana_by_hand) html += sourceRows(preview);
+        else html += costRows(preview);
+        html += manaTrouble(preview);
+        if ((preview.manual || []).length) {
+            html += `<div><p class="ap-label">Esta parte do custo é com você</p><div class="ap-box"><ul class="ap-taps">
+                <li class="ap-tap"><button type="button" class="ap-check${box.manualOk ? ' is-on' : ''}" data-act="manualok" aria-pressed="${!!box.manualOk}" aria-label="Já paguei à mão">${UI.icon('check')}</button>
+                <div class="ap-tap-text"><b>Já paguei à mão</b>${preview.manual.map(item => `<span>${text(item)}</span>`).join('')}</div></li></ul></div></div>`;
+        }
+        html += effectRows(preview);
+        if (!(preview.effects || []).length && !box.token) {
+            const paid = (preview.steps || []).length || (preview.mana && !box.request.mana_by_hand);
+            html += note(paid ? 'A mesa paga o custo e anuncia o efeito no registro. Resolver o efeito (alvo, escolhas) é com você, como sempre.'
+                : 'A mesa só anuncia a ativação no registro. Pagar este custo e resolver o efeito é com você, como sempre.');
+        }
+        if (preview.life_loss) {
+            html += `<div class="ap-sum"><span class="ap-k">Vida</span><span class="ap-v is-bad">−${Number(preview.life_loss)} <small>(${Number(preview.life)} → ${Number(preview.life_after)})</small></span>
+                ${preview.lethal ? '<ul class="ap-effects"><li><b>Você fica sem vida e sai da partida.</b></li></ul>' : ''}</div>`;
+        }
+        (preview.warnings || []).forEach(item => { html += note(esc(item.charAt(0).toUpperCase() + item.slice(1)) + '.'); });
+        if ((preview.held || []).length && preview.mana) {
+            html += note(`<b>${esc(preview.held.join(', '))}</b> no campo pode ter desligado uma fonte sua, e a mesa não sabe qual: confira as fontes em “Alterar pagamento”.`, true);
+        }
+        return html + help('abilities');
+    }
+
+    function abilityReady() {
+        const preview = box.preview;
+        return !!preview && preview.payable && !box.loading && !box.busy && (!(preview.manual || []).length || box.manualOk);
+    }
+
+    function paintAbility() {
+        const preview = box.preview;
+        const cost = preview ? `<span>Custo ${text(preview.cost_shown || preview.cost_text)}</span>` : '';
+        const lock = box.busy ? 'disabled' : '';
+        const canEdit = preview && preview.mana && !preview.mana.manual && !box.request.mana_by_hand;
+        return `${head(box.image, box.name, cost)}<div class="ap-body">${abilityBody()}</div>
+            <div class="ap-foot">
+                <button type="button" class="ap-btn is-main" data-act="confirm" ${abilityReady() ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'lightning', box.busy ? 'icon-spin' : '')}<span>${box.busy ? 'Ativando...' : 'Confirmar e ativar'}</span>${box.busy ? '' : '<kbd>Enter</kbd>'}</button>
+                ${canEdit ? `<button type="button" class="ap-btn" data-act="edit" ${lock} aria-pressed="${box.edit}">${box.edit ? 'Ver o resumo' : 'Alterar pagamento'}</button>` : ''}
+                ${box.back ? `<button type="button" class="ap-btn" data-act="back" ${lock}>Outra habilidade</button>` : ''}
+                <button type="button" class="ap-btn" data-act="close" title="Cancelar (Esc)">Cancelar</button>
+            </div>`;
+    }
+
+    function confirmAbility() {
+        if (!box || box.kind !== 'ability' || !abilityReady()) return;
+        const preview = box.preview;
+        const go = lethalOk => {
+            if (!box || box.busy) return;
+            box.busy = true;      // o botao trava ja: um segundo clique nao manda outro pedido
+            box.note = '';
+            box.error = '';
+            const data = Object.assign({
+                object_id: box.id, index: box.index, rev: preview.rev, sig: preview.sig, key: box.key,
+                manual_ok: box.manualOk === true, lethal_ok: lethalOk,
+            }, box.request);
+            if (box.token && box.tokenOn) {
+                const token = box.token;
+                data.token = { token_name: token.name, token_type: token.type, token_power: token.power, token_toughness: token.toughness,
+                    token_colors: token.colors, token_abilities: token.abilities, count: Math.min(token.count, 20), is_tapped: token.tapped, row: token.row };
+            }
+            request('ability_confirm', data);
+            paint();
+        };
+        if (preview.lethal) {
+            asking = true;
+            askConfirm('Pagar e ficar sem vida?',
+                `Este custo tira ${preview.life_loss} de vida: você fica com ${preview.life_after} e sai da partida.`,
+                'Ativar assim mesmo', true).then(ok => {
+                setTimeout(() => { asking = false; }, 0);
+                if (ok) go(true);
+            });
+            return;
+        }
+        go(false);
+    }
+
+    function onAbilityResult(action, result) {
+        if (!box || result.req !== box.req) return;
+        if (action === 'ability_list') {
+            if (box.kind !== 'list') return;
+            box.loading = false;
+            if (!result.success) return failed(result);
+            box.rows = result.abilities || [];
+            box.name = result.name || box.name;
+            box.image = result.image || box.image;
+            if (box.rows.length === 1) openAbility(box.id, box.rows[0].index, { name: box.name, image: box.image, back: false });
+            else paint();
+            return;
+        }
+        if (box.kind !== 'ability') return;
+        if (action === 'ability_preview') {
+            if (!result.success) {
+                if (result.code === 'gone' || result.code === 'off') return failed(result);
+                box.loading = false;
+                box.error = result.error || 'Não foi possível ler a habilidade.';
+                paint();
+                return;
+            }
+            const before = box.preview && box.preview.sig;
+            takePreview(result.preview);
+            box.error = '';
+            if (box.quiet && before && before !== result.preview.sig) box.note = 'A mesa mudou: a prévia foi refeita.';
+            paint();
+            return;
+        }
+        // ability_confirm
+        if (result.success) {
+            const done = result.activated || {};
+            const scry = box.scry ? Number(done.scry) || 0 : 0;
+            closeBox();
+            if (done.after === 'attach' && done.object_id) startAttach(done.object_id);
+            if (scry) sendAction('scry', { count: scry });
+            return;
+        }
+        box.busy = false;
+        if (result.code === 'duplicate') return closeBox();
+        if (result.code === 'gone' || result.code === 'off') return failed(result);
+        if (result.preview) takePreview(result.preview);
+        if (result.code === 'stale') {
+            box.note = 'A mesa mudou antes da confirmação. Nada foi feito: confira de novo.';
+            box.error = '';
+        } else box.error = result.error || 'Não foi possível concluir. Nada foi alterado.';
+        box.key = result.code === 'failed' ? newKey() : box.key;
+        paint();
+    }
+
+    function failed(result) {
+        closeBox();
+        showToast(result.error || 'Não foi possível concluir.');
+    }
+
+    // ---------------------------------------------------------------- marcadores da carta
+    function counters(id) {
+        if (!guard('counters')) return;
+        const card = myCard(id);
+        if (!card) {
+            showToast('Essa carta não está no seu campo.');
+            return;
+        }
+        openBox('counters', { id, name: card.name || 'Carta', image: card.image_small || card.image_normal || '', rows: null, loading: true });
+        request('counter_list', { object_id: id });
+        paint();
+    }
+
+    function amountOf(key, fallback) {
+        const value = Number(amounts[key]);
+        return value > 0 ? Math.min(99, value) : Math.max(1, Number(fallback) || 1);
+    }
+
+    function stepper(key, value) {
+        return `<span class="ap-step">
+            <button type="button" class="ap-mini" data-act="amount" data-key="${esc(key)}" data-step="-1" ${value > 1 ? '' : 'disabled'} aria-label="Menos 1">${UI.icon('minus')}</button>
+            <b>${Number(value)}</b>
+            <button type="button" class="ap-mini" data-act="amount" data-key="${esc(key)}" data-step="1" ${value < 99 ? '' : 'disabled'} aria-label="Mais 1">${UI.icon('plus')}</button>
+        </span>`;
+    }
+
+    function putLabel(amount, counter) {
+        const many = Math.abs(amount) === 1 ? '' : 'es';
+        return amount > 0 ? `Pôr ${amount} marcador${many} de ${counterLabel(counter)}` : `Tirar ${Math.abs(amount)} marcador${many} de ${counterLabel(counter)}`;
+    }
+
+    function paintCounters() {
+        let body = '';
+        if (box.error) body += note(esc(box.error), true);
+        if (!box.rows) body += `<div class="ap-loading">${UI.icon('circle-notch', 'icon-spin')}<span>Lendo a carta...</span></div>`;
+        else if (!box.rows.length) body += note('Nenhum marcador a sugerir para esta carta agora. Os marcadores à mão continuam no menu da carta.');
+        else {
+            body += `<p class="ap-label">Sugestões do texto da carta</p><div class="ap-box"><ul class="ap-taps">` + box.rows.map(row => {
+                const key = `${box.id}:${row.key}`;
+                const empty = row.amount < 0 && row.have <= 0;
+                const amount = row.ask ? amountOf(key, 1) : row.amount;
+                const label = row.chapter ? `Avançar para o capítulo ${ROMAN[row.chapter] || row.chapter}` : putLabel(amount, row.counter);
+                return `<li class="ap-tap as-sug">
+                    <div class="ap-tap-text"><b>${esc(row.label.charAt(0).toUpperCase() + row.label.slice(1))}</b>
+                    ${row.text ? `<span>${text(row.text)}</span>` : ''}
+                    <span class="ap-dim">tem ${Number(row.have)} agora${row.check ? ' · o texto tem uma condição: confira' : ''}</span>
+                    <div class="as-acts">${row.ask ? stepper(key, amount) : ''}
+                        <button type="button" class="ap-btn as-go" data-act="sug" data-key="${esc(row.key)}" ${empty || box.busy ? 'disabled' : ''}>${UI.icon(amount > 0 ? 'plus-circle' : 'minus-circle')}<span>${esc(empty ? 'Sem marcador para tirar' : label)}</span></button>
+                    </div></div></li>`;
+            }).join('') + '</ul></div>';
+        }
+        return `${head(box.image, box.name, '')}<div class="ap-body">${body}${help('counters')}</div>
+            <div class="ap-foot is-two"><button type="button" class="ap-btn" data-act="close">Fechar<kbd>Esc</kbd></button></div>`;
+    }
+
+    function onCounterResult(action, result) {
+        if (!box || box.kind !== 'counters' || result.req !== box.req) return;
+        box.loading = false;
+        box.busy = false;
+        if (action === 'counter_list') {
+            if (!result.success) return failed(result);
+            box.rows = result.suggestions || [];
+            paint();
+            return;
+        }
+        if (result.success) {
+            box.key = newKey();
+            box.error = '';
+            request('counter_list', { object_id: box.id });     // o que ainda vale depois deste marcador
+            return;
+        }
+        if (result.code === 'duplicate') return;
+        if (result.code === 'gone' && !myCard(box.id)) return failed(result);
+        box.error = result.error || 'Não foi possível pôr o marcador.';
+        request('counter_list', { object_id: box.id });
+        paint();
+    }
+
+    // ---------------------------------------------------------------- proliferar
+    function prolifItems() {
+        const cards = [];
+        const players = [];
+        (gameState.players || []).forEach(player => {
+            const seat = player.seat_position;
+            fieldOf(seat).forEach(card => {
+                if (card.is_face_down && seat !== mySeat) return;
+                const kinds = proliferable(card.counters);
+                if (kinds.length) cards.push({ id: card.id, name: card.name || 'Carta', image: card.image_small || '', seat, owner: player.nickname, kinds, counters: card.counters });
+            });
+            const named = ((gameState.named_counters || {})[seat]) || {};
+            const kinds = [];
+            if (Number(player.poison_counters) > 0) kinds.push(['veneno', Number(player.poison_counters)]);
+            PLAYER_KINDS.forEach(([kind, label]) => { if (Number(named[kind]) > 0) kinds.push([label, Number(named[kind])]); });
+            if (kinds.length) players.push({ seat, name: player.nickname, kinds });
+        });
+        return { cards, players };
+    }
+
+    function proliferate() {
+        if (!guard('counters')) return;
+        openBox('prolif', { cards: new Set(), seats: new Set() });
+    }
+
+    function paintProlif() {
+        const items = prolifItems();
+        // o que saiu da mesa sai da escolha
+        box.cards = new Set([...box.cards].filter(id => items.cards.some(card => card.id === id)));
+        box.seats = new Set([...box.seats].filter(seat => items.players.some(player => player.seat === seat)));
+        let body = '';
+        if (box.error) body += note(esc(box.error), true);
+        if (!items.cards.length && !items.players.length) body += note('Nada na mesa tem marcador para proliferar.');
+        else {
+            if (items.players.length) {
+                body += `<p class="ap-label">Jogadores</p><div class="ap-box"><ul class="ap-taps">${items.players.map(player => {
+                    const active = box.seats.has(player.seat);
+                    return `<li class="ap-tap"><button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="pseat" data-seat="${Number(player.seat)}" aria-pressed="${active}" aria-label="${esc(player.name)}">${UI.icon('check')}</button>
+                        <div class="ap-tap-text"><b>${esc(player.name)}${player.seat === mySeat ? ' (você)' : ''}</b>
+                        <span>${player.kinds.map(([label, value]) => `${esc(label)} ${value} ${active ? `→ <i class="as-up">${value + 1}</i>` : ''}`).join(' · ')}</span></div></li>`;
+                }).join('')}</ul></div>`;
+            }
+            if (items.cards.length) {
+                body += `<p class="ap-label">Permanentes</p><div class="ap-box"><ul class="ap-taps">${items.cards.map(card => {
+                    const active = box.cards.has(card.id);
+                    return `<li class="ap-tap" data-obj="${esc(card.id)}"><button type="button" class="ap-check${active ? ' is-on' : ''}" data-act="pcard" data-id="${esc(card.id)}" aria-pressed="${active}" aria-label="${esc(card.name)}">${UI.icon('check')}</button>
+                        ${pic(card.image)}
+                        <div class="ap-tap-text"><b>${esc(card.name)}</b>
+                        <span>${card.kinds.map(kind => `${esc(counterLabel(kind))} ${Number(card.counters[kind])} ${active ? `→ <i class="as-up">${Number(card.counters[kind]) + 1}</i>` : ''}`).join(' · ')}</span>
+                        <span class="ap-dim">${card.seat === mySeat ? 'sua' : 'de ' + esc(card.owner)}</span></div></li>`;
+                }).join('')}</ul></div>`;
+                body += `<div class="as-quick"><button type="button" class="ap-mini" data-act="pmine">Marcar as minhas</button><button type="button" class="ap-mini" data-act="pnone">Desmarcar tudo</button></div>`;
+            }
+        }
+        const total = box.cards.size + box.seats.size;
+        return `${head('', '', '<span>Marque o que ganha mais um marcador de cada tipo que já tem.</span>')}<div class="ap-body">${body}${help('counters')}</div>
+            <div class="ap-foot">
+                <button type="button" class="ap-btn is-main" data-act="pgo" ${total && !box.busy ? '' : 'disabled'}>${UI.icon(box.busy ? 'circle-notch' : 'check', box.busy ? 'icon-spin' : '')}<span>${total ? `Proliferar (${total})` : 'Proliferar'}</span>${box.busy ? '' : '<kbd>Enter</kbd>'}</button>
+                <button type="button" class="ap-btn" data-act="close" title="Cancelar (Esc)">Cancelar</button>
+            </div>`;
+    }
+
+    function confirmProlif() {
+        if (!box || box.kind !== 'prolif' || box.busy || !(box.cards.size + box.seats.size)) return;
+        box.busy = true;
+        box.error = '';
+        request('proliferate', { key: box.key, objects: [...box.cards], players: [...box.seats] });
+        paint();
+    }
+
+    function onProlifResult(result) {
+        if (!box || box.kind !== 'prolif' || result.req !== box.req) return;
+        box.busy = false;
+        if (result.success || result.code === 'duplicate') return closeBox();
+        if (result.code === 'off') return failed(result);
+        box.error = result.error || 'Não foi possível proliferar.';
+        box.key = newKey();
+        paint();
+    }
+
+    // ---------------------------------------------------------------- lembretes
+    function isNow(item) {
+        if (!item.phase) return true;
+        const at = PHASES.indexOf(item.phase);
+        return at <= Math.max(TURN_START, PHASES.indexOf(gameState.current_phase));
+    }
+
+    function sorted() {
+        return reminders().slice().sort((a, b) => PHASES.indexOf(a.phase || 'untap') - PHASES.indexOf(b.phase || 'untap'));
+    }
+
+    function drawPill() {
+        const area = document.getElementById(`playerArea-${mySeat}`);
+        let pill = document.getElementById('asPill');
+        const list = (on('triggers') || on('counters')) ? reminders() : [];
+        const now = list.filter(isNow);
+        if (!area || !list.length) {
+            if (pill) pill.remove();
+            if (box && box.kind === 'tray') closeBox();
+            return;
+        }
+        if (!pill || pill.parentNode !== area) {
+            if (pill) pill.remove();
+            pill = document.createElement('button');
+            pill.type = 'button';
+            pill.id = 'asPill';
+            pill.className = 'as-pill';
+            pill.addEventListener('click', e => { e.stopPropagation(); toggleTray(); });
+            pill.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
+            area.appendChild(pill);
+        }
+        const fresh = now.some(item => !seen.has(item.id));
+        const label = now.length ? plural(now.length, 'lembrete', 'lembretes') : `${plural(list.length, 'lembrete', 'lembretes')} para depois`;
+        const html = `${UI.icon('bell')}<b>${now.length || list.length}</b><span>${now.length ? (now.length === 1 ? 'lembrete' : 'lembretes') : 'para depois'}</span>`;
+        if (pill.dataset.sig !== html) {
+            pill.dataset.sig = html;
+            pill.innerHTML = html;
+        }
+        pill.title = `${label}: gatilhos e marcadores das suas cartas. Só você vê.`;
+        pill.setAttribute('aria-label', label);
+        pill.classList.toggle('is-new', fresh && !(box && box.kind === 'tray'));
+        pill.classList.toggle('is-quiet', !now.length);
+        pill.classList.toggle('is-open', !!(box && box.kind === 'tray'));
+        // Celular: logo abaixo do cabecalho da minha area (o canto de baixo fica sobre os terrenos)
+        const header = area.querySelector('.player-header');
+        pill.style.setProperty('--as-top', (header ? header.offsetTop + header.offsetHeight + 6 : 60) + 'px');
+        if (document.body.classList.contains('tq-phone')) dodge(pill, area);
+    }
+
+    // Celular: o botao nao fica em cima de outro controle da minha area (etiqueta do Auto-Pay, reserva
+    // de mana, "+ Marcador"...). Se encostar em algum, desce para baixo dele.
+    function dodge(pill, area) {
+        for (let turn = 0; turn < 4; turn++) {
+            const mine = pill.getBoundingClientRect();
+            let below = 0;
+            area.querySelectorAll('button, [role="button"], .ap-row > *').forEach(el => {
+                if (el === pill || pill.contains(el) || el.closest('.card') || !el.getClientRects().length) return;
+                const rect = el.getBoundingClientRect();
+                if (rect.right <= mine.left - 4 || rect.left >= mine.right + 4 || rect.bottom <= mine.top || rect.top >= mine.bottom) return;
+                below = Math.max(below, rect.bottom);
+            });
+            if (!below) return;
+            pill.style.setProperty('--as-top', Math.round(below - area.getBoundingClientRect().top + 3) + 'px');
+        }
+    }
+
+    // "loyalty: 5" nao cabe na carta pequena e esta em ingles: o marcador de lealdade vira o escudo
+    // com o numero (como na carta de verdade). O clique no marcador continua o mesmo.
+    function tidyBadges() {
+        document.querySelectorAll('.player-battlefield .card .counter-badge.generic[data-counter="loyalty"]:not(.as-loyalty)').forEach(badge => {
+            const count = (badge.textContent.match(/\d+\s*$/) || ['0'])[0].trim();
+            badge.classList.add('as-loyalty');
+            badge.title = `Lealdade: ${count}`;
+            badge.setAttribute('aria-label', `Lealdade: ${count}`);
+            badge.innerHTML = `${UI.icon('shield-star')}<b>${esc(count)}</b>`;
+        });
+    }
+
+    function toggleTray() {
+        if (box && box.kind === 'tray') {
+            closeBox();
+            return;
+        }
+        if (!reminders().length) return;
+        openBox('tray', {});
+        reminders().forEach(item => { if (isNow(item)) seen.add(item.id); });
+        drawPill();
+    }
+
+    function applyLabel(item) {
+        const effects = (item.fx || []).filter(effect => effect.kind !== 'scry');
+        return effects.map(effect => effect.text).join(' e ');
+    }
+
+    function reminderHtml(item) {
+        const later = !isNow(item);
+        const card = myCard(item.obj);
+        const acts = [];
+        let extra = '';
+        const ctr = item.ctr;
+        if (ctr) {
+            const have = card ? Number((card.counters || {})[ctr.counter]) || 0 : 0;
+            if (item.saga) {
+                const chapter = have + 1;
+                const line = item.saga[String(chapter)];
+                if (line) {
+                    extra += `<p class="as-rem-text"><b>Capítulo ${ROMAN[chapter] || chapter}:</b> ${text(line)}</p>`;
+                    acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon('book-open')}<span>Pôr o marcador do capítulo ${ROMAN[chapter] || chapter}</span></button>`);
+                } else extra += '<p class="as-rem-text">Esta Saga já passou do último capítulo: sacrifique-a.</p>';
+            } else if (ctr.ask) {
+                const key = `rem:${item.id}`;
+                const amount = amountOf(key, ctr.x || 1);
+                extra += ctr.x ? `<p class="as-cond">X pago no Auto-Pay: ${Number(ctr.x)}. Ajuste se for outro valor.</p>` : '<p class="as-cond">A quantidade depende da mesa: diga quantos.</p>';
+                acts.push(stepper(key, amount));
+                acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon('plus-circle')}<span>${esc(putLabel(amount, ctr.counter))}</span></button>`);
+            } else {
+                const empty = ctr.amount < 0 && have <= 0;
+                if (empty) extra += '<p class="as-cond">Não há mais marcador para tirar: veja o que o texto manda (em geral, sacrificar).</p>';
+                else acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon(ctr.amount > 0 ? 'plus-circle' : 'minus-circle')}<span>${esc(putLabel(ctr.amount, ctr.counter))}</span></button>`);
+            }
+        }
+        const apply = applyLabel(item);
+        if (apply) acts.push(`<button type="button" class="ap-btn as-go" data-act="rem-apply" data-id="${esc(item.id)}">${UI.icon('check-circle')}<span>Aplicar: ${esc(apply)}</span></button>`);
+        const scry = (item.fx || []).find(effect => effect.kind === 'scry');
+        if (scry) acts.push(`<button type="button" class="ap-btn" data-act="rem-scry" data-count="${Number(scry.amount)}">${UI.icon('eye')}<span>Vidência ${Number(scry.amount)}</span></button>`);
+        if (item.prolif && on('counters')) acts.push(`<button type="button" class="ap-btn" data-act="rem-prolif">${UI.icon('arrows-split')}<span>Proliferar...</span></button>`);
+        const many = Number(item.n) > 1;
+        acts.push(`<button type="button" class="ap-btn" data-act="rem-done" data-id="${esc(item.id)}" data-n="${Number(item.n) || 1}">${UI.icon('check')}<span>${many ? 'Feito (um)' : 'Feito'}</span></button>`);
+        acts.push(`<button type="button" class="ap-btn as-ghost" data-act="rem-skip" data-id="${esc(item.id)}">${many ? 'Ignorar todos' : 'Ignorar'}</button>`);
+        const cond = (item.cond || item.check) && !ctr ? '<p class="as-cond">O texto tem uma condição: confira antes de aplicar.</p>'
+            : (item.check ? '<p class="as-cond">O texto tem uma condição: confira.</p>' : '');
+        return `<li class="as-rem${later ? ' is-later' : ''}" data-obj="${esc(item.obj)}">
+            ${pic(item.img)}
+            <div class="as-rem-main">
+                <div class="as-rem-top"><b>${esc(item.name)}</b>${many ? `<span class="as-n">×${Number(item.n)}</span>` : ''}</div>
+                <div class="as-when">${esc(item.title || '')}${item.m === 'counters' ? ' · marcador' : ''}</div>
+                ${ctr && item.saga ? '' : `<p class="as-rem-text">${text(item.text || item.label || '')}</p>`}
+                ${extra}${cond}
+                <div class="as-acts">${acts.join('')}</div>
+            </div></li>`;
+    }
+
+    function paintTray() {
+        const list = sorted();
+        const now = list.filter(isNow);
+        const later = list.filter(item => !isNow(item));
+        let body = '';
+        if (box.error) body += note(esc(box.error), true);
+        if (now.length) body += `<ul class="as-rems">${now.map(reminderHtml).join('')}</ul>`;
+        else body += note('Nada para agora. Os lembretes abaixo são de etapas que ainda vêm neste turno.');
+        if (later.length) body += `<p class="ap-label">Mais tarde neste turno</p><ul class="as-rems">${later.map(reminderHtml).join('')}</ul>`;
+        const key = on('triggers') ? 'triggers' : 'counters';
+        return `${head('', '', '<span>Só você vê. A mesa nunca aplica sozinha.</span>')}<div class="ap-body">${body}${help(key)}</div>`;
+    }
+
+    function applyReminder(id) {
+        const item = reminders().find(entry => entry.id === id);
+        if (!item || !online()) return;
+        const send = lethalOk => {
+            const data = { id, key: newKey(), lethal_ok: lethalOk };
+            if (item.ctr && item.ctr.ask) data.amount = amountOf(`rem:${id}`, item.ctr.x || 1);
+            if (box) box.error = '';
+            sendAction('reminder_apply', data);
+        };
+        if (item.ctr) return send(false);     // sugestao de marcador: um clique confirma
+        const apply = applyLabel(item);
+        asking = true;
+        askConfirm('Aplicar o gatilho?', `${item.name}: ${apply}.${item.cond || item.check ? ' O texto tem uma condição: confira antes.' : ''}`, 'Aplicar')
+            .then(ok => {
+                setTimeout(() => { asking = false; }, 0);
+                if (!ok) return;
+                const lost = (item.fx || []).filter(effect => effect.kind === 'lose').reduce((sum, effect) => sum + Number(effect.amount), 0);
+                const me = (gameState.players || []).find(player => player.seat_position === mySeat);
+                if (lost && me && me.life - lost <= 0) {
+                    asking = true;
+                    askConfirm('Ficar sem vida?', `Este efeito tira ${lost} de vida: você fica com ${me.life - lost} e sai da partida.`, 'Aplicar assim mesmo', true)
+                        .then(sure => { setTimeout(() => { asking = false; }, 0); if (sure) send(true); });
+                } else send(false);
+            });
+    }
+
+    function onReminderResult(action, result) {
+        if (Array.isArray(result.reminders)) {
+            gameState.assist_rem = result.reminders;
+            drawPill();
+            if (box && box.kind === 'tray') paint();
+        }
+        if (result.success || result.code === 'duplicate') return;
+        if (box && box.kind === 'tray') {
+            box.error = result.error || 'Não foi possível aplicar.';
+            paint();
+        } else showToast(result.error || 'Não foi possível aplicar.');
+    }
+
+    // ---------------------------------------------------------------- cliques dos paineis
+    function onClick(e) {
+        const el = e.target.closest('[data-act]');
+        if (!el || !box || el.disabled) return;
+        const act = el.dataset.act;
+        if (act === 'close') return closeBox();
+        if (act === 'help') { box.help = !box.help; return paint(); }
+        if (box.kind === 'list') {
+            if (act === 'pick') openAbility(box.id, Number(el.dataset.index), { name: box.name, image: box.image, back: true });
+        } else if (box.kind === 'ability') {
+            if (act === 'confirm') confirmAbility();
+            else if (box.busy) return;
+            else if (act === 'back') abilities(box.id);
+            else if (act === 'edit') { box.edit = !box.edit; paint(); }
+            else if (act === 'x') change({ x: Math.max(0, Math.min(99, (box.request.x || 0) + Number(el.dataset.step))) });
+            else if (act === 'manualok') { box.manualOk = !box.manualOk; paint(); }
+            else if (act === 'byhand') change({ mana_by_hand: el.dataset.on === '1', sources: null, choices: {} });
+            else if (act === 'scry') { box.scry = !box.scry; paint(); }
+            else if (act === 'token') { box.tokenOn = !box.tokenOn; paint(); }
+            else if (act === 'apply') {
+                const index = Number(el.dataset.effect);
+                const now = (box.request.apply || []).filter(item => item !== index);
+                change({ apply: now.length === (box.request.apply || []).length ? now.concat(index).sort((a, b) => a - b) : now });
+            } else if (act === 'pickmana') {
+                const picks = Object.assign({}, box.request.mana_pick);
+                picks[el.dataset.effect] = Number(el.dataset.option);
+                change({ mana_pick: picks });
+            } else if (act === 'suggest') change({ prefer: 'safe', sources: null, choices: {} });
+            else if (act === 'src') {
+                const id = el.dataset.id;
+                const now = chosenSources();
+                const choices = Object.assign({}, box.request.choices);
+                if (now.includes(id)) {
+                    delete choices[id];
+                    change({ sources: now.filter(item => item !== id), choices });
+                } else change({ sources: now.concat(id), choices });
+            } else if (act === 'opt') {
+                const id = el.dataset.id;
+                const now = chosenSources();
+                const choices = Object.assign({}, box.request.choices);
+                const option = Number(el.dataset.option);
+                if (choices[id] === option && now.includes(id)) delete choices[id];
+                else choices[id] = option;
+                change({ sources: now.includes(id) ? now : now.concat(id), choices });
+            }
+        } else if (box.kind === 'counters') {
+            if (act === 'amount') {
+                amounts[el.dataset.key] = Math.max(1, Math.min(99, amountOf(el.dataset.key, 1) + Number(el.dataset.step)));
+                paint();
+            } else if (act === 'sug' && !box.busy) {
+                const row = (box.rows || []).find(item => item.key === el.dataset.key);
+                if (!row) return;
+                const data = { object_id: box.id, suggestion: row.key, key: box.key };
+                if (row.ask) data.amount = amountOf(`${box.id}:${row.key}`, 1);
+                box.busy = true;
+                box.error = '';
+                request('counter_apply', data);
+                paint();
+            }
+        } else if (box.kind === 'prolif') {
+            if (act === 'pgo') confirmProlif();
+            else if (box.busy) return;
+            else if (act === 'pcard') { box.cards.has(el.dataset.id) ? box.cards.delete(el.dataset.id) : box.cards.add(el.dataset.id); paint(); }
+            else if (act === 'pseat') { const seat = Number(el.dataset.seat); box.seats.has(seat) ? box.seats.delete(seat) : box.seats.add(seat); paint(); }
+            else if (act === 'pmine') { prolifItems().cards.forEach(card => { if (card.seat === mySeat) box.cards.add(card.id); }); paint(); }
+            else if (act === 'pnone') { box.cards.clear(); box.seats.clear(); paint(); }
+        } else if (box.kind === 'tray') {
+            if (act === 'amount') {
+                const fallback = (reminders().find(item => `rem:${item.id}` === el.dataset.key) || { ctr: {} }).ctr.x || 1;
+                amounts[el.dataset.key] = Math.max(1, Math.min(99, amountOf(el.dataset.key, fallback) + Number(el.dataset.step)));
+                paint();
+            } else if (act === 'rem-apply') applyReminder(el.dataset.id);
+            else if (act === 'rem-done') sendAction('reminder_done', { id: el.dataset.id, n: Number(el.dataset.n) || 1 });
+            else if (act === 'rem-skip') sendAction('reminder_done', { id: el.dataset.id, all: true });
+            else if (act === 'rem-scry') sendAction('scry', { count: Number(el.dataset.count) || 1 });
+            else if (act === 'rem-prolif') proliferate();
+        }
+    }
+
+    // ---------------------------------------------------------------- menu da carta e folha do celular
+    function menuItems(card) {
+        const items = [];
+        if (!card || card.is_face_down) return items;
+        const hint = hintOf(card.id);
+        if (on('abilities') && hint.a) {
+            items.push({ label: hint.a > 1 ? `Ativar habilidade... (${Number(hint.a)})` : 'Ativar habilidade...', icon: 'lightning', action: `AS.abilities('${card.id}'); hideContextMenu();` });
+        }
+        if (on('counters') && hint.c) {
+            items.push({ label: 'Marcadores sugeridos...', icon: 'plus-circle', action: `AS.counters('${card.id}'); hideContextMenu();` });
+        }
+        if (on('counters') && proliferable(card.counters).length) {
+            items.push({ label: 'Proliferar...', icon: 'arrows-split', action: 'AS.proliferate(); hideContextMenu();' });
+        }
+        return items;
+    }
+
+    const cardMenuBase = showBattlefieldContextMenu;
+    showBattlefieldContextMenu = function (e, card, isMe = false) {
+        menuCard = isMe && !IS_SPECTATOR ? card : null;
+        try {
+            return cardMenuBase(e, card, isMe);
+        } finally {
+            menuCard = null;
+        }
+    };
+
+    const rowMenuBase = showBattlefieldRowContextMenu;
+    showBattlefieldRowContextMenu = function (e) {
+        menuRow = !IS_SPECTATOR;
+        try {
+            return rowMenuBase(e);
+        } finally {
+            menuRow = false;
+        }
+    };
+
+    const menuBase = showContextMenu;
+    showContextMenu = function (e, items, openUpward = false) {
+        try {
+            if (menuCard && Array.isArray(items)) {
+                const extra = menuItems(myCard(menuCard.id) || menuCard);
+                // logo abaixo de "Ver carta": e o que o assistente tem a oferecer para esta carta
+                if (extra.length) items = items.slice(0, 1).concat(extra, items.slice(1));
+            } else if (menuRow && Array.isArray(items) && on('counters')) {
+                items = items.concat([{ label: 'Proliferar...', icon: 'arrows-split', action: 'AS.proliferate(); hideContextMenu();' }]);
+            }
+        } catch (err) { console.error(err); }
+        return menuBase(e, items, openUpward);
+    };
+
+    // Celular: a folha da carta ganha os mesmos atalhos, acima das acoes de sempre
+    function decorateSheet() {
+        const sheet = document.querySelector('.tq-sheet.show[data-kind="card"]');
+        if (!sheet || sheet.querySelector('.as-sheet-row') || typeof TQ === 'undefined' || !TQ.st) return;
+        const open = TQ.st.sheet;
+        if (!open || open.kind !== 'card' || open.zone !== 'battlefield') return;
+        const card = myCard(open.id);
+        const acts = sheet.querySelector('.tq-acts');
+        if (!card || !acts) return;
+        const hint = hintOf(card.id);
+        const buttons = [];
+        if (on('abilities') && hint.a) buttons.push(`<button type="button" onclick="AS.abilities('${card.id}')">${UI.icon('lightning')}<span>Ativar habilidade${hint.a > 1 ? ` (${Number(hint.a)})` : ''}</span></button>`);
+        if (on('counters') && hint.c) buttons.push(`<button type="button" onclick="AS.counters('${card.id}')">${UI.icon('plus-circle')}<span>Marcadores sugeridos</span></button>`);
+        if (on('counters') && proliferable(card.counters).length) buttons.push(`<button type="button" onclick="AS.proliferate()">${UI.icon('arrows-split')}<span>Proliferar</span></button>`);
+        if (buttons.length) acts.insertAdjacentHTML('beforebegin', `<div class="as-sheet-row">${buttons.join('')}</div>`);
+    }
+
+    let sheetWatched = null;
+    function watchSheet() {
+        const sheet = document.querySelector('.tq-sheet');
+        if (!sheet || sheet === sheetWatched) return;
+        sheetWatched = sheet;
+        new MutationObserver(() => { try { decorateSheet(); } catch (err) { console.error(err); } })
+            .observe(sheet, { childList: true, attributes: true, attributeFilter: ['class', 'data-kind'] });
+    }
+
+    // ---------------------------------------------------------------- ganchos da mesa
+    function onState() {
+        drawPill();
+        if (!box) return;
+        const module = MODULE_OF[box.kind];
+        if (module && !on(module)) return closeBox();
+        if (box.kind === 'tray') {
+            if (!reminders().length) return closeBox();
+            reminders().forEach(item => { if (isNow(item)) seen.add(item.id); });
+            return paint();
+        }
+        if (box.kind === 'prolif') return box.busy ? null : paint();
+        if (!myCard(box.id)) {
+            const waiting = box.busy;
+            closeBox();
+            if (!waiting) showToast('A carta saiu do seu campo: o painel foi fechado.', false);
+            return;
+        }
+        if (box.busy || box.loading) return;
+        clearTimeout(box.timer);
+        if (box.kind === 'ability') box.timer = setTimeout(() => { if (box && box.kind === 'ability' && !box.busy) askPreview(true); }, 160);
+        else if (box.kind === 'counters') box.timer = setTimeout(() => { if (box && box.kind === 'counters' && !box.busy) request('counter_list', { object_id: box.id }); }, 160);
+    }
+
+    cfAfterRender.push(function () {
+        watchSheet();
+        tidyBadges();
+        drawPill();
+        mark(null);
+        decorateSheet();
+    });
+
+    const handleMessageBase = handleMessage;
+    handleMessage = function (data) {
+        handleMessageBase(data);
+        try {
+            if (data && data.type === 'action_result' && data.result) {
+                const action = data.action;
+                if (action === 'ability_list' || action === 'ability_preview' || action === 'ability_confirm') onAbilityResult(action, data.result);
+                else if (action === 'counter_list' || action === 'counter_apply') onCounterResult(action, data.result);
+                else if (action === 'proliferate') onProlifResult(data.result);
+                else if (action === 'reminder_done' || action === 'reminder_apply') onReminderResult(action, data.result);
+            } else if (data && data.type === 'game_state') onState();
+        } catch (err) { console.error(err); }
+    };
+
+    // Teclas, antes dos atalhos da mesa: Esc fecha, Enter confirma. Com a previa de uma habilidade ou o
+    // proliferar abertos os atalhos do jogo nao valem (nada acontece na mesa por engano no meio).
+    document.addEventListener('keydown', function (e) {
+        if (!box) return;
+        if (cfDialogNow || asking) return;
+        const field = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+        if (field && !field.closest('.ap-panel')) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeBox();
+            return;
+        }
+        if (box.kind === 'tray' || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab') return;
+        e.stopPropagation();
+        if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button, input, textarea, select'))) {
+            e.preventDefault();
+            if (box.kind === 'ability') confirmAbility();
+            else if (box.kind === 'prolif') confirmProlif();
+        }
+    }, true);
+
+    // Lista de habilidades e sugestoes de marcador: um clique fora fecha (como um menu). A previa, o
+    // proliferar e os lembretes ficam: o jogador mexe na mesa com eles abertos.
+    document.addEventListener('mousedown', function (e) {
+        if (!box || sheetMode() || (box.kind !== 'list' && box.kind !== 'counters')) return;
+        if (!box.root.contains(e.target) && !e.target.closest('.cf-dialog, .context-menu')) closeBox();
+    }, true);
+
+    window.addEventListener('resize', function () {
+        if (box) place();
+        drawPill();
+    });
+
+    return { abilities, counters, proliferate, toggleTray, close: closeBox, on };
+})();

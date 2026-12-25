@@ -51,6 +51,13 @@ class Perm:
         return keyword in self.keywords
 
     @property
+    def loyalty(self):
+        """Lealdade agora: o marcador, ou a impressa se a mesa ainda nao tem marcador."""
+        if 'loyalty' in self.counters:
+            return _count(self.counters.get('loyalty'))
+        return self.info.loyalty
+
+    @property
     def can_attack(self):
         return (self.is_creature and not self.tapped and not self.locked and not self.has('defender')
                 and (not self.fresh or self.has('haste')) and self.power > 0)
@@ -192,6 +199,9 @@ def read_table(game, me=None, cards=None):
 
     links = table_state.get('attach') or {}
     fresh = {str(seat): set(saved.get('fresh') or ()) for seat, saved in seat_states.items() if isinstance(saved, dict)}
+    # Bonus de uma criatura so ate o fim do turno (Giant Growth do bot): {id: {turn, power, toughness, keywords}}
+    pumped = {str(key): value for key, value in (state.get('pump') or {}).items()
+              if isinstance(value, dict) and value.get('turn') == game.turn_number}
     temp = {str(seat): saved.get('temp') for seat, saved in seat_states.items()
             if isinstance(saved, dict) and isinstance(saved.get('temp'), dict)
             and saved['temp'].get('turn') == game.turn_number}
@@ -238,6 +248,11 @@ def read_table(game, me=None, cards=None):
         for extra in perm.attachments:
             power += extra.info.attach_power
             toughness += extra.info.attach_toughness
+            if extra.info.attach_each:
+                each_power, each_toughness, what = extra.info.attach_each
+                amount = count_of(field_perms, extra.seat, what)
+                power += each_power * amount
+                toughness += each_toughness * amount
             keywords.update(extra.info.attach_keywords)
             if extra.info.attach_lock:
                 perm.locked = True
@@ -248,6 +263,11 @@ def read_table(game, me=None, cards=None):
             toughness += source.info.anthem_toughness
             keywords.update(source.info.anthem_keywords)
         bonus = temp.get(str(perm.seat))
+        if bonus:
+            power += int(bonus.get('power') or 0)
+            toughness += int(bonus.get('toughness') or 0)
+            keywords.update(bonus.get('keywords') or ())
+        bonus = pumped.get(perm.id)
         if bonus:
             power += int(bonus.get('power') or 0)
             toughness += int(bonus.get('toughness') or 0)
@@ -267,6 +287,18 @@ def read_table(game, me=None, cards=None):
         else:
             table.graveyard.append(perm)
     return table
+
+
+def count_of(field_perms, seat, what):
+    """Quantas permanentes de um tipo o assento controla ("for each Forest you control")."""
+    word = what.lower()
+    total = 0
+    for perm in field_perms:
+        if perm.seat != seat or perm.face_down:
+            continue
+        if word in perm.info.types or what in perm.info.subtypes:
+            total += 1
+    return total
 
 
 def _count(value):
