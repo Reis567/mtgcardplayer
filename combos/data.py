@@ -172,4 +172,4 @@ def search(text='', colors='', size=''):
 
 
 def count_with(oracle_id):
-    return ComboCard.objects.filter(oracle_id=oracle_id).count() if oracle_id else 0
+    return ComboCard.objects.filter(oracle_id=oracle_id).count() if oracle_id and has_combos() else 0
