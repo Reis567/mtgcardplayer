@@ -147,7 +147,8 @@ _BEST_FIRST = (F('is_primary').desc(), F('digital').asc(), F('is_variant').asc()
 def best_prints(set_code='', rarities=()):
     """{carta: id} da melhor impressao de cada carta entre as que estao na colecao e/ou
     tem uma das raridades pedidas."""
-    prints = Card.objects.all()
+    # `every` para o indice bastar sozinho; as criadas pelo grupo saem em card_list, que parte de Card.objects
+    prints = Card.every.all()
     rarities = list(dict.fromkeys(rarities))
     chosen = {}
     if set_code:

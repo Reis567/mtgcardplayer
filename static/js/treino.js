@@ -7,11 +7,11 @@
     const setup = data.setup, cards = data.cards;      // cards: id -> {id, name, image, type}
     const $ = name => root.querySelector('[data-r="' + name + '"]');
     const ZONES = {
-        me: [['hand', 'Na mão'], ['field', 'No campo'], ['grave', 'No cemitério'], ['exile', 'No exílio'], ['top', 'No topo do deck, na ordem']],
+        me: [['hand', 'Na mão'], ['field', 'No campo'], ['grave', 'No cemitério'], ['exile', 'No exílio'], ['top', 'No topo do deck, na ordem'], ['mix', 'Embaralhadas no deck']],
         them: [['field', 'No campo'], ['hand', 'Na mão'], ['grave', 'No cemitério']],
     };
-    const TITLES = { hand: 'na mão', field: 'no campo', grave: 'no cemitério', exile: 'no exílio', top: 'no topo do deck' };
-    let library = null, dialog = null, busy = false;
+    const TITLES = { hand: 'na mão', field: 'no campo', grave: 'no cemitério', exile: 'no exílio', top: 'no topo do deck', mix: 'para embaralhar no deck' };
+    let library = null, made = null, dialog = null, busy = false;
 
     function post(url, payload) {
         return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(payload || {}) })
@@ -58,6 +58,9 @@
             if (dialog) dialog.rows();
         }).catch(() => { library = []; });
     }
+    function loadMade() {
+        fetch('/treino/cartas/lista/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(a => a.json()).then(answer => { made = answer.cards || []; if (dialog) dialog.rows(); }).catch(() => { made = []; if (dialog) dialog.rows(); });
+    }
     function openPicker(side, zone) {
         if (dialog) dialog.close();
         const el = document.createElement('div'), before = document.activeElement;
@@ -67,23 +70,24 @@
         el.setAttribute('aria-modal', 'true');
         el.setAttribute('aria-label', 'Escolher cartas');
         el.innerHTML = '<div class="modal-box modal-wide tr-pick"><div class="modal-head"><h3>' + (side === 'me' ? 'Suas cartas ' : 'Cartas do adversário ') + TITLES[zone] + '</h3><button type="button" class="btn btn-quiet btn-icon btn-sm" data-close aria-label="Fechar">' + icon('x') + '</button></div>' +
-            '<div class="modal-body"><div class="tr-pick-top"><div class="seg" role="group"><label><input type="radio" name="trFrom" value="deck"><span>Do seu deck</span></label><label><input type="radio" name="trFrom" value="any"><span>Qualquer carta</span></label></div><input class="input" type="search" autocomplete="off" aria-label="Buscar carta"></div>' +
+            '<div class="modal-body"><div class="tr-pick-top"><div class="seg" role="group"><label><input type="radio" name="trFrom" value="deck"><span>Do seu deck</span></label><label><input type="radio" name="trFrom" value="any"><span>Qualquer carta</span></label><label><input type="radio" name="trFrom" value="made"><span>Criadas</span></label></div><input class="input" type="search" autocomplete="off" aria-label="Buscar carta"></div>' +
             '<div class="tr-found" aria-live="polite"></div></div><div class="modal-foot"><span class="grow muted" data-n></span><button type="button" class="btn btn-primary" data-close>Pronto</button></div></div>';
         const input = el.querySelector('input[type="search"]'), list = el.querySelector('.tr-found');
         function rows() {
             const text = input.value.trim().toLowerCase(), chosen = setup[side][zone];
-            input.placeholder = from === 'deck' ? 'Filtrar por nome ou tipo' : 'Nome da carta, em inglês ou português';
+            input.placeholder = from !== 'any' ? 'Filtrar por nome ou tipo' : 'Nome da carta, em inglês ou português';
             el.querySelector('[data-n]').textContent = chosen.length ? (chosen.length === 1 ? '1 carta ' : chosen.length + ' cartas ') + TITLES[zone] : 'Toque na carta para pôr. Toque de novo para pôr outra cópia.';
             if (from === 'deck' && library === null) { list.innerHTML = '<p class="muted">Carregando o deck...</p>'; return; }
-            const shown = from === 'deck' ? library.filter(card => !text || (card.name + ' ' + card.type).toLowerCase().indexOf(text) !== -1) : found;
+            if (from === 'made' && made === null) { list.innerHTML = '<p class="muted">Carregando...</p>'; return; }
+            const shown = from !== 'any' ? (from === 'deck' ? library : made).filter(card => !text || (card.name + ' ' + card.type).toLowerCase().indexOf(text) !== -1) : found;
             list.innerHTML = shown.map(card => {
                 const n = chosen.filter(id => id === card.id).length;
                 return '<button type="button" class="tr-card" data-id="' + card.id + '" aria-label="Pôr ' + esc(card.name) + '">' + (card.image ? '<img src="' + esc(card.image) + '" alt="" loading="lazy">' : '<span>' + esc(card.name) + '</span>') + (n ? '<em class="num">' + n + '</em>' : '') + '</button>';
-            }).join('') || '<p class="muted">' + (from === 'any' && text.length < 2 ? 'Procure qualquer carta, mesmo que ela não esteja no deck.' : 'Nenhuma carta com esse nome.') + '</p>';
+            }).join('') || '<p class="muted">' + (from === 'any' && text.length < 2 ? 'Procure qualquer carta, mesmo que ela não esteja no deck.' : from === 'made' && !text ? 'Ninguém do grupo criou uma carta ainda. Faça a primeira em Criar cartas, no menu Decks.' : 'Nenhuma carta com esse nome.') + '</p>';
         }
         function search() {
             clearTimeout(timer);
-            if (from === 'deck') return rows();
+            if (from !== 'any') return rows();
             const mine = ++turn, text = input.value.trim();
             if (text.length < 2) { found = []; return rows(); }
             timer = setTimeout(() => fetch('/cards/api/autocomplete/?q=' + encodeURIComponent(text), { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(a => a.json()).then(made => {
@@ -100,13 +104,13 @@
             if (!button) return;
             if (count(side) >= data.most) { UI.toast('No máximo ' + data.most + ' cartas de cada lado.', 'error'); return; }
             const id = Number(button.dataset.id), top = list.scrollTop;
-            cards[id] = (from === 'deck' ? library : found).find(card => card.id === id);
+            cards[id] = (from === 'deck' ? library : from === 'made' ? made : found).find(card => card.id === id);
             setup[side][zone].push(id);
             rows();
             list.scrollTop = top;
             paint();
         });
-        el.addEventListener('change', event => { if (event.target.name === 'trFrom') { from = event.target.value; input.value = ''; found = []; rows(); input.focus(); } });
+        el.addEventListener('change', event => { if (event.target.name === 'trFrom') { from = event.target.value; input.value = ''; found = []; if (from === 'made' && !made) loadMade(); rows(); input.focus(); } });
         input.addEventListener('input', search);
         document.addEventListener('keydown', key);
         document.body.appendChild(el);

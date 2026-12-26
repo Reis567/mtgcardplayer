@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{# TREINO: as cartas criadas pelo grupo (treino/cartas.py) #}
+{% block title %}Criar cartas - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='inventions' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/cartas.css' %}">{% endblock %}
+{% block content %}
+<main class="page" id="cards">
+    <header class="page-head"><div>
+        <h1>Criar cartas</h1>
+        <p>Invente uma carta, ou mude uma que já existe, e teste na mesa de treino. Ela não entra em decks nem nas partidas normais.</p>
+    </div><a class="btn btn-primary" href="{% url 'invention_new' %}">{% icon 'plus' %} Criar uma carta</a></header>
+    {% if made %}
+    <ul class="cc-grid">{% for item in made %}
+        <li data-id="{{ item.id }}">
+            <img src="{{ item.card.image_normal }}" alt="{{ item.card.name }}: {{ item.card.type_line }}. {{ item.card.oracle_text }}" loading="lazy" width="672" height="936">
+            <p><b>{{ item.card.name }}</b><small>{% if item.owner_id == player.id %}Sua{% else %}De {{ item.owner.nickname }}{% endif %}</small></p>
+            <div class="cc-acts">
+                <a class="btn btn-sm btn-primary" href="{% url 'treino' %}?carta={{ item.card_id }}">{% icon 'play' %} Testar</a>
+                {% if item.owner_id == player.id %}<a class="btn btn-sm btn-icon" href="{% url 'invention' item.id %}" aria-label="Editar {{ item.card.name }}" title="Editar">{% icon 'pencil-simple' %}</a>
+                <button type="button" class="btn btn-sm btn-quiet btn-icon" data-drop aria-label="Apagar {{ item.card.name }}" title="Apagar">{% icon 'trash' %}</button>
+                {% else %}<a class="btn btn-sm btn-icon" href="{% url 'invention_new' %}?de={{ item.id }}" aria-label="Fazer a sua versão de {{ item.card.name }}" title="Fazer a sua versão">{% icon 'copy' %}</a>{% endif %}
+            </div>
+        </li>{% endfor %}
+    </ul>
+    {% else %}
+    <div class="panel cc-empty">{% icon 'paint-brush' %}<h2>Nenhuma carta criada ainda</h2><p>Dá para começar do zero ou pegar uma carta de verdade e trocar o custo, o texto ou a arte.</p></div>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/cartas.js' %}"></script>{% endblock %}

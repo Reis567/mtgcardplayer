@@ -1,5 +1,6 @@
 """TREINO: a pagina de montagem e as acoes da mesa de treino (recomecar, voltar a um turno, guardar)."""
 import json
+import math
 
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
@@ -50,7 +51,7 @@ class PlayerMixin:
 def with_cards(setup):
     """As cartas citadas numa montagem, para a pagina desenhar."""
     ids = {item for side, zones in build.ZONES.items() for zone in zones for item in setup[side][zone]}
-    return {str(card.id): brief(card) for card in Card.objects.filter(id__in=ids)}
+    return {str(card.id): brief(card) for card in Card.every.filter(id__in=ids)}
 
 
 class TrainingView(View):
@@ -67,6 +68,9 @@ class TrainingView(View):
         elif saved_id:
             found = Situation.objects.filter(id=saved_id, owner=player, data=None).first()
             setup, name = (found.setup, found.name) if found else ({}, '')
+        elif (request.GET.get('carta') or '').isdigit():       # veio de Criar cartas: ela ja na mao, com os terrenos para jogar
+            card = Card.every.filter(id=int(request.GET['carta'][:9])).first()
+            setup = {'custom': True, 'lands': math.ceil(card.cmc), 'me': {'hand': [card.id]}} if card else {}
         setup = build.clean(setup)
         decks = list(build.training_decks().filter(ready__isnull=True).select_related('owner').order_by('name'))
         store = list(build.training_decks().filter(ready__isnull=False, is_valid=True).select_related('ready').order_by('ready__title'))

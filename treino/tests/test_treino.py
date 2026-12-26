@@ -120,7 +120,7 @@ class TrainingTests(Base):
 
     def test_montagem_estranha_nao_quebra(self):
         made = build.clean({'deck': 5, 'lands': 'x', 'me': {'hand': ['a', True, -3, 10 ** 12, self.bear.id], 'life': 'oi'}, 'them': [], 'level': 'zzz'})
-        self.assertEqual(made['me'], {'life': 40, 'hand': [self.bear.id], 'field': [], 'grave': [], 'exile': [], 'top': []})
+        self.assertEqual(made['me'], {'life': 40, 'hand': [self.bear.id], 'field': [], 'grave': [], 'exile': [], 'top': [], 'mix': []})
         self.assertEqual((made['lands'], made['level'], made['foe']), (0, 'bom', 'dummy'))
         with self.assertRaises(tables.TrainingError):
             build.create(self.me, {'deck': 'nada'})

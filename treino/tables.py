@@ -79,7 +79,7 @@ def open_copy(owner, data, setup, text, marks=()):
     decks, cards = column('players', 'deck_id'), column('objects', 'card_id')
     if Deck.objects.filter(id__in=[uuid.UUID(str(item)) for item in decks]).count() < len(decks):
         raise TrainingError('O deck dessa mesa foi apagado.')
-    if Card.objects.filter(id__in=cards).count() < len(cards):
+    if Card.every.filter(id__in=cards).count() < len(cards):
         raise TrainingError('Uma carta dessa mesa não existe mais no catálogo.')
     columns, rows = snap['game']
     row = dict(zip(columns, rows[0]))

@@ -1,6 +1,16 @@
 from django.db import models
 
 
+# "Colecao" das cartas inventadas na pagina Criar cartas (treino/cartas.py)
+INVENTED = 'xinv'
+
+
+class RealCards(models.Manager):
+    """So as cartas que existem: catalogo, buscas, decks, draft e laboratorio leem por aqui."""
+    def get_queryset(self):
+        return super().get_queryset().exclude(set_code=INVENTED)
+
+
 class Card(models.Model):
     RARITY_CHOICES = [
         ('common', 'Common'),
@@ -88,6 +98,9 @@ class Card(models.Model):
     def is_modal(self):
         """Retorna True se e MDFC (escolhe qual lado jogar)"""
         return self.layout == 'modal_dfc'
+
+    objects = RealCards()
+    every = models.Manager()       # com as inventadas: a mesa de treino e o replay
 
     class Meta:
         ordering = ['name']

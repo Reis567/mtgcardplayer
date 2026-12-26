@@ -496,7 +496,7 @@ def cached_cards(card_ids):
         _card_cache_at[0] = now
     missing = [card_id for card_id in set(card_ids) if card_id and card_id not in _card_cache]
     for start in range(0, len(missing), 400):
-        for card in Card.objects.filter(id__in=missing[start:start + 400]):
+        for card in Card.every.filter(id__in=missing[start:start + 400]):
             _card_cache[card.id] = card
     return _card_cache
 

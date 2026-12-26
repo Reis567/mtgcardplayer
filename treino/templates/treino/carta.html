@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{# TREINO: criar ou editar uma carta (treino/cartas.py, static/js/cartas.js) #}
+{% block title %}{% if editing %}Editar carta{% else %}Criar uma carta{% endif %} - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='inventions' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/cartas.css' %}">{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div><a class="btn btn-quiet btn-sm" href="{% url 'inventions' %}">{% icon 'arrow-left' %} Cartas criadas</a><h1>{% if editing %}Editar carta{% else %}Criar uma carta{% endif %}</h1></div></header>
+    <form class="cc" id="card" autocomplete="off" novalidate>
+        <div class="panel cc-form">
+            <div class="field cc-base"><label class="label" for="ccBase">Partir de uma carta que existe (opcional)</label>
+                <input class="input" id="ccBase" type="search" placeholder="Nome da carta, em inglês ou português"><div class="cc-found" id="ccFound" aria-live="polite" hidden></div></div>
+            <div class="cc-two">
+                <div class="field"><label class="label" for="ccName">Nome</label><input class="input" id="ccName" data-f="name" maxlength="60"></div>
+                <div class="field"><label class="label" for="ccCost">Custo</label><input class="input" id="ccCost" data-f="cost" maxlength="40" placeholder="Ex.: 2GG"><small>Número e as letras W branco, U azul, B preto, R vermelho, G verde, C incolor.</small></div>
+            </div>
+            <div class="field"><b class="label" id="ccTypes">Tipo</b><div class="cc-chips" role="group" aria-labelledby="ccTypes">{% for key, name in types %}<label><input type="checkbox" name="type" value="{{ key }}"><span>{{ name }}</span></label>{% endfor %}</div>
+                <label class="switch"><input type="checkbox" id="ccLegend"><span class="switch-track"></span><span>Lendária</span></label></div>
+            <div class="cc-two">
+                <div class="field"><label class="label" for="ccSub">Subtipo</label><input class="input" id="ccSub" data-f="subtypes" maxlength="60" placeholder="Ex.: Elf Warrior, Equipment"></div>
+                <div class="cc-nums">
+                    <div class="field" data-only="Creature"><label class="label" for="ccPow">Poder</label><input class="input num" id="ccPow" data-f="power" maxlength="4"></div>
+                    <div class="field" data-only="Creature"><label class="label" for="ccTou">Resistência</label><input class="input num" id="ccTou" data-f="toughness" maxlength="4"></div>
+                    <div class="field" data-only="Planeswalker"><label class="label" for="ccLoy">Lealdade</label><input class="input num" id="ccLoy" data-f="loyalty" maxlength="4"></div>
+                </div>
+            </div>
+            <div class="field"><label class="label" for="ccText">Texto</label><textarea class="input" id="ccText" data-f="text" rows="6" maxlength="1200"></textarea>
+                <small>Símbolos vão entre chaves: {T} vira, {G} mana verde. Pode ser em português. Em inglês, escrito como nas cartas, a mesa também reconhece efeitos como gerar mana.</small></div>
+            <div class="field"><b class="label">Arte</b><div class="cc-art"><label class="btn btn-sm">{% icon 'image' %} Escolher uma imagem<input type="file" id="ccFile" accept="image/*"></label><button type="button" class="btn btn-sm btn-quiet" id="ccNoArt" hidden>Tirar a arte</button></div></div>
+        </div>
+        <aside class="cc-side"><canvas id="ccCanvas" width="672" height="936" role="img" aria-label="Como a carta está ficando"></canvas>
+            <div class="cc-go"><button type="submit" class="btn btn-primary btn-lg" value="test">{% icon 'play' %} Guardar e testar</button><button type="submit" class="btn btn-ghost" value="keep">Só guardar</button></div></aside>
+    </form>
+    {{ data|json_script:"ccData" }}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/cartas.js' %}"></script>{% endblock %}

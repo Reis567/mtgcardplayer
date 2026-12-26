@@ -5,7 +5,8 @@ A montagem (`setup`), sempre passada por `clean`:
     level   nivel do bot                     foe_deck  id do deck do bot ('' = sorteado)
     first   'me' | 'foe' | 'any'             custom  False = partida comum, desde a mao inicial
     lands   terrenos do deck ja na mesa      fill    completar a mao ate 7
-    me      {life, hand, field, grave, exile, top}: listas de ids de carta, com repeticao
+    me      {life, hand, field, grave, exile, top, mix}: listas de ids de carta, com repeticao
+            (mix: embaralhadas no deck)
     them    {life, hand, field, grave}
 """
 import random
@@ -15,7 +16,7 @@ from django.db import transaction
 from .models import Training
 from .tables import TrainingError, mark_turn
 
-ZONES = {'me': ('hand', 'field', 'grave', 'exile', 'top'), 'them': ('hand', 'field', 'grave')}
+ZONES = {'me': ('hand', 'field', 'grave', 'exile', 'top', 'mix'), 'them': ('hand', 'field', 'grave')}
 PLACE = {'hand': 'hand', 'field': 'battlefield', 'grave': 'graveyard', 'exile': 'exile'}
 MOST = 40            # cartas por lado
 MAX_LANDS = 15
@@ -56,7 +57,7 @@ def clean(raw):
             left -= len(ids)
             asked.update(ids)
             out[side][zone] = ids
-    known = set(Card.objects.filter(id__in=asked).values_list('id', flat=True))
+    known = set(Card.every.filter(id__in=asked).values_list('id', flat=True))
     for side, zones in ZONES.items():
         for zone in zones:
             out[side][zone] = [item for item in out[side][zone] if item in known]
@@ -80,10 +81,10 @@ def dummy_profile():
 
 def _seat(game, gp, plan, commanders, library, rng, lands=0, fill=0):
     """Poe as cartas de um lado da mesa. Devolve os ids que ja estao no campo."""
-    from cards.models import Card
+    from cards.models import INVENTED, Card
     from game.models import GameObject
     from realtime.consumers import row_for
-    cards = Card.objects.in_bulk({item for zone in plan.values() if isinstance(zone, list) for item in zone})
+    cards = Card.every.in_bulk({item for zone in plan.values() if isinstance(zone, list) for item in zone})
     rng.shuffle(library)
     rows, waiting = [], list(commanders)
 
@@ -95,6 +96,8 @@ def _seat(game, gp, plan, commanders, library, rng, lands=0, fill=0):
 
     def pull(card):
         """A carta sai do deck se estiver nele (qualquer edicao); se nao, vem de fora."""
+        if card.set_code == INVENTED:
+            return card            # pode ter o nome de uma carta de verdade, com outro custo ou texto
         place = next((i for i, item in enumerate(library) if item.id == card.id), None)
         if place is None:
             place = next((i for i, item in enumerate(library) if item.name == card.name), None)
@@ -104,7 +107,7 @@ def _seat(game, gp, plan, commanders, library, rng, lands=0, fill=0):
     for zone in ('field', 'hand', 'grave', 'exile', 'top'):
         for spot, pk in enumerate(plan.get(zone) or []):
             card = cards[pk]
-            leader = next((item for item in waiting if item.name == card.name), None) if zone != 'top' else None
+            leader = next((item for item in waiting if item.name == card.name), None) if zone != 'top' and card.set_code != INVENTED else None
             if leader is not None:
                 waiting.remove(leader)
                 put(leader, PLACE[zone], spot, True)
@@ -112,6 +115,9 @@ def _seat(game, gp, plan, commanders, library, rng, lands=0, fill=0):
                 top.append(pull(card))
             else:
                 put(pull(card), PLACE[zone], spot)
+    if plan.get('mix'):
+        library.extend(cards[pk] for pk in plan['mix'])
+        rng.shuffle(library)
     for leader in waiting:
         put(leader, 'command', leader=True)
     for spot in range(lands):

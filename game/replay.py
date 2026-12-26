@@ -436,7 +436,7 @@ def replay_data(game, seats, rows):
     cards, card_names, card_rows = {}, {}, {}
     card_ids = sorted(card_ids)
     for start in range(0, len(card_ids), 400):
-        for card in Card.objects.filter(id__in=card_ids[start:start + 400]).values(
+        for card in Card.every.filter(id__in=card_ids[start:start + 400]).values(
                 'id', 'name', 'type_line', 'image_small', 'image_normal',
                 'back_face_name', 'back_face_image_small', 'back_face_image_normal'):
             entry = [card['name'], card['image_small'] or card['image_normal'] or '',

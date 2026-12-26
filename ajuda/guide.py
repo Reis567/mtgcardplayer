@@ -426,6 +426,12 @@ def dynamic_sections():
                 'Na página do deck, em [[Versões]]. A lista de antes de cada edição fica guardada sozinha, e dá para guardar a de agora com um nome.',
                 'Dá para ver o que mudou, voltar a uma lista antiga ou pôr as duas para jogar e comparar.',
             )),
+            block('Criar cartas', bullets(
+                'No menu [[Decks]], em Criar cartas. Comece do zero ou de uma carta que existe e mude nome, custo, tipo, texto e arte.',
+                '[[Guardar e testar]] abre a mesa de treino com a carta na sua mão e os terrenos para jogar. Lá também dá para embaralhar a carta no deck.',
+                'A carta criada só existe na mesa de treino. Ela não aparece nas buscas nem pode entrar num deck.',
+                'Todo o grupo vê e testa as cartas criadas; só quem criou edita ou apaga.',
+            )),
             block('Mesa de treino', bullets(
                 'No menu [[Decks]], em Mesa de treino. Aceita qualquer deck, até um que ainda não está completo.',
                 'Contra o [[Boneco]] ninguém reage: ele só recebe os ataques. Contra [[Um bot]] o jogo é de verdade.',

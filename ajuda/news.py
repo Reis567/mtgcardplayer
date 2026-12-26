@@ -16,6 +16,7 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
+        (NOVO, 'Criar cartas: invente uma carta, ou mude o custo e o texto de uma que existe, e teste na mesa de treino.', '/treino/cartas/'),
         (NOVO, 'Em que turno isso sai: escolha até quatro cartas do deck, um combo por exemplo, e veja quando elas costumam se juntar, contando os tutores.', '/laboratorio/em-que-turno/'),
         (NOVO, 'Versões do deck: cada edição guarda a lista de antes. Volte a qualquer uma ou ponha a antiga e a nova para jogar.', '/decks/'),
         (NOVO, 'Laboratório: ponha o seu deck contra os Commander de loja e veja em que nível ele está.', '/laboratorio/novo/prova/'),
