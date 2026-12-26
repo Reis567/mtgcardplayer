@@ -449,7 +449,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(triumph.effects[0].riders[1].amount, 3)
         self.assertEqual(triumph.effects[1].kind, 'remove')
         self.assertEqual(kinds(read('Diabolic Intent').effects), ['sacrifice', 'tutor'])
-        self.assertFalse(read('Toxic Deluge').playable)     # "pay X life": o bot nao escolhe esse X
+        self.assertEqual(kinds(read('Toxic Deluge').effects), ['deluge'])     # "pay X life": ele escolhe quanta vida (families.py)
 
     def test_topo_da_biblioteca_e_compra(self):
         self.assertEqual([(e.kind, e.how, e.amount) for e in read('Preordain').effects], [('scry', 'scry', 2), ('draw', '', 1)])
@@ -477,7 +477,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(sevinne.effects[0].target.exclude, ('instant', 'sorcery'))
         lands = read('Splendid Reclamation').effects[0]
         self.assertEqual((lands.amount, lands.to, lands.tapped, lands.target.types), (99, 'battlefield', True, ('land',)))
-        self.assertFalse(read('Life from the Loam').playable)   # Dredge e obrigatorio de ler
+        self.assertEqual(kinds(read('Life from the Loam').effects), ['regrow'])   # Dredge e escolha: ele nunca usa
         witness = read('Eternal Witness')
         self.assertEqual([(e.kind, e.optional) for e in witness.etb], [('regrow', True)])
         self.assertEqual(witness.unread, [])
@@ -504,7 +504,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual([(e.kind, e.who) for e in read('Fleshbag Marauder').etb], [('edict', 'each_player')])
         self.assertTrue(read('Plaguecrafter').unread)       # "Each player who can't discards a card": nao le
         self.assertFalse(read("Liliana's Triumph").playable)
-        self.assertFalse(read('Chaos Warp').playable)
+        self.assertEqual(kinds(read('Chaos Warp').effects[0].riders), ['warp'])
         self.assertEqual([(e.kind, e.how) for e in read('Prey Upon').effects], [('fight', 'fight')])
         self.assertEqual([(e.kind, e.how) for e in read('Rabid Bite').effects], [('fight', 'bite')])
 
@@ -1460,7 +1460,7 @@ class AbilityReadingTests(SimpleTestCase):
     def test_condicao_de_ativar(self):
         need = self.ability("Bonders' Enclave").need
         self.assertEqual((need[0].power_min, need[0].controller, need[1]), (4, 'you', 1))
-        odd = C.read('Estranha', 'Artifact', '{T}: Draw a card. Activate only if an opponent has more life than you.', '{2}', 2)
+        odd = C.read('Estranha', 'Artifact', '{T}: Draw a card. Activate only if an opponent has the initiative.', '{2}', 2)
         self.assertEqual(odd.abilities, ())           # condicao que ele nao sabe conferir: nao usa
 
     def test_efeito_na_propria_carta_sacrificada_nao_e_usado(self):

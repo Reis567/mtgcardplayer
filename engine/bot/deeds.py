@@ -5,10 +5,11 @@ O que so a pessoa pode escolher (a mao dela, o que ela sacrifica) vai para `todo
 """
 from dataclasses import replace
 
+from . import families as F
 from . import seats as S
 from .actor import BotActionFailed, actor_for_seat
 from .brains import HOLD, NEG, creature_value, creature_value_of_card, legal_targets, life_weight, perm_value, stats_value
-from .cards import _swap_x, card_matches
+from .cards import X_MARK, _swap_x, card_matches
 from .phrases import COUNT_MARK
 from .view import count_value, filter_match, library_cards, zone_cards
 
@@ -164,7 +165,7 @@ def want_color(view, gp):
     return max('WUBRG', key=lambda color: (text.count(color), color == 'G')) if text else 'C'
 
 
-class Deeds:
+class Deeds(F.Families):
     """Os aplicadores da rodada 6 (mistura de effects.Applier)."""
 
     def seats_for(self, view, who):
@@ -213,6 +214,9 @@ class Deeds:
     def do_wheel(self, effect, spell):
         view = self.view()
         from game.models import GameObject
+        if effect.amount < 0:              # Windfall: tantas quanto a maior mao descartada (a propria carta nao conta)
+            most = max([len([card for card in view.hand if card.id != str(self.self_id)])] + [other.hand_count for other in view.opponents()])
+            effect = replace(effect, amount=most)
         for seat in self.seats_for(view, 'each_player'):
             actor = self.actor if seat == self.seat else actor_for_seat(view.game, seat)
             if actor is None:
@@ -312,6 +316,8 @@ class Deeds:
             if spell:
                 self.parts.append('não havia quem receber o marcador')
             return
+        if effect.amount == X_MARK:
+            return                        # "enters with X counters" sem ter sido conjurada: X e 0
         kind, amount = effect.how, min(abs(effect.amount), MOST)
         if effect.amount < 0:
             perm = targets[0]
@@ -480,6 +486,14 @@ class Deeds:
             S.mark_fresh(self.game_id, self.seat, ids)
             if effect.tapped:
                 self.ok('bot_tap', {'object_ids': ids, 'tapped': True})
+        for source in options[1:max(1, effect.take)]:             # "up to two target creatures": copia as outras tambem
+            result = self.ok('copy_object', {'object_id': source.id, 'count': effect.amount})
+            more = [str(item) for item in result.get('token_ids') or result.get('created') or ()]
+            S.mark_fresh(self.game_id, self.seat, more)
+            ids = ids + more
+            self.show(source)
+            self.parts.append('criou uma ficha cópia de %s' % source.name)
+        source = options[0]
         self.last = ids
         self.show(source)
         self.parts.append('criou %s de %s' % ('uma ficha cópia' if effect.amount == 1 else '%d fichas cópia' % effect.amount, source.name))
@@ -737,6 +751,9 @@ def _do_later(applier, entry, game, GameObject, remove_perm):
 def value(brain, view, effect, spell=True):
     """Valor de um efeito da rodada 6 na escala de Brain.effect_value, ou None se o efeito nao e daqui."""
     from .effects import card_wish, regrow_options, value_of
+    found = F.value(brain, view, effect, spell)
+    if found is not None:
+        return found
     kind, me = effect.kind, view.me
     nothing = NEG if spell and not effect.optional else 0.0
     mine_turn = view.active_seat == me and view.phase == 'main1'
@@ -829,6 +846,8 @@ def value(brain, view, effect, spell=True):
         return -0.5 * each * token['count']
     if kind == 'pluck':
         return 1.6 if any(other.hand_count for other in view.opponents()) else nothing
+    if kind == 'wheel' and effect.amount < 0:            # Windfall: todos compram o tanto de quem descartou mais
+        effect = replace(effect, amount=max([len(view.hand) - (1 if spell else 0)] + [other.hand_count for other in view.opponents()]))
     if kind == 'wheel':
         gain = effect.amount - len(view.hand) + (1 if spell else 0)
         if view.my.library_count <= effect.amount + 2:
