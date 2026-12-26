@@ -30,6 +30,37 @@
     .lb-item-end { text-align: right; font-weight: 800; max-width: 46ch; line-height: 1.35; }
 
     .lb-live { transition: opacity .2s; }
+    .lb-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 40px; }
+    .lb-side { min-width: 0; }
+    .lb-side h2 { margin: 0; font-size: 1.05rem; line-height: 1.3; overflow-wrap: anywhere; }
+    .lb-side h2 small { display: block; color: var(--bone-2); font-size: .88rem; font-weight: 600; }
+    .lb-score { margin: 4px 0 8px; font-weight: 700; font-size: 1.05rem; }
+    .lb-score b { font-size: 3.2rem; font-weight: 800; line-height: 1; letter-spacing: -.02em; margin-right: 4px; }
+    .lb-score.is-empty { color: var(--bone-2); }
+    .lb-gauge { position: relative; height: 12px; border-radius: 6px; background: var(--ink-0); }
+    .lb-gauge i { display: block; height: 100%; border-radius: 6px; background: var(--brass); }
+    .lb-gauge span { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--bone); }
+    .lb-side ul { margin: 12px 0 0; padding: 0; list-style: none; color: var(--bone-2); font-size: .95rem; line-height: 1.6; }
+    .lb-side ul b { color: var(--bone); }
+    .lb-warnline { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+    .lb-warnline .icon { width: 24px; height: 24px; color: var(--brass); }
+    .lb-warnline p, .lb-trust { margin: 0; font-weight: 600; line-height: 1.5; max-width: 78ch; }
+    .lb-trust + .lb-trust, .lb-more + .lb-trust { margin-top: 10px; }
+    .lb-sidecards { margin-top: 18px; }
+    .lb-sidecards h3 span { color: var(--bone-2); font-weight: 600; margin-left: 6px; }
+    .lb-cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 18px 16px; margin-top: 12px; }
+    .lb-bigcard { margin: 0; min-width: 0; }
+    .lb-bigcard > button { display: block; width: 100%; padding: 0; border: 0; border-radius: 9px; background: var(--ink-3); cursor: zoom-in; overflow: hidden; }
+    .lb-bigcard > button span { display: grid; place-items: center; min-height: 180px; padding: 10px; font-weight: 700; color: var(--bone); }
+    .lb-bigcard img { display: block; width: 100%; height: auto; }
+    .lb-bigcard.is-none img { filter: grayscale(1) brightness(.6); }
+    .lb-bigcard figcaption { margin-top: 7px; font-size: .9rem; line-height: 1.35; }
+    .lb-bigcard figcaption small { display: block; color: var(--bone-2); font-weight: 600; }
+    .lb-bigcard figcaption .lb-badge { color: var(--brass); }
+    .lb-zoom { border: 0; padding: 0; background: none; max-width: 92vw; max-height: 96vh; }
+    .lb-zoom[open] { display: grid; gap: 12px; justify-items: center; }
+    .lb-zoom::backdrop { background: rgba(0, 0, 0, .82); }
+    .lb-zoom img { display: block; width: min(92vw, 440px); max-height: 82vh; object-fit: contain; border-radius: 18px; }
     .lb-head { display: grid; gap: 14px; }
     .lb-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-weight: 700; }
     .lb-progress .progress { flex: 1 1 200px; }

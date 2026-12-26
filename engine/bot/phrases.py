@@ -317,6 +317,8 @@ def each(text):
     if match:
         flt = group(match.group(1))
         return ('foe perms', flt, 0) if flt is not None and flt.controller == 'any' and not flt.combat else None
+    if text in ("spell you've cast this turn", 'spell you cast this turn'):
+        return ('spells', '', 0)
     if text == 'hits':                     # "for each creature destroyed this way" (families.follow)
         return getattr(_local, 'known', {}).get('hits')
     old = C._each_phrase(text)

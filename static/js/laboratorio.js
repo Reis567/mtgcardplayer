@@ -318,6 +318,18 @@
             if (target) showTip(target); else hideTip();
         });
     });
+    var zoom = document.getElementById('labZoom');
+    if (zoom && zoom.showModal) {
+        document.addEventListener('click', function (event) {
+            var card = event.target.closest('[data-big]');
+            if (card && card.dataset.big) {
+                var image = zoom.querySelector('img');
+                image.src = card.dataset.big;
+                image.alt = card.dataset.name;
+                zoom.showModal();
+            } else if (zoom.open && event.target.closest('#labZoom')) zoom.close();
+        });
+    }
     document.addEventListener('focusout', hideTip);
     window.addEventListener('scroll', hideTip, true);
 })();

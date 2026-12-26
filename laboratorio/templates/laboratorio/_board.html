@@ -1,0 +1,22 @@
+{# LABORATORIO: o placar das listas, no topo (comparar._board) #}
+<div class="lb-board" id="labBoard">
+    {% for row in r.board.rows %}
+    <div class="lb-side">
+        <h2>{{ row.name }}{% if r.version %} <small>{% if forloop.first %}a lista atual do deck{% else %}a lista de comparação{% endif %}</small>{% endif %}</h2>
+        {% if row.games %}
+        <p class="lb-score"><b>{{ row.wins }}</b> vitória{{ row.wins|pluralize }} em {{ row.games }} mesa{{ row.games|pluralize }}</p>
+        <div class="lb-gauge" role="img" aria-label="{{ row.rate_text }} de vitórias; o normal é {{ r.board.fair }}"><i style="width: {{ row.dot }}%"></i><span style="left: {{ r.board.fair_css }}%"></span></div>
+        {% else %}
+        <p class="lb-score is-empty">Nenhuma mesa terminada ainda</p>
+        {% endif %}
+        <ul>
+            {% if row.combos %}<li><b>{{ row.combos.0 }}</b> combo{{ row.combos.0|pluralize }} completo{{ row.combos.0|pluralize }}{% if row.combos.0 %}; o bot sabe fechar {{ row.combos.1 }}{% endif %}</li>{% endif %}
+            {% if row.closed %}<li>Fechou combo em <b>{{ row.closed }}</b> mesa{{ row.closed|pluralize }}</li>{% endif %}
+            {% if row.fell %}<li>Quando perde, a mesa acaba perto do turno <b>{{ row.fell }}</b></li>{% endif %}
+            {% if row.lands %}<li><b>{{ row.lands }}</b> terrenos em campo no turno 5, em média</li>{% endif %}
+        </ul>
+    </div>
+    {% endfor %}
+</div>
+<p class="lb-note">O risco em cada barra marca o normal desta mesa: {{ r.board.fair_words }} ({{ r.board.fair }}). Toda mesa é jogada uma vez com cada lista, com a mesma mão e os mesmos adversários.</p>
+{% if r.board.text %}<div class="lb-warnline">{% icon 'warning' %}<p>{{ r.board.text }}{% if r.board.how %} Das {{ r.board.lost }} derrotas: {% for item in r.board.how %}{{ item.count }} por {{ item.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p></div>{% endif %}

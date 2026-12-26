@@ -32,6 +32,8 @@ class Perm:
     toughness: int = 0
     keywords: frozenset = frozenset()
     fresh: bool = False       # entrou (ou trocou de dono) depois do comeco do turno de quem controla: enjoo de invocacao
+    quick: bool = False       # Thousand-Year Elixir: usa as habilidades sem esperar o turno seguinte
+    stays: bool = False       # peca de combo que fica em casa (turn.spare_pieces)
     locked: bool = False      # aura do tipo Pacifism presa nela
     attached_to: str = ''
     attachments: list = field(default_factory=list)
@@ -84,7 +86,7 @@ class Perm:
 
     @property
     def can_attack(self):
-        return (self.is_creature and not self.tapped and not self.locked and not self.has('defender')
+        return (self.is_creature and not self.stays and not self.tapped and not self.locked and not self.has('defender')
                 and (not self.fresh or self.has('haste')) and self.power > 0)
 
     @property
@@ -380,7 +382,9 @@ def read_table(game, me=None, cards=None):
     field_perms = [perm for perm in (make(obj) for obj in objects) if perm.seat is not None]
     link(field_perms, table_state.get('attach'))
     if me is not None:
+        from . import gadgets
         from .extras import lend
+        gadgets.share(field_perms, state, cards)      # antes: o Marvin tambem copia o que o caldeirao deu
         lend(field_perms)
     ctx = stats.context(
         table_state, game.turn_number, game.active_player_seat, life={seat: item.life for seat, item in seats.items()},
@@ -407,6 +411,8 @@ def read_table(game, me=None, cards=None):
             table.command.append(perm)
         else:
             table.graveyard.append(perm)
+    if me is not None:
+        gadgets.adjust(table)
     return table
 
 

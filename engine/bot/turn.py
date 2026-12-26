@@ -20,6 +20,8 @@ from dataclasses import replace
 from . import seats as S
 from . import fight
 from . import extras        # habilidades repetidas, emprestadas e sagas
+from . import gadgets       # Rings of Brighthearth, Converge
+from . import loops         # combos conhecidos
 from . import limits        # quem pode, quem tem de atacar e quanto custa
 from . import memory        # CEREBRO: o que e publico sobre os outros
 from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
@@ -272,6 +274,9 @@ class Turn:
     def main(self, next_stage):
         view = self.view()
         self.sweep_auras(view)
+        if loops.step(self, first_main=next_stage == 'combat'):
+            self.save(did=True)
+            return 'acted'
         if extras.step_hideaway(self):
             self.save(did=True)
             return 'acted'
@@ -409,6 +414,8 @@ class Turn:
                 info = card.info
                 if info.is_land or not info.playable or card.id in skipped or card.id not in objects:
                     continue
+                if info.multikick and capacity < info.cmc + max(2, limits.mana_of(info.multikick[0])):
+                    continue                  # sem pagar nem uma vez entraria sem nada
                 if card.zone == 'command' and not card.is_commander:
                     continue
                 tax = card.tax if card.zone == 'command' else 0
@@ -449,6 +456,9 @@ class Turn:
                         plays.append(Play('equip', perm, cost=len(plan_taps(preview)), taps=plan_taps(preview)))
         if not plays:
             return None
+        closing = loops.finisher(view, plays)      # a ultima peca de um combo passa na frente de tudo
+        if closing is not None:
+            return closing
         lands_in_hand = sum(1 for card in view.hand if card.info.is_land)
         notes = {'later': later, 'land_next': lands_in_hand - (0 if self.me.get('land') else 1) >= 1}
         play = self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity, notes=notes))
@@ -469,6 +479,9 @@ class Turn:
         data = {'card': info.name, 'image': card.image, 'card_id': card.id, 'paid': paid['cost'], 'sources': paid['taps']}
         if play.x:
             data['x'] = play.x
+        if info.converge:
+            info = replace(info, etb_counters=paid.get('colors') or 0)
+            card = replace(card, info=info)
         triggers.note_cast(self, card)                  # CEREBRO: "whenever you cast" / "an opponent casts"
         cast_note = ''
         if info.cast_effects:
@@ -514,6 +527,8 @@ class Turn:
             for _ in range(min(info.etb_counters, 20)):
                 self.actor.ok('add_counter', {'object_id': card.id, 'counter_type': '+1/+1'})
         parts, todo, marks = [], list(data.pop('cast_todo', ())), list(data.pop('cast_marks', ()))      # bot-cartas
+        if info.multikick:
+            self.kick(card, parts)
         cast_note = data.pop('cast_note', '')
         if info.x_value is not None and info.etb_counters:
             parts.append('entrou com %d marcador%s +1/+1' % (info.etb_counters, '' if info.etb_counters == 1 else 'es'))
@@ -597,7 +612,7 @@ class Turn:
                     if after_combat == ability.early and not (not after_combat and extras.instead_of_attack(self.brain, view, perm, ability)):
                         continue          # a mana e as criaturas do turno primeiro: habilidade so na segunda fase;
                         # bot-cartas: a que so vale ate o fim do turno (bonus, imbloqueavel), so antes do combate
-                    if ability.tap and (perm.tapped or (perm.is_creature and perm.fresh and not perm.has('haste'))):
+                    if ability.tap and (perm.tapped or (perm.is_creature and perm.fresh and not perm.quick and not perm.has('haste'))):
                         continue
                     if ability.life and life - ability.life < self.keep_life:
                         continue
@@ -681,6 +696,7 @@ class Turn:
         applier.self_id = '' if gone else perm.id
         applier.paid = next((item for item in spent if item.zone == 'battlefield'), perm if ability.sac else None)      # bot-cartas
         applier.run(ability.effects)
+        gadgets.copy_ability(self, ability, applier)
         text = '%s ativou %s (%s)' % (self.actor.nick, perm.name, cost)
         text += ': ' + ('; '.join(applier.parts) if applier.parts else ability.text.replace('~', perm.name))
         self.say(text, 'cast_spell', card=perm.name, image=perm.image, card_id=perm.id, ability=ability.cost_text,
@@ -704,7 +720,7 @@ class Turn:
     def stage_combat(self):
         triggers.phase(self, 'combat_begin')            # CEREBRO: "at the beginning of combat on your turn"
         view = self.view()
-        choice = self.brain.choose_attacks(view)
+        choice = self.brain.choose_attacks(self.spare_pieces(view))
         if not choice or not choice[1]:
             self.save(stage='main2')
             return None
@@ -718,6 +734,25 @@ class Turn:
             return None
         self.save(did=True)
         return fight.bot_attacks(self, view, target, attackers)
+
+    def kick(self, card, parts):
+        """Multikicker: paga o maximo que a mana deixa, um marcador por vez."""
+        price, kind = card.info.multikick
+        times = 0
+        while times < 10 and pay_cost(self.actor, self.game, price, card.name, self.keep_life, exclude=[card.id, *(self.me.get('reserved') or ())]):
+            times += 1
+        if times:
+            self.actor.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': card.id, 'type': kind, 'value': times}})
+            parts.append('pagou o reforço %d vez%s: %d marcador%s' % (times, '' if times == 1 else 'es', times, '' if times == 1 else 'es'))
+
+    def spare_pieces(self, view):
+        """As pecas de um combo quase pronto nao vao para o ataque (a nao ser que ataquem sem virar ou que sejam obrigadas)."""
+        kept = loops.pieces(view)
+        rules = limits.war(view) if kept else None
+        for perm in view.creatures(self.seat) if kept else ():
+            if perm.id in kept and not perm.has('vigilance') and not rules.must(perm):
+                perm.stays = True
+        return view
 
     def pay_to_attack(self, view, target, attackers):
         """Ghostly Prison e afins: paga a taxa por atacante. Sem mana para todos, ataca com menos."""
@@ -752,6 +787,7 @@ class Turn:
                 self.say('%s descartou %d carta%s (limite de 7 na mão): %s' % (
                     self.actor.nick, len(gone), '' if len(gone) == 1 else 's', ', '.join(card.name for card in gone)))
         self.save(stuck=[perm.id for perm in self.view().of(self.seat) if perm.tapped and perm.info.stays_tapped])     # bot-cartas
+        gadgets.untap_for_others(self)
         self.leave_open(view)                           # CEREBRO
         empty_pool(self.game.id, self.seat)
         self.actor.ok('next_turn', {})

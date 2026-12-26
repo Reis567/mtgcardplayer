@@ -15,6 +15,7 @@ import re
 from dataclasses import replace
 
 from . import cards as C
+from . import gadgets
 from . import phrases as P
 from . import seats as S
 from . import view as V
@@ -90,6 +91,8 @@ V._NEW_COUNTS.update({
 
 # ==================================================================== leitura
 _SMOOTH = (
+    (re.compile(r'^Target player creates '), 'Create '),
+    (re.compile(r'^Target player scries (\S+), then draws a card$'), r'Scry \1. Draw a card'),
     # "Until end of turn, creatures you control gain trample and get +X/+X, where X is ..."
     (re.compile(r'^Until end of turn, (creatures you control .+?), where X is (.+)$'), r'\1 until end of turn, where X is \2'),
     (re.compile(r'^Return target nonland permanent and all other permanents with the same name as that permanent to their owners\' hands$'),
@@ -429,6 +432,9 @@ _ALL_LANDS = re.compile(r'^Put all (?P<what>.+?) cards (?:from among them|reveal
 
 def grouped(sentences, position):
     """([Effect], quantas frases usou) das familias escritas em mais de uma frase, ou (None, 0)."""
+    found, used = gadgets.grouped(sentences, position)
+    if found:
+        return found, used
     first = sentences[position]
     rest = sentences[position + 1:]
     second, third, fourth = (rest + ['', '', ''])[:3]
@@ -1070,7 +1076,7 @@ def _owner(perm):
 
 
 # ==================================================================== aplicacao
-class Families:
+class Families(gadgets.Gadgets):
     """Aplicadores (mistura de deeds.Deeds, que e mistura de effects.Applier)."""
     hit = ()               # as permanentes que a ultima limpeza tirou, como estavam
 
@@ -1915,6 +1921,9 @@ def value(brain, view, effect, spell=True):
     from .effects import card_wish, need_met, own_matching, regrow_options, value_of
     kind, me = effect.kind, view.me
     nothing = NEG if spell and not effect.optional else 0.0
+    found = gadgets.value(brain, view, effect, spell)
+    if found is not None:
+        return found
     if effect.need and not need_met(view, effect.need) and kind in _OWN:
         return NEG if kind == 'gate' else 0.0
     if kind == 'left' or kind in ('warp', 'manifest', 'owner_draws', 'dues', 'namesakes', 'toll', 'reap'):

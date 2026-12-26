@@ -70,6 +70,8 @@ LIMITS = (
     'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra, a não ser que a carta obrigue). Busca sem revelar não '
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
     'é sua. Devolver à mão: só do cemitério dele.',
+    'Combos: o Bom e o Hard fecham os combos conhecidos (os da página de combos) só em mesa só de bots, como as do Laboratório. '
+    'Com gente na mesa eles não combam. Ficam de fora os combos que começam com carta na mão ou pedem uma condição que ele não confere.',
     'Olhar as cartas do topo e pegar, exilar até a permanente sair do campo, proliferar: ele faz. Quem ficou exilado assim volta '
     'na próxima ação de um bot, não na hora. Ao proliferar ele só mexe em marcador que com certeza ajuda. Oponente que '
     'descarta: se for você, a escolha é sua e aparece no registro.',

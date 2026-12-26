@@ -1414,6 +1414,8 @@ class Bom(Brain):
         if lands < 2 or lands > 5:
             return True
         if lands == 2:
+            if free and not ramp:             # de graca: dois terrenos so com o que se joga com dois terrenos
+                return sum(1 for card in cheap if card.info.cmc <= 2) < 2
             return not (cheap and (ramp or len(cheap) >= 2))
         if lands == 5:
             return not spells

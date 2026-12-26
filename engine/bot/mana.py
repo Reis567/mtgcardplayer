@@ -304,6 +304,11 @@ def prepare(actor, steps, inner=False):
     return names
 
 
+def colors_spent(plan):
+    """Quantas cores diferentes de mana este pagamento gastou (Converge)."""
+    return len({symbol for tap in plan['taps'] for symbol in str(tap.get('mana') or '') if symbol in 'WUBRG'})
+
+
 def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False):
     """Paga e joga a carta pelas acoes do Auto-Pay. Devolve o resumo do pagamento ou None se nao deu.
 
@@ -330,7 +335,7 @@ def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False):
     })
     if not (isinstance(done, dict) and done.get('success')):
         return None
-    return {'cost': plan['mana_used'], 'taps': prepared + [tap['name'] for tap in plan['taps']], 'face': preview['face']}
+    return {'cost': plan['mana_used'], 'taps': prepared + [tap['name'] for tap in plan['taps']], 'colors': colors_spent(plan), 'face': preview['face']}
 
 
 def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=(), inner=False):

@@ -264,7 +264,8 @@ def still_unread(info):
     if not info.unread or not info.is_permanent:
         return list(info.unread)
     done = _automatic(info.name, info.type_line, info.text)
-    return [line for line in info.unread if line not in done]
+    from .gadgets import handled
+    return [line for line in info.unread if line not in done and not handled(line)]
 
 
 # O que a carta PODE fazer e o bot simplesmente nao usa: ninguem precisa fazer nada na mesa

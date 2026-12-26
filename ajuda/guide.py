@@ -425,6 +425,7 @@ def dynamic_sections():
                 'No menu [[Decks]], em Laboratório. Os bots jogam as partidas e a página conta o resultado.',
                 'Em que turno isso sai: escolha até quatro cartas e veja a chance de ter todas na mão a cada turno, já com os tutores do deck.',
                 'Contra os decks de loja: o deck enfrenta até 12 Commander oficiais, para ver em que nível ele está.',
+                'O placar mostra o normal da mesa: com quatro jogadores, um deck na média ganha 1 em 4. Os bots Bom e Hard fecham os combos conhecidos do deck.',
             )),
             block('Versões do deck', bullets(
                 'Na página do deck, em [[Versões]]. A lista de antes de cada edição fica guardada sozinha, e dá para guardar a de agora com um nome.',

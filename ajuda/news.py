@@ -16,6 +16,8 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
+        (NOVO, 'Bots fecham combo nas partidas do Laboratório: usam os combos conhecidos do deck, buscam a peça que falta e não atacam com ela.', '/laboratorio/'),
+        (MELHOR, 'A página de um teste de troca começa pelo placar: vitórias de cada lista, o normal da mesa e quantos combos cada uma tem. As cartas que mudam aparecem grandes.', '/laboratorio/'),
         (NOVO, 'Melhorar o deck: o app diz o que mudaria, em ordem, e você marca o que quiser. Aplique, gere uma cópia ou teste antes.', '/medico/'),
         (MELHOR, 'A página Melhorar o deck ficou mais fácil: cartas grandes lado a lado, comparação em tela cheia, abas no topo e os botões sempre à vista.', '/medico/'),
         (CORRIGIDO, 'Bots respeitam Ghostly Prison, Propaganda, Vows, Crawlspace e Moat: pagam a taxa para atacar você, ou atacam outro.', ''),

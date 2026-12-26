@@ -1,0 +1,13 @@
+{# LABORATORIO: o quanto confiar, em poucas linhas; os nomes ficam no detalhe #}
+{% if r.doubt.why or r.weak_foes or deck_trust == 'low' %}
+<section class="panel lb-card" style="margin-top: 18px" id="labWeak">
+    <h3>Quanto confiar</h3>
+    {% if r.doubt.total and r.doubt.why %}<p class="lb-trust">Das {{ r.doubt.total }} cartas em teste, o bot joga <b>{{ r.doubt.ok }}</b> por inteiro{% if r.doubt.parts %}{% if r.doubt.nones %}, {% else %} e {% endif %}<b>{{ r.doubt.parts|length }}</b> em parte{% endif %}{% if r.doubt.nones %} e não joga <b>{{ r.doubt.nones|length }}</b>{% endif %}. Nas mãos de uma pessoa, as que ele joga pela metade podem valer mais.</p>
+    <details class="lb-more" data-keep="trust"><summary>Ver quais são</summary>
+        {% if r.doubt.nones %}<p class="lb-note"><b>Não joga:</b> {{ r.doubt.nones|join:", " }}.</p>{% endif %}
+        {% if r.doubt.parts %}<p class="lb-note"><b>Joga em parte:</b> {{ r.doubt.parts|join:", " }}.</p>{% endif %}
+    </details>{% endif %}
+    {% if deck_trust == 'low' and x.kind != 'matrix' %}<p class="lb-trust">O bot entende pouco deste deck: {% if r.board.any_combo %}ele fecha parte dos combos, mas muita carta ainda sai pela metade.{% else %}leia o resultado como teste de mana, curva e criaturas, não do plano do deck.{% endif %}</p>{% endif %}
+    {% if r.weak_foes %}<p class="lb-trust">O bot entende pouco de {{ r.weak_foes|join:", " }}: ganhar desses decks aqui diz menos do que parece.</p>{% endif %}
+</section>
+{% endif %}

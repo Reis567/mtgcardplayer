@@ -1592,6 +1592,12 @@ def fighters(view):
 
 def card_wish(view, card, to='hand'):
     """Quanto o bot quer esta carta agora (o que buscar, o que devolver do cemiterio)."""
+    from . import loops
+    extra = loops.wishes(view).get(card.name, 0.0) if to != 'graveyard' else 0.0       # fecha um combo do deck
+    return _card_wish(view, card, to) + extra
+
+
+def _card_wish(view, card, to):
     info = card.info
     lands = len(view.lands(view.me))
     if info.is_land:

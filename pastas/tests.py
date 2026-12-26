@@ -51,6 +51,7 @@ class SaveTests(FolderCase):
 
     def test_um_toque_vai_para_a_ultima_pasta_usada(self):
         first, second = self.folder(name='Um'), self.folder(name='Dois')
+        Folder.objects.filter(id=first.id).update(created_at=second.created_at - timedelta(seconds=1))      # o relogio do Windows empata
         self.assertEqual(self.post('guardar/', {'card': self.bolt.id}).json()['folder']['name'], 'Dois')
         self.post('guardar/', {'card': self.ring.id, 'folder': str(first.id)})
         self.assertEqual(self.post('guardar/', {'card': self.elf.id}).json()['folder']['name'], 'Um')

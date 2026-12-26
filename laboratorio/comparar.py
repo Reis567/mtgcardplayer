@@ -11,7 +11,7 @@ from cards.models import Card
 
 from . import numbers as N
 from . import pares as P
-from .lists import trust
+from .lists import _whole, how_bot, trust
 from .models import Experiment
 from .planos import FINAL, FOCUS_TOP, plan_for
 
@@ -71,8 +71,9 @@ def _and(names):
 
 def doubts(experiment):
     """Cartas em teste que o bot joga mal. A que ele nao joga anula o teste; a que joga em parte diminui a confianca."""
-    out = {'none': [], 'part': [], 'why': []}
-    for name, how, why in (experiment.plan.get('cards') or {}).values():
+    out = {'none': [], 'part': [], 'why': [], 'total': 0, 'parts': [], 'nones': []}
+    for name, how, why in noted(experiment).values():
+        out['total'] += how != 'land'
         # Numa lista grande contra outra, uma carta parada nao anula tudo: so na troca pequena
         if how == 'none' and len(experiment.plan.get('out', ())) <= 5 and experiment.kind != 'combo':
             out['none'].append(name)
@@ -80,7 +81,18 @@ def doubts(experiment):
             out['part'].append(name)
         if how in ('none', 'part'):
             out['why'].append([name, why, how])
+            out['nones' if how == 'none' else 'parts'].append(name.split(' // ')[0])
+    out['ok'] = out['total'] - len(out['why'])
     return out
+
+
+def noted(experiment):
+    """{id: [nome, como o bot joga, motivo]}. Num teste aberto vale o que o bot sabe hoje, nao o que sabia no pedido."""
+    notes = experiment.plan.get('cards') or {}
+    if not experiment.is_open or not notes:
+        return notes
+    cards = Card.objects.in_bulk([int(pk) for pk in notes])
+    return {pk: [note[0], *how_bot(cards[int(pk)])] if int(pk) in cards else note for pk, note in notes.items()}
 
 
 def _share(plan, changed):
@@ -99,7 +111,7 @@ def _versus(plan, found, changed):
 
 def _card_facts(experiment, plan, games):
     """Das cartas em teste: em quantas partidas vieram, quantas vezes foram jogadas e quantas ficaram presas."""
-    notes = experiment.plan.get('cards') or {}
+    notes = noted(experiment)
     facts = {}
     for game in games:
         for pk, (came, played, stuck) in (game.data.get('cards') or {}).items():
@@ -116,6 +128,62 @@ def _card_facts(experiment, plan, games):
 
 def _arms(experiment, plan, wins):
     return [rate_row(arm['name'], sum(wins[number].values()), len(wins[number])) for number, arm in enumerate(experiment.plan['arms'])]
+
+
+# ---------------------------------------------------------------- o placar e as derrotas
+def _board(experiment, plan, games, arms):
+    """O topo da pagina: vitorias de cada lista, o normal da mesa, por que perdeu e os combos de cada uma."""
+    fair, words = {Experiment.TABLE: (0.25, '1 em 4'), Experiment.TRIO: (1 / 3, '1 em 3')}.get(experiment.mode, (0.5, '1 em 2'))
+    rows, combos = [], _combo_counts(experiment)
+    for number, arm in enumerate(arms):
+        mine = [game for game in games if game.arm == number and game.data.get('end') not in ('falha', 'tempo')]
+        lost = [game.data for game in mine if game.result == 'loss']
+        lands = [data['lands'][4] for data in (game.data for game in mine) if len(data.get('lands') or ()) > 4]
+        rows.append({**arm, 'number': number, 'combos': combos[number] if number < len(combos) else None,
+                     'closed': sum(1 for game in mine if (game.data.get('combo') or [False])[0]),
+                     'fell': '%.0f' % (sum(data.get('turn') or 0 for data in lost) / len(lost)) if lost else '',
+                     'lands': ('%.1f' % (sum(lands) / len(lands))).replace('.', ',') if lands else ''})
+    base = [game for game in games if game.arm == 0]
+    lost = [game.data for game in games if game.result == 'loss']
+    how = Counter(data['how'] for data in lost if data.get('how'))
+    # So a lista de agora entra na conta contra o normal: as partidas das outras sao as mesmas mesas, nao contam em dobro
+    found = N.interval(arms[0]['wins'], arms[0]['games'], 4) if arms[0]['games'] else (0, 1)
+    text = ''
+    if len(base) >= 5 and found[1] < fair:
+        text = 'O deck perde mais do que o normal desta mesa com qualquer uma das listas. A troca de cartas não é o maior problema.' if all(
+            row['rate'] < fair for row in arms) else 'A lista de agora perde mais do que o normal desta mesa.'
+    elif len(base) >= 5 and not any(row['wins'] for row in arms):
+        text = 'Nenhuma vitória até aqui. Em %d mesas isso ainda pode ser azar: %s.' % (
+            arms[0]['games'], 'um deck normal passa em branco em %s das vezes' % pct((1 - fair) ** arms[0]['games']))
+    return {'rows': rows, 'fair': pct(fair), 'fair_css': css(fair), 'fair_words': words, 'text': text, 'tables': arms[0]['games'],
+            'how': [{'name': {'combate': 'dano de combate', 'comandante': 'dano de comandante', 'dano': 'dano fora de combate'}.get(name, name), 'count': count}
+                    for name, count in how.most_common(3)], 'lost': len(lost), 'any_combo': any(row['combos'] and row['combos'][0] for row in rows)}
+
+
+def _combo_counts(experiment):
+    """[(combos completos na lista, quantos deles o bot sabe fechar)] de cada lista da troca."""
+    from combos.data import has_combos
+    from engine.bot.loops import readable
+    if not has_combos():
+        return []
+    entry = experiment.lists['deck']
+    slots = [pk for pk, quantity in entry['cards'] for _ in range(quantity)]
+    leaders = [pk for pk in (entry['commander'], entry['partner']) if pk]
+    out, plans = [], [arm.get('swap') or {} for arm in experiment.plan['arms']]
+    oracles = dict(Card.objects.filter(pk__in=set(slots) | set(leaders) | {pk for swap in plans for pk in swap.values() if pk}).values_list('pk', 'oracle_id'))
+    for swap in plans:
+        cards = [swap.get(str(place), pk) for place, pk in enumerate(slots)] + leaders
+        found = _whole(frozenset(oracles[pk] for pk in cards if oracles.get(pk)))
+        out.append((len(found), sum(1 for combo in found if readable(combo, list(combo.cards.all())))))
+    return out
+
+
+def _sides(experiment, facts):
+    """As cartas que mudam, com a imagem e o que aconteceu com cada uma: as que so a lista de agora tem e as de cada opcao."""
+    known = {fact['pk']: fact for fact in facts}
+    pick = lambda pks: [known[str(pk)] for pk in pks if str(pk) in known]
+    out = experiment.plan.get('out') or []
+    return [{'name': arm['name'], 'cards': pick(pks)} for arm, pks in zip(experiment.plan['arms'], [out, *(experiment.plan.get('options') or [])]) if pks]
 
 
 # ---------------------------------------------------------------- Troca
@@ -157,7 +225,9 @@ def _swap(experiment, plan, games, final):
         else:
             say = 'flat', 'Não dá para dizer que alguma opção é melhor do que a lista de agora.%s' % (
                 ' %s ficou para trás.' % _and([row['name'] for row in worse]) if worse else '')
-    return {'arms': arms, 'versus': versus, 'say': {'kind': say[0], 'text': say[1]}, 'facts': _card_facts(experiment, plan, games), 'version': version,
+    facts = _card_facts(experiment, plan, games)
+    return {'arms': arms, 'versus': versus, 'say': {'kind': say[0], 'text': say[1]}, 'facts': facts, 'version': version,
+            'board': _board(experiment, plan, games, arms), 'sides': _sides(experiment, facts),
             'changed': changed, 'share': pct(_share(plan, changed)), 'top': plan.top, 'blocks': blocks, 'blocks_total': plan.blocks,
             'stopped_early': final and blocks < plan.blocks and not plan.undecided()}
 

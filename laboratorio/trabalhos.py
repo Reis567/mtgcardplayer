@@ -180,6 +180,13 @@ def copy_of(row, arm, block):
     return {'result': first['result'], 'data': {**first['data'], 'copied': True}, 'seconds': 0}
 
 
+def combos_closed(game_id):
+    """Os assentos que fecharam um combo nesta partida (engine/bot/loops.py)."""
+    from game.models import GameAction
+    rows = GameAction.objects.filter(game_id=game_id, action_type='manual', data__combo__isnull=False)
+    return set(rows.values_list('data__seat', flat=True)) - {None}
+
+
 def play_experiment_game(row, arm, block, lab):
     """Joga a partida (arm, block) no banco a parte e devolve os campos de ExperimentGame."""
     import time
@@ -233,11 +240,14 @@ def play_experiment_game(row, arm, block, lab):
         nicks = {gp.seat_position: gp.player.nickname for gp in players}
         life = {gp.seat_position: gp.is_alive for gp in players}
         story = tell(game.id, nicks, seat)
+        closed = combos_closed(game.id)
         if table['watch'] and not library.looked and not clock['tested'] & set(watch.objects) and not GameObject.objects.filter(
                 pk__in=clock['tested']).exclude(zone='library').exists():
             data['same'] = True             # nenhuma carta em teste foi vista: com outra no lugar dela, a mesma partida
     how = {place: fell.get(place) or fell.get(nicks[place]) or 'dano' for place in nicks if not life[place]}
     data['foes'] = foes
+    if closed:
+        data['combo'] = [seat in closed, sum(place != seat for place in closed)]        # [o deck fechou?, quantos adversarios fecharam]
     data['fell'] = {str(order[place]): cause for place, cause in how.items() if place != seat}
     if seat in how:
         data['how'] = how[seat]

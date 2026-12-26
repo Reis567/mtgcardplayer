@@ -95,6 +95,7 @@ class Filter:
     token: bool = None           # "creature token"
     commander: bool = None
     toughness_min: int = None
+    mana: bool = False           # "with a mana ability"
 
     def describe(self, many=False):
         """O grupo em portugues, para o registro e para os avisos: 'criatura', '2 artefatos ou criaturas'."""
@@ -339,6 +340,8 @@ ROLES = {
     'poison': 'burn', 'rebase': 'pump', 'predation': 'removal', 'legion': 'tokens', 'victimize': 'recursion', 'raise_all': 'recursion',
     'living_death': 'wipe', 'summons': 'tokens', 'piles': 'draw', 'sift': 'draw', 'excavate': 'draw', 'deal': 'draw', 'discard_or': 'other',
     'summon': 'recursion', 'impulse': 'draw', 'freebie': 'other', 'cascade': 'other',
+    # gadgets.py
+    'slip': 'other', 'awaken': 'other', 'wish': 'recursion', 'tinker': 'pump', 'purge': 'other', 'cauldron': 'other', 'presence': 'removal', 'obliterate': 'wipe',
 }
 # Magicas que so servem em resposta a algo. Enquanto o cerebro nao souber usar um destes tipos, a carta e lida
 # (info.effects, info.reactive) mas fica de fora (playable = False). bot-cerebro: acrescente o tipo aqui.
@@ -579,6 +582,8 @@ def card_matches(flt, info):
     if flt is None:
         return True
     types = set(info.types)
+    if flt.mana and not info.is_mana_source:
+        return False
     if flt.types and not (set(flt.types) & types):
         return False
     if any(word in types for word in flt.exclude):
@@ -1668,10 +1673,11 @@ class BotAbility:
     costs: tuple = ()      # Effects com cost=True: sacrificar outra, descartar, virar outra
     need: tuple = None     # "Activate only if you control ...": (Filter ou 'graveyard', minimo)
     early: bool = False    # so serve antes do combate (bonus ate o fim do turno)
+    less: tuple = None     # "costs {1} less to activate for each ...": (quanto, contagem); gadgets.adjust desconta na mesa
 
 
 _PAYABLE_PARTS = frozenset([A.MANA, A.TAP, A.LIFE, A.SAC_SELF, A.LOYALTY, A.EXILE_SELF, A.REMOVE_COUNTER])
-_EARLY_KINDS = frozenset(['animate', 'pump', 'boost', 'tap', 'protect'])
+_EARLY_KINDS = frozenset(['slip', 'awaken', 'animate', 'pump', 'boost', 'tap', 'protect'])
 _ONLY_IF = re.compile(r'^Activate only if (.+?)(?: and only as a sorcery)?$')
 _NEED_CONTROL = re.compile(r'^you control (?:an?|' + _NUM + r' or more) (.+)$', re.I)
 _NEED_GRAVE = re.compile(r'^there are ' + _NUM + r' or more cards in your graveyard$', re.I)
@@ -1706,6 +1712,8 @@ def _read_need(text):
     return None
 
 
+_KICKED = re.compile(r'^~ enters with an? (\S+) counter on it for each time it was kicked$')
+_CONVERGE = re.compile(r'^~ enters with a \+1/\+1 counter on it for each color of mana spent to cast it$')
 _CREW = re.compile(r'^Crew (\d+)$')
 
 
@@ -1731,7 +1739,8 @@ def usable_ability(ability):
             return None
     if len(costs) > 1:
         return None
-    sentences, need = [], None
+    from . import gadgets
+    sentences, need, less = [], None, None
     for sentence in _sentences(ability.effect_text):
         if any(pattern.fullmatch(sentence) for pattern, _ in AE.TIMING):
             continue
@@ -1741,6 +1750,10 @@ def usable_ability(ability):
             if need is None:
                 return None
             continue
+        off = gadgets.discount(sentence)
+        if off is not None:
+            less = off
+            continue
         sentences.append(sentence)
     if ability.conditional and need is None:
         return None          # condicao que nao e o "Activate only if" conferido aqui (need_met)
@@ -1749,7 +1762,7 @@ def usable_ability(ability):
         return None
     if any(touches_self(effect) for effect in effects) and any(part.kind in (A.SAC_SELF, A.EXILE_SELF) for part in ability.parts):
         return None          # a permanente ja saiu do campo ao pagar: o efeito nela nao teria onde cair
-    made = {'mana': '', 'tap': False, 'life': 0, 'sac': False, 'loyalty': 0, 'costs': tuple(costs), 'need': need,
+    made = {'mana': '', 'tap': False, 'life': 0, 'sac': False, 'loyalty': 0, 'costs': tuple(costs), 'need': need, 'less': less,
             'early': any(effect.kind in _EARLY_KINDS for effect in effects)}
     for part in ability.parts:
         if part.kind == A.MANA:
@@ -1882,6 +1895,8 @@ class CardInfo:
     anthem_keywords: tuple = ()
     sac_fetch: Effect = None             # "{T}, Sacrifice ~: Search your library for a basic land..." (Evolving Wilds)
     sac_fetch_life: int = 0              # vida paga para isso (Verdant Catacombs)
+    multikick: tuple = ()                # Everflowing Chalice: (custo de cada vez, marcador): turn.kick paga quantas der
+    converge: bool = False               # "a +1/+1 counter for each color of mana spent": turn.execute conta as cores pagas
     x_count: int = 0                     # quantos {X} no custo (0 = sem X)
     x_value: int = None                  # X ja escolhido (copia feita por with_x)
     loyalty: int = 0                     # lealdade impressa do planeswalker
@@ -2428,6 +2443,14 @@ def _read_permanent(info, lines, keywords, roles):
         match = _ENTERS_COUNTERS.match(bare)
         if match and number(match.group(1)):
             info.etb_counters = number(match.group(1))
+            continue
+        match = _KICKED.match(bare)
+        price = re.search(r'Multikicker ((?:\{[^}]+\})+)', '\n'.join(lines)) if match else None
+        if price:
+            info.multikick = (price.group(1), match.group(1))
+            continue
+        if _CONVERGE.match(bare):
+            info.converge = True
             continue
         match = _ENTERS_COUNTED.match(bare)
         if match:

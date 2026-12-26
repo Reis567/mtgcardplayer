@@ -6,6 +6,7 @@ lista = {'deck': uuid, 'name', 'owner': apelido, 'commander': id, 'partner': id|
 """
 import uuid
 from collections import Counter
+from functools import lru_cache
 
 from cards.models import Card
 
@@ -119,8 +120,27 @@ def sandbox_rows(entries, orders=None):
                     partner_commander=cards.get(entry['partner']), color_identity=entry['identity'], is_valid=True)
         decks.append(deck)
         rows += [DeckCard(deck=deck, card=cards[pk], quantity=quantity) for pk, quantity in copies if pk in cards]
+    combos = combo_rows(cards, decks, rows)
     lands = {pk for pk, card in cards.items() if 'Land' in (card.type_line or '').split(' // ')[0]}
-    return [(PlayerProfile, [owner]), (Card, list(cards.values())), (Deck, decks), (DeckCard, rows)], [deck.pk for deck in decks], lands
+    return [(PlayerProfile, [owner]), (Card, list(cards.values())), (Deck, decks), (DeckCard, rows)] + combos, [deck.pk for deck in decks], lands
+
+
+def combo_rows(cards, decks, rows):
+    """Os combos inteiros dentro de cada lista, para o bot fechar durante a partida (engine/bot/loops.py)."""
+    from combos.models import Combo, ComboCard
+    have = {deck.pk: {card.oracle_id for card in (deck.commander, deck.partner_commander) if card} for deck in decks}
+    for row in rows:
+        have[row.deck_id].add(row.card.oracle_id)
+    found = {}
+    for oracles in {frozenset(items - {None}) for items in have.values()}:
+        found.update((combo.pk, combo) for combo in _whole(oracles))
+    return [(Combo, list(found.values())), (ComboCard, [piece for combo in found.values() for piece in combo.cards.all()])] if found else []
+
+
+@lru_cache(maxsize=64)
+def _whole(oracles):
+    from engine.bot.loops import whole
+    return tuple(whole(oracles))
 
 
 def changes(before, after):

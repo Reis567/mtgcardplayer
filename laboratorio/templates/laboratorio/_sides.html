@@ -1,0 +1,19 @@
+{# LABORATORIO: as cartas que mudam entre as listas, com a imagem e o que aconteceu com cada uma #}
+{% for side in r.sides %}
+<section class="panel lb-card lb-sidecards" {% if forloop.first %}id="labFacts"{% endif %}>
+    <h3>{% if forloop.first %}Só na {{ side.name|lower }}{% elif r.version %}Só em "{{ side.name }}"{% else %}Entram: {{ side.name }}{% endif %} <span>{{ side.cards|length }} carta{{ side.cards|length|pluralize }}</span></h3>
+    <div class="lb-cardgrid">
+        {% for card in side.cards %}
+        <figure class="lb-bigcard{% if card.bot == 'none' %} is-none{% endif %}">
+            <button type="button" data-big="{{ card.image }}" data-name="{{ card.name }}" aria-label="Ver {{ card.name }} grande">{% if card.image %}<img src="{{ card.image }}" alt="{{ card.name }}" loading="lazy" width="146" height="204">{% else %}<span>{{ card.name }}</span>{% endif %}</button>
+            <figcaption>
+                {% if card.came %}<b>Jogada {{ card.played }} de {{ card.seen }}</b>{% if card.stuck %}<small>Ficou presa {{ card.stuck }} vez{{ card.stuck|pluralize:"es" }}</small>{% endif %}{% else %}<b>Ainda não veio</b>{% endif %}
+                {% if card.bot == 'none' %}<small class="lb-badge">O bot não joga</small>{% elif card.bot == 'part' %}<small class="lb-badge">O bot joga em parte</small>{% endif %}
+                <button type="button" class="btn btn-ghost btn-sm" data-pasta-card="{{ card.pk }}" hidden></button>
+            </figcaption>
+        </figure>
+        {% endfor %}
+    </div>
+</section>
+{% endfor %}
+{% if r.sides %}<p class="lb-note">Toque na carta para ver grande. "Jogada 2 de 3": veio três vezes e foi jogada duas. Presa: três turnos ou mais na mão sem ser jogada.</p>{% endif %}

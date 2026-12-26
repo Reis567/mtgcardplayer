@@ -1,5 +1,6 @@
 {# LABORATORIO: resultado das comparacoes (comparar.py) #}
 <section class="panel lb-head" id="labStatus">
+    {% if r.board %}{% include 'laboratorio/_board.html' %}{% endif %}
     {% include 'laboratorio/_status.html' %}
     {% if r.played %}
     <div class="lb-say is-{{ r.say.kind }}" id="labSay">{% if r.say.kind == 'good' %}{% icon 'check-circle' %}{% elif r.say.kind == 'bad' %}{% icon 'x-circle' %}{% elif r.say.kind == 'wait' %}{% icon 'hourglass' %}{% else %}{% icon 'equals' %}{% endif %}<p>{{ r.say.text }}</p></div>
@@ -8,16 +9,9 @@
     {% if r.broken %}<p class="lb-note">{{ r.broken }} partida{{ r.broken|pluralize }} não chegou ao fim (tempo ou erro) e ficou fora da conta.</p>{% endif %}
 </section>
 
-{% if r.doubt.why or r.weak_foes or deck_trust == 'low' %}
-<section class="panel lb-card" style="margin-top: 18px" id="labWeak">
-    <h3>Quanto confiar</h3>
-    {% for name, why, how in r.doubt.why %}<div class="lb-doubt">{% icon 'warning' %}<span><b>{{ name }}</b> {% if how == 'none' %}o bot não joga: {{ why }}. O teste não mede o que ela faz com você.{% else %}é jogada só em parte pelo bot. O valor real dela pode ser maior.{% endif %}</span></div>{% endfor %}
-    {% if deck_trust == 'low' and x.kind != 'matrix' %}<div class="lb-doubt">{% icon 'warning' %}<span>O bot entende pouco deste deck: leia o resultado como teste de mana, curva e criaturas, não do plano do deck.</span></div>{% endif %}
-    {% if r.weak_foes %}<div class="lb-doubt">{% icon 'warning' %}<span>O bot entende pouco de {{ r.weak_foes|join:", " }}: ganhar desses decks aqui diz menos do que parece.</span></div>{% endif %}
-</section>
-{% endif %}
-
 {% include 'laboratorio/_levar.html' %}
+{% if r.board %}{% include 'laboratorio/_sides.html' %}{% endif %}
+{% include 'laboratorio/_trust.html' %}
 {% if r.played %}
 {% if x.kind == 'swap' %}
 <section class="panel lb-card" style="margin-top: 18px" id="labVersus">
@@ -27,10 +21,8 @@
     <div class="lb-line"><div class="lb-name">{{ row.name }}<small>{% if row.verdict == 'above' %}Ganha mais{% elif row.verdict == 'below' %}Ganha menos{% elif row.flat %}Joga igual{% else %}Sem conclusão{% endif %}</small></div>{% include 'laboratorio/_diff.html' with b=row %}<div class="lb-value">{{ row.text }} pontos<small>de {{ row.low_text }} a {{ row.high_text }}</small></div></div>
     {% endfor %}
     <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>−50</span><span>igual</span><span>+50</span></div><span></span></div>
-    {% for row in r.versus %}<p class="lb-note">{% if r.versus|length > 1 %}<b>{{ row.name }}</b>: das{% else %}Das{% endif %} {{ row.blocks }} partidas jogadas com as duas listas, a nova virou {{ row.plus }} a favor e {{ row.minus }} contra; nas outras {{ row.same }} deu na mesma. No deck todo, a diferença é de {{ row.deck_text }} pontos (de {{ row.deck_low }} a {{ row.deck_high }}).</p>{% endfor %}
+    {% for row in r.versus %}<p class="lb-note">{% if r.versus|length > 1 %}<b>{{ row.name }}</b>: das{% else %}Das{% endif %} {{ row.blocks }} partidas jogadas com as duas listas, {% if r.version %}{{ row.name }}{% else %}a nova{% endif %} virou {{ row.plus }} a favor e {{ row.minus }} contra; nas outras {{ row.same }} deu na mesma. No deck todo, a diferença é de {{ row.deck_text }} pontos (de {{ row.deck_low }} a {{ row.deck_high }}).</p>{% endfor %}
 </section>
-{% include 'laboratorio/_arms.html' %}
-{% include 'laboratorio/_facts.html' %}
 
 {% elif x.kind == 'amount' %}
 <section class="panel lb-card" style="margin-top: 18px" id="labAmount">
