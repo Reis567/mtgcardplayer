@@ -583,7 +583,7 @@ class DeckPlanTests(CatalogCase):
 
     def test_terrenos_seguem_a_media_dos_decks_do_comandante(self):
         low, high = deckplan.LANDS_RANGE_TRUSTED
-        for decks, average, expected in ((47765, 31, 31), (47765, 36, 36), (47765, 12, low), (47765, 60, high),
+        for decks, average, expected in ((47765, 31, 33), (47765, 36, 37), (47765, 39, 39), (47765, 12, low), (47765, 60, high),
                                          (300, 28, deckplan.LANDS_RANGE[0]), (300, 60, deckplan.LANDS_RANGE[1])):
             plan = self.plan("Atraxa, Praetors' Voice")
             plan.shown_decks = decks
@@ -720,7 +720,7 @@ class DeckPlanTests(CatalogCase):
         self.assertGreater(usual['ramp'], 3)
         self.assertTrue(all(isinstance(amount, int) for amount in usual.values()))
         summary = self.plan("Atraxa, Praetors' Voice").summary()
-        self.assertEqual(summary['lands'], 36)
+        self.assertEqual(summary['lands'], deckplan.LANDS_GOOD)
         for role, default in deckplan.ROLE_FLOORS.items():
             self.assertLessEqual(summary['floors'][role], default)
             self.assertGreaterEqual(summary['floors'][role], deckplan.ROLE_FLOORS_SOFT[role])

@@ -49,6 +49,9 @@ RAMP_CEILING_MAX = 16
 # Cartas de custo 6 ou mais: acima disto a mao trava no comeco (os dragoes e anjos mais usados sao os caros)
 TOP_END = 6
 TOP_END_MAX = 7
+# Medido em 216 mesas pareadas contra decks de loja (24 comandantes), com LANDS_MORE: 88 vitorias contra 75.
+# ...e abaixo disto o deck monta a mesa e nao tem o que a decida (menos em mesa de nivel 4 ou mais, que fecha com combo)
+TOP_END_MIN = 7
 # Jogadas de custo 2 ou menos: abaixo disto os primeiros turnos passam em branco
 EARLY_MIN = 18
 # A unica limpeza que o piso poe num deck cujas listas nao usam nenhuma tem de ser
@@ -70,6 +73,9 @@ LANDS_DEFAULT = 36
 LANDS_RANGE = (33, 40)
 LANDS_RANGE_TRUSTED = (30, 42)
 LANDS_TRUST_DECKS = 1000
+# Terrenos alem da media dos decks do comandante, sem passar de LANDS_GOOD por causa disso
+LANDS_MORE = 2
+LANDS_GOOD = 37
 # Terreno que quase ninguem usa com aquele comandante nao entra so para completar
 LAND_MIN_USE = 0.05
 # Folga por custo sobre a curva media dos decks do comandante. Aperta nos custos
@@ -358,13 +364,17 @@ class Plan:
         return role_floors(self, spells, spell_total)
 
     def lands(self):
-        """Quantos terrenos a lista pronta leva: a media dos decks do comandante, dentro da faixa aceita."""
+        """Quantos terrenos a lista pronta leva: a media dos decks do comandante e mais LANDS_MORE, dentro da faixa aceita."""
         types = (self.data or {}).get('types') or {}
         total = types.get('land') or LANDS_DEFAULT
         if (self.merged.get('cmc') or 0) >= 6 and not types.get('land'):
             total += 1
         low, high = lands_range(self)
-        return max(low, min(total, high))
+        return max(low, min(total if self.fast_table() or not types.get('land') else max(total, min(total + LANDS_MORE, LANDS_GOOD)), high))
+
+    def fast_table(self):
+        """Mesa de nivel 4 ou mais: listas enxutas, que vencem por combo."""
+        return bool(self.level and self.level['id'] >= 4)
 
     def _spells(self):
         spells = [{'record': record, 'use': use, 'tag': tag} for record, use, _, _, tag in self.pool()

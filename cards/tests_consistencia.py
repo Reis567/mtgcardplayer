@@ -43,6 +43,22 @@ class BalanceTests(SimpleTestCase):
         made.balance()
         self.assertEqual(made.roles['draw'], 9)
 
+    def top(self, level):
+        inside = [item('grande%d' % n, 7, 0.3) for n in range(2)] + [item('medio%d' % n, 3, 0.2 + n / 1000) for n in range(30)]
+        made = self.builder(inside, [item('decide%d' % n, 6, 0.2) for n in range(10)] + [item('rara%d' % n, 8, 0.01) for n in range(5)])
+        made.plan.fast_table = lambda: level >= 4
+        made.ensure_top()
+        return made
+
+    def test_garante_cartas_que_decidem(self):
+        made = self.top(3)
+        self.assertEqual((made.top_end(), len(made.items)), (deckplan.TOP_END_MIN, 32))
+        self.assertNotIn(hash('medio0'), made.picked)         # sai a menos jogada
+        self.assertNotIn(hash('rara0'), made.picked)          # carta cara que ninguem joga nao entra
+
+    def test_mesa_rapida_continua_enxuta(self):
+        self.assertEqual(self.top(4).top_end(), 2)
+
     def test_garante_jogada_cedo(self):
         inside = [item('medio%d' % n, 4, 0.3) for n in range(30)]
         made = self.builder(inside, [item('cedo%d' % n, 2, 0.2) for n in range(30)])

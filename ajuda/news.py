@@ -17,6 +17,7 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
         (NOVO, 'Bots usam o motor de mais comandantes: ninjas da Yuriko entram no lugar de quem passou sem bloqueio, Kaalia põe o dragão da mão já atacando, Light-Paws busca auras, Magda junta tesouros e Korvold sacrifica para comprar.', ''),
+        (MELHOR, 'Montar deck automático: até dois terrenos a mais e mais cartas grandes que decidem a partida. Nos testes contra decks de loja, os comandantes pouco usados foram de 16 para 25 vitórias em 96 mesas.', '/decks/'),
         (MELHOR, 'Bots contam o que o ataque dispara na hora de decidir se atacam.', ''),
         (NOVO, 'Bots usam cartas que valem mais de uma vez: Isshin e Panharmonicon repetem gatilhos, Aurelia e Karlach atacam de novo, Doubling Season e Mondrak dobram fichas e marcadores.', ''),
         (NOVO, 'Bots jogam do cemitério e do topo do deck: Muldrotha, Karador, Crucible of Worlds, Courser of Kruphix, Mystic Forge e as mágicas com Flashback.', ''),

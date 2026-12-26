@@ -318,6 +318,7 @@ class Builder:
         self.drop_orphans()
         self.ensure_wins()
         self.balance()
+        self.ensure_top()
         self.break_combos()
         self.fit_total()
 
@@ -397,6 +398,24 @@ class Builder:
                     break
                 self.drop(out)
                 self.take(new, force=True)
+
+    def ensure_top(self):
+        """Cartas de custo alto que decidem: criatura grande ou forma de vencer, das que os decks do comandante jogam."""
+        if self.part or self.plan.fast_table():
+            return
+        for _ in range(MAX_SWAPS):
+            if self.top_end() >= deckplan.TOP_END_MIN:
+                return
+            support = self.support()
+            new = next((item for item in self.candidates() if item['record'][S.R_CMC] >= deckplan.TOP_END and (item['use'] or 0) >= 0.05
+                        and (item['record'][S.R_FLAGS] & S.F_CREATURE or self.wins(item['record']))
+                        and not self.lacking(item['record'], support) and self.gc_fits(item['record'])), None)
+            out = next((item for item in self.loose() if item['record'][S.R_CMC] <= 4 and self.score(item) < SURE_USE
+                        and not self.wins(item['record']) and self.spare(item)), None)
+            if new is None or out is None:
+                return
+            self.drop(out)
+            self.take(new, force=True)
 
     def break_combos(self):
         if 'combo' not in self.plan.avoid:
