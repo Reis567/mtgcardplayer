@@ -1,6 +1,7 @@
 """LABORATORIO: a fila, o banco a parte e o trabalhador."""
 from datetime import timedelta
 from unittest import mock
+import itertools
 import uuid
 
 from django.db import connections
@@ -70,9 +71,12 @@ class FilaTests(FilaBase):
         jobs.enqueue('p', {'who': 'ana1'}, owner=self.ana)
         jobs.enqueue('p', {'who': 'ana2'}, owner=self.ana)
         jobs.enqueue('p', {'who': 'beto'}, owner=self.beto)
-        W.Worker().run_one()
-        jobs.enqueue('p', {'who': 'torneio'}, priority=10)
-        self.drain()
+        # o relogio do Windows repete o mesmo horario em partes instantaneas: aqui ele anda um segundo por consulta
+        start, tick = W.timezone.now(), itertools.count(1)
+        with mock.patch.object(W.timezone, 'now', side_effect=lambda: start + timedelta(seconds=next(tick))):
+            W.Worker().run_one()
+            jobs.enqueue('p', {'who': 'torneio'}, priority=10)
+            self.drain()
         self.assertEqual(order[0], 'ana1')
         self.assertEqual(order[1:4], ['torneio'] * 3)
         self.assertEqual(order[4:9], ['beto', 'ana1', 'beto', 'ana1', 'beto'])     # reveza, e o ana2 espera o ana1
