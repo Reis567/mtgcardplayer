@@ -1,0 +1,23 @@
+/* TREINO: painel dentro da mesa (game.html nao carrega app.css) */
+.tm { position: fixed; inset: 0; z-index: 2600; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .66); }
+.tm-box { width: min(440px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px; border: 2px solid #3a3e49; border-radius: 16px; background: #1b1d23; color: #f2f3f5; font-family: inherit; }
+.tm.is-busy .tm-box { opacity: .6; pointer-events: none; }
+.tm header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.tm h3 { margin: 0; font-size: 1.2rem; }
+.tm h4 { margin: 18px 0 8px; font-size: .95rem; }
+.tm button, .tm input { font: inherit; color: inherit; }
+.tm header button { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+.tm header button:hover { background: #2b2e37; }
+.tm-act { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin-top: 8px; padding: 12px; border: 2px solid #3a3e49; border-radius: 12px; background: #24262d; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.tm-act:hover { background: #2f323b; }
+.tm-act .icon { flex: none; width: 22px; height: 22px; color: #ffc83d; }
+.tm-act small { display: block; color: #b9bdc7; font-size: .86rem; }
+.tm-turns { display: flex; flex-wrap: wrap; gap: 8px; }
+.tm-turns span { color: #b9bdc7; font-size: .9rem; }
+.tm-turns button, .tm-keep button { min-width: 44px; min-height: 44px; padding: 0 12px; border: 2px solid #3a3e49; border-radius: 10px; background: #24262d; font-weight: 700; cursor: pointer; }
+.tm-turns button:hover { border-color: #ffc83d; }
+.tm-keep { display: flex; gap: 8px; }
+.tm-keep input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 2px solid #3a3e49; border-radius: 10px; background: #111216; }
+.tm-keep button { background: #ffc83d; border-color: #ffc83d; color: #111216; }
+.tm [data-say] { margin: 10px 0 0; color: #ff9b8c; font-size: .9rem; }
+.tm :focus-visible { outline: 3px solid #ffc83d; outline-offset: 2px; }

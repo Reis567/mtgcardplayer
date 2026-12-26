@@ -16,7 +16,7 @@
                 </div>
             </details>
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'decks' or active_page == 'ready' or active_page == 'builder' or active_page == 'manabase' or active_page == 'draft_decks' or active_page == 'handtest' or active_page == 'deck_doctor' or active_page == 'lab' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'decks' or active_page == 'ready' or active_page == 'builder' or active_page == 'manabase' or active_page == 'draft_decks' or active_page == 'handtest' or active_page == 'deck_doctor' or active_page == 'lab' or active_page == 'training' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel menu-wide">
                     <div class="menu-group">
                         <div class="menu-label">Ter e montar</div>
@@ -28,6 +28,7 @@
                     </div>
                     <div class="menu-group">
                         <div class="menu-label">Testar e melhorar</div>
+                        <a href="{% url 'treino' %}" class="menu-item {% if active_page == 'training' %}is-active{% endif %}"{% if active_page == 'training' %} aria-current="page"{% endif %}>{% icon 'target' %}<span>Mesa de treino<small>Monte uma situação e volte turnos</small></span></a>
                         <a href="/decks/teste-de-mao/" class="menu-item {% if active_page == 'handtest' %}is-active{% endif %}"{% if active_page == 'handtest' %} aria-current="page"{% endif %}>{% icon 'hand' %}<span>Teste de mão<small>Mãos iniciais e mulligan</small></span></a>
                         <a href="/medico/" class="menu-item {% if active_page == 'deck_doctor' %}is-active{% endif %}"{% if active_page == 'deck_doctor' %} aria-current="page"{% endif %}>{% icon 'heartbeat' %}<span>Médico do deck<small>O que falta e o que trocar</small></span></a>
                         <a href="/laboratorio/" class="menu-item {% if active_page == 'lab' %}is-active{% endif %}"{% if active_page == 'lab' %} aria-current="page"{% endif %}>{% icon 'flask' %}<span>Laboratório<small>O deck joga sozinho contra os do grupo</small></span></a>

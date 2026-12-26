@@ -2235,6 +2235,7 @@
     <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
+    {% if game.treino %}<link rel="stylesheet" href="{% asset 'css/treino-mesa.css' %}">{% endif %}
 </head>
 <body{% if game.is_limited %} class="is-limited"{% endif %}>
     <div id="loadingOverlay" class="loading-overlay">
@@ -2295,6 +2296,7 @@
                 <b class="connection-ping" id="connectionPing"></b>
             </div>
             <div class="game-controls">
+                {% if game.treino %}<button onclick="TREINO.open()" id="trainBtn" title="Recomeçar, voltar a um turno ou guardar esta mesa">{% icon 'target' %}<span>Treino</span></button>{% endif %}
                 <button onclick="drawCard()" title="Comprar carta (D)">{% icon 'cards' %}<span>Comprar</span></button>
                 <button onclick="nextTurn()" class="primary" title="Passar o turno (P)">{% icon 'skip-forward' %}<span>Passar turno</span></button>
                 <button class="hd-icon" id="undoBtn" onclick="undoLast()" title="Desfazer a última jogada (Ctrl+Z)" disabled>{% icon 'arrow-counter-clockwise' %}</button>
@@ -12552,6 +12554,7 @@
 
             // ---------- menu da mesa ----------
             const MENU_ITEMS = [
+                {% if game.treino %}['target', 'Treino: recomeçar e voltar turnos', 'TREINO.open()'],{% endif %}
                 ['cards', 'Comprar carta', 'drawCard()'],
                 ['arrow-counter-clockwise', 'Desfazer', 'undoLast()', 'undo'],
                 ['arrows-clockwise', 'Desvirar tudo', 'untapAll()'],
@@ -13873,6 +13876,7 @@
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
+    {% if game.treino %}<script src="{% asset 'js/treino-mesa.js' %}" data-game="{{ game.id }}"></script>{% endif %}
     {# FIM: resumo e "Jogar de novo com a turma" na tela de fim da partida entre pessoas #}
     <script src="{% asset 'js/fim.js' %}"></script>
     {# CAMPO: cartas do tamanho que a fileira permite e o campo de um jogador em tamanho grande #}

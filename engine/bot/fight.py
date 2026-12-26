@@ -528,7 +528,8 @@ def human_attacks(consumer, game, game_player, data):
     defender_view = read_table(type(game).objects.get(id=game.id), me=target_seat)
     blockers = [unit_of(perm, overrides) for perm in defender_view.creatures(target_seat) if perm.can_block]
     brain = brain_for(target.level)
-    assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
+    dummy = bot_state(game.table_state)['seats'].get(str(target_seat), {}).get('dummy')     # TREINO: o boneco nao bloqueia
+    assign = {} if dummy else legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
     instant.combat_trick(game.id, target_seat, units, assign, False, target.life, target.commander_damage, inner=True)
     mover = Actor(game.id, target.gp)
     adjusted = any(getattr(unit, 'adjusted', False) for unit in units + blockers)

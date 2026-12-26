@@ -260,7 +260,7 @@
                     {% csrf_token %}
                     <button type="submit" class="btn btn-primary" title="Mesmo deck e mesmos oponentes">{% icon 'arrow-clockwise' %} Jogar de novo</button>
                 </form>
-                <a href="{% url 'solo_new' %}?deck={{ solo.deck_id }}" class="btn btn-ghost" id="soloChange" title="Escolher outros bots, com este deck">{% icon 'swap' %} Trocar oponentes</a>
+                {% if game.treino %}<a href="{% url 'treino' %}?mesa={{ game.id }}" class="btn btn-ghost" id="soloChange">{% icon 'pencil-simple' %} Mudar a montagem</a>{% else %}<a href="{% url 'solo_new' %}?deck={{ solo.deck_id }}" class="btn btn-ghost" id="soloChange" title="Escolher outros bots, com este deck">{% icon 'swap' %} Trocar oponentes</a>{% endif %}
                 {% endif %}
                 {% if tournament_url %}{# MESA-LIMITADA #}
                 <a href="{{ tournament_url }}" class="btn {% if finished %}btn-primary{% else %}btn-ghost{% endif %}" id="toTournament">{% if game.kind == 'pod' %}{% icon 'cards-three' %} Ir para o draft{% else %}{% icon 'trophy' %} Ir para o torneio{% endif %}</a>

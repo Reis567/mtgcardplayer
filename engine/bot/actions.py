@@ -203,7 +203,7 @@ def public_state(game, table, players):
         level = saved.get('level') or ''
         mine = game.active_player_seat == player['seat_position'] and game.status != 'finished'
         seats[key] = {
-            'level': level, 'level_name': level_name(level),
+            'level': level, 'level_name': 'Boneco' if saved.get('dummy') else level_name(level), 'dummy': bool(saved.get('dummy')),
             # start, main1, combat, blocks (esperando os bloqueios do humano), main2, end; '' fora da vez dele
             # (a vez acabou de chegar e ele ainda nao deu o primeiro passo: ja e 'start')
             'stage': '' if not mine else (saved.get('stage') or 'start') if saved.get('turn') == game.turn_number else 'start',

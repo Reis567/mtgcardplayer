@@ -417,6 +417,13 @@ def dynamic_sections():
                 'A partida encerrada fica guardada por %d dias (resumo e replay) e depois é apagada. '
                 'Para voltar a uma partida aberta, use [[Continuar]] no alto do início.' % SOLO_KEEP_DAYS,
             )),
+            block('Mesa de treino', bullets(
+                'No menu [[Decks]], em Mesa de treino. Aceita qualquer deck, até um que ainda não está completo.',
+                'Contra o [[Boneco]] ninguém reage: ele só recebe os ataques. Contra [[Um bot]] o jogo é de verdade.',
+                'Em De uma situação você escolhe o que já está na mão, no campo, no cemitério e no topo do deck, dos dois lados. '
+                'Vale carta que não está no deck, para testar antes de pôr.',
+                'Na mesa, o botão [[Treino]] recomeça a partida, volta ao começo de qualquer turno seu e guarda a mesa como está, para jogar de novo outro dia.',
+            )),
             block('O que o bot ainda não faz', bullets(*LIMITS)),
         ],
     }

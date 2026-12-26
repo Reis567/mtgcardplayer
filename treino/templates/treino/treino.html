@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{# TREINO: montar e comecar uma mesa de treino (treino/views.py, static/js/treino.js) #}
+{% block title %}Mesa de treino - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='training' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/treino.css' %}">{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <h1>Mesa de treino</h1>
+        <p>Teste o seu deck na mesa de verdade. Comece do zero ou monte a situação que quiser, e volte a qualquer turno para tentar de outro jeito.</p>
+    </div></header>
+    {% if not my_decks and not group_decks and not store_decks %}
+    <div class="panel tr-empty">{% icon 'stack' %}<h2>Falta um deck</h2><p>Monte ou importe um deck para treinar com ele.</p><a class="btn btn-primary" href="{% url 'deck_import' %}">Importar um deck</a></div>
+    {% else %}
+    <div class="tr" id="training">
+        <div class="tr-main">
+            <section class="panel tr-block">
+                <h2>Seu deck</h2>
+                <select class="select" id="trDeck" aria-label="Seu deck">
+                    {% if my_decks %}<optgroup label="Seus decks">{% for deck in my_decks %}<option value="{{ deck.id }}"{% if deck.id|stringformat:'s' == data.setup.deck %} selected{% endif %}>{{ deck.name }}{% if not deck.is_valid %} (incompleto){% endif %}</option>{% endfor %}</optgroup>{% endif %}
+                    {% if group_decks %}<optgroup label="Decks do grupo">{% for deck in group_decks %}<option value="{{ deck.id }}"{% if deck.id|stringformat:'s' == data.setup.deck %} selected{% endif %}>{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
+                    {% if store_decks %}<optgroup label="Decks prontos de loja">{% for deck in store_decks %}<option value="{{ deck.id }}"{% if deck.id|stringformat:'s' == data.setup.deck %} selected{% endif %}>{{ deck.ready.title }}</option>{% endfor %}</optgroup>{% endif %}
+                </select>
+            </section>
+
+            <section class="panel tr-block">
+                <h2>Contra quem</h2>
+                <div class="tr-choices">
+                    <label class="tr-choice"><input type="radio" name="foe" value="dummy">{% icon 'target' %}<span><b>Boneco</b><small>Não joga nada, só recebe os ataques. Para ver o deck girar sem pressa.</small></span></label>
+                    <label class="tr-choice"><input type="radio" name="foe" value="bot">{% icon 'robot' %}<span><b>Um bot</b><small>Joga de verdade, com o deck que você escolher.</small></span></label>
+                </div>
+                <div class="tr-bot" data-r="bot" hidden>
+                    <div class="field"><b class="label">Nível</b><div class="seg" role="radiogroup" aria-label="Nível do bot">{% for key, name, note in levels %}<label title="{{ note }}"><input type="radio" name="level" value="{{ key }}"><span>{{ name }}</span></label>{% endfor %}</div></div>
+                    <div class="field"><label class="label" for="trFoeDeck">Deck do bot</label><select class="select" id="trFoeDeck">
+                        <option value="">Sorteado</option>
+                        <optgroup label="Decks do grupo">{% for deck in my_decks %}{% if deck.is_valid %}<option value="{{ deck.id }}">{{ deck.name }}</option>{% endif %}{% endfor %}{% for deck in group_decks %}{% if deck.is_valid %}<option value="{{ deck.id }}">{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endif %}{% endfor %}</optgroup>
+                        {% if store_decks %}<optgroup label="Decks prontos de loja">{% for deck in store_decks %}<option value="{{ deck.id }}">{{ deck.ready.title }}</option>{% endfor %}</optgroup>{% endif %}
+                    </select></div>
+                    <div class="field"><b class="label">Quem começa</b><div class="seg" role="radiogroup" aria-label="Quem começa"><label><input type="radio" name="first" value="any"><span>Sorteio</span></label><label><input type="radio" name="first" value="me"><span>Você</span></label><label><input type="radio" name="first" value="foe"><span>O bot</span></label></div></div>
+                </div>
+            </section>
+
+            <section class="panel tr-block">
+                <h2>De onde a partida começa</h2>
+                <div class="tr-choices">
+                    <label class="tr-choice"><input type="radio" name="custom" value="0">{% icon 'play' %}<span><b>Do começo</b><small>Sete cartas na mão e mulligan, como numa partida normal.</small></span></label>
+                    <label class="tr-choice"><input type="radio" name="custom" value="1">{% icon 'puzzle-piece' %}<span><b>De uma situação</b><small>Você escolhe o que já está na mão, no campo e no cemitério.</small></span></label>
+                </div>
+                <div data-r="custom" hidden>
+                    <div class="tr-quick">
+                        <div><b>Terrenos já na mesa</b><div class="tr-step"><button type="button" class="btn btn-sm btn-icon" data-add="lands,-1" aria-label="Menos um terreno">{% icon 'minus' %}</button><b class="num" data-r="lands">0</b><button type="button" class="btn btn-sm btn-icon" data-add="lands,1" aria-label="Mais um terreno">{% icon 'plus' %}</button></div><small>Saem do próprio deck, ao acaso.</small></div>
+                        <div><label class="switch"><input type="checkbox" id="trFill"><span class="switch-track"></span><span>Completar a mão até 7<small>Com cartas sorteadas do deck</small></span></label></div>
+                    </div>
+                    <div class="tr-side"><div class="tr-side-head"><h3>Você</h3><label>Vida <input class="input num" type="number" min="1" max="999" data-life="me" aria-label="Sua vida"></label></div><div data-r="me"></div></div>
+                    <div class="tr-side"><div class="tr-side-head"><h3 data-r="foename">Boneco</h3><label>Vida <input class="input num" type="number" min="1" max="999" data-life="them" aria-label="Vida do adversário"></label></div><div data-r="them"></div></div>
+                </div>
+            </section>
+        </div>
+
+        <aside class="tr-aside">
+            <div class="panel tr-go">
+                <p data-r="summary"></p>
+                <button type="button" class="btn btn-primary btn-lg" id="trStart">{% icon 'play' %} Começar o treino</button>
+                <button type="button" class="btn btn-ghost" id="trSave">{% icon 'bookmark-simple' %} Guardar esta situação</button>
+                <small>O treino não entra no histórico nem nas estatísticas.</small>
+            </div>
+            <div class="panel tr-saved">
+                <h2>Situações guardadas</h2>
+                <p class="muted" data-r="none"{% if saved %} hidden{% endif %}>Nenhuma ainda. Durante o treino você também pode guardar a mesa como ela está.</p>
+                <ul data-r="saved">{% for item in saved %}<li data-id="{{ item.id }}"><button type="button" class="tr-play" data-play title="Jogar esta situação">{% icon 'play' %}<span><b>{{ item.name }}</b><small>{{ item.note }}</small></span></button><button type="button" class="btn btn-quiet btn-icon btn-sm" data-drop aria-label="Apagar {{ item.name }}">{% icon 'trash' %}</button></li>{% endfor %}</ul>
+            </div>
+        </aside>
+        <div class="tr-bar"><button type="button" class="btn btn-primary btn-lg" data-start>{% icon 'play' %} Começar o treino</button></div>
+    </div>
+    {{ data|json_script:"trData" }}
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/treino.js' %}"></script>{% endblock %}

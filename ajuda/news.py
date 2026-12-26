@@ -16,6 +16,7 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
+        (NOVO, 'Mesa de treino: jogue contra um boneco que não reage ou contra um bot, comece da situação que quiser e volte a qualquer turno.', '/treino/'),
         (NOVO, 'Draft de Commander: escolham as cartas e o comandante, montem 60 e joguem todos na mesma mesa, com 40 de vida.', '/draft/'),
         (NOVO, 'Draft para dois: três pilhas abertas na mesa. Leve uma inteira ou deixe crescer para o outro.', '/draft/'),
         (NOVO, 'Decks prontos: 179 Commander de loja com a lista oficial. Abra uma mesa com um deles, jogue contra bots ou copie para os seus decks.', '/decks/prontos/'),

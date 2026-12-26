@@ -149,6 +149,14 @@ class SoloAgainView(View):
         refused = solo_stranger(request, game, mine)
         if refused:
             return refused
+        if hasattr(game, 'treino'):   # TREINO: de novo com a mesma montagem
+            from treino.build import create
+            from treino.tables import TrainingError
+            try:
+                return redirect('game_play', game_id=create(player, game.treino.setup).id)
+            except TrainingError as problem:
+                messages.error(request, str(problem))
+                return redirect('treino')
 
         valid = {deck.id: deck for deck in Deck.playable().filter(id__in=[seat.deck_id for seat in seats])}
         choose = reverse('solo_new')

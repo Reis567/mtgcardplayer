@@ -2066,12 +2066,12 @@ const BT = (function () {
         }
         const names = gameState.players.filter(player => isBotSeat(player.seat_position)).map(player => player.nickname);
         const first = findPlayerBySeat(gameState.active_player_seat);
-        const busy = waiting === 'start' && Date.now() - waitingAt < 4000;
+        const busy = waiting === 'start' && Date.now() - waitingAt < 4000, dummy = Object.values(state.seats || {}).every(info => info.dummy);
         const html = `
             <div class="bt-start-ico">${UI.icon('robot')}</div>
             <div class="bt-start-tx">
                 <b>Você contra ${esc(names.length > 1 ? names.slice(0, -1).join(', ') + ' e ' + names[names.length - 1] : names[0] || 'o bot')}</b>
-                <span>Os bots já decidiram a mão deles. Veja a sua: se não servir, faça mulligan. ${first ? (first.seat_position === mySeat ? 'Você começa.' : esc(first.nickname) + ' começa.') : ''}</span>
+                <span>${dummy ? 'O boneco não joga nada, só recebe os ataques.' : 'Os bots já decidiram a mão deles.'} Veja a sua mão: se não servir, faça mulligan. ${first ? (first.seat_position === mySeat ? 'Você começa.' : esc(first.nickname) + ' começa.') : ''}</span>
             </div>
             <div class="bt-start-acts">
                 <button type="button" class="bt-btn" data-bt="mulligan">${UI.icon('shuffle')}<span>Mulligan</span></button>

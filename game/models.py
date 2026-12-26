@@ -97,6 +97,8 @@ class Game(models.Model):
         name = getattr(getattr(self, 'lobby', None), 'name', '')
         if name:
             return name
+        if self.kind == 'solo' and hasattr(self, 'treino'):
+            return 'Mesa de treino'
         if self.kind not in ('draft', 'pod'):
             return 'Partida de Commander'
         from .limited import match_label

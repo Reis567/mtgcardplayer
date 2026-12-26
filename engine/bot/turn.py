@@ -97,6 +97,9 @@ def step(game_id, rng=None):
         # Saiu da partida na propria vez: a vez segue para o proximo
         result = actor.act('next_turn', {})
         return 'acted' if isinstance(result, dict) and result.get('success') else 'idle'
+    if seat_states[str(seat)].get('dummy'):      # TREINO: o boneco so passa a vez
+        result = actor.act('next_turn', {})
+        return 'acted' if isinstance(result, dict) and result.get('success') else 'idle'
     try:
         return Turn(game, gp, actor, state, rng).step()
     except Exception as error:

@@ -4048,6 +4048,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # transacao do passar de turno (duas abas ou um reenvio nao compram duas vezes)
         self._conforto_turn_start(game, active)
         self._autopay_turn_start(game)   # AUTOPAY: a mana que sobrou na reserva nao passa de turno
+        if game.kind == 'solo':   # TREINO: turno para onde da para voltar
+            from treino.tables import mark_turn
+            mark_turn(game)
         return {'success': True, 'turn': game.turn_number, 'active_seat': game.active_player_seat}
 
     # ------------------------------------------------------------ CONFORTO
