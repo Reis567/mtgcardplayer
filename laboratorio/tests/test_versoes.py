@@ -44,6 +44,7 @@ class VersoesTests(TiposBase):
         result = comparar.build(made)
         self.assertEqual(sum(row['wins'] for row in result['arms']), result['decided'])
         self.assertTrue(self.client_page(made))
+        self.assertTrue(made.games.exclude(story='').exists())
 
     def client_page(self, made):
         session = self.client.session

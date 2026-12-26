@@ -66,6 +66,8 @@ def worth(row, games):
             mine = sorted((turn or 0, number) for number, _, _, got, turn in games if got == result)
             keep.update(number for _, number in mine[:KEEP_SIDE] + mine[-KEEP_SIDE:])
         return keep
+    if row.kind == row.VERSIONS:                # cada partida e uma mesa inteira: as mais recentes com vencedor
+        return {number for number, _, _, got, _ in games if got in ('win', 'loss')} & {row[0] for row in games[-KEEP_DIFFERENT:]}
     if row.kind == row.MATRIX:
         return {number for number, _, block, _, _ in games if block == 0}
     blocks = {}

@@ -571,12 +571,35 @@ def dynamic_sections():
             )),
         ],
     }
-    return {'draft': draft, 'decks-prontos': ready, 'assistentes': assistants, 'desfazer': undo, 'contra-a-maquina': solo,
+    better = {
+        'id': 'melhorar-deck', 'icon': 'wrench', 'title': 'Melhorar um deck',
+        'intro': 'Na página do deck, em [[Melhorar o deck]]. O app sugere mudanças, testa em partidas entre bots e você decide.',
+        'blocks': [
+            block('Escolher as mudanças', bullets(
+                'As sugestões vêm em ordem, com o motivo e o preço. Marque uma a uma ou use os botões 5, 8 e 12.',
+                'As marcadas como [[Aposta]] quase empatam no papel. Só o teste diz se valem.',
+                '[[Não tirar]] tranca a carta: nenhuma sugestão, receita ou evolução mexe nela.',
+                '[[Afinar contra o meu grupo]] olha os decks dos seus amigos e sobe as cartas que respondem a eles.',
+            )),
+            block('Testar', bullets(
+                '[[Mesão das versões]]: a lista de agora joga na mesma mesa com as versões mudadas.',
+                '[[Contra o meu grupo]]: cada versão joga as mesmas partidas contra os decks dos seus amigos.',
+                '[[Evolução automática]]: mistura até 10 mudanças em rodadas, elimina as piores e confirma o que sobrou.',
+                '[[Três caminhos]]: monta uma versão agressiva, uma de controle e uma de combo, e joga as três contra a sua.',
+            )),
+            block('Ficar com a melhor', bullets(
+                'No fim do teste, [[Aplicar no deck]] troca as cartas e guarda a lista de antes em Versões. [[Gerar cópia]] cria outro deck.',
+                'Diferença pequena pode ser sorte. O resultado avisa quando não dá para separar.',
+                'Quem joga são bots: carta que eles não entendem vale mais na sua mão do que no teste.',
+            )),
+        ],
+    }
+    return {'melhorar-deck': better, 'draft': draft, 'decks-prontos': ready, 'assistentes': assistants, 'desfazer': undo, 'contra-a-maquina': solo,
             'teste-e-historico': keep, 'configuracoes': settings}
 
 
 ORDER = ('comecar', 'teclado', 'mouse', 'celular', 'menu-da-carta', 'zonas', 'marcadores', 'turno', 'desfazer',
-         'assistentes', 'configuracoes', 'contra-a-maquina', 'decks-prontos', 'draft', 'replay', 'assistir', 'teste-e-historico', 'conversa')
+         'assistentes', 'configuracoes', 'contra-a-maquina', 'decks-prontos', 'melhorar-deck', 'draft', 'replay', 'assistir', 'teste-e-historico', 'conversa')
 
 
 def build_guide():

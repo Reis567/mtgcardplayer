@@ -502,6 +502,10 @@ const AS = (function () {
         banner.querySelector('button').addEventListener('click', e => { e.stopPropagation(); stopAiming(true); });
         document.body.appendChild(banner);
         markAims();
+        // Celular mostra um jogador por vez: se nenhum alvo esta a vista, vai para a mesa de quem tem um
+        const lit = [...document.querySelectorAll('.card.as-can')];
+        const area = lit.length && !lit.some(el => el.offsetParent) && lit[0].closest('.player-area');
+        if (area && typeof TQ !== 'undefined' && TQ.setView) { TQ.setView(Number(area.dataset.seat)); markAims(); }
     }
 
     function stopAiming(back) {

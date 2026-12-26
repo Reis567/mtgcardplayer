@@ -26,7 +26,7 @@ NEWS = (
         (NOVO, 'Contra bots, sua carta que exila, destrói ou toma algo avisa na hora (dano de combate também) e você escolhe o alvo. No menu dela: [[Resolver efeito]] e [[Aplicar no bot]].', ''),
         (NOVO, 'Hideaway: ao entrar em campo, a carta mostra só a você as do topo para esconder uma. No menu dela dá para ver e jogar a escondida, com a condição já conferida.', ''),
         (MELHOR, 'Bots repetem habilidades enquanto têm mana, passam o equipamento para quem vai atacar, seguem os capítulos das Sagas e usam hideaway.', ''),
-        (MELHOR, 'Montar deck automático: menos cartas que só dão mana mais formas de vencer e mais compra de cartas.', '/decks/'),
+        (MELHOR, 'Montar deck automático: menos cartas que só dão mana, mais formas de vencer e mais compra de cartas.', '/decks/'),
     )),
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
         (NOVO, 'Criar cartas: invente uma carta, ou mude o custo e o texto de uma que existe, e teste na mesa de treino.', '/treino/cartas/'),

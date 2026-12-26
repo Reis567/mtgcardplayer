@@ -237,7 +237,8 @@ class DeVerdadeTests(TiposBase):
         self.assertEqual((one.data['foes'], one.data['began'], one.data['mull']), (two.data['foes'], two.data['began'], two.data['mull']))
         page = rever.page(made, one.number)
         if page is not None:
-            self.assertEqual(len(page['columns']), 2)
+            # Carta em teste que nao apareceu: a segunda e copia da primeira, sem historia propria
+            self.assertEqual(len(page['columns']), 1 if two.data.get('copied') else 2)
 
     def test_atalho_de_copia_e_igual_a_jogar(self):
         """Quando a partida diz que a troca nao mudaria nada, joga a outra mesmo assim e confere que e identica."""
