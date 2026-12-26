@@ -11,7 +11,7 @@
     .lb-foe { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 12px; border: 2px solid var(--line); border-radius: 10px; background: var(--ink-2); cursor: pointer; }
     .lb-foe:hover { background: var(--ink-3); }
     .lb-foe:has(input:checked) { border-color: var(--brass); }
-    .lb-foe.is-self { display: none; }
+    .lb-foe.is-self, .lb-foe[hidden] { display: none; }
     .lb-foe input { flex: none; }
     .lb-foe span { min-width: 0; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
     .lb-foe small { display: block; color: var(--bone-2); font-weight: 600; }

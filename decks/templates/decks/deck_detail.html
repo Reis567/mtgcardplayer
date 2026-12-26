@@ -332,6 +332,7 @@
                     {% if not deck.is_archived and deck.commander_id %}<a href="{% url 'treino' %}?deck={{ deck.id }}" class="btn btn-ghost" id="trainButton">{% icon 'target' %} Treinar</a>{% endif %}
                     {% if not ready and not deck.is_archived %}<a href="{% url 'hand_test' %}?deck={{ deck.id }}" class="btn btn-ghost" id="handTestButton">{% icon 'hand' %} Testar a mão</a>{% endif %}
                     {% load combo_tags %}{% has_combos as combos_ready %}{% if combos_ready and not ready and not deck.is_archived %}<a href="{% url 'combo_deck' %}?deck={{ deck.id }}" class="btn btn-ghost" id="combosButton">{% icon 'infinity' %} Combos</a>{% endif %}
+                    {% if not ready and not deck.is_archived and deck.commander_id %}<a href="{% url 'deck_versions' deck.id %}" class="btn btn-ghost" id="versionsButton">{% icon 'clock-counter-clockwise' %} Versões</a>{% endif %}
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
                     {% if is_owner %}

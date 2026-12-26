@@ -649,6 +649,8 @@ class BuilderSaveView(View):
                 old_partner = deck.partner_commander.name if deck.partner_commander_id else None
                 if old_partner != (partner.name if partner else None):
                     return JsonResponse({'error': 'O segundo comandante do deck não pode ser trocado aqui.'}, status=400)
+                from .versions import keep_before
+                keep_before(deck)
                 deck.name = name
                 deck.color_identity = result.color_identity
                 deck.raw_decklist = raw_decklist

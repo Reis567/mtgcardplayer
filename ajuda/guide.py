@@ -417,6 +417,15 @@ def dynamic_sections():
                 'A partida encerrada fica guardada por %d dias (resumo e replay) e depois é apagada. '
                 'Para voltar a uma partida aberta, use [[Continuar]] no alto do início.' % SOLO_KEEP_DAYS,
             )),
+            block('Testar o deck sem jogar', bullets(
+                'No menu [[Decks]], em Laboratório. Os bots jogam as partidas e a página conta o resultado.',
+                'Em que turno isso sai: escolha até quatro cartas e veja a chance de ter todas na mão a cada turno, já com os tutores do deck.',
+                'Contra os decks de loja: o deck enfrenta até 12 Commander oficiais, para ver em que nível ele está.',
+            )),
+            block('Versões do deck', bullets(
+                'Na página do deck, em [[Versões]]. A lista de antes de cada edição fica guardada sozinha, e dá para guardar a de agora com um nome.',
+                'Dá para ver o que mudou, voltar a uma lista antiga ou pôr as duas para jogar e comparar.',
+            )),
             block('Mesa de treino', bullets(
                 'No menu [[Decks]], em Mesa de treino. Aceita qualquer deck, até um que ainda não está completo.',
                 'Contra o [[Boneco]] ninguém reage: ele só recebe os ataques. Contra [[Um bot]] o jogo é de verdade.',

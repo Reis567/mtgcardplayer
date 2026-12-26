@@ -178,7 +178,7 @@
             var level = form.querySelector('input[name="level"]:checked');
             get('labLevelNote').textContent = level ? level.dataset.note : '';
             var note = '', around = function (k) { return Math.round(k / Math.sqrt(size)); };
-            if (data.slug === 'confronto' && count) {
+            if ((data.slug === 'confronto' || data.slug === 'prova') && count) {
                 var each = Math.floor(size * Math.min(data.seats[mode] - 1, count) / count);
                 note = 'Cerca de ' + each + ' contra cada adversário. No total, a margem é de uns ' + around(98) + ' pontos para mais ou para menos.';
             } else if (data.slug === 'todos') note = 'Cada dupla joga ' + size + ' partidas, metade começando.';
@@ -188,7 +188,7 @@
             get('labGamesNote').textContent = note;
             var games = total(size, count), key = mode + '-' + value('level'), pace = data.pace[key] || data.fallback[mode], minutes = games * pace / 60;
             get('labTime').textContent = games ? 'Até ' + games + ' partidas, ' + (minutes < 1 ? '' : 'cerca de ') + spell(minutes) + (data.pace[key] ? '' : ' (estimativa)') + '.' +
-                (data.slug === 'confronto' || data.slug === 'todos' ? '' : ' Para antes se já der para concluir.') + (data.people ? ' Há mais gente na fila: pode demorar ' + (data.people > 1 ? 'algumas vezes mais' : 'o dobro') + '.' : '') : '';
+                ((data.slug === 'confronto' || data.slug === 'prova') || data.slug === 'todos' ? '' : ' Para antes se já der para concluir.') + (data.people ? ' Há mais gente na fila: pode demorar ' + (data.people > 1 ? 'algumas vezes mais' : 'o dobro') + '.' : '') : '';
             options.forEach(function (option, i) { option.box.querySelector('.lb-option-head span').textContent = option.without ? 'Jogar sem elas' : options.length > 1 ? 'Opção ' + (i + 1) : 'Entra'; });
             if (get('labAddOption')) {
                 get('labAddOption').disabled = options.length >= data.maxOptions;
@@ -221,6 +221,11 @@
         }
         form.addEventListener('change', function (event) { if (event.target === select) loadDeck(); refresh(); });
         get('labAll').addEventListener('click', function () { usable().forEach(function (box, index) { box.checked = index < data.max; }); refresh(); });
+        var foeFind = get('labFoeFind');           // PROVA: 180 decks de loja pedem um filtro
+        if (foeFind) foeFind.addEventListener('input', function () {
+            var text = foeFind.value.trim().toLowerCase();
+            boxes.forEach(function (box) { var row = box.closest('.lb-foe'); row.hidden = !!text && !box.checked && row.textContent.toLowerCase().indexOf(text) === -1; });
+        });
         get('labNone').addEventListener('click', function () { boxes.forEach(function (box) { box.checked = false; }); refresh(); });
         var button = form.querySelector('button[type="submit"]');
         form.addEventListener('submit', function (event) {

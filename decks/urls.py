@@ -1,6 +1,8 @@
 from django.urls import path
 from . import builder, hand, ready, views
 
+from .versions import DeckVersionsView
+
 urlpatterns = [
     path('', views.DeckListView.as_view(), name='deck_list'),
     path('prontos/', ready.ReadyListView.as_view(), name='ready_decks'),   # PRONTOS
@@ -26,6 +28,7 @@ urlpatterns = [
     path('mana-base/', views.ManaBaseGeneratorView.as_view(), name='mana_base_generator'),
     path('compare/', views.CardComparatorView.as_view(), name='card_comparator'),
     path('<uuid:deck_id>/', views.DeckDetailView.as_view(), name='deck_detail'),
+    path('<uuid:deck_id>/versoes/', DeckVersionsView.as_view(), name='deck_versions'),   # VERSOES
     path('<uuid:deck_id>/editar/', views.DeckEditView.as_view(), name='deck_edit'),
     path('<uuid:deck_id>/mover/', views.DeckMoveView.as_view(), name='deck_move'),
 ]

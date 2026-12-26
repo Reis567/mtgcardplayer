@@ -50,6 +50,7 @@
         <div class="field"><label class="label" for="labBefore">Lista antiga</label>
             <select class="select" name="before" id="labBefore" required>
                 <option value="">Escolha</option>
+                {% if versions %}<optgroup label="Versões guardadas">{% for old in versions %}<option value="v{{ old.id }}" data-deck="{{ old.deck_id }}"{% if 'v'|add:old.pk_text == before %} selected{% endif %}>{{ old.deck.name }}, {{ old.name|default:'antes da edição' }} ({{ old.created_at|date:'d/m H:i' }})</option>{% endfor %}</optgroup>{% endif %}
                 {% for old in olds %}<option value="{{ old.x.id }}" data-deck="{{ old.x.deck_id }}"{% if old.x.id|stringformat:'s' == before %} selected{% endif %}>{{ old.x.deck_name }}, {{ old.name|lower }}</option>{% endfor %}
                 <optgroup label="Outro deck com o mesmo comandante">{% for deck in decks %}<option value="{{ deck.id }}" data-boss="{{ deck.commander_id }}">{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endfor %}</optgroup>
             </select>
@@ -59,8 +60,9 @@
         <div>
             <div class="lb-foes-head"><span class="label" style="margin: 0">{% if slug == 'todos' %}Decks{% else %}Adversários{% endif %} <span id="labCount"></span></span>
                 <span class="row"><button type="button" class="btn btn-ghost btn-sm" id="labAll">Todos</button><button type="button" class="btn btn-ghost btn-sm" id="labNone">Nenhum</button></span></div>
+            {% if slug == 'prova' %}<input class="input" type="search" id="labFoeFind" placeholder="Filtrar por nome, coleção ou ano" aria-label="Filtrar os decks de loja" autocomplete="off" style="margin-bottom: 8px">{% endif %}
             <div class="lb-foes" role="group" aria-label="{% if slug == 'todos' %}Decks{% else %}Adversários{% endif %}">
-                {% for deck in decks %}<label class="lb-foe" data-deck="{{ deck.id }}"><input type="checkbox" name="foes" value="{{ deck.id }}"{% if deck.is_picked %} checked{% endif %}><span>{{ deck.name }}<small>{{ deck.owner.nickname }}</small></span></label>{% endfor %}
+                {% for deck in foes %}<label class="lb-foe" data-deck="{{ deck.id }}"><input type="checkbox" name="foes" value="{{ deck.id }}"{% if deck.is_picked %} checked{% endif %}><span>{{ deck.name }}<small>{{ deck.label|default:deck.owner.nickname }}</small></span></label>{% endfor %}
             </div>
         </div>
         {% if slug != 'todos' %}

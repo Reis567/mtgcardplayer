@@ -520,6 +520,8 @@ def store_deck(owner, name, commander, partner, rows, deck=None, source='', side
         if deck is None:
             deck = Deck(owner=owner)
         else:
+            from .versions import keep_before
+            keep_before(deck)
             deck.cards.all().delete()
         deck.name = name
         deck.commander = commander
@@ -559,6 +561,9 @@ def move_card(deck, row_id, board):
         if source == board:
             return card, None
         short = card.name.split(' // ')[0]
+        if DeckCard.MAIN in (source, board):
+            from .versions import keep_before
+            keep_before(deck)
 
         def key(other):
             return other.oracle_id or fold(other.name)

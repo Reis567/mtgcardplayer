@@ -19,6 +19,13 @@ def usable_decks():
     return found.select_related('owner', 'commander', 'partner_commander')
 
 
+def store_decks():
+    """PROVA: os Commander de loja, dos mais novos para os mais antigos."""
+    from decks.models import Deck
+    return Deck.commanders().filter(is_valid=True, is_archived=False, ready__kind='precon').select_related(
+        'owner', 'commander', 'partner_commander', 'ready').order_by('-ready__released', 'ready__title')
+
+
 def snapshot(deck):
     entries = list(deck.cards.select_related('card').order_by('id'))
     copies = [(entry.card, entry.quantity) for entry in entries]

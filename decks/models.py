@@ -153,6 +153,18 @@ class ReadyDeck(models.Model):
         return '%s, %d' % (self.set_name, self.released.year)
 
 
+class DeckVersion(models.Model):
+    """VERSOES: uma lista antiga do deck (decks/versions.py)."""
+    deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name='versions')
+    name = models.CharField(max_length=60, blank=True, default='')
+    entry = models.JSONField()
+    auto = models.BooleanField(default=False)       # guardada sozinha antes de uma edicao
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+
 class MainBoardManager(models.Manager):
     """So as cartas da lista principal."""
 

@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{# LABORATORIO: em que turno sai (laboratorio/juntas.py) #}
+{% block title %}Em que turno sai? - Laboratório - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='lab' %}{% endblock %}
+{% block extra_css %}{% include 'laboratorio/_styles.html' %}<style>
+    .jt { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .jt .panel { padding: 20px; }
+    .jt-pick { display: grid; gap: 14px; }
+    .jt-pick .lb-cards { max-height: 420px; }
+    .jt-chosen { display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; }
+    .jt-chosen:empty { display: none; }
+    .jt-big { margin: 0 0 6px; font-size: 1.5rem; font-weight: 800; line-height: 1.25; }
+    .jt-bars { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 6px; height: 220px; margin: 22px 0 6px; align-items: end; }
+    .jt-bar { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+    .jt-bar b { text-align: center; font-size: .82rem; margin-bottom: 4px; }
+    .jt-bar i { display: block; position: relative; min-height: 2px; border-radius: 5px 5px 0 0; background: var(--w); }
+    .jt-bar i u { position: absolute; left: 0; right: 0; bottom: 0; border-radius: inherit; background: #8a8f9c; }
+    .jt-bar small { text-align: center; color: var(--bone-2); padding-top: 6px; font-size: .82rem; }
+    .jt-key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--bone-2); font-size: .9rem; margin: 10px 0 0; }
+    .jt-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: var(--w); }
+    .jt-key i.is-alone { background: #8a8f9c; }
+    .jt-tips { margin: 20px 0 0; padding: 16px 0 0; border-top: var(--bw) solid var(--line); display: grid; gap: 8px; }
+    .jt-tips p { margin: 0; line-height: 1.5; }
+    @media (max-width: 860px) { .jt { grid-template-columns: minmax(0, 1fr); } .jt-pick .lb-cards { max-height: 260px; } }
+    @media (max-width: 560px) { .jt-bars { gap: 3px; height: 180px; } .jt-bar b { font-size: .62rem; } .jt-bar small { font-size: .7rem; } .jt-big { font-size: 1.25rem; } }
+</style>{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <a class="eyebrow" href="{% url 'lab' %}">Laboratório de decks</a>
+        <h1>Em que turno isso sai?</h1>
+        <p>Escolha até quatro cartas do deck, um combo por exemplo, e veja em que turno elas costumam estar todas na sua mão. Os tutores do deck entram na conta.</p>
+    </div></header>
+    {% if decks %}
+    <div class="jt" id="juntas" data-api="{% url 'lab_together' %}" data-deckapi="{% url 'lab_deck' %}">
+        <section class="panel jt-pick">
+            <select class="select" id="jtDeck" aria-label="Deck">
+                {% if my_decks %}<optgroup label="Seus decks">{% for deck in my_decks %}<option value="{{ deck.id }}"{% if deck.id == current %} selected{% endif %}>{{ deck.name }}</option>{% endfor %}</optgroup>{% endif %}
+                {% if group_decks %}<optgroup label="Decks do grupo">{% for deck in group_decks %}<option value="{{ deck.id }}"{% if deck.id == current %} selected{% endif %}>{{ deck.name }} ({{ deck.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
+            </select>
+            <div class="jt-chosen" id="jtChosen" aria-label="Cartas escolhidas"></div>
+            <input class="input" type="search" id="jtFind" placeholder="Filtrar as cartas do deck" aria-label="Filtrar as cartas do deck" autocomplete="off">
+            <div class="lb-cards" id="jtCards"><p>Carregando o deck...</p></div>
+            <div><b class="label" id="jtExtraLabel">Cartas a mais por turno</b><div class="seg" role="radiogroup" aria-labelledby="jtExtraLabel"><label><input type="radio" name="extra" value="0" checked><span>Nenhuma</span></label><label><input type="radio" name="extra" value="1"><span>1</span></label><label><input type="radio" name="extra" value="2"><span>2</span></label></div><p class="lb-note" style="margin: 6px 0 0">Se o deck compra bem, conte aqui.</p></div>
+        </section>
+        <section class="panel" id="jtOut" aria-live="polite"><div class="empty">{% icon 'cards' %}<p>Escolha a primeira carta na lista.</p></div></section>
+    </div>
+    <p class="lb-note" style="margin-top: 18px">A conta sorteia 5.000 começos de partida. A primeira troca de mão é grátis e guarda com 2 a 5 terrenos. Um tutor vale a carta que falta a partir do turno igual ao custo dele; tutor com condição que a conta não reconhece fica de fora. Ter mana para jogar as cartas não entra na conta.</p>
+    {% else %}<div class="panel empty">{% icon 'stack' %}<p>Nenhum deck válido ainda. <a href="/decks/import/">Importe um deck</a> para começar.</p></div>{% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/laboratorio-juntas.js' %}"></script>{% endblock %}

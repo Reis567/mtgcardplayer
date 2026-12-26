@@ -15,6 +15,7 @@
     <div class="lb-title"><h2>O que você quer descobrir{% if deck %} sobre {{ deck.name }}{% endif %}?</h2></div>
     <div class="lb-tests" id="labTests">
         <a class="lb-test is-now" href="{% url 'lab_rhythm' %}{% if deck %}?deck={{ deck.id }}{% endif %}">{% icon 'lightning' %}<b>Como o deck anda sozinho?</b><span>Mãos, terrenos, comandante e curva em milhares de partidas sem oponente. Resposta em segundos.</span></a>
+        <a class="lb-test is-now" href="{% url 'lab_when' %}{% if deck %}?deck={{ deck.id }}{% endif %}">{% icon 'hourglass' %}<b>Em que turno isso sai?</b><span>Escolha as peças de um combo e veja quando elas costumam se juntar, contando os tutores. Resposta em segundos.</span></a>
         {% for slug, question, picture, text, name in tests %}<a class="lb-test" href="{% url 'lab_new' slug %}{% if deck and slug != 'todos' %}?deck={{ deck.id }}{% endif %}">{% icon picture %}<b>{{ question }}</b><span>{{ text }}</span></a>{% endfor %}
     </div>
     {% else %}

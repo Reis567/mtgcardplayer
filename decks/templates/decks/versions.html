@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{# VERSOES: as listas antigas do deck (decks/versions.py) #}
+{% block title %}Versões de {{ deck.name }} - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='decks' %}{% endblock %}
+{% block extra_css %}<style>
+    .vs-save { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 26px; }
+    .vs-save .field { flex: 1; min-width: 220px; margin: 0; }
+    .vs-list { display: grid; gap: 14px; }
+    .vs { padding: 18px 20px; }
+    .vs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .vs h2 { margin: 0; font-size: 1.12rem; }
+    .vs-head small { color: var(--bone-2); }
+    .vs-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+    .vs-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 14px; padding-top: 14px; border-top: var(--bw) solid var(--line); }
+    .vs-diff h3 { margin: 0 0 6px; font-size: .95rem; }
+    .vs-diff ul { margin: 0; padding: 0; list-style: none; color: var(--bone-2); line-height: 1.7; }
+    .vs-diff .num { color: var(--bone); font-weight: 700; margin-right: 4px; }
+    .vs details { margin-top: 4px; }
+    .vs summary { cursor: pointer; color: var(--w); padding: 6px 0; font-weight: 700; }
+    @media (max-width: 620px) { .vs-diff { gap: 12px; } .vs-acts { width: 100%; } }
+</style>{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <a class="eyebrow" href="{% url 'deck_detail' deck.id %}">{{ deck.name }}</a>
+        <h1>Versões do deck</h1>
+        <p>Cada vez que o deck é editado, a lista de antes fica guardada aqui. Dá para voltar a qualquer uma ou pôr duas para jogar e ver qual rende mais.</p>
+    </div></header>
+    {% if is_owner %}
+    <form method="post" class="vs-save">{% csrf_token %}<input type="hidden" name="action" value="save">
+        <div class="field"><label class="label" for="vsName">Guardar a lista de agora com um nome</label><input class="input" id="vsName" name="name" maxlength="60" required placeholder="Ex.: antes de tirar os dragões"></div>
+        <button class="btn btn-primary">{% icon 'bookmark-simple' %} Guardar</button></form>
+    {% endif %}
+    <div class="vs-list">
+        {% for row in rows %}
+        <section class="panel vs">
+            <div class="vs-head"><div><h2>{{ row.v.name|default:'Antes de uma edição' }}</h2><small>{{ row.v.created_at|date:"d/m/Y \à\s H:i" }}, {{ row.total }} cartas</small></div>
+                <div class="vs-acts">
+                    {% if row.came or row.left %}
+                    {% if deck.is_valid %}<a class="btn btn-ghost btn-sm" href="{% url 'lab_new' 'versao' %}?deck={{ deck.id }}&amp;before=v{{ row.v.id }}" title="Os bots jogam as mesmas partidas com as duas listas">{% icon 'flask' %} Comparar em partidas</a>{% endif %}
+                    {% if is_owner %}<form method="post" data-confirm="A lista de agora também fica guardada, então dá para desfazer.">{% csrf_token %}<input type="hidden" name="action" value="restore"><input type="hidden" name="version" value="{{ row.v.id }}"><button class="btn btn-sm">{% icon 'arrow-counter-clockwise' %} Voltar a esta</button></form>{% endif %}
+                    {% endif %}
+                    {% if is_owner %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="version" value="{{ row.v.id }}"><button class="btn btn-quiet btn-icon btn-sm" aria-label="Apagar esta versão" title="Apagar esta versão">{% icon 'trash' %}</button></form>{% endif %}
+                </div></div>
+            {% if row.came or row.left %}
+            <details{% if forloop.first %} open{% endif %}><summary>O que mudou de lá para cá</summary>
+            <div class="vs-diff"><div><h3>Entraram</h3><ul>{% for name, n in row.came %}<li><span class="num">{{ n }}</span>{{ name }}</li>{% empty %}<li>Nada</li>{% endfor %}</ul></div>
+                <div><h3>Saíram</h3><ul>{% for name, n in row.left %}<li><span class="num">{{ n }}</span>{{ name }}</li>{% empty %}<li>Nada</li>{% endfor %}</ul></div></div></details>
+            {% else %}<p class="muted" style="margin: 10px 0 0">Igual à lista de agora.</p>{% endif %}
+        </section>
+        {% empty %}
+        <div class="panel empty">{% icon 'clock-counter-clockwise' %}<h3>Nenhuma versão ainda</h3><p>{% if is_owner %}A primeira aparece quando você editar o deck. Ou guarde a lista de agora, aí em cima.{% else %}A primeira aparece quando o dono editar o deck.{% endif %}</p></div>
+        {% endfor %}
+    </div>
+</main>
+{% endblock %}

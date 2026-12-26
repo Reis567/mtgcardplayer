@@ -6,6 +6,7 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 
 from accounts.views import get_current_player
@@ -13,12 +14,13 @@ from cards.models import Card
 from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, level_name
 
 from . import jobs, report, rever, service
-from .lists import group_of, how_bot, trust, usable_decks
+from .lists import group_of, how_bot, store_decks, trust, usable_decks
 from .models import Experiment
 
 # Os testes, na ordem da tela: endereco, a pergunta que respondem, icone, explicacao, titulo da pagina
 TESTS = [
     ('confronto', 'Como o deck se sai?', 'sword', 'Contra um, alguns ou todos os decks do grupo: quanto ganha, em que turno, como perde.', 'Confronto'),
+    ('prova', 'E contra os decks de loja?', 'archive', 'O deck enfrenta até 12 Commander de loja. Todos têm a mesma medida, então dá para ver em que nível ele está.', 'Prova contra os de loja'),
     ('troca', 'Vale trocar esta carta?', 'swap', 'Uma carta, um pacote ou até quatro opções no mesmo lugar, nas mesmas partidas.', 'Troca'),
     ('combinacoes', 'Qual a melhor combinação?', 'puzzle-piece', 'Marque as que podem sair e as candidatas. O laboratório elimina as piores e confirma a melhor.', 'Combinações'),
     ('dupla', 'Estas duas rendem mais juntas?', 'link', 'Nenhuma, só uma, só a outra e as duas: mede se uma melhora a outra.', 'Dupla'),
@@ -27,7 +29,7 @@ TESTS = [
     ('todos', 'Quem manda no grupo?', 'table', 'Todos contra todos, um contra um, com a tabela de quem ganha de quem.', 'Todos contra todos'),
 ]
 SLUGS = {row[0]: row for row in TESTS}
-KIND_OF = {'confronto': 'match', 'troca': 'swap', 'combinacoes': 'combo', 'dupla': 'pair', 'quantidade': 'amount', 'versao': 'swap', 'todos': 'matrix'}
+KIND_OF = {'confronto': 'match', 'prova': 'match', 'troca': 'swap', 'combinacoes': 'combo', 'dupla': 'pair', 'quantidade': 'amount', 'versao': 'swap', 'todos': 'matrix'}
 SPREADS = [('2', 'De 2 em 2, até 4 para cada lado'), ('1', 'De 1 em 1, até 2 para cada lado'), ('more', 'Só com mais'), ('less', 'Só com menos')]
 
 
@@ -95,13 +97,24 @@ class NewView(View):
         if not given and request.method == 'GET':
             others = [deck for deck in decks if slug == 'todos' or deck.pk != current]
             given = {deck.pk for deck in (others if len(others) <= most else _spread(others))[:most]}
-        for deck in decks:
+        foes = decks
+        if slug == 'prova':      # os adversarios sao os de loja
+            foes = list(store_decks())
+            for deck in foes:
+                deck.label = deck.ready.label
+            asked_ids = set(as_uuids(asked.getlist('foes')))
+            given = asked_ids or {deck.pk for deck in foes[:10]}
+        for deck in foes:
             deck.is_picked = deck.pk in given
         kind = KIND_OF[slug]
-        sizes = {'confronto': service.SIZES, 'todos': service.ROUNDS, 'combinacoes': tuple(service.SCREENS)}.get(slug) or service.BLOCKS[kind]
+        sizes = {'confronto': service.SIZES, 'prova': service.SIZES, 'todos': service.ROUNDS, 'combinacoes': tuple(service.SCREENS)}.get(slug) or service.BLOCKS[kind]
         cards = {name: _brief(as_ids(asked.get(name))) for name in ('out', 'into')}
         olds = [{'x': row, 'name': service.before_of(row)[1]} for row in Experiment.objects.filter(kind__in=('match', 'swap', 'amount', 'pair', 'combo'))
                 .exclude(deck=None).select_related('deck', 'owner')[:40]] if slug == 'versao' else []
+        from decks.models import DeckVersion
+        versions = list(DeckVersion.objects.filter(deck__in=decks).select_related('deck')[:200]) if slug == 'versao' else []
+        for row in versions:
+            row.pk_text = str(row.pk)
         data = {'slug': slug, 'max': most, 'pace': report.pace(), 'fallback': report.PACE, 'seats': {'duel': 2, 'trio': 3, 'table': 4},
                 'out': cards['out'], 'into': cards['into'], 'maxOut': {'troca': service.MAX_PACK, 'combinacoes': service.MAX_OUT, 'dupla': 2}.get(slug, 0),
                 'maxIn': {'troca': service.MAX_PACK, 'combinacoes': service.MAX_IN, 'dupla': 2}.get(slug, 0), 'maxOptions': service.MAX_OPTIONS,
@@ -109,7 +122,7 @@ class NewView(View):
         return render(request, 'laboratorio/new.html', {
             'player': player, 'decks': decks, **split(decks, player), 'current': current, 'slug': slug, 'kind': kind, 'test': SLUGS[slug], 'tests': TESTS,
             'levels': [(key, LEVEL_NAMES[key], LEVEL_NOTES[key]) for key in LEVELS], 'sizes': sizes, 'middle': sizes[1], 'max_foes': most,
-            'groups': [(key, row[0]) for key, row in service.GROUPS.items()], 'spreads': SPREADS, 'olds': olds, 'before': asked.get('before', ''),
+            'groups': [(key, row[0]) for key, row in service.GROUPS.items()], 'spreads': SPREADS, 'olds': olds, 'versions': versions, 'foes': foes, 'before': asked.get('before', ''),
             'what': asked.get('what') or 'lands', 'spread': asked.get('spread') or '2',
             'mode': asked.get('mode') or 'duel', 'level': asked.get('level') or 'bom', 'first': asked.get('first') or 'any',
             'games': as_number(asked.get('games')) or sizes[1], 'problem': problem, 'worker_alive': jobs.worker_alive(), 'data': data,
@@ -131,7 +144,8 @@ class NewView(View):
             raise Http404
         player, form = get_current_player(request), request.POST
         decks = {deck.pk: deck for deck in usable_decks()}
-        foes = [decks[pk] for pk in as_uuids(form.getlist('foes')) if pk in decks]
+        rivals = {deck.pk: deck for deck in store_decks()} if slug == 'prova' else decks
+        foes = [rivals[pk] for pk in as_uuids(form.getlist('foes')) if pk in rivals]
         level, games = form.get('level') or '', as_number(form.get('games'))
         if slug == 'todos':
             return service.create_matrix(player, foes, level, games)
@@ -140,7 +154,7 @@ class NewView(View):
         if deck is None:
             raise service.LabError('Escolha o deck que vai ser testado.')
         mode, first = form.get('mode') or '', form.get('first') or 'any'
-        if slug == 'confronto':
+        if slug in ('confronto', 'prova'):
             return service.create(player, deck, foes, mode, level, games, first)
         common = (player, deck, foes, mode, level, first, games)
         if slug == 'troca':
@@ -154,13 +168,24 @@ class NewView(View):
             return service.create_amount(*common, form.get('what') or '', form.get('spread') or '')
         old = as_uuids([form.get('before') or ''])
         before = Experiment.objects.filter(pk=old[0]).first() if old else None
-        if before is not None:
+        kept = _version(form.get('before'))
+        if kept is not None:
+            from decks.versions import lab_entry
+            entry, name = lab_entry(kept), kept.name or 'Lista de antes de %s' % timezone.localtime(kept.created_at).strftime('%d/%m %H:%M')
+        elif before is not None:
             entry, name = service.before_of(before)
         elif old and old[0] in decks:
             entry, name = service.snapshot(decks[old[0]]), decks[old[0]].name
         else:
             raise service.LabError('Escolha a lista antiga.')
         return service.create_version(player, deck, entry, foes, mode, level, first, games, name)
+
+
+def _version(value):
+    """'v12' -> a versao guardada do deck (decks/versions.py)."""
+    from decks.models import DeckVersion
+    text = str(value or '')
+    return DeckVersion.objects.filter(pk=int(text[1:])).select_related('deck__owner').first() if text[:1] == 'v' and text[1:].isdecimal() and len(text) < 12 else None
 
 
 def _spread(decks):
@@ -320,3 +345,24 @@ class RhythmView(View):
         deck = next((deck for deck in decks if wanted and deck.pk == wanted[0]), None) or next(iter(shown['my_decks'] or decks), None)
         return render(request, 'laboratorio/rhythm.html', {'player': player, 'decks': decks, **shown, 'deck': deck,
                                                            'data': deck_data(deck) if deck is not None else None})
+
+
+# ---------------------------------------------------------------- em que turno sai
+class TogetherView(View):
+    def get(self, request):
+        player = get_current_player(request)
+        decks = list(usable_decks().order_by('name'))
+        wanted = as_uuids([request.GET.get('deck') or ''])
+        mine = [deck for deck in decks if deck.owner_id == player.id]
+        current = next((deck.pk for deck in decks if wanted and deck.pk == wanted[0]), None) or ((mine or decks)[0].pk if decks else None)
+        return render(request, 'laboratorio/juntas.html', {'player': player, 'decks': decks, **split(decks, player), 'current': current})
+
+
+class TogetherApiView(View):
+    def get(self, request):
+        from .juntas import study
+        wanted = as_uuids([request.GET.get('deck') or ''])
+        deck = usable_decks().filter(pk=wanted[0]).first() if wanted else None
+        extra = as_number(request.GET.get('extra'))
+        made = study(deck, as_ids(request.GET.get('cards')), extra if extra in (1, 2) else 0) if deck is not None else None
+        return JsonResponse(made) if made else JsonResponse({'error': 'Escolha uma carta do deck.'}, status=404)
