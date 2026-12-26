@@ -15,8 +15,12 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
-    ('2026-12-26', 'Hideaway na mesa', (
+    ('2026-12-26', 'Ataques que batem, hideaway e bots que fazem mais', (
+        (NOVO, 'A carta que ataca voa e bate no jogador ou em quem bloqueou. Dá para desligar em Configurações da mesa, [[Animação de ataque]].', ''),
+        (NOVO, 'A tela treme e o celular vibra quando atacam você, e mais forte quando você toma dano. Para desligar: Configurações da mesa, [[Tremer quando me atacam]].', ''),
         (NOVO, 'Hideaway: ao entrar em campo, a carta mostra só a você as do topo para esconder uma. No menu dela dá para ver e jogar a escondida, com a condição já conferida.', ''),
+        (MELHOR, 'Bots repetem habilidades enquanto têm mana, passam o equipamento para quem vai atacar, seguem os capítulos das Sagas e usam hideaway.', ''),
+        (MELHOR, 'Montar deck automático: menos cartas que só dão mana e mais formas de vencer.', '/decks/'),
     )),
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
         (NOVO, 'Criar cartas: invente uma carta, ou mude o custo e o texto de uma que existe, e teste na mesa de treino.', '/treino/cartas/'),

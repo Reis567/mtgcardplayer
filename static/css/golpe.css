@@ -1,5 +1,6 @@
 /* GOLPE: a carta que voa ate o alvo no ataque (static/js/golpe.js) */
 .golpe-card { position: fixed; z-index: 1900; border-radius: 6px; object-fit: cover; object-position: top; box-shadow: 0 14px 34px rgba(0, 0, 0, .65), 0 0 0 2px #ffc83d; pointer-events: none; will-change: transform; }
+html.golpe-tremendo, html.golpe-tremendo body { overflow-x: clip; }
 .card.golpe-out { opacity: .25; }
 .golpe-hit { position: fixed; z-index: 1901; width: 0; height: 0; pointer-events: none; }
 .golpe-hit::before { content: ''; position: absolute; left: -44px; top: -44px; width: 88px; height: 88px; border: 5px solid #ffc83d; border-radius: 50%; animation: golpe-ring .42s ease-out forwards; }

@@ -35,7 +35,8 @@ const GOLPE = (function () {
             frames.push({ transform: 'translate(' + left + 'px,' + (i % 3 - 1) * far * .4 * (1 - i / turns) + 'px)' });
         }
         frames[0] = frames[turns] = { transform: 'none' };
-        table.animate(frames, { duration: [0, 220, 380, 560][force], easing: 'linear' });
+        document.documentElement.classList.add('golpe-tremendo');      // sem barra de rolagem piscando
+        table.animate(frames, { duration: [0, 220, 380, 560][force], easing: 'linear' }).onfinish = () => document.documentElement.classList.remove('golpe-tremendo');
     }
 
     /* ---- o golpe */
@@ -43,9 +44,9 @@ const GOLPE = (function () {
     const center = box => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
     const cardOf = id => document.querySelector('.player-battlefield .card[data-id="' + CSS.escape(String(id)) + '"]');
     function areaOf(seat) {
-        const area = document.getElementById('playerArea-' + Number(seat));
-        if (!area) return null;
-        for (const el of [area.querySelector('.player-life'), area.querySelector('.player-avatar'), area]) {
+        const area = document.getElementById('playerArea-' + Number(seat)), part = name => area && area.querySelector(name);
+        // No celular so um jogador aparece por vez: os outros sao o quadrinho do topo
+        for (const el of [part('.player-life'), part('.player-avatar'), area, document.querySelector('.tq-strip [data-seat="' + Number(seat) + '"]')]) {
             const box = el && el.getBoundingClientRect();
             if (seen(box)) return box;
         }

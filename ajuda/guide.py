@@ -472,7 +472,7 @@ def dynamic_sections():
             block('O que tem lá', terms(
                 ('Assistente de Jogo', 'As chaves dos assistentes (%s).' % ', '.join(module['name'] for module in modules)),
                 ('Mesa e cartas', '[[Compra automática]] compra a carta do turno quando a vez chega em você; [[Desvirar tudo]] desvira as suas permanentes na hora.'),
-                ('Som e reações', '[[Som da sua vez]] (vale só naquele aparelho), [[Silenciar reações dos outros]] e [[Ler reações em voz alta]].'),
+                ('Som e reações', '[[Tremer quando me atacam]] e [[Animação de ataque]] ligam e desligam o tremor e a carta que voa. [[Som da sua vez]] (vale só naquele aparelho), [[Silenciar reações dos outros]] e [[Ler reações em voz alta]].'),
                 ('Partida', '[[Encerrar a partida]] termina para a mesa inteira, sem vencedor, depois de confirmar.'),
                 ('Atalhos do teclado', 'A lista das teclas, para consulta rápida (no computador).'),
             ), note='Quem assiste só vê a parte de som e reações.'),
