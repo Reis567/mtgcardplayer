@@ -19,6 +19,7 @@ from dataclasses import replace
 
 from . import seats as S
 from . import fight
+from . import extras        # habilidades repetidas, emprestadas e sagas
 from . import memory        # CEREBRO: o que e publico sobre os outros
 from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
 from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
@@ -208,7 +209,7 @@ class Turn:
 
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
-            self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None,
+            self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None, uses={},
                       held=[], reserved=[], did=False, extra_land=0)     # bot-cartas: extra_land (Explore)
             self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
         acts = int(self.me.get('acts') or 0) + 1
@@ -242,6 +243,7 @@ class Turn:
             self.actor.act('go_to_phase', {'phase': 'main1'})
             acted = True
         self.save(stage='main1')
+        extras.step_sagas(self)
         drops = static_land_drops(self.view(), self.seat)      # bot-cartas: Exploration, Azusa
         if drops:
             self.save(extra_land=drops)
@@ -269,6 +271,9 @@ class Turn:
     def main(self, next_stage):
         view = self.view()
         self.sweep_auras(view)
+        if extras.step_hideaway(self):
+            self.save(did=True)
+            return 'acted'
         if self.crack_land(view):
             return 'acted'
         if not self.me.get('land') or int(self.me.get('extra_land') or 0) > 0:     # bot-cartas: terreno a mais (Explore)
@@ -436,7 +441,7 @@ class Turn:
             if view.creatures(self.seat):
                 for perm in view.of(self.seat):
                     info = perm.info
-                    if not info.equip_cost or perm.attached_to or perm.is_creature or ('equip:' + perm.id) in skipped:
+                    if not info.equip_cost or perm.is_creature or ('equip:' + perm.id) in skipped:
                         continue
                     preview = wallet.payable_cost(info.equip_cost, 'Equipar', keep_life=self.keep_life)
                     if preview is not None:
@@ -545,9 +550,13 @@ class Turn:
             text += ': ' + '; '.join(parts)
         unread = [line.replace(str(X_MARK), 'X') if info.x_count else line
                   for line in triggers.for_person(info) if line]      # so o que alguem precisa aplicar a mao
-        if unread and not info.is_land:
+        saga = extras.is_saga(card)
+        if unread and not info.is_land and not saga:
             data = {**data, 'unread': unread[:8]}
         self.say(text, 'cast_spell', marks=marks, todo=todo, **data)
+        saga = self.view().perm(card.id) if saga else None
+        if saga is not None:
+            extras.advance_saga(self, saga)
         return 'acted'
 
     def equip(self, view, play):
@@ -583,7 +592,7 @@ class Turn:
                     if not walker or perm.loyalty + ability.loyalty < 0:
                         continue
                 else:
-                    if after_combat == ability.early:
+                    if after_combat == ability.early and not (not after_combat and extras.instead_of_attack(self.brain, view, perm, ability)):
                         continue          # a mana e as criaturas do turno primeiro: habilidade so na segunda fase;
                         # bot-cartas: a que so vale ate o fim do turno (bonus, imbloqueavel), so antes do combate
                     if ability.tap and (perm.tapped or (perm.is_creature and perm.fresh and not perm.has('haste'))):
@@ -609,7 +618,12 @@ class Turn:
 
     def activate(self, view, play):
         perm, ability = play.perm, play.ability
-        self.skip(play.mark)
+        uses = dict(self.me.get('uses') or {})
+        uses[play.mark] = int(uses.get(play.mark) or 0) + 1
+        self.save(uses=uses)
+        again = extras.repeats(ability) and uses[play.mark] < extras.MOST_USES
+        if not again:
+            self.skip(play.mark)
         gone = False
         spent = []             # bot-cartas: o que foi entregue como custo
         if ability.kind == 'loyalty':
@@ -620,11 +634,13 @@ class Turn:
             # bot-cartas: o que o custo pede alem da mana e escolhido antes e fica fora das fontes de mana
             given = [(cost, cost_objects(self.brain, view, cost, perm.id)) for cost in ability.costs]
             if any(items is None for _, items in given):
+                self.skip(play.mark)
                 return None
             busy = [item.id for _, items in given for item in items]
             if ability.tap or ability.sac or ability.exile or any(effect.kind == 'animate' for effect in ability.effects):
                 busy.append(perm.id)
             if ability.mana and not pay_cost(self.actor, self.game, ability.mana, perm.name, self.keep_life, exclude=busy):
+                self.skip(play.mark)
                 return None
             if ability.tap:
                 self.actor.ok('bot_tap', {'object_ids': [perm.id], 'tapped': True})

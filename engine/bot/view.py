@@ -379,6 +379,9 @@ def read_table(game, me=None, cards=None):
 
     field_perms = [perm for perm in (make(obj) for obj in objects) if perm.seat is not None]
     link(field_perms, table_state.get('attach'))
+    if me is not None:
+        from .extras import lend
+        lend(field_perms)
     ctx = stats.context(
         table_state, game.turn_number, game.active_player_seat, life={seat: item.life for seat, item in seats.items()},
         hands={seat: item.hand_count for seat, item in seats.items()},

@@ -42,6 +42,8 @@ ROLE_CEILINGS = {'wipe': 6}
 # medio do comandante tem (nunca abaixo de 12)
 RAMP_OVER_USUAL = 2
 RAMP_CEILING_MIN = 12
+# Nem o comandante que vive de mana leva mais do que isto: rampa demais e deck que monta a base e nao vence
+RAMP_CEILING_MAX = 16
 # A unica limpeza que o piso poe num deck cujas listas nao usam nenhuma tem de ser
 # das que todo mundo joga naquelas cores (Cyclonic Rift, Blasphemous Act, Toxic
 # Deluge, Farewell): posicao de uso ate aqui. Sem uma dessas, fica sem.

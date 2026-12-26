@@ -14,7 +14,7 @@ from . import synergy as S
 from .models import Card
 
 SURE_SCORE = 0.6        # carta que quase todo deck do plano joga nao sai por falta de apoio
-WIN_FLOOR = 3
+WIN_FLOOR = 6            # menos que isso e a lista monta a mesa, mas nao fecha a partida
 MAX_SWAPS = 24
 # Terrenos que so dao incolor e terrenos que sempre entram virados, por numero de cores (escolha do app)
 COLORLESS_MAX = {0: 99, 1: 7, 2: 4, 3: 3, 4: 2, 5: 2}
@@ -249,7 +249,7 @@ class Builder:
         self.ceilings = dict(deckplan.ROLE_CEILINGS)
         usual = deckplan.expected_roles(plan, self.pool, self.spell_total)
         if usual:
-            self.ceilings['ramp'] = max(deckplan.RAMP_CEILING_MIN, int(round(usual['ramp'])) + deckplan.RAMP_OVER_USUAL)
+            self.ceilings['ramp'] = max(deckplan.RAMP_CEILING_MIN, min(int(round(usual['ramp'])) + deckplan.RAMP_OVER_USUAL, deckplan.RAMP_CEILING_MAX))
 
         for item in locked_spells:
             self.take(item, lock=True)

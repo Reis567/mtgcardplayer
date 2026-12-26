@@ -840,13 +840,21 @@ class Brain:
 
     def equip_value(self, view, play):
         equipment = play.perm
-        if equipment.attached_to or self.attach_bonus(equipment.info) <= 0:
+        bonus = self.attach_bonus(equipment.info)
+        if bonus <= 0:
             return NEG
         target = self.equip_target(view, equipment)
         if target is None:
             return NEG
         play.target = target
-        return 0.6 * self.attach_bonus(equipment.info)
+        if equipment.attached_to:
+            # Ja esta em alguem: so muda para quem ataca agora e vale mais do que quem segura
+            holder = view.perm(equipment.attached_to)
+            if holder is not None and holder.seat == view.me and (not target.can_attack or holder.can_attack
+                                                                  and creature_value(target) < creature_value(holder) - 0.6 * bonus + 1.5):
+                return NEG
+            return 0.4 * bonus
+        return 0.6 * bonus
 
     def pick_play(self, ctx):
         """Medio: a mais cara que da para pagar (o comandante na frente), desde que sirva para algo."""
