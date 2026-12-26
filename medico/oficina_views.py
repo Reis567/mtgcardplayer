@@ -92,7 +92,7 @@ class WorkshopView(View):
             'usable': usable_decks().filter(pk=deck.pk).exists(), 'worker_alive': jobs.worker_alive(),
             'locked': sorted(((item.key, item.short) for item in lista.items if item.key in locks), key=lambda row: row[1]),
             'free': sorted(((item.key, item.short) for item in in_deck.values() if item.key not in locks and not item.land), key=lambda row: row[1]),
-            'tables': lab.TABLES, 'blocks': lab.BLOCKS['swap'], 'evolve': EVOLVE, 'paths': [(name, about) for _, name, about in oficina.PATHS],
+            'tables': lab.TABLES, 'blocks': lab.BLOCKS['swap'], 'quick': (lab.QUICK,) + lab.BLOCKS['swap'][:2], 'evolve': EVOLVE, 'paths': [(name, about) for _, name, about in oficina.PATHS],
             'tests': Experiment.objects.filter(deck=deck, kind__in=('versions', 'swap', 'combo')).select_related('owner').defer('lists')[:6],
             'client': {'apply': reverse('medico_trocar', args=[deck.id]), 'copy': reverse('medico_oficina_copiar', args=[deck.id]),
                        'test': reverse('medico_oficina_testar', args=[deck.id]), 'lock': reverse('medico_oficina_travar', args=[deck.id]),
@@ -144,6 +144,16 @@ class LockView(View):
         return JsonResponse({'on': on, 'total': len(keys & cards)})
 
 
+def packs_for(deck):
+    """As direcoes a testar, a partir do que o Laboratorio ja viu deste deck."""
+    lista = Lista(deck)
+    if lista.pending or lista.plan is None:
+        return []
+    form = forma.read(deck)
+    return oficina.directions(lista, [row['id'] for row in form['reasons']], pieces=deck_combos(deck)[2], lab=lab_facts(deck),
+                              stuck=[row['name'] for row in form['stuck']], tried=tried_swaps(deck), settled=rodadas.settled(deck))
+
+
 class TestView(View):
     """POST {what: mesao | grupo | evoluir | caminhos, ...}: cria o teste no Laboratorio e devolve o endereco."""
 
@@ -157,7 +167,7 @@ class TestView(View):
         data = json_body(request)
         try:
             what, games, level = data['what'], int(data.get('games') or 0), str(data.get('level') or 'bom')
-            changes = changes_of(data) if what not in ('caminhos', 'rodadas') else []
+            changes = changes_of(data) if what not in ('caminhos', 'rodadas', 'direcoes') else []
             picked = [key for key in map(as_uuid, data.get('decks') or []) if key]
             sizes = [int(size) for size in data.get('sizes') or []]
             foes = [key for key in map(as_uuid, data.get('foes') or []) if key]
@@ -179,6 +189,11 @@ class TestView(View):
         rivals = [found[key] for key in foes if key in found]
         if not rivals:
             raise lab.LabError('Escolha pelo menos um deck do grupo para enfrentar.')
+        if what == 'direcoes':
+            packs = packs_for(deck)
+            if not packs:
+                raise lab.LabError('Não achei cartas para puxar este deck em outra direção. Os dados do comandante podem ainda estar chegando.')
+            return lab.create_packs(player, deck, [(name, [(row.out.card.pk, row.card.pk) for row in rows]) for name, _about, rows in packs], level, games, rivals)
         if what == 'grupo':
             return lab.create_steps(player, deck, changes, sizes, level, games, opponents=rivals)
         if what == 'evoluir':

@@ -185,7 +185,8 @@ def _sides(experiment, facts):
     pick = lambda pks: [known[str(pk)] for pk in pks if str(pk) in known]
     out = experiment.plan.get('out') or []
     if experiment.plan.get('sides'):
-        rows = [('Saíram da original', out)] + [('Entraram na ' + name, pks) for name, pks in experiment.plan['sides']]
+        named = [(name, pks) for name, pks in experiment.plan['sides']]
+        rows = named if experiment.plan.get('packs') else [('Saíram da original', out)] + [('Entraram na ' + name, pks) for name, pks in named]
         return [{'name': name, 'cards': pick(pks), 'title': name} for name, pks in rows if pks]
     return [{'name': arm['name'], 'cards': pick(pks)} for arm, pks in zip(experiment.plan['arms'], [out, *(experiment.plan.get('options') or [])]) if pks]
 

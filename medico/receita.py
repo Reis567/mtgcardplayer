@@ -84,7 +84,12 @@ def worth(use, strength, rank):
 
 
 class Receita:
-    def __init__(self, lista, facts=None, check=None, combos=(), budget=BUDGET_DEFAULT, exams=(), only_theme=False, lab=None):
+    def __init__(self, lista, facts=None, check=None, combos=(), budget=BUDGET_DEFAULT, exams=(), only_theme=False, lab=None, tried=()):
+        self.tried = {}                             # {(sai, entra): o teste mais novo que jogou a troca} (laboratorio.evidence.tried_swaps)
+        for test in tried:
+            for out in test['out']:
+                for into in test['into']:
+                    self.tried.setdefault((out, into), test)
         self.lista, self.budget, self.only_theme = lista, budget, only_theme
         self.facts = facts or {}                    # {nome: evidencia das partidas} (partidas.diagnose)
         self.check = check
@@ -310,13 +315,19 @@ class Receita:
             return f'pelo mesmo custo ({option.cmc})'
         return f'com custo {option.cmc} em vez de {item.cmc}'
 
+    def failed(self, item, option):
+        """O Laboratorio ja jogou com esta troca e ela nao ganhou mais: nao volta como receita."""
+        test = self.tried.get((item.name, option.card.name))
+        return bool(test) and not test['better'] and test['wins'] <= test['wins_before']
+
     def swap(self, item, option, label, reason, kind='troca', gain=0):
+        test = self.tried.get((item.name, option.card.name)) if item is not None and option is not None else None
         if not item.basic:
             self.gone.add(item.key)
         self.taken.add(option.id)
         return {'kind': kind, 'out': item, 'in': option, 'card': option.card, 'label': label, 'reason': reason, 'impact': gain,
                 'effects': self.effects(item, option), 'price': money(option.price), 'price_value': option.price or 0, 'strong': gain >= 45, 'qty': 1,
-                'token': f'{item.card.id}-{option.id}'}
+                'token': f'{item.card.id}-{option.id}', 'test': test}
 
     def effects(self, item, option):
         """O que a troca muda na conta, antes e depois: [{'name', 'before', 'after', 'good'}], o mais importante primeiro.
@@ -405,7 +416,7 @@ class Receita:
                 continue
             for option in options:
                 gain = option.value - low
-                if self.harms(item, option):
+                if self.harms(item, option) or self.failed(item, option):
                     continue
                 if gain < MIN_GAIN or self.known and (option.use or 0) - (item.use or 0) < 0.12:
                     continue

@@ -210,3 +210,41 @@ class WorkshopTests(DoctorCase):
         self.assertEqual((test.kind, test.mode, test.plan['names']), ('versions', 'trio', ['Original', '1ª rodada', '2ª rodada']))
         self.assertEqual(self.client.get(together).status_code, 200)
         self.assertEqual(send('medico_oficina_testar', {**body, 'decks': [str(two.pk)]}, two).status_code, 400)
+
+    def test_direcoes_montam_pacotes_diferentes_e_o_que_perdeu_nao_volta(self):
+        """CASO 428: a sugestao sai de partidas: tres versoes do deck, cada uma para um lado, nas mesmas mesas."""
+        from . import oficina_views
+        packs = oficina_views.packs_for(self.deck)
+        self.assertTrue(1 <= len(packs) <= 3, packs)
+        have = self.names()
+        for _name, _about, rows in packs:
+            self.assertTrue(oficina.PACK_LEAST <= len(rows) <= oficina.PACK)
+            self.assertFalse({row.card.name for row in rows} & set(have))
+        foes = [str(self.rival.pk)]
+        answer = self.post('medico_oficina_testar', {'what': 'direcoes', 'games': 30, 'foes': foes})
+        self.assertEqual(answer.status_code, 200, answer.content)
+        made = Experiment.objects.get()
+        self.assertEqual((made.kind, made.plan['blocks'], [arm['name'] for arm in made.plan['arms']]), ('swap', 30, ['Lista de agora'] + [row[0] for row in packs]))
+        for arm, (_name, _about, rows) in zip(made.plan['arms'][1:], packs):
+            self.assertEqual(set(arm['swap'].values()), {row.card.pk for row in rows})
+        page = self.client.get(answer.json()['url'])
+        self.assertContains(page, '%s: entra' % packs[0][0])
+        self.assertEqual(self.post('medico_oficina_testar', {'what': 'direcoes', 'games': 31, 'foes': foes}).status_code, 400)
+        self.assertEqual(self.post('medico_oficina_testar', {'what': 'direcoes', 'games': 30, 'foes': []}).status_code, 400)
+        first = packs[0][2][0]
+        lost = [{'out': [first.out.card.name], 'into': [first.card.name], 'wins': 4, 'wins_before': 9, 'tables': 30, 'better': False, 'id': None, 'at': made.created_at}]
+        again = oficina.directions(Lista(self.deck), tried=lost)
+        self.assertNotIn(first.card.name, [row.card.name for _name, _about, rows in again for row in rows])
+
+    def test_receita_do_medico_respeita_o_teste(self):
+        from django.utils import timezone
+
+        from . import receita
+        write = lambda tried=(): [row for group in receita.Receita(Lista(self.deck), {}, None, set(), 0, [], False, {}, tried).write()['groups'] if group['id'] == 'troca' for row in group['rows']]
+        rows = write()
+        self.assertTrue(rows)
+        out, into = rows[0]['out'].name, rows[0]['card'].name
+        test = {'out': [out], 'into': [into], 'wins': 5, 'wins_before': 8, 'tables': 40, 'better': False, 'id': None, 'at': timezone.now()}
+        self.assertNotIn((out, into), [(row['out'].name, row['card'].name) for row in write([test])])
+        kept = next(row for row in write([{**test, 'wins': 15, 'better': True}]) if (row['out'].name, row['card'].name) == (out, into))
+        self.assertEqual(kept['test']['wins'], 15)

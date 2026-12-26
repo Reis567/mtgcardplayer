@@ -47,7 +47,7 @@
 
         {% if rows %}
         <div class="of-quick"><span>Marcar de uma vez</span>{% for size in client.steps %}{% if sure > size %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ size }}">As {{ size }} primeiras</button>{% endif %}{% endfor %}{% if sure %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ sure }}">{% if sure == 1 %}A que tem ganho previsto{% else %}As {{ sure }} com ganho previsto{% endif %}</button>{% endif %}{% if bets and rows|length > 1 %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ rows|length }}">Todas as {{ rows|length }}{% if sure %}, com {{ bets }} aposta{{ bets|pluralize }}{% else %} apostas{% endif %}</button>{% endif %}<button type="button" class="btn btn-ghost btn-sm" data-first="0">Limpar</button></div>
-        <p class="md-note">A previsão vem de quanto os decks deste comandante usam cada carta. Só o teste confirma.</p>
+        <p class="md-note">A previsão vem de quanto os decks deste comandante usam cada carta. Só o teste confirma: <a href="#testar">descubra o que melhora este deck</a>.</p>
         {% if not sure %}<p class="md-note" id="ofNoSure"><b>Não achei troca que melhore este deck com segurança.</b> As de baixo são apostas. Para ideias em outra direção, escolha um motivo em O que melhorar.</p>{% endif %}
         <ol class="of-list" id="ofList">{% for row in rows %}
             {% if bets and forloop.counter0 == sure %}<li class="of-bets" id="ofBets"><b>Apostas</b><span>Trocas sem ganho previsto, ou que já foram testadas e não ajudaram. Ficam fora dos testes e das melhorias, a não ser que você marque.</span></li>{% endif %}
@@ -69,6 +69,10 @@
         <h2 class="md-title">Testar antes de decidir</h2>
         <p class="md-note">Os bots jogam sozinhos no Laboratório, um teste por vez. No fim, você aplica ou copia a lista que preferir.</p>
         {% if not usable %}<div class="notice">{% icon 'warning' %}<span>Este deck tem pendência de regra. Acerte a lista para poder testar.</span></div>{% elif not worker_alive %}<div class="notice">{% icon 'info' %}<span>O Laboratório está parado agora. O teste entra na fila e começa quando ele voltar.</span></div>{% endif %}
+        <article class="panel of-test of-main-test" data-test="direcoes"><h3>{% icon 'crosshair' %} Descobrir o que melhora este deck</h3>
+            <p>O app monta até três versões com cerca de 8 trocas, cada uma puxando para um lado: segurar o começo, comprar mais, fechar a partida. Todas jogam as mesmas mesas que a lista de agora. A que ganhar mais vira sugestão.</p>
+            <div class="seg" role="group" aria-label="Mesas para cada versão">{% for value in quick %}<label><input type="radio" name="gDirecoes" value="{{ value }}" {% if forloop.first %}checked{% endif %}><span>{{ value }} mesas</span></label>{% endfor %}</div>
+            <p class="of-time" data-time></p><button type="button" class="btn btn-primary" data-go {% if not usable or not group %}disabled{% endif %}>{% icon 'play' %} Pôr as versões para jogar</button></article>
         <div class="of-tests">
             <article class="panel of-test" data-test="mesao"><h3>{% icon 'table' %} Mesão das versões</h3>
                 <p>A lista de agora senta na mesma mesa com até três versões mudadas.</p>

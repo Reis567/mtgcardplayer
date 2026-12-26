@@ -16,6 +16,8 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
+        (NOVO, 'Descobrir o que melhora este deck: o app monta até três versões do seu deck, cada uma para um lado, e elas jogam as mesmas mesas. A que ganhar mais vira sugestão. Está em Melhorar o deck, na aba [[Testar]].', '/medico/'),
+        (MELHOR, 'A receita do Médico leva em conta o que já foi testado: troca que jogou e não ganhou mais não volta, e a que ganhou mostra o placar.', '/medico/'),
         (NOVO, 'Comparar decks: escolha um deck e as cópias dele, os do mesmo comandante, os do grupo ou os de loja já vêm marcados. É só mandar jogar.', '/laboratorio/comparar/'),
         (NOVO, 'Rodadas: melhore de novo a cópia que você já melhorou, e ponha o original e as rodadas no mesmo teste com [[Testar juntas]].', '/medico/'),
         (CORRIGIDO, 'Melhorar o deck só chama de melhoria a troca com ganho previsto. As outras viram apostas, à parte. E o que já foi testado sem ganhar mais não volta como melhoria, nem depois de apagar o teste ou a cópia.', '/medico/'),

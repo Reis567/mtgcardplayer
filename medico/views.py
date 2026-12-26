@@ -15,6 +15,7 @@ from combos import data as combo_data
 from decks.models import Deck
 from decks.service import DeckError, check_cards
 from decks.views import json_body, need_player
+from laboratorio.evidence import tried_swaps
 
 from . import exames, modelo, numeros, partidas, plano, prontuario, receita, service
 from .lista import Lista
@@ -137,7 +138,7 @@ class DeckDoctorView(View):
         lab = lab_facts(deck)
         recipe = None
         if lista.plan is not None:
-            recipe = receita.Receita(lista, games['evidence'], check, pieces, budget, exams, only_theme, lab).write()
+            recipe = receita.Receita(lista, games['evidence'], check, pieces, budget, exams, only_theme, lab, tried_swaps(deck)).write()
         cards = {item.name: item for item in lista.items}
         for fact in games['stuck'] + games['idle'] + (games['wins']['cards'] + games['wins']['sure'] if games['wins'] else []):
             fact['item'] = cards[fact['name']]

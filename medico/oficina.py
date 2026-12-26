@@ -15,6 +15,7 @@ from cards import deckbuild, deckplan, leitura, played
 from cards import synergy as S
 from cards.models import Card
 from decks.service import legal_status
+from laboratorio.lists import how_bot
 
 from .lista import reading, wins_of
 from .models import locked_keys
@@ -93,7 +94,8 @@ class Proposal:
 
 
 class Oficina:
-    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=(), settled=((), ())):
+    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=(), settled=((), ()), only=False):
+        self.only = only                              # directions: so entra o que serve ao foco
         self.came, self.gone = map(set, settled)      # rodadas.settled: o que as rodadas anteriores puseram e tiraram
         self.tried = tried                            # laboratorio.evidence.tried_swaps: o que ja foi para o teste
         self.lista, self.plan = lista, lista.plan
@@ -228,6 +230,10 @@ class Oficina:
             return []
         self._ready()
         incoming, cuts = self.candidates(), [item for item in self.lista.spells if not self.stays(item) and item.qty == 1]
+        if self.only:
+            lost = {name for test in self.tried if not test['better'] and test['wins'] <= test['wins_before'] for name in test['into']}
+            incoming = [(item, card) for item, card in incoming if card.name not in lost and how_bot(card)[0] != 'none'       # o bot nao joga: o teste nao mediria nada
+                        and self.focused(item['record'], self.plan.roles_of(item['record']), item['record'][S.R_CMC])[0]]
         support, made = self.builder.support(), []
         while len(made) < most and incoming and cuts:
             enter = max(((*self.coming(item, card), item, card) for item, card in incoming
@@ -240,7 +246,7 @@ class Oficina:
             leave = min(((self.leaving(old)[0] - (0.08 if roles & set(old.roles) else 0), old.short, old) for old in cuts), key=lambda row: row[:2])[2]
             stay, against_out = self.leaving(leave)
             gain = value - stay
-            if gain < (GAIN_MORE if self.came else GAIN_MIN):
+            if gain < (GAIN_MORE if self.came or self.only else GAIN_MIN):
                 break
             incoming = [row for row in incoming if row[0] is not item]
             cuts.remove(leave)
@@ -294,6 +300,32 @@ PATHS = (
     ('controle', 'Controle', 'Responde a tudo, compra cartas e vence no fim.'),
     ('combo', 'Combo', 'Procura as peças e fecha a partida com elas.'),
 )
+
+
+DIRECTIONS = {
+    'cedo': ('Segurar o começo', 'Criaturas baratas, remoção e limpeza de mesa.'), 'sobra': ('Mais compra', 'Mais cartas que compram outras.'),
+    'fecha': ('Fechar a partida', 'Mais cartas que ganham o jogo sozinhas.'), 'criaturas': ('Mais criaturas cedo', 'Corpos de custo até 3.'),
+    'terrenos': ('Mana mais cedo', 'Aceleração de custo até 2.'), 'comandante': ('Comandante mais cedo', 'Aceleração de custo até 2.'), 'presas': ('Lista mais leve', 'Saem as caras, entram as de custo até 2.'),
+}
+PACK, PACK_LEAST = 8, 3       # trocas em cada direcao
+
+
+def directions(lista, reasons=(), **known):
+    """[(nome, explicacao, [Proposal])]: ate tres pacotes que puxam o deck para lados diferentes, para o teste dizer qual serve.
+
+    `reasons`: os motivos das derrotas (laboratorio.forma), que entram primeiro. O que ja foi testado sem ganhar mais fica de fora."""
+    out, seen = [], set()
+    for focus in dict.fromkeys([key for key in reasons if key in DIRECTIONS] + ['cedo', 'sobra', 'fecha', 'terrenos', 'presas']):
+        name, about = DIRECTIONS[focus]
+        rows = Oficina(lista, focus=focus, only=True, **known).write(PACK)
+        cards = frozenset(row.card.pk for row in rows)
+        if len(rows) < PACK_LEAST or name in [row[0] for row in out] or any(len(cards & other) * 2 > len(cards) for other in seen):
+            continue
+        seen.add(cards)
+        out.append((name, about, rows))
+        if len(out) == 3:
+            break
+    return out
 
 
 def path_plan(entry, partner, style, wait=0.0):

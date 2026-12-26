@@ -265,6 +265,25 @@ def create_steps(player, deck, changes, sizes, level, games, opponents=None, mod
     return create_versions(player, deck, versions, level, games, title)
 
 
+def create_packs(player, deck, packs, level, games, opponents):
+    """A lista de agora e ate tres pacotes de trocas, cada um numa lista, nas mesmas partidas. packs: [(nome, [(sai, entra)])]."""
+    if not 1 <= len(packs) <= 3:
+        raise LabError('Escolha de 1 a 3 direções para testar.')
+    lists = _lists(deck, opponents, {3: Experiment.TRIO}.get(len(opponents) + 1, Experiment.TABLE if len(opponents) >= 3 else Experiment.DUEL))
+    arms, sides, notes = [{'name': 'Lista de agora', 'swap': {}}], [], {}
+    for name, changes in packs:
+        cards = Cards(deck, lists['deck'])
+        leaving = cards.out([out for out, _ in changes])
+        coming = cards.into([into for _, into in changes], leaving)
+        arms.append({'name': name, 'swap': {str(place): card for place, card in zip(leaving, coming)}})
+        notes.update(cards.note([out for out, _ in changes], coming))
+        sides += [['%s: sai' % name, [out for out, _ in changes]], ['%s: entra' % name, coming]]
+    plan = {'arms': arms, 'cards': notes, 'out': list(dict.fromkeys(out for _, changes in packs for out, _ in changes)),
+            'options': [[into for _, into in changes] for _, changes in packs], 'packs': True, 'sides': sides}
+    mode = {3: Experiment.TRIO}.get(len(opponents) + 1, Experiment.TABLE if len(opponents) >= 3 else Experiment.DUEL)
+    return _compare(player, deck, lists, 'swap', plan, mode, level, 'any', games, 'O que melhora este deck: %s' % ', '.join(name.lower() for name, _ in packs))
+
+
 def create_rounds(player, versions, level, games, opponents=None):
     """As rodadas da Oficina no mesmo teste. versions: [(deck, nome)], o original primeiro.
 
@@ -414,7 +433,7 @@ def create_combo(player, deck, opponents, mode, level, first, screen, out, into)
 
 
 def _compare(player, deck, lists, kind, plan, mode, level, first, blocks, name):
-    if blocks not in BLOCKS[kind] and not (kind == 'swap' and blocks == QUICK and plan.get('rounds')):
+    if blocks not in BLOCKS[kind] and not (kind == 'swap' and blocks == QUICK and (plan.get('rounds') or plan.get('packs'))):
         raise LabError('Escolha uma das opções da tela.')
     return _start(player, deck, lists, kind, {**plan, 'blocks': blocks}, mode, level, first, blocks * len(plan['arms']), name=name)
 

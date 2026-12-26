@@ -429,6 +429,7 @@ def dynamic_sections():
                 'O placar mostra o normal da mesa: com quatro jogadores, um deck na média ganha 1 em 4. Os bots Bom e Hard fecham os combos conhecidos do deck.',
             )),
             block('Rodadas de melhoria', bullets(
+                'Sem saber por onde começar, use [[Descobrir o que melhora este deck]], na aba Testar: três versões do deck, uma para cada lado, jogam as mesmas mesas que a lista de agora.',
                 'Em Melhorar o deck, cada [[Gerar cópia]] cria uma rodada. Abra a cópia e melhore de novo: as trocas novas não desfazem as anteriores.',
                 'O quadro de rodadas mostra o original e as cópias. Marque de 2 a 4 e toque em [[Testar juntas]]: cada lista joga as mesmas mesas contra o grupo, ou todas sentam na mesma mesa.',
             )),

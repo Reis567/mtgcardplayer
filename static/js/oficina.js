@@ -137,6 +137,7 @@
             if (what === 'mesao' || what === 'caminhos') mode = ['', 'duel', 'duel', 'trio', 'table'][what === 'caminhos' ? 4 : sizes.length + 1];
             if (what === 'mesao' || what === 'grupo') text = sizes.length ? 'Agora, ' + sizes.map(function (size) { return 'com ' + size; }).join(', ') + '. ' : 'Escolha quantas mudanças. ';
             if (what === 'grupo') games *= sizes.length + 1;
+            if (what === 'direcoes') { mode = ['duel', 'duel', 'trio', 'table'][Math.min(all('input[name="grupo"]:checked').length, 3)]; games *= 4; }
             if (what === 'evoluir') { var use = Math.min(many, data.maxOut); text = plural(use, 'mudança em disputa. ', 'mudanças em disputa. '); games += 2 * use + 2 * data.screens[games]; }
             var seconds = data.pace[mode + '-bom'] || data.fallback[mode];
             card.querySelector('[data-time]').textContent = text + (what === 'mesao' || what === 'caminhos' ? games : 'Até ' + games) + ' partidas, cerca de ' + spell(games * seconds / 60) + '.';
