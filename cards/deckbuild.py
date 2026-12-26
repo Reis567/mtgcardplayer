@@ -13,6 +13,7 @@ from . import deckfit, deckmana, deckplan, played
 from . import synergy as S
 from .models import Card
 
+SURE_USE = 0.75         # a carta que faz o deck ser aquele deck nao sai por equilibrio
 SURE_SCORE = 0.6        # carta que quase todo deck do plano joga nao sai por falta de apoio
 WIN_FLOOR = 6            # menos que isso e a lista monta a mesa, mas nao fecha a partida
 MAX_SWAPS = 24
@@ -121,6 +122,8 @@ class Builder:
                 slot, kind = min(record[S.R_CMC], 7), deckplan._kind_bit(record)
                 if self.curve.get(slot, 0) >= self.curve_caps.get(slot, 99):
                     return False
+                if record[S.R_CMC] >= deckplan.TOP_END and self.top_end() >= deckplan.TOP_END_MAX:
+                    return False
                 if kind in self.type_caps and self.kinds.get(kind, 0) >= self.type_caps[kind]:
                     return False
                 if any(role in self.ceilings and self.roles[role] >= self.ceilings[role] for role in self.roles_of(item)):
@@ -136,6 +139,9 @@ class Builder:
         if bar:
             self.barred.add(item['record'][S.R_ID])
         self._count(item, -1)
+
+    def top_end(self):
+        return sum(1 for item in self.items if item['record'][S.R_CMC] >= deckplan.TOP_END)
 
     def owed(self, role):
         return max(self.floors.get(role, 0) - self.roles.get(role, 0), 0)
@@ -184,7 +190,7 @@ class Builder:
                     value = item['record'][S.R_PRICE]
                     if price is not None and value is not None and value > price:
                         continue
-                    if self.lacking(item['record'], support):
+                    if self.lacking(item['record'], support) or not force and self.adrift(item):
                         continue
                     if self.take(item, force=force or bool(wanted)):
                         found = item
@@ -311,6 +317,7 @@ class Builder:
     def review(self):
         self.drop_orphans()
         self.ensure_wins()
+        self.balance()
         self.break_combos()
         self.fit_total()
 
@@ -318,13 +325,19 @@ class Builder:
         """As que podem sair, da menos importante para a mais: nunca as travadas."""
         return sorted((item for item in self.items if not item.get('lock')), key=self.score)
 
+    def adrift(self, item):
+        """Carta boa em qualquer deck, mas que aqui nao faz nada: sem funcao, fora do plano, sem vencer, e que os
+        decks do comandante nao jogam mais do que os outros."""
+        return (self.plan.source == 'usage' and item['use'] is not None and item['strength'] < 0.15 and (item['gain'] or 0) < 0.15
+                and not self.roles_of(item) and not self.wins(item['record']))
+
     def drop_orphans(self):
         if self.part:
             return
         for _ in range(MAX_SWAPS):
             support = self.support()
             orphan = next((item for item in self.loose() if self.score(item) < SURE_SCORE
-                           and self.lacking(item['record'], support)), None)
+                           and (self.adrift(item) or self.lacking(item['record'], support))), None)
             if orphan is None:
                 return
             self.drop(orphan)
@@ -353,6 +366,37 @@ class Builder:
             self.drop(out, bar=False)
             self.take(item, force=True)
             missing -= 1
+
+    def spare(self, item):
+        """Pode sair sem deixar funcao abaixo do piso nem tirar uma das formas de vencer que o deck precisa."""
+        if self.wins(item['record']) and sum(1 for other in self.items if self.wins(other['record'])) <= WIN_FLOOR:
+            return False
+        return all(self.roles[role] > self.floors.get(role, 0) for role in self.roles_of(item))
+
+    def balance(self):
+        """O mesmo deck em toda partida: tira o excesso de carta cara e garante jogada nos primeiros turnos."""
+        if self.part:
+            return
+        for wrong, fits in (
+            (lambda: self.top_end() > deckplan.TOP_END_MAX, lambda cost: cost >= deckplan.TOP_END),
+            (lambda: sum(1 for item in self.items if item['record'][S.R_CMC] <= 2) < deckplan.EARLY_MIN, lambda cost: cost >= 4),
+        ):
+            for _ in range(MAX_SWAPS):
+                if not wrong():
+                    break
+                out = next((item for item in self.loose() if fits(item['record'][S.R_CMC]) and self.score(item) < SURE_USE
+                            and self.spare(item)), None)
+                if out is None:
+                    break
+                roles, support = self.roles_of(out), self.support()
+                new = next((item for role in roles + [''] for item in self.candidates(role)
+                            if item['record'][S.R_CMC] <= (2 if fits(4) else 4) and not self.lacking(item['record'], support)
+                            and (item['use'] or 0) >= 0.05 and self.gc_fits(item['record'])
+                            and not any(role in self.ceilings and self.roles[role] >= self.ceilings[role] for role in self.roles_of(item))), None)
+                if new is None:
+                    break
+                self.drop(out)
+                self.take(new, force=True)
 
     def break_combos(self):
         if 'combo' not in self.plan.avoid:

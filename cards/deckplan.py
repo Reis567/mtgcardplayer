@@ -30,11 +30,13 @@ from .models import Card, CardUsage
 # Minimo de cartas de cada funcao na lista pronta. O que os decks do comandante
 # usam costuma passar disso sozinho; o piso so garante que nenhuma lista saia sem
 # resposta ou sem compra.
-ROLE_FLOORS = {'ramp': 11, 'draw': 8, 'removal': 6, 'wipe': 2, 'protection': 3}
+ROLE_FLOORS = {'ramp': 11, 'draw': 10, 'removal': 8, 'wipe': 2, 'protection': 3}
 # Com dados de uso de bastante deck, o piso desce ate aqui quando os decks do
 # comandante jogam menos do que o piso daquela funcao (goblins nao usam limpeza,
 # cEDH nao usa 9 pedras): a vaga fica para o que eles jogam de verdade.
-ROLE_FLOORS_SOFT = {'ramp': 6, 'draw': 6, 'removal': 5, 'wipe': 1, 'protection': 0}
+# Compra e resposta quase nao descem: sao o que faz o deck funcionar igual em toda partida, e a media dos
+# decks mostra o que cada um joga, nao o que falta neles.
+ROLE_FLOORS_SOFT = {'ramp': 8, 'draw': 9, 'removal': 7, 'wipe': 1, 'protection': 0}
 FLOOR_TRUST_DECKS = 100
 ROLE_CEILINGS = {'wipe': 6}
 # As pedras de mana sao as cartas mais usadas de quase todo comandante, e escolher so
@@ -44,6 +46,11 @@ RAMP_OVER_USUAL = 2
 RAMP_CEILING_MIN = 12
 # Nem o comandante que vive de mana leva mais do que isto: rampa demais e deck que monta a base e nao vence
 RAMP_CEILING_MAX = 16
+# Cartas de custo 6 ou mais: acima disto a mao trava no comeco (os dragoes e anjos mais usados sao os caros)
+TOP_END = 6
+TOP_END_MAX = 7
+# Jogadas de custo 2 ou menos: abaixo disto os primeiros turnos passam em branco
+EARLY_MIN = 18
 # A unica limpeza que o piso poe num deck cujas listas nao usam nenhuma tem de ser
 # das que todo mundo joga naquelas cores (Cyclonic Rift, Blasphemous Act, Toxic
 # Deluge, Farewell): posicao de uso ate aqui. Sem uma dessas, fica sem.
