@@ -29,7 +29,7 @@ log = logging.getLogger('realtime')
 
 ACTIONS = {'contra_options', 'contra_apply'}
 UNDO = {'contra_apply': 'aplicar efeito no bot'}
-CARD_OPS = ('exile', 'destroy', 'bounce', 'control', 'tap', 'untap', 'sacrifice', 'damage', 'shrink', 'counter', 'top', 'bottom', 'shuffle')
+CARD_OPS = ('exile', 'destroy', 'bounce', 'control', 'tap', 'untap', 'sacrifice', 'damage', 'shrink', 'counter', 'top', 'bottom', 'shuffle', 'goad')
 GRAVE_OPS = ('grave', 'raise')      # 'raise': do cemiterio do bot para o meu campo
 SEAT_OPS = ('hurt', 'lose', 'discard', 'random', 'mill', 'exile_top', 'edict')
 NEEDS_N = ('damage', 'shrink', 'counter') + SEAT_OPS
@@ -54,7 +54,7 @@ OP_SAID = {
     'sacrifice': 'fazer sacrificar', 'damage': 'causar dano', 'shrink': 'dar -N/-N', 'counter': 'pôr marcador', 'top': 'pôr no topo da biblioteca',
     'bottom': 'pôr no fundo da biblioteca', 'shuffle': 'embaralhar na biblioteca', 'hurt': 'causar dano ao jogador', 'lose': 'tirar vida',
     'discard': 'fazer descartar', 'random': 'fazer descartar ao acaso', 'mill': 'triturar', 'exile_top': 'exilar do topo da biblioteca',
-    'edict': 'fazer sacrificar', 'grave': 'exilar do cemitério', 'raise': 'pegar do cemitério',
+    'edict': 'fazer sacrificar', 'goad': 'incitar', 'grave': 'exilar do cemitério', 'raise': 'pegar do cemitério',
 }
 
 
@@ -94,6 +94,7 @@ _CARD_RULES = (
     ('shrink', re.compile(r'gets? -(\d+|X)/-(?:\d+|X)', re.I)),
     ('damage', re.compile(r'\bdeals? (?:' + _NUM + r' )?damage[^.]*? to (?:each|up to|target|another|any)[^.]*?(?:creature|planeswalker|permanent)|\bfights? ', re.I)),
     ('counter', re.compile(r'\bputs? ' + _NUM + r' (?:-1/-1|stun) counters?', re.I)),
+    ('goad', re.compile(r'\bgoads? (?!~)', re.I)),
 )
 _EACH_OF = re.compile(r'[^.]*?\b(?:each|all) ((?:other )?[^.]*?\b(?:that player|defending player|your opponents|an opponent|they) controls?)\b', re.I)
 _ALL_MINE = re.compile(r'\bgains? control of (?:all|each) ([^.]+)', re.I)
@@ -304,7 +305,11 @@ def turn_over(game_id):
     """O turno virou: o que foi tomado "ate o fim do turno" volta para quem controlava."""
     from game.models import Game
     game = Game.objects.filter(id=game_id).first()
-    if game is None or not held(game.table_state):
+    if game is None:
+        return
+    from engine.bot import limits
+    limits.turn_over(game)
+    if not held(game.table_state):
         return
     turn = game.turn_number
     names = _give_back(game, _take(game_id, lambda key, item: item['how'] == 'eot' and item.get('turn') != turn))
@@ -533,6 +538,16 @@ def apply(consumer, data, game, gp):
             if warned:
                 return p.refuse('warn', '; '.join(warned[:4]) + '.')
         with p.bots_watching(game):
+            if op == 'goad' and any(not getattr(p.view_of(game).perm(str(obj.id)), 'is_creature', False) for obj in chosen):
+                return p.refuse('target', 'Só criatura pode ser incitada.')
+            if op == 'goad':
+                from engine.bot import limits
+                limits.goad(game.id, [str(obj.id) for obj in chosen], me, game.turn_number)
+                names = ', '.join(c.public_name(obj) for obj in chosen[:6])
+                p.log_line(game, gp, '%s aplicou %s: incitou %s. Até o próximo turno de %s, %s de atacar, e outro jogador se puder' % (
+                    gp.player.nickname, from_name, names, gp.player.nickname, 'tem' if len(chosen) == 1 else 'têm'), {'op': op})
+                done.append('incitou %s' % names)
+                chosen = []
             for obj in chosen:
                 name = c.public_name(obj)
                 if op == 'grave':

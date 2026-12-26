@@ -576,10 +576,11 @@ def dynamic_sections():
         'intro': 'Na página do deck, em [[Melhorar o deck]]. O app sugere mudanças, testa em partidas entre bots e você decide.',
         'blocks': [
             block('Escolher as mudanças', bullets(
-                'As sugestões vêm em ordem, com o motivo e o preço. Marque uma a uma ou use os botões 5, 8 e 12.',
+                'As sugestões vêm em ordem, com o motivo e o preço. Toque numa carta para comparar as duas de perto e em [[Marcar esta troca]] para escolher.',
+                'Para ir mais rápido, use [[Marcar de uma vez]]. A barra de baixo sempre mostra quantas você marcou.',
                 'As marcadas como [[Aposta]] quase empatam no papel. Só o teste diz se valem.',
-                '[[Não tirar]] tranca a carta: nenhuma sugestão, receita ou evolução mexe nela.',
-                '[[Afinar contra o meu grupo]] olha os decks dos seus amigos e sobe as cartas que respondem a eles.',
+                '[[Não tirar esta]] tranca a carta: nenhuma sugestão, receita ou evolução mexe nela.',
+                '[[Pensar no meu grupo]] olha os decks dos seus amigos e sobe as cartas que respondem a eles.',
             )),
             block('Testar', bullets(
                 '[[Mesão das versões]]: a lista de agora joga na mesma mesa com as versões mudadas.',

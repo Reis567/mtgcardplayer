@@ -1761,6 +1761,7 @@ const AS = (function () {
         damage: { name: 'Dano na carta', icon: 'lightning', n: true, say: n => `causar ${n} de dano em`, hint: 'Criatura com dano letal morre na hora.' },
         shrink: { name: 'Dar -N/-N', icon: 'arrow-down', n: true, say: n => `dar -${n}/-${n} para`, hint: 'Vale até o fim do turno.' },
         counter: { name: 'Marcador', icon: 'plus-circle', n: true, say: n => `pôr ${n} marcador${n === 1 ? '' : 'es'} em`, hint: 'Põe o marcador que o texto diz.' },
+        goad: { name: 'Incitar', icon: 'megaphone', say: () => 'incitar', hint: 'Até o seu próximo turno ela tem de atacar, e outro jogador que não você, se houver.' },
         top: { name: 'Topo da biblioteca', icon: 'arrow-up', say: () => 'pôr no topo da biblioteca', hint: 'O dono compra de novo.' },
         bottom: { name: 'Fundo da biblioteca', icon: 'arrow-down', say: () => 'pôr no fundo da biblioteca', hint: 'Sai de cena.' },
         shuffle: { name: 'Embaralhar', icon: 'shuffle', say: () => 'embaralhar na biblioteca', hint: 'Vai para a biblioteca do dono.' },
@@ -1774,7 +1775,7 @@ const AS = (function () {
         grave: { name: 'Exilar do cemitério', icon: 'prohibit', grave: true, say: () => 'exilar do cemitério', hint: 'Tira cartas do cemitério do bot.' },
         raise: { name: 'Pegar do cemitério', icon: 'hand-grabbing', grave: true, say: () => 'pôr no seu campo', hint: 'Do cemitério do bot para o seu campo.' },
     };
-    const COMMON = [['Em uma carta', ['exile', 'destroy', 'bounce', 'control', 'tap', 'sacrifice', 'damage', 'shrink']],
+    const COMMON = [['Em uma carta', ['exile', 'destroy', 'bounce', 'control', 'tap', 'sacrifice', 'damage', 'shrink', 'goad']],
         ['No jogador', ['hurt', 'lose', 'discard', 'random', 'mill', 'exile_top', 'edict']], ['No cemitério dele', ['grave', 'raise']]];
 
     function contra(id, line, rem, manual) {

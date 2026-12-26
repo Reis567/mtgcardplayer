@@ -509,7 +509,8 @@ class Applier(D.Deeds):
             self.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': card.id, 'type': 'loyalty', 'value': info.loyalty}})
         if info.aura:
             view = self.view()
-            target = (D.land_to_enchant(view, info) if info.enchants else self.brain.lock_target(view) if info.attach_lock
+            target = (D.land_to_enchant(view, info) if info.enchants else self.brain.goad_target(view) if info.attach_goad
+                      else self.brain.lock_target(view) if info.attach_lock
                       else self.brain.buff_target(view))
             if target is None:
                 self.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})

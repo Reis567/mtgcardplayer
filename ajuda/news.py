@@ -17,6 +17,9 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
         (NOVO, 'Melhorar o deck: o app diz o que mudaria, em ordem, e você marca o que quiser. Aplique, gere uma cópia ou teste antes.', '/medico/'),
+        (MELHOR, 'A página Melhorar o deck ficou mais fácil: cartas grandes lado a lado, comparação em tela cheia, abas no topo e os botões sempre à vista.', '/medico/'),
+        (CORRIGIDO, 'Bots respeitam Ghostly Prison, Propaganda, Vows, Crawlspace e Moat: pagam a taxa para atacar você, ou atacam outro.', ''),
+        (NOVO, 'Incitar (goad): a criatura do bot tem de atacar outro jogador até o seu próximo turno. Está em [[Aplicar no bot]]. Os bots também incitam.', ''),
         (NOVO, 'Mesão das versões: a sua lista joga na mesma mesa contra ela mesma com 5, 8 e 12 mudanças, e você fica com a que ganhar.', '/medico/'),
         (NOVO, 'Evolução automática e três caminhos: o app testa trocas em rodadas, ou monta uma versão agressiva, uma de controle e uma de combo do seu comandante.', '/medico/'),
         (NOVO, 'Por que eu perco: o que se repete nas derrotas do deck, quem o carrega e as cartas que ficam paradas na mão. Tranque as intocáveis e nada as tira.', '/medico/'),

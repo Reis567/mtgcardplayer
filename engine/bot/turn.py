@@ -20,11 +20,12 @@ from dataclasses import replace
 from . import seats as S
 from . import fight
 from . import extras        # habilidades repetidas, emprestadas e sagas
+from . import limits        # quem pode, quem tem de atacar e quanto custa
 from . import memory        # CEREBRO: o que e publico sobre os outros
 from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
 from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
 from .actor import Actor, BotActionFailed
-from .brains import Context, Play, brain_for
+from .brains import Context, Play, brain_for, creature_value
 from .effects import Applier, fresh
 from .deeds import land_to_enchant
 from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit,
@@ -527,7 +528,8 @@ class Turn:
         if info.land_drops:             # bot-cartas: o terreno a mais vale ja neste turno
             self.save(extra_land=int(self.me.get('extra_land') or 0) + info.land_drops)
         if info.aura:
-            target = (land_to_enchant(view, info) if info.enchants else self.brain.lock_target(view) if info.attach_lock
+            target = (land_to_enchant(view, info) if info.enchants else self.brain.goad_target(view) if info.attach_goad
+                      else self.brain.lock_target(view) if info.attach_lock
                       else self.brain.buff_target(view))
             if target is None:
                 self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
@@ -709,11 +711,28 @@ class Turn:
         target_seat, attackers = choice
         target = view.seats.get(target_seat)
         attackers = [perm for perm in attackers if perm.can_attack]
+        if target is not None and target.alive and attackers:
+            attackers = self.pay_to_attack(view, target, attackers)
         if target is None or not target.alive or not attackers:
             self.save(stage='main2')
             return None
         self.save(did=True)
         return fight.bot_attacks(self, view, target, attackers)
+
+    def pay_to_attack(self, view, target, attackers):
+        """Ghostly Prison e afins: paga a taxa por atacante. Sem mana para todos, ataca com menos."""
+        rules = limits.war(view)
+        attackers = rules.trim(target.seat, attackers, creature_value)
+        if not rules.price(target.seat):
+            return attackers
+        attackers = sorted(attackers, key=lambda perm: (rules.must(perm), creature_value(perm)), reverse=True)
+        while attackers:
+            cost = rules.bill(target.seat, len(attackers))
+            if pay_cost(self.actor, self.game, cost, rules.names(target.seat)[0], exclude=[perm.id for perm in attackers]):
+                self.say('%s pagou %s para atacar %s (%s)' % (self.actor.nick, cost, target.nickname, ', '.join(rules.names(target.seat))))
+                return attackers
+            attackers.pop()
+        return []
 
     def stage_blocks(self):
         # O ataque ja foi resolvido (ou cancelado): segue o turno

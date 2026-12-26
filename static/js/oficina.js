@@ -42,18 +42,77 @@
     function draw() {
         var list = picked(), total = list.reduce(function (sum, row) { return sum + (row.price_value || 0); }, 0);
         if (bar) {
-            bar.hidden = !list.length;
-            $('ofBarText').textContent = plural(list.length, 'mudança marcada', 'mudanças marcadas') + (total ? ', perto de ' + money(total) : '');
+            $('ofBarText').textContent = list.length ? plural(list.length, 'troca marcada', 'trocas marcadas') + (total ? ', perto de ' + money(total) : '') : 'Nenhuma troca marcada';
+            ['ofCopy', 'ofApply'].forEach(function (id) { if ($(id)) $(id).disabled = busy || !list.length; });
         }
-        all('input[name="ofFirst"]').forEach(function (radio) {
-            var many = +radio.value;
-            radio.checked = list.length === many && boxes.every(function (box, i) { return box.checked === (i < many); });
+        all('[data-first]').forEach(function (button) {
+            var many = +button.dataset.first;
+            button.classList.toggle('is-on', many > 0 && list.length === many && boxes.every(function (box, i) { return box.checked === (i < many); }));
         });
         times();
     }
     boxes.forEach(function (box) { box.addEventListener('change', draw); });
-    all('input[name="ofFirst"]').forEach(function (radio) {
-        radio.addEventListener('change', function () { boxes.forEach(function (box, i) { box.checked = i < +radio.value; }); draw(); });
+    all('[data-first]').forEach(function (button) {
+        button.addEventListener('click', function () { boxes.forEach(function (box, i) { box.checked = i < +button.dataset.first; }); draw(); });
+    });
+
+    /* ---- abas: uma parte por vez. O endereco guarda qual (#testar), entao voltar e mandar o link funcionam */
+    var tabs = all('#ofTabs a'), parts = all('[data-tab]');
+    function tab(name, jump) {
+        if (!parts.some(function (part) { return part.id === name; })) name = 'mudancas';
+        parts.forEach(function (part) { part.hidden = part.id !== name; });
+        tabs.forEach(function (link) {
+            var on = link.hash === '#' + name;
+            link.classList.toggle('is-on', on);
+            if (on) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current');
+        });
+        if ($('ofGoTest')) $('ofGoTest').hidden = name === 'testar';
+        /* a barra das abas gruda no topo: a posicao de verdade dela e o fim do que vem antes */
+        var top = $('ofTabs').previousElementSibling.getBoundingClientRect().bottom + window.scrollY - 80;
+        if (jump && window.scrollY > top) window.scrollTo(0, top);
+    }
+    function go(name) { history.pushState(null, '', '#' + name); tab(name, true); }
+    if (parts.length) {
+        document.addEventListener('click', function (event) {
+            var link = event.target.closest('#ofTabs a, #ofGoTest');
+            if (link) { event.preventDefault(); go(link.hash.slice(1)); }
+        });
+        window.addEventListener('popstate', function () { tab(location.hash.slice(1), true); });
+        tab(location.hash.slice(1));
+    }
+
+    /* ---- comparar de perto */
+    var zoom = $('ofZoom'), at = 0, back = null;
+    function boxOf(number) { return document.querySelector('.of-row[data-number="' + number + '"] .of-pick input'); }
+    function compare(number) {
+        var row = rows[number];
+        if (!row) return;
+        at = number;
+        $('ofZoomOut').src = row.out.image; $('ofZoomOut').alt = row.out.name;
+        $('ofZoomIn').src = row.in.image; $('ofZoomIn').alt = row.in.name;
+        $('ofZoomWhere').textContent = 'Troca ' + number + ' de ' + data.rows.length + ' (' + row.price + ')';
+        $('ofZoomText').textContent = row.reason + (row.against ? ' ' + row.against : '');
+        $('ofZoomPick').innerHTML = UI.icon(boxOf(number).checked ? 'x' : 'check') + '<span>' + (boxOf(number).checked ? 'Desmarcar' : 'Marcar esta troca') + '</span>';
+        all('[data-step]', zoom).forEach(function (button) { button.disabled = !rows[number + +button.dataset.step]; });
+        if (zoom.hidden) { back = document.activeElement; zoom.hidden = false; document.documentElement.style.overflow = 'hidden'; $('ofZoomPick').focus(); }
+    }
+    function shut() { if (zoom.hidden) return; zoom.hidden = true; document.documentElement.style.overflow = ''; if (back) back.focus({ preventScroll: true }); }
+    zoom.addEventListener('click', function (event) {
+        var step = event.target.closest('[data-step]');
+        if (step) return compare(at + +step.dataset.step);
+        if (event.target.closest('#ofZoomPick')) { boxOf(at).checked = !boxOf(at).checked; draw(); return compare(at); }
+        if (event.target === zoom || event.target.closest('[data-close]')) shut();
+    });
+    document.addEventListener('keydown', function (event) {
+        if (zoom.hidden) return;
+        if (event.key === 'Escape') shut();
+        else if (event.key === 'ArrowLeft') compare(at - 1);
+        else if (event.key === 'ArrowRight') compare(at + 1);
+        else if (event.key === 'Tab') {        // o foco nao sai do comparador
+            var stops = all('button:not(:disabled)', zoom), first = stops[0], last = stops[stops.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
     });
 
     /* ---- os testes e quanto tempo cada um leva */
@@ -92,7 +151,7 @@
     /* ---- aplicar e copiar */
     if ($('ofApply')) $('ofApply').addEventListener('click', function (event) {
         var button = event.currentTarget, list = picked();
-        UI.confirm({ title: 'Aplicar ' + plural(list.length, 'mudança', 'mudanças') + '?', ok: 'Aplicar', cancel: 'Voltar',
+        UI.confirm({ title: 'Aplicar ' + plural(list.length, 'troca', 'trocas') + '?', ok: 'Aplicar', cancel: 'Voltar',
                      text: 'As cartas do deck mudam agora. A lista de antes fica guardada em Versões, e o Médico tem o botão de desfazer.' }).then(function (yes) {
             if (yes) run(button, data.apply, { swaps: list.map(function (row) { return { out: row.out.id, in: row.in.id, qty: 1 }; }), count: data.count }, function () { location.href = data.doctor + '#receita'; });
         });
@@ -111,21 +170,15 @@
         button = event.target.closest('[data-show]');
         if (button) {
             var row = document.querySelector('.of-row[data-number="' + button.dataset.show + '"]');
+            go('mudancas');
             all('.of-row.is-shown').forEach(function (old) { old.classList.remove('is-shown'); });
             row.classList.add('is-shown');
             row.scrollIntoView({ block: 'center', behavior: 'smooth' });
             return;
         }
-        button = event.target.closest('[data-card]');
-        if (button && button.dataset.image) {
-            zoom.querySelector('img').src = button.dataset.image;
-            zoom.querySelector('img').alt = button.dataset.name;
-            zoom.hidden = false;
-            zoom.querySelector('button').focus();
-        } else if (!zoom.hidden && event.target.closest('#ofZoom')) zoom.hidden = true;
+        button = event.target.closest('[data-compare]');
+        if (button) compare(+button.dataset.compare);
     });
-    var zoom = $('ofZoom');
-    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') zoom.hidden = true; });
     if ($('ofLockPick')) $('ofLockPick').addEventListener('change', function () { if (this.value) lock(null, this.value, true); });
 
     /* ---- filtros: escolher ja refaz */

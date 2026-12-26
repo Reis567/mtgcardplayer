@@ -2207,7 +2207,7 @@ const BT = (function () {
         const data = saved.data;
         const out = { playerDamage: Number(data.player_damage) || 0, commanderDamage: Number(data.commander_damage) || 0, unblocked: {}, dead: new Set(), lethal: !!data.lethal, exact: true,
             // por que e letal: 'life' (a vida chega a zero) ou 'commander' (um comandante chega a 21, com a vida ainda positiva)
-            lethalBy: String(data.lethal_by || ''), lethalCommander: data.lethal_commander || null, warnings: {} };
+            lethalBy: String(data.lethal_by || ''), lethalCommander: data.lethal_commander || null, warnings: {}, notices: data.notices || [] };
         data.rows.forEach(row => {
             if (row.warning) out.warnings[row.id] = String(row.warning);
             if (row.to_player) out.unblocked[row.id] = Number(row.to_player);
@@ -2682,6 +2682,7 @@ const BT = (function () {
                     <span class="bt-sec-acts"><button type="button" class="bt-link" data-act="all" ${able.length ? '' : 'disabled'}>Todas</button><button type="button" class="bt-link" data-act="none" ${count ? '' : 'disabled'}>Nenhuma</button></span></div>
                     <ul class="bt-atks">${rows}</ul>`
                     : `<p class="bt-note">${UI.icon('info')}<span>Você não tem criatura no campo para atacar.</span></p>`}
+                ${(out.notices || []).map(text => `<p class="bt-warn">${UI.icon('warning')}<span>${esc(text)}.</span></p>`).join('')}
                 <div class="bt-sec"><h4>${blockers.length ? `Quem pode bloquear (${blockers.length})` : 'Bloqueio'}</h4></div>
                 ${blockers.length
                     ? `<div class="bt-chips is-foe">${blockers.slice(0, 8).map(unit => `<span class="bt-chip">${picHtml(unit, 'is-mini')}<span>${esc(unit.name)} ${ptHtml(unit)}</span>${unit.kw.size ? `<small>${esc([...unit.kw].map(key => KW_NAMES[key]).filter(Boolean).slice(0, 2).join(', '))}</small>` : ''}</span>`).join('')}${blockers.length > 8 ? `<span class="bt-chip"><span>e mais ${blockers.length - 8}</span></span>` : ''}</div>`

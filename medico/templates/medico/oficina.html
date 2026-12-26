@@ -10,7 +10,7 @@
         <div class="grow">
             <a class="eyebrow" href="{% url 'medico_deck' deck.id %}">Médico do deck</a>
             <h1>Melhorar {{ deck.name }}</h1>
-            <p class="md-sub">Marque mudanças, ponha as versões para jogar entre si e fique com a que ganhar.{% if not mine %} Este deck é de {{ deck.owner.nickname }}: você pode testar, mas só {{ deck.owner.nickname }} aplica.{% endif %}</p>
+            <p class="md-sub">Marque as trocas que gostou. Depois aplique, gere uma cópia ou mande testar.{% if not mine %} Este deck é de {{ deck.owner.nickname }}: você pode testar, mas só {{ deck.owner.nickname }} aplica.{% endif %}</p>
             {% if lab and lab.verdict == 'abaixo' %}<p class="md-verdict" id="ofVerdict">{% icon 'warning-circle' %}<span><b>Nas simulações ele perde mais do que deveria:</b> venceu {{ lab.wins }} de {{ lab.decided }}, e um deck igual aos outros venceria perto de {{ lab.expected }}.</span></p>{% endif %}
         </div>
     </header>
@@ -18,49 +18,43 @@
     {% if pending %}<div class="notice" id="ofPending" role="status">{% icon 'spinner' 'icon-spin' %}<span>Buscando os números dos decks de {{ lista.short }}. A página se atualiza sozinha.</span></div>{% endif %}
     {% if small %}<section class="panel empty">{% icon 'stack' %}<h3>Ainda falta deck para melhorar</h3><p>São {{ lista.count }} cartas. A Oficina começa com 40.</p></section>{% else %}
 
-    <section id="mudancas">
-        <div class="of-head"><h2 class="md-title">O que eu mudaria</h2>
-            {% if rows %}<div class="seg" role="group" aria-label="Marcar as primeiras">{% for size in client.steps %}{% if rows|length >= size %}<label><input type="radio" name="ofFirst" value="{{ size }}"><span>{{ size }}</span></label>{% endif %}{% endfor %}<label><input type="radio" name="ofFirst" value="{{ rows|length }}"><span>Todas</span></label><label><input type="radio" name="ofFirst" value="0"><span>Nenhuma</span></label></div>{% endif %}</div>
-        <p class="md-note">Em ordem: a primeira é a que mais ajuda.{% if bets %} As marcadas como aposta quase empatam no papel: só o teste diz se valem.{% endif %}</p>
+    <nav class="of-tabs" id="ofTabs" aria-label="Partes da página">
+        <a href="#mudancas">{% icon 'swap' %}<span>Trocas</span><b>{{ rows|length }}</b></a>
+        <a href="#testar">{% icon 'flask' %}<span>Testar</span></a>
+        <a href="#partidas">{% icon 'heart-break' %}<span>Por que perde</span></a>
+        {% if mine %}<a href="#intocaveis">{% icon 'lock' %}<span>Intocáveis</span><b>{{ locked|length }}</b></a>{% endif %}
+    </nav>
 
+    <section id="mudancas" data-tab>
+        <h2 class="hide-text">Trocas sugeridas</h2>
         <form method="get" class="of-filters" id="ofFilters">
-            <label>Atacar<select class="select" name="foco"><option value="">O deck todo</option>{% for key, name in focuses %}<option value="{{ key }}" {% if key == focus %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
-            <label>Preço<select class="select" name="teto">{% for value, name in budgets %}<option value="{{ value }}" {% if value == budget %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
-            <label>Ordem<select class="select" name="ordem"><option value="ajuda">Mais ajuda primeiro</option><option value="preco" {% if order == 'preco' %}selected{% endif %}>Mais ajuda por dólar</option></select></label>
-            {% if group %}<div class="of-group"><label class="check"><input type="checkbox" name="meta" value="1" {% if meta %}checked{% endif %}> Afinar contra o meu grupo</label>
-            <details><summary>{% icon 'users-three' 'icon-sm' %} <span id="ofGroupCount"></span></summary><div class="of-foes">{% for row in group %}<label class="check"><input type="checkbox" name="grupo" value="{{ row.pk }}" {% if row.is_picked %}checked{% endif %}><span>{{ row.name }}<small>{{ row.owner.nickname }}</small></span></label>{% endfor %}<button class="btn btn-ghost btn-sm">Usar estes</button></div></details></div>{% endif %}
+            <label>O que melhorar<select class="select" name="foco"><option value="">O deck todo</option>{% for key, name in focuses %}<option value="{{ key }}" {% if key == focus %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+            <label>Preço por carta<select class="select" name="teto">{% for value, name in budgets %}<option value="{{ value }}" {% if value == budget %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+            <label>Mostrar primeiro<select class="select" name="ordem"><option value="ajuda">As que mais ajudam</option><option value="preco" {% if order == 'preco' %}selected{% endif %}>As que mais ajudam por dólar</option></select></label>
+            {% if group %}<div class="of-group"><label class="btn btn-ghost of-meta" title="Sobe na ordem o que responde aos decks do grupo"><input type="checkbox" name="meta" value="1" {% if meta %}checked{% endif %}> Pensar no meu grupo</label>
+            <details><summary class="btn btn-ghost">{% icon 'users-three' 'icon-sm' %} <span id="ofGroupCount"></span> {% icon 'caret-down' 'icon-sm' %}</summary><div class="of-foes">{% for row in group %}<label class="check"><input type="checkbox" name="grupo" value="{{ row.pk }}" {% if row.is_picked %}checked{% endif %}><span>{{ row.name }}<small>{{ row.owner.nickname }}</small></span></label>{% endfor %}<button class="btn btn-ghost btn-sm">Usar estes</button></div></details></div>{% endif %}
             <noscript><button class="btn btn-sm">Ver</button></noscript>
         </form>
         {% if meta %}<p class="md-small" id="ofMeta">{% if uses %}Esses decks usam muito: {{ uses|join:", " }}. Cartas que respondem a isso subiram na ordem.{% else %}Esses decks não têm um ponto em comum que dê para atacar, então a ordem não mudou.{% endif %}</p>{% endif %}
 
         {% if rows %}
+        <div class="of-quick"><span>Marcar de uma vez</span>{% for size in client.steps %}{% if rows|length > size %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ size }}">As {{ size }} primeiras</button>{% endif %}{% endfor %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ rows|length }}">Todas as {{ rows|length }}</button><button type="button" class="btn btn-ghost btn-sm" data-first="0">Limpar</button></div>
         <ol class="of-list" id="ofList">{% for row in rows %}
             <li class="panel of-row" data-number="{{ row.number }}">
-                <label class="of-pick"><input type="checkbox" aria-label="Marcar a mudança {{ row.number }}"><span>{{ row.number }}</span></label>
+                <div class="of-top"><b class="of-number">{{ row.number }}</b><span class="of-bars" aria-hidden="true"><i class="{% if row.bars > 0 %}is-on{% endif %}"></i><i class="{% if row.bars > 1 %}is-on{% endif %}"></i><i class="{% if row.bars > 2 %}is-on{% endif %}"></i></span><b>{% if row.level == 'aposta' %}Aposta: só o teste diz{% else %}Ajuda {{ row.level }}{% endif %}</b><span class="of-price">{{ row.price }}</span></div>
                 <div class="of-cards">
-                    <button type="button" class="of-card is-out" data-card data-image="{{ row.out.image }}" data-name="{{ row.out.name }}">{% if row.out.image %}<img src="{{ row.out.image }}" alt="" loading="lazy" width="96" height="134">{% endif %}</button>
-                    {% icon 'arrow-right' %}
-                    <button type="button" class="of-card" data-card data-image="{{ row.in.image }}" data-name="{{ row.in.name }}">{% if row.in.image %}<img src="{{ row.in.image }}" alt="" loading="lazy" width="96" height="134">{% endif %}</button>
+                    <button type="button" class="of-card is-out" data-compare="{{ row.number }}" aria-label="Comparar de perto: sai {{ row.out.name }}, entra {{ row.in.name }}"><small>{% icon 'minus' 'icon-sm' %} Sai</small>{% if row.out.image %}<img src="{{ row.out.image }}" alt="" loading="lazy" width="488" height="680">{% endif %}<span>{{ row.out.name }}</span></button>
+                    <button type="button" class="of-card is-in" data-compare="{{ row.number }}" tabindex="-1" aria-hidden="true"><small>{% icon 'plus' 'icon-sm' %} Entra</small>{% if row.in.image %}<img src="{{ row.in.image }}" alt="" loading="lazy" width="488" height="680">{% endif %}<span>{{ row.in.name }}</span></button>
                 </div>
-                <div class="of-text">
-                    <p class="of-names"><span>Sai <b>{{ row.out.name }}</b></span><span>Entra <b>{{ row.in.name }}</b></span></p>
-                    <p>{{ row.reason }}{% if row.against %} <b>{{ row.against }}</b>{% endif %}</p>
-                </div>
-                <div class="of-side"><span class="of-bars" role="img" aria-label="Ajuda {{ row.level }}"><i class="{% if row.bars > 0 %}is-on{% endif %}"></i><i class="{% if row.bars > 1 %}is-on{% endif %}"></i><i class="{% if row.bars > 2 %}is-on{% endif %}"></i></span><small>{% if row.level == 'aposta' %}Aposta{% else %}Ajuda {{ row.level }}{% endif %}</small><small>{{ row.price }}</small>
-                    {% if mine %}<button type="button" class="of-lock" data-lock="{{ row.out.key }}" title="Nenhuma proposta tira {{ row.out.name }}">{% icon 'lock' 'icon-sm' %} Não tirar</button>{% endif %}</div>
+                <div class="of-text"><p>{{ row.reason }}</p>{% if row.against %}<p><b>{{ row.against }}</b></p>{% endif %}
+                    {% if mine %}<button type="button" class="btn btn-ghost btn-sm of-lock" data-lock="{{ row.out.key }}" title="Nenhuma sugestão tira {{ row.out.name }} do deck">{% icon 'lock' 'icon-sm' %} Não tirar esta</button>{% endif %}</div>
+                <label class="of-pick"><input type="checkbox"><span class="when-off">{% icon 'plus' %} Marcar esta troca</span><span class="when-on">{% icon 'check' %} Marcada</span><span class="hide-text">: sai {{ row.out.name }}, entra {{ row.in.name }}</span></label>
             </li>{% endfor %}
         </ol>
         {% else %}<div class="panel md-none" id="ofNone">{% icon 'info' %}<div><b>Nenhuma mudança para propor.</b><p>{% if pending %}Os dados do comandante ainda estão chegando.{% elif budget %}Com esse preço não achei nada. Tente um teto maior.{% else %}Não há dados deste comandante para comparar.{% endif %}</p></div></div>{% endif %}
     </section>
 
-    {% if mine %}<section id="intocaveis" class="panel of-locks">
-        <h3>{% icon 'lock' %} Cartas intocáveis</h3>
-        <p class="md-small">Nenhuma proposta, receita do Médico ou evolução tira estas do deck.</p>
-        <div class="of-chips" id="ofLocked">{% for key, name in locked %}<button type="button" class="chip" data-unlock="{{ key }}" aria-label="Soltar {{ name }}">{{ name }} {% icon 'x' 'icon-sm' %}</button>{% empty %}<span class="muted">Nenhuma por enquanto.</span>{% endfor %}</div>
-        <select class="select" id="ofLockPick" aria-label="Trancar uma carta"><option value="">Trancar uma carta do deck</option>{% for key, name in free %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
-    </section>{% endif %}
-
-    <section id="testar">
+    <section id="testar" data-tab>
         <h2 class="md-title">Testar antes de decidir</h2>
         <p class="md-note">Os bots jogam sozinhos no Laboratório, um teste por vez. No fim, você aplica ou copia a lista que preferir.</p>
         {% if not usable %}<div class="notice">{% icon 'warning' %}<span>Este deck tem pendência de regra. Acerte a lista para poder testar.</span></div>{% elif not worker_alive %}<div class="notice">{% icon 'info' %}<span>O Laboratório está parado agora. O teste entra na fila e começa quando ele voltar.</span></div>{% endif %}
@@ -88,7 +82,7 @@
         {% if tests %}<h3 class="of-sub">Testes já feitos</h3><ul class="of-old">{% for row in tests %}<li><a href="{% url 'lab_experiment' row.id %}">{{ row.plan.title|default:row.get_kind_display }}</a><small>{{ row.get_status_display }}, {{ row.created_at|date:"d/m H:i" }}</small></li>{% endfor %}</ul>{% endif %}
     </section>
 
-    <section id="partidas">
+    <section id="partidas" data-tab>
         <h2 class="md-title">O que as simulações mostram</h2>
         {% if not form.games %}<div class="panel md-none" id="ofNoGames">{% icon 'flask' %}<div><b>Este deck ainda não jogou no Laboratório.</b><p>Depois do primeiro teste, aqui aparece quem carrega o deck e por que ele perde.</p></div></div>{% else %}
         <p class="md-note">{{ form.games }} partidas entre bots, {{ form.wins }} vitória{{ form.wins|pluralize }}.{% if not form.enough %} Ainda é pouco: leia como pista.{% endif %}</p>
@@ -102,10 +96,24 @@
                 <ul class="of-facts">{% for row in form.stuck %}<li>{% if row.image %}<img src="{{ row.image }}" alt="" width="44" height="61" loading="lazy">{% endif %}<span><b>{{ row.name }}</b><small>Acabou na mão em {{ row.held }} das {{ row.seen }} derrotas em que veio.</small></span>{% if row.swap %}<button type="button" class="btn btn-ghost btn-sm" data-show="{{ row.swap }}">{% icon 'swap' %} Ver troca</button>{% endif %}</li>{% empty %}<li class="muted">Nenhuma carta ficou parada nas derrotas.</li>{% endfor %}</ul></article>
         </div>{% endif %}
     </section>
+
+    {% if mine %}<section id="intocaveis" class="panel of-locks" data-tab>
+        <h3>{% icon 'lock' %} Cartas intocáveis</h3>
+        <p class="md-small">Nenhuma sugestão, receita do Médico ou evolução tira estas cartas do deck.</p>
+        <div class="of-chips" id="ofLocked">{% for key, name in locked %}<button type="button" class="chip" data-unlock="{{ key }}" aria-label="Soltar {{ name }}">{{ name }} {% icon 'x' 'icon-sm' %}</button>{% empty %}<span class="muted">Nenhuma por enquanto.</span>{% endfor %}</div>
+        <select class="select" id="ofLockPick" aria-label="Trancar uma carta"><option value="">Trancar uma carta do deck</option>{% for key, name in free %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
+    </section>{% endif %}
     {% endif %}
 </main>
-<div class="of-bar" id="ofBar" hidden><span id="ofBarText" aria-live="polite"></span><a class="btn btn-ghost btn-sm" href="#testar">{% icon 'flask' %} Testar</a>{% if mine %}<button type="button" class="btn btn-ghost btn-sm" id="ofCopy">{% icon 'copy' %} Gerar cópia</button><button type="button" class="btn btn-primary btn-sm" id="ofApply">{% icon 'check' %} Aplicar no deck</button>{% endif %}</div>
-<div class="md-zoom" id="ofZoom" hidden role="dialog" aria-modal="true" aria-label="Carta ampliada"><img alt=""><button type="button" class="btn btn-ghost">{% icon 'x' %} Fechar</button></div>
+{% if rows %}<div class="of-bar" id="ofBar"><span id="ofBarText" aria-live="polite"></span><a class="btn btn-ghost" href="#testar" id="ofGoTest">{% icon 'flask' %} Testar</a>{% if mine %}<button type="button" class="btn btn-ghost" id="ofCopy">{% icon 'copy' %} <span class="long">Gerar cópia</span><span class="short">Copiar</span></button><button type="button" class="btn btn-primary" id="ofApply">{% icon 'check' %} <span>Aplicar<span class="long"> no deck</span></span></button>{% endif %}</div>{% endif %}
+<div class="of-zoom" id="ofZoom" hidden role="dialog" aria-modal="true" aria-label="Comparar as duas cartas">
+    <div class="of-zoom-box">
+        <div class="of-zoom-head"><b id="ofZoomWhere"></b><button type="button" class="btn btn-ghost" data-close>{% icon 'x' %} Fechar</button></div>
+        <div class="of-zoom-cards"><figure><figcaption>Sai</figcaption><img id="ofZoomOut" alt=""></figure><figure class="is-in"><figcaption>Entra</figcaption><img id="ofZoomIn" alt=""></figure></div>
+        <p id="ofZoomText"></p>
+        <div class="of-zoom-acts"><button type="button" class="btn btn-ghost" data-step="-1" aria-label="Troca anterior">{% icon 'arrow-left' %}<span>Anterior</span></button><button type="button" class="btn btn-primary" id="ofZoomPick"></button><button type="button" class="btn btn-ghost" data-step="1" aria-label="Próxima troca"><span>Próxima</span>{% icon 'arrow-right' %}</button></div>
+    </div>
+</div>
 {% csrf_token %}{{ client|json_script:"ofData" }}
 {% endblock %}
 {% block extra_js %}<script src="{% asset 'js/oficina.js' %}"></script>{% endblock %}

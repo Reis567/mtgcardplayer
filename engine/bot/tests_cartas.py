@@ -554,7 +554,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(kinds(C.parse_sentences(['Scry 1, then draw a card'])[0]), ['scry', 'draw'])
         self.assertEqual(C.parse_sentences(['Destroy target artifact and target enchantment']),
                          ([], ['Destroy target artifact and target enchantment']))
-        self.assertEqual(C.parse_sentences(['Draw a card and goad target creature'])[1], ['Draw a card and goad target creature'])
+        self.assertEqual(C.parse_sentences(['Draw a card and detain target creature'])[1], ['Draw a card and detain target creature'])
         self.assertEqual(kinds(C.parse_sentences(['Each player discards their hand, then draws seven cards'])[0]), ['wheel'])
 
 

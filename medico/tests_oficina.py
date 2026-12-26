@@ -62,7 +62,7 @@ class WorkshopTests(DoctorCase):
 
     def test_paginas_abrem(self):
         page = self.workshop()
-        self.assertContains(page, 'O que eu mudaria')
+        self.assertContains(page, 'Marcar esta troca')
         self.assertContains(page, 'id="ofApply"')
         for query in ({'ordem': 'preco', 'teto': '5'}, {'meta': '1', 'foco': 'cedo'}, {'foco': 'nada', 'teto': 'x', 'grupo': 'x'}):
             self.assertEqual(self.workshop(**query).status_code, 200)

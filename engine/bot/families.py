@@ -641,6 +641,8 @@ _CULLS = (
     (re.compile(r'^exile each creature with power greater than the number of cards in your hand$', re.I), dict(how='exile', who='over hand', target=C.Filter(types=('creature',)))),
     (re.compile(r'^exile each creature with power less than the number of cards in your hand$', re.I), dict(how='exile', who='under hand', target=C.Filter(types=('creature',)))),
 )
+_GOAD = re.compile(r"^goad (?:(all|each) creatures?|(up to (one|two|three) )?target creatures?)"
+                   r"( you don't control| your opponents control| an opponent controls| (?:that|defending|target) player controls)?$", re.I)
 _SAC_OWN = re.compile(r'^sacrifice (?:an?|' + _N + r') ([a-z]+)$', re.I)
 
 
@@ -653,6 +655,16 @@ def parse(text):
     for pattern, fields in _CULLS:
         if pattern.match(text):
             return E('cull', **fields)
+    match = _GOAD.match(text)
+    if match:
+        whose = (match.group(4) or '').strip().lower()
+        who = 'event' if whose.startswith(('that', 'defending')) else 'target' if whose.startswith('target') else ''
+        if who == 'event' and not (P.knows('player') or P.knows('defending')):
+            return None
+        return E('goad', amount=C.number(match.group(3)) if match.group(3) else 1, on='all' if match.group(1) else 'target', who=who,
+                 optional=bool(match.group(2)))
+    if re.match(r'^goad (?:it|that creature|them|those creatures)$', text, re.I):
+        return E('goad', on='last')
     low = text.lower()
     if low in _BARE:
         return E(*_BARE[low][:1], how=_BARE[low][1])
@@ -1086,6 +1098,22 @@ class Families:
         self.parts.append('escolheu o tipo %s' % word)
         for part in effect.riders:
             self.one(retype(part, word), spell)
+
+    def do_goad(self, effect, spell):
+        from . import limits
+        view = self.view()
+        hit = goad_hits(self.brain, view, effect, self.event, self.last)
+        if not hit:
+            if spell:
+                self.parts.append('não havia criatura para incitar')
+            return
+        self.last = [perm.id for perm in hit]
+        limits.goad(self.game_id, self.last, self.seat, view.turn)
+        for perm in hit[:3]:
+            self.show(perm)
+        self.parts.append('incitou %s: até o próximo turno de %s, %s de atacar, e outro jogador se puder' % (
+            ', '.join('%s (de %s)' % (perm.name, self.nick(view, perm.seat)) for perm in hit[:5]) + (' e mais %d' % (len(hit) - 5) if len(hit) > 5 else ''),
+            self.actor.nick, 'tem' if len(hit) == 1 else 'têm'))
 
     def do_perfoe(self, effect, spell):
         """"For each opponent, ... that player controls": uma vez contra cada um."""
@@ -1854,7 +1882,32 @@ def _sum(values):
     return sum(0.0 if item == HOLD else item for item in values)
 
 
-_OWN = frozenset(['gate', 'tribal', 'spread', 'refill', 'seize', 'robbery', 'extra', 'perfoe', 'spread', 'cull', 'freebie', 'impulse', 'poison', 'legion'])
+_OWN = frozenset(['goad', 'gate', 'tribal', 'spread', 'refill', 'seize', 'robbery', 'extra', 'perfoe', 'spread', 'cull', 'freebie', 'impulse', 'poison', 'legion'])
+
+
+def goad_hits(brain, view, effect, event=None, last=()):
+    """As criaturas que o bot incita. Em mesa de dois nao ha outro jogador para elas atacarem: nenhuma."""
+    if effect.on == 'last':
+        return [perm for perm in map(view.perm, last or ()) if perm is not None and perm.is_creature]
+    if len(view.opponents()) < 2:
+        return []
+    creatures = [perm for perm in view.field if perm.is_creature and perm.seat != view.me]
+    if effect.who == 'event':
+        creatures = [perm for perm in creatures if perm.seat == (event or {}).get('player')]
+    if effect.on == 'all':
+        if effect.who == 'target':
+            best = max(view.opponents(), key=lambda other: sum(perm.power for perm in creatures if perm.seat == other.seat), default=None)
+            creatures = [perm for perm in creatures if best is not None and perm.seat == best.seat]
+        return [perm for perm in creatures if perm.power > 0]
+    options = [perm for perm in legal_targets(view, C.Filter(types=('creature',)), view.me) if perm in creatures]
+    picked = []
+    while options and len(picked) < max(1, effect.amount):
+        target = brain.goad_target(view, options)
+        if target is None:
+            break
+        picked.append(target)
+        options.remove(target)
+    return picked
 
 
 def value(brain, view, effect, spell=True):
@@ -1870,6 +1923,11 @@ def value(brain, view, effect, spell=True):
         return 1.0
     if kind == 'revive':
         return 2.0
+    if kind == 'goad':
+        if effect.on == 'last':
+            return 0.5
+        hit = goad_hits(brain, view, effect, view.__dict__.get('event'))
+        return sum(brain.goad_value(view, perm) for perm in hit) if hit else nothing
     if kind == 'vanish':
         return 0.0
     if kind == 'halve':

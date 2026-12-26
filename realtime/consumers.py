@@ -662,6 +662,7 @@ def release_links(game, object_id):
     """BONUS: a carta saiu do campo. Quem estava preso nela fica solto (e volta para a fileira do proprio
     tipo) e o que ela tinha na mesa se perde: se voltar ao campo, volta limpa."""
     from game.models import GameObject
+    from engine.bot import limits
     key = str(object_id)
 
     def change(table):
@@ -672,6 +673,7 @@ def release_links(game, object_id):
         for name in ('pt_manual', 'pt_choice'):
             if key in _as_dict(table.get(name)):
                 table[name] = {card: value for card, value in table[name].items() if card != key}
+        limits.forget(table, key)        # BOT: criatura incitada que saiu do campo
         return loose
     loose = update_table(game.id, change) or []
     for child in GameObject.objects.filter(game=game, id__in=loose, zone='battlefield').select_related('card'):
@@ -4732,7 +4734,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         self._assistentes_toggled(result['module'])
                 return
             if action in board.TURN_ACTIONS:
-                contra.turn_over(self.game_id)   # CONTRA: o que era "ate o fim do turno"
+                contra.turn_over(self.game_id)   # CONTRA: o que era "ate o fim do turno" e o que foi incitado
             if held is None:
                 return
             with transaction.atomic():

@@ -78,7 +78,9 @@ LIMITS = (
     'para o fim do turno, tripular veículo, terreno que vira criatura, equipamento que já entra equipado, aura de terreno que dá mana '
     'e escolher mais de um modo na mesma mágica.',
     'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), copiar mágica, turnos extras, névoas, '
-    'entrar como cópia, níveis de classe, provocar, infectar e habilidade ativada com modos.',
+    'entrar como cópia, níveis de classe, infectar e habilidade ativada com modos.',
+    'Regras de ataque: ele paga a taxa por atacante (Ghostly Prison), respeita quem não pode atacar você e quantos podem, e a '
+    'criatura incitada ataca outro jogador. No seu ataque a mesa só avisa a taxa: quem paga é você.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',
     'Poder ou resistência com asterisco: ele calcula quando o texto manda contar cartas na mão, permanentes de um '
     'tipo, cartas no cemitério ou devoção. Nos outros casos mostra um palpite marcado ("depende do texto"), não dá a '

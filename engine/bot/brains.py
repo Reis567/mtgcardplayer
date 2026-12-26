@@ -25,7 +25,7 @@ import random
 import re
 from dataclasses import dataclass, field, replace
 
-from . import memory
+from . import limits, memory
 from .combat import Outcome, can_block, resolve
 from .cards import Filter
 from .view import filter_match          # bot-cartas
@@ -741,6 +741,9 @@ class Brain:
             value = self.ramp_value(view) + 1.0 if view.lands(view.me) else NEG
         elif info.aura:
             mine = view.creatures(view.me)
+            if info.attach_goad:
+                target = self.goad_target(view)
+                return self.goad_value(view, target, info.attach_power) if target is not None else NEG
             if info.attach_lock:
                 from .cards import Filter
                 options = [perm for perm in legal_targets(view, Filter(types=('creature',)), view.me) if perm.seat != view.me]
@@ -914,6 +917,21 @@ class Brain:
         options = [perm for perm in legal_targets(view, Filter(types=('creature',)), view.me) if perm.seat != view.me]
         return max(options, key=lambda perm: self.target_value(view, perm)) if options else None
 
+    def goad_target(self, view, options=None):
+        """Que criatura incitar: a que mais bate, de quem tem outro jogador para atacar. Em mesa de dois ela viria em mim."""
+        if len(view.opponents()) < 2:
+            return None
+        if options is None:
+            options = legal_targets(view, Filter(types=('creature',)), view.me)
+        rules = [(perm, limits.war(view, perm.seat)) for perm in options
+                 if perm.seat != view.me and perm.power > 0 and not perm.locked and not perm.has('defender')]
+        free = [perm for perm, war in rules if view.me not in war.goaders(perm)]
+        return max(free, key=lambda perm: (perm.power, creature_value(perm))) if free else None
+
+    def goad_value(self, view, perm, extra=0):
+        """Uma criatura a menos contra mim e mais dano nos outros."""
+        return 0.6 + 0.4 * (perm.power + extra)
+
     def recur_choice(self, view, amount):
         options = sorted((card for card in view.graveyard if card.info.is_creature), key=creature_value_of_card, reverse=True)
         return options[:amount]
@@ -925,7 +943,8 @@ class Brain:
     def choose_attacks(self, view):
         """Devolve (assento atacado, [Perm atacantes]) ou None."""
         attackers = [perm for perm in view.creatures(view.me) if perm.can_attack]
-        others = view.opponents()
+        rules = limits.war(view)
+        others = rules.prey(attackers, view.opponents())
         if not attackers or not others:
             return None
         best = None
@@ -944,10 +963,11 @@ class Brain:
                         break
                 if not bad:
                     chosen.append(perm)
+            chosen = rules.trim(other.seat, chosen, creature_value)
             if chosen and (best is None or len(chosen) > len(best[1])
                            or (len(chosen) == len(best[1]) and other.life < view.seats[best[0]].life)):
                 best = (other.seat, chosen)
-        return best
+        return rules.settle(best, attackers, others, creature_value)
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
         """Medio: mata de graca quando da (pela conta simples dele) e bloqueia o resto so para nao morrer."""
@@ -1114,19 +1134,21 @@ class Noob(Brain):
 
     def choose_attacks(self, view):
         attackers = [perm for perm in view.creatures(view.me) if perm.can_attack]
-        others = view.opponents()
+        rules = limits.war(view)
+        others = rules.prey(attackers, view.opponents())
         if not attackers or not others:
             return None
         # Esquece de atacar, a nao ser que o turno ainda esteja em branco (ai pelo menos uma criatura vai)
         blank = self.blank_turn(view)
         if not blank and self.rng.random() < 0.35:
-            return None
+            return rules.settle(None, attackers, others, creature_value)
         chosen = [perm for perm in attackers if self.rng.random() < 0.6]
         if not chosen:
             if not blank:
-                return None
+                return rules.settle(None, attackers, others, creature_value)
             chosen = [self.rng.choice(attackers)]
-        return self.rng.choice(others).seat, chosen
+        seat = self.rng.choice(others).seat
+        return rules.settle((seat, rules.trim(seat, chosen, creature_value)), attackers, others, creature_value)
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
         assign = {}
@@ -1526,6 +1548,8 @@ class Bom(Brain):
         return self.bait(ctx, best, ctx.plays)
 
     # ---- combate
+    TOLL = 0.35          # quanto pesa cada mana de taxa por atacante (Ghostly Prison)
+
     def off_weight(self, life):
         if life <= 10:
             return 1.0
@@ -1571,21 +1595,27 @@ class Bom(Brain):
         """Guloso: entra o atacante que melhora o saldo, prevendo o bloqueio do defensor."""
         blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
         chosen, best = [], 0.0
+        rules = limits.war(view)
+        room, toll = rules.most(other.seat), self.TOLL * rules.price(other.seat)
+        candidates = [perm for perm in candidates if rules.free(perm, other.seat)]
         order = sorted(candidates, key=lambda perm: (-(perm.has('flying') or perm.has('unblockable')), -perm.power))
         memo = {}
         for perm in order:
+            if len(chosen) >= room:
+                break
             trial = chosen + [perm]
             units = self.units(trial)
             blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
             score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, clash(units, blocks, memo), other),
-                              guessing=False)
+                              guessing=False) - toll * len(trial)
             if score > best + 0.05:
                 chosen, best = trial, score
         return chosen, best
 
     def choose_attacks(self, view):
         candidates = [perm for perm in view.creatures(view.me) if perm.can_attack]
-        others = view.opponents()
+        rules = limits.war(view)
+        others = rules.prey(candidates, view.opponents())
         if not candidates or not others:
             return None
         top = self.top_threat(view)
@@ -1599,7 +1629,7 @@ class Bom(Brain):
             if best is None or score > best[2]:
                 best = (other.seat, chosen, score)
         if best is None:
-            return None
+            return rules.settle(None, candidates, others, creature_value)
         seat, chosen, score = best
         if score < 900:
             # Segura bloqueadores se o contra-ataque mata (tira primeiro quem menos contribui)
@@ -1608,7 +1638,7 @@ class Bom(Brain):
                 if self.crack_back_lethal(view, set()):
                     break          # morre de qualquer jeito: melhor correr
                 chosen.remove(max(chosen, key=lambda perm: (not perm.has('vigilance'), perm.toughness, -perm.power)))
-        return (seat, chosen) if chosen else None
+        return rules.settle((seat, chosen), candidates, others, creature_value)
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
         return greedy_blocks(attackers, blockers, life, cmd_taken)
@@ -1987,23 +2017,29 @@ class Hard(Bom):
         return kills(other.life - outcome.player_damage, taken, outcome.dead)
 
     def choose_attacks(self, view):
-        """Todos os conjuntos de atacantes contra cada oponente, com a resposta do defensor simulada."""
         candidates = [perm for perm in view.creatures(view.me) if perm.can_attack]
-        others = view.opponents()
+        rules = limits.war(view)
+        others = rules.prey(candidates, view.opponents())
         if not candidates or not others:
             return None
+        return rules.settle(self.best_attack(view, candidates, others, rules), candidates, others, creature_value)
+
+    def best_attack(self, view, candidates, others, rules):
+        """Todos os conjuntos de atacantes contra cada oponente, com a resposta do defensor simulada."""
         threats = self.dangers(view)
         top = max(threats.values()) or 1.0
         ranked = []
         for other in others:
             blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
-            pool = sorted(candidates, key=lambda perm: -creature_value(perm))[:self.MAX_SUBSET]
+            able = [perm for perm in candidates if rules.free(perm, other.seat)]
+            room, toll = rules.most(other.seat), self.TOLL * rules.price(other.seat)
+            pool = sorted(able, key=lambda perm: -creature_value(perm))[:self.MAX_SUBSET]
             unit_of = {unit.id: unit for unit in self.units(candidates)}
             base, _ = self.plan_against(view, other, candidates)
             options = [tuple(base)] if base else []
-            if len(candidates) > len(pool):
-                options.append(tuple(candidates))         # mesa larga: o ataque total tambem e avaliado
-            for size in range(1, len(pool) + 1):
+            if len(able) > len(pool) and len(able) <= room:
+                options.append(tuple(able))         # mesa larga: o ataque total tambem e avaliado
+            for size in range(1, min(len(pool), room) + 1):
                 options.extend(itertools.combinations(pool, size))
             bias = 1.2 * threats[other.seat] / top if len(others) > 1 else 0.0
             memo = {}
@@ -2015,7 +2051,7 @@ class Hard(Bom):
                 else:
                     blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
                 outcome = clash(units, blocks, memo)
-                score = self.attack_score(units, blocks, outcome, other) + bias
+                score = self.attack_score(units, blocks, outcome, other) + bias - toll * len(units)
                 ranked.append((score, other.seat, combo, outcome))
         ranked.sort(key=lambda item: -item[0])
         if self.reads and ranked:

@@ -247,10 +247,13 @@ class Oficina:
         if why:
             out.append(why[0][0].upper() + why[0][1:] + '.')
         if use and self.plan.source == 'usage':
-            out.append('%s: em %d%% dos decks de %s%s.' % (played.front(item['record'][S.R_NAME]), played.percent(use), self.lista.short,
-                                                          '; %s, em %d%%' % (leave.short, played.percent(old)) if old else '; %s é rara neles' % leave.short))
+            new, was = played.percent(use), played.percent(old) if old else 0
+            if was and abs(new - was) <= 3:
+                out.append('As duas são quase tão usadas com %s: %d%% e %d%% dos decks.' % (self.lista.short, new, was))
+            else:
+                out.append('Está em %d%% dos decks de %s. A que sai %s.' % (new, self.lista.short, 'está em %d%%' % was if was else 'é rara neles'))
         if against_out:
-            out.append('%s: %s.' % (leave.short, against_out))
+            out.append(('A que sai ' + against_out if against_out.startswith('ficou') else against_out[0].upper() + against_out[1:]) + '.')
         return ' '.join(out) or 'Encaixa melhor no plano do comandante.'
 
 

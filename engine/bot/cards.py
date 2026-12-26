@@ -335,7 +335,7 @@ ROLES = {
     # families.py
     'left': 'other', 'gate': 'other', 'extra': 'other', 'either': 'other', 'tribal': 'other', 'perfoe': 'removal', 'spread': 'removal', 'fracture': 'removal',
     'seize': 'removal', 'robbery': 'recursion', 'refill': 'draw', 'dragons': 'tokens',
-    'cull': 'wipe', 'keep_one': 'wipe', 'deluge': 'wipe', 'ignition': 'wipe', 'max_edict': 'removal', 'syphon': 'other', 'hurts': 'burn',
+    'goad': 'other', 'cull': 'wipe', 'keep_one': 'wipe', 'deluge': 'wipe', 'ignition': 'wipe', 'max_edict': 'removal', 'syphon': 'other', 'hurts': 'burn',
     'poison': 'burn', 'rebase': 'pump', 'predation': 'removal', 'legion': 'tokens', 'victimize': 'recursion', 'raise_all': 'recursion',
     'living_death': 'wipe', 'summons': 'tokens', 'piles': 'draw', 'sift': 'draw', 'excavate': 'draw', 'deal': 'draw', 'discard_or': 'other',
     'summon': 'recursion', 'impulse': 'draw', 'freebie': 'other', 'cascade': 'other',
@@ -1499,7 +1499,7 @@ def _split_compound(sentence):
 # "You may X" no meio do texto: so para efeito que nunca faz mal a quem usa (o bot sempre diz sim)
 _MAY_KINDS = frozenset(['cheat', 'draw', 'draws', 'untap', 'tap', 'regrow', 'recur', 'tutor', 'fetch', 'counters', 'grow', 'gain', 'gains',
                         'tokens', 'swarm', 'extra_land', 'scry', 'remove', 'mark', 'boost', 'steal', 'blink', 'clone', 'raise', 'explore',
-                        'connive', 'mill', 'strip', 'hurt', 'exile_grave', 'mana', 'named', 'double', 'amass', 'pick_up', 'transform'])
+                        'connive', 'mill', 'strip', 'hurt', 'exile_grave', 'mana', 'named', 'double', 'amass', 'pick_up', 'transform', 'goad'])
 
 
 def _parse_may(sentence):
@@ -1869,6 +1869,7 @@ class CardInfo:
     attach_power: int = 0                # bonus de equipamento / aura
     attach_toughness: int = 0
     attach_keywords: tuple = ()
+    attach_goad: bool = False            # aura que incita (Shiny Impetus): vai na criatura do oponente
     attach_lock: bool = False            # aura que vai em criatura do OPONENTE (Pacifism, Darksteel Mutation)
     attach_pacify: bool = False          # ...e a criatura encantada nao ataca nem bloqueia (Pacifism)
     attach_base: tuple = ()              # aura que troca o poder/resistencia base: (poder, resistencia)
@@ -2088,6 +2089,8 @@ _ATTACH_TYPED = re.compile(
 _ATTACH_UNBLOCKABLE = re.compile(r"^(?:Equipped|Enchanted) creature can't be blocked(?: and has (.+))?$")
 # As "Vow": o dono poe na propria criatura, e a parte do "can't attack you" nao muda nada nela
 _ATTACH_VOW = re.compile(r"^Enchanted creature gets \+(\d+)/\+(\d+), has (.+), and can't attack you or planeswalkers you control$")
+# Shiny Impetus, Predatory Impetus, Eye of Nidhogg nao (troca a criatura toda)
+_ATTACH_GOAD = re.compile(r"^Enchanted creature gets \+(\d+)/\+(\d+)(?:, has ([a-z ]+))?(?:, must be blocked if able)?,? and is goaded$")
 _ATTACH_BASE = (
     # Darksteel Mutation
     (re.compile(r'^Enchanted creature is an? [A-Za-z ]+ creature with base power and toughness (\d+)/(\d+) and has ([a-z ,]+), '
@@ -2499,6 +2502,16 @@ def _read_permanent(info, lines, keywords, roles):
         if extra is not None:
             info.attach_keywords += ('unblockable',) + tuple(extra)
             continue
+        match = _ATTACH_GOAD.match(bare)
+        extra = (_keyword_list(match.group(3)) if match.group(3) else []) if match else None
+        if extra is not None:
+            info.attach_goad = True
+            info.attach_power += int(match.group(1))
+            info.attach_toughness += int(match.group(2))
+            info.attach_keywords += tuple(extra)
+            continue
+        if re.match(r'^~ attacks each combat if able$', bare):
+            continue                      # quem obriga e limits.py
         match = _ATTACH_VOW.match(bare)
         extra = _keyword_list(match.group(3)) if match else None
         if extra is not None:

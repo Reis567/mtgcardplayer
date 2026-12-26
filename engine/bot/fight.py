@@ -484,7 +484,9 @@ def preview(game, game_player, data):
     view, target, perms, units, overrides = found
     outcome = resolve(units, {})
     summary = summarize(view, game_player.seat_position, target.seat, units, {}, outcome)
-    return {'success': True, 'private': True, 'preview': {**summary, 'problem': ''}}
+    from .limits import notices
+    return {'success': True, 'private': True, 'preview': {**summary, 'problem': '',
+                                                          'notices': notices(view, game_player.seat_position, target.seat, perms)}}
 
 
 def bury(consumer, game, game_player, data):
