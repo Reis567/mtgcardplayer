@@ -471,6 +471,19 @@ def dynamic_sections():
             )),
             block('Surpresas', terms(*[(label, f'{when}. {text}') for label, when, _icon, text in SURPRISES.values()]),
                   note='São opcionais, no passo [[Surpresas]]. Cada uma ligada tem 25%, 50% ou 100% de chance, e fora do [[Sempre]] saem no máximo duas por draft.'),
+            block('Draft de Commander', bullets(
+                'No primeiro passo, escolha [[Draft de Commander]]. Vai de 2 a 6 lugares, e lugar vazio pode virar bot.',
+                'Cada pacote tem três lendas que podem comandar e duas cartas de mana. Você leva duas cartas por vez.',
+                'Na montagem, comece por quem vai comandar. Só entram no deck as cartas das cores dele, e dá para trocar de comandante até o fim.',
+                'O deck tem 60 cartas contando o comandante, com terreno básico grátis e sem limite de cópias. Quem chegar sem nenhuma lenda ganha uma sorteada.',
+                'Com todos prontos, abre uma mesa só, com 40 de vida e regras de Commander. Ela não entra no histórico do grupo.',
+            )),
+            block('Draft para dois', bullets(
+                'No primeiro passo, escolha [[Draft para dois]]. Se ninguém sentar, joga um bot.',
+                'Há três pilhas abertas na mesa. Na sua vez, leve uma inteira; depois cada pilha ganha uma carta do monte, e as que você deixou crescem para o outro.',
+                'Tudo é aberto: em [[Suas cartas]] dá para ver também o que o outro já levou.',
+                'Quando as cartas acabam, cada um monta 40 e vocês jogam um contra o outro.',
+            )),
             block('Os tipos', terms(
                 ('Por coleção', 'Pacotes de uma coleção de verdade, ou uma coleção diferente em cada pacote.'),
                 ('Por ano', 'Cartas lançadas em um ano ou em uma faixa de anos. Vale a primeira vez que a carta saiu, não as reimpressões.'),

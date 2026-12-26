@@ -9,6 +9,7 @@ import logging
 
 from cards.models import Card
 
+from . import pod
 from .ratings import BASIC_NAMES
 
 log = logging.getLogger('draft')
@@ -30,13 +31,14 @@ def basic_card(color, set_code=''):
         or basics.filter(is_primary=True).first() or basics.order_by('is_variant', 'id').first()
 
 
-def save_deck(event, seat, main, side):
+def save_deck(event, seat, main, side, leader=None):
     """Grava o deck limitado do lugar. main e side: [(Card, quantidade)]. None se `decks.limited` nao existir."""
     limited = _module('decks.limited')
     if limited is None:
         return None
     name = f'{event.name}: {seat.player.nickname}'[:100]
-    return limited.save_limited_deck(seat.player, name, main, side, deck=seat.deck)
+    extra = {'commander': leader, 'minimum': 59} if leader is not None else {}
+    return limited.save_limited_deck(seat.player, name, main, side, deck=seat.deck, **extra)
 
 
 def start_tournament(event):
@@ -59,12 +61,16 @@ def _tournament(event):
 def tournament_url(event):
     if event.status not in (event.PLAYING, event.FINISHED):
         return None
+    if event.config.get('commander'):
+        return pod.url(event)
     found = _tournament(event)
     return found.get_absolute_url() if found else None
 
 
 def standings(event):
     """{posicao do lugar: {'place', 'wins', 'losses'}} quando o torneio souber dizer; senao {}."""
+    if event.config.get('commander'):
+        return pod.standings(event)
     found = _tournament(event)
     if found is None:
         return {}

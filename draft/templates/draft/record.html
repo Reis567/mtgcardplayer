@@ -7,14 +7,14 @@
     <div class="page-head">
         <div><h1>{{ event.name }}{% if event.test %} <span class="chip chip-kind">{% icon 'flask' %} Teste</span>{% endif %}</h1><p class="d-kind">{% icon icon_name %}<span>{{ kind_line }}</span></p></div>
         <div class="page-actions">
-            {% if head.tournament_url %}<a class="btn" href="{{ head.tournament_url }}">{% icon 'trophy' %} Classificação e confrontos</a>{% endif %}
+            {% if head.tournament_url %}<a class="btn" href="{{ head.tournament_url }}">{% if event.config.commander %}{% icon 'sword' %} {% if event.status == 'finished' %}Resumo da partida{% else %}Ir para a mesa{% endif %}{% else %}{% icon 'trophy' %} Classificação e confrontos{% endif %}</a>{% endif %}
             {% if record.mine is not None %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks</a>{% endif %}
             {% if record.mine is not None and event.status == 'finished' %}<button type="button" class="btn btn-primary" data-again="{{ event.id }}">{% icon 'arrows-clockwise' %} De novo com o mesmo grupo</button>{% endif %}
             {% if event.status != 'finished' %}<a class="btn btn-primary" href="{% url 'draft_room' event.id %}">Voltar ao draft</a>{% endif %}
             {% if can_erase %}<form method="post" action="{% url 'draft_erase' event.id %}" data-confirm-title="Apagar este draft?" data-confirm="Somem de vez as escolhas, o torneio, as partidas e os decks montados nele.&#10;Se quiser guardar o seu deck, copie a lista antes." data-confirm-ok="Apagar draft" data-confirm-danger data-confirm-icon="trash">{% csrf_token %}<button type="submit" class="btn btn-ghost">{% icon 'trash' %} Apagar</button></form>{% endif %}
         </div>
     </div>
-    {% if event.status != 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'lock' %}<span>As escolhas e os decks dos outros abrem quando o torneio acabar.</span></div>{% endif %}
+    {% if event.status != 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'lock' %}<span>As escolhas e os decks dos outros abrem quando {% if event.config.commander %}a partida{% else %}o torneio{% endif %} acabar.</span></div>{% endif %}
     {% if event.test and event.status == 'finished' %}<div class="notice" style="margin-bottom:22px">{% icon 'flask' %}<span>Draft de teste: está fora do histórico e é apagado {{ test_hours }} horas depois de terminar.</span></div>{% endif %}
     {% if record.surprises %}<section class="panel dw-maybe" style="margin-bottom:22px"><h2>Surpresas deste draft</h2><ul>{% for item in record.surprises %}<li>{% icon item.icon %}<span><b>{{ item.label }}</b>{{ item.text }}</span></li>{% endfor %}</ul></section>{% endif %}
     <div id="draft-record"></div>

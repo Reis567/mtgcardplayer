@@ -27,6 +27,7 @@ from django.utils import timezone
 
 COUNTED_KIND = 'normal'
 TEST_KIND = 'test'
+POD_KIND = 'pod'           # a mesa de um draft de Commander: idem
 DRAFT_KIND = 'draft'       # MESA-LIMITADA: jogo de um torneio de draft: conta so para o torneio e nunca e apagado daqui
 SOLO_KIND = 'solo'         # contra a maquina: nao conta e so existe para quem joga nela
 
@@ -39,6 +40,8 @@ KIND_TAGS = {
     'test': {'label': 'Teste', 'icon': 'flask', 'hint': 'Partida de teste: não entra no histórico nem nas estatísticas'},
     'solo': {'label': 'Contra a máquina', 'icon': 'robot',
              'hint': 'Partida contra a máquina: não entra no histórico nem nas estatísticas'},
+    'pod': {'label': 'Draft de Commander', 'icon': 'cards-three',
+            'hint': 'A mesa de um draft de Commander: não entra no histórico nem nas estatísticas'},
     # MESA-LIMITADA
     'draft': {'label': 'Um contra um', 'icon': 'cards-three',
               'hint': 'Partida de draft ou de deck dos mundiais: conta para o torneio ou o duelo, não para os números de Commander'},
@@ -244,7 +247,7 @@ def delete_mode(game, seat):
 
     if not seat or game.status == 'finished':
         return None
-    if game.kind == DRAFT_KIND:
+    if game.kind in (DRAFT_KIND, POD_KIND):
         return None          # MESA-LIMITADA: o torneio depende dela (sair e desistir)
     if game.kind != COUNTED_KIND:
         return DELETE_NOW
@@ -266,7 +269,7 @@ def delete_now(game, nickname=''):
 
     with transaction.atomic(), _table_lock(game.id):
         # A condicao de novo: entre a pagina e aqui a partida pode ter sido encerrada ou apagada
-        if not Game.objects.filter(id=game.id).exclude(status='finished').exclude(kind=DRAFT_KIND).exists():
+        if not Game.objects.filter(id=game.id).exclude(status='finished').exclude(kind__in=(DRAFT_KIND, POD_KIND)).exists():
             return False
         Lobby.objects.filter(game_id=game.id).delete()
         Game.objects.filter(id=game.id).delete()

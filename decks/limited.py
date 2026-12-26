@@ -28,15 +28,15 @@ def merge(rows):
     return [(cards[pk], quantity) for pk, quantity in total.items()]
 
 
-def check_limited(main):
+def check_limited(main, minimum=MINIMUM):
     """Problemas do deck principal, em frases para o jogador ([] = pode jogar).
 
     main: [(Card, quantidade)]. A regra e uma so: 40 cartas no minimo, sem limite de copias.
     """
     count = sum(quantity for _card, quantity in merge(main))
-    if count < MINIMUM:
-        missing = MINIMUM - count
-        return ['O deck tem %d de %d cartas: %s %d.' % (count, MINIMUM, 'falta' if missing == 1 else 'faltam', missing)]
+    if count < minimum:
+        missing = minimum - count
+        return ['O deck tem %d de %d cartas: %s %d.' % (count, minimum, 'falta' if missing == 1 else 'faltam', missing)]
     return []
 
 
@@ -49,27 +49,28 @@ def deck_colors(rows):
     return ''.join(color for color in 'WUBRG' if color in found)
 
 
-def save_limited_deck(player, name, main, sideboard, deck=None):
+def save_limited_deck(player, name, main, sideboard, deck=None, commander=None, minimum=MINIMUM):
     """Grava o deck de draft inteiro (ou nada) e o devolve.
 
     main, sideboard: [(Card, quantidade)]. Com `deck`, troca o conteudo dele (o mesmo deck serve
     o torneio inteiro: cada troca com o sideboard regrava as duas listas). Deck com menos de 40
     cartas e gravado como pendente (is_valid False, motivos em validation_errors).
+    commander, minimum: draft de Commander: o comandante fica fora de `main`, como nos decks do grupo.
     """
     main, sideboard = merge(main), merge(sideboard)
     if any(quantity > MAX_COPIES for _card, quantity in main + sideboard):
         raise LimitedDeckError('Quantidade de cópias inválida.')
     if deck is not None and (not deck.is_limited or deck.owner_id != player.pk):
         raise LimitedDeckError('Este deck não é um deck de draft deste jogador.')
-    problems = check_limited(main)
+    problems = check_limited(main, minimum)
     with transaction.atomic():
         if deck is None:
             deck = Deck(owner=player, format=Deck.LIMITED)
         else:
             deck.all_cards.all().delete()
         deck.name = (name or '').strip()[:100] or 'Deck de draft'
-        deck.commander = deck.partner_commander = None
-        deck.color_identity = deck_colors(main)
+        deck.commander, deck.partner_commander = commander, None
+        deck.color_identity = (commander.color_identity or '').replace(',', '') if commander else deck_colors(main)
         deck.raw_decklist = '\n'.join('%d %s' % (quantity, card.name) for card, quantity in main)
         deck.is_valid = not problems
         deck.validation_errors = problems

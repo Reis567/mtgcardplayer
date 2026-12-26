@@ -16,6 +16,8 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
+        (NOVO, 'Draft de Commander: escolham as cartas e o comandante, montem 60 e joguem todos na mesma mesa, com 40 de vida.', '/draft/'),
+        (NOVO, 'Draft para dois: três pilhas abertas na mesa. Leve uma inteira ou deixe crescer para o outro.', '/draft/'),
         (NOVO, 'Decks prontos: 179 Commander de loja com a lista oficial. Abra uma mesa com um deles, jogue contra bots ou copie para os seus decks.', '/decks/prontos/'),
         (NOVO, 'Na sala e na partida contra bots, a aba [[De loja]] traz os decks prontos: ninguém fica de fora por não ter deck.', '/lobby/'),
         (NOVO, 'Duelo com os decks dos Campeonatos Mundiais de 1997 a 2004: um contra um, 20 de vida, contra um bot ou um amigo.', '/torneios/campeoes/'),

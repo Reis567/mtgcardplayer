@@ -30,6 +30,8 @@
     const kind = () => (form.elements.kind && form.elements.kind.value) || 'general';
     const kindInfo = () => (options.kinds || []).find(k => k.kind === kind()) || { kind: kind(), label: 'Draft', hint: '' };
     const sealed = () => ['sealed', 'mirror'].indexOf(form.elements.mode.value) !== -1;
+    const mode = () => form.elements.mode.value, pod = () => mode() === 'commander', two = () => mode() === 'piles';
+    const seatsNow = () => two() ? 2 : Math.min(Number(form.elements.seats.value), pod() ? 6 : 8);
     const packs = () => sealed() ? Number(form.elements.sealed_packs.value) : Number(form.elements.packs.value);
     const setOf = code => sets.find(s => s.code === code);
     const tribeOf = key => tribes.find(t => t.key === key);
@@ -116,10 +118,11 @@
             if (k !== 'year' && (e.from !== firstYear || e.to !== lastYear)) { out.from = e.from; out.to = e.to; }
             if (k !== 'chaos') { if (k !== 'pauper' && pick.mix !== 'normal') out.mix = pick.mix; if (pick.strong) out.strong = true; }
         }
-        const mode = form.elements.mode.value, rounds = form.elements.rounds.value, extra = surprises();
+        const rounds = pod() || two() ? '' : form.elements.rounds.value, extra = surprises();
         if (extra.length) { out.surprises = extra; out.chance = chance(); }
-        if (mode === 'double') out.double = true;
-        if (mode === 'mirror') out.same = true;
+        if (mode() === 'double') out.double = true;
+        if (mode() === 'mirror') out.same = true;
+        if (pod()) out.commander = true;
         if (rounds) out.rounds = rounds;
         return out;
     }
@@ -128,6 +131,9 @@
     const chance = () => Number((form.elements.chance && form.elements.chance.value) || 25);
     function blocked(key) {
         if (key === 'blind' && sealed()) return 'Só funciona no draft: no selado ninguém escolhe carta.';
+        if (two() && (key === 'golden' || key === 'blind')) return 'Não funciona com pilhas abertas: as cartas não vêm em pacotes.';
+        if (pod() && key === 'gift') return 'No Commander a carta podia não caber nas cores do seu comandante.';
+        if (pod() && key === 'rematch') return 'No Commander é uma partida só.';
         if (key === 'rematch' && form.elements.best_of.value !== '3') return 'Precisa de melhor de 3, no passo 3.';
         if (key === 'golden' && pick.mix === 'rares' && FILTERED.indexOf(kind()) !== -1 && kind() !== 'pauper' && kind() !== 'chaos') return 'Neste draft todos os pacotes já são só de raras.';
         return '';
@@ -163,10 +169,10 @@
         if (k === 'tribal' && pick.tribes.length === 1) return 'Escolha pelo menos duas tribos.';
         if (k === 'colors' && (pick.colors.length < 2 || pick.colors.length > 3)) return 'Marque duas ou três cores.';
         const most = options.cube && options.cube.max_seats;
-        if (k === 'cube' && most && Number(form.elements.seats.value) > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
+        if (k === 'cube' && most && seatsNow() > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
         return '';
     }
-    const MODES = { draft: 'Draft', double: 'Escolha dupla', sealed: 'Selado', mirror: 'Selado espelho' };
+    const MODES = { commander: 'Draft de Commander', piles: 'Draft para dois', draft: 'Draft', double: 'Escolha dupla', sealed: 'Selado', mirror: 'Selado espelho' };
     function fineLine() {
         const e = era(), k = kind(), out = [];
         if (k !== 'year') out.push(e.from === firstYear && e.to === lastYear ? 'toda época' : e.to === lastYear ? 'de ' + e.from + ' para cá' : e.from + ' a ' + e.to);
@@ -182,7 +188,7 @@
         const now = {
             mode: MODES[f.mode.value],
             cards: kindInfo().label + (label() && label() !== kindInfo().label ? ': ' + label() : ''),
-            table: f.seats.value + ' lugares, ' + packs() + ' pacotes, ' + (sealed() ? '' : 'tempo ' + time.toLowerCase() + ', ') + (f.best_of.value === '3' ? 'melhor de 3' : 'uma partida') + (f.test.checked ? ', só teste' : ''),
+            table: (two() ? 'Dois jogadores, ' : seatsNow() + ' lugares, ') + (two() ? packs() * 30 + ' cartas, ' : packs() + ' pacotes, ') + (sealed() ? '' : 'tempo ' + time.toLowerCase() + ', ') + (pod() ? 'uma mesa só' : f.best_of.value === '3' ? 'melhor de 3' : 'uma partida') + (f.test.checked ? ', só teste' : ''),
             extra: names.length ? names.join(', ') : 'Nenhuma',
         };
         Object.keys(now).forEach(key => { form.querySelector('[data-now="' + key + '"]').textContent = now[key]; });
@@ -199,7 +205,18 @@
         });
         $('[data-r="chance"]').hidden = !on.length;
         $('[data-r="chanceline"]').textContent = chance() === 100 ? 'Todas as marcadas acontecem.' : on.length > 2 ? 'Cada uma é sorteada à parte. Saem no máximo duas por draft.' : 'Pode ser que não saia nenhuma.';
-        $('[data-r="timename"]').textContent = sealed() ? 'Tempo para montar' : 'Tempo para escolher';
+        $('[data-r="timename"]').textContent = sealed() ? 'Tempo para montar' : two() ? 'Tempo por vez' : 'Tempo para escolher';
+        $('[data-r="seats"]').hidden = two();
+        $('[data-r="twoline"]').hidden = !two();
+        form.querySelectorAll('[name="seats"]').forEach(el => { el.parentElement.hidden = pod() && Number(el.value) > 6; });
+        if (pod() && Number(f.seats.value) > 6) form.querySelector('[name="seats"][value="6"]').checked = true;
+        $('[data-r="cup"]').hidden = pod();
+        $('[data-r="podnote"]').hidden = !pod();
+        $('[data-r="cuprounds"]').hidden = two();
+        $('[data-r="cupname"]').textContent = two() ? 'As partidas' : 'O torneio';
+        $('[data-r="packshead"]').textContent = two() ? 'O monte' : 'Os pacotes';
+        $('[data-r="packsname"]').textContent = two() ? 'Cartas em disputa' : 'Pacotes por jogador';
+        form.querySelectorAll('[name="packs"]').forEach(el => { el.nextElementSibling.textContent = two() ? Number(el.value) * 30 : el.value; });
     }
     let step = 'mode';
     function go(name, still) {
@@ -217,23 +234,25 @@
 
     function summary() {
         put($('[data-r="pack"]'), '<div class="dpack"><div class="dpack-top"></div><div class="dpack-body">' + (art() ? '<img src="' + esc(art()) + '" alt="">' : '<span class="dpack-mark">' + icon(D.KIND_ICONS[kind()] || 'cards-three') + '</span>') +
-            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + packs() + ' pacotes</div></div>');
+            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + (two() ? packs() * 30 + ' cartas' : packs() + ' pacotes') + '</div></div>');
         put($('[data-r="problem"]'), problem() ? '<p class="small muted m0">' + problem() + '</p>' : '');
         form.querySelectorAll('[type="submit"]').forEach(el => { el.disabled = !!problem(); });
         steps();
         const seconds = Number(form.elements.pick_seconds.value), seg = form.querySelector('[name="pick_seconds"]:checked');
         // Teto do tempo das escolhas: 15 cartas por pacote, com o prazo caindo ate um terco
         let most = 0;
-        for (let left = 15; left > 1; left--) most += Math.max(8, Math.round(seconds * (.3 + .7 * (left - 1) / 14)));
+        const size = pod() ? 20 : 15;
+        for (let left = size; left > 1; left--) most += Math.max(8, Math.round(seconds * (.3 + .7 * (left - 1) / (size - 1))));
         $('[data-r="time"]').textContent = sealed() ? (seconds ? 'Cada um tem 25 minutos para montar o deck.' : 'Sem limite para montar o deck.') :
+            two() ? (seconds ? 'Até ' + (seconds >= 120 ? seconds / 60 + ' minutos' : seconds + ' segundos') + ' para escolher uma pilha.' : 'Sem limite.') :
             seg.parentElement.title + (seconds ? ' As escolhas levam no máximo ' + Math.round(most * packs() / 60) + ' minutos.' : '');
         $('[data-r="packs"]').hidden = sealed();
         $('[data-r="sealedpacks"]').hidden = !sealed();
-        const many = Number(form.elements.seats.value), way = form.elements.rounds.value;
+        const many = seatsNow(), way = form.elements.rounds.value;
         $('[data-r="rounds"]').textContent = way === 'one' || many === 2 ? 'Uma rodada.' : way === 'all' ? (many - 1 + many % 2) + ' rodadas com a mesa cheia.' : '3 rodadas' + (many <= 4 ? ', todos contra todos.' : '.');
         $('[data-r="level"]').hidden = !form.elements.fill_bots.checked;
         $('[data-r="barname"]').textContent = label();
-        $('[data-r="barline"]').textContent = ({ sealed: 'Selado, ', mirror: 'Selado espelho, ', double: 'Escolha dupla, ' }[form.elements.mode.value] || 'Draft, ') + form.elements.seats.value + ' lugares';
+        $('[data-r="barline"]').textContent = ({ sealed: 'Selado, ', mirror: 'Selado espelho, ', double: 'Escolha dupla, ', commander: 'Draft de Commander, ', piles: 'Draft para dois' }[mode()] || 'Draft, ') + (two() ? '' : seatsNow() + ' lugares');
     }
 
     form.addEventListener('change', event => {
@@ -317,8 +336,8 @@
         fetch(form.action, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({
-                name: f.name.value, kind: kind(), config: config(), seats: Number(f.seats.value), packs: packs(),
-                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: sealed() ? 'sealed' : 'draft', bot_level: f.bot_level.value, test: f.test.checked,
+                name: f.name.value, kind: kind(), config: config(), seats: seatsNow(), packs: packs(),
+                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: sealed() ? 'sealed' : two() ? 'piles' : 'draft', bot_level: f.bot_level.value, test: f.test.checked,
             }),
         }).then(r => r.json().catch(() => ({}))).then(data => {
             if (data.url) { location.href = data.url; return; }

@@ -241,7 +241,7 @@
         {% if hero_art %}<img class="match-bg" src="{{ hero_art|art }}" alt="">{% endif %}
         <div class="match-head">
             <div class="grow">
-                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% elif game.is_limited %}{% icon 'cards-three' %} Um contra um{% else %}Partida de Commander{% endif %}</div>
+                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% elif game.kind == 'pod' %}{% icon 'cards-three' %} Draft de Commander{% elif game.is_limited %}{% icon 'cards-three' %} Um contra um{% else %}Partida de Commander{% endif %}</div>
                 <h1>{{ title }}</h1>
                 <div class="match-meta">
                     {% if winner_seat %}<span class="chip chip-brass">{% icon 'trophy' %} Terminou com vencedor</span>
@@ -263,7 +263,7 @@
                 <a href="{% url 'solo_new' %}?deck={{ solo.deck_id }}" class="btn btn-ghost" id="soloChange" title="Escolher outros bots, com este deck">{% icon 'swap' %} Trocar oponentes</a>
                 {% endif %}
                 {% if tournament_url %}{# MESA-LIMITADA #}
-                <a href="{{ tournament_url }}" class="btn {% if finished %}btn-primary{% else %}btn-ghost{% endif %}" id="toTournament">{% icon 'trophy' %} Ir para o torneio</a>
+                <a href="{{ tournament_url }}" class="btn {% if finished %}btn-primary{% else %}btn-ghost{% endif %}" id="toTournament">{% if game.kind == 'pod' %}{% icon 'cards-three' %} Ir para o draft{% else %}{% icon 'trophy' %} Ir para o torneio{% endif %}</a>
                 {% endif %}
                 {# REPLAY: a partida turno a turno #}
                 <a href="{% url 'game_replay' game.id %}" class="btn btn-ghost">{% icon 'film-strip' %} Replay</a>
@@ -285,7 +285,7 @@
         {# PAGINAS: partida que nao conta para historico: por que, ate quando existe e como voltar atras #}
         {% if game.kind != 'normal' %}
         <div class="match-kind" id="kindNotice">
-            {% if game.kind == 'solo' %}{% icon 'robot' %}{% elif game.kind == 'draft' %}{% icon 'cards-three' %}{% else %}{% icon 'flask' %}{% endif %}
+            {% if game.kind == 'solo' %}{% icon 'robot' %}{% elif game.kind == 'draft' or game.kind == 'pod' %}{% icon 'cards-three' %}{% else %}{% icon 'flask' %}{% endif %}
             <div class="grow">
                 {% if removal %}
                 <strong>Fora do histórico</strong>
@@ -296,6 +296,9 @@
                 <div class="solo-foes" id="soloFoes">
                     {% for bot in solo.bots %}<span class="solo-foe" data-level="{{ bot.player.bot_level }}">{% avatar bot.player 'xs' %}{{ bot.player.nickname }}{% if bot.bot_level %} <em>nível {{ bot.bot_level }}</em>{% endif %}</span>{% endfor %}
                 </div>
+                {% elif game.kind == 'pod' %}
+                <strong>Mesa do draft de Commander</strong>
+                <span>Cada um jogou com o deck que montou no draft. Não entra no histórico nem nas estatísticas do grupo.</span>
                 {% elif game.kind == 'draft' %}
                 <strong>Um contra um</strong>
                 <span>20 de vida, sem comandante. Conta para o torneio ou o duelo e não entra nos números de Commander.</span>

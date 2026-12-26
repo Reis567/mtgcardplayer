@@ -65,6 +65,7 @@ class Sheet:
     tribes: tuple = ()
     basic: bool = False
     rarity: str = 'common'
+    leader: bool = False      # pode ser o comandante no draft de Commander
     needs: tuple = ()         # cada simbolo colorido e as cores que o pagam: ('R', 'WU')
 
     @property
@@ -430,22 +431,25 @@ def sheet_of(card, reads=True):
     elif re.search(r'each other player|two or more opponents|different players?|will of the council|council\'s dilemma|defending player\. .*each opponent|\bmyriad\b|\bmelee\b|assist', low):
         score -= 7
     colors = cost_colors(card.mana_cost, card.colors)
+    identity = ordered((card.color_identity or '').replace(',', '')) or colors
     subtypes = ()
     if creature:
         tail = re.split(r'—|-- ', (card.type_line or '').split(' // ')[0])
         subtypes = tuple(tail[1].split()) if len(tail) > 1 else ()
     return Sheet(
         id=card.pk, name=name, score=round(max(1.0, min(99.0, score)), 1), colors=colors,
-        identity=ordered((card.color_identity or '').replace(',', '')) or colors, cmc=cmc, role=role, creature=creature,
+        identity=identity, cmc=cmc, role=role, creature=creature,
         pips=_pips(card.mana_cost), makes=makes, bot_ok=(2 if role == LAND else _reads(card)) if reads else 2,
         tribes=subtypes, basic=basic, rarity=rarity,
+        leader=bool(identity) and getattr(card, 'commander_legal', '') != 'banned' and (
+            'legendary' in front and creature or 'can be your commander' in (card.oracle_text or '')),
         needs=() if role == LAND else cost_needs(card.mana_cost, card.colors))
 
 
 _cache = {}
 _guard = threading.Lock()
 FIELDS = ('id', 'name', 'type_line', 'oracle_text', 'mana_cost', 'cmc', 'colors', 'color_identity', 'power', 'toughness', 'loyalty',
-          'rarity', 'keywords', 'layout', 'edhrec_rank', 'back_face_oracle_text', 'back_face_type_line', 'back_face_name',
+          'rarity', 'keywords', 'layout', 'edhrec_rank', 'commander_legal', 'back_face_oracle_text', 'back_face_type_line', 'back_face_name',
           'back_face_mana_cost', 'back_face_power', 'back_face_toughness', 'back_face_loyalty')
 
 

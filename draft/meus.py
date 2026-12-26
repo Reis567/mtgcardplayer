@@ -28,7 +28,7 @@ def _rows(deck):
 
 def text_list(deck):
     """Lista em texto, no formato que o app e os outros sites leem."""
-    main = '\n'.join(f'{quantity} {card.name}' for card, quantity in _rows(deck))
+    main = (f'1 {deck.commander.name}\n' if deck.commander_id else '') + '\n'.join(f'{quantity} {card.name}' for card, quantity in _rows(deck))
     side = '\n'.join(f'{row.quantity} {row.card.name}' for row in deck.board_cards('sideboard').select_related('card').order_by('card__name'))
     return main + (f'\n\nSideboard\n{side}' if side else '')
 
@@ -42,7 +42,7 @@ def _pilot(seat):
 def decks_of(player):
     """Os decks de draft deste jogador, do mais novo para o mais velho."""
     seats = DraftSeat.objects.filter(player=player, deck__isnull=False, event__test=False).exclude(event__status=DraftEvent.CANCELLED) \
-        .select_related('event', 'deck').order_by('-event__created_at')[:LIMIT]
+        .select_related('event', 'deck__commander').order_by('-event__created_at')[:LIMIT]
     result = []
     for seat in seats:
         rows = _rows(seat.deck)
@@ -54,13 +54,13 @@ def decks_of(player):
                 count[color] += quantity
         best = sorted(spells, key=lambda row: -ratings.sheet_of(row[0], reads=False).score)[:5]
         result.append({
-            'id': str(seat.deck_id), 'event': seat.event, 'name': seat.event.name, 'line': service.event_face(seat.event),
+            'leader': seat.deck.commander, 'id': str(seat.deck_id), 'event': seat.event, 'name': seat.event.name, 'line': service.event_face(seat.event),
             'colors': ''.join(color for color, total in count.items() if total >= 3) or seat.deck.color_identity,
             'when': timezone.localtime(seat.event.created_at), 'place': place.get('place'), 'wins': place.get('wins'), 'losses': place.get('losses'),
             'creatures': sum(quantity for card, quantity in spells if 'Creature' in (card.type_line or '')),
             'spells': sum(quantity for card, quantity in spells if 'Creature' not in (card.type_line or '')),
             'lands': sum(quantity for card, quantity in rows) - sum(quantity for _, quantity in spells),
-            'best': [card for card, _ in best], 'art': best[0][0].image_normal if best else '', 'text': text_list(seat.deck),
+            'best': [card for card, _ in best], 'art': (seat.deck.commander.image_normal if seat.deck.commander_id else '') or (best[0][0].image_normal if best else ''), 'text': text_list(seat.deck),
             'open': seat.event.status == DraftEvent.PLAYING, 'ready': seat.deck.is_valid,
         })
     return result
@@ -76,7 +76,7 @@ def open_friendly(player):
 
 def _rival(seat, rng):
     """Deck de bot do mesmo draft (mesmas cartas, briga justa); sem bot na mesa, de outro draft do mesmo tipo."""
-    decks = DraftSeat.objects.filter(player__is_bot=True, deck__is_valid=True, deck__format=Deck.LIMITED).select_related('player', 'deck')
+    decks = DraftSeat.objects.filter(player__is_bot=True, deck__is_valid=True, deck__format=Deck.LIMITED, deck__commander__isnull=True).select_related('player', 'deck')
     near = list(decks.filter(event=seat.event)) or list(decks.filter(event__kind=seat.event.kind).order_by('-event__created_at')[:8]) \
         or list(decks.order_by('-event__created_at')[:8])
     return rng.choice(near) if near else None
@@ -104,6 +104,8 @@ def play_bot(player, deck_id, rng=None):
     seat = DraftSeat.objects.filter(player=player, deck_id=deck_id).select_related('event', 'deck').first()
     if seat is None:
         raise service.DraftError('Este deck não é seu.', 'forbidden')
+    if seat.deck.commander_id:
+        raise service.DraftError('O amistoso é de um contra um, com 20 de vida: deck com comandante não entra.', 'deck')
     if seat.event.status == DraftEvent.PLAYING:
         raise service.DraftError('Espere o torneio deste draft acabar para jogar amistosos com o deck.', 'phase')
     found = _rival(seat, rng)

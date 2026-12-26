@@ -44,10 +44,55 @@ def _pair_odds(pool, seen, progress):
     return {pair: value / total for pair, value in odds.items()}
 
 
-def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
+def choose(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False, commander=False):
     """Posicao, em `pack`, da carta que este lugar pega. pool e pack: listas de Sheet."""
-    values, _ = _rate(pool, pack, total=total, seen=seen, level=level, rng=rng, for_bot=for_bot)
+    only = _anchor(pool) if commander else ''
+    values, look = _rate(pool, pack, total=total, seen=seen, level=level, rng=rng, for_bot=for_bot, only=only)
+    if commander:
+        values = _lead(pool, pack, values, look, total, only)
     return max(range(len(pack)), key=lambda index: (values[index], -index))
+
+
+WIDE = {3: 50, 4: 150, 5: 230}      # quanto pesa contra o comandante cada cor a mais: a mana de um draft nao aguenta cinco
+ANCHOR = 12                         # escolhas antes de o comandante mandar nas cores
+
+
+def _anchor(pool):
+    """Cores do comandante que mais aproveita a pilha ('' enquanto e cedo ou nao ha nenhum de duas cores)."""
+    options = [sheet.identity for sheet in pool if sheet.leader and len(sheet.identity) >= 2]
+    if len(pool) < ANCHOR or not options:
+        return ''
+
+    def worth(colors):
+        return sum(max(0.0, sheet.score - 34) for sheet in pool if not sheet.land and set(sheet.identity) <= set(colors)) - WIDE.get(len(colors), 0)
+    return max(options, key=worth)
+
+
+def _lead(pool, pack, values, look, total, only=''):
+    """Draft de Commander: sem um comandante, a lenda certa vale mais a cada escolha que passa; com um, vale o que
+    cabe na identidade dele."""
+    progress = min(1.0, len(pool) / max(1, total))
+    out = []
+    for sheet, value in zip(pack, values):
+        if not only and sheet.leader and len(sheet.identity) >= 2:
+            value += (12 if set(look['pair']) <= set(sheet.identity) else 4) + 60 * progress
+        if only and not sheet.land and set(sheet.identity) - set(only):
+            value -= 12 + 30 * progress
+        out.append(value)
+    return out
+
+
+def choose_pile(pool, piles, *, total=45, level='', rng=None, for_bot=False):
+    """Draft para dois: posicao da pilha que vale mais, somando so o que ajuda este deck. Pilha vazia nao vale."""
+    cards = [sheet for pile in piles for sheet in pile]
+    values, at = _rate(pool, cards, total=total, level=level, rng=rng, for_bot=for_bot)[0], 0
+    best = None
+    for index, pile in enumerate(piles):
+        worth = sum(max(0.0, value - 34) for value in values[at:at + len(pile)])
+        at += len(pile)
+        if pile and (best is None or worth > best[0]):
+            best = (worth, index)
+    return best[1]
 
 
 COLOR_NAMES = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}
@@ -58,9 +103,12 @@ def color_text(colors):
     return ' e '.join(names) if len(names) < 3 else ', '.join(names[:-1]) + ' e ' + names[-1]
 
 
-def explain(pool, pack, *, total=45, seen=(), count=3):
+def explain(pool, pack, *, total=45, seen=(), count=3, commander=False):
     """As `count` melhores do pacote para este lugar: [(posicao, motivo)]. O motivo diz so o que a conta usou."""
-    values, look = _rate(pool, pack, total=total, seen=seen)
+    only = _anchor(pool) if commander else ''
+    values, look = _rate(pool, pack, total=total, seen=seen, only=only)
+    if commander:
+        values = _lead(pool, pack, values, look, total, only)
     order = sorted(range(len(pack)), key=lambda index: (-values[index], index))[:count]
     pair = look['pair']
     settled = look['odds'] >= 0.45 and len(pool) >= 5
@@ -68,7 +116,9 @@ def explain(pool, pack, *, total=45, seen=(), count=3):
     for index in order:
         sheet = pack[index]
         why = []
-        if sheet.land:
+        if commander and sheet.leader:
+            why.append('pode ser o seu comandante')
+        elif sheet.land:
             why.append('terreno que gera as suas duas cores' if settled and sum(color in pair for color in sheet.makes) == 2 else 'terreno, serve a mais de uma cor')
         elif sheet.role == REMOVAL:
             why.append('tira criatura do caminho')
@@ -95,13 +145,17 @@ def explain(pool, pack, *, total=45, seen=(), count=3):
     return result
 
 
-def _rate(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
+def _rate(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False, only=''):
     """(valor de cada carta do pacote para este lugar, o que a conta viu da pilha)."""
     if not pack:
         raise ValueError('pacote vazio')
     done = len(pool)
     progress = min(1.0, done / max(1.0, total * 0.6))
     odds = _pair_odds(pool, seen, progress)
+    if only:               # draft de Commander: as cores ja sao as do comandante
+        odds = {pair: value for pair, value in odds.items() if set(pair) <= set(only) or len(only) == 1 and only in pair}
+        whole = sum(odds.values()) or 1
+        odds = {pair: value / whole for pair, value in odds.items()}
     best_pair = max(odds, key=odds.get)
     spells = [sheet for sheet in pool if not sheet.land and sheet.castable(best_pair)]
     creatures = sum(1 for sheet in spells if sheet.creature)
@@ -147,11 +201,12 @@ def _rate(pool, pack, *, total=45, seen=(), level='', rng=None, for_bot=False):
 
 
 # ------------------------------------------------------------------ montagem do deck
-def _fill(cards, count, for_bot=False, start=()):
+def _fill(cards, count, for_bot=False, start=(), scale=1.0):
     """As `count` melhores de `cards`, olhando curva e criaturas: (escolhidas, nota do conjunto).
 
     Os limites de remocao, copia repetida e custo 4 valem so no deck de gente. Bot contra bot, com a mesma pilha
     de colecao, a montagem com eles nao ganhou mais jogos: o bot monta sem eles (tests: DeckForBotTests).
+    `scale`: deck maior que o de 40 pede mais de tudo na mesma proporcao.
     `start`: cartas que ja estao no deck (contam em `count`) e so entram na conta de curva e criaturas.
     """
     left = sorted(cards, key=lambda item: -item[1].score)
@@ -163,30 +218,30 @@ def _fill(cards, count, for_bot=False, start=()):
         best, best_value = None, None
         for index, (_, sheet) in enumerate(() if fixed else left):
             value = sheet.score - (25 if for_bot and not sheet.bot_ok else 0)
-            if sheet.cmc <= 2 and small >= 9:
-                value -= 3 * (small - 8)
+            if sheet.cmc <= 2 and small >= 9 * scale:
+                value -= 3 * (small - 9 * scale + 1)
             if sheet.creature:
-                if creatures < 15:
+                if creatures < 15 * scale:
                     value += 7 if for_bot else 8
-                elif creatures >= 17 and not for_bot:
-                    value -= 3 * (creatures - 16)
-                if sheet.cmc <= 2 and cheap < 5:
+                elif creatures >= 17 * scale and not for_bot:
+                    value -= 3 * (creatures - 17 * scale + 1)
+                if sheet.cmc <= 2 and cheap < 5 * scale:
                     value += 4
             elif not for_bot:
                 # remocao e a melhor carta do pacote, mas dezoito delas nao ganham jogo nenhum
-                if bodiless >= SPELLS_NOT_CREATURE:
-                    value -= 7 * (bodiless - SPELLS_NOT_CREATURE + 1)
+                if bodiless >= SPELLS_NOT_CREATURE * scale:
+                    value -= 7 * (bodiless - SPELLS_NOT_CREATURE * scale + 1)
                 value -= 5 * max(0, names[sheet.name] - 1)
-            if sheet.cmc >= 5 and heavy >= 4:
-                value -= 7 * (heavy - 3)
-            if 4 <= sheet.cmc < 5 and fours >= 5 and not for_bot:
-                value -= 4 * (fours - 4)
-            if sheet.role == TRICK and tricks >= 2:
-                value -= 7 * (tricks - 1)
-            if sheet.role == OTHER and others >= 4:
-                value -= 6 * (others - 3)
-            if sheet.role == FIXER and fixers >= 2:
-                value -= 10 * (fixers - 1)
+            if sheet.cmc >= 5 and heavy >= 4 * scale:
+                value -= 7 * (heavy - 4 * scale + 1)
+            if 4 <= sheet.cmc < 5 and fours >= 5 * scale and not for_bot:
+                value -= 4 * (fours - 5 * scale + 1)
+            if sheet.role == TRICK and tricks >= 2 * scale:
+                value -= 7 * (tricks - 2 * scale + 1)
+            if sheet.role == OTHER and others >= 4 * scale:
+                value -= 6 * (others - 4 * scale + 1)
+            if sheet.role == FIXER and fixers >= 2 * scale:
+                value -= 10 * (fixers - 2 * scale + 1)
             if best_value is None or value > best_value:
                 best, best_value = index, value
         item = fixed.pop(0) if fixed else left.pop(best)
@@ -203,7 +258,7 @@ def _fill(cards, count, for_bot=False, start=()):
         tricks += sheet.role == TRICK
         others += sheet.role == OTHER
         fixers += sheet.role == FIXER
-    total -= 45 * (count - len(taken)) + (6 * max(0, 11 - creatures) if for_bot else 7 * max(0, 14 - creatures))
+    total -= 45 * (count - len(taken)) + (6 * max(0, 11 * scale - creatures) if for_bot else 7 * max(0, 14 * scale - creatures))
     return taken, total
 
 

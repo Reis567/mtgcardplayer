@@ -17,7 +17,7 @@ from django.views import View
 
 from accounts.views import get_current_player
 
-from . import boosters, bridge, meus, service
+from . import boosters, bridge, meus, pod, service
 from .models import DraftEvent, DraftSeat
 
 log = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def _items(queryset, player):
         elif mine:
             line = 'Voltar'
         else:
-            line = {'drafting': 'Escolhendo', 'building': 'Montando'}.get(event.status, 'Torneio')
+            line = {'drafting': 'Escolhendo', 'building': 'Montando'}.get(event.status, 'Na mesa' if event.config.get('commander') else 'Torneio')
         url = reverse('draft_record' if event.status == DraftEvent.FINISHED else 'draft_room', args=[event.id])
         items.append({
             'url': url, 'name': event.name, 'seats': seats, 'line': line, 'icon': KIND_ICONS.get(event.kind, 'cards-three'),
@@ -91,6 +91,7 @@ class DraftHomeView(View):
     def get(self, request):
         player = get_current_player(request)
         service.purge_tests()
+        pod.settle()
         events = DraftEvent.objects.all()
         shown = events.filter(test=False)          # o de teste so aparece para quem esta nele, enquanto dura
         seated = Q(places__player=player)

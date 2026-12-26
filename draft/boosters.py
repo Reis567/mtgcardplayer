@@ -825,7 +825,7 @@ def _filters(kind, config, data):
 
 def _rules(config):
     """Regras do evento que valem para qualquer tipo: escolha dupla, pacotes iguais para todos e rodadas do torneio."""
-    out = {key: True for key in ('double', 'same') if config.get(key) is True}
+    out = {key: True for key in ('double', 'same', 'commander') if config.get(key) is True}
     if config.get('rounds') in ('one', 'all'):
         out['rounds'] = config['rounds']
     return {**out, **surprises.clean(config)}

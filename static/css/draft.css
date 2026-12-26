@@ -830,3 +830,44 @@ body.draft-full .draft-net { top: 82px; }
     .d-stage-foot { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
     .dw-maybe ul { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ==================== Draft para dois: tres pilhas abertas ==================== */
+.is-piles .dh-ring { gap: 14px; }
+.dp-last { margin: 0; padding: 12px 24px 0; min-height: 44px; color: var(--bone-2); font-size: .95rem; text-align: center; }
+.dp-last b { color: var(--bone); }
+.dp-table { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: center; align-content: center; gap: 20px; padding: 10px 24px 16px; overflow: auto; }
+.dp-col { padding: 10px 14px 14px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-2); transition: border-color .12s, background .12s, opacity .2s; }
+.dp-col h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: .92rem; font-weight: 700; }
+.dp-col h3 .num { color: var(--bone-2); font-weight: 600; }
+.dp-pile { position: relative; width: var(--cw, 200px); height: var(--ch, 279px); }
+.dp-pile .dc { position: absolute; left: 0; top: calc(var(--at) * var(--step, 40px)); width: var(--cw, 200px); cursor: inherit; }
+.dp-pile .dc.is-new { animation: d-arrive .3s var(--ease) both; }
+.dp-table.is-mine .dp-col:not(.is-empty) { cursor: pointer; }
+@media (hover: hover) { .dp-table.is-mine .dp-col:not(.is-empty):hover { background: var(--ink-3); } }
+.dp-col.is-on { border-color: var(--w); background: var(--ink-3); }
+.dp-table:not(.is-mine) .dp-col { opacity: .78; }
+.dp-table.is-gone .dp-col.is-on { opacity: .35; }
+.dp-col.is-empty { opacity: .45; }
+.is-piles .d-confirm .d-tip { min-width: 0; }
+
+/* ==================== Draft de Commander: escolher quem comanda ==================== */
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 14px; }
+.dl { display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 10px; border: var(--bw) solid var(--line); border-radius: 14px; background: var(--ink-2); color: var(--bone); text-align: left; cursor: pointer; }
+.dl:hover { background: var(--ink-3); }
+.dl.is-on { border-color: var(--w); }
+.dl .dc { width: 100%; margin-bottom: 4px; }
+.dl b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
+.dl small { display: flex; align-items: center; gap: 6px; color: var(--bone-2); font-size: .82rem; }
+.dl-now { margin: 0; cursor: pointer; }
+.dl-now .mana img, .dl-now img.mana { width: 20px; height: 20px; border-radius: 50%; }
+.db-head { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 700; font-size: .92rem; }
+.db-head .icon { flex: none; color: var(--brass); }
+@media (max-width: 760px) {
+    .dp-last { padding: 8px 14px 0; font-size: .86rem; min-height: 0; }
+    .dl { min-width: 0; }
+    .db-zone-head .db-head { display: none; }
+    .dp-table { gap: 8px; grid-template-columns: repeat(3, auto); padding: 8px; align-content: start; }
+    .dp-col { padding: 6px; }
+    .dp-col h3 { flex-direction: column; gap: 0; margin-bottom: 6px; font-size: .84rem; }
+    .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}

@@ -19,13 +19,88 @@ def _lock_for(lobby_id):
         return _locks.setdefault(str(lobby_id), threading.Lock())
 
 
-def start_game(lobby_id):
-    """{'success': True, 'game_id': ...} ou {'success': False, 'error': ...}"""
-    from lobby.models import Lobby
+def deal(entries, kind='normal', table=None):
+    """Cria a partida ja em andamento para [(perfil, deck)], na ordem dos assentos: comandantes na zona de comando,
+    decks embaralhados e sete cartas na mao de cada um. Roda dentro da transacao de quem chama."""
     from game.models import Game as GameModel
     from game.models import GamePlayer as GamePlayerModel
     from game.models import GameObject as GameObjectModel
     from game.models import GameAction as GameActionModel
+
+    # O tipo (normal, teste...) e que decide se a partida conta
+    game_instance = GameModel.objects.create(status='setup', kind=kind, table_state=table or {})
+    game_players = [GamePlayerModel.objects.create(game=game_instance, player=player, deck=deck, seat_position=position, life=40)
+                    for position, (player, deck) in enumerate(entries)]
+
+    for gp in game_players:
+        player_deck = gp.deck
+
+        # Comandante vai para zona de comando
+        GameObjectModel.objects.create(
+            game=game_instance,
+            card=player_deck.commander,
+            owner=gp,
+            controller=gp,
+            zone='command',
+            is_commander=True
+        )
+
+        if player_deck.partner_commander:
+            GameObjectModel.objects.create(
+                game=game_instance,
+                card=player_deck.partner_commander,
+                owner=gp,
+                controller=gp,
+                zone='command',
+                is_commander=True
+            )
+
+        # Uma entrada por copia fisica, embaralhadas juntas. (Embaralhar por
+        # carta distinta deixaria as copias de um terreno basico em sequencia.)
+        copies = [
+            deck_card.card
+            for deck_card in player_deck.cards.select_related('card').all()
+            for _ in range(deck_card.quantity)
+        ]
+        rand.shuffle(copies)
+
+        # As 7 primeiras sao a mao inicial
+        GameObjectModel.objects.bulk_create([
+            GameObjectModel(
+                game=game_instance,
+                card=card,
+                owner=gp,
+                controller=gp,
+                zone='hand' if position < 7 else 'library',
+                zone_position=position
+            )
+            for position, card in enumerate(copies)
+        ])
+
+    # Definir jogador ativo (aleatorio)
+    player_count = len(game_players)
+    game_instance.active_player_seat = rand.randint(0, player_count - 1)
+    game_instance.turn_number = 1
+    game_instance.current_phase = 'main1'
+    game_instance.status = 'active'
+    # Ninguem controlava nada antes do primeiro turno (enjoo de invocacao: engine/bot/view.newcomers)
+    game_instance.table_state = {**(game_instance.table_state or {}), 'steady': {'turn': 1, 'ids': []}}
+    game_instance.save()
+
+    # Log de inicio
+    GameActionModel.objects.create(
+        game=game_instance,
+        action_type='game_start',
+        display_text='Partida iniciada!',
+        turn_number=1,
+        phase='main1'
+    )
+    return game_instance
+
+
+def start_game(lobby_id):
+    """{'success': True, 'game_id': ...} ou {'success': False, 'error': ...}"""
+    from lobby.models import Lobby
 
     # O servico roda em um processo so: a trava garante um inicio por vez por mesa
     with _lock_for(lobby_id), transaction.atomic():
@@ -44,94 +119,18 @@ def start_game(lobby_id):
 
         lobby.players.filter(reserved=True).delete()   # NOITE: quem confirmou e nao chegou fica de fora
 
-        # Criar jogo
-        # O tipo da mesa (normal, teste...) vai para a partida: e ele que decide se ela conta
-        game_instance = GameModel.objects.create(status='setup', kind=lobby.kind)
-
-        # Criar jogadores do jogo
-        game_players = []
+        # Os assentos seguem a ordem de chegada
+        entries = []
         for i, lp in enumerate(lobby.players.select_related('player', 'deck').all()):
             lp.seat_position = i
             lp.save()
-            gp = GamePlayerModel.objects.create(
-                game=game_instance,
-                player=lp.player,
-                deck=lp.deck,
-                seat_position=i,
-                life=40
-            )
-            game_players.append(gp)
+            entries.append((lp.player, lp.deck))
+        game_instance = deal(entries, kind=lobby.kind)
 
         # Atualizar lobby
         lobby.game = game_instance
         lobby.status = 'in_game'
         lobby.started_at = timezone.now()
         lobby.save()
-
-        # ========== SETUP GAME (inline) ==========
-        for gp in game_players:
-            player_deck = gp.deck
-
-            # Comandante vai para zona de comando
-            GameObjectModel.objects.create(
-                game=game_instance,
-                card=player_deck.commander,
-                owner=gp,
-                controller=gp,
-                zone='command',
-                is_commander=True
-            )
-
-            if player_deck.partner_commander:
-                GameObjectModel.objects.create(
-                    game=game_instance,
-                    card=player_deck.partner_commander,
-                    owner=gp,
-                    controller=gp,
-                    zone='command',
-                    is_commander=True
-                )
-
-            # Uma entrada por copia fisica, embaralhadas juntas. (Embaralhar por
-            # carta distinta deixaria as copias de um terreno basico em sequencia.)
-            copies = [
-                deck_card.card
-                for deck_card in player_deck.cards.select_related('card').all()
-                for _ in range(deck_card.quantity)
-            ]
-            rand.shuffle(copies)
-
-            # As 7 primeiras sao a mao inicial
-            GameObjectModel.objects.bulk_create([
-                GameObjectModel(
-                    game=game_instance,
-                    card=card,
-                    owner=gp,
-                    controller=gp,
-                    zone='hand' if position < 7 else 'library',
-                    zone_position=position
-                )
-                for position, card in enumerate(copies)
-            ])
-
-        # Definir jogador ativo (aleatorio)
-        player_count = len(game_players)
-        game_instance.active_player_seat = rand.randint(0, player_count - 1)
-        game_instance.turn_number = 1
-        game_instance.current_phase = 'main1'
-        game_instance.status = 'active'
-        # Ninguem controlava nada antes do primeiro turno (enjoo de invocacao: engine/bot/view.newcomers)
-        game_instance.table_state = {**(game_instance.table_state or {}), 'steady': {'turn': 1, 'ids': []}}
-        game_instance.save()
-
-        # Log de inicio
-        GameActionModel.objects.create(
-            game=game_instance,
-            action_type='game_start',
-            display_text='Partida iniciada!',
-            turn_number=1,
-            phase='main1'
-        )
-        # ========== FIM SETUP GAME ==========
 
         return {'success': True, 'game_id': str(game_instance.id)}

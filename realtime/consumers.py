@@ -727,7 +727,7 @@ def solo_abandoned(game, game_player):
     aberta para sempre. Aqui ela encerra sem vencedor, com o mesmo registro do "Encerrar
     partida", sem depender de mais ninguem. Devolve o apelido de quem saiu, ou None.
     """
-    if game.kind != 'solo' or game.status == 'finished' or game_player.player.is_bot:
+    if game.kind not in ('solo', 'pod') or game.status == 'finished' or game_player.player.is_bot:
         return None
     if game.players.filter(is_alive=True, player__is_bot=False).exists():
         return None

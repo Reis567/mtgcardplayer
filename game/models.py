@@ -48,6 +48,7 @@ class Game(models.Model):
         ('test', 'Teste'),
         ('solo', 'Contra a maquina'),
         ('draft', 'Draft'),          # MESA-LIMITADA: jogo de uma partida do torneio de um draft
+        ('pod', 'Draft de Commander'),   # a mesa unica de um draft de Commander (draft/pod.py)
     ]
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='normal', db_index=True)
 
@@ -96,7 +97,7 @@ class Game(models.Model):
         name = getattr(getattr(self, 'lobby', None), 'name', '')
         if name:
             return name
-        if self.kind != 'draft':
+        if self.kind not in ('draft', 'pod'):
             return 'Partida de Commander'
         from .limited import match_label
         return match_label(self)

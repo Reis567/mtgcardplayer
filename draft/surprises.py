@@ -58,6 +58,8 @@ def possible(event):
     for key in event.config.get('surprises') or []:
         if key == BLIND and event.mode == 'sealed' or key == REMATCH and event.best_of < 3 or key == GOLDEN and event.config.get('mix') == 'rares':
             continue
+        if event.mode == 'piles' and key in (GOLDEN, BLIND) or event.config.get('commander') and key in (GIFT, REMATCH):
+            continue
         out.append(key)
     return out
 

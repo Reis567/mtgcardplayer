@@ -4,7 +4,7 @@
 
 {% block content %}
 <main class="page">
-    <div class="page-head"><div><h1>Draft e selado</h1><details class="dn-how"><summary>{% icon 'question' %} Como funciona</summary><ol><li><b>Escolham as cartas.</b> Cada um abre um pacote, fica com uma carta e passa o resto.</li><li><b>Montem o deck.</b> São 40 cartas, com terrenos básicos grátis.</li><li><b>Joguem o torneio.</b> Partidas de um contra um, com 20 de vida.</li></ol></details></div>{% if decks_count %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks de draft</a>{% endif %}</div>
+    <div class="page-head"><div><h1>Draft e selado</h1><details class="dn-how"><summary>{% icon 'question' %} Como funciona</summary><ol><li><b>Escolham as cartas.</b> Cada um abre um pacote, fica com uma carta e passa o resto.</li><li><b>Montem o deck.</b> São 40 cartas, com terrenos básicos grátis.</li><li><b>Joguem.</b> Um torneio de um contra um, ou todos na mesma mesa no draft de Commander.</li></ol></details></div>{% if decks_count %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks de draft</a>{% endif %}</div>
     {% if invites %}
     <section class="dn-row" style="margin:0 0 34px">
         <h2>Seu grupo quer jogar de novo</h2>
@@ -36,6 +36,8 @@
                     <div class="dn-body">
                         <div class="dn-modes" role="radiogroup" aria-label="Formato">
                             <label class="dn-mode"><input type="radio" name="mode" value="draft" checked>{% icon 'cards-three' %}<span><b>Draft</b><small>Escolha uma carta de cada pacote e passe o resto. O clássico, para 3 a 8.</small></span></label>
+                            <label class="dn-mode"><input type="radio" name="mode" value="commander">{% icon 'crown-simple' %}<span><b>Draft de Commander</b><small>Pegue as cartas e o comandante, monte 60 e joguem todos na mesma mesa. Para 2 a 6.</small></span></label>
+                            <label class="dn-mode"><input type="radio" name="mode" value="piles">{% icon 'stack' %}<span><b>Draft para dois</b><small>Três pilhas abertas na mesa. Leve uma inteira ou deixe crescer para o outro.</small></span></label>
                             <label class="dn-mode"><input type="radio" name="mode" value="double">{% icon 'copy' %}<span><b>Escolha dupla</b><small>Leve duas cartas antes de passar. Mais rápido, para 2 a 4.</small></span></label>
                             <label class="dn-mode"><input type="radio" name="mode" value="sealed">{% icon 'archive' %}<span><b>Selado</b><small>Os pacotes são só seus. Bom para começar.</small></span></label>
                             <label class="dn-mode"><input type="radio" name="mode" value="mirror">{% icon 'scales' %}<span><b>Selado espelho</b><small>Todos abrem as mesmas cartas. Vence quem montar melhor.</small></span></label>
@@ -57,25 +59,30 @@
                     </div>
                 </section>
                 <section class="dn-step" data-step="table">
-                    <h2><button type="button" data-open="table" aria-expanded="false"><i>3</i><span>Mesa e torneio<small data-now="table"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
+                    <h2><button type="button" data-open="table" aria-expanded="false"><i>3</i><span>Mesa e partidas<small data-now="table"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
                     <div class="dn-body">
                         <div class="dn-pair">
                             <div class="dn-set">
                                 <h3>A mesa</h3>
-                                <div class="field"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <div class="field" data-r="seats"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <p class="muted" data-r="twoline" hidden>Dois lugares: você e mais um. Se ninguém vier, joga um bot.</p>
                                 <label class="switch"><input type="checkbox" name="fill_bots" checked><span class="switch-track"></span><span class="switch-text">Completar com bots<small>Lugar vazio na hora de começar vira bot</small></span></label>
                                 <div class="field" data-r="level"><b>Nível dos bots</b><div class="seg" role="radiogroup" aria-label="Nível dos bots"><label><input type="radio" name="bot_level" value="noob"><span>Iniciante</span></label><label><input type="radio" name="bot_level" value="medio"><span>Médio</span></label><label><input type="radio" name="bot_level" value="bom" checked><span>Bom</span></label><label><input type="radio" name="bot_level" value="hard"><span>Difícil</span></label></div></div>
                             </div>
                             <div class="dn-set">
-                                <h3>Os pacotes</h3>
-                                <div class="field" data-r="packs"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador">{% for n in pack_choices %}<label><input type="radio" name="packs" value="{{ n }}"{% if n == 3 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <h3 data-r="packshead">Os pacotes</h3>
+                                <div class="field" data-r="packs"><b data-r="packsname">Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador">{% for n in pack_choices %}<label><input type="radio" name="packs" value="{{ n }}"{% if n == 3 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
                                 <div class="field" data-r="sealedpacks"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador no selado">{% for n in sealed_choices %}<label><input type="radio" name="sealed_packs" value="{{ n }}"{% if n == 6 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
                                 <div class="field"><b data-r="timename">Tempo para escolher</b><div class="seg" role="radiogroup" aria-label="Tempo">{% for t in time_choices %}<label title="{{ t.hint }}"><input type="radio" name="pick_seconds" value="{{ t.value }}"{% if t.value == 60 %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}</div><small class="muted" data-r="time"></small></div>
                             </div>
-                            <div class="dn-set">
-                                <h3>O torneio</h3>
+                            <div class="dn-set" data-r="podnote" hidden>
+                                <h3>A partida</h3>
+                                <p class="muted">Quando todos terminarem de montar, abre uma mesa só, com todo mundo: 40 de vida e regras de Commander. Ela não entra no histórico do grupo.</p>
+                            </div>
+                            <div class="dn-set" data-r="cup">
+                                <h3 data-r="cupname">O torneio</h3>
                                 <div class="field"><b>Cada confronto</b><div class="seg" role="radiogroup" aria-label="Partidas"><label><input type="radio" name="best_of" value="1"><span>Uma partida</span></label><label><input type="radio" name="best_of" value="3" checked><span>Melhor de 3</span></label></div></div>
-                                <div class="field"><b>Rodadas</b><div class="seg" role="radiogroup" aria-label="Torneio"><label title="Até 4 jogadores, todos se enfrentam. Com mais, três rodadas contra quem está com pontuação parecida."><input type="radio" name="rounds" value="" checked><span>Normal</span></label><label title="Cada um enfrenta todos os outros"><input type="radio" name="rounds" value="all"><span>Todos x todos</span></label><label title="Um confronto só por pessoa"><input type="radio" name="rounds" value="one"><span>1 rodada</span></label></div><small class="muted" data-r="rounds"></small></div>
+                                <div class="field" data-r="cuprounds"><b>Rodadas</b><div class="seg" role="radiogroup" aria-label="Torneio"><label title="Até 4 jogadores, todos se enfrentam. Com mais, três rodadas contra quem está com pontuação parecida."><input type="radio" name="rounds" value="" checked><span>Normal</span></label><label title="Cada um enfrenta todos os outros"><input type="radio" name="rounds" value="all"><span>Todos x todos</span></label><label title="Um confronto só por pessoa"><input type="radio" name="rounds" value="one"><span>1 rodada</span></label></div><small class="muted" data-r="rounds"></small></div>
                             </div>
                             <div class="dn-set">
                                 <h3>Registro</h3>

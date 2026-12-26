@@ -58,7 +58,7 @@ def watchable_games(player, now=None):
             continue
         game.seats = seats
         game.last_play = last
-        game.title = getattr(getattr(game, 'lobby', None), 'name', '') or 'Partida de Commander'
+        game.title = game.table_title
         game.since = format_duration((now - game.created_at).total_seconds())
         game.art = next((seat.deck.commander.image_normal for seat in seats
                          if seat.deck and seat.deck.commander and seat.deck.commander.image_normal), '')
@@ -71,8 +71,10 @@ def draft_rows(player, in_game=False):
     """(meus drafts em andamento, drafts dos outros esperando gente). Um problema no draft nao derruba o inicio."""
     try:
         from draft.models import DraftEvent
+        from draft import pod
         from draft.views import _items
         going = DraftEvent.objects.filter(status__in=DraftEvent.OPEN)
+        pod.settle()
         seated = going.filter(places__player=player, places__left=False)
         if in_game:      # o jogo do torneio ja esta na lista: o draft dele seria a mesma coisa duas vezes
             seated = seated.exclude(status=DraftEvent.PLAYING)
@@ -210,7 +212,7 @@ class LobbyListView(View):
             game.others = [gp.player for gp in game.players.all() if gp.id != game.winner_id and gp.player.listed]
 
         # Drafts: os meus em andamento vao para "Continuar"; os que esperam gente, para "Acontecendo agora"
-        my_drafts, open_drafts = draft_rows(player, in_game=any(seat.game.kind == 'draft' for seat in table_seats))
+        my_drafts, open_drafts = draft_rows(player, in_game=any(seat.game.kind in ('draft', 'pod') for seat in table_seats))
         going = [{'draft': item} for item in my_drafts] + [{'seat': seat, 'solo': seat in solo_seats} for seat in my_seats]
 
         from torneio.campeoes import open_duels as duels   # PRONTOS: convites de duelo esperando alguem

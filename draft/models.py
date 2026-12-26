@@ -55,12 +55,16 @@ class DraftEvent(models.Model):
     # Pausa pedida por alguem da mesa: nenhum prazo corre e ninguem escolhe
     paused_at = models.DateTimeField(null=True, blank=True)
     paused_by = models.CharField(max_length=80, blank=True, default='')
-    # 'draft' passa pacotes; 'sealed' abre seis e vai direto para a montagem
+    # 'draft' passa pacotes; 'sealed' abre seis e vai direto para a montagem; 'piles' e o draft para dois (draft/piles.py)
     mode = models.CharField(max_length=10, default='draft')
     # De teste: fora das listas dos outros e do historico; apagado com tudo depois de service.TEST_HOURS
     test = models.BooleanField(default=False)
     # Surpresas sorteadas (draft/surprises.py). SEGREDO: a tela so recebe o que ja aconteceu
     fate = models.JSONField(default=dict, blank=True)
+    # Draft para dois: as pilhas abertas e o monte. SEGREDO: o monte nunca sai do servidor
+    piles = models.JSONField(default=dict, blank=True)
+    # Draft de Commander: a partida unica que todos jogam no fim (draft/pod.py)
+    table = models.ForeignKey('game.Game', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     next = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='previous')   # "de novo com o mesmo grupo"
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -88,7 +92,7 @@ class DraftSeat(models.Model):
     auto = models.BooleanField(default=False)                      # o servidor escolhe por ele ate ele voltar
     left = models.BooleanField(default=False)                      # saiu da mesa (pode voltar)
     notice = models.JSONField(default=dict, blank=True)            # ultimo aviso para o jogador (escolha automatica...)
-    # {'main': [token da escolha, ...], 'basics': {'W': 8, ...}, 'auto': bool}
+    # {'main': [token da escolha, ...], 'basics': {'W': 8, ...}, 'auto': bool} e, no Commander, 'commander': token
     build = models.JSONField(default=dict, blank=True)
 
     class Meta:
