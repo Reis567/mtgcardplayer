@@ -17,6 +17,7 @@
 </section>
 {% endif %}
 
+{% include 'laboratorio/_levar.html' %}
 {% if r.played %}
 {% if x.kind == 'swap' %}
 <section class="panel lb-card" style="margin-top: 18px" id="labVersus">
@@ -88,6 +89,9 @@
     {% for row in r.pairs %}<div class="lb-fact"><b>{{ row.extra_text }}</b><span>{{ row.one }} e {{ row.two }}<small>{{ row.rate_text }} em {{ row.games }} partidas juntas</small>{% if x.deck_id %}<a href="{% url 'lab_new' 'dupla' %}?deck={{ x.deck_id }}&amp;into={{ row.pks|join:',' }}">Testar esta dupla</a>{% endif %}</span></div>{% endfor %}
 </section>
 {% endif %}
+
+{% elif x.kind == 'versions' %}
+{% include 'laboratorio/_versoes.html' %}
 
 {% elif x.kind == 'matrix' %}
 <section class="panel lb-card" style="margin-top: 18px" id="labRank">

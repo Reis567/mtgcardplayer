@@ -11,6 +11,7 @@ from django.utils import timezone
 from cards.models import Card
 from decks.models import Deck, DeckCard
 from decks.service import DeckError, card_info, check_cards, copy_limit, fold, legal_status, store_deck
+from decks.versions import keep_before
 
 SESSION = 'medico'
 KEEP_DECKS = 6          # decks com desfazer guardado na sessao
@@ -114,6 +115,7 @@ def swap_many(deck_id, player, changes, count=None):
         deck = _locked(deck_id, player)
         if count is not None and main_count(deck) != count:
             raise Conflict('O deck mudou desde que esta página abriu. Recarregue para refazer a receita.')
+        keep_before(deck)          # a lista de antes fica em Versoes do deck
         for out_id, in_id, quantity in changes:
             gone = new = None
             if in_id:

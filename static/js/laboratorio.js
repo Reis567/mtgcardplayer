@@ -321,3 +321,24 @@
     document.addEventListener('focusout', hideTip);
     window.addEventListener('scroll', hideTip, true);
 })();
+
+/* OFICINA: aplicar ou copiar uma das listas do teste (_levar.html). O bloco chega ao vivo, entao o clique e do documento. */
+(function () {
+    'use strict';
+    var busy = false;
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-take] [data-how]');
+        if (!button || busy) return;
+        var row = button.closest('[data-take]'), how = button.dataset.how;
+        var sure = how === 'copiar' ? Promise.resolve(true) : UI.confirm({ title: 'Aplicar no deck?', ok: 'Aplicar', cancel: 'Voltar',
+            text: 'O deck passa a ser "' + row.dataset.name + '". A lista de antes fica guardada em Versões.' });
+        sure.then(function (yes) {
+            if (!yes) return;
+            busy = button.disabled = true;
+            fetch(row.dataset.take, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken() }, body: JSON.stringify({ how: how }) })
+                .then(function (response) { return response.json().then(function (answer) { if (!response.ok) throw new Error(answer.error); return answer; }); })
+                .then(function (answer) { location.href = answer.url; })
+                .catch(function (error) { busy = button.disabled = false; UI.toast(error.message || 'Não deu certo. Tente de novo.', 'error'); });
+        });
+    });
+})();

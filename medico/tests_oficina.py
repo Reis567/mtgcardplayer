@@ -1,0 +1,118 @@
+"""OFICINA: propostas, intocaveis, foco, copia, aplicar, e os testes que ela pede ao Laboratorio."""
+from decks.models import Deck, DeckVersion
+from django.urls import reverse
+from laboratorio import service as lab
+from laboratorio.models import Experiment
+
+from . import oficina
+from .lista import Lista
+from .models import locked_keys
+from .tests import DoctorCase
+
+
+class WorkshopTests(DoctorCase):
+    def setUp(self):
+        super().setUp()
+        Deck.objects.filter(pk=self.deck.pk).update(is_valid=True)
+        self.rival = self.make('Rival', owner=self.other)
+        Deck.objects.filter(pk=self.rival.pk).update(is_valid=True)
+
+    def propose(self, **kwargs):
+        return oficina.Oficina(Lista(self.deck), **kwargs).write()
+
+    def pairs(self, count=5):
+        return [[row.out.card.id, row.card.id] for row in self.propose()[:count]]
+
+    def workshop(self, deck=None, **query):
+        return self.client.get(reverse('medico_oficina', args=[(deck or self.deck).id]), query)
+
+    def test_propostas_tem_carta_do_deck_saindo_e_carta_nova_entrando(self):
+        rows, have = self.propose(), self.names()
+        self.assertGreaterEqual(len(rows), 5)
+        self.assertEqual(len({row.out.name for row in rows}), len(rows))
+        self.assertEqual(len({row.card.name for row in rows}), len(rows))
+        for row in rows:
+            self.assertIn(row.out.name, have)
+            self.assertNotIn(row.card.name, have)
+            self.assertFalse(set(row.card.color_identity or '') & set('R'))
+            self.assertTrue(row.reason)
+        self.assertEqual([row.gain for row in rows], sorted((row.gain for row in rows), reverse=True))
+
+    def test_intocavel_nao_sai_nem_da_proposta_nem_da_receita(self):
+        first = self.propose()[0].out
+        answer = self.post('medico_oficina_travar', {'key': first.key, 'on': True})
+        self.assertEqual(answer.json(), {'on': True, 'total': 1})
+        self.assertEqual(locked_keys(self.deck), {first.key})
+        self.assertNotIn(first.name, [row.out.name for row in self.propose()])
+        from . import receita
+        made = receita.Receita(Lista(self.deck), {}, None, set(), 0, [], False, {})
+        self.assertEqual(made.untouchable, {first.key})
+        self.assertContains(self.workshop(), 'data-unlock="%s"' % first.key)
+        self.post('medico_oficina_travar', {'key': first.key, 'on': False})
+        self.assertEqual(locked_keys(self.deck), set())
+        self.assertEqual(self.post('medico_oficina_travar', {'key': 'nada', 'on': True}).status_code, 400)
+
+    def test_teto_foco_e_grupo(self):
+        for row in self.propose(budget=2):
+            self.assertLessEqual(row.price, 2)
+        plain, focused = self.propose(), self.propose(focus='sobra')
+        draws = lambda rows: sum('draw' in Lista(self.deck).plan.roles_of(row.record) for row in rows[:5])
+        self.assertGreaterEqual(draws(focused), draws(plain))
+        self.assertTrue(all(kind in oficina.KINDS for kind in oficina.read_group([self.rival])))
+
+    def test_paginas_abrem(self):
+        page = self.workshop()
+        self.assertContains(page, 'O que eu mudaria')
+        self.assertContains(page, 'id="ofApply"')
+        for query in ({'ordem': 'preco', 'teto': '5'}, {'meta': '1', 'foco': 'cedo'}, {'foco': 'nada', 'teto': 'x', 'grupo': 'x'}):
+            self.assertEqual(self.workshop(**query).status_code, 200)
+        other = self.workshop(self.rival)
+        self.assertNotContains(other, 'id="ofApply"')
+        self.assertContains(self.page(), reverse('medico_oficina', args=[self.deck.id]))
+
+    def test_aplicar_guarda_a_lista_de_antes_e_copia_nao_mexe(self):
+        before, pairs = self.names(), self.pairs()
+        answer = self.post('medico_oficina_copiar', {'changes': pairs}).json()
+        self.assertIn('5 mudanças', answer['name'])
+        self.assertEqual(self.names(), before)
+        copy = Deck.objects.get(name=answer['name'])
+        self.assertEqual(sum(self.names(copy).values()), sum(before.values()))
+        self.assertEqual(len(set(before) - set(self.names(copy))), 5)
+        done = self.post('medico_trocar', {'swaps': [{'out': out, 'in': into, 'qty': 1} for out, into in pairs]})
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(self.names(), self.names(copy))
+        self.assertEqual(DeckVersion.objects.filter(deck=self.deck).count(), 1)
+
+    def test_so_o_dono_mexe(self):
+        pairs = self.pairs(2)
+        for name in ('medico_oficina_copiar', 'medico_oficina_travar'):
+            self.assertEqual(self.post(name, {'changes': pairs, 'key': 'x', 'on': True}, self.rival).status_code, 403)
+
+    def test_os_quatro_testes_e_levar_a_lista(self):
+        pairs, foes = self.pairs(5), [str(self.rival.id)]
+        kinds = []
+        for body in ({'what': 'mesao', 'sizes': [2, 4, 5], 'games': 40}, {'what': 'grupo', 'sizes': [2, 5], 'games': 60},
+                     {'what': 'evoluir', 'games': 120}, {'what': 'caminhos', 'games': 40, 'changes': []}):
+            answer = self.post('medico_oficina_testar', {'changes': pairs, 'foes': foes, 'level': 'medio', **body})
+            self.assertEqual(answer.status_code, 200, answer.content)
+            made = Experiment.objects.get(pk=answer.json()['url'].strip('/').split('/')[-1])
+            kinds.append(made.kind)
+            lab.stop(made)
+        self.assertEqual(kinds, ['versions', 'swap', 'combo', 'versions'])
+        self.assertEqual([entry['name'] for entry in made.lists['versions']], ['Lista de agora', 'Agressiva', 'Controle', 'Combo'])
+        for entry in made.lists['versions'][1:]:
+            self.assertEqual(sum(count for _, count in entry['cards']), 99)
+        table = Experiment.objects.get(kind='versions', plan__title__startswith='Lista de agora')
+        take = reverse('medico_oficina_levar', args=[table.pk, 3])
+        send = lambda how: self.client.post(take, {'how': how}, content_type='application/json')
+        copy = Deck.objects.get(pk=send('copiar').json()['url'].strip('/').split('/')[-1])
+        self.assertEqual(copy.name, 'Superamigos (com 5 mudanças)')
+        self.assertEqual(send('aplicar').status_code, 200)
+        self.assertEqual(self.names(), self.names(copy))
+        self.assertEqual(send('aplicar').status_code, 409)          # o deck ja nao e o do teste
+
+    def test_pedido_torto(self):
+        pairs = self.pairs(2)
+        for body in ({}, {'what': 'mesao'}, {'what': 'mesao', 'changes': [pairs[0], pairs[0]], 'sizes': [1], 'games': 40},
+                     {'what': 'grupo', 'changes': pairs, 'sizes': [1], 'games': 60, 'foes': []}, {'what': 'nada', 'changes': pairs, 'foes': [str(self.rival.id)]}):
+            self.assertEqual(self.post('medico_oficina_testar', body).status_code, 400, body)

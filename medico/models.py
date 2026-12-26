@@ -20,3 +20,14 @@ class Consulta(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [models.Index(fields=['deck', '-created_at'], name='consulta_deck')]
+
+
+class Trava(models.Model):
+    """OFICINA: as cartas intocaveis de um deck. Nenhuma receita, proposta ou evolucao tira estas."""
+    deck = models.OneToOneField('decks.Deck', on_delete=models.CASCADE, primary_key=True, related_name='trava')
+    keys = models.JSONField(default=list)            # lista.Item.key: vale para qualquer impressao da carta
+
+
+def locked_keys(deck):
+    row = Trava.objects.filter(deck=deck).first()
+    return set(row.keys) if row else set()

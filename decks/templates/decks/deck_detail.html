@@ -743,6 +743,11 @@
                 {% icon 'heartbeat' %}
                 <span><b>Médico do deck</b><span class="tiny dim">O que ficou preso na mão e o que trocar</span></span>
                 {% icon 'caret-right' %}
+            </a>
+            <a class="panel more-link" href="{% url 'medico_oficina' deck.id %}">
+                {% icon 'wrench' %}
+                <span><b>Melhorar o deck</b><span class="tiny dim">Mudanças sugeridas, testadas em partidas antes de aplicar</span></span>
+                {% icon 'caret-right' %}
             </a>{% endif %}
         </aside>
     </div>

@@ -27,6 +27,7 @@ from cards import funcoes, leitura
 
 from . import contas
 from .exames import BAD, WARN, decimal, formula, lands_goal, pct, plural, role_goal
+from .models import locked_keys
 from .lista import mana_made, named, only_mana, reading, tapped, wins_of
 
 LIMIT = 10                  # trocas da mesma funcao mostradas
@@ -90,6 +91,7 @@ class Receita:
         self.spent = Counter()       # basicos ja trocados, por nome
         self.lab = (lab or {}).get('cards') or {}     # {nome: evidencia do Laboratorio} (laboratorio.evidence)
         self.combo_keys = {str(key) for key in combos}
+        self.untouchable = locked_keys(lista.deck)      # OFICINA: a pessoa trancou
         self.exams = {exam['id']: exam for exam in exams}
         self.plan = lista.plan
         self.known = bool(self.plan and self.plan.source == 'usage')
@@ -202,6 +204,8 @@ class Receita:
 
     def kept(self, item):
         """Por que a carta fica (texto), ou '' se ela pode sair."""
+        if item.key in self.untouchable:
+            return 'intocável'
         if item.key in self.combo_keys:
             return 'peça de combo completo'
         if item.record is None:

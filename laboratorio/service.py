@@ -15,6 +15,7 @@ from .planos import FINAL_BLOCKS, SEATS, slots
 
 SIZES = (20, 40, 80, 160)                       # Confronto: partidas
 ROUNDS = (4, 10, 20)                            # Todos contra todos: partidas por dupla
+TABLES = (40, 80, 160)                          # Mesao das versoes: partidas
 BLOCKS = {'swap': (60, 120, 240), 'pair': (40, 80, 160), 'amount': (40, 80, 160)}      # sementes jogadas por TODAS as listas (blocos)
 SCREENS = {120: 60, 240: 120, 480: 240}         # Combinacoes: partidas da triagem -> blocos da confirmacao
 MAX_OPEN = 3             # testes abertos por pessoa
@@ -22,7 +23,7 @@ MAX_OPPONENTS = 12
 MAX_MATRIX = 8
 MAX_OPTIONS = 4          # opcoes contra a lista de agora
 MAX_PACK = 20            # cartas trocadas de uma vez
-MAX_OUT, MAX_IN = 8, 10  # Combinacoes
+MAX_OUT, MAX_IN = 10, 14  # Combinacoes
 KEEP = 30                # por pessoa; ao passar, o mais antigo ja terminado sai
 
 # Quantidade: nome, o que entra quando AUMENTA e o que entra quando DIMINUI
@@ -202,6 +203,81 @@ def before_of(experiment):
     """(lista guardada, nome) do deck de um teste antigo, para create_version."""
     from django.utils import timezone as clock
     return experiment.lists['deck'], 'Lista de %s' % clock.localtime(experiment.created_at).strftime('%d/%m %H:%M')
+
+
+def changed_entry(entry, swap, name):
+    """A lista guardada com outra carta em algumas posicoes ({posicao: carta ou None})."""
+    from collections import Counter
+    cards = [swap.get(place, card) for place, card in enumerate(slots(entry))]
+    return {**entry, 'name': name, 'cards': [[card, count] for card, count in Counter(card for card in cards if card).items()]}
+
+
+def with_coverage(entry):
+    from .lists import coverage
+    known = Card.objects.in_bulk({card for card, _ in entry['cards']} | {entry['commander'], entry['partner']} - {None})
+    copies = [(known[card], count) for card, count in entry['cards'] if card in known]
+    return {**entry, 'bot': coverage(copies + [(known[key], 1) for key in (entry['commander'], entry['partner']) if key in known])}
+
+
+def prefix_arms(deck, entry, changes, sizes):
+    """[(nome, {posicao: carta})]: a lista com as primeiras n mudancas, para cada n. changes: [(sai, entra)]."""
+    cards = Cards(deck, entry)
+    leaving = cards.out([out for out, _ in changes])
+    coming = cards.into([into for _, into in changes], leaving)
+    sizes = sorted({min(size, len(changes)) for size in sizes if size > 0})
+    if not sizes:
+        raise LabError('Marque pelo menos uma mudança para testar.')
+    if len(sizes) > 3:
+        raise LabError('Escolha até três quantidades de mudanças: com a lista de agora são quatro, uma mesa cheia.')
+    return cards, [('Com %d mudança%s' % (size, '' if size == 1 else 's'), dict(zip(leaving[:size], coming[:size]))) for size in sizes]
+
+
+def create_steps(player, deck, changes, sizes, level, games, opponents=None, mode='duel', focus=''):
+    """A lista de agora contra ela mesma com 5, 8, 12... mudancas. Sem adversarios: todas na mesma mesa (mesao).
+    Com adversarios: cada versao joga as mesmas partidas contra eles."""
+    entry = snapshot(deck)
+    cards, steps = prefix_arms(deck, entry, changes, sizes)
+    title = 'Lista de agora contra %s mudanças' % ', '.join(str(len(swap)) for _, swap in steps)
+    if opponents:
+        lists = _lists(deck, opponents, mode)
+        if games not in BLOCKS['swap']:
+            raise LabError('Escolha uma das opções da tela.')
+        plan = {'arms': [{'name': 'Lista de agora', 'swap': {}}] + [
+                    {'name': name, 'swap': {str(place): card for place, card in swap.items()}} for name, swap in steps],
+                'cards': cards.note([out for out, _ in changes], [into for _, into in changes]), 'steps': True,
+                'out': [out for out, _ in changes], 'options': [[into for _, into in changes]]}
+        return _compare(player, deck, lists, 'swap', plan, mode, level, 'any', games, title + focus)
+    versions = [{**entry, 'name': 'Lista de agora'}] + [with_coverage(changed_entry(entry, swap, name)) for name, swap in steps]
+    return create_versions(player, deck, versions, level, games, title)
+
+
+def create_versions(player, deck, versions, level, games, title):
+    """Mesao: de 2 a 4 listas do mesmo dono na mesma mesa. versions: listas guardadas, a primeira e a referencia."""
+    if not 2 <= len(versions) <= 4:
+        raise LabError('O mesão precisa de 2 a 4 listas.')
+    if games not in TABLES:
+        raise LabError('Escolha uma das opções da tela.')
+    mode = {seats: name for name, seats in SEATS.items()}[len(versions)]
+    lists = {'deck': versions[0], 'opponents': versions[1:], 'versions': versions}
+    return _start(player, deck, lists, 'versions', {'names': [entry['name'] for entry in versions]}, mode, level, 'any', games, name=title)
+
+
+def variants(experiment):
+    """[(numero, nome, lista)] do que este teste deixa levar para casa: as listas que nao sao a de agora."""
+    if experiment.kind == 'versions':
+        return [(number, entry['name'], entry) for number, entry in enumerate(experiment.lists['versions']) if number]
+    base = experiment.lists.get('deck')
+    if experiment.kind == 'swap':
+        return [(number, arm['name'], changed_entry(base, {int(place): card for place, card in arm['swap'].items()}, arm['name']))
+                for number, arm in enumerate(experiment.plan['arms']) if number and None not in arm['swap'].values()]
+    if experiment.kind == 'combo' and experiment.status == Experiment.DONE:
+        from .planos import plan_for
+        from .trabalhos import played
+        plan = plan_for(experiment, played(experiment))
+        found = plan.found()
+        swap = plan.final_swap(found) if found else {}
+        return [(1, 'A combinação que ficou', changed_entry(base, swap, 'A combinação que ficou'))] if swap else []
+    return []
 
 
 def create_pair(player, deck, opponents, mode, level, first, blocks, pair, out=()):

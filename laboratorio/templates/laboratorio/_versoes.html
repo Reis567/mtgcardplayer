@@ -1,0 +1,8 @@
+{# LABORATORIO: placar do mesao das versoes (comparar._versions) #}
+<section class="panel lb-card" style="margin-top: 18px" id="labVersions">
+    <h3>Placar do mesão</h3>
+    <p class="lb-note">As listas sentam na mesma mesa, uma contra as outras, e trocam de lugar a cada partida. Se todas fossem iguais, cada uma ganharia {{ r.fair }}: é o traço no meio da régua.</p>
+    {% for row in r.ranked %}<div class="lb-line"><div class="lb-name">{{ row.name }}<small>{% if row.verdict == 'above' %}Ganha mais que a primeira lista{% elif row.verdict == 'below' %}Ganha menos que a primeira lista{% elif row.index == 0 %}Referência{% else %}Sem conclusão{% endif %}{% if row.weak %} · o bot entende pouco{% endif %}</small></div>{% include 'laboratorio/_band.html' with b=row base=r.fair_css %}<div class="lb-value">{{ row.wins }} de {{ row.games }}<small>{{ row.rate_text }}{% if row.turn %} · partida de {{ row.turn }} turnos{% endif %}</small></div></div>{% endfor %}
+    <div class="lb-line is-scale"><span></span><div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div><span></span></div>
+    {% if r.none %}<p class="lb-note">{{ r.none }} partida{{ r.none|pluralize }} sem vencedor ficou fora da conta.</p>{% endif %}
+</section>

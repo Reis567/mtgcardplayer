@@ -73,9 +73,9 @@ class Experiment(models.Model):
     STATUS = [(QUEUED, 'Na fila'), (RUNNING, 'Jogando'), (DONE, 'Pronta'), (CANCELLED, 'Parada'), (FAILED, 'Falhou')]
     DUEL, TRIO, TABLE = 'duel', 'trio', 'table'
     MODES = [(DUEL, 'Um contra um'), (TRIO, 'Mesa de três'), (TABLE, 'Mesa de quatro')]
-    MATCH, MATRIX, SWAP, PAIR, AMOUNT, COMBO = 'match', 'matrix', 'swap', 'pair', 'amount', 'combo'
+    MATCH, MATRIX, SWAP, PAIR, AMOUNT, COMBO, VERSIONS = 'match', 'matrix', 'swap', 'pair', 'amount', 'combo', 'versions'
     KINDS = [(MATCH, 'Confronto'), (MATRIX, 'Todos contra todos'), (SWAP, 'Troca'), (PAIR, 'Dupla'), (AMOUNT, 'Quantidade'),
-             (COMBO, 'Combinações')]
+             (COMBO, 'Combinações'), (VERSIONS, 'Mesão das versões')]
     FIRST = [('any', 'Reveza'), ('deck', 'O deck testado'), ('foe', 'Um adversário')]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

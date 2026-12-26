@@ -1,0 +1,14 @@
+{# OFICINA: levar para casa uma das listas do teste (views.takes) #}
+{% if takes %}
+<section class="panel lb-card" style="margin-top: 18px" id="labTake">
+    <h3>Ficar com qual lista?</h3>
+    <p class="lb-note">Aplicar troca as cartas do seu deck, e a lista de antes fica guardada em Versões. Gerar cópia cria outro deck e não mexe no seu.</p>
+    {% for row in takes %}
+    <div class="lb-take{% if row.best %} is-best{% endif %}" data-take="{% url 'medico_oficina_levar' x.id row.number %}" data-name="{{ row.name }}">
+        <div class="lb-take-text"><b>{{ row.name }}</b>{% if row.best %}<span class="chip chip-moss">{% icon 'check-circle' 'icon-sm' %} Ganhou mais no teste</span>{% endif %}
+            <details><summary>{% icon 'caret-right' 'icon-sm' %} Entram {{ row.enter|length }}, saem {{ row.leave|length }}</summary><p><b>Entram:</b> {{ row.enter|join:", " }}.</p><p><b>Saem:</b> {{ row.leave|join:", " }}.</p></details></div>
+        <div class="lb-actions"><button type="button" class="btn btn-ghost" data-how="copiar">{% icon 'copy' %} Gerar cópia</button><button type="button" class="btn {% if row.best %}btn-primary{% else %}btn-ghost{% endif %}" data-how="aplicar">{% icon 'check' %} Aplicar no deck</button></div>
+    </div>
+    {% endfor %}
+</section>
+{% endif %}

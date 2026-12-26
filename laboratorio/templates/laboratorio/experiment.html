@@ -10,7 +10,7 @@
             <a class="eyebrow" href="{% url 'lab' %}">Laboratório de decks</a>
             <h1>{{ title|default:x.deck_name }}</h1>
             <p>{% if title and x.kind != 'matrix' %}{{ x.deck_name }}. {% endif %}{{ x.get_mode_display }}, bots no nível {{ level_text }}{% if x.first == 'deck' %}, este deck sempre começa{% elif x.first == 'foe' %}, um adversário sempre começa{% endif %}. Pedido por {{ x.owner.nickname }} em {{ x.created_at|date:"d/m H:i" }}, com as listas daquele momento.</p>
-            {% if foe_names and x.kind != 'match' %}<p>Contra {{ foe_names|join:", " }}.</p>{% endif %}
+            {% if foe_names and x.kind != 'match' and x.kind != 'versions' %}<p>Contra {{ foe_names|join:", " }}.</p>{% endif %}
         </div>
         {% if is_mine %}
         <div class="lb-actions">
@@ -27,6 +27,7 @@
     <section class="lb-again" id="labAgain">
         <h2>Próximo passo com este deck</h2>
         <div class="lb-actions">
+            <a class="btn btn-primary" href="{% url 'medico_oficina' x.deck_id %}">{% icon 'wrench' %} Melhorar o deck na Oficina</a>
             <a class="btn btn-ghost" href="{% url 'lab_new' 'versao' %}?deck={{ x.deck_id }}&amp;before={{ x.id }}">{% icon 'clock-counter-clockwise' %} Comparar a lista de agora com a deste teste</a>
             <a class="btn btn-ghost" href="{% url 'lab_new' 'troca' %}?deck={{ x.deck_id }}">{% icon 'swap' %} Testar uma troca</a>
             <a class="btn btn-ghost" href="{% url 'lab_new' 'quantidade' %}?deck={{ x.deck_id }}">{% icon 'mountains' %} Testar quantidades</a>

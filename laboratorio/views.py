@@ -256,7 +256,28 @@ def context_for(experiment, player):
             'cmp': report.compare(before, experiment) if before is not None else None,
             'title': experiment.plan.get('title', ''), 'foe_names': [foe['name'] for foe in foes],
             'deck_trust': trust(experiment.lists['deck']['bot']),
-            'is_mine': experiment.owner_id == player.id}
+            'is_mine': experiment.owner_id == player.id, 'takes': takes(experiment, player, result)}
+
+
+def takes(experiment, player, result):
+    """As listas que o dono do deck pode aplicar ou copiar, quando o teste termina."""
+    if experiment.is_open or experiment.deck_id is None or experiment.deck.owner_id != player.id or experiment.deck.is_archived:
+        return []
+    found = service.variants(experiment)
+    if not found:
+        return []
+    base = dict(experiment.lists['deck']['cards'])
+    names = {card.pk: card.name.split(' // ')[0] for card in Card.objects.filter(
+        pk__in={pk for _, _, entry in found for pk, _ in entry['cards']} | set(base)).only('pk', 'name')}
+    winners = {row['name'] for row in (result.get('arms') if experiment.kind == 'versions' else result.get('versus') or []) if row.get('verdict') == 'above'} \
+        if experiment.kind in ('versions', 'swap') else set()
+    out = []
+    for number, name, entry in found:
+        cards = dict(entry['cards'])
+        out.append({'number': number, 'name': name, 'best': name in winners or (experiment.kind == 'combo' and result['say']['kind'] == 'good'),
+                    'enter': sorted(names[pk] for pk, count in cards.items() if count > base.get(pk, 0) and pk in names),
+                    'leave': sorted(names[pk] for pk, count in base.items() if count > cards.get(pk, 0) and pk in names)})
+    return out
 
 
 def revision(experiment, context):

@@ -14,10 +14,12 @@
             <p class="md-sub">{% for card in leaders %}{% if not forloop.first %} + {% endif %}{{ card.name }}{% endfor %} {{ lista.identity|pips }}{% if not mine %} · deck de {{ deck.owner.nickname }}{% endif %}</p>
             {% if not small %}<p class="md-verdict" id="mdVerdict">
                 {% if top %}{% icon 'heartbeat' %}<span><b>{{ top.0.title }}</b>{% if top|length > 1 %} é o que mais pesa hoje. {{ treat|length }} de {{ exams|length }} exames pedem cuidado.{% else %} é o único ponto a tratar.{% endif %}</span>
-                {% else %}{% icon 'check-circle' %}<span><b>Deck saudável.</b> Nenhum exame pede tratamento.</span>{% endif %}
+                {% elif lab.verdict == 'abaixo' %}{% icon 'warning-circle' %}<span><b>A lista está em ordem, mas o deck perde nas simulações.</b> Venceu {{ lab.wins }} de {{ lab.decided }}; o esperado era perto de {{ lab.expected }}. A Oficina mostra o que mudar.</span>
+                {% else %}{% icon 'check-circle' %}<span><b>Deck saudável no papel.</b> Nenhum exame pede tratamento. Dá para testar mudanças na Oficina mesmo assim.</span>{% endif %}
             </p>{% endif %}
             <div class="md-actions">
-                {% if recipe.count and not small %}<a href="#receita" class="btn btn-primary">{% icon 'swap' %} Ver a receita ({{ recipe.count }})</a>{% endif %}
+                {% if not small %}<a href="{% url 'medico_oficina' deck.id %}" class="btn btn-primary" id="mdWorkshop">{% icon 'wrench' %} Melhorar o deck</a>{% endif %}
+                {% if recipe.count and not small %}<a href="#receita" class="btn btn-ghost">{% icon 'swap' %} Ver a receita ({{ recipe.count }})</a>{% endif %}
                 <a href="{% url 'deck_detail' deck.id %}" class="btn btn-ghost">{% icon 'stack' %} Ver o deck</a>
                 {% if mine %}<button type="button" class="btn btn-ghost" id="mdCopy">{% icon 'copy' %} Testar numa cópia</button>{% endif %}
                 <a href="{% url 'medico' %}" class="btn btn-ghost">{% icon 'heartbeat' %} Outro deck</a>

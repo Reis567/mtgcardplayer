@@ -9,6 +9,7 @@ Um teste e uma lista de jogos (arm, block):
     swap     Troca: ate 4 opcoes no lugar das mesmas cartas (inclui "sem a carta" e versao antiga contra nova)
     pair     Dupla: nenhuma das duas, so uma, so a outra, as duas juntas
     amount   Quantidade: menos e mais terrenos, rampa, compra...
+    versions Mesao das versoes: as listas sentam na MESMA mesa, uma contra as outras, trocando de lugar
     combo    Combinacoes: escolhe as m melhores entre as que saem e as que entram, e confirma contra a lista de agora
 
 A comparacao so rende quando a carta trocada aparece: se ela fica no fundo do grimorio, as duas listas jogam a
@@ -139,6 +140,40 @@ class Matrix(Plan):
             orders.reverse()
         return {'entries': entries, 'seat': seat, 'foes': [other], 'starter': self.starter(seat), 'orders': orders,
                 'slots': [], 'watch': None}
+
+
+class Versions(Plan):
+    """De 2 a 4 listas na mesma mesa. lists: 'versions' (a 0 e a primeira do pedido). Quem venceu sai de
+    `result` (a 0) e de data['by'] (o numero da outra). O assento gira a cada partida: em `count` partidas,
+    cada lista passou por todos os lugares, e comecou uma vez."""
+    compares = False
+
+    def __init__(self, row, done=()):
+        super().__init__(row, done)
+        self.count = len(row.lists['versions'])
+
+    def next(self):
+        played = {block for _, block, _, _ in self.done}
+        block = next((n for n in range(self.row.games_total) if n not in played), None)
+        return None if block is None else (0, block)
+
+    def seating(self, block):
+        """assentos[lugar] = lista. A ordem em volta da mesa tambem muda a cada volta completa."""
+        order = list(range(1, self.count))
+        self.rng(block // self.count, 'volta').shuffle(order)
+        order.insert(0, 0)
+        turn = block % self.count
+        around = order[turn:] + order[:turn]
+        return around.index(0), [number for number in around if number]
+
+    def table(self, arm, block):
+        seat, foes = self.seating(block)
+        around = list(foes)
+        around.insert(seat, 0)
+        entries = [self.row.lists['versions'][number] for number in around]
+        # O mesmo sorteio de posicoes para todas: carta que esta em duas listas vem na mesma altura nas duas
+        orders = [self.shuffled(slots(entry), block, 'versoes') for entry in entries]
+        return {'entries': entries, 'seat': seat, 'foes': foes, 'starter': 0, 'orders': orders, 'slots': [], 'watch': None}
 
 
 class Arms(Plan):
@@ -344,4 +379,4 @@ class Combo(Arms):
         return None
 
 
-PLANS = {'match': Match, 'matrix': Matrix, 'swap': Swap, 'pair': Pair, 'amount': Amount, 'combo': Combo}
+PLANS = {'match': Match, 'matrix': Matrix, 'swap': Swap, 'pair': Pair, 'amount': Amount, 'combo': Combo, 'versions': Versions}

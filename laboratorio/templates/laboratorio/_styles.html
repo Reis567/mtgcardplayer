@@ -1,5 +1,10 @@
 {# LABORATORIO: estilos das paginas do laboratorio #}
 <style>
+    .lb-take { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 0; border-top: 2px solid var(--line-soft); }
+    .lb-take-text { flex: 1 1 280px; min-width: 0; }
+    .lb-take-text > b { margin-right: 10px; }
+    .lb-take summary { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; color: var(--bone-2); font-weight: 600; font-size: .9rem; list-style: none; }
+    .lb-take details p { margin: 4px 0; color: var(--bone-2); font-size: .9rem; line-height: 1.5; max-width: 90ch; }
     .lb-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 34px 0 14px; }
     .lb-title p { margin: 0; color: var(--bone-2); font-size: .92rem; }
     .lb-form { display: grid; gap: 22px; }

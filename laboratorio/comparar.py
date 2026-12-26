@@ -56,7 +56,7 @@ def build(experiment):
         'weak_foes': [foe['name'] for foe in experiment.lists['opponents'] if trust(foe['bot']) == 'low'],
         'doubt': doubts(experiment), 'stopped_early': False,
     }
-    out.update({'swap': _swap, 'amount': _amount, 'pair': _pair, 'combo': _combo, 'matrix': _matrix}[experiment.kind](experiment, plan, games, out['final']))
+    out.update({'swap': _swap, 'amount': _amount, 'pair': _pair, 'combo': _combo, 'matrix': _matrix, 'versions': _versions}[experiment.kind](experiment, plan, games, out['final']))
     if out['doubt']['none'] and out['say']['kind'] != 'wait':
         out['say'] = {'kind': 'wait', 'text': 'Este teste não vale como resposta: o bot não sabe jogar %s, então ela ficou na mão o tempo todo.'
                       % _and(out['doubt']['none'])}
@@ -361,6 +361,44 @@ def _matrix(experiment, plan, games, final):
             'pairs': len(plan.pairs), 'weak_foes': [deck['name'] for deck in decks if trust(deck['bot']) == 'low']}
 
 
+# ---------------------------------------------------------------- Mesao das versoes
+def _versions(experiment, plan, games, final):
+    """Quem ganhou mais sentando na mesma mesa. Cada lista contra a primeira: das partidas que uma das duas
+    venceu, em quantas foi a outra? Meio a meio e empate."""
+    names, size = experiment.plan['names'], plan.count
+    wins, turns, decided = Counter(), {}, 0
+    for game in games:
+        winner = 0 if game.result == 'win' else game.data.get('by')
+        if winner is None or game.data.get('end') in ('falha', 'tempo'):
+            continue
+        decided += 1
+        wins[winner] += 1
+        turns.setdefault(winner, []).append(game.data.get('turn') or 0)
+    rows = []
+    for number, name in enumerate(names):
+        row = rate_row(name, wins[number], decided, looks=size)
+        low, high = N.interval(wins[number], wins[number] + wins[0], looks=size - 1) if number else (0.0, 1.0)
+        row.update(index=number, turn=round(sum(turns[number]) / len(turns[number]), 1) if turns.get(number) else None,
+                   verdict=N.verdict(low, high, 0.5) if number and wins[number] + wins[0] else '',
+                   weak=trust(experiment.lists['versions'][number]['bot']) == 'low')
+        rows.append(row)
+    ranked = sorted(rows, key=lambda row: (-row['wins'], row['index']))
+    better, worse = [row['name'] for row in rows if row['verdict'] == 'above'], [row['name'] for row in rows if row['verdict'] == 'below']
+    first = names[0]
+    if not final:
+        say = 'wait', 'Ainda jogando. O placar enche aos poucos, uma mesa por vez.'
+    elif better:
+        say = 'good', '%s %s mais do que %s, e a diferença passa da sorte.' % (_and(better), 'ganharam' if len(better) > 1 else 'ganhou', first)
+    elif len(worse) == size - 1 and worse:
+        say = 'bad', 'Fique com a lista de agora: todas as outras ganharam menos.'
+    else:
+        tied = len(ranked) > 1 and ranked[0]['wins'] == ranked[1]['wins']
+        say = 'flat', ('Não dá para separar: %s. ' % ('houve empate no topo' if tied else '%s ficou na frente, mas por pouco' % ranked[0]['name'])) + (
+            'Dobre as partidas para ter mais certeza.')
+    return {'arms': rows, 'ranked': ranked, 'decided': decided, 'fair': pct(1 / size), 'fair_css': css(1 / size), 'none': len(games) - decided,
+            'say': {'kind': say[0], 'text': say[1]}, 'blocks': decided, 'weak_foes': []}
+
+
 # ---------------------------------------------------------------- partidas para rever
 def stories(experiment, games):
     """Partidas guardadas para rever. Nas comparacoes, so os blocos em que as listas terminaram diferente."""
@@ -370,6 +408,11 @@ def stories(experiment, games):
         return [{'number': game.number, 'turn': game.data.get('turn'), 'text': '%s contra %s' % tuple(decks[side]['name'] for side in plan.pairs[game.arm]),
                  'result': '%s venceu' % decks[plan.pairs[game.arm][0 if game.result == 'win' else 1]]['name'] if game.result != 'none' else 'sem vencedor'}
                 for game in kept]
+    if experiment.kind == 'versions':
+        names = experiment.plan['names']
+        return [{'number': game.number, 'turn': game.data.get('turn'), 'text': 'Mesão com %d listas' % len(names),
+                 'result': '%s venceu' % names[0 if game.result == 'win' else game.data['by']] if game.result == 'win' or game.data.get('by') is not None
+                 else 'sem vencedor'} for game in kept]
     blocks = {}
     for game in kept:
         blocks.setdefault(game.block, []).append(game)
