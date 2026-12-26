@@ -1,8 +1,11 @@
 from django.urls import path
-from . import builder, hand, views
+from . import builder, hand, ready, views
 
 urlpatterns = [
     path('', views.DeckListView.as_view(), name='deck_list'),
+    path('prontos/', ready.ReadyListView.as_view(), name='ready_decks'),   # PRONTOS
+    path('prontos/lista/', ready.ReadyJsonView.as_view(), name='ready_json'),
+    path('prontos/<uuid:deck_id>/copiar/', ready.ReadyCopyView.as_view(), name='ready_copy'),
     path('import/', views.DeckImportView.as_view(), name='deck_import'),
     path('parse/', views.ParseDecklistView.as_view(), name='deck_parse'),
     path('api/cards/', views.DeckCardSearchView.as_view(), name='deck_card_search'),

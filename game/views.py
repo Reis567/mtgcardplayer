@@ -150,7 +150,7 @@ class SoloAgainView(View):
         if refused:
             return refused
 
-        valid = {deck.id: deck for deck in Deck.visible().filter(is_valid=True, id__in=[seat.deck_id for seat in seats])}
+        valid = {deck.id: deck for deck in Deck.playable().filter(id__in=[seat.deck_id for seat in seats])}
         choose = reverse('solo_new')
         if mine.deck_id not in valid:
             messages.error(request, 'O deck dessa partida não está mais disponível. Escolha outro para jogar.')

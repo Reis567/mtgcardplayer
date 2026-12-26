@@ -88,7 +88,7 @@ def deck_list(deck):
         groups[group].append({'name': card.name, 'qty': row.quantity, 'cost': card.mana_cost or '', 'bot': state, 'why': why, 'left': left})
     commanders = [card for card in (deck.commander, deck.partner_commander if deck.partner_commander_id else None) if card]
     return {
-        'id': str(deck.id), 'name': deck.name, 'owner': deck.owner.nickname, 'colors': deck.color_identity or '',
+        'id': str(deck.id), 'name': deck.name, 'owner': deck.ready.label if hasattr(deck, 'ready') else deck.owner.nickname, 'colors': deck.color_identity or '',
         'commanders': [{'name': card.name, 'cost': card.mana_cost or '', 'type': card.type_line or '', 'image': card.image_normal or ''}
                        for card in commanders],
         'total': total + len(commanders), 'main': total, 'bot_plays': played, 'bot_partly': partly,
@@ -105,7 +105,7 @@ class SoloDeckView(View):
         player = get_current_player(request)
         if not player:
             return JsonResponse({'error': 'Entre com o seu perfil.'}, status=403)
-        deck = Deck.visible().filter(is_valid=True, id=deck_id).select_related('commander', 'partner_commander', 'owner').first()
+        deck = Deck.playable().filter(id=deck_id).select_related('commander', 'partner_commander', 'owner').first()
         if deck is None:
             return JsonResponse({'error': 'Este deck não está mais disponível.'}, status=404)
         return JsonResponse(deck_list(deck))
@@ -143,6 +143,11 @@ class SoloNewView(View):
     def _page(self, request, player, chosen=None, bots=None, speed='normal', error='', asked=False, counter=True):
         decks = [_deck_row(deck, player) for deck in decks_for(player).select_related('partner_commander')]
         ids = {deck['id'] for deck in decks}
+        # PRONTOS: os de loja so entram na pagina quando ja vieram escolhidos; a janela de escolha busca os outros
+        asked_ids = {value for value in [chosen] + [bot.get('deck') for bot in bots or []] if value} - ids
+        for deck in Deck.playable().filter(id__in=asked_ids).select_related('commander', 'partner_commander', 'owner'):
+            decks.append({**_deck_row(deck, player), 'store': True, 'owner': deck.ready.label if hasattr(deck, 'ready') else deck.owner.nickname})
+            ids.add(str(deck.id))
         notice = ''
         if chosen not in ids:
             # Sem escolha: o deck proprio mexido por ultimo (o que o jogador deve querer testar)
@@ -207,7 +212,7 @@ class SoloNewView(View):
             return self._page(request, player, chosen=str(chosen) if chosen else None, bots=sent, speed=request.POST.get('speed') or speed,
                               error=error, counter=counter)
 
-        valid = Deck.visible().filter(is_valid=True)
+        valid = Deck.playable()
         deck = valid.filter(id=chosen).first() if chosen else None
         if deck is None:
             return again('Escolha o deck com que você vai jogar.')
@@ -250,7 +255,7 @@ def quick_deck(player):
     valid = Deck.visible().filter(is_valid=True).select_related('commander', 'owner')
     return valid.filter(owner=player).order_by('-updated_at').first() or valid.annotate(
         used=Count('gameplayer', filter=Q(gameplayer__game__kind='normal', gameplayer__game__status='finished')),
-    ).order_by('-used', '-updated_at').first()
+    ).order_by('-used', '-updated_at').first() or Deck.playable().select_related('commander', 'owner').order_by('?').first()
 
 
 class QuickPlayView(View):

@@ -514,12 +514,30 @@ def dynamic_sections():
             )),
         ],
     }
-    return {'draft': draft, 'assistentes': assistants, 'desfazer': undo, 'contra-a-maquina': solo,
+    ready = {
+        'id': 'decks-prontos', 'icon': 'archive', 'title': 'Decks prontos',
+        'intro': 'Para sentar e jogar sem montar nada. Fica no menu [[Decks]], em Decks prontos.',
+        'blocks': [
+            block('Commander de loja', bullets(
+                'São os decks de 100 cartas vendidos montados, com a lista oficial. Procure por nome, comandante, cor ou ano.',
+                '[[Abrir mesa]] cria a sala já com ele. Em qualquer sala ou partida contra bots, a aba [[De loja]] mostra os mesmos decks.',
+                'Quer mudar cartas? Na página do deck, [[Copiar para os meus decks]] cria um igual que é só seu.',
+                'Se uma carta foi banida depois que o deck saiu, ele continua valendo na mesa e a carta aparece marcada.',
+            )),
+            block('Campeonatos mundiais', bullets(
+                'Decks de 60 cartas que jogaram os mundiais de 1997 a 2004. É um contra um, com 20 de vida e sem comandante.',
+                'Escolha o seu, o do adversário e se é contra um bot ou um amigo. Com um amigo você recebe um link; a partida começa quando ele aceitar.',
+                'Em [[Melhor de 3]], entre uma partida e outra cada um troca cartas com a reserva de 15.',
+                'O bot se sai melhor com os decks agressivos. Os de controle e de combo pedem alguém que saiba conduzir.',
+            )),
+        ],
+    }
+    return {'draft': draft, 'decks-prontos': ready, 'assistentes': assistants, 'desfazer': undo, 'contra-a-maquina': solo,
             'teste-e-historico': keep, 'configuracoes': settings}
 
 
 ORDER = ('comecar', 'teclado', 'mouse', 'celular', 'menu-da-carta', 'zonas', 'marcadores', 'turno', 'desfazer',
-         'assistentes', 'configuracoes', 'contra-a-maquina', 'draft', 'replay', 'assistir', 'teste-e-historico', 'conversa')
+         'assistentes', 'configuracoes', 'contra-a-maquina', 'decks-prontos', 'draft', 'replay', 'assistir', 'teste-e-historico', 'conversa')
 
 
 def build_guide():

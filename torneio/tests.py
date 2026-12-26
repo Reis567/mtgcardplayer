@@ -265,7 +265,7 @@ class SideboardTests(Base):
         base = {'match': match.id, 'next': 2}
         build = {**base, 'main': {str(reserve['id']): 3, str(bear['id']): 21}, 'basics': {'G': 16}}
         self.refuse(service.act(t.id, player, 'build', {**build, 'main': {str(reserve['id']): 4}}), 'inválida')
-        self.refuse(service.act(t.id, player, 'build', {**build, 'main': {'999999': 1}}), 'não draftou')
+        self.refuse(service.act(t.id, player, 'build', {**build, 'main': {'999999': 1}}), 'não é do seu deck')
         self.refuse(service.act(t.id, player, 'build', {**build, 'basics': {'G': 3}}), '40 cartas')
         self.refuse(service.act(t.id, player, 'build', {**build, 'basics': {'G': True}}), 'inválida')
         self.refuse(service.act(t.id, player, 'build', {**build, 'main': [1]}), 'inválida')

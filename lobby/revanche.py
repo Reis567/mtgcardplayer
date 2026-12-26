@@ -61,7 +61,7 @@ def join(game, player):
         if lobby.player_count() >= lobby.max_players:
             return None, 'A mesa da revanche encheu. Abra outra ou entre em uma das abertas.'
         used = game.players.filter(player=player).values_list('deck_id', flat=True).first()
-        deck = Deck.visible().filter(id=used, is_valid=True).first()
+        deck = Deck.playable().filter(id=used).first()
         LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=free_seat(lobby), deck=deck)
         return lobby, ''
 

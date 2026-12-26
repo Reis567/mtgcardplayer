@@ -186,6 +186,9 @@ def revalidate(deck, deck_cards=None, save=True):
     if deck_cards is None:
         deck_cards = list(deck.cards.select_related('card'))
     check = check_cards(deck.commander, deck.partner_commander, [(dc.card, dc.quantity) for dc in deck_cards])
+    if getattr(deck, 'ready', None) is not None:
+        # PRONTOS: deck de loja joga como saiu de fabrica, mesmo com carta banida depois (ela so ganha o aviso)
+        check.is_valid, check.errors, check.messages = True, [], []
     changed = deck.is_valid != check.is_valid or list(deck.validation_errors or []) != check.messages
     if save and changed and not deck.is_archived:
         # update() para não mexer em updated_at: o deck não foi editado

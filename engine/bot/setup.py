@@ -21,7 +21,8 @@ class SoloError(Exception):
 
 def valid_decks():
     from decks.models import Deck
-    return Deck.visible().filter(is_valid=True)
+    group = Deck.visible().filter(is_valid=True)
+    return group if group.exists() else Deck.playable()      # PRONTOS: grupo sem deck nenhum usa os de loja
 
 
 def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, counter=True):

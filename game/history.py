@@ -40,8 +40,8 @@ KIND_TAGS = {
     'solo': {'label': 'Contra a máquina', 'icon': 'robot',
              'hint': 'Partida contra a máquina: não entra no histórico nem nas estatísticas'},
     # MESA-LIMITADA
-    'draft': {'label': 'Draft', 'icon': 'cards-three',
-              'hint': 'Partida de draft: conta para o torneio, não para os números de Commander'},
+    'draft': {'label': 'Um contra um', 'icon': 'cards-three',
+              'hint': 'Partida de draft ou de deck dos mundiais: conta para o torneio ou o duelo, não para os números de Commander'},
 }
 
 

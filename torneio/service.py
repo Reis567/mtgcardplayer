@@ -576,6 +576,22 @@ COLOR_OF = {name: color for color, name in BASICS.items()}
 MAX_BASICS = 40
 
 
+def _least(deck):
+    """Cartas no minimo: 40 no draft, 60 nos decks dos mundiais."""
+    return 60 if getattr(deck, 'ready', None) is not None else 40
+
+
+def _most_basics(deck):
+    """No draft terreno basico e de graca; deck pronto so tem os que vieram nele."""
+    if getattr(deck, 'ready', None) is None:
+        return dict.fromkeys(BASICS, MAX_BASICS)
+    have = dict.fromkeys(BASICS, 0)
+    for row in deck.all_cards.select_related('card'):
+        if row.card.name in COLOR_OF:
+            have[COLOR_OF[row.card.name]] += row.quantity
+    return have
+
+
 def _pool(deck):
     """{id da carta: (Card, copias)} de tudo o que o jogador draftou, fora os terrenos basicos."""
     pool = {}
@@ -655,17 +671,19 @@ def _clean_build(deck, data):
     main = {}
     for pk, count in sent.items():
         if not str(pk).isdecimal() or int(pk) not in pool:
-            raise TournamentError('Há uma carta na lista que você não draftou.')
+            raise TournamentError('Há uma carta na lista que não é do seu deck.')
         count = _whole(count, pool[int(pk)][1])
         if count:
             main[str(int(pk))] = count
     have = _basic_cards(deck)
-    basics = {color: _whole(lands.get(color, 0), MAX_BASICS) for color in BASICS}
+    most = _most_basics(deck)
+    basics = {color: _whole(lands.get(color, 0), most[color]) for color in BASICS}
     if any(n and color not in have for color, n in basics.items()):
         raise TournamentError('Esse terreno básico não está no catálogo.')
     total = sum(main.values()) + sum(basics.values())
-    if total < 40:
-        raise TournamentError('O deck precisa de pelo menos 40 cartas: agora tem %d.' % total)
+    least = _least(deck)
+    if total < least:
+        raise TournamentError('O deck precisa de pelo menos %d cartas: agora tem %d.' % (least, total))
     return {'main': main, 'basics': basics}
 
 
@@ -690,7 +708,7 @@ def sideboard_for(t, player):
     if swapped:
         cards = [{**card, 'count': card['main']} for card in cards if card['main']]
     return {'match': match.id, 'next': match.stage.get('next'), 'swapped': swapped, 'cards': cards, 'basics': basics,
-            'original_basics': first_basics}
+            'original_basics': first_basics, 'least': _least(deck), 'most': _most_basics(deck)}
 
 
 # --------------------------------------------------------------------------------------

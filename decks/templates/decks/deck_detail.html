@@ -285,7 +285,7 @@
 
                 <div class="deck-hero-meta">
                     <span class="mana-row">{{ deck.color_identity|pips }}</span>
-                    <a class="deck-owner" href="/perfis/{{ deck.owner.slug }}/">{% avatar deck.owner 'xs' %}<span>{% if is_owner %}Seu deck{% else %}de {{ deck.owner.nickname }}{% endif %}</span></a>
+                    {% if ready %}<a class="deck-owner" href="{% url 'ready_decks' %}">{% icon 'archive' %}<span>Deck de loja: {{ ready.label }}</span></a>{% else %}<a class="deck-owner" href="/perfis/{{ deck.owner.slug }}/">{% avatar deck.owner 'xs' %}<span>{% if is_owner %}Seu deck{% else %}de {{ deck.owner.nickname }}{% endif %}</span></a>{% endif %}
                     {% if deck.is_archived %}
                     <span class="chip">{% icon 'archive' %} Excluído pelo dono, guardado pelo histórico de partidas</span>
                     {% elif deck.is_valid %}
@@ -323,13 +323,14 @@
                     {# BOT-TELA: testar este deck sozinho, contra os bots #}
                     {% if not deck.is_archived and check.is_valid %}<a href="{% url 'solo_new' %}?deck={{ deck.id }}" class="btn btn-ghost" id="soloButton">{% icon 'robot' %} Jogar contra a máquina</a>{% endif %}
                     <a href="{% url 'deck_analyzer' deck.id %}" class="btn btn-ghost">{% icon 'chart-bar' %} Analisar</a>
+                    {% if ready %}{# PRONTOS: as outras ferramentas trabalham com os decks do grupo: a copia ja serve para todas #}<form method="post" action="{% url 'ready_copy' deck.id %}">{% csrf_token %}<button type="submit" class="btn btn-ghost" title="Cria um deck seu igual a este, para você mudar as cartas que quiser">{% icon 'copy' %} Copiar para os meus decks</button></form>{% endif %}
                     {# MEDICO: exames da lista, partidas jogadas e trocas receitadas #}
-                    {% if not deck.is_archived and deck.format|default:'commander' == 'commander' %}<a href="{% url 'medico_deck' deck.id %}" class="btn btn-ghost" id="doctorButton">{% icon 'heartbeat' %} Médico do deck</a>{% endif %}
+                    {% if not ready and not deck.is_archived and deck.format|default:'commander' == 'commander' %}<a href="{% url 'medico_deck' deck.id %}" class="btn btn-ghost" id="doctorButton">{% icon 'heartbeat' %} Médico do deck</a>{% endif %}
                     {# LABORATORIO: o deck joga sozinho contra os do grupo #}
-                    {% if not deck.is_archived and check.is_valid %}<a href="{% url 'lab' %}?deck={{ deck.id }}" class="btn btn-ghost" id="labButton">{% icon 'flask' %} Laboratório</a>{% endif %}
+                    {% if not ready and not deck.is_archived and check.is_valid %}<a href="{% url 'lab' %}?deck={{ deck.id }}" class="btn btn-ghost" id="labButton">{% icon 'flask' %} Laboratório</a>{% endif %}
                     {# PAGINAS: maos iniciais e numeros deste deck #}
-                    {% if not deck.is_archived %}<a href="{% url 'hand_test' %}?deck={{ deck.id }}" class="btn btn-ghost" id="handTestButton">{% icon 'hand' %} Testar a mão</a>{% endif %}
-                    {% load combo_tags %}{% has_combos as combos_ready %}{% if combos_ready and not deck.is_archived %}<a href="{% url 'combo_deck' %}?deck={{ deck.id }}" class="btn btn-ghost" id="combosButton">{% icon 'infinity' %} Combos</a>{% endif %}
+                    {% if not ready and not deck.is_archived %}<a href="{% url 'hand_test' %}?deck={{ deck.id }}" class="btn btn-ghost" id="handTestButton">{% icon 'hand' %} Testar a mão</a>{% endif %}
+                    {% load combo_tags %}{% has_combos as combos_ready %}{% if combos_ready and not ready and not deck.is_archived %}<a href="{% url 'combo_deck' %}?deck={{ deck.id }}" class="btn btn-ghost" id="combosButton">{% icon 'infinity' %} Combos</a>{% endif %}
                     <button type="button" class="btn btn-ghost" data-open-tab="export">{% icon 'export' %} Exportar</button>
                     {% if is_owner %}<a href="{% url 'deck_edit' deck.id %}" class="btn btn-ghost" id="editButton">{% icon 'pencil-simple' %} Editar</a>{% endif %}
                     {% if is_owner %}

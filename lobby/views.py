@@ -187,7 +187,7 @@ class LobbyListView(View):
             deck.size = (deck.total_cards or 0) + 1 + (1 if deck.partner_commander_id else 0)
         my_deck_total = own.count() if len(my_decks) == HOME_DECKS else len(my_decks)
         shared_decks = Deck.visible().filter(is_valid=True).exclude(owner=player).count()
-        has_decks = shared_decks > 0 or any(deck.is_valid for deck in my_decks) or own.filter(is_valid=True).exists()
+        has_decks = shared_decks > 0 or any(deck.is_valid for deck in my_decks) or Deck.playable().exists()
 
         # Placar: so quem ja terminou alguma partida (perfis ocultos e de teste ficam de fora).
         # Partida encerrada a mao, sem vencedor, nao entra: nao e derrota de ninguem.
@@ -212,6 +212,9 @@ class LobbyListView(View):
         # Drafts: os meus em andamento vao para "Continuar"; os que esperam gente, para "Acontecendo agora"
         my_drafts, open_drafts = draft_rows(player, in_game=any(seat.game.kind == 'draft' for seat in table_seats))
         going = [{'draft': item} for item in my_drafts] + [{'seat': seat, 'solo': seat in solo_seats} for seat in my_seats]
+
+        from torneio.campeoes import open_duels as duels   # PRONTOS: convites de duelo esperando alguem
+        open_duels = list(duels()[:4])
 
         from .solo import quick_deck   # NOITE: o deck do "Jogar agora", dito na propria tela
         quick = quick_deck(player) if has_decks else None
@@ -240,9 +243,10 @@ class LobbyListView(View):
             'me': me,
             'recent_games': recent_games,
             'open_drafts': open_drafts,
+            'open_duels': open_duels,
             'going': going[:HOME_GOING],
             'going_rest': going[HOME_GOING:],
-            'quiet': not (lobbies or watch_games or open_drafts),
+            'quiet': not (lobbies or watch_games or open_drafts or open_duels),
             'active_page': 'lobby',
         })
 
@@ -269,7 +273,7 @@ class LobbyCreateView(View):
         # seja de quem for.
         deck = None
         if request.POST.get('deck_id'):
-            deck = Deck.visible().filter(id=parse_uuid(request.POST.get('deck_id'))).first()
+            deck = Deck.commanders().filter(is_archived=False, id=parse_uuid(request.POST.get('deck_id'))).first()
             if deck is None:
                 messages.error(request, 'Esse deck não está mais disponível.')
                 return redirect('deck_list')
@@ -338,6 +342,7 @@ class LobbyDetailView(View):
             'lobby_player': lobby_player,
             'player': player,
             'decks': decks_for(player),
+            'picked_ready': bool(lobby_player.deck_id and getattr(lobby_player.deck, 'ready', None)),   # PRONTOS
             'initial_state': build_lobby_state(lobby),
             'active_page': 'lobby',
         })
@@ -367,7 +372,7 @@ class LobbyDetailView(View):
         action = request.POST.get('action')
 
         if action == 'select_deck':
-            deck = Deck.visible().filter(id=parse_uuid(request.POST.get('deck_id')), is_valid=True).first()
+            deck = Deck.playable().filter(id=parse_uuid(request.POST.get('deck_id'))).first()
             if deck:
                 lobby_player.deck = deck
                 lobby_player.is_ready = False

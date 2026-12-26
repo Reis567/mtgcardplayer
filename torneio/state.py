@@ -88,6 +88,7 @@ def state_for(t, player):
         'wins_needed': t.wins_needed, 'round': t.current_round, 'rounds_total': t.rounds_total, 'next_at': _ms(t.next_at),
         'ended_early': t.ended_early, 'created': _ms(t.created_at), 'finished': _ms(t.finished_at),
         'url': t.get_absolute_url(), 'draft_url': '/draft/%s/%s' % (t.draft_id, 'historico/' if t.status == 'finished' else '') if draft else '',
+        'duel': hasattr(t, 'duel'),      # PRONTOS: duelo com decks dos mundiais
         'draft_name': draft.name if draft else '', 'draft_id': str(draft.pk) if draft else '',
         'host': t.host.nickname if t.host else '', 'is_host': t.host_id == player.id,
         'can_take_host': bool(me) and t.status == 'active' and t.host_id != player.id and service.host_away(t, now),

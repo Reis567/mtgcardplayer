@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}Duelo de campeões - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='ready' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/prontos.css' %}">{% endblock %}
+{% block content %}
+{% with row=duel.host_deck.ready %}
+<main class="page" id="chInvite" data-state="{% url 'champion_duel' duel.id %}?estado">
+    <header class="page-head"><div><a class="eyebrow" href="{% url 'champions' %}">{% icon 'arrow-left' %} Campeonatos mundiais</a>
+        <h1>{% if is_host %}Esperando alguém aceitar{% else %}{{ duel.host.nickname }} chamou você para um duelo{% endif %}</h1></div></header>
+    <section class="panel ch-wait">
+        {% if row.face.image_normal %}<img src="{{ row.face.image_normal|art }}" alt="">{% endif %}
+        <div>
+            <h2>{{ row.title }}</h2>
+            <p>{{ row.pilot }}, mundial de {{ row.released.year }}. {{ row.note }} {% if duel.best_of == 1 %}Uma partida só.{% else %}Melhor de 3, com troca de cartas entre as partidas.{% endif %}</p>
+            {% if is_host %}
+            <p>Mande o link. Quem abrir escolhe um deck, e a partida começa na hora para os dois.</p>
+            <div class="ch-link"><input class="input" id="chUrl" value="{{ link }}" readonly aria-label="Link do convite"><button type="button" class="btn btn-primary" id="chCopy">{% icon 'copy' %} Copiar link</button>
+                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="cancel"><button class="btn btn-ghost">{% icon 'x' %} Cancelar convite</button></form></div>
+            {% else %}<button type="button" class="btn btn-ghost btn-sm" data-list="{{ duel.host_deck_id }}">{% icon 'cards' %} Ver as cartas</button>{% endif %}
+        </div>
+    </section>
+    {% if not is_host %}
+    <form method="post" id="chForm" data-mode="accept" data-suggested="{{ suggested }}">
+        {% csrf_token %}<input type="hidden" name="deck" id="chMine">
+        <h2 class="ch-hint">Com que deck você vai?</h2>
+        <div id="chGrid"></div>
+        <div class="panel ch-bar"><strong id="chSummary"></strong><button type="submit" class="btn btn-primary btn-lg" id="chGo">{% icon 'play' %} <span>Aceitar e jogar</span></button></div>
+    </form>
+    {% endif %}
+</main>
+{% endwith %}
+{% include 'torneio/_campeoes_lista.html' %}
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/campeoes.js' %}"></script>{% endblock %}

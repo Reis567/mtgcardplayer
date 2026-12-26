@@ -254,6 +254,13 @@
                     </{% if lobby.is_full and not lobby.mine or not has_decks %}div{% else %}a{% endif %}>
                     {% endfor %}
 
+                    {% for duel in open_duels %}
+                    <a href="{% url 'champion_duel' duel.id %}" class="table-card">
+                        <div class="table-art">{% if duel.host_deck.ready.face.image_normal %}<img src="{{ duel.host_deck.ready.face.image_normal|art }}" alt="" loading="lazy">{% else %}{% icon 'trophy' %}{% endif %}</div>
+                        <div class="table-body"><h3><span class="truncate">Duelo com deck de mundial</span></h3><div class="table-seats">{% avatar duel.host 'xs' %}<span class="table-who truncate">{{ duel.host.nickname }} com {{ duel.host_deck.ready.title }}</span></div></div>
+                        <div class="table-cta"><span class="table-free">Falta 1</span><span class="btn btn-primary btn-sm">{% icon 'sword' %} {% if duel.host_id == player.id %}Seu convite{% else %}Aceitar{% endif %}</span></div>
+                    </a>
+                    {% endfor %}
                     {% for item in open_drafts %}
                     <a href="{{ item.url }}" class="table-card">
                         <div class="table-art">{% if item.art %}<img src="{{ item.art }}" alt="" loading="lazy">{% else %}{% icon item.icon %}{% endif %}</div>
@@ -294,6 +301,7 @@
             <h2>Seus decks</h2>
             <div class="block-actions">
                 {% if my_decks %}<a href="/decks/" class="btn btn-quiet btn-sm">Ver todos{% if my_deck_total > my_decks|length %} ({{ my_deck_total }}){% endif %}</a>{% endif %}
+                <a href="{% url 'ready_decks' %}" class="btn btn-ghost btn-sm">{% icon 'archive' %} Prontos</a>
                 <a href="/decks/import/" class="btn btn-ghost btn-sm">{% icon 'upload-simple' %} Importar</a>
                 <a href="/decks/builder/" class="btn btn-ghost btn-sm">{% icon 'magic-wand' %} Montar</a>
             </div>

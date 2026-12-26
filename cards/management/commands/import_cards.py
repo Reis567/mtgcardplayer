@@ -351,7 +351,7 @@ class Command(BaseCommand):
             ))
             return
 
-        from decks.models import Deck, DeckCard
+        from decks.models import Deck, DeckCard, ReadyDeck
         from game.models import CommanderDamage, GameObject
 
         in_use = set()
@@ -359,6 +359,7 @@ class Command(BaseCommand):
             (DeckCard.all_boards, 'card_id'),      # tambem as cartas de sideboard e maybeboard
             (Deck.objects, 'commander_id'),
             (Deck.objects, 'partner_commander_id'),
+            (ReadyDeck.objects, 'face_id'),
             (GameObject.objects, 'card_id'),
             (CommanderDamage.objects, 'commander_card_id'),
         ):

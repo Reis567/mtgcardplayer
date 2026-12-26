@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}Decks prontos - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='ready' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/prontos.css' %}">{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <h1>Decks prontos</h1>
+        <p>Os Commander vendidos montados, com a lista oficial. Escolha um e jogue: não precisa montar nada. Todos também aparecem na sala da mesa, na aba <b>De loja</b>.</p>
+    </div></header>
+    {% include 'decks/_ready_tabs.html' with tab='precon' %}
+    {% if decks %}
+    <div class="panel rd-tools">
+        <div class="input-icon">{% icon 'magnifying-glass' %}<input class="input" type="search" id="rdSearch" placeholder="Buscar por deck, comandante ou coleção" aria-label="Buscar decks prontos" autocomplete="off"></div>
+        <div class="rd-colors" role="group" aria-label="Filtrar por cor">
+            <button type="button" class="pip-toggle" data-color="W" aria-pressed="false" title="Branco">{{ '{W}'|mana }}</button><button type="button" class="pip-toggle" data-color="U" aria-pressed="false" title="Azul">{{ '{U}'|mana }}</button><button type="button" class="pip-toggle" data-color="B" aria-pressed="false" title="Preto">{{ '{B}'|mana }}</button><button type="button" class="pip-toggle" data-color="R" aria-pressed="false" title="Vermelho">{{ '{R}'|mana }}</button><button type="button" class="pip-toggle" data-color="G" aria-pressed="false" title="Verde">{{ '{G}'|mana }}</button>
+        </div>
+        <select class="select" id="rdYear" aria-label="Ano"><option value="">Todos os anos</option>{% for year in years %}<option>{{ year }}</option>{% endfor %}</select>
+        <span class="rd-count" id="rdCount" aria-live="polite">{{ decks|length }} decks</span>
+    </div>
+    <div class="rd-grid" id="rdGrid">
+        {% for row in decks %}
+        <article class="rd-card" data-search="{{ row.title|lower }} {{ row.deck.commander.name|lower }} {{ row.deck.partner_commander.name|default:''|lower }} {{ row.set_name|lower }}" data-colors="{{ row.deck.color_identity }}" data-year="{{ row.released.year }}">
+            <a class="rd-art" href="{% url 'deck_detail' row.deck_id %}" aria-label="Ver a lista de {{ row.title }}">{% if row.face.image_normal %}<img src="{{ row.face.image_normal|art }}" alt="" loading="lazy">{% endif %}<span class="mana-row">{{ row.deck.color_identity|pips }}</span></a>
+            <div class="rd-body">
+                <h3><a href="{% url 'deck_detail' row.deck_id %}">{{ row.title }}</a></h3>
+                <p>{{ row.deck.commander.name }}{% if row.deck.partner_commander %} + {{ row.deck.partner_commander.name }}{% endif %}</p>
+                <small>{{ row.label }}</small>
+            </div>
+            <div class="rd-acts">
+                <form method="post" action="{% url 'lobby_create' %}">{% csrf_token %}<input type="hidden" name="deck_id" value="{{ row.deck_id }}"><button class="btn btn-primary btn-sm">{% icon 'sword' %} Abrir mesa</button></form>
+                <a class="btn btn-ghost btn-sm" href="{% url 'solo_new' %}?deck={{ row.deck_id }}">{% icon 'robot' %} Contra bots</a>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    <div class="panel empty" id="rdNone" hidden>{% icon 'funnel' %}<h3>Nenhum deck com esse filtro</h3><button type="button" class="btn btn-ghost" id="rdClear">Limpar o filtro</button></div>
+    {% else %}
+    <div class="panel empty">{% icon 'stack' %}<h3>Os decks de loja ainda não foram carregados</h3><p>Avise quem cuida do app.</p></div>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+    var grid = document.getElementById('rdGrid');
+    if (!grid) return;
+    var search = document.getElementById('rdSearch'), year = document.getElementById('rdYear'), colors = {};
+    var cards = [].slice.call(grid.children), pips = [].slice.call(document.querySelectorAll('.rd-colors button'));
+    function paint() {
+        var term = search.value.trim().toLowerCase(), shown = 0;
+        var wanted = Object.keys(colors).filter(function (c) { return colors[c]; });
+        cards.forEach(function (card) {
+            var ok = (!term || card.dataset.search.indexOf(term) >= 0) && (!year.value || card.dataset.year === year.value) &&
+                wanted.every(function (c) { return card.dataset.colors.indexOf(c) >= 0; });
+            card.hidden = !ok; shown += ok;
+        });
+        document.getElementById('rdCount').textContent = shown + (shown === 1 ? ' deck' : ' decks');
+        document.getElementById('rdNone').hidden = shown > 0;
+    }
+    pips.forEach(function (b) { b.addEventListener('click', function () {
+        var on = colors[b.dataset.color] = !colors[b.dataset.color];
+        b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on); paint();
+    }); });
+    search.addEventListener('input', paint); year.addEventListener('change', paint);
+    document.getElementById('rdClear').addEventListener('click', function () {
+        search.value = year.value = ''; colors = {};
+        pips.forEach(function (b) { b.classList.remove('is-on'); b.setAttribute('aria-pressed', false); }); paint();
+    });
+    paint();      // o navegador pode devolver a busca ao voltar para a pagina
+})();
+</script>
+{% endblock %}

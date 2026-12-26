@@ -267,6 +267,7 @@
             '<p>' + (mineRow && mineRow.rank > 1 ? 'Você ficou em ' + mineRow.rank + 'º, com ' + plural(mineRow.points, 'ponto', 'pontos') + '. ' : '') +
             (state.ended_early ? 'O torneio terminou antes de todas as rodadas.' : '') + '</p>' +
             '<div class="tn-cta">' + (state.draft_url ? '<a class="btn btn-primary" href="' + esc(state.draft_url) + '">' + icon('cards-three') + 'Ver escolhas e decks do draft</a>' : '') +
+            (state.duel ? '<a class="btn btn-primary" href="/torneios/campeoes/">' + icon('sword') + 'Outro duelo</a>' : '') +
             (state.draft_id && state.me ? button('again', 'De novo com o mesmo grupo', { icon: 'arrows-clockwise' }) + '<a class="btn" href="/draft/decks/">' + icon('books') + 'Meus decks de draft</a>' : '') +
             '<a class="btn" href="/torneios/">Outros torneios</a></div></section>';
     }
@@ -366,6 +367,9 @@
         }).catch(function () { UI.toast('Não consegui abrir a troca. Tente de novo.', 'error'); });
     }
 
+    /* Basicos: de graca no draft; no deck pronto, so os que vieram nele */
+    function mostOf(color) { return editor.most ? editor.most[color] || 0 : 40; }
+
     function deckTotal() {
         return editor.cards.reduce(function (sum, c) { return sum + c.main; }, 0) +
             COLORS.reduce(function (sum, c) { return sum + (editor.basics[c[0]] || 0); }, 0);
@@ -393,21 +397,21 @@
 
     function paintEditor() {
         if (editor.swapped) { paintBorrowed(); return; }
-        var total = deckTotal(), missing = 40 - total;
+        var total = deckTotal(), missing = (editor.least || 40) - total;
         var focus = document.activeElement, again = '';
         if (focus && focus.dataset && focus.dataset.land) again = '[data-land="' + focus.dataset.land + '"][data-step="' + focus.dataset.step + '"]';
         if (focus && focus.dataset && focus.dataset.move) again = '[data-move="' + focus.dataset.move + '"][data-to="' + focus.dataset.to + '"]';
         document.getElementById('tnEditor').innerHTML = '<section class="tn-editor"><div class="tn-editor-head"><h2>Troca de cartas</h2><b class="num' + (missing > 0 ? ' is-bad' : '') + '">' +
             plural(total, 'carta', 'cartas') + (missing > 0 ? ': ' + (missing === 1 ? 'falta 1' : 'faltam ' + missing) : '') + '</b><span class="tn-saved" id="tnSaved">' +
-            (missing > 0 ? 'Só é guardado com 40 ou mais' : editor.saved ? 'Guardado' : '') + '</span>' +
+            (missing > 0 ? 'Só é guardado com ' + (editor.least || 40) + ' ou mais' : editor.saved ? 'Guardado' : '') + '</span>' +
             '<button type="button" class="btn btn-sm btn-quiet" data-reset>' + icon('arrow-counter-clockwise') + 'Voltar ao deck original</button></div>' +
-            '<div class="tn-basics">' + COLORS.map(function (c) {
+            '<div class="tn-basics">' + COLORS.filter(function (c) { return mostOf(c[0]); }).map(function (c) {
                 var amount = editor.basics[c[0]] || 0;
                 return '<div>' + UI.mana('{' + c[0] + '}', 'mana-lg') + '<button type="button" class="btn btn-sm btn-icon" data-land="' + c[0] + '" data-step="-1"' + (amount ? '' : ' disabled') + ' aria-label="Tirar ' + c[1] + '">' + icon('minus') +
-                    '</button><b class="num">' + amount + '</b><button type="button" class="btn btn-sm btn-icon" data-land="' + c[0] + '" data-step="1" aria-label="Colocar ' + c[1] + '">' + icon('plus') + '</button></div>';
+                    '</button><b class="num">' + amount + '</b><button type="button" class="btn btn-sm btn-icon" data-land="' + c[0] + '" data-step="1"' + (amount < mostOf(c[0]) ? '' : ' disabled') + ' aria-label="Colocar ' + c[1] + '">' + icon('plus') + '</button></div>';
             }).join('') + '</div>' +
             '<div class="tn-lists"><div><h3>No deck</h3>' + cardList('main') + '</div><div><h3>Reserva</h3>' + cardList('side') + '</div></div>' +
-            '<p class="tn-help">A troca vale para este confronto. Na rodada seguinte você volta ao deck original.</p></section>';
+            '<p class="tn-help">A troca vale para este confronto.' + (state.rounds_total > 1 ? ' Na rodada seguinte você volta ao deck original.' : '') + '</p></section>';
         var target = again && root.querySelector(again);
         if (target) target.focus({ preventScroll: true });
     }
@@ -507,7 +511,7 @@
             var item = find(move.dataset.move);
             item.main = Math.max(0, Math.min(item.count, item.main + (move.dataset.to === 'main' ? 1 : -1)));
         } else if (land) {
-            editor.basics[land.dataset.land] = Math.max(0, Math.min(40, (editor.basics[land.dataset.land] || 0) + (+land.dataset.step)));
+            editor.basics[land.dataset.land] = Math.max(0, Math.min(mostOf(land.dataset.land), (editor.basics[land.dataset.land] || 0) + (+land.dataset.step)));
         } else if (target.closest('[data-reset]')) {
             editor.cards.forEach(function (c) { c.main = c.original; });
             editor.basics = Object.assign({}, editor.original_basics);

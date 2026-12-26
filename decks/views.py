@@ -288,7 +288,7 @@ class DeckDetailView(View):
             return redirect('login')
 
         # Permitir visualizar qualquer deck
-        deck = get_object_or_404(Deck.commanders(), id=deck_id)
+        deck = get_object_or_404(Deck.commanders().select_related('ready'), id=deck_id)
         # BOARDS: as três listas vêm numa consulta só; daqui em diante `deck_cards` é só a principal
         every_card = list(deck.all_cards.select_related('card').order_by('card__name'))
         portugues.dress([dc.card for dc in every_card])
@@ -436,6 +436,7 @@ class DeckDetailView(View):
             'game_changers': game_changers,
             'player': player,
             'is_owner': deck.owner_id == player.id and not deck.is_archived,
+            'ready': getattr(deck, 'ready', None),       # PRONTOS
             'came_from': self._came_from(request, deck),
             'card_count': deck.card_count(),
             'tab_id': tab_id,

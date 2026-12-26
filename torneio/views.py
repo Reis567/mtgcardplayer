@@ -23,7 +23,7 @@ def tournament_list(request):
     # Torneio de draft de teste: so para quem joga nele, e so enquanto dura
     tests = Tournament.objects.filter(draft_id__in=DraftEvent.objects.filter(test=True).values('id'))
     hidden = tests.exclude(status='active', entrants__player=player)
-    rows = list(Tournament.objects.exclude(id__in=hidden.values('id')).select_related('host').prefetch_related(
+    rows = list(Tournament.objects.exclude(id__in=hidden.values('id')).filter(duel__isnull=True).select_related('host').prefetch_related(
         Prefetch('entrants', Entrant.objects.select_related('player')))[:60])
     for t in rows:
         t.people = list(t.entrants.all())

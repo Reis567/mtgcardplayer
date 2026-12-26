@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Campeonatos mundiais - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='ready' %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% asset 'css/prontos.css' %}">{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <h1>Decks prontos</h1>
+        <p>Um contra um, 20 de vida, com os decks de 60 cartas que jogaram os Campeonatos Mundiais de 1997 a 2004. Quem venceu o mundial daquele ano leva a marca <b>Campeão</b>.</p>
+    </div></header>
+    {% include 'decks/_ready_tabs.html' with tab='champion' %}
+    {% if going or waiting %}
+    <div class="ch-going">
+        {% for item in going %}<a href="{{ item.url }}">{% icon 'sword' %}<span class="truncate">{{ item.name }}<small>Duelo em andamento</small></span><span class="btn btn-primary btn-sm" style="flex: none">Voltar</span></a>{% endfor %}
+        {% for duel in waiting %}<a href="{% url 'champion_duel' duel.id %}">{% icon 'hourglass' %}<span class="truncate">{% if duel.host_id == player.id %}Seu convite{% else %}{{ duel.host.nickname }} chama para um duelo{% endif %}<small>Com {{ duel.host_deck.ready.title }}, melhor de {{ duel.best_of }}</small></span><span class="btn btn-ghost btn-sm" style="flex: none">{% if duel.host_id == player.id %}Ver{% else %}Aceitar{% endif %}</span></a>{% endfor %}
+    </div>
+    {% endif %}
+    {% if decks %}
+    <form method="post" id="chForm" data-mode="new">
+        {% csrf_token %}
+        <input type="hidden" name="deck" id="chMine"><input type="hidden" name="other" id="chOther">
+        <section class="panel">
+            <div class="ch-setup"><button type="button" class="ch-slot" data-slot="mine"></button><span class="ch-vs">contra</span><button type="button" class="ch-slot" data-slot="other"></button></div>
+            <div class="ch-opts">
+                <div><span class="label">Contra quem</span><div class="seg">
+                    <label><input type="radio" name="against" value="bot" checked><span>Um bot</span></label><label><input type="radio" name="against" value="friend"><span>Um amigo</span></label></div></div>
+                <div id="chLevel"><span class="label">Nível do bot</span><div class="seg">
+                    {% for key, name in levels %}<label><input type="radio" name="level" value="{{ key }}" {% if key == 'medio' %}checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></div>
+                <div><span class="label">Partidas</span><div class="seg">
+                    <label><input type="radio" name="best_of" value="1"><span>Uma só</span></label><label><input type="radio" name="best_of" value="3" checked><span>Melhor de 3</span></label></div></div>
+                <p class="ch-help" id="chHelp"></p>
+            </div>
+        </section>
+        <div id="chGrid"></div>
+        <div class="panel ch-bar"><strong id="chSummary"></strong><button type="submit" class="btn btn-primary btn-lg" id="chGo">{% icon 'play' %} <span>Jogar</span></button></div>
+    </form>
+    {% else %}
+    <div class="panel empty">{% icon 'stack' %}<h3>Os decks dos mundiais ainda não foram carregados</h3><p>Avise quem cuida do app.</p></div>
+    {% endif %}
+</main>
+{% include 'torneio/_campeoes_lista.html' %}
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/campeoes.js' %}"></script>{% endblock %}

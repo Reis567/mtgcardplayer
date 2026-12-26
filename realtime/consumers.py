@@ -1583,7 +1583,7 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
             seat, problem = self._my_seat()
             if seat is None:
                 return {'success': False, 'error': problem}
-            deck = Deck.visible().filter(id=deck_id, is_valid=True).first()
+            deck = Deck.playable().filter(id=deck_id).first()
             if deck is None:
                 return {'success': False, 'error': 'Esse deck não está mais disponível. Escolha outro.'}
             seat.deck = deck

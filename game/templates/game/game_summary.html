@@ -241,7 +241,7 @@
         {% if hero_art %}<img class="match-bg" src="{{ hero_art|art }}" alt="">{% endif %}
         <div class="match-head">
             <div class="grow">
-                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% elif game.is_limited %}{% icon 'cards-three' %} Partida de draft{% else %}Partida de Commander{% endif %}</div>
+                <div class="eyebrow">{% if solo %}{% icon 'robot' %} Partida contra a máquina{% elif game.is_limited %}{% icon 'cards-three' %} Um contra um{% else %}Partida de Commander{% endif %}</div>
                 <h1>{{ title }}</h1>
                 <div class="match-meta">
                     {% if winner_seat %}<span class="chip chip-brass">{% icon 'trophy' %} Terminou com vencedor</span>
@@ -297,8 +297,8 @@
                     {% for bot in solo.bots %}<span class="solo-foe" data-level="{{ bot.player.bot_level }}">{% avatar bot.player 'xs' %}{{ bot.player.nickname }}{% if bot.bot_level %} <em>nível {{ bot.bot_level }}</em>{% endif %}</span>{% endfor %}
                 </div>
                 {% elif game.kind == 'draft' %}
-                <strong>Partida de draft</strong>
-                <span>Um contra um, 20 de vida, sem comandante. Conta para o torneio e não entra nos números de Commander.</span>
+                <strong>Um contra um</strong>
+                <span>20 de vida, sem comandante. Conta para o torneio ou o duelo e não entra nos números de Commander.</span>
                 {% else %}
                 <strong>Partida de teste</strong>
                 <span>Não entra no histórico nem nas estatísticas de ninguém.{% if purge_at %} Será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}, {{ keep_hours }} horas depois de encerrada.{% elif not finished %} Depois de encerrada, fica {{ keep_hours }} horas e é apagada.{% endif %}</span>

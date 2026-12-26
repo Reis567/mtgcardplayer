@@ -16,11 +16,12 @@
                 </div>
             </details>
             <details class="menu">
-                <summary class="nav-link {% if active_page == 'decks' or active_page == 'builder' or active_page == 'manabase' or active_page == 'draft_decks' or active_page == 'handtest' or active_page == 'deck_doctor' or active_page == 'lab' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
+                <summary class="nav-link {% if active_page == 'decks' or active_page == 'ready' or active_page == 'builder' or active_page == 'manabase' or active_page == 'draft_decks' or active_page == 'handtest' or active_page == 'deck_doctor' or active_page == 'lab' %}is-active{% endif %}">{% icon 'stack' %} Decks {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel menu-wide">
                     <div class="menu-group">
                         <div class="menu-label">Ter e montar</div>
                         <a href="/decks/" class="menu-item {% if active_page == 'decks' %}is-active{% endif %}"{% if active_page == 'decks' %} aria-current="page"{% endif %}>{% icon 'stack' %}<span>Todos os decks<small>Os seus e os do grupo</small></span></a>
+                        <a href="{% url 'ready_decks' %}" class="menu-item {% if active_page == 'ready' %}is-active{% endif %}"{% if active_page == 'ready' %} aria-current="page"{% endif %}>{% icon 'archive' %}<span>Decks prontos<small>De loja e dos mundiais, sem montar nada</small></span></a>
                         <a href="/decks/builder/" class="menu-item {% if active_page == 'builder' %}is-active{% endif %}"{% if active_page == 'builder' %} aria-current="page"{% endif %}>{% icon 'magic-wand' %}<span>Construtor<small>Monte a partir do comandante</small></span></a>
                         <a href="/decks/mana-base/" class="menu-item {% if active_page == 'manabase' %}is-active{% endif %}"{% if active_page == 'manabase' %} aria-current="page"{% endif %}>{% icon 'mountains' %}<span>Terrenos<small>Quantos e quais o deck pede</small></span></a>
                         <a href="/draft/decks/" class="menu-item {% if active_page == 'draft_decks' %}is-active{% endif %}"{% if active_page == 'draft_decks' %} aria-current="page"{% endif %}>{% icon 'cards-three' %}<span>Decks de draft<small>Copie a lista ou jogue um amistoso</small></span></a>

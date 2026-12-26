@@ -1,0 +1,7 @@
+<div class="modal" id="chList" role="dialog" aria-modal="true" aria-labelledby="chListTitle">
+    <div class="modal-box ch-list-box">
+        <div class="modal-head"><h3 id="chListTitle">Lista</h3><button type="button" class="btn btn-quiet btn-sm btn-icon" data-close-list aria-label="Fechar">{% icon 'x' %}</button></div>
+        <div class="modal-body" id="chListBody"></div>
+    </div>
+</div>
+{{ decks|json_script:"chDecks" }}

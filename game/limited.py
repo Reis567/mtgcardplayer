@@ -126,7 +126,7 @@ def match_of(game):
 def match_label(game):
     """'Sexta do draft, rodada 2, jogo 1': o nome da partida nas paginas e na mesa."""
     match = match_of(game)
-    parts = [str(match.get('title') or 'Partida de draft')]
+    parts = [str(match.get('title') or 'Um contra um')]
     if match.get('round'):
         parts.append('rodada %s' % match['round'])
     if match.get('game_number') and match.get('best_of') != 1:

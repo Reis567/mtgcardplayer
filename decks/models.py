@@ -67,8 +67,13 @@ class Deck(models.Model):
 
     @classmethod
     def visible(cls):
-        """Decks que aparecem nas listas e podem ser escolhidos na mesa."""
-        return cls.commanders().filter(is_archived=False)
+        """Os decks do grupo: os que aparecem nas listas, no sorteio dos bots e nos numeros."""
+        return cls.commanders().filter(is_archived=False, ready__isnull=True)
+
+    @classmethod
+    def playable(cls):
+        """PRONTOS: o que pode ir para a mesa: os decks do grupo e os Commander de loja, todos validos."""
+        return cls.commanders().filter(is_archived=False, is_valid=True)
 
     def remove(self):
         """Exclui o deck. Se ja foi usado em partida, so arquiva (a partida guarda a copia).
@@ -118,6 +123,34 @@ class Deck(models.Model):
             count += 1
         count += sum(dc.quantity for dc in self.cards.all())
         return count
+
+
+class ReadyDeck(models.Model):
+    """PRONTOS: marca um deck que ja veio montado (decks/ready.py). Fica fora de `Deck.visible()`."""
+    PRECON, CHAMPION = 'precon', 'champion'
+    KINDS = [(PRECON, 'Commander de loja'), (CHAMPION, 'Campeonato mundial')]
+
+    slug = models.CharField(max_length=80, unique=True)
+    deck = models.OneToOneField(Deck, on_delete=models.CASCADE, related_name='ready')
+    kind = models.CharField(max_length=10, choices=KINDS, db_index=True)
+    title = models.CharField(max_length=100)
+    face = models.ForeignKey(Card, on_delete=models.PROTECT, related_name='+')      # arte da vitrine
+    released = models.DateField()
+    set_code = models.CharField(max_length=10)
+    set_name = models.CharField(max_length=255)
+    # So nos dos mundiais: quem jogou, o jeito do deck, como se joga e se foi o campeao daquele ano
+    pilot = models.CharField(max_length=60, blank=True, default='')
+    style = models.CharField(max_length=40, blank=True, default='')
+    note = models.CharField(max_length=250, blank=True, default='')
+    winner = models.BooleanField(default=False)
+    digest = models.CharField(max_length=40, blank=True, default='')
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def label(self):
+        return '%s, %d' % (self.set_name, self.released.year)
 
 
 class MainBoardManager(models.Manager):

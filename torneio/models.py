@@ -152,3 +152,18 @@ class LogEntry(models.Model):
 
     class Meta:
         ordering = ['-id']
+
+
+class ChampionDuel(models.Model):
+    """PRONTOS: duelo com os decks dos mundiais (torneio/campeoes.py). Sem torneio = convite esperando alguem."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    host = models.ForeignKey(PlayerProfile, on_delete=models.CASCADE, related_name='champion_duels')
+    host_deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name='+')
+    guest = models.ForeignKey(PlayerProfile, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    guest_deck = models.ForeignKey(Deck, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    best_of = models.PositiveSmallIntegerField(default=3)
+    tournament = models.OneToOneField(Tournament, on_delete=models.CASCADE, null=True, blank=True, related_name='duel')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']

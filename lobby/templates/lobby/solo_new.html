@@ -277,6 +277,7 @@
                 {% icon 'magnifying-glass' %}
                 <input class="input" type="search" id="pickSearch" placeholder="Filtrar por nome, comandante ou dono" autocomplete="off">
             </div>
+            <div class="tabs" id="pickShelf" role="group" aria-label="De onde vem o deck"><button type="button" class="tab is-active" data-shelf="group">{% icon 'users' %} Do grupo</button><button type="button" class="tab" data-shelf="ready">{% icon 'archive' %} De loja</button></div>
             <div class="pick-list" id="pickList"></div>
         </div>
     </div>
@@ -404,15 +405,38 @@
         const names = deck.commander + (deck.partner ? ' + ' + deck.partner : '');
         return `<button type="button" class="deck-pick ${on ? 'is-on' : ''}" data-deck="${esc(deck.id)}">
             ${deck.image ? `<img src="${esc(UI.art(deck.image))}" alt="" loading="lazy">` : '<span class="deck-pick-noart"></span>'}
-            <span class="grow"><b class="truncate">${esc(deck.name)}</b><small class="truncate" style="display: block">${esc(names)} &middot; de ${esc(deck.owner)}</small></span>
+            <span class="grow"><b class="truncate">${esc(deck.name)}</b><small class="truncate" style="display: block">${esc(names)} &middot; ${deck.store ? '' : 'de '}${esc(deck.owner)}</small></span>
             <span class="mana-row">${UI.pips(deck.colors)}</span>${UI.icon('check-circle', 'deck-pick-check icon-lg')}</button>`;
+    }
+
+    // PRONTOS: os Commander de loja, buscados no primeiro toque na aba
+    let shelf = 'group', store = null, storeLoad = null;
+    function openShelf(which) {
+        shelf = which;
+        document.querySelectorAll('#pickShelf .tab').forEach(tab => { tab.classList.toggle('is-active', tab.dataset.shelf === which); tab.setAttribute('aria-pressed', tab.dataset.shelf === which); });
+        if (which === 'ready' && !storeLoad) {
+            storeLoad = fetch('/decks/prontos/lista/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => r.json())
+                .then(data => { store = data.decks; store.forEach(deck => { if (!byId.has(deck.id)) byId.set(deck.id, deck); }); paintList(); })
+                .catch(() => { storeLoad = null; list.innerHTML = '<div class="pick-empty">Não deu para abrir os decks de loja. Toque na aba de novo.</div>'; });
+        }
+        paintList();
+    }
+    document.getElementById('pickShelf').addEventListener('click', event => { const tab = event.target.closest('.tab'); if (tab) openShelf(tab.dataset.shelf); });
+
+    function paintStore() {
+        if (!store) { list.innerHTML = '<div class="pick-empty">Abrindo os decks de loja</div>'; return; }
+        const term = search.value.trim().toLowerCase();
+        const current = picking.who === 'me' ? state.deck : state.bots[picking.who].deck;
+        const shown = store.filter(deck => !term || (deck.name + ' ' + deck.commander + ' ' + deck.partner + ' ' + deck.owner).toLowerCase().includes(term));
+        list.innerHTML = shown.map(deck => rowHtml(deck, deck.id === current)).join('') || '<div class="pick-empty">Nenhum deck com esse nome.</div>';
     }
 
     function paintList() {
         if (!picking) return;
+        if (shelf === 'ready') { paintStore(); return; }
         const term = search.value.trim().toLowerCase();
         const current = picking.who === 'me' ? state.deck : state.bots[picking.who].deck;
-        const shown = decks.filter(deck => !term || (deck.name + ' ' + deck.commander + ' ' + deck.partner + ' ' + deck.owner).toLowerCase().includes(term));
+        const shown = decks.filter(deck => !deck.store).filter(deck => !term || (deck.name + ' ' + deck.commander + ' ' + deck.partner + ' ' + deck.owner).toLowerCase().includes(term));
         let html = '';
         if (picking.who !== 'me' && !term) {
             html += `<button type="button" class="deck-pick ${current ? '' : 'is-on'}" data-deck="">
@@ -432,7 +456,8 @@
         picking = { who };
         document.getElementById('pickTitle').textContent = who === 'me' ? 'Seu deck' : 'Deck de ' + botName(who);
         search.value = '';
-        paintList();
+        const now = byId.get(who === 'me' ? state.deck : state.bots[who].deck);
+        openShelf(now && now.store || !decks.some(deck => !deck.store) ? 'ready' : 'group');
         modal.classList.add('is-open');
         list.scrollTop = 0;
         if (window.matchMedia('(hover: hover)').matches) search.focus();
@@ -467,7 +492,7 @@
             ${group.cards.map(card => { const flag = forBot && card.bot !== 'ok'; return `<li${flag ? ' class="has-why" tabindex="0" role="button" aria-expanded="false"' : ''}><span>${card.qty > 1 ? `<i>${card.qty}x</i>` : ''}${esc(card.name)}</span>${flag && card.bot === 'no' ? '<span class="dl-tag">não joga</span>' : ''}${flag && card.bot === 'part' ? UI.icon('drop-half', 'dl-half') : ''}<span class="dl-cost">${UI.mana(card.cost)}</span>${why(card)}</li>`; }).join('')}
         </ul></section>`).join('');
         return `<div class="dl-head">${image ? `<img src="${esc(image)}" alt="">` : ''}<div><b>${esc(data.name)}</b>
-                <small>${UI.icon('crown', 'icon-sm')} ${esc(names)} &middot; de ${esc(data.owner)}</small>
+                <small>${UI.icon('crown', 'icon-sm')} ${esc(names)} &middot; ${byId.get(data.id) && byId.get(data.id).store ? '' : 'de '}${esc(data.owner)}</small>
                 <small><span class="mana-row">${UI.pips(data.colors)}</span> ${data.total} cartas &middot; custo médio ${String(data.average).replace('.', ',')}</small></div></div>
             ${bot}${groups}
             <div class="dl-foot">${forBot ? `<button type="button" class="btn btn-quiet" id="listSwap">${UI.icon('swap')} Usar outro deck</button>` : ''}<button type="button" class="btn btn-primary" id="listOk">${UI.icon('check')} Fechar</button></div>`;
@@ -501,9 +526,10 @@
     function drawFor(index) {
         const taken = new Set([state.deck].concat(state.bots.map(bot => bot.deck)).filter(Boolean));
         const names = new Set([...taken].map(id => (byId.get(id) || {}).commander));
-        let pool = decks.filter(deck => !taken.has(deck.id) && !names.has(deck.commander));
-        if (!pool.length) pool = decks.filter(deck => !taken.has(deck.id));
-        if (!pool.length) pool = decks;
+        const group = decks.some(deck => !deck.store) ? decks.filter(deck => !deck.store) : decks;
+        let pool = group.filter(deck => !taken.has(deck.id) && !names.has(deck.commander));
+        if (!pool.length) pool = group.filter(deck => !taken.has(deck.id));
+        if (!pool.length) pool = group;
         const deck = pool[Math.floor(Math.random() * pool.length)];
         state.bots[index].deck = deck.id;
         render();

@@ -1,0 +1,5 @@
+{# PRONTOS: as duas prateleiras de decks prontos #}
+<nav class="tabs rd-tabs" aria-label="Decks prontos">
+    <a class="tab {% if tab == 'precon' %}is-active{% endif %}" href="{% url 'ready_decks' %}"{% if tab == 'precon' %} aria-current="page"{% endif %}>{% icon 'crown' %} Commander de loja</a>
+    <a class="tab {% if tab == 'champion' %}is-active{% endif %}" href="{% url 'champions' %}"{% if tab == 'champion' %} aria-current="page"{% endif %}>{% icon 'trophy' %} Campeonatos mundiais</a>
+</nav>

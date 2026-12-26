@@ -32,6 +32,7 @@
 
     .deck-list { display: flex; flex-direction: column; gap: 6px; max-height: 390px; overflow: auto; margin: 0 -8px; padding: 2px 8px; }
     .deck-pick { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 12px 8px 8px; text-align: left; color: var(--bone); background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 12px; cursor: pointer; transition: box-shadow .14s var(--ease), background .14s, transform .14s var(--ease); }
+    .deck-pick[hidden], .deck-list[hidden] { display: none; }
     .deck-pick:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: var(--shadow-0); background: var(--ink-2); }
     .deck-pick img, .deck-pick .deck-pick-noart { width: 76px; height: 54px; border-radius: 8px; border: 2px solid var(--line); object-fit: cover; object-position: 50% 20%; flex: none; background: var(--ink-3); }
     .deck-pick b { display: block; font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; line-height: 1.2; }
@@ -152,7 +153,11 @@
                 <a href="/decks/import/" class="btn btn-quiet btn-sm">{% icon 'upload-simple' %} Importar outro</a>
             </div>
 
-            {% if decks %}
+            {# PRONTOS: os do grupo e os Commander de loja; os de loja so sao buscados quando a aba abre #}
+            <div class="tabs" id="deckShelf" style="margin-bottom: 12px" role="group" aria-label="De onde vem o deck">
+                <button type="button" class="tab{% if decks %} is-active{% endif %}" data-shelf="group">{% icon 'users' %} Do grupo</button>
+                <button type="button" class="tab" data-shelf="ready">{% icon 'archive' %} De loja</button>
+            </div>
             <div class="input-icon" style="margin-bottom: 12px">
                 {% icon 'magnifying-glass' %}
                 <input class="input" type="search" id="deckSearch" placeholder="Filtrar por nome ou comandante" autocomplete="off">
@@ -168,11 +173,9 @@
                     <span class="mana-row">{{ deck.color_identity|pips }}</span>
                     {% icon 'check-circle' 'deck-pick-check icon-lg' %}
                 </button>
-                {% endfor %}
+                {% empty %}<div class="empty">{% icon 'stack' %}<h3>O grupo ainda não tem deck</h3><p>Pegue um pronto na aba De loja.</p></div>{% endfor %}
             </div>
-            {% else %}
-            <div class="empty">{% icon 'stack' %}<h3>Nenhum deck pronto</h3><p>Importe um deck para poder sentar à mesa.</p></div>
-            {% endif %}
+            <div class="deck-list" id="readyList" hidden></div>
 
             <form method="post" id="deckForm" hidden>
                 {% csrf_token %}
@@ -353,10 +356,7 @@ function render() {
     const mine = me();
     const isReady = !!(mine && mine.is_ready);
     const deckId = mine ? mine.deck_id : null;
-    document.querySelectorAll('.deck-pick').forEach(btn => {
-        btn.classList.toggle('is-on', btn.dataset.deckId === deckId);
-        btn.disabled = isReady;
-    });
+    markDeck();
 
     const btn = document.getElementById('readyBtn');
     btn.disabled = !deckId;
@@ -475,6 +475,14 @@ document.getElementById('kindSwitch')?.addEventListener('change', async (event) 
     renderKind(currentState.kind);
 });
 
+function markDeck() {
+    const mine = me();
+    document.querySelectorAll('.deck-pick').forEach(btn => {
+        btn.classList.toggle('is-on', !!mine && btn.dataset.deckId === mine.deck_id);
+        btn.disabled = !!(mine && mine.is_ready);
+    });
+}
+
 function selectDeck(deckId) {
     const mine = me();
     if (!deckId || (mine && mine.is_ready)) return;
@@ -523,15 +531,42 @@ function addChatMsg(sender, message, senderId) {
     box.scrollTop = box.scrollHeight;
 }
 
-document.getElementById('deckList')?.addEventListener('click', (event) => {
+for (const id of ['deckList', 'readyList']) document.getElementById(id).addEventListener('click', (event) => {
     const btn = event.target.closest('.deck-pick');
     if (btn && !btn.disabled) selectDeck(btn.dataset.deckId);
 });
 
-document.getElementById('deckSearch')?.addEventListener('input', (event) => {
-    const term = event.target.value.trim().toLowerCase();
+// PRONTOS: aba "De loja". A lista vem uma vez so, no primeiro toque
+const readyList = document.getElementById('readyList');
+let readyLoad = null;
+function loadReady() {
+    readyList.innerHTML = '<p class="muted">Abrindo os decks de loja</p>';
+    return fetch('/decks/prontos/lista/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => r.json()).then(data => {
+        readyList.innerHTML = data.decks.map(d => {
+            const names = d.commander + (d.partner ? ' + ' + d.partner : '');
+            return `<button type="button" class="deck-pick" data-deck-id="${escapeHtml(d.id)}" data-search="${escapeHtml((d.name + ' ' + names + ' ' + d.owner).toLowerCase())}">
+                ${d.image ? `<img src="${escapeHtml(UI.art(d.image))}" alt="" loading="lazy">` : '<span class="deck-pick-noart"></span>'}
+                <span class="grow"><b class="truncate">${escapeHtml(d.name)}</b><small class="truncate" style="display: block">${escapeHtml(names)} &middot; ${escapeHtml(d.owner)}</small></span>
+                <span class="mana-row">${UI.pips(d.colors)}</span>${UI.icon('check-circle', 'deck-pick-check icon-lg')}</button>`;
+        }).join('') || '<p class="muted">Os decks de loja ainda não foram carregados.</p>';
+        markDeck();
+        filterDecks();
+    }).catch(() => { readyLoad = null; readyList.innerHTML = '<p class="muted">Não deu para abrir os decks de loja. Toque na aba de novo.</p>'; });
+}
+function openShelf(which) {
+    document.querySelectorAll('#deckShelf .tab').forEach(tab => { const on = tab.dataset.shelf === which; tab.classList.toggle('is-active', on); tab.setAttribute('aria-pressed', on); });
+    document.getElementById('deckList').hidden = which !== 'group';
+    readyList.hidden = which !== 'ready';
+    if (which === 'ready' && !readyLoad) readyLoad = loadReady();
+}
+document.getElementById('deckShelf').addEventListener('click', (event) => { const tab = event.target.closest('.tab'); if (tab) openShelf(tab.dataset.shelf); });
+openShelf({% if decks and not picked_ready %}'group'{% else %}'ready'{% endif %});
+
+function filterDecks() {
+    const term = document.getElementById('deckSearch').value.trim().toLowerCase();
     document.querySelectorAll('.deck-pick').forEach(btn => { btn.hidden = !!term && !btn.dataset.search.includes(term); });
-});
+}
+document.getElementById('deckSearch').addEventListener('input', filterDecks);
 
 document.getElementById('readyForm').addEventListener('submit', (event) => {
     if (!wsConnected) return;
