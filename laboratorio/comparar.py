@@ -209,7 +209,8 @@ def _swap(experiment, plan, games, final):
         elif row['flat']:
             say = 'flat', 'Tanto faz: as duas listas jogam praticamente igual.'
         else:
-            say = 'flat', ('Não dá para concluir: a diferença de %s pontos ainda cabe na sorte.' % row['text']) if row['text'] != '0' else (
+            say = 'flat', ('Não dá para concluir: em %d mesas, %s ganhou %d e %s ganhou %d, e isso cabe na sorte. Trocar as cartas não mostrou ganho.' % (
+                blocks, 'a lista de agora', arms[0]['wins'], 'a outra' if version else 'a nova', arms[1]['wins'])) if row['text'] != '0' else (
                 'Não dá para concluir: deu empate, e com estas partidas ainda pode haver diferença para um dos lados.')
     else:
         if better:

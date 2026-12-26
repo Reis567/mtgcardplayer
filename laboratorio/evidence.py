@@ -29,6 +29,7 @@ from .models import Experiment, ExperimentGame
 from .planos import SEATS
 
 ENOUGH = 15            # partidas com vencedor
+TRIED = 30             # mesas jogadas com as duas listas para uma troca contar como testada
 MOST_GAMES = 600       # as mais novas: o bastante para a conta, sem pesar na pagina
 
 
@@ -111,3 +112,38 @@ def for_deck(deck):
 
 def _fact():
     return {'seen': 0, 'wins': 0, 'missed': 0, 'wins_missed': 0, 'played': 0, 'stuck': 0, 'bot': 'full', 'verdict': '', 'p': 1.0}
+
+
+def tried_swaps(deck):
+    """As trocas que o Laboratorio ja jogou com este comandante e este dono, do teste mais novo para o mais velho.
+
+    [{'out': nomes que sairam, 'into': nomes que entraram, 'wins', 'wins_before', 'tables', 'better': provou ganho?, 'id', 'at'}]
+    Lista a mesma troca nos dois sentidos quando o teste comparou duas versoes: nao se sabe qual a pessoa chama de nova.
+    """
+    from cards.models import Card
+    from .planos import plan_for
+    out = []
+    tests = Experiment.objects.filter(deck__owner=deck.owner_id, deck__commander=deck.commander_id, kind='swap').exclude(
+        status__in=('queued', 'running')).order_by('-created_at')[:12]
+    for test in tests:
+        entry = test.lists['deck']
+        slots = [pk for pk, quantity in entry['cards'] for _ in range(quantity)]
+        results = {}
+        for arm, block, result in test.games.values_list('arm', 'block', 'result'):
+            results.setdefault(block, {})[arm] = result
+        verdicts = None
+        for number, arm in enumerate(test.plan.get('arms') or ()):
+            swap = {int(place): card for place, card in (arm.get('swap') or {}).items() if card}
+            both = [row for row in results.values() if 0 in row and number in row]
+            if not number or not swap or len(both) < TRIED:
+                continue
+            verdicts = verdicts or plan_for(test).verdicts()
+            before, after = [sum(row[side] == ExperimentGame.WIN for row in both) for side in (0, number)]
+            verdict = (verdicts.get(number) if isinstance(verdicts, dict) else verdicts[number]) or {}
+            names = dict(Card.objects.filter(pk__in=set(swap.values()) | {slots[place] for place in swap}).values_list('pk', 'name'))
+            gone, came = {names.get(slots[place]) for place in swap}, {names.get(card) for card in swap.values()}
+            made = {'tables': len(both), 'id': test.pk, 'at': test.created_at}
+            out.append({**made, 'out': gone, 'into': came, 'wins': after, 'wins_before': before, 'better': verdict.get('verdict') == 'above'})
+            if test.plan.get('version'):
+                out.append({**made, 'out': came, 'into': gone, 'wins': before, 'wins_before': after, 'better': verdict.get('verdict') == 'below'})
+    return out

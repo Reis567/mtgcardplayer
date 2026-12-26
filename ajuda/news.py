@@ -16,6 +16,7 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
+        (CORRIGIDO, 'Melhorar o deck só chama de melhoria a troca com ganho previsto. As outras viram apostas, à parte. E o que já foi testado sem ganhar mais não volta como melhoria.', '/medico/'),
         (NOVO, 'Bots fecham combo nas partidas do Laboratório: usam os combos conhecidos do deck, buscam a peça que falta e não atacam com ela.', '/laboratorio/'),
         (MELHOR, 'A página de um teste de troca começa pelo placar: vitórias de cada lista, o normal da mesa e quantos combos cada uma tem. As cartas que mudam aparecem grandes.', '/laboratorio/'),
         (NOVO, 'Melhorar o deck: o app diz o que mudaria, em ordem, e você marca o que quiser. Aplique, gere uma cópia ou teste antes.', '/medico/'),

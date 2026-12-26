@@ -9,6 +9,8 @@ o que o Laboratorio mostrou, o foco pedido (um motivo das derrotas) e os decks d
 """
 from collections import Counter
 
+from django.utils.timezone import localtime
+
 from cards import deckbuild, deckplan, leitura, played
 from cards import synergy as S
 from cards.models import Card
@@ -26,6 +28,7 @@ FOCUS_LABELS = {
 KINDS = {'creature': 'criaturas', 'artifact': 'artefatos', 'enchantment': 'encantamentos', 'graveyard': 'cemitério'}
 GAIN_MIN = -0.35          # abaixo de SURE a troca e uma aposta: quase empate, so vale testando
 SURE = 0.04
+LESS_USED = 0.05         # entra uma carta bem menos jogada com o comandante, e nada concreto pede por ela: tambem e aposta
 CHEAP = 0.25            # carta quase de graca conta como isto na ordem por preco
 
 
@@ -52,14 +55,26 @@ def read_group(decks):
 class Proposal:
     """Uma mudanca: sai uma, entra outra."""
 
-    def __init__(self, out, card, record, gain, reason, against):
+    def __init__(self, out, card, record, gain, reason, against, bet=False):
+        self.bet = bet or gain < SURE                 # aposta: nunca entra no pacote de melhorias, so quem marcar uma a uma
         self.out, self.card, self.record, self.gain, self.reason, self.against = out, card, record, gain, reason, against
+        self.test = None
         self.price = record[S.R_PRICE]
         self.value = gain / max(self.price if self.price is not None else 5.0, CHEAP)
 
+    def learn(self, tried):
+        """O teste mais novo que ja jogou esta troca manda mais do que a previsao."""
+        test = next((test for test in tried if self.out.card.name in test['out'] and self.card.name in test['into']), None)
+        if test is None:
+            return
+        self.bet, self.test = not test['better'], test
+        self.gain = max(self.gain, SURE) if test['better'] else self.gain
+        self.reason = '%s no teste de %s: a lista com ela ganhou %d de %d mesas, e a sem ela, %d. %s' % (
+            'Ganhou mais' if test['better'] else 'Não mostrou ganho', localtime(test['at']).strftime('%d/%m'), test['wins'], test['tables'], test['wins_before'], self.reason)
+
     @property
     def level(self):
-        return 'grande' if self.gain >= 0.55 else 'média' if self.gain >= 0.25 else 'pequena' if self.gain >= SURE else 'aposta'
+        return 'aposta' if self.bet else 'grande' if self.gain >= 0.55 else 'média' if self.gain >= 0.25 else 'pequena'
 
     @property
     def bars(self):
@@ -69,13 +84,14 @@ class Proposal:
         short = lambda card: card.name.split(' // ')[0]
         image = lambda card: card.image_normal or card.image_small or ''
         return {'number': number, 'out': {'id': self.out.card.id, 'name': short(self.out.card), 'image': image(self.out.card), 'key': self.out.key},
-                'in': {'id': self.card.id, 'name': short(self.card), 'image': image(self.card)}, 'reason': self.reason, 'against': self.against,
+                'in': {'id': self.card.id, 'name': short(self.card), 'image': image(self.card)}, 'reason': self.reason, 'against': self.against, 'test': str(self.test['id']) if self.test else '',
                 'level': self.level, 'bars': self.bars, 'price': money(self.price) or 'sem preço', 'price_value': self.price,
                 'gain': round(self.gain, 3), 'value': round(self.value, 3)}
 
 
 class Oficina:
-    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=()):
+    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=()):
+        self.tried = tried                            # laboratorio.evidence.tried_swaps: o que ja foi para o teste
         self.lista, self.plan = lista, lista.plan
         self.pieces = {str(key) for key in pieces}
         self.lab = (lab or {}).get('cards') or {}
@@ -126,7 +142,8 @@ class Oficina:
             if missing > 0:
                 value += 0.35
                 why.append('faltava %s: o deck tem %d e o piso é %d' % (ROLE_WORDS[role], self.roles[role], self.floors[role]))
-        if self.builder.wins(record) and self.wins < deckbuild.WIN_FLOOR:
+        # Quem tem combo completo ja sabe vencer: nao troca carta boa por mais uma forma de vencer
+        if self.builder.wins(record) and self.wins < deckbuild.WIN_FLOOR and not self.pieces:
             value += 0.3
             why.append('é mais uma forma de vencer: o deck tem %d' % self.wins)
         if cmc <= 2 and self.early < deckplan.EARLY_MIN:
@@ -223,9 +240,19 @@ class Oficina:
                 break
             incoming = [row for row in incoming if row[0] is not item]
             cuts.remove(leave)
-            made.append(Proposal(leave, card, item['record'], gain, self.words(item, leave, why, against_out), against))
+            made.append(Proposal(leave, card, item['record'], gain, self.words(item, leave, why, against_out), against,
+                                 not (why or against or self.drags(leave)) and self.less_used(item, leave)))
             self._apply(item, leave)
-        return sorted(made, key=lambda row: -row.gain)
+        for row in made:
+            row.learn(self.tried)
+        return sorted(made, key=lambda row: (row.bet, -row.gain))
+
+    def drags(self, leave):
+        return (self.lab.get(leave.name) or {}).get('verdict') == 'below'
+
+    def less_used(self, item, leave):
+        """Entra uma carta bem menos jogada com este comandante do que a que sai."""
+        return self.plan.source == 'usage' and (leave.use or 0) - (self.use.get(item['record'][S.R_ID]) or 0) >= LESS_USED
 
     def _over(self, item):
         roles = self.plan.roles_of(item['record'])

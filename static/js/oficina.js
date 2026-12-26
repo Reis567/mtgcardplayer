@@ -36,8 +36,9 @@
     function pairs(list) { return list.map(function (row) { return [row.out.id, row.in.id]; }); }
     function plural(count, one, many) { return count + ' ' + (count === 1 ? one : many); }
     function money(value) { return 'US$ ' + value.toFixed(2).replace('.', ','); }
-    /* Sem nada marcado, o teste usa a lista inteira, na ordem */
-    function forTest() { var list = picked(); return list.length ? list : data.rows; }
+    /* Sem nada marcado, o teste usa as que ajudam, na ordem. As apostas so entram quando nao ha outra coisa */
+    var sure = data.rows.filter(function (row) { return row.level !== 'aposta'; });
+    function forTest() { var list = picked(); return list.length ? list : sure.length ? sure : data.rows; }
 
     function draw() {
         var list = picked(), total = list.reduce(function (sum, row) { return sum + (row.price_value || 0); }, 0);

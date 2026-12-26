@@ -15,6 +15,7 @@ from decks.versions import main_part
 from decks.views import json_body, need_player
 from laboratorio import forma, jobs, report
 from laboratorio import service as lab
+from laboratorio.evidence import tried_swaps
 from laboratorio.lists import snapshot, usable_decks
 from laboratorio.models import Experiment
 
@@ -68,9 +69,9 @@ class WorkshopView(View):
             if meta:
                 uses = oficina.read_group([row for row in group if row.is_picked])
             stuck = [row['name'] for row in form['stuck']]
-            proposals = oficina.Oficina(lista, deck_combos(deck)[2], lab_facts_now, focus, uses, budget, stuck).write()
+            proposals = oficina.Oficina(lista, deck_combos(deck)[2], lab_facts_now, focus, uses, budget, stuck, tried_swaps(deck)).write()
             if order == 'preco':
-                proposals.sort(key=lambda row: -row.value)
+                proposals.sort(key=lambda row: (row.bet, -row.value))
             rows = [row.row(number) for number, row in enumerate(proposals, 1)]
         in_deck = {str(item.card.id): item for item in lista.items}
         swap_for = {row['out']['id']: row['number'] for row in rows}
@@ -83,7 +84,7 @@ class WorkshopView(View):
         priced = [row['price_value'] for row in rows if row['price_value'] is not None]
         return render(request, 'medico/oficina.html', {
             'player': player, 'deck': deck, 'lista': lista, 'leaders': lista.leaders, 'mine': mine, 'small': small, 'pending': lista.pending,
-            'rows': rows, 'bets': sum(row['level'] == 'aposta' for row in rows), 'form': form, 'lab': lab_view(lab_facts_now, {item.name: item for item in lista.items}),
+            'rows': rows, 'sure': sum(row['level'] != 'aposta' for row in rows), 'bets': sum(row['level'] == 'aposta' for row in rows), 'form': form, 'lab': lab_view(lab_facts_now, {item.name: item for item in lista.items}),
             'focus': focus, 'focuses': list(oficina.FOCUS_LABELS.items()), 'budget': budget, 'budgets': [(value, 'Até US$ %d por carta' % value if value else 'Qualquer preço') for value in PRICES],
             'order': order, 'meta': meta, 'group': group, 'uses': [oficina.KINDS[kind] for kind in uses], 'total': sum(priced),
             'usable': usable_decks().filter(pk=deck.pk).exists(), 'worker_alive': jobs.worker_alive(),

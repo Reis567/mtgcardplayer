@@ -36,7 +36,45 @@ class WorkshopTests(DoctorCase):
             self.assertNotIn(row.card.name, have)
             self.assertFalse(set(row.card.color_identity or '') & set('R'))
             self.assertTrue(row.reason)
-        self.assertEqual([row.gain for row in rows], sorted((row.gain for row in rows), reverse=True))
+        self.assertEqual([(row.bet, -row.gain) for row in rows], sorted((row.bet, -row.gain) for row in rows))
+        self.assertTrue(all(row.bet for row in rows if row.gain < oficina.SURE))
+
+    def test_carta_menos_jogada_sem_motivo_e_aposta(self):
+        """CASO 426: o pacote de melhorias trocava carta boa por carta menos usada so para completar 15."""
+        shop = oficina.Oficina(Lista(self.deck))
+        shop.write()
+        worse = [row for row in shop.write() if not row.bet and shop.less_used({'record': row.record}, row.out)]
+        for row in worse:
+            self.assertRegex(row.reason, 'faltava|Faltava|forma de vencer|primeiros turnos|ganhou menos')
+        page = self.workshop()
+        self.assertEqual(page.context['sure'], sum(row['level'] != 'aposta' for row in page.context['rows']))
+        self.assertNotContains(page, 'Todas as %d' % len(page.context['rows']))
+        if page.context['bets']:
+            self.assertContains(page, 'id="ofBets"')
+
+    def test_troca_testada_sem_ganho_nao_volta_como_melhoria(self):
+        from django.utils import timezone
+        from laboratorio.evidence import tried_swaps
+        from laboratorio.models import ExperimentGame
+        first = next(row for row in self.propose() if not row.bet)
+        test = lab.create_swap(self.deck.owner, self.deck, [self.rival], 'duel', 'bom', 'any', 60, [first.out.card.id], [[first.card.id]])
+        for block in range(40):
+            for arm in (0, 1):
+                ExperimentGame.objects.create(experiment=test, number=block * 2 + arm, block=block, arm=arm, seconds=1, data={}, result='win' if (block + arm) % 2 else 'loss')
+        self.assertEqual(tried_swaps(self.deck), [])                      # ainda jogando
+        Experiment.objects.filter(pk=test.pk).update(status='done')
+        tried = tried_swaps(self.deck)
+        self.assertEqual([(row['tables'], row['wins'], row['wins_before'], row['better']) for row in tried], [(40, 20, 20, False)])
+        again = next(row for row in self.propose(tried=tried) if row.out.name == first.out.name)
+        self.assertTrue(again.bet)
+        self.assertIn('Não mostrou ganho no teste', again.reason)
+        self.assertContains(self.workshop(), 'Já testada, sem ganho')
+        good = [{**tried[0], 'better': True, 'at': timezone.now()}]
+        self.assertFalse(next(row for row in self.propose(tried=good) if row.out.name == first.out.name).bet)
+
+    def test_deck_de_combo_nao_troca_por_forma_de_vencer(self):
+        rows = oficina.Oficina(Lista(self.deck), pieces={'uma-peca'}).write()
+        self.assertFalse([row for row in rows if 'forma de vencer' in row.reason])
 
     def test_intocavel_nao_sai_nem_da_proposta_nem_da_receita(self):
         first = self.propose()[0].out

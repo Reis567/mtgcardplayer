@@ -19,7 +19,7 @@
     {% if small %}<section class="panel empty">{% icon 'stack' %}<h3>Ainda falta deck para melhorar</h3><p>São {{ lista.count }} cartas. A Oficina começa com 40.</p></section>{% else %}
 
     <nav class="of-tabs" id="ofTabs" aria-label="Partes da página">
-        <a href="#mudancas">{% icon 'swap' %}<span>Trocas</span><b>{{ rows|length }}</b></a>
+        <a href="#mudancas">{% icon 'swap' %}<span>Trocas</span><b>{{ sure }}</b></a>
         <a href="#testar">{% icon 'flask' %}<span>Testar</span></a>
         <a href="#partidas">{% icon 'heart-break' %}<span>Por que perde</span></a>
         {% if mine %}<a href="#intocaveis">{% icon 'lock' %}<span>Intocáveis</span><b>{{ locked|length }}</b></a>{% endif %}
@@ -38,15 +38,18 @@
         {% if meta %}<p class="md-small" id="ofMeta">{% if uses %}Esses decks usam muito: {{ uses|join:", " }}. Cartas que respondem a isso subiram na ordem.{% else %}Esses decks não têm um ponto em comum que dê para atacar, então a ordem não mudou.{% endif %}</p>{% endif %}
 
         {% if rows %}
-        <div class="of-quick"><span>Marcar de uma vez</span>{% for size in client.steps %}{% if rows|length > size %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ size }}">As {{ size }} primeiras</button>{% endif %}{% endfor %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ rows|length }}">Todas as {{ rows|length }}</button><button type="button" class="btn btn-ghost btn-sm" data-first="0">Limpar</button></div>
+        <div class="of-quick"><span>Marcar de uma vez</span>{% for size in client.steps %}{% if sure > size %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ size }}">As {{ size }} primeiras</button>{% endif %}{% endfor %}{% if sure %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ sure }}">{% if sure == 1 %}A que tem ganho previsto{% else %}As {{ sure }} com ganho previsto{% endif %}</button>{% endif %}<button type="button" class="btn btn-ghost btn-sm" data-first="0">Limpar</button></div>
+        <p class="md-note">A previsão vem de quanto os decks deste comandante usam cada carta. Só o teste confirma.</p>
+        {% if not sure %}<p class="md-note" id="ofNoSure"><b>Não achei troca que melhore este deck com segurança.</b> As de baixo são apostas.</p>{% endif %}
         <ol class="of-list" id="ofList">{% for row in rows %}
+            {% if bets and forloop.counter0 == sure %}<li class="of-bets" id="ofBets"><b>Apostas</b><span>Trocas sem ganho previsto, ou que já foram testadas e não ajudaram. Ficam fora dos testes e das melhorias, a não ser que você marque.</span></li>{% endif %}
             <li class="panel of-row" data-number="{{ row.number }}">
-                <div class="of-top"><b class="of-number">{{ row.number }}</b><span class="of-bars" aria-hidden="true"><i class="{% if row.bars > 0 %}is-on{% endif %}"></i><i class="{% if row.bars > 1 %}is-on{% endif %}"></i><i class="{% if row.bars > 2 %}is-on{% endif %}"></i></span><b>{% if row.level == 'aposta' %}Aposta: só o teste diz{% else %}Ajuda {{ row.level }}{% endif %}</b><span class="of-price">{{ row.price }}</span></div>
+                <div class="of-top"><b class="of-number">{{ row.number }}</b><span class="of-bars" aria-hidden="true"><i class="{% if row.bars > 0 %}is-on{% endif %}"></i><i class="{% if row.bars > 1 %}is-on{% endif %}"></i><i class="{% if row.bars > 2 %}is-on{% endif %}"></i></span><b>{% if row.level == 'aposta' %}{% if row.test %}Já testada, sem ganho{% else %}Aposta: só o teste diz{% endif %}{% else %}Previsão: ajuda {{ row.level }}{% endif %}</b><span class="of-price">{{ row.price }}</span></div>
                 <div class="of-cards">
                     <button type="button" class="of-card is-out" data-compare="{{ row.number }}" aria-label="Comparar de perto: sai {{ row.out.name }}, entra {{ row.in.name }}"><small>{% icon 'minus' 'icon-sm' %} Sai</small>{% if row.out.image %}<img src="{{ row.out.image }}" alt="" loading="lazy" width="488" height="680">{% endif %}<span>{{ row.out.name }}</span></button>
                     <button type="button" class="of-card is-in" data-compare="{{ row.number }}" tabindex="-1" aria-hidden="true"><small>{% icon 'plus' 'icon-sm' %} Entra</small>{% if row.in.image %}<img src="{{ row.in.image }}" alt="" loading="lazy" width="488" height="680">{% endif %}<span>{{ row.in.name }}</span></button>
                 </div>
-                <div class="of-text"><p>{{ row.reason }}</p>{% if row.against %}<p><b>{{ row.against }}</b></p>{% endif %}
+                <div class="of-text"><p>{{ row.reason }}</p>{% if row.against %}<p><b>{{ row.against }}</b></p>{% endif %}{% if row.test %}<p><a href="{% url 'lab_experiment' row.test %}">Ver o teste</a></p>{% endif %}
                     {% if mine %}<button type="button" class="btn btn-ghost btn-sm of-lock" data-lock="{{ row.out.key }}" title="Nenhuma sugestão tira {{ row.out.name }} do deck">{% icon 'lock' 'icon-sm' %} Não tirar esta</button>{% endif %}</div>
                 <label class="of-pick"><input type="checkbox"><span class="when-off">{% icon 'plus' %} Marcar esta troca</span><span class="when-on">{% icon 'check' %} Marcada</span><span class="hide-text">: sai {{ row.out.name }}, entra {{ row.in.name }}</span></label>
             </li>{% endfor %}
