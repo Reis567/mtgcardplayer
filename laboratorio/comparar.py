@@ -384,7 +384,7 @@ def _versions(experiment, plan, games, final):
         rows.append(row)
     ranked = sorted(rows, key=lambda row: (-row['wins'], row['index']))
     better, worse = [row['name'] for row in rows if row['verdict'] == 'above'], [row['name'] for row in rows if row['verdict'] == 'below']
-    first = names[0]
+    first = 'a lista de agora' if names[0] == 'Lista de agora' else names[0]
     if not final:
         say = 'wait', 'Ainda jogando. O placar enche aos poucos, uma mesa por vez.'
     elif better:

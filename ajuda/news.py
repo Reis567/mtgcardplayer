@@ -15,12 +15,17 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
-    ('2026-12-26', 'Ataques que batem, hideaway e bots que fazem mais', (
+    ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
+        (NOVO, 'Melhorar o deck: o app diz o que mudaria, em ordem, e você marca o que quiser. Aplique, gere uma cópia ou teste antes.', '/medico/'),
+        (NOVO, 'Mesão das versões: a sua lista joga na mesma mesa contra ela mesma com 5, 8 e 12 mudanças, e você fica com a que ganhar.', '/medico/'),
+        (NOVO, 'Evolução automática e três caminhos: o app testa trocas em rodadas, ou monta uma versão agressiva, uma de controle e uma de combo do seu comandante.', '/medico/'),
+        (NOVO, 'Por que eu perco: o que se repete nas derrotas do deck, quem o carrega e as cartas que ficam paradas na mão. Tranque as intocáveis e nada as tira.', '/medico/'),
+        (MELHOR, 'Bots jogam muito mais mágicas: a parte que eles não entendiam caiu para menos da metade.', ''),
         (NOVO, 'A carta que ataca voa e bate no jogador ou em quem bloqueou. Dá para desligar em Configurações da mesa, [[Animação de ataque]].', ''),
         (NOVO, 'A tela treme e o celular vibra quando atacam você, e mais forte quando você toma dano. Para desligar: Configurações da mesa, [[Tremer quando me atacam]].', ''),
         (NOVO, 'Hideaway: ao entrar em campo, a carta mostra só a você as do topo para esconder uma. No menu dela dá para ver e jogar a escondida, com a condição já conferida.', ''),
         (MELHOR, 'Bots repetem habilidades enquanto têm mana, passam o equipamento para quem vai atacar, seguem os capítulos das Sagas e usam hideaway.', ''),
-        (MELHOR, 'Montar deck automático: menos cartas que só dão mana e mais formas de vencer.', '/decks/'),
+        (MELHOR, 'Montar deck automático: menos cartas que só dão mana mais formas de vencer e mais compra de cartas.', '/decks/'),
     )),
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
         (NOVO, 'Criar cartas: invente uma carta, ou mude o custo e o texto de uma que existe, e teste na mesa de treino.', '/treino/cartas/'),

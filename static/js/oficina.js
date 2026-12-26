@@ -134,11 +134,17 @@
     if (filters) {
         filters.addEventListener('change', function (event) {
             if (event.target.name === 'grupo') return count();
+            slim();
             filters.submit();
         });
         filters.addEventListener('submit', slim);
     }
-    function slim() { all('select', filters).forEach(function (select) { if (!select.value || select.value === '0' || select.value === 'ajuda') select.disabled = true; }); }
+    /* So o que foi escolhido vai para o endereco. O grupo so importa quando afina contra ele */
+    function slim() {
+        all('select', filters).forEach(function (select) { if (!select.value || select.value === '0' || select.value === 'ajuda') select.disabled = true; });
+        var meta = filters.querySelector('[name=meta]');
+        if (meta && !meta.checked) all('[name=grupo]', filters).forEach(function (box) { box.disabled = true; });
+    }
 
     if (data.pending) (function wait(tries) {
         setTimeout(function () {
@@ -147,7 +153,7 @@
             }).catch(function () { if (tries < 40) wait(tries + 1); });
         }, 2500);
     })(0);
-    window.addEventListener('pageshow', draw);
+    window.addEventListener('pageshow', function () { all('#ofFilters :disabled').forEach(function (field) { field.disabled = false; }); draw(); });
     count();
     draw();
 })();
