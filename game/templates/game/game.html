@@ -2231,6 +2231,7 @@
     <link rel="stylesheet" href="{% asset 'css/portugues.css' %}">
     <script src="{% asset 'js/portugues.js' %}"></script>
     <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/hideaway.css' %}">
     <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
     <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
@@ -3147,7 +3148,7 @@
         const NO_ACK_ACTIONS = new Set(['create_arrows', 'remove_arrow', 'remove_arrows', 'clear_arrows',
                                         'sync_stacks', 'send_emote', 'presence', 'get_state', 'chat']);
         // Olhar cartas so vale na hora: nao e repetido depois de uma queda
-        const NO_RESEND_ACTIONS = new Set(['scry', 'look_top', 'view_library']);
+        const NO_RESEND_ACTIONS = new Set(['scry', 'look_top', 'view_library', 'hideaway_look', 'hideaway_peek']);
         const RESEND_MAX_AGE = 30000;
         const RESEND_MAX_TRIES = 2;
 
@@ -6858,6 +6859,7 @@
             const countLabel = isMultiSelect ? ` (${selectedCards.size})` : '';
 
             if (typeof MG !== 'undefined' && !isMultiSelect) MG.menuItems(card, isMe).forEach(item => items.push(item));   // MAGICA
+            if (typeof HW !== 'undefined' && !isMultiSelect) items.push(...HW.menuItems(card, isMe));   // HIDEAWAY
             // Ver carta option (always single card) - use helper for tokens
             items.push({ label: 'Ver carta', action: `showBattlefieldCardModal();` });
             if (window.Pastas && !isMultiSelect) items.push(...Pastas.menuItem(card.card_id));   // PASTAS
@@ -7604,6 +7606,7 @@
                     items.push({ label: 'Embaralhar no Deck', action: `sendAction('shuffle_into', {object_id: '${cardId}'}); closeZoneViewer(); hideContextMenu();` });
                 }
             } else if (zoneName === 'exile') {
+                if (typeof HW !== 'undefined' && !isMultiSelect) items.push(...HW.exileItems(cardId));   // HIDEAWAY
                 if (isMultiSelect) {
                     items.push({ label: `Mover para Mão${countLabel}`, action: `moveZoneSelectionTo('hand'); hideContextMenu();` });
                     items.push({ label: `Mover para Campo${countLabel}`, action: `moveZoneSelectionTo('battlefield'); hideContextMenu();` });
@@ -10971,7 +10974,7 @@
             { name: 'Persist', category: 'triggered', desc: 'Quando morre sem -1/-1, volta com um marcador -1/-1.', example: 'Criaturas voltam uma vez menores.' },
             { name: 'Undying', category: 'triggered', desc: 'Quando morre sem +1/+1, volta com um marcador +1/+1.', example: 'Criaturas voltam uma vez maiores.' },
             { name: 'Blitz', category: 'mana', desc: 'Custo alternativo: ganha ímpeto, compre ao morrer, sacrifica no fim do turno.', example: 'Ataque rápido com recompensa.' },
-            { name: 'Hideaway', category: 'triggered', desc: 'Entra virado. Ao entrar, olhe 4 cartas do topo, exile uma virada, o resto vai para o fundo.', example: 'Terrenos hideaway guardam surpresas.' },
+            { name: 'Hideaway', category: 'triggered', desc: 'Ao entrar, olhe as cartas do topo, exile uma virada para baixo e ponha o resto no fundo. Cumprida a condição da carta, jogue a escondida sem pagar.', example: 'A mesa abre a escolha sozinha; depois use o menu da carta.' },
             { name: 'Evoke', category: 'mana', desc: 'Custo alternativo. Se pago, sacrifique quando entrar no campo.', example: 'Pague menos por efeito temporário.' },
             { name: 'Champion', category: 'triggered', desc: 'Ao entrar, exile criatura do tipo. Quando sair, ela volta.', example: 'Temporariamente substitui outra criatura.' },
             { name: 'Soulbond', category: 'triggered', desc: 'Pode parear com outra criatura sem par. Ambas ganham habilidade enquanto pareadas.', example: 'Criaturas trabalham em dupla.' },
@@ -12811,7 +12814,8 @@
             function cardSig(card, ctx) {
                 return JSON.stringify([card.id, ctx.zone, ctx.mine, card.name, card.image_normal, card.is_tapped, card.is_transformed,
                     card.is_face_down, card.counters, card.power, card.toughness, watchersOf(card.id),
-                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id], (gameState.resolving || {})[card.id]]);   // BONUS: pt; MAGICA
+                    (gameState.notes || {})[card.id], (gameState.attachments || {})[card.id], (gameState.pt || {})[card.id], (gameState.resolving || {})[card.id],
+                    ((gameState.hideaway || {}).sources || {})[card.id], ((gameState.hideaway || {}).pending || []).some(item => item.source === card.id)]);   // BONUS: pt; MAGICA; HIDEAWAY
             }
 
             function cardHtml(card, ctx) {
@@ -12854,6 +12858,7 @@
                     add('dots-three', 'Mais...', 'more');
                 } else if (ctx.mine && ctx.zone === 'battlefield') {
                     if (typeof MG !== 'undefined' && MG.canResolve(card.id)) add('check', 'Resolver', 'resolve', 'is-main');   // MAGICA
+                    if (typeof HW !== 'undefined') HW.options(card, true).forEach(([icon, , kind, label]) => add(icon, label, 'hw-' + kind, 'hw-act'));   // HIDEAWAY
                     add(card.is_tapped ? 'arrow-counter-clockwise' : 'arrow-clockwise', card.is_tapped ? 'Desvirar' : 'Virar', 'tap', 'is-main');
                     add('skull', 'Cemitério', 'graveyard');
                     add('prohibit', 'Exílio', 'exile');
@@ -13001,6 +13006,7 @@
                 if (!ctx) { closeSheet('card'); return; }
                 if (kind === 'play') { closeSheet('card'); moveCard(id, 'battlefield'); }
                 else if (kind === 'resolve') { closeSheet('card'); MG.resolve(id); }   // MAGICA
+                else if (kind.startsWith('hw-')) { closeSheet('card'); HW.run(kind.slice(3), id); }   // HIDEAWAY
                 else if (kind === 'graveyard' || kind === 'exile' || kind === 'hand' || kind === 'command') { closeSheet('card'); moveCard(id, kind); }
                 else if (kind === 'top' || kind === 'bottom') { closeSheet('card'); sendToLibrary([id], kind); }
                 else if (kind === 'tap') {
@@ -13872,6 +13878,8 @@
     <script src="{% asset 'js/pedidos.js' %}"></script>
     {# MAGICA: o Resolver de instantanea e feitico que esperam no campo #}
     <script src="{% asset 'js/magica.js' %}"></script>
+    {# HIDEAWAY: escolher, ver e jogar a carta escondida #}
+    <script src="{% asset 'js/hideaway.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}

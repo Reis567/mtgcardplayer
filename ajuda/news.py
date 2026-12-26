@@ -15,6 +15,9 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
+    ('2026-12-26', 'Hideaway na mesa', (
+        (NOVO, 'Hideaway: ao entrar em campo, a carta mostra só a você as do topo para esconder uma. No menu dela dá para ver e jogar a escondida, com a condição já conferida.', ''),
+    )),
     ('2026-12-25', 'Draft com torneio, menu Ajuda e páginas novas', (
         (NOVO, 'Criar cartas: invente uma carta, ou mude o custo e o texto de uma que existe, e teste na mesa de treino.', '/treino/cartas/'),
         (NOVO, 'Em que turno isso sai: escolha até quatro cartas do deck, um combo por exemplo, e veja quando elas costumam se juntar, contando os tutores.', '/laboratorio/em-que-turno/'),

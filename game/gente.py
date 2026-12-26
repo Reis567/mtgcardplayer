@@ -103,7 +103,7 @@ def play(kind, obj=None, marks=None):
 
 def mark_of(obj, seat):
     """Uma carta citada por uma jogada (alvo, atacante), como a mesa toda a ve."""
-    if obj.is_face_down and obj.zone == 'battlefield':
+    if obj.is_face_down and obj.zone in ('battlefield', 'exile'):
         return {'id': str(obj.id), 'name': 'carta virada para baixo', 'image': '', 'seat': seat}
     return {'id': str(obj.id), 'name': shown_name(obj), 'image': image_of(obj), 'seat': seat}
 

@@ -85,8 +85,8 @@ TABLE_TITLES = {'monarch': 'o monarca', 'initiative': 'a iniciativa'}
 
 
 def public_name(obj):
-    """Nome que pode ir para o registro: carta virada para baixo no campo nao e identificada."""
-    if obj.is_face_down and obj.zone == 'battlefield':   # PENDENCIAS: ficha tambem vira para baixo
+    """Nome que pode ir para o registro: carta virada para baixo no campo (ou escondida no exilio) nao e identificada."""
+    if obj.is_face_down and obj.zone in ('battlefield', 'exile'):   # PENDENCIAS: ficha tambem vira para baixo
         return 'uma carta virada para baixo'
     return obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
 
@@ -253,6 +253,7 @@ GAME_ACTIONS = frozenset([
     'pt_adjust', 'pt_choice',  # BONUS
     'match_draw', 'match_confirm',  # MESA-LIMITADA
     'resolve_spell',  # MAGICA
+    'hideaway_look', 'hideaway_hide', 'hideaway_ask', 'hideaway_skip', 'hideaway_peek', 'hideaway_play',  # HIDEAWAY
 ])
 
 ARROW_KEYS_TEXT = ('sourceCardId', 'targetType', 'targetId')
@@ -537,6 +538,7 @@ UNDOABLE = {
     'named_counter': 'marcador de jogador', 'declare_attack': 'declarar ataque',  # CONFORTO
     'mana_pool': 'reserva de mana', 'autopay_confirm': 'pagamento (Auto-Pay)',  # AUTOPAY
     'resolve_spell': 'resolver mágica',   # MAGICA
+    'hideaway_play': 'jogar a carta escondida', 'hideaway_skip': 'não esconder carta',   # HIDEAWAY
     'bot_block': 'bloqueio contra o bot', 'bot_attack': 'ataque ao bot', 'bot_bury': 'mover as criaturas mortas',  # BOT
 }
 # Sorteio feito, mao embaralhada, partida encerrada: dali para tras nao se volta
@@ -1077,6 +1079,18 @@ def spells_state(table, objects, cards, seat_of):
     from game import magica
     bots = {to_int(seat, -1, -1, 20) for seat in _as_dict(_as_dict(table.get('bot')).get('seats'))}
     return magica.state(table, objects, cards, seat_of, bots)
+
+
+def hideaway_state(game, table, objects):
+    """HIDEAWAY: quem tem carta escondida, se a condicao esta cumprida e a escolha que espera (game/hideaway.py)."""
+    if not table.get('hideaway'):
+        return {'hideaway': None}
+    from game import hideaway
+    try:
+        return hideaway.state(game, table, objects, {gp.id: gp for gp in game.players.all()})
+    except Exception:
+        log.exception('hideaway: falha ao montar o estado da partida %s', game.id)
+        return {'hideaway': None}
 
 
 def bot_public_state(game, table, players):
@@ -1884,6 +1898,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         try:
             rev = _rev[0]
             game = Game.objects.get(id=self.game_id)
+            if (game.table_state or {}).get('hideaway'):   # HIDEAWAY: a fonte pode ter saido por qualquer caminho
+                from game import hideaway
+                hideaway.settle(game)
+                game.refresh_from_db(fields=['table_state'])
             players = []
             zones_data = {}
             seat_of = {}
@@ -2045,6 +2063,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         art = token_art_of(game.table_state, obj.id)
                         if art:
                             obj_data.update(image_small=art['s'], image_normal=art['n'], is_copy=True, is_art_token=True)
+                    if obj.is_face_down and obj.zone == 'exile':
+                        # HIDEAWAY: o verso para todo mundo; a face so por `hideaway_peek`, para quem controla a fonte
+                        obj_data = {**mask_face_down(obj_data), 'is_face_down': True}
                     zones_data[seat][obj.zone].append(obj_data)
                     if obj.zone == 'battlefield':
                         field_ids.setdefault(seat, set()).add(str(obj.id))
@@ -2152,6 +2173,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **bot_public_state(game, table_now, players),  # BOT
                 **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
                 **spells_state(table_now, objects, cards, seat_of),  # MAGICA
+                **hideaway_state(game, table_now, objects),  # HIDEAWAY
                 **people_state(game, table_now, players),  # GENTE
                 'revanche': rematch_state(game),  # FIM
                 'winner_id': str(game.winner_id) if game.winner_id else None,
@@ -2224,6 +2246,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 finally:
                     bot_close_action(bot_held)   # BOT cerebro
                 self._assistentes_after(action, data, result, assist_held)   # ASSISTENTES
+                if isinstance(result, dict) and result.get('success'):
+                    self._hideaway_after()   # HIDEAWAY
                 done = isinstance(result, dict) and result.get('success')
                 if done and (action in UNDO_BARRIERS or result.get('barrier')):   # MAGICA: resolver embaralhando a biblioteca
                     _undo.pop(game_key, None)
@@ -2250,6 +2274,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 while len(recent) > CIDS_KEPT:
                     recent.pop(next(iter(recent)))
         return result
+
+    def _hideaway_after(self):
+        """HIDEAWAY: a fonte saiu do campo nesta jogada (ficha que some, limpa-mesa...): solta o vinculo ja aqui."""
+        from game import hideaway
+        from game.models import Game
+        game = Game.objects.filter(id=self.game_id).first()
+        if game is not None and (game.table_state or {}).get('hideaway'):
+            hideaway.settle(game)
 
     # Quem chama uma jogada por dentro de outra pode dizer a frase do registro (game/magica.py)
     _said = None
@@ -2402,6 +2434,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if action == 'resolve_spell':   # MAGICA: game/magica.py
                 from game import magica
                 return magica.resolve(self, data, game, game_player)
+            if action.startswith('hideaway_'):   # HIDEAWAY: game/hideaway.py
+                from game import hideaway
+                return hideaway.handle(self, action, data, game, game_player)
 
             if action == 'move_card':
                 obj_id = data.get('object_id')
@@ -2479,10 +2514,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 # Virada para baixo so existe no campo: entra escondida se pedido, sai revelada
                 was_face_down = obj.is_face_down and old_zone == 'battlefield'
+                was_hidden = obj.is_face_down and old_zone == 'exile'   # HIDEAWAY: escondida no exilio
                 if was_face_down and new_zone == 'battlefield':
                     card_name = 'uma carta virada para baixo'
                 enters_face_down = face_down and new_zone == 'battlefield' and old_zone != 'battlefield' and not obj.is_token
                 if new_zone != 'battlefield':
+                    obj.is_face_down = was_hidden and new_zone == 'exile'   # HIDEAWAY: soltar no proprio exilio nao revela
+                elif old_zone != 'battlefield' and not enters_face_down:
                     obj.is_face_down = False
                 elif enters_face_down:
                     obj.is_face_down = True
@@ -2510,11 +2548,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 obj.save()
                 if old_zone == 'battlefield' and new_zone != 'battlefield':
                     release_links(game, obj.id)   # BONUS
+                    if (game.table_state or {}).get('hideaway'):   # HIDEAWAY
+                        from game import hideaway
+                        hideaway.left(game, obj.id)
                 if new_zone == 'battlefield' and (old_zone != 'battlefield' or obj.controller_id != old_controller.id):
                     not_steady(game, obj.id)
                 if new_zone == 'battlefield' and old_zone != 'battlefield' and not enters_face_down:
                     from game import magica   # MAGICA
                     magica.note_entry(game, obj, old_zone)
+                    from game import hideaway   # HIDEAWAY
+                    hideaway.entered(game, obj)
 
                 # GENTE: a frase da jogada (game/gente.py). Carta escondida nunca vai com nome para o registro
                 from game import gente
@@ -2522,7 +2565,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 display_text, played = gente.told_move(
                     game_player.player.nickname, obj, old_zone, new_zone, to_nick=to_nick, face_down=enters_face_down,
                     was_face_down=was_face_down, drew=obj_id == 'library_top', put=bool(data.get('put')))
-                hidden = enters_face_down or was_face_down or {old_zone, new_zone} == {'hand', 'library'}
+                if was_hidden and new_zone in ('hand', 'library', 'exile'):   # HIDEAWAY: continua sem nome
+                    card_name = 'uma carta virada para baixo'
+                    display_text, played = f"{game_player.player.nickname} moveu uma carta escondida do exílio para {gente.TO[new_zone]}", ''
+                hidden = enters_face_down or was_face_down or was_hidden or {old_zone, new_zone} == {'hand', 'library'}
                 if getattr(self, 'is_bot_actor', False) and not hidden:   # a linha clara do bot e outra (engine/bot)
                     display_text = f"{game_player.player.nickname} moveu {card_name} de {old_zone} para {new_zone}"
                 if old_zone == 'library' and new_zone == 'hand':
@@ -2531,7 +2577,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     card_name = 'uma carta da mão'
                 elif enters_face_down:
                     card_name = 'uma carta virada para baixo'
-                shown_play = {} if gente.has_bots(game.table_state) else gente.play('resolve' if self._said else played, obj)
+                shown_play = {} if gente.has_bots(game.table_state) else gente.play((self._said.get('kind') or 'resolve') if self._said else played, obj)
 
                 GameAction.objects.create(
                     game=game,
@@ -3224,6 +3270,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         continue
                     obj.zone = 'library'
                     obj.is_tapped = False
+                    obj.is_face_down = False
                     obj.is_transformed = False
                     obj.controller = obj.owner
                     obj.save()
@@ -3379,6 +3426,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 card_name = obj.card.name if obj.card else 'Unknown'
                 # Carta que vem da mao ou da propria biblioteca nao tem o nome divulgado
                 shown_name = 'uma carta da mão' if old_zone == 'hand' else ('uma carta da biblioteca' if old_zone == 'library' else card_name)
+                if obj.is_face_down and old_zone == 'exile':   # HIDEAWAY
+                    shown_name = 'uma carta virada para baixo'
+                obj.is_face_down = False
 
                 # Shift all library cards down by 1 to make room at position 0
                 library_cards = GameObject.objects.filter(
@@ -3444,6 +3494,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 card_name = obj.card.name if obj.card else 'Unknown'
                 # Carta que vem da mao ou da propria biblioteca nao tem o nome divulgado
                 shown_name = 'uma carta da mão' if old_zone == 'hand' else ('a carta do topo' if old_zone == 'library' else card_name)
+                if obj.is_face_down and old_zone == 'exile':   # HIDEAWAY
+                    shown_name = 'uma carta virada para baixo'
+                obj.is_face_down = False
                 # Get maximum position (bottom of library)
                 max_pos = GameObject.objects.filter(
                     game=game,
@@ -3552,6 +3605,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 card_name = obj.card.name if obj.card else 'Unknown'
                 if old_zone == 'hand':
                     card_name = 'uma carta da mão'
+                elif obj.is_face_down and old_zone == 'exile':   # HIDEAWAY
+                    card_name = 'uma carta virada para baixo'
+                obj.is_face_down = False
 
                 # Move to library
                 obj.zone = 'library'
@@ -3830,6 +3886,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     ).id)
                     for _ in range(count)
                 ]
+                from game import hideaway   # HIDEAWAY: a copia tambem esconde a carta dela
+                if hideaway.amounts(hideaway.text_of(source)):
+                    for entry in GameObject.objects.select_related('card').filter(id__in=created):
+                        hideaway.entered(game, entry)
                 # PENDENCIAS: copia de ficha oficial leva a arte junto
                 source_art = token_art_of(game.table_state, source.id) if copied_card is None else None
                 if source_art:

@@ -1,0 +1,53 @@
+/* HIDEAWAY: a escolha da carta escondida e o selo na carta fonte. Amarelo so no que pede o toque. */
+.hw { position: fixed; inset: 0; z-index: 2580; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .7); }
+.hw-box { box-sizing: border-box; width: fit-content; min-width: min(460px, 100%); max-width: min(1040px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 18px 20px; border: 2px solid #3a3e49; border-radius: 16px; background: #1b1d23; color: #f2f3f5; }
+.hw header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hw h3 { margin: 0; font-size: 1.3rem; }
+.hw button { font: inherit; color: inherit; cursor: pointer; }
+.hw header button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -8px; border: 0; border-radius: 10px; background: none; }
+.hw header button:hover { background: #2b2e37; }
+.hw p { margin: 0; line-height: 1.45; }
+.hw-lead { max-width: 68ch; color: #c8ccd5; font-size: .95rem; }
+.hw-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 16px 0; }
+.hw-cards button { display: flex; flex-direction: column; gap: 6px; width: 176px; padding: 6px; border: 3px solid transparent; border-radius: 14px; background: none; }
+.hw-cards button:hover { background: #2b2e37; }
+.hw-cards button.is-on { border-color: #ffc83d; background: #2b2e37; }
+.hw-cards.n1 button { width: 230px; border-color: transparent; background: none; }
+.hw-cards img, .hw-blank { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 488 / 680; border-radius: 9px; }
+.hw-blank { padding: 10px; overflow: hidden; border: 2px solid #3a3e49; background: #24262d; text-align: left; }
+.hw-blank small { display: block; margin-top: 6px; }
+.hw-cards button > span:last-child { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: .86rem; font-weight: 700; line-height: 1.25; }
+.hw-cards .icon { flex: none; width: 14px; height: 14px; color: #ffc83d; }
+.hw-rule { display: grid; gap: 4px; max-width: 68ch; margin: 0 auto; padding: 12px 14px; border-radius: 12px; background: #24262d; font-size: .92rem; }
+.hw-rule strong { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.hw-rule strong .icon { width: 16px; height: 16px; }
+.hw-rule strong.is-ok { color: #6fd08c; }
+.hw-rule small { color: #c8ccd5; font-size: .88rem; }
+.hw-note { max-width: 68ch; margin: 10px auto 0 !important; color: #b9bdc7; font-size: .86rem; }
+.hw footer { position: sticky; bottom: -18px; display: flex; justify-content: flex-end; gap: 10px; margin: 16px -20px -18px; padding: 12px 20px 16px; background: #1b1d23; }
+.hw footer button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 18px; border: 2px solid #3a3e49; border-radius: 12px; background: #24262d; font-weight: 700; }
+.hw footer button:hover:not(:disabled) { background: #2f323b; }
+.hw footer .is-main { border-color: #ffc83d; background: #ffc83d; color: #111216; }
+.hw footer .is-main:hover:not(:disabled) { background: #ffd669; }
+.hw footer button:disabled { opacity: .45; cursor: default; }
+.hw footer .icon { width: 17px; height: 17px; }
+.hw :focus-visible { outline: 3px solid #ffc83d; outline-offset: 2px; }
+.hw-tag { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 22px; padding: 2px 3px; border: 0; border-radius: 0 0 6px 6px; background: rgba(16, 17, 20, .94); color: #f2f3f5; font: 700 .68rem/1 var(--font-body, inherit); }
+button.hw-tag { cursor: pointer; }
+span.hw-tag { pointer-events: none; }
+.hw-tag .icon { flex: none; width: 12px; height: 12px; }
+.hw-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-tag.is-on { border-top: 2px solid #050506; background: #ffc83d; color: #111216; }
+.hw-tag.is-up { bottom: 24px; border-radius: 0; }
+.hw-tag.is-tiny span { display: none; }
+.hw-tag.is-tiny .icon { width: 15px; height: 15px; }
+body .tq-acts button.hw-act span { overflow: visible; white-space: normal; line-height: 1.1; text-align: center; }
+@media (max-width: 640px) {
+    .hw { padding: 6px; }
+    .hw-box { width: 100%; max-height: calc(100dvh - 12px); padding: 12px 12px 14px; }
+    .hw-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+    .hw-cards button { width: auto; }
+    .hw-cards.n1 { display: flex; }
+    .hw footer { bottom: -14px; margin: 12px -12px -14px; padding: 10px 12px 12px; }
+    .hw footer button { flex: 1; padding: 0 10px; }
+}

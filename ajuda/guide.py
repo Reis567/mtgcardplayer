@@ -80,6 +80,8 @@ def static_sections():
                     'Rhystic Study e parecidas perguntam se você paga: responda [[Paguei]] ou [[Pode]]. '
                     'O alto-falante riscado para de perguntar sobre aquela carta.',
                     'Resolver: instantânea e feitiço ficam marcados no campo; toque em [[Resolver]] e a carta vai para o lugar certo.',
+                    'Hideaway (Mosswort Bridge, Fight Rigging): ao entrar, escolha a carta que fica escondida. Depois, no menu da carta, '
+                    'use [[Ver a carta escondida]] ou jogue-a sem pagar; a mesa diz se a condição está cumprida.',
                     'Foi atacado? Escolha os bloqueadores, confira a conta e confirme. Se o texto de uma carta muda a conta, use [[Resolver à mão]].',
                     'Ver um campo grande: clique no nome do jogador. ((Esc)) volta.',
                 )),
