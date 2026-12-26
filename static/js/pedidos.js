@@ -989,7 +989,10 @@ const PD = (function () {
             return items;
         }
         const can = canOf(now.id), items = [];
-        if (can.includes('a')) items.push({ label: 'Usar na carta de outro...', icon: 'crosshair', action: `PD.ask({source:'${now.id}'}); hideContextMenu();` });
+        // contra a maquina o assistente ja aplica no bot (AS.contra): aqui so quando ha outra pessoa na mesa
+        const bots = Object.keys(((gameState.bot || {}).seats) || {}).map(Number);
+        const alone = typeof AS !== 'undefined' && AS.on('triggers') && gameState.players.every(player => player.seat_position === mySeat || bots.includes(player.seat_position));
+        if (can.includes('a') && !alone) items.push({ label: 'Usar na carta de outro...', icon: 'crosshair', action: `PD.ask({source:'${now.id}'}); hideContextMenu();` });
         if (can.includes('w') || isSpell(now) && !short) items.push({ label: 'Limpar a mesa...', icon: 'broom', action: `PD.wipe('${now.id}'); hideContextMenu();` });
         return items;
     }

@@ -23,6 +23,7 @@ NEWS = (
         (MELHOR, 'Bots jogam muito mais mágicas: a parte que eles não entendiam caiu para menos da metade.', ''),
         (NOVO, 'A carta que ataca voa e bate no jogador ou em quem bloqueou. Dá para desligar em Configurações da mesa, [[Animação de ataque]].', ''),
         (NOVO, 'A tela treme e o celular vibra quando atacam você, e mais forte quando você toma dano. Para desligar: Configurações da mesa, [[Tremer quando me atacam]].', ''),
+        (NOVO, 'Contra bots, sua carta que exila, destrói ou toma algo avisa na hora (dano de combate também) e você escolhe o alvo. No menu dela: [[Resolver efeito]] e [[Aplicar no bot]].', ''),
         (NOVO, 'Hideaway: ao entrar em campo, a carta mostra só a você as do topo para esconder uma. No menu dela dá para ver e jogar a escondida, com a condição já conferida.', ''),
         (MELHOR, 'Bots repetem habilidades enquanto têm mana, passam o equipamento para quem vai atacar, seguem os capítulos das Sagas e usam hideaway.', ''),
         (MELHOR, 'Montar deck automático: menos cartas que só dão mana mais formas de vencer e mais compra de cartas.', '/decks/'),
