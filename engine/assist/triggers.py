@@ -39,7 +39,7 @@ Acontecimentos que a mesa enxerga (campo `event` de Trigger):
 Sem Django.
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from . import effects as E
@@ -741,12 +741,30 @@ def _same_words(body):
 
 def read_triggers(name, type_line, oracle_text):
     """Gatilhos da face que a mesa sabe acompanhar. Devolve tupla de Trigger."""
-    return tuple(item for item in every_trigger(name, type_line, oracle_text) if not item.level)
+    return tuple(item for item in _every(name, type_line, oracle_text, False) if not item.level)
 
 
-@lru_cache(maxsize=4096)
 def every_trigger(name, type_line, oracle_text):
-    """read_triggers mais os que so existem com a Classe em certo nivel (Trigger.level: quem chama confere)."""
+    """read_triggers mais os que so existem com a Classe em certo nivel (Trigger.level: quem chama confere), lidos para
+    quem joga: o efeito aceita tambem os formatos de effects._WIDE (tomar o controle, exilar o topo do outro...)."""
+    return _every(name, type_line, oracle_text, True)
+
+
+# "defending player" no efeito e quem levou o ataque: so estes acontecimentos sabem quem e
+_ATTACK_EVENTS = (ATTACKS_SELF, ATTACKS, ATTACHED_ATTACKS)
+
+
+def names_defender(trigger):
+    return trigger.event in _ATTACK_EVENTS and 'defending player' in trigger.effect_text.lower()
+
+
+def _known_defender(text):
+    """"Defending player loses 1 life" -> "That player loses 1 life"."""
+    return re.sub(r'\b([Dd])efending player', lambda m: 'That player' if m.group(1) == 'D' else 'that player', text)
+
+
+@lru_cache(maxsize=8192)
+def _every(name, type_line, oracle_text, wide):
     found = []
     if any(kind in _NEVER_ON_FIELD for kind in front_types(type_line)):
         return ()   # magica instantanea ou feitico nao fica no campo: gatilho dela e de outra zona
@@ -783,7 +801,14 @@ def every_trigger(name, type_line, oracle_text):
                        'it_is_card': fields['event'] in _IT_IS_CARD and not fields.get('once'),
                        'just_gone': fields['event'] in (DIES_SELF, GRAVE_SELF),
                        'event_amount': fields['event'] in _HAS_AMOUNT}
-                read = E.read(effect_text, **how)
+                said = effect_text
+                if wide:
+                    if fields['event'] in _ATTACK_EVENTS and 'defending player' in effect_text.lower():
+                        said, how['that_player'] = _known_defender(effect_text), True
+                    if fields['event'] in HIT_EVENTS and not fields.get('once'):
+                        how['event_amount'] = True      # "that much damage", "that many Treasure tokens"
+                    how['that_player'] = int(how['that_player']) | 2
+                read = E.read(said, **how)
                 if names_player and fields.get('scope') != YOU and 'each other player' in effect_text.lower():
                     read = dict(read, effects=[], conditional=False)     # "other" e em relacao a quem fez, nao ao dono da carta
                 if fields['event'] in (DIES_SELF, LEAVES_SELF, GRAVE_SELF):
@@ -792,7 +817,7 @@ def every_trigger(name, type_line, oracle_text):
                                                else effect for effect in read['effects']])
                 if fields['event'] in _GONE and any(E.needs_field(effect) for effect in read['effects']):
                     read = dict(read, effects=[], conditional=False)     # a carta ja nao esta no campo quando dispara
-                modes = E.read_modes(effect_text, [item.text for item in every[place + 1:]], **how)
+                modes = E.read_modes(said, [item.text for item in every[place + 1:]], **how)      # os modos leem "that player" como o efeito
                 found.append(Trigger(
                     index=len(found), line=line.index, text=_REMINDER.sub('', line.raw).strip(), effect_text=effect_text,
                     effects=tuple(read['effects']), conditional=read['conditional'], unpaid=bool(read.get('unpaid')), word=line.word, modes=modes,
@@ -908,7 +933,7 @@ def match(trigger, event, perm):
     return False
 
 
-__all__ = ['every_trigger', 'LEAVES', 'GRAVE', 'CREATED', 'HIT_ME', 'GRAVE_OUT', 'SEARCH', 'LEVELED', 'Trigger', 'Filter', 'read_triggers', 'read_filter', 'match', 'describe_thing', 'PHASE_ORDER',
+__all__ = ['every_trigger', 'names_defender', 'LEAVES', 'GRAVE', 'CREATED', 'HIT_ME', 'GRAVE_OUT', 'SEARCH', 'LEVELED', 'Trigger', 'Filter', 'read_triggers', 'read_filter', 'match', 'describe_thing', 'PHASE_ORDER',
            'PHASE', 'ENTERS_SELF', 'ENTERS', 'CAST', 'DRAW', 'ATTACKS_SELF', 'ATTACKS', 'ATTACKED',
            'ATTACHED_ATTACKS', 'ATTACHED_DIES', 'DIES_SELF', 'DIES', 'LEAVES_SELF', 'GRAVE_SELF', 'GAIN_LIFE',
            'LOSE_LIFE', 'HIT_SELF', 'HIT_ATTACHED', 'HIT', 'HIT_EVENTS', 'CAST_SELF', 'DISCARD', 'COUNTERS_SELF',

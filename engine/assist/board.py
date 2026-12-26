@@ -21,7 +21,7 @@ from . import aims as AIM
 from . import counters as K
 from . import effects as E
 from . import triggers as T
-from .reader import front_types, subtypes
+from .reader import front_types, lines as LINES, subtypes
 from .table import SICK_WARN, TOKEN_WARN, _recent_arrivals, gather
 
 MODULES = ('abilities', 'triggers', 'counters')
@@ -59,10 +59,12 @@ def flags(game_id, fresh=False):
     if saved and not fresh and now - saved[0] < FLAGS_SECONDS:
         return saved[1]
     out = {}
-    for seat, nick, raw, is_bot in GamePlayer.objects.filter(game_id=game_id).values_list(
-            'seat_position', 'player__nickname', 'player__assist', 'player__is_bot'):
+    seated = list(GamePlayer.objects.filter(game_id=game_id).values_list(
+        'seat_position', 'player__nickname', 'player__assist', 'player__is_bot'))
+    with_bots = any(is_bot for _, _, _, is_bot in seated)      # contra a maquina, habilidades e gatilhos ja vem ligados
+    for seat, nick, raw, is_bot in seated:
         # Bot nao tem tela: nunca recebe lembrete, sugestao nem previa, mesmo que o perfil dele diga outra coisa
-        out[seat] = {module: (not is_bot) and is_enabled(raw, module) for module in MODULES}
+        out[seat] = {module: (not is_bot) and is_enabled(raw, module, with_bots) for module in MODULES}
         out[seat]['nick'] = nick
         out[seat]['bot'] = bool(is_bot)
     if len(_flags) > 300:
@@ -304,7 +306,7 @@ def body_of(obj, bonus=None, card=None):
 _SIZE_COUNTER = re.compile(r'([+-]\d)/([+-]\d)')
 
 
-def _aim_warning(effect, obj, info, mine, unknown):
+def _aim_warning(effect, obj, info, mine, unknown, given=()):
     """O que o jogador precisa saber antes de escolher esta carta. '' = nada."""
     if obj.is_face_down:
         return ''
@@ -316,12 +318,15 @@ def _aim_warning(effect, obj, info, mine, unknown):
         if re.fullmatch(r"[A-Za-z' ,\u2014{}0-9-]+", line.strip()) and len(line) < 80:
             words |= {word.strip().lower().split(' ')[0].split('\u2014')[0] for word in line.split(',')}
     counters = obj.counters or {}
+    words |= set(given)       # o que outra carta deu a esta agora (hexproof de um hino, equipamento...)
     if 'shroud' in words:
         said.append('tem manto: não pode ser alvo')
     if not mine and ('hexproof' in words or counters.get('hexproof')):
         said.append('tem resistência a magia: você não pode escolhê-la')
     if not mine and 'ward' in words:
         said.append('tem ward: confira o custo')
+    if not mine and 'protection' in words:
+        said.append('tem proteção: confira de quê')
     if effect.kind == E.DESTROY and ('indestructible' in words or counters.get('indestructible')):
         said.append('é indestrutível: não é destruída')
     if effect.kind == E.DESTROY and counters.get('shield'):
@@ -333,15 +338,29 @@ def _aim_warning(effect, obj, info, mine, unknown):
     return '; '.join(said)
 
 
-def aim_choices(game, game_player, effect, source=None, leaves=False, limit=AIMS_KEPT):
+_AWAY = (E.DESTROY, E.EXILE, E.BOUNCE, E.TAP, E.HIT, E.PLAYER_LOSE, E.CONTROL)      # o que costuma ir na carta do outro
+_SHIELDS = ('hexproof', 'shroud', 'ward', 'protection', 'indestructible')
+
+
+def _shields_now(game):
+    """{id: palavras} das protecoes que cada permanente tem agora, contando o que outras cartas dao."""
+    from engine.bot.view import read_table
+    try:
+        return {str(perm.id): [word for word in _SHIELDS if perm.has(word)] for perm in read_table(game).field if not perm.face_down}
+    except Exception:
+        return {}      # sem a conta, vale o que esta escrito na propria carta
+
+
+def aim_choices(game, game_player, effect, source=None, leaves=False, limit=AIMS_KEPT, ev=None):
     """Cartas que podem ser o alvo de `effect` agora: [{id, name, image, seat, warn}].
 
     source: a permanente de onde vem o efeito ("another" a tira da lista); leaves: ela sai do campo
-    para pagar o custo, entao nao pode ser o alvo."""
+    para pagar o custo, entao nao pode ser o alvo; ev: assento de "that player" (sem ele, serve qualquer oponente)."""
     from game.models import Game, GameObject
-    aim = AIM.read_aim(effect.aim)
+    aim = AIM.read_aim(effect.aim, that=True)
     if aim is None:
         return []
+    given = _shields_now(game) if effect.kind in _AWAY else {}
     found = GameObject.objects.filter(game_id=game.id, zone=aim.zone).select_related('card', 'controller', 'owner')
     if aim.zone == AIM.HAND:
         found = found.filter(owner=game_player)      # a mao dos outros nunca entra numa lista
@@ -355,6 +374,8 @@ def aim_choices(game, game_player, effect, source=None, leaves=False, limit=AIMS
             continue
         holder = obj.controller if aim.zone == AIM.FIELD else obj.owner
         mine = holder.id == game_player.id
+        if aim.side == AIM.THAT and ev is not None and holder.seat_position != ev:
+            continue
         info = face(obj)
         power, toughness = body_of(obj, bonus.get(str(obj.id)))
         # Veiculo tripulado e criatura ate o fim do turno
@@ -371,11 +392,20 @@ def aim_choices(game, game_player, effect, source=None, leaves=False, limit=AIMS
         hidden = obj.is_face_down and not mine
         out.append({'id': str(obj.id), 'name': 'Carta virada para baixo' if hidden else info['name'],
                     'image': '' if hidden else info['image'], 'seat': holder.seat_position,
-                    'warn': _aim_warning(effect, obj, info, mine, unknown)})
+                    'warn': _aim_warning(effect, obj, info, mine, unknown, given.get(str(obj.id), ()))})
     # as que o texto quer costumam ser as dos outros (destruir) ou as minhas (marcador, desvirar)
-    away = effect.kind in (E.DESTROY, E.EXILE, E.BOUNCE, E.TAP, E.HIT, E.PLAYER_LOSE)
+    away = effect.kind in _AWAY
     out.sort(key=lambda item: ((item['seat'] == game_player.seat_position) == away, item['seat']))
     return out[:limit]
+
+
+def power_of(game, obj):
+    """O poder de agora desta permanente (anexos, hinos, marcadores), ou None."""
+    from engine.bot.view import read_table
+    perm = read_table(game).perm(obj.id)
+    if perm is not None:
+        return None if 'power' in perm.unknown else max(0, perm.power)
+    return body_of(obj)[0]
 
 
 def aim_lists(game, game_player, effects, source=None, leaves=False):
@@ -412,6 +442,8 @@ def measure(game, game_player, per, source=None):
             return None
         saved = GameObject.objects.filter(id=source.id, zone='battlefield').values_list('counters', flat=True).first()
         return None if saved is None else int(saved.get(what) or 0)
+    if kind == 'power':
+        return None if source is None else power_of(game, source)
     if kind == 'hand':
         return GameObject.objects.filter(game_id=game.id, owner=game_player, zone='hand').count()
     if kind == 'grave':
@@ -584,7 +616,8 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
     if subject and any(effect.aim == E.THAT_CARD for effect in fixed):
         tag = '%s|%s' % (tag, subject[0])      # um lembrete por carta: "it" nao se junta com a de outra
     names_player = any(effect.who == E.THAT_PLAYER for effect in trigger.effects) or any(
-        effect.who == E.THAT_PLAYER for _, read in trigger.modes for effect in read['effects'])
+        effect.who == E.THAT_PLAYER for _, read in trigger.modes for effect in read['effects']) or any(
+        'that player' in effect.aim for effect in fixed)
     modes = [{'text': said, 'fx': entries(read['effects']), 'cond': read['conditional'],
               'notes': list(read['notes'])} for said, read in trigger.modes]
     ev = extra.pop('ev', None)
@@ -592,11 +625,43 @@ def _trigger_reminder(trigger, seat, turn, obj, info, title, tag, seat_flags, st
         # "that player": o lembrete guarda de quem foi o acontecimento, e nao junta os de jogadores diferentes
         tag = '%s|%s' % (tag, ev)
         extra['ev'] = int(ev)
+    extra['amt'] = int(amount or 0)
+    extra['line'] = trigger.line + 1          # a linha do texto (a partir de 1: zero nao seria guardado)
     return _reminder(
         module, seat, turn, obj.id, info, title, trigger.text, 't%d|%s' % (trigger.index, tag), stable,
         fx=entries(trigger.effects), cond=trigger.conditional, unpaid=trigger.unpaid and not trigger.check, check=trigger.check, host=trigger.needs_host,
         notes=list(trigger.notes), modes=modes,
         prolif='proliferate' in trigger.effect_text.lower(), **extra)
+
+
+MANUAL_TITLE = 'Aberto pelo menu da carta'
+
+
+def manual_reminder(game, obj, line, seat, seat_flags):
+    """O lembrete de uma linha da carta, aberto pelo jogador mesmo que a mesa nao tenha visto o acontecimento.
+
+    "That player" sem acontecimento e um oponente a escolher; o que depende da carta ou da quantidade do acontecimento
+    fica sem efeito pronto (a tela oferece aplicar a mao no que e do bot). None: a linha nao existe."""
+    info = face(obj)
+    row = next((item for item in LINES(info['text'], info['name']) if item.index == line), None)
+    if row is None:
+        return None
+    found = [item for item in T.every_trigger(info['name'], info['type_line'], info['text']) if item.line == line]
+    if not found:
+        _, comma, rest = row.body.partition(', ')
+        said = row.body if row.chapters or not comma else rest
+        got = E.read(said[:1].upper() + said[1:], that_player=2)
+        found = [T.Trigger(index=900 + line, line=line, event=T.ENTERS_SELF, text=row.raw, effect_text=said, effects=tuple(got['effects']),
+                           conditional=got['conditional'], notes=tuple(got['notes']))]
+    trigger = next((item for item in found if item.effects or item.modes), found[0])
+
+    def loose(effects):
+        return tuple(E.replace(effect, who=E.OPPONENT) if effect.who == E.THAT_PLAYER else effect for effect in effects)
+    trigger = T.replace(trigger, effects=loose(trigger.effects),
+                        modes=tuple((said, dict(read, effects=loose(read['effects']))) for said, read in trigger.modes))
+    if any(effect.aim == E.THIS_IN_GRAVE for effect in trigger.effects):
+        trigger = T.replace(trigger, effects=())         # so vale com ela no cemiterio
+    return _trigger_reminder(trigger, seat, game.turn_number, obj, info, MANUAL_TITLE, 'manual', seat_flags)
 
 
 def field(game, seats=None):
@@ -748,6 +813,8 @@ def event_reminders(game, events, seat_flags):
                 tag = kind
                 extra = {'amount': event.get('amount'), 'subject': (event['id'], name or 'essa carta') if event.get('id') else None}
                 happened = who
+                if defender is not None and T.names_defender(trigger):
+                    happened = defender       # "defending player loses 1 life"
                 if trigger.event in T.HIT_EVENTS:
                     # dano de combate a um jogador. Contra o bot o servidor sabe quem conectou (sure);
                     # entre humanos o lembrete nasce no ataque e pergunta se o dano passou
@@ -911,6 +978,10 @@ def drop_old(table, turn, seat=None, modules=None, carry=None):
                 continue
             was = int(item.get('turn') or 0)
             old = was < turn
+            if old and item.get('keep') and not (seat is not None and str(seat) == str(key)):
+                rows.append(dict(item, turn=turn))        # "for as long as it remains exiled": continua valendo
+                changed = True
+                continue
             off = seat is not None and str(seat) == str(key) and item.get('m') in (modules or ())
             if old and not off and carry and was == turn - 1:
                 item = dict(item, turn=turn, late=item.get('late') or carry)
@@ -1110,7 +1181,7 @@ def _combat_events(action, data, ctx, game, game_player, result=None):
             for row in last.get('rows') or []:
                 source = attacked.get(str(row.get('id'))) if isinstance(row, dict) else None
                 if source is not None and int(row.get('to_player') or 0) > 0:
-                    events.append(dict(source, kind='hit', sure=True))
+                    events.append(dict(source, kind='hit', sure=True, amount=int(row['to_player'])))
     for seat, life in GamePlayer.objects.filter(game_id=game.id).values_list('seat_position', 'life'):
         if seat in ctx['lives'] and life > ctx['lives'][seat]:
             events.append({'kind': 'gain_life', 'seat': seat, 'amount': life - ctx['lives'][seat]})
@@ -1261,4 +1332,4 @@ def after(action, data, result, ctx, game, game_player):
 __all__ = ['flags', 'forget_flags', 'any_on', 'face', 'hints', 'abilities_of', 'ability_rows', 'ability_context',
            'counter_rows', 'counter_options', 'phase_reminders', 'event_reminders', 'merge_reminders', 'drop_old',
            'close_reminder', 'close_for_object', 'current_reminders', 'keep_closed', 'shown_reminders', 'before', 'after', 'shown', 'WATCHED', 'MODULES',
-           'count_boosts', 'boosted', 'aim_choices', 'measure', 'pump_targets', 'aim_lists', 'ask_reminder', 'ask_player', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']
+           'manual_reminder', 'power_of', 'count_boosts', 'boosted', 'aim_choices', 'measure', 'pump_targets', 'aim_lists', 'ask_reminder', 'ask_player', 'end_of_turn', 'add_end_of_turn', 'body_of', 'carried_from', 'controlled', 'count_events']

@@ -58,10 +58,10 @@ MODULES = (
         'title': 'Assistente de gatilhos',
         'description': 'Lembra, só para você, os gatilhos das suas permanentes na hora em que disparam. '
                        'Nunca aplica nada sozinho: você marca Feito, Ignorar ou, em efeito simples, Aplicar. '
-                       'Não vê dano, alvo nem bloqueio.',
+                       'Contra bots já vem ligado e vê também o dano de combate.',
         'covers': 'Começo de manutenção, compra, combate e etapa final; entrar no campo; magia conjurada; carta '
                   'comprada; ataque; morte e saída do campo; ganho de vida. Vale para jogadas de qualquer jogador.',
-        'limits': 'Não vê dano, alvo, bloqueio, virar ou desvirar, descarte nem magia conjurada que vai direto para o '
+        'limits': 'Entre pessoas, não vê dano. Não vê alvo, bloqueio, virar ou desvirar, descarte nem magia conjurada que vai direto para o '
                   'cemitério. Condições do texto (“se você controla...”) não são conferidas: o lembrete avisa.',
         'available': True,
     },
@@ -83,15 +83,20 @@ MODULE_KEYS = tuple(module['key'] for module in MODULES)
 AVAILABLE_KEYS = tuple(module['key'] for module in MODULES if module['available'])
 
 
-def clean_assist(raw):
+# Contra a maquina a mesa resolve o efeito da carta de quem joga no que e do bot: estes vem ligados, e quem
+# desligou por conta propria (False gravado) continua desligado. Entre pessoas nada muda.
+WITH_BOTS = ('abilities', 'triggers')
+
+
+def clean_assist(raw, with_bots=False):
     """O que vale da preferencia gravada: so modulos conhecidos, so verdadeiro ou falso."""
     raw = raw if isinstance(raw, dict) else {}
-    return {key: raw.get(key) is True for key in MODULE_KEYS}
+    return {key: raw.get(key) is True or bool(with_bots) and key in WITH_BOTS and raw.get(key) is not False for key in MODULE_KEYS}
 
 
-def is_enabled(raw, key):
+def is_enabled(raw, key, with_bots=False):
     """Modulo ligado para este jogador? Modulo que ainda nao existe nunca esta ligado."""
-    return key in AVAILABLE_KEYS and clean_assist(raw)[key]
+    return key in AVAILABLE_KEYS and clean_assist(raw, with_bots)[key]
 
 
 def set_module(raw, key, value):

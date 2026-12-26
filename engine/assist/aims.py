@@ -19,6 +19,7 @@ GRAVE = 'graveyard'
 HAND = 'hand'            # so a propria mao ("a land card from your hand")
 MINE = 'mine'          # "you control" / "your graveyard"
 OPP = 'opp'            # "an opponent controls" / "an opponent's graveyard"
+THAT = 'that'          # "that player controls": o jogador do acontecimento (so para quem le com that=True)
 ANYONE = ''
 
 _TYPES = {'artifact': 'Artifact', 'creature': 'Creature', 'enchantment': 'Enchantment', 'land': 'Land',
@@ -38,7 +39,7 @@ TARGET = _HEAD + r'(%s(?:(?:, (?:and/or |or |and )?| or | and/or )%s)*)' % (_ITE
 _TARGET = re.compile(TARGET)
 # "target creature card from your graveyard", "target card in a graveyard"
 _CARD = re.compile(_HEAD + r'(?:((?:%s)(?:(?:, (?:or )?| or )(?:%s))*) )?card' % (_ITEM, _ITEM) + _LIMIT
-                   + r" (?:from|in) (your|a|an opponent's) (graveyard|hand)")
+                   + r" (?:from|in) (your|a|an opponent's|that player's) (graveyard|hand)")
 _SPLIT = re.compile(r', (?:and/or |or |and )?| or | and/or ')
 _SPLIT_ADJ = re.compile(r'(?<=[a-z]), (?=(?:non|tapped|untapped))')
 
@@ -68,16 +69,17 @@ def _items(text):
 
 
 @lru_cache(maxsize=2048)
-def read_aim(text):
+def read_aim(text, that=False):
+    """that: quem chama sabe quem e "that player" (gatilho de dano de combate, ataque...)."""
     text = (text or '').strip()
     text = text[:1].lower() + text[1:]
     match = _CARD.fullmatch(text)
     if match:
         up_to, other, what, key, value, way, whose, place = match.groups()
-        if place == 'hand' and whose != 'your':
+        if place == 'hand' and whose != 'your' or whose == "that player's" and not that:
             return None
         items = _items(what) if what else (('card',),)
-        side = {'your': MINE, 'a': ANYONE}.get(whose, OPP)
+        side = {'your': MINE, 'a': ANYONE, "that player's": THAT}.get(whose, OPP)
         limit = (key, int(value), way) if key else ()
         return Aim(HAND if place == 'hand' else GRAVE, side, items, bool(other), bool(up_to), False, limit) if items else None
     match = _TARGET.fullmatch(text)
@@ -87,14 +89,15 @@ def read_aim(text):
     if side and late:
         return None
     side = side or (late or '').strip() or None
-    if side in ('that player controls', 'defending player controls'):
+    theirs = that and side == 'that player controls'
+    if side in ('that player controls', 'defending player controls') and not theirs:
         return None       # de quem? a mesa nao sabe aqui
     items = _items(what)
     if items is None or any(set(item) & {'instant', 'sorcery'} for item in items):
         return None       # magica na pilha nao e permanente
     if any(item[-1] in ('Spell', 'Player', 'Opponent', 'Token') for item in items):
         return None
-    where = ANYONE if side in (None, 'you own') else (MINE if side == 'you control' else OPP)
+    where = THAT if theirs else ANYONE if side in (None, 'you own') else (MINE if side == 'you control' else OPP)
     return Aim(FIELD, where, items, bool(other), bool(up_to), side == 'you own', (key, int(value), way) if key else ())
 
 
@@ -141,7 +144,7 @@ def _word(word, facts):
 
 def fits(aim, facts):
     """A carta serve? (a zona e a propria permanente quem chama confere)."""
-    if aim.side == MINE and not facts['mine'] or aim.side == OPP and facts['mine']:
+    if aim.side == MINE and not facts['mine'] or aim.side in (OPP, THAT) and facts['mine']:
         return False
     if aim.owned and not facts['owned']:
         return False
@@ -179,7 +182,7 @@ def _item_label(item):
 
 def aim_label(text):
     """'criatura de um oponente', 'outra permanente sua', 'criatura do seu cemitério'."""
-    aim = read_aim(text)
+    aim = read_aim(text, that=True)
     if aim is None:
         return 'alvo'
     said = ', '.join(_item_label(item) for item in aim.items)
@@ -190,12 +193,12 @@ def aim_label(text):
         key, value, way = aim.limit
         said += ' com %s %d ou %s' % (_LIMITS[key], value, 'menos' if way == 'less' else 'mais')
     if aim.zone in (GRAVE, HAND):
-        where = 'da sua mão' if aim.zone == HAND else {MINE: 'do seu cemitério', OPP: 'do cemitério de um oponente'}.get(aim.side, 'de um cemitério')
+        where = 'da sua mão' if aim.zone == HAND else {MINE: 'do seu cemitério', OPP: 'do cemitério de um oponente', THAT: 'do cemitério daquele jogador'}.get(aim.side, 'de um cemitério')
         if said != 'carta':
             said = 'carta histórica' if said == 'histórica' else 'carta de ' + said
         return '%s %s%s' % (said, where, ', que não seja esta' if aim.other else '')
-    said += {MINE: ' que você controla', OPP: ' de um oponente'}.get(aim.side, ' da qual você é o dono' if aim.owned else '')
+    said += {MINE: ' que você controla', OPP: ' de um oponente', THAT: ' daquele jogador'}.get(aim.side, ' da qual você é o dono' if aim.owned else '')
     return said + (', que não seja esta' if aim.other else '')
 
 
-__all__ = ['Aim', 'read_aim', 'make_facts', 'fits', 'aim_label', 'TARGET', 'FIELD', 'GRAVE', 'HAND', 'MINE', 'OPP']
+__all__ = ['Aim', 'read_aim', 'make_facts', 'fits', 'aim_label', 'TARGET', 'FIELD', 'GRAVE', 'HAND', 'MINE', 'OPP', 'THAT']

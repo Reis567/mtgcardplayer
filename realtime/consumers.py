@@ -678,6 +678,7 @@ def release_links(game, object_id):
         if child.battlefield_row != row_for(child):
             child.battlefield_row = row_for(child)
             child.save(update_fields=['battlefield_row'])
+    contra.release(game, object_id)   # CONTRA: "ate esta carta sair do campo"
 
 
 def steady_ids(game, active):
@@ -1241,9 +1242,11 @@ def autopay_state(game, table, players):
     saved = dict(PlayerProfile.objects.filter(
         id__in=[player['player_id'] for player in players]).values_list('id', 'assist'))
     seats, pools = {}, {}
+    from engine.assist import board
+    bots = {seat for seat, item in board.flags(game.id).items() if item.get('bot')}
     for player in players:
         seat = str(player['seat_position'])
-        seats[seat] = assist.clean_assist(saved.get(uuid.UUID(player['player_id'])))
+        seats[seat] = assist.clean_assist(saved.get(uuid.UUID(player['player_id'])), bots and player['seat_position'] not in bots)
         pools[seat] = clean_pool(_as_dict(_as_dict(table.get('mana')).get(seat)))
     return {
         'assist': {'modules': assist.public_modules(), 'seats': seats},
@@ -1260,6 +1263,7 @@ def autopay_state(game, table, players):
 #   ability_confirm    paga o custo de uma vez, aplica os efeitos simples que o jogador marcou e registra
 #   reminder_done      fecha um lembrete de gatilho (feito ou ignorado); nao muda a mesa
 #   reminder_apply     aplica o efeito simples de um lembrete (comprar, vida, marcador...)
+#   effect_open        abre o lembrete de uma linha da carta pelo menu, mesmo que a mesa nao tenha visto o acontecimento
 #   reminder_targets   as cartas que podem ser o alvo dos efeitos de um lembrete; nao muda nada
 #   counter_list / counter_apply     sugestoes de marcador da carta, e a que o jogador confirmou
 #   proliferate        mais um marcador de cada tipo no que o jogador marcou
@@ -1267,7 +1271,7 @@ def autopay_state(game, table, players):
 # {assento: [ids fechados]}. Cada assento so recebe os seus (state_for_seat).
 ASSISTENTES_MODULE = {
     'ability_list': 'abilities', 'ability_preview': 'abilities', 'ability_confirm': 'abilities',
-    'reminder_done': None, 'reminder_apply': None, 'reminder_targets': None,
+    'effect_open': 'triggers', 'reminder_done': None, 'reminder_apply': None, 'reminder_targets': None,
     'counter_list': 'counters', 'counter_apply': 'counters', 'proliferate': 'counters',
 }
 ASSISTENTES_ACTIONS = frozenset(ASSISTENTES_MODULE)
@@ -1284,6 +1288,11 @@ from . import pedidos   # noqa: E402
 GAME_ACTIONS = GAME_ACTIONS | frozenset(pedidos.ACTIONS)
 UNDOABLE.update(pedidos.UNDO)
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(pedidos.UNDO)
+# CONTRA: o efeito da carta de quem joga aplicado no que e do bot (realtime/contra.py)
+from . import contra   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | frozenset(contra.ACTIONS)
+UNDOABLE.update(contra.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(contra.UNDO)
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -1296,11 +1305,11 @@ def assistentes_state(game, table, objects, cards, seat_of):
         if not board.any_on(seat_flags):
             return {}
         return {
-            'assist_hints': board.hints(objects, cards, seat_of, seat_flags),
+            'assist_hints': contra.hints(objects, cards, seat_of, seat_flags, board.hints(objects, cards, seat_of, seat_flags)),
             'assist_eot': board.shown_end_of_turn(table, game.turn_number, objects, cards),
             # de todos os assentos aqui; state_for_seat deixa em cada copia so os de quem recebe
             'assist_rem': {
-                str(seat): board.shown_reminders(table, seat, game.turn_number)
+                str(seat): contra.mark(board.shown_reminders(table, seat, game.turn_number), seat_flags)
                 for seat, item in seat_flags.items() if item.get('triggers') or item.get('counters')
             },
         }
@@ -2422,6 +2431,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return self._bonus_action(action, data, game, game_player)
             if action in pedidos.ACTIONS:   # PEDIDOS
                 return pedidos.handle(self, action, data, game, game_player)
+            if action in contra.ACTIONS:   # CONTRA
+                return contra.handle(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from game import gente
@@ -4485,6 +4496,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             return {'success': False, 'private': True, 'code': code, 'error': error, **extra}
 
         if action == 'assist_set':
+            from engine.assist import board
             module = data.get('module')
             if not isinstance(module, str) or module not in assist.MODULE_KEYS:
                 return {'success': False, 'error': 'Módulo desconhecido'}
@@ -4492,7 +4504,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return {'success': False, 'error': 'Esse módulo do assistente ainda não está disponível.'}
             value = data.get('value') is True
             profile = PlayerProfile.objects.select_for_update().get(id=game_player.player_id)
-            before = assist.is_enabled(profile.assist, module)
+            before = assist.is_enabled(profile.assist, module, any(item.get('bot') for item in board.flags(game.id).values()))
             profile.assist = assist.set_module(profile.assist, module, value)
             profile.save(update_fields=['assist'])
             if before != value:
@@ -4719,6 +4731,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     with transaction.atomic():
                         self._assistentes_toggled(result['module'])
                 return
+            if action in board.TURN_ACTIONS:
+                contra.turn_over(self.game_id)   # CONTRA: o que era "ate o fim do turno"
             if held is None:
                 return
             with transaction.atomic():
@@ -4781,7 +4795,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         seat_key = str(seat)
         nick = game_player.player.nickname
         req = to_int(data.get('req'), 0, 0, 10 ** 9)
-        enabled = assist.clean_assist(game_player.player.assist)
+        seat_flags = board.flags(game.id)
+        with_bots = any(item.get('bot') for item in seat_flags.values())
+        enabled = assist.clean_assist(game_player.player.assist, with_bots)
 
         def log_line(kind, text, extra=None):
             GameAction.objects.create(
@@ -4913,13 +4929,16 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             """Efeito em uma carta escolhida ('target' = id). Carta de outro jogador so ele mexe: vira pedido."""
             read = assist_effects.Effect.from_dict(effect)
             chosen = GameObject.objects.select_related('card', 'controller__player', 'owner__player').filter(
-                id=effect['target'], game=game, zone__in=('battlefield', 'graveyard', 'hand')).first()
-            if read is None or chosen is None or chosen.zone == 'hand' and (
+                id=effect['target'], game=game, zone__in=('battlefield', 'graveyard', 'hand', 'exile')).first()
+            if read is None or chosen is None or (chosen.zone == 'exile') != (read.kind == assist_effects.PLAY_EXILED) or chosen.zone == 'hand' and (
                     read.kind != assist_effects.PUT or chosen.owner_id != game_player.id):
                 raise AutopayAbort('target')
             name = public_name(chosen)
             object_id = str(chosen.id)
             kind = read.kind
+            if kind == assist_effects.PLAY_EXILED:
+                step('move_card', {'object_id': object_id, 'zone': 'battlefield', 'target_seat': seat})
+                return
             if kind == assist_effects.COUNTER_ON:
                 change_counter(chosen, read.counter, delta=read.amount)
                 return
@@ -4941,7 +4960,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     now = bonus_perm(game.id, object_id)   # BONUS: a resistencia de agora, com anexos e hinos
                     toughness = now.toughness if now is not None and not now.unknown else None
                     if toughness is not None and entry.get('dmg', 0) >= toughness:
-                        told.append(f"{name} levou dano letal ({entry['dmg']} de {toughness})")
+                        from engine.bot.seats import is_bot_gp
+                        if is_bot_gp(chosen.controller_id) and not now.has('indestructible'):
+                            # carta de bot: nao ha a quem avisar, ela morre agora
+                            home = chosen.is_commander and not game.is_limited and is_bot_gp(chosen.owner_id)
+                            step('move_card', {'object_id': object_id, 'zone': 'command' if home else 'graveyard'})
+                            told.append(f"{name} levou dano letal e morreu")
+                        else:
+                            told.append(f"{name} levou dano letal ({entry['dmg']} de {toughness})")
                 return
             if kind == assist_effects.PUMP:
                 pump(read, [chosen], source_name)
@@ -4962,13 +4988,20 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             if not can_touch(chosen, game_player):
                 holder = chosen.owner if chosen.zone == 'graveyard' else chosen.controller
                 said = assist_effects.describe_on(read, name)
-                if board.flags(game.id).get(holder.seat_position, {}).get('triggers'):
+                if kind != assist_effects.CONTROL and board.flags(game.id).get(holder.seat_position, {}).get('triggers'):
                     ask = board.ask_reminder(game, holder.seat_position, nick, chosen, said, read, source_name)
                     update_table(self.game_id, lambda saved: board.merge_reminders(saved, [ask], game.turn_number))
                     told.append(f"pedido enviado a {holder.player.nickname}: {said}")
                 else:
                     told.append(f"{holder.player.nickname} precisa resolver à mão: {said}")
                 log_line('manual', f"{nick} escolheu {name}, de {holder.player.nickname}: {said}", {'assist': True, 'card': name})
+                return
+            if kind == assist_effects.CONTROL:
+                was = chosen.controller.seat_position
+                step('move_card', {'object_id': object_id, 'zone': 'battlefield', 'target_seat': seat})
+                if read.word and was != seat:
+                    contra.hold(game, source.id if source is not None else object_id, object_id, 'eot' if read.word == 'eot' else 'control', was)
+                    told.append(f"{name} volta para quem controlava {'no fim do turno' if read.word == 'eot' else 'quando esta carta sair do campo'}")
                 return
             if kind in (assist_effects.TAP, assist_effects.UNTAP):
                 wanted = kind == assist_effects.TAP
@@ -4999,6 +5032,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 else:
                     told.append(f"{name} é comandante: o dono pode levá-lo para a zona de comando")
             step('move_card', {'object_id': object_id, 'zone': zone})
+            if zone == 'exile' and read.word == 'until' and source is not None and not chosen.is_token and with_bots:
+                contra.hold(game, source.id, object_id, 'exile', chosen.controller.seat_position)
+                told.append(f"{name} volta quando {source_name} sair do campo")
 
         def people(read, target, source_name, source):
             """Cada jogador, ou o escolhido, faz a parte dele. Eu e o bot na hora; outro humano recebe o pedido."""
@@ -5019,12 +5055,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     gone = GameObject.objects.filter(game=game, owner=holder, zone='graveyard').update(zone='exile')
                     log_line('zone_change', f"{nick} exilou o cemitério de {who} ({gone} carta{'' if gone == 1 else 's'}): {source_name}",
                              {'from': 'graveyard', 'to': 'exile', 'assist': True})
-                elif each == seat and read.word in ('draw', 'mill'):
+                elif each == seat and read.word in ('draw', 'mill', 'exile_top'):
                     apply_effect(assist_effects.own_part(read).as_dict(), None, 0, source_name)
-                elif each == seat and read.word == 'discard':
+                elif each == seat and read.word in ('discard', 'discard_random'):
                     told.append(f"agora é com você: descartar {read.amount}")
                 elif holder.player.is_bot:
-                    bot_does(holder, read)
+                    exiled = contra.bot_does(game, holder, read)
+                    if exiled and read.words:
+                        contra.play_reminders(game, seat, source, exiled, 'keep' in read.words)
                 elif read.word == 'sacrifice' and not board.aim_choices(game, holder, assist_effects.own_part(read), limit=1):
                     told.append(f"{'você' if each == seat else who} não tem o que sacrificar")
                 elif each == seat or board.flags(game.id).get(each, {}).get('triggers'):
@@ -5035,32 +5073,6 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     told.append(f"{who} resolve à mão a parte dele")
             if fresh:
                 update_table(self.game_id, lambda saved: board.merge_reminders(saved, fresh, game.turn_number))
-
-        def bot_does(holder, read):
-            """A parte do bot num efeito de "each player": ele escolhe o que descarta ou sacrifica, na hora."""
-            from engine.bot.actor import Actor
-            from engine.bot.brains import brain_for, perm_value
-            from engine.bot.effects import fresh as bot_view
-            hands = Actor(game.id, holder).consumer._assistentes_run
-            if read.word == 'draw':
-                for _ in range(read.amount):
-                    if not hands('draw_card', {}).get('success'):
-                        break
-            elif read.word == 'mill':
-                hands('mill', {'count': read.amount})
-            elif read.word == 'discard':
-                view = bot_view(game.id, holder.seat_position)
-                for card in brain_for(holder.player.bot_level).discards(view, min(read.amount, len(view.hand))):
-                    hands('move_card', {'object_id': str(card.id), 'zone': 'graveyard'})
-            elif read.word == 'sacrifice':
-                for _ in range(read.amount):
-                    view = bot_view(game.id, holder.seat_position)
-                    able = {card['id'] for card in board.aim_choices(game, holder, assist_effects.own_part(read), limit=None)}
-                    mine = [perm for perm in view.field if str(perm.id) in able]
-                    if not mine:
-                        break
-                    least = min(mine, key=perm_value)
-                    hands('move_card', {'object_id': str(least.id), 'zone': 'command' if least.is_commander else 'graveyard'})
 
         def pump(read, objects, source_name):
             """Bonus e palavras-chave ate o fim do turno: uma etiqueta na carta, que vence sozinha na virada."""
@@ -5088,12 +5100,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         def aimed_at(position, effect, read, source, asked):
             """O alvo de um efeito de lembrete: (escolhido ou None, pode ficar sem?)."""
             if effect.get('card'):
-                zone = 'graveyard' if ' graveyard' in read.aim else 'battlefield'
+                zone = 'graveyard' if ' graveyard' in read.aim else 'exile' if read.kind == assist_effects.PLAY_EXILED else 'battlefield'
                 found = GameObject.objects.filter(id=str(effect['card']), game=game, zone=zone, is_token__in=(
                     [False] if zone == 'graveyard' else [False, True])).exists()
                 return (str(effect['card']) if found else None), False
             seats = assist_effects.player_choices(read.who, seat, seats_alive(), asked['ev']) if read.who else []
-            cards = [card['id'] for card in board.aim_choices(game, game_player, read, source)] if read.aim else []
+            cards = [card['id'] for card in board.aim_choices(game, game_player, read, source, ev=asked['ev'])] if read.aim else []
             chosen = asked['targets'].get(str(position))
             if isinstance(chosen, bool) or not isinstance(chosen, (int, str)) or chosen not in seats and chosen not in cards:
                 chosen = seats[0] if len(seats) == 1 and not read.aim else None
@@ -5168,6 +5180,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 chosen = effect.get('target')
                 if not isinstance(chosen, int) or isinstance(chosen, bool):
                     raise AutopayAbort('target')
+                if str(effect.get('word') or '').startswith('half_'):
+                    life = max(0, GamePlayer.objects.get(game=game, seat_position=chosen).life)
+                    amount = (life + (effect['word'] == 'half_up')) // 2
                 sign = 1 if kind == assist_effects.PLAYER_GAIN else -1
                 step('change_life', {'target_seat': chosen, 'delta': sign * abs(amount)})
             elif kind == assist_effects.OPP_LOSE:
@@ -5260,7 +5275,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         def my_reminders():
             table = Game.objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
-            return board.shown_reminders(table, seat, game.turn_number)
+            return contra.mark(board.shown_reminders(table, seat, game.turn_number), board.flags(game.id))
 
         module = ASSISTENTES_MODULE[action]
         if game_player.player.is_bot:
@@ -5402,6 +5417,23 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 'applied': [effect['text'] for effect in chosen], 'told': told}}
 
         # ---------------------------------------------------- lembretes de gatilho e de marcador
+        if action == 'effect_open':
+            obj = my_permanent(data.get('object_id'))
+            line = to_int(data.get('line'), -1, -1, 500)
+            made = board.manual_reminder(game, obj, line, seat, seat_flags) if obj is not None else None
+            if made is None:
+                return refuse('gone', 'Essa carta não está mais no seu campo.')
+
+            def open_line(table):
+                # o mesmo gatilho ja esperando na lista: vale aquele, que sabe de quem foi o acontecimento
+                mine = [item for item in _as_dict(table.get('assist_rem')).get(seat_key) or [] if isinstance(item, dict)
+                        and item.get('obj') == made['obj'] and item.get('line') == made['line'] and item.get('turn') == game.turn_number]
+                if mine:
+                    return mine[-1]['id']
+                board.merge_reminders(table, [made], game.turn_number)
+                return made['id']
+            ident = update_table(self.game_id, open_line)
+            return {'success': True, 'private': True, 'req': req, 'id': ident, 'reminders': my_reminders()}
         if action in ('reminder_done', 'reminder_apply', 'reminder_targets'):
             ident = data.get('id')
             if not isinstance(ident, str) or not _REMINDER_ID_RE.fullmatch(ident):
@@ -5432,11 +5464,12 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 for position, effect in enumerate(reminder.get('fx') or []):
                     read = assist_effects.Effect.from_dict(effect) if isinstance(effect, dict) else None
                     if read is not None and read.picks and not effect.get('card'):
-                        found[str(position)] = board.aim_choices(game, game_player, read, source)
+                        found[str(position)] = board.aim_choices(game, game_player, read, source, ev=reminder.get('ev'))
                 return {'success': True, 'private': True, 'req': req, 'id': ident, 'cards': found}
             skipped = assist_effects.CLIENT_KINDS + assist_effects.HAND_KINDS
             effects = []
             unaimed = False
+            last = None             # a carta escolhida no efeito de antes ("untap that creature")
             broken = False          # o efeito de antes ficou de fora: o "if you do" depois dele tambem fica
             asked = data.get('targets') if isinstance(data.get('targets'), dict) else {}
             for position, effect in enumerate(reminder.get('fx') or []):
@@ -5446,6 +5479,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if read.linked and broken:
                     continue
                 broken = False
+                if read.aim == assist_effects.SAME:
+                    if last is not None:
+                        effects.append(dict(effect, target=last))
+                    continue
                 if read.who or read.picks or effect.get('card'):
                     # efeito em um jogador ou carta: o que a tela escolheu tem de ser um dos possiveis
                     chosen, may_skip = aimed_at(position, effect, read, source, {'targets': asked, 'ev': reminder.get('ev')})
@@ -5456,6 +5493,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     if chosen is None:
                         return refuse('target', 'Essa carta saiu do lugar.' if effect.get('card') else 'Escolha o alvo do efeito.')
                     effect = dict(effect, target=chosen)
+                    last = chosen if isinstance(chosen, str) else last
                 effects.append(effect)
             by_hand = [assist_effects.describe(assist_effects.Effect.from_dict(effect)) for effect in reminder.get('fx') or []
                        if isinstance(effect, dict) and effect.get('kind') in assist_effects.HAND_KINDS]
@@ -5476,6 +5514,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                           assist_effects.SAC_SELF)
             if target is None and (suggestion is not None or any(
                     effect.get('kind') in needs_card or str(effect.get('per') or '').startswith('counter:')
+                    or effect.get('per') == 'power' or effect.get('kind') in (assist_effects.EXILE, assist_effects.CONTROL) and effect.get('word') in ('until', 'while')
                     or effect.get('kind') == assist_effects.ATTACH or effect.get('word') in ('self', 'host')
                     for effect in effects)):
                 return refuse('gone', 'A carta deste lembrete não está mais no seu campo.')

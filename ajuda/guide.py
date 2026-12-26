@@ -350,8 +350,8 @@ def dynamic_sections():
     modules = [module for module in assist.MODULES if module.get('available')]
     assistants = {
         'id': 'assistentes', 'icon': 'magic-wand', 'title': 'Os assistentes de jogo',
-        'intro': 'Ajuda opcional, só para você: o assistente sugere e você confirma. Todos começam desligados '
-                 'e a escolha fica no seu perfil, então vale em qualquer aparelho.',
+        'intro': 'Ajuda opcional, só para você: o assistente sugere e você confirma. Começam desligados, menos '
+                 'Habilidades e Gatilhos nas partidas contra bots, e a escolha fica no seu perfil, então vale em qualquer aparelho.',
         'blocks': [
             block('Como ligar cada um', bullets(
                 'Na mesa, abra as configurações (a engrenagem; no celular, [[Menu da mesa]] e depois [[Configurações]]). '
@@ -373,6 +373,8 @@ def dynamic_sections():
                 'Habilidades: o menu das suas cartas no campo ganha [[Ativar habilidade...]]. Você confere a prévia e usa [[Confirmar e ativar]].',
                 'Gatilhos: um sino na sua área junta os lembretes. Em cada um você escolhe [[Feito]] ou [[Ignorar]]; '
                 'efeito simples ganha o botão de aplicar. Só você vê a lista.',
+                'Contra bots: quando um efeito seu dispara, um aviso na sua área traz [[Resolver]] e [[Depois]]. No menu de qualquer carta sua, '
+                '[[Resolver efeito]] abre cada habilidade, e [[Aplicar no bot]] deixa você escolher o que fazer (exilar, destruir, tomar, triturar...) e em quem.',
                 'Marcadores: as sugestões aparecem na mesma lista do sino e em [[Marcadores sugeridos...]] no menu da carta. '
                 '[[Proliferar...]] abre a escolha do que ganha mais um marcador.',
             )),
