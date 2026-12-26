@@ -31,3 +31,12 @@ class Trava(models.Model):
 def locked_keys(deck):
     row = Trava.objects.filter(deck=deck).first()
     return set(row.keys) if row else set()
+
+
+class Rodada(models.Model):
+    """OFICINA: esta copia nasceu de outro deck, com estas trocas. Ver rodadas.py."""
+    deck = models.OneToOneField('decks.Deck', on_delete=models.CASCADE, primary_key=True, related_name='rodada')
+    parent = models.ForeignKey('decks.Deck', on_delete=models.SET_NULL, null=True, blank=True, related_name='rodadas')
+    number = models.PositiveSmallIntegerField(default=1)
+    gone = models.JSONField(default=list)            # nomes das cartas que sairam
+    came = models.JSONField(default=list)            # nomes das que entraram

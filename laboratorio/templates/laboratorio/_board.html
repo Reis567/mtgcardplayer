@@ -2,7 +2,7 @@
 <div class="lb-board" id="labBoard">
     {% for row in r.board.rows %}
     <div class="lb-side">
-        <h2>{{ row.name }}{% if r.version %} <small>{% if forloop.first %}a lista atual do deck{% else %}a lista de comparação{% endif %}</small>{% endif %}</h2>
+        <h2>{{ row.name }}{% if r.version %} <small>{% if forloop.first %}a lista atual do deck{% else %}a lista de comparação{% endif %}</small>{% endif %}{% if row.deck %} <small><a href="{% url 'deck_detail' row.deck.id %}">{{ row.deck.name }}</a></small>{% endif %}</h2>
         {% if row.games %}
         <p class="lb-score"><b>{{ row.wins }}</b> vitória{{ row.wins|pluralize }} em {{ row.games }} mesa{{ row.games|pluralize }}</p>
         <div class="lb-gauge" role="img" aria-label="{{ row.rate_text }} de vitórias; o normal é {{ r.board.fair }}"><i style="width: {{ row.dot }}%"></i><span style="left: {{ r.board.fair_css }}%"></span></div>

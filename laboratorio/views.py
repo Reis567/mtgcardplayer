@@ -261,6 +261,8 @@ def context_for(experiment, player):
 
 def takes(experiment, player, result):
     """As listas que o dono do deck pode aplicar ou copiar, quando o teste termina."""
+    if experiment.plan.get('rounds'):          # as rodadas ja sao decks: a pagina leva a cada um
+        return []
     if experiment.is_open or experiment.deck_id is None or experiment.deck.owner_id != player.id or experiment.deck.is_archived:
         return []
     found = service.variants(experiment)

@@ -144,3 +144,17 @@
 .of-bets { grid-column: 1 / -1; display: grid; gap: 2px; margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 .of-bets b { font-size: 1.2rem; }
 .of-bets span { color: var(--bone-2); font-weight: 600; }
+
+/* rodadas: o original e as copias, em ordem */
+.of-family { margin: 18px 0; display: grid; gap: 16px; }
+.of-family h2 { margin: 0; font-size: 1.25rem; }
+.of-family-head p { margin: 4px 0 0; color: var(--bone-2); max-width: 78ch; line-height: 1.5; }
+.of-family ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.of-family li { display: flex; align-items: center; gap: 16px; padding: 10px 14px; border: 2px solid var(--line); border-radius: 12px; min-width: 210px; justify-content: space-between; }
+.of-family li.is-here { border-color: var(--brass); }
+.of-family li small { display: block; color: var(--bone-2); font-weight: 600; }
+.of-family li a { font-weight: 700; padding: 10px 4px; }
+.of-here { color: var(--brass); font-weight: 700; font-size: .86rem; }
+.of-family-go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.of-family-go .of-time { margin: 0; color: var(--bone-2); font-weight: 600; }
+@media (max-width: 760px) { .of-family li { flex: 1 1 100%; } .of-family-go .btn { width: 100%; } }

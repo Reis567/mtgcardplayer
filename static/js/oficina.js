@@ -152,6 +152,27 @@
         });
     });
 
+    /* ---- rodadas: o original e as copias no mesmo teste */
+    if ($('ofRounds')) (function () {
+        var button = $('ofRounds'), versions = all('[data-version]');
+        function chosen() { return versions.filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.version; }); }
+        function together() { return document.querySelector('[name="gRodadas"]:checked').value === 'mesa'; }
+        function foesOf() { return all('input[name="grupo"]:checked').map(function (box) { return box.value; }).filter(function (key) { return chosen().indexOf(key) < 0; }); }
+        function games() { return together() ? data.tables[0] : data.blocks[0]; }
+        function show() {
+            var many = chosen().length, right = many >= 2 && many <= 4, table = together(), seats = table ? many : Math.min(foesOf().length + 1, 4);
+            var mode = ['', '', 'duel', 'trio', 'table'][seats] || 'duel', total = table ? games() : games() * many;
+            button.disabled = !right;
+            button.lastElementChild.textContent = right ? 'Testar as ' + many + ' juntas' : 'Testar juntas';
+            $('ofRoundsTime').textContent = !right ? 'Marque de 2 a 4 versões.' : (table ? games() + ' partidas, uma contra a outra' : games() + ' mesas iguais para cada uma') + ', cerca de ' + spell(total * (data.pace[mode + '-bom'] || data.fallback[mode]) / 60) + '.';
+        }
+        versions.concat(all('[name="gRodadas"]')).forEach(function (input) { input.addEventListener('change', show); });
+        button.addEventListener('click', function () {
+            run(button, data.test, { what: 'rodadas', decks: chosen(), table: together(), foes: foesOf(), games: games(), level: 'bom' }, function (answer) { location.href = answer.url; });
+        });
+        show();
+    })();
+
     /* ---- aplicar e copiar */
     if ($('ofApply')) $('ofApply').addEventListener('click', function (event) {
         var button = event.currentTarget, list = picked();

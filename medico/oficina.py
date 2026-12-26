@@ -27,6 +27,7 @@ FOCUS_LABELS = {
 }
 KINDS = {'creature': 'criaturas', 'artifact': 'artefatos', 'enchantment': 'encantamentos', 'graveyard': 'cemitério'}
 GAIN_MIN = -0.35          # abaixo de SURE a troca e uma aposta: quase empate, so vale testando
+GAIN_MORE = -2.0         # segunda rodada em diante: a pessoa pediu mais trocas, entao completa a lista com apostas
 SURE = 0.04
 LESS_USED = 0.05         # entra uma carta bem menos jogada com o comandante, e nada concreto pede por ela: tambem e aposta
 CHEAP = 0.25            # carta quase de graca conta como isto na ordem por preco
@@ -92,7 +93,8 @@ class Proposal:
 
 
 class Oficina:
-    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=()):
+    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=(), settled=((), ())):
+        self.came, self.gone = map(set, settled)      # rodadas.settled: o que as rodadas anteriores puseram e tiraram
         self.tried = tried                            # laboratorio.evidence.tried_swaps: o que ja foi para o teste
         self.lista, self.plan = lista, lista.plan
         self.pieces = {str(key) for key in pieces}
@@ -122,7 +124,7 @@ class Oficina:
 
     def stays(self, item):
         """Nao se propoe tirar: intocavel, peca de combo completo, cita o comandante, sem dado nenhum."""
-        if self.is_locked(item) or item.key in self.pieces or item.record is None or item.back_land:
+        if self.is_locked(item) or item.short.lower() in self.came or item.key in self.pieces or item.record is None or item.back_land:
             return True
         text = (item.card.oracle_text or '').lower()
         return any(leader.name.split(' // ')[0].split(',')[0].lower() in text for leader in self.lista.leaders)
@@ -211,7 +213,7 @@ class Oficina:
         for item in rows:
             record = item['record']
             name = played.front(record[S.R_NAME]).lower()
-            if name in have or record[S.R_ID] in found or record[S.R_FLAGS] & S.F_LAND:
+            if name in have or name in self.gone or record[S.R_ID] in found or record[S.R_FLAGS] & S.F_LAND:
                 continue
             if self.budget and (record[S.R_PRICE] is None or record[S.R_PRICE] > self.budget):
                 continue
@@ -238,7 +240,7 @@ class Oficina:
             leave = min(((self.leaving(old)[0] - (0.08 if roles & set(old.roles) else 0), old.short, old) for old in cuts), key=lambda row: row[:2])[2]
             stay, against_out = self.leaving(leave)
             gain = value - stay
-            if gain < GAIN_MIN:
+            if gain < (GAIN_MORE if self.came else GAIN_MIN):
                 break
             incoming = [row for row in incoming if row[0] is not item]
             cuts.remove(leave)

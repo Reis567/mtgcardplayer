@@ -15,7 +15,7 @@
 {% if r.played %}
 {% if x.kind == 'swap' %}
 <section class="panel lb-card" style="margin-top: 18px" id="labVersus">
-    <h3>Diferença para a lista de agora</h3>
+    <h3>Diferença para a {% if r.rounds %}original{% else %}lista de agora{% endif %}</h3>
     <p class="lb-note">Cada partida foi jogada uma vez com cada lista: mesma mão, mesmo adversário, mesma ordem. Só entram partidas em que a troca aparece entre as {{ r.top }} primeiras cartas{% if r.changed %}, o que no deck de verdade acontece em {{ r.share }} das vezes{% endif %}.</p>
     {% for row in r.versus %}
     <div class="lb-line"><div class="lb-name">{{ row.name }}<small>{% if row.verdict == 'above' %}Ganha mais{% elif row.verdict == 'below' %}Ganha menos{% elif row.flat %}Joga igual{% else %}Sem conclusão{% endif %}</small></div>{% include 'laboratorio/_diff.html' with b=row %}<div class="lb-value">{{ row.text }} pontos<small>de {{ row.low_text }} a {{ row.high_text }}</small></div></div>

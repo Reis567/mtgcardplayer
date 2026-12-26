@@ -135,11 +135,12 @@ def _board(experiment, plan, games, arms):
     """O topo da pagina: vitorias de cada lista, o normal da mesa, por que perdeu e os combos de cada uma."""
     fair, words = {Experiment.TABLE: (0.25, '1 em 4'), Experiment.TRIO: (1 / 3, '1 em 3')}.get(experiment.mode, (0.5, '1 em 2'))
     rows, combos = [], _combo_counts(experiment)
+    known = experiment.plan.get('rounds') or []
     for number, arm in enumerate(arms):
         mine = [game for game in games if game.arm == number and game.data.get('end') not in ('falha', 'tempo')]
         lost = [game.data for game in mine if game.result == 'loss']
         lands = [data['lands'][4] for data in (game.data for game in mine) if len(data.get('lands') or ()) > 4]
-        rows.append({**arm, 'number': number, 'combos': combos[number] if number < len(combos) else None,
+        rows.append({**arm, 'number': number, 'deck': known[number] if number < len(known) else None, 'combos': combos[number] if number < len(combos) else None,
                      'closed': sum(1 for game in mine if (game.data.get('combo') or [False])[0]),
                      'fell': '%.0f' % (sum(data.get('turn') or 0 for data in lost) / len(lost)) if lost else '',
                      'lands': ('%.1f' % (sum(lands) / len(lands))).replace('.', ',') if lands else ''})
@@ -183,6 +184,9 @@ def _sides(experiment, facts):
     known = {fact['pk']: fact for fact in facts}
     pick = lambda pks: [known[str(pk)] for pk in pks if str(pk) in known]
     out = experiment.plan.get('out') or []
+    if experiment.plan.get('sides'):
+        rows = [('Saíram da original', out)] + [('Entraram na ' + name, pks) for name, pks in experiment.plan['sides']]
+        return [{'name': name, 'cards': pick(pks), 'title': name} for name, pks in rows if pks]
     return [{'name': arm['name'], 'cards': pick(pks)} for arm, pks in zip(experiment.plan['arms'], [out, *(experiment.plan.get('options') or [])]) if pks]
 
 
@@ -226,8 +230,10 @@ def _swap(experiment, plan, games, final):
         else:
             say = 'flat', 'Não dá para dizer que alguma opção é melhor do que a lista de agora.%s' % (
                 ' %s ficou para trás.' % _and([row['name'] for row in worse]) if worse else '')
+    if experiment.plan.get('rounds'):
+        say = say[0], say[1].replace('a lista de agora', 'a original').replace('A lista de agora', 'A original').replace('todas as opções ganharam', 'as rodadas ganharam').replace('alguma opção é', 'alguma rodada é')
     facts = _card_facts(experiment, plan, games)
-    return {'arms': arms, 'versus': versus, 'say': {'kind': say[0], 'text': say[1]}, 'facts': facts, 'version': version,
+    return {'arms': arms, 'versus': versus, 'say': {'kind': say[0], 'text': say[1]}, 'facts': facts, 'version': version, 'rounds': experiment.plan.get('rounds') or [],
             'board': _board(experiment, plan, games, arms), 'sides': _sides(experiment, facts),
             'changed': changed, 'share': pct(_share(plan, changed)), 'top': plan.top, 'blocks': blocks, 'blocks_total': plan.blocks,
             'stopped_early': final and blocks < plan.blocks and not plan.undecided()}

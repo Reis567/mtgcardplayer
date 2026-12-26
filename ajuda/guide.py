@@ -427,6 +427,10 @@ def dynamic_sections():
                 'Contra os decks de loja: o deck enfrenta até 12 Commander oficiais, para ver em que nível ele está.',
                 'O placar mostra o normal da mesa: com quatro jogadores, um deck na média ganha 1 em 4. Os bots Bom e Hard fecham os combos conhecidos do deck.',
             )),
+            block('Rodadas de melhoria', bullets(
+                'Em Melhorar o deck, cada [[Gerar cópia]] cria uma rodada. Abra a cópia e melhore de novo: as trocas novas não desfazem as anteriores.',
+                'O quadro de rodadas mostra o original e as cópias. Marque de 2 a 4 e toque em [[Testar juntas]]: cada lista joga as mesmas mesas contra o grupo, ou todas sentam na mesma mesa.',
+            )),
             block('Versões do deck', bullets(
                 'Na página do deck, em [[Versões]]. A lista de antes de cada edição fica guardada sozinha, e dá para guardar a de agora com um nome.',
                 'Dá para ver o que mudou, voltar a uma lista antiga ou pôr as duas para jogar e comparar.',

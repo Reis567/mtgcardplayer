@@ -18,8 +18,16 @@
     {% if pending %}<div class="notice" id="ofPending" role="status">{% icon 'spinner' 'icon-spin' %}<span>Buscando os números dos decks de {{ lista.short }}. A página se atualiza sozinha.</span></div>{% endif %}
     {% if small %}<section class="panel empty">{% icon 'stack' %}<h3>Ainda falta deck para melhorar</h3><p>São {{ lista.count }} cartas. A Oficina começa com 40.</p></section>{% else %}
 
+    {% if family %}<section class="panel of-family" id="ofFamily" aria-label="Rodadas deste deck">
+        <div class="of-family-head"><h2>{% if fresh %}Cópia criada. Quer mais uma rodada?{% else %}Rodadas deste deck{% endif %}</h2>
+            <p>{% if fresh %}As trocas abaixo são novas: não desfazem as anteriores. Marque e gere a próxima, ou teste as versões juntas agora.{% else %}Cada cópia gerada aqui vira uma rodada. Marque de 2 a 4 e teste todas nas mesmas partidas.{% endif %}</p></div>
+        <ol>{% for row in family %}<li class="{% if row.here %}is-here{% endif %}"><label class="check"><input type="checkbox" data-version="{{ row.deck.pk }}" {% if row.picked %}checked{% endif %}><span><b>{{ row.label }}</b><small>{% if row.changes %}{{ row.changes }} troca{{ row.changes|pluralize }}{% else %}Onde tudo começou{% endif %}</small></span></label>{% if row.here %}<span class="of-here">Você está aqui</span>{% else %}<a href="{% url 'medico_oficina' row.deck.pk %}" title="{{ row.deck.name }}">Abrir</a>{% endif %}</li>{% endfor %}</ol>
+        <div class="of-family-go"><div class="seg" role="group" aria-label="Como testar"><label><input type="radio" name="gRodadas" value="grupo" {% if group %}checked{% else %}disabled{% endif %}><span>Contra o meu grupo</span></label><label><input type="radio" name="gRodadas" value="mesa" {% if not group %}checked{% endif %}><span>Todas na mesma mesa</span></label></div>
+            <button type="button" class="btn btn-primary" id="ofRounds">{% icon 'flask' %} <span>Testar juntas</span></button><p class="of-time" id="ofRoundsTime" aria-live="polite"></p></div>
+    </section>{% endif %}
+
     <nav class="of-tabs" id="ofTabs" aria-label="Partes da página">
-        <a href="#mudancas">{% icon 'swap' %}<span>Trocas</span><b>{{ sure }}</b></a>
+        <a href="#mudancas">{% icon 'swap' %}<span>Trocas</span><b>{% if sure %}{{ sure }}{% else %}{{ rows|length }}{% endif %}</b></a>
         <a href="#testar">{% icon 'flask' %}<span>Testar</span></a>
         <a href="#partidas">{% icon 'heart-break' %}<span>Por que perde</span></a>
         {% if mine %}<a href="#intocaveis">{% icon 'lock' %}<span>Intocáveis</span><b>{{ locked|length }}</b></a>{% endif %}
@@ -38,9 +46,9 @@
         {% if meta %}<p class="md-small" id="ofMeta">{% if uses %}Esses decks usam muito: {{ uses|join:", " }}. Cartas que respondem a isso subiram na ordem.{% else %}Esses decks não têm um ponto em comum que dê para atacar, então a ordem não mudou.{% endif %}</p>{% endif %}
 
         {% if rows %}
-        <div class="of-quick"><span>Marcar de uma vez</span>{% for size in client.steps %}{% if sure > size %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ size }}">As {{ size }} primeiras</button>{% endif %}{% endfor %}{% if sure %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ sure }}">{% if sure == 1 %}A que tem ganho previsto{% else %}As {{ sure }} com ganho previsto{% endif %}</button>{% endif %}<button type="button" class="btn btn-ghost btn-sm" data-first="0">Limpar</button></div>
+        <div class="of-quick"><span>Marcar de uma vez</span>{% for size in client.steps %}{% if sure > size %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ size }}">As {{ size }} primeiras</button>{% endif %}{% endfor %}{% if sure %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ sure }}">{% if sure == 1 %}A que tem ganho previsto{% else %}As {{ sure }} com ganho previsto{% endif %}</button>{% endif %}{% if bets and rows|length > 1 %}<button type="button" class="btn btn-ghost btn-sm" data-first="{{ rows|length }}">Todas as {{ rows|length }}{% if sure %}, com {{ bets }} aposta{{ bets|pluralize }}{% else %} apostas{% endif %}</button>{% endif %}<button type="button" class="btn btn-ghost btn-sm" data-first="0">Limpar</button></div>
         <p class="md-note">A previsão vem de quanto os decks deste comandante usam cada carta. Só o teste confirma.</p>
-        {% if not sure %}<p class="md-note" id="ofNoSure"><b>Não achei troca que melhore este deck com segurança.</b> As de baixo são apostas.</p>{% endif %}
+        {% if not sure %}<p class="md-note" id="ofNoSure"><b>Não achei troca que melhore este deck com segurança.</b> As de baixo são apostas. Para ideias em outra direção, escolha um motivo em O que melhorar.</p>{% endif %}
         <ol class="of-list" id="ofList">{% for row in rows %}
             {% if bets and forloop.counter0 == sure %}<li class="of-bets" id="ofBets"><b>Apostas</b><span>Trocas sem ganho previsto, ou que já foram testadas e não ajudaram. Ficam fora dos testes e das melhorias, a não ser que você marque.</span></li>{% endif %}
             <li class="panel of-row" data-number="{{ row.number }}">

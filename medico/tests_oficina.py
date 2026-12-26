@@ -165,3 +165,48 @@ class WorkshopTests(DoctorCase):
         for body in ({}, {'what': 'mesao'}, {'what': 'mesao', 'changes': [pairs[0], pairs[0]], 'sizes': [1], 'games': 40},
                      {'what': 'grupo', 'changes': pairs, 'sizes': [1], 'games': 60, 'foes': []}, {'what': 'nada', 'changes': pairs, 'foes': [str(self.rival.id)]}):
             self.assertEqual(self.post('medico_oficina_testar', body).status_code, 400, body)
+
+    def test_segunda_rodada_e_as_tres_no_mesmo_teste(self):
+        """CASO 427: melhorar a copia ja melhorada, e por as tres listas para jogar juntas."""
+        from . import rodadas
+        locked = self.propose()[-1].out.key
+        self.post('medico_oficina_travar', {'key': locked, 'on': True})
+        first = [row for row in self.propose()][:4]
+        answer = self.post('medico_oficina_copiar', {'changes': [[row.out.card.id, row.card.id] for row in first]}).json()
+        self.assertIn('?nova=1', answer['url'])
+        two = Deck.objects.get(name=answer['name'])
+        self.assertEqual(locked_keys(two), {locked})
+        page = self.client.get(answer['url'])
+        self.assertContains(page, 'Cópia criada. Quer mais uma rodada?')
+        more = page.context['rows']
+        self.assertGreater(len(more), 5)                                     # mais uma rodada tem o que oferecer
+        came, gone = {row.card.name.split(' // ')[0] for row in first}, {row.out.short for row in first}
+        self.assertFalse(came & {row['out']['name'] for row in more})        # nao tira o que acabou de entrar
+        self.assertFalse(gone & {row['in']['name'] for row in more})         # nem traz de volta o que saiu
+        send = lambda name, body, deck: self.client.post(reverse(name, args=[deck.id]), body, content_type='application/json')
+        answer = send('medico_oficina_copiar', {'changes': [[row['out']['id'], row['in']['id']] for row in more[:3]]}, two).json()
+        three = Deck.objects.get(name=answer['name'])
+        self.assertRegex(three.name, r'\(rodada 2, mais \d mudança')
+        self.assertFalse('mudanças) (' in three.name)
+        for deck in (self.deck, two, three):
+            rows = rodadas.family(deck)
+            self.assertEqual([(row['label'], row['deck'].pk, row['picked']) for row in rows],
+                             [('Original', self.deck.pk, True), ('1ª rodada', two.pk, True), ('2ª rodada', three.pk, True)])
+        Deck.objects.filter(pk__in=(two.pk, three.pk)).update(is_valid=True)
+        body = {'what': 'rodadas', 'decks': [str(deck.pk) for deck in (three, self.deck, two)], 'foes': [str(self.rival.pk)], 'games': 60, 'level': 'bom'}
+        url = send('medico_oficina_testar', body, three).json()['url']
+        test = Experiment.objects.get(pk=url.strip('/').split('/')[-1])
+        self.assertEqual(([arm['name'] for arm in test.plan['arms']], test.games_total, test.deck_id), (['Original', '1ª rodada', '2ª rodada'], 180, self.deck.pk))
+        names = lambda deck: sorted(pk for pk, count in deck.cards.values_list('card_id', 'quantity') for _ in range(count))
+        for number, _name, entry in lab.variants(test):                      # cada braco e exatamente a lista do deck
+            self.assertEqual(sorted(pk for pk, count in entry['cards'] for _ in range(count)), names((two, three)[number - 1]))
+        one, both = [arm['swap'] for arm in test.plan['arms'][1:]]
+        self.assertTrue(all(both.get(place) == card for place, card in one.items() if card in both.values()))
+        page = self.client.get(url)
+        self.assertContains(page, three.name)
+        self.assertContains(page, 'Entraram na 2ª rodada')
+        together = send('medico_oficina_testar', {**body, 'table': True, 'games': 40}, two).json()['url']
+        test = Experiment.objects.get(pk=together.strip('/').split('/')[-1])
+        self.assertEqual((test.kind, test.mode, test.plan['names']), ('versions', 'trio', ['Original', '1ª rodada', '2ª rodada']))
+        self.assertEqual(self.client.get(together).status_code, 200)
+        self.assertEqual(send('medico_oficina_testar', {**body, 'decks': [str(two.pk)]}, two).status_code, 400)

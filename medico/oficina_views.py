@@ -19,7 +19,7 @@ from laboratorio.evidence import tried_swaps
 from laboratorio.lists import snapshot, usable_decks
 from laboratorio.models import Experiment
 
-from . import oficina, service
+from . import oficina, rodadas, service
 from .lista import Lista
 from .models import Trava, locked_keys
 from .views import SMALL, as_uuid, deck_combos, is_commander, lab_facts, lab_view
@@ -69,7 +69,7 @@ class WorkshopView(View):
             if meta:
                 uses = oficina.read_group([row for row in group if row.is_picked])
             stuck = [row['name'] for row in form['stuck']]
-            proposals = oficina.Oficina(lista, deck_combos(deck)[2], lab_facts_now, focus, uses, budget, stuck, tried_swaps(deck)).write()
+            proposals = oficina.Oficina(lista, deck_combos(deck)[2], lab_facts_now, focus, uses, budget, stuck, tried_swaps(deck), rodadas.settled(deck)).write()
             if order == 'preco':
                 proposals.sort(key=lambda row: (row.bet, -row.value))
             rows = [row.row(number) for number, row in enumerate(proposals, 1)]
@@ -82,7 +82,9 @@ class WorkshopView(View):
             row['image'] = images.get(row['pk'], '')
         locks = locked_keys(deck)
         priced = [row['price_value'] for row in rows if row['price_value'] is not None]
+        family = rodadas.family(deck)
         return render(request, 'medico/oficina.html', {
+            'family': family, 'family_picked': sum(row['picked'] for row in family), 'fresh': asked.get('nova') == '1' and bool(family),
             'player': player, 'deck': deck, 'lista': lista, 'leaders': lista.leaders, 'mine': mine, 'small': small, 'pending': lista.pending,
             'rows': rows, 'sure': sum(row['level'] != 'aposta' for row in rows), 'bets': sum(row['level'] == 'aposta' for row in rows), 'form': form, 'lab': lab_view(lab_facts_now, {item.name: item for item in lista.items}),
             'focus': focus, 'focuses': list(oficina.FOCUS_LABELS.items()), 'budget': budget, 'budgets': [(value, 'Até US$ %d por carta' % value if value else 'Qualquer preço') for value in PRICES],
@@ -96,7 +98,7 @@ class WorkshopView(View):
                        'test': reverse('medico_oficina_testar', args=[deck.id]), 'lock': reverse('medico_oficina_travar', args=[deck.id]),
                        'page': reverse('medico_oficina', args=[deck.id]), 'doctor': reverse('medico_deck', args=[deck.id]), 'ready': reverse('medico_pronto', args=[deck.id]),
                        'pending': lista.pending, 'count': lista.count, 'rows': rows, 'steps': STEPS, 'pace': report.pace(), 'fallback': report.PACE,
-                       'screens': lab.SCREENS, 'maxOut': lab.MAX_OUT, 'maxIn': lab.MAX_IN}})
+                       'tables': lab.TABLES, 'blocks': lab.BLOCKS['swap'], 'screens': lab.SCREENS, 'maxOut': lab.MAX_OUT, 'maxIn': lab.MAX_IN}})
 
 
 def owned(request, deck_id):
@@ -155,13 +157,15 @@ class TestView(View):
         data = json_body(request)
         try:
             what, games, level = data['what'], int(data.get('games') or 0), str(data.get('level') or 'bom')
-            changes = changes_of(data) if what != 'caminhos' else []
+            changes = changes_of(data) if what not in ('caminhos', 'rodadas') else []
+            picked = [key for key in map(as_uuid, data.get('decks') or []) if key]
             sizes = [int(size) for size in data.get('sizes') or []]
             foes = [key for key in map(as_uuid, data.get('foes') or []) if key]
         except (TypeError, ValueError, KeyError, AttributeError):
             return JsonResponse({'error': 'Pedido inválido. Recarregue a página.'}, status=400)
         try:
-            made = self.make(player, deck, what, changes, sizes, foes, games, level)
+            made = self.rounds(player, deck, picked, foes, games, level, data.get('table') is True) if what == 'rodadas' else self.make(
+                player, deck, what, changes, sizes, foes, games, level)
         except lab.LabError as error:
             return JsonResponse({'error': str(error)}, status=400)
         return JsonResponse({'url': reverse('lab_experiment', args=[made.pk])})
@@ -182,6 +186,17 @@ class TestView(View):
             return lab.create_combo(player, deck, rivals, 'duel', level, 'any', games, out, into)
         raise lab.LabError('Escolha uma das opções da tela.')
 
+    def rounds(self, player, deck, picked, foes, games, level, together):
+        """O original e as rodadas no mesmo teste: contra o grupo, ou todas na mesma mesa."""
+        versions = rodadas.labels([row for row in rodadas.family(deck) if row['deck'].pk in picked])
+        usable = set(usable_decks().filter(pk__in=[version.pk for version, _ in versions]).values_list('pk', flat=True))
+        broken = [version.name for version, _ in versions if version.pk not in usable]
+        if broken:
+            raise lab.LabError('%s está com pendência de regra: acerte a lista antes de testar.' % broken[0])
+        mine = {version.pk for version, _ in versions}
+        found = {row.pk: row for row in usable_decks().filter(pk__in=foes).exclude(pk__in=mine)}
+        return lab.create_rounds(player, versions, level, games, None if together else [found[key] for key in foes if key in found])
+
     def paths(self, player, deck, level, games):
         lista = Lista(deck)
         locks = locked_keys(deck)
@@ -196,12 +211,13 @@ class TestView(View):
         return lab.create_versions(player, deck, entries, level, games, 'Três caminhos: agressiva, controle e combo')
 
 
-def new_name(deck, player, tail):
+def new_name(deck, player, tail, start=''):
+    start = (start or deck.name)[:70]
     names = set(Deck.visible().filter(owner=player).values_list('name', flat=True))
-    base, number = '%s (%s)' % (deck.name[:70], tail), 2
+    base, number = '%s (%s)' % (start, tail), 2
     name = base
     while name in names:
-        name, number = '%s (%s %d)' % (deck.name[:70], tail, number), number + 1
+        name, number = '%s (%s %d)' % (start, tail, number), number + 1
     return name
 
 
@@ -229,11 +245,18 @@ class CopyView(View):
             rows.setdefault(into, [cards[into], 0])[1] += 1
         plural = '' if len(changes) == 1 else 's'
         try:
-            copy, _check = store_deck(player, new_name(deck, player, '%d mudança%s' % (len(changes), plural)), deck.commander, deck.partner_commander,
+            copy, _check = store_deck(player, self.name(deck, player, '%d mudança%s' % (len(changes), plural)), deck.commander, deck.partner_commander,
                                       [(card, count) for card, count in rows.values() if count > 0], side=side_of(deck))
         except DeckError as error:
             return JsonResponse({'error': str(error)}, status=400)
-        return JsonResponse({'url': reverse('deck_detail', args=[copy.id]), 'name': copy.name})
+        rodadas.record(deck, copy)
+        if locked_keys(deck):
+            Trava.objects.update_or_create(deck=copy, defaults={'keys': sorted(locked_keys(deck))})
+        return JsonResponse({'url': reverse('medico_oficina', args=[copy.id]) + '?nova=1', 'name': copy.name})
+
+    def name(self, deck, player, tail):
+        before = rodadas.behind(deck)
+        return new_name(deck, player, 'rodada %d, mais %s' % (before[0].number + 1, tail), rodadas.root_name(deck)) if before else new_name(deck, player, tail)
 
 
 class TakeView(View):
@@ -262,4 +285,5 @@ class TakeView(View):
             service.remember(request.session, deck.id, [])          # o desfazer do Medico valia para a lista velha
         else:
             made, check = store_deck(player, new_name(deck, player, entry['name'].lower()), deck.commander, deck.partner_commander, rows, side=side_of(deck))
+            rodadas.record(deck, made)
         return JsonResponse({'url': reverse('deck_detail', args=[made.id]), 'name': made.name, 'valid': check.is_valid})

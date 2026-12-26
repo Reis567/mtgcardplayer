@@ -1,7 +1,7 @@
 {# LABORATORIO: as cartas que mudam entre as listas, com a imagem e o que aconteceu com cada uma #}
 {% for side in r.sides %}
 <section class="panel lb-card lb-sidecards" {% if forloop.first %}id="labFacts"{% endif %}>
-    <h3>{% if forloop.first %}Só na {{ side.name|lower }}{% elif r.version %}Só em "{{ side.name }}"{% else %}Entram: {{ side.name }}{% endif %} <span>{{ side.cards|length }} carta{{ side.cards|length|pluralize }}</span></h3>
+    <h3>{% if side.title %}{{ side.title }}{% elif forloop.first %}Só na {{ side.name|lower }}{% elif r.version %}Só em "{{ side.name }}"{% else %}Entram: {{ side.name }}{% endif %} <span>{{ side.cards|length }} carta{{ side.cards|length|pluralize }}</span></h3>
     <div class="lb-cardgrid">
         {% for card in side.cards %}
         <figure class="lb-bigcard{% if card.bot == 'none' %} is-none{% endif %}">

@@ -161,14 +161,10 @@ def create_swap(player, deck, opponents, mode, level, first, blocks, out, option
     return _compare(player, deck, lists, 'swap', plan, mode, level, first, blocks, name)
 
 
-def create_version(player, deck, before, opponents, mode, level, first, blocks, before_name='versão antiga'):
-    """Troca entre duas listas inteiras do mesmo comandante: `before` (lista guardada) contra a de agora.
+def difference(now, before, close={}):
+    """{posicao na lista `now`: carta de `before` que vai nela, ou None}. Outra impressao da mesma carta nao e troca.
 
-    A lista de agora e o braco 0; assim "acima" quer dizer que a OUTRA e melhor, como em toda troca."""
-    lists = _lists(deck, opponents, mode)
-    now = lists['deck']
-    if (now['commander'], now['partner']) != (before['commander'], before['partner']):
-        raise LabError('As duas listas têm comandantes diferentes. Para isso, use o Confronto: as duas contra os mesmos adversários.')
+    `close`: a troca de outra lista ja comparada; a carta que as duas tem fica na mesma posicao, para as partidas serem as mesmas."""
     places, left = {}, slots(before)
     for slot, card in enumerate(slots(now)):
         if card in left:
@@ -177,7 +173,7 @@ def create_version(player, deck, before, opponents, mode, level, first, blocks, 
             places[slot] = None
     names = dict(Card.objects.filter(pk__in=set(left) | {slots(now)[slot] for slot in places}).values_list('pk', 'name'))
     same = {names.get(card) for card in left}
-    for slot in list(places):                       # outra impressao da mesma carta nao e troca
+    for slot in list(places):
         name = names.get(slots(now)[slot])
         if name in same:
             twin = next((card for card in left if names.get(card) == name), None)
@@ -189,8 +185,25 @@ def create_version(player, deck, before, opponents, mode, level, first, blocks, 
     if len(left) > len(places):
         raise LabError('A outra lista tem mais cartas do que a de agora. Complete o deck antes de comparar.')
     left = [card for card in left if card in names]
-    for slot, card in zip(places, left):
+    for slot, card in close.items():
+        if slot in places and card in left:
+            places[slot] = card
+            left.remove(card)
+    for slot, card in zip([slot for slot, card in places.items() if card is None], left):
         places[slot] = card
+    return places
+
+
+def create_version(player, deck, before, opponents, mode, level, first, blocks, before_name='versão antiga'):
+    """Troca entre duas listas inteiras do mesmo comandante: `before` (lista guardada) contra a de agora.
+
+    A lista de agora e o braco 0; assim "acima" quer dizer que a OUTRA e melhor, como em toda troca."""
+    lists = _lists(deck, opponents, mode)
+    now = lists['deck']
+    if (now['commander'], now['partner']) != (before['commander'], before['partner']):
+        raise LabError('As duas listas têm comandantes diferentes. Para isso, use o Confronto: as duas contra os mesmos adversários.')
+    places = difference(now, before)
+    left = [card for card in places.values() if card]
     cards = Cards(deck, now)
     cards.known.update(Card.objects.in_bulk(left))
     out = [slots(now)[slot] for slot in places]
@@ -251,7 +264,39 @@ def create_steps(player, deck, changes, sizes, level, games, opponents=None, mod
     return create_versions(player, deck, versions, level, games, title)
 
 
-def create_versions(player, deck, versions, level, games, title):
+def create_rounds(player, versions, level, games, opponents=None):
+    """As rodadas da Oficina no mesmo teste. versions: [(deck, nome)], o original primeiro.
+
+    Com adversarios, cada lista joga as mesmas mesas contra eles; sem, todas sentam na mesma mesa."""
+    if not 2 <= len(versions) <= 4:
+        raise LabError('Escolha de 2 a 4 versões para testar juntas.')
+    base, title = versions[0][0], ' contra '.join(name for _, name in versions)
+    known = [{'id': str(deck.pk), 'name': deck.name} for deck, _ in versions]
+    entries = [{**snapshot(deck), 'name': name} for deck, name in versions]
+    for entry in entries[1:]:
+        if (entry['commander'], entry['partner']) != (entries[0]['commander'], entries[0]['partner']):
+            raise LabError('As versões têm comandantes diferentes. Para isso, use o Todos contra todos.')
+    if opponents is None:
+        return create_versions(player, base, entries, level, games, title, known)
+    mode = {3: Experiment.TRIO}.get(len(opponents) + 1, Experiment.TABLE if len(opponents) >= 3 else Experiment.DUEL)
+    lists = _lists(base, opponents, mode)
+    arms, sides, close, seen = [{'name': versions[0][1], 'swap': {}}], [], {}, set(slots(entries[0]))
+    gone = []
+    for entry in entries[1:]:
+        close = difference(entries[0], entry, close)
+        arms.append({'name': entry['name'], 'swap': {str(place): card for place, card in close.items()}})
+        gone += [slots(entries[0])[place] for place in close]
+        sides.append([entry['name'], [card for card in dict.fromkeys(close.values()) if card and card not in seen]])
+        seen |= set(close.values())
+    gone = list(dict.fromkeys(gone))
+    options = [[card for card in arm['swap'].values() if card] for arm in arms[1:]]
+    cards = Cards(base, entries[0])
+    cards.known.update(Card.objects.in_bulk({card for option in options for card in option}))
+    plan = {'arms': arms, 'cards': cards.note(gone, *options), 'out': gone, 'options': options, 'rounds': known, 'sides': sides}
+    return _compare(player, base, lists, 'swap', plan, mode, level, 'any', games, title)
+
+
+def create_versions(player, deck, versions, level, games, title, rounds=None):
     """Mesao: de 2 a 4 listas do mesmo dono na mesma mesa. versions: listas guardadas, a primeira e a referencia."""
     if not 2 <= len(versions) <= 4:
         raise LabError('O mesão precisa de 2 a 4 listas.')
@@ -259,7 +304,7 @@ def create_versions(player, deck, versions, level, games, title):
         raise LabError('Escolha uma das opções da tela.')
     mode = {seats: name for name, seats in SEATS.items()}[len(versions)]
     lists = {'deck': versions[0], 'opponents': versions[1:], 'versions': versions}
-    return _start(player, deck, lists, 'versions', {'names': [entry['name'] for entry in versions]}, mode, level, 'any', games, name=title)
+    return _start(player, deck, lists, 'versions', {'names': [entry['name'] for entry in versions], **({'rounds': rounds} if rounds else {})}, mode, level, 'any', games, name=title)
 
 
 def variants(experiment):
