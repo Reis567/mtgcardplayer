@@ -67,10 +67,11 @@ class Proposal:
         test = next((test for test in tried if self.out.card.name in test['out'] and self.card.name in test['into']), None)
         if test is None:
             return
-        self.bet, self.test = not test['better'], test
+        ahead = test['wins'] > test['wins_before']      # na frente sem prova: a previsao continua valendo
+        self.test, self.bet = test, False if test['better'] else self.bet if ahead else True
         self.gain = max(self.gain, SURE) if test['better'] else self.gain
         self.reason = '%s no teste de %s: a lista com ela ganhou %d de %d mesas, e a sem ela, %d. %s' % (
-            'Ganhou mais' if test['better'] else 'Não mostrou ganho', localtime(test['at']).strftime('%d/%m'), test['wins'], test['tables'], test['wins_before'], self.reason)
+            'Ganhou mais' if test['better'] else 'Saiu na frente, sem provar ganho,' if ahead else 'Não mostrou ganho', localtime(test['at']).strftime('%d/%m'), test['wins'], test['tables'], test['wins_before'], self.reason)
 
     @property
     def level(self):
@@ -85,6 +86,7 @@ class Proposal:
         image = lambda card: card.image_normal or card.image_small or ''
         return {'number': number, 'out': {'id': self.out.card.id, 'name': short(self.out.card), 'image': image(self.out.card), 'key': self.out.key},
                 'in': {'id': self.card.id, 'name': short(self.card), 'image': image(self.card)}, 'reason': self.reason, 'against': self.against, 'test': str(self.test['id']) if self.test else '',
+                'ahead': bool(self.test and self.test['wins'] > self.test['wins_before']),
                 'level': self.level, 'bars': self.bars, 'price': money(self.price) or 'sem preço', 'price_value': self.price,
                 'gain': round(self.gain, 3), 'value': round(self.value, 3)}
 

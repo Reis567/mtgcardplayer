@@ -69,6 +69,8 @@ class WorkshopTests(DoctorCase):
         self.assertTrue(again.bet)
         self.assertIn('Não mostrou ganho no teste', again.reason)
         self.assertContains(self.workshop(), 'Já testada, sem ganho')
+        ahead = next(row for row in self.propose(tried=[{**tried[0], 'wins': 24}]) if row.out.name == first.out.name)
+        self.assertEqual((ahead.bet, 'Saiu na frente' in ahead.reason), (False, True))
         good = [{**tried[0], 'better': True, 'at': timezone.now()}]
         self.assertFalse(next(row for row in self.propose(tried=good) if row.out.name == first.out.name).bet)
 
