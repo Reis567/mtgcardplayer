@@ -1,0 +1,2 @@
+{# LABORATORIO: um deck para marcar na comparacao. row, text, on #}
+<label class="lb-deck"><input type="checkbox" name="com" value="{{ row.pk }}"{% if on %} checked{% endif %}><span class="lb-deck-art">{% if row.commander.image_normal %}<img src="{{ row.commander.image_normal|art }}" alt="" loading="lazy">{% endif %}<i>{% icon 'check' %}</i></span><span class="lb-deck-text"><b>{{ row.name }}</b><small>{{ text }}</small></span></label>

@@ -20,6 +20,7 @@
             <div class="md-actions">
                 {% if not small %}<a href="{% url 'medico_oficina' deck.id %}" class="btn btn-primary" id="mdWorkshop">{% icon 'wrench' %} Melhorar o deck</a>{% endif %}
                 {% if recipe.count and not small %}<a href="#receita" class="btn btn-ghost">{% icon 'swap' %} Ver a receita ({{ recipe.count }})</a>{% endif %}
+                {% if deck.is_valid %}<a href="{% url 'lab_compare' %}?deck={{ deck.id }}" class="btn btn-ghost" id="mdCompare">{% icon 'flask' %} Comparar com outros</a>{% endif %}
                 <a href="{% url 'deck_detail' deck.id %}" class="btn btn-ghost">{% icon 'stack' %} Ver o deck</a>
                 {% if mine %}<button type="button" class="btn btn-ghost" id="mdCopy">{% icon 'copy' %} Testar numa cópia</button>{% endif %}
                 <a href="{% url 'medico' %}" class="btn btn-ghost">{% icon 'heartbeat' %} Outro deck</a>
@@ -27,6 +28,7 @@
         </div>
     </header>
 
+    {% load lab_tags %}{% lab_versions deck %}
     {% if not mine %}<div class="notice" id="mdReadOnly">{% icon 'info' %}<span>Este deck é de {{ deck.owner.nickname }}: você vê tudo, mas só {{ deck.owner.nickname }} pode trocar as cartas.</span></div>{% endif %}
     {% if pending %}<div class="notice" id="mdPending" role="status">{% icon 'spinner' 'icon-spin' %}<span>Buscando os números dos decks de {{ lista.short }}. A página se atualiza sozinha quando chegarem; por enquanto a comparação é mais grossa.</span></div>{% endif %}
 

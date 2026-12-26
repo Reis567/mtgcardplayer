@@ -16,6 +16,7 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
+        (NOVO, 'Comparar decks: escolha um deck e as cópias dele, os do mesmo comandante, os do grupo ou os de loja já vêm marcados. É só mandar jogar.', '/laboratorio/comparar/'),
         (NOVO, 'Rodadas: melhore de novo a cópia que você já melhorou, e ponha o original e as rodadas no mesmo teste com [[Testar juntas]].', '/medico/'),
         (CORRIGIDO, 'Melhorar o deck só chama de melhoria a troca com ganho previsto. As outras viram apostas, à parte. E o que já foi testado sem ganhar mais não volta como melhoria, nem depois de apagar o teste ou a cópia.', '/medico/'),
         (NOVO, 'Bots fecham combo nas partidas do Laboratório: usam os combos conhecidos do deck, buscam a peça que falta e não atacam com ela.', '/laboratorio/'),

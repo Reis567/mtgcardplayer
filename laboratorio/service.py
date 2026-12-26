@@ -17,6 +17,7 @@ SIZES = (20, 40, 80, 160)                       # Confronto: partidas
 ROUNDS = (4, 10, 20)                            # Todos contra todos: partidas por dupla
 TABLES = (40, 80, 160)                          # Mesao das versoes: partidas
 BLOCKS = {'swap': (60, 120, 240), 'pair': (40, 80, 160), 'amount': (40, 80, 160)}      # sementes jogadas por TODAS as listas (blocos)
+QUICK = 30               # comparar decks: o minimo de mesas para aparecer diferenca grande (evidence.TRIED)
 SCREENS = {120: 60, 240: 120, 480: 240}         # Combinacoes: partidas da triagem -> blocos da confirmacao
 MAX_OPEN = 3             # testes abertos por pessoa
 MAX_OPPONENTS = 12
@@ -274,8 +275,8 @@ def create_rounds(player, versions, level, games, opponents=None):
     known = [{'id': str(deck.pk), 'name': deck.name} for deck, _ in versions]
     entries = [{**snapshot(deck), 'name': name} for deck, name in versions]
     for entry in entries[1:]:
-        if (entry['commander'], entry['partner']) != (entries[0]['commander'], entries[0]['partner']):
-            raise LabError('As versões têm comandantes diferentes. Para isso, use o Todos contra todos.')
+        if opponents is not None and entry['commander_name'] != entries[0]['commander_name']:      # outra impressao do mesmo comandante serve
+            raise LabError('Os decks têm comandantes diferentes. Para isso, ponha todos na mesma mesa.')
     if opponents is None:
         return create_versions(player, base, entries, level, games, title, known)
     mode = {3: Experiment.TRIO}.get(len(opponents) + 1, Experiment.TABLE if len(opponents) >= 3 else Experiment.DUEL)
@@ -413,7 +414,7 @@ def create_combo(player, deck, opponents, mode, level, first, screen, out, into)
 
 
 def _compare(player, deck, lists, kind, plan, mode, level, first, blocks, name):
-    if blocks not in BLOCKS[kind]:
+    if blocks not in BLOCKS[kind] and not (kind == 'swap' and blocks == QUICK and plan.get('rounds')):
         raise LabError('Escolha uma das opções da tela.')
     return _start(player, deck, lists, kind, {**plan, 'blocks': blocks}, mode, level, first, blocks * len(plan['arms']), name=name)
 

@@ -349,6 +349,7 @@
     </section>
 
     {% include 'pastas/_review.html' %}{# PASTAS #}
+    {% if not ready %}{% load lab_tags %}{% lab_versions deck %}{% endif %}
     {% if not deck.is_valid and deck.validation_errors %}
     <div class="notice notice-error" id="deckProblems" style="margin-top: 18px">
         {% icon 'warning-circle' %}
@@ -747,6 +748,11 @@
             <a class="panel more-link" href="{% url 'medico_oficina' deck.id %}">
                 {% icon 'wrench' %}
                 <span><b>Melhorar o deck</b><span class="tiny dim">Mudanças sugeridas, testadas em partidas antes de aplicar</span></span>
+                {% icon 'caret-right' %}
+            </a>{% endif %}
+            {% if not ready and not deck.is_archived and check.is_valid %}<a class="panel more-link" href="{% url 'lab_compare' %}?deck={{ deck.id }}" id="compareLink">
+                {% icon 'flask' %}
+                <span><b>Comparar com outros decks</b><span class="tiny dim">Os bots jogam e a página diz qual ganha mais</span></span>
                 {% icon 'caret-right' %}
             </a>{% endif %}
         </aside>

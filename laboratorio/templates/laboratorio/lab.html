@@ -12,6 +12,8 @@
     {% if not worker_alive %}<div class="notice" style="margin-bottom: 18px">{% icon 'pause' %}<span>O computador que joga as partidas está parado agora. Dá para pedir o teste mesmo assim: ele fica na fila e começa sozinho.</span></div>{% endif %}
 
     {% if decks|length > 1 %}
+    <section class="panel lb-call"><div><h2>{% if deck %}{{ deck.name }} contra outros decks{% else %}Qual dos seus decks é melhor?{% endif %}</h2><p>Compare de 2 a 4 de uma vez: versões do mesmo deck, listas do mesmo comandante, decks do grupo ou de loja. Eles já vêm escolhidos.</p></div>
+        <a class="btn btn-primary btn-lg" id="labCompare" href="{% url 'lab_compare' %}{% if deck %}?deck={{ deck.id }}{% endif %}">{% icon 'flask' %} Comparar decks</a></section>
     <div class="lb-title"><h2>O que você quer descobrir{% if deck %} sobre {{ deck.name }}{% endif %}?</h2></div>
     <div class="lb-tests" id="labTests">
         <a class="lb-test is-now" href="{% url 'lab_rhythm' %}{% if deck %}?deck={{ deck.id }}{% endif %}">{% icon 'lightning' %}<b>Como o deck anda sozinho?</b><span>Mãos, terrenos, comandante e curva em milhares de partidas sem oponente. Resposta em segundos.</span></a>

@@ -530,3 +530,9 @@ a.list-item:hover { background: var(--ink-3); color: inherit; }
 .did-you-mean small { font-weight: 500; }
 .maybe-head { flex: 1 1 100%; grid-column: 1 / -1; padding: 8px 10px; color: var(--bone-2); font-size: .84rem; font-weight: 600; text-align: left; }
 .name-pt { display: block; margin-top: 1px; font-size: .8em; font-weight: 500; line-height: 1.3; color: var(--bone-2); }
+
+/* LABORATORIO: "este deck tem outra versao", nas paginas do deck e do medico */
+.lab-parents { align-items: center; flex-wrap: wrap; margin: 18px 0; background: var(--ink-2); border-color: var(--line); }
+.lab-parents > span { flex: 1 1 320px; line-height: 1.5; }
+.lab-parents > .icon { margin-top: 0; }
+@media (max-width: 600px) { .lab-parents > .btn { width: 100%; } }

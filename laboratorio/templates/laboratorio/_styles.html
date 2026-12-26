@@ -237,4 +237,52 @@
         .lb-foes { max-height: 300px; grid-template-columns: minmax(0, 1fr); }
     }
     @media (prefers-reduced-motion: reduce) { .lb-live { transition: none; } }
+    .lb-compare-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 22px; }
+    .lb-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+    .lb-quick [aria-pressed="true"] { border-color: var(--brass); color: var(--brass); }
+    .lb-picked { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .lb-slot { position: relative; display: flex; align-items: flex-end; min-height: 128px; padding: 0; border: 2px solid var(--line); border-radius: 12px; background: var(--ink-0); color: var(--bone); font: inherit; text-align: left; overflow: hidden; }
+    button.lb-slot { cursor: pointer; }
+    .lb-slot:first-child { border-color: var(--brass); }
+    .lb-slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .lb-slot span { position: relative; width: 100%; padding: 9px 12px; background: rgba(12, 13, 16, .86); }
+    .lb-slot b { display: block; line-height: 1.25; overflow-wrap: anywhere; }
+    .lb-slot small { color: var(--bone-2); font-weight: 600; }
+    button.lb-slot:hover small { color: var(--bone); text-decoration: underline; }
+    .lb-slot.is-empty { align-items: center; justify-content: center; padding: 12px; border-style: dashed; color: var(--bone-2); font-weight: 700; text-align: center; }
+    .lb-hows { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+    .lb-hows legend { margin-bottom: 8px; padding: 0; }
+    .lb-how { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 2px solid var(--line); border-radius: 10px; background: var(--ink-2); cursor: pointer; }
+    .lb-how[hidden] { display: none; }
+    .lb-how:has(input:checked) { border-color: var(--brass); }
+    .lb-how input { flex: none; margin-top: 4px; accent-color: var(--brass); }
+    .lb-how b { display: block; }
+    .lb-how small { display: block; margin-top: 3px; color: var(--bone-2); font-weight: 600; line-height: 1.45; }
+    .lb-fine summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--bone-2); font-weight: 700; cursor: pointer; list-style: none; }
+    .lb-group { margin-bottom: 26px; }
+    .lb-group h3 { margin: 0 0 10px; font-size: 1.06rem; }
+    .lb-group h3 small { margin-left: 8px; color: var(--bone-2); font-weight: 600; font-size: .9rem; }
+    .lb-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+    .lb-deck { position: relative; display: block; border: 2px solid var(--line); border-radius: 12px; background: var(--ink-2); overflow: hidden; cursor: pointer; }
+    .lb-deck:hover { background: var(--ink-3); }
+    .lb-deck:has(input:checked) { border-color: var(--brass); }
+    .lb-deck:has(input:focus-visible) { outline: 3px solid var(--bone); outline-offset: 2px; }
+    .lb-deck:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+    .lb-deck input { position: absolute; opacity: 0; }
+    .lb-deck-art { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--ink-0); }
+    .lb-deck-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .lb-deck-art i { position: absolute; top: 8px; right: 8px; display: none; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--brass); color: #14151a; }
+    .lb-deck:has(input:checked) .lb-deck-art i { display: grid; }
+    .lb-deck-text { display: block; padding: 10px 12px 12px; }
+    .lb-deck-text b { display: block; line-height: 1.25; overflow-wrap: anywhere; }
+    .lb-deck-text small { display: block; margin-top: 3px; color: var(--bone-2); font-weight: 600; }
+    .lb-call { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+    .lb-call h2 { margin: 0 0 4px; font-size: 1.3rem; }
+    .lb-call p { margin: 0; color: var(--bone-2); max-width: 70ch; }
+    @media (max-width: 760px) {
+        .lb-compare-top { grid-template-columns: minmax(0, 1fr); }
+        .lb-picked, .lb-decks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .lb-slot { min-height: 108px; }
+        .lb-call .btn { width: 100%; }
+    }
 </style>

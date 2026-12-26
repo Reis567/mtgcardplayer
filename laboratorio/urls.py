@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path('', views.LabView.as_view(), name='lab'),
     path('novo/<slug:slug>/', views.NewView.as_view(), name='lab_new'),
+    path('comparar/', views.CompareView.as_view(), name='lab_compare'),
     path('ritmo/', views.RhythmView.as_view(), name='lab_rhythm'),
     path('em-que-turno/', views.TogetherView.as_view(), name='lab_when'),
     path('api/juntas/', views.TogetherApiView.as_view(), name='lab_together'),

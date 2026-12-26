@@ -28,6 +28,7 @@
         <h2>Próximo passo com este deck</h2>
         <div class="lb-actions">
             <a class="btn btn-primary" href="{% url 'medico_oficina' x.deck_id %}">{% icon 'wrench' %} Melhorar o deck na Oficina</a>
+            <a class="btn btn-ghost" href="{% url 'lab_compare' %}?deck={{ x.deck_id }}">{% icon 'flask' %} Comparar com outros decks</a>
             <a class="btn btn-ghost" href="{% url 'lab_new' 'versao' %}?deck={{ x.deck_id }}&amp;before={{ x.id }}">{% icon 'clock-counter-clockwise' %} Comparar a lista de agora com a deste teste</a>
             <a class="btn btn-ghost" href="{% url 'lab_new' 'troca' %}?deck={{ x.deck_id }}">{% icon 'swap' %} Testar uma troca</a>
             <a class="btn btn-ghost" href="{% url 'lab_new' 'quantidade' %}?deck={{ x.deck_id }}">{% icon 'mountains' %} Testar quantidades</a>

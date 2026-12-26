@@ -449,6 +449,7 @@ def _versions(experiment, plan, games, final):
     """Quem ganhou mais sentando na mesma mesa. Cada lista contra a primeira: das partidas que uma das duas
     venceu, em quantas foi a outra? Meio a meio e empate."""
     names, size = experiment.plan['names'], plan.count
+    known = experiment.plan.get('rounds') or []
     wins, turns, decided = Counter(), {}, 0
     for game in games:
         winner = 0 if game.result == 'win' else game.data.get('by')
@@ -461,7 +462,7 @@ def _versions(experiment, plan, games, final):
     for number, name in enumerate(names):
         row = rate_row(name, wins[number], decided, looks=size)
         low, high = N.interval(wins[number], wins[number] + wins[0], looks=size - 1) if number else (0.0, 1.0)
-        row.update(index=number, turn=round(sum(turns[number]) / len(turns[number]), 1) if turns.get(number) else None,
+        row.update(index=number, deck=known[number] if number < len(known) else None, turn=round(sum(turns[number]) / len(turns[number]), 1) if turns.get(number) else None,
                    verdict=N.verdict(low, high, 0.5) if number and wins[number] + wins[0] else '',
                    weak=trust(experiment.lists['versions'][number]['bot']) == 'low')
         rows.append(row)
@@ -473,7 +474,7 @@ def _versions(experiment, plan, games, final):
     elif better:
         say = 'good', '%s %s mais do que %s, e a diferença passa da sorte.' % (_and(better), 'ganharam' if len(better) > 1 else 'ganhou', first)
     elif len(worse) == size - 1 and worse:
-        say = 'bad', 'Fique com a lista de agora: todas as outras ganharam menos.'
+        say = 'bad', 'Fique com %s: %s, e a diferença passa da sorte.' % (first, 'a outra ganhou menos' if size == 2 else 'todas as outras ganharam menos')
     else:
         tied = len(ranked) > 1 and ranked[0]['wins'] == ranked[1]['wins']
         say = 'flat', ('Não dá para separar: %s. ' % ('houve empate no topo' if tied else '%s ficou na frente, mas por pouco' % ranked[0]['name'])) + (

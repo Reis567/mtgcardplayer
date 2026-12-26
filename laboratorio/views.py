@@ -13,7 +13,7 @@ from accounts.views import get_current_player
 from cards.models import Card
 from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS, level_name
 
-from . import jobs, report, rever, service
+from . import escolha, jobs, report, rever, service
 from .lists import group_of, how_bot, store_decks, trust, usable_decks
 from .models import Experiment
 
@@ -179,6 +179,53 @@ class NewView(View):
         else:
             raise service.LabError('Escolha a lista antiga.')
         return service.create_version(player, deck, entry, foes, mode, level, first, games, name)
+
+
+class CompareView(View):
+    """Comparar de 2 a 4 decks inteiros: chega com os parentes do deck ja marcados e um botao so."""
+
+    def get(self, request):
+        return self.page(request)
+
+    def page(self, request, status=200, problem=''):
+        player = get_current_player(request)
+        asked = request.POST if request.method == 'POST' else request.GET
+        decks = list(usable_decks().order_by('name'))
+        wanted = as_uuids([asked.get('deck') or ''])
+        mine = sorted([deck for deck in decks if deck.owner_id == player.id], key=lambda deck: deck.updated_at, reverse=True)
+        deck = next((deck for deck in decks if wanted and deck.pk == wanted[0]), None) or next(iter(mine or decks), None)
+        shown = escolha.groups(deck, decks, player) if deck is not None else []
+        picks = {group['key']: group['pick'] for group in shown if len(group['pick']) > 1}
+        here = {row.pk for group in shown for row, _ in group['rows']}
+        given = [pk for pk in as_uuids(asked.getlist('com')) if pk in here][:escolha.MOST - 1]
+        chosen = [deck.pk] + given if given else next(iter(picks.values()), [])
+        for group in shown:
+            group['size'] = len(group['pick'])
+        boss = {str(row.pk): ' + '.join(escolha.leaders(row)) for group in shown for row, _ in group['rows']}
+        if deck is not None:
+            boss[str(deck.pk)] = ' + '.join(escolha.leaders(deck))
+        rivals = {against: len(escolha.rivals([deck], against, decks)) for against in ('grupo', 'loja')} if deck is not None else {}
+        data = {'picks': {key: [str(pk) for pk in pks] for key, pks in picks.items()}, 'boss': boss, 'most': escolha.MOST, 'pace': report.pace(), 'fallback': report.PACE,
+                'mesa': service.TABLES, 'iguais': escolha.EQUAL, 'duplas': service.ROUNDS, 'um': service.SIZES, 'rivals': rivals,
+                'people': len({row['x'].owner_id for row in report.queue()['rows']} - {player.id})}
+        return render(request, 'laboratorio/compare.html', {
+            'player': player, **split(decks, player), 'deck': deck, 'shown': shown, 'chosen': set(chosen), 'data': data, 'problem': problem, 'worker_alive': jobs.worker_alive(),
+            'how': asked.get('how') or '', 'against': asked.get('against') or ('grupo' if rivals.get('grupo', 0) >= 3 or not rivals.get('loja') else 'loja'),
+            'level': asked.get('level') or 'bom', 'levels': [(key, LEVEL_NAMES[key], LEVEL_NOTES[key]) for key in LEVELS],
+        }, status=status)
+
+    def post(self, request):
+        live = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        form, usable = request.POST, list(usable_decks())
+        known = {deck.pk: deck for deck in [*store_decks(), *usable]}
+        wanted = list(dict.fromkeys(as_uuids([form.get('deck') or '', *form.getlist('com')])))
+        try:
+            made = escolha.create(get_current_player(request), [known[pk] for pk in wanted if pk in known], form.get('how') or '', form.get('against') or 'grupo',
+                                  form.get('level') or '', as_number(form.get('size')), usable)
+        except service.LabError as error:
+            return JsonResponse({'error': str(error)}, status=400) if live else self.page(request, status=400, problem=str(error))
+        url = reverse('lab_experiment', args=[made.pk])
+        return JsonResponse({'url': url}) if live else redirect(url)
 
 
 def _version(value):

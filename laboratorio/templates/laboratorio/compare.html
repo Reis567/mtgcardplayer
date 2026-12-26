@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{# LABORATORIO: comparar decks inteiros, ja escolhidos (views.CompareView, laboratorio/escolha.py) #}
+{% block title %}Comparar decks - Laboratório - New XMagé{% endblock %}
+{% block navbar %}{% include 'includes/navbar.html' with active_page='lab' %}{% endblock %}
+{% block extra_css %}{% include 'laboratorio/_styles.html' %}{% endblock %}
+{% block content %}
+<main class="page">
+    <header class="page-head"><div>
+        <a class="eyebrow" href="{% url 'lab' %}">Laboratório de decks</a>
+        <h1>Qual destes decks é melhor?</h1>
+        <p>Os bots jogam com cada um e a página mostra quem ganha mais.</p>
+    </div></header>
+    {% if not worker_alive %}<div class="notice" style="margin-bottom: 18px">{% icon 'pause' %}<span>O computador que joga as partidas está parado agora. Dá para pedir o teste mesmo assim: ele fica na fila e começa sozinho.</span></div>{% endif %}
+    <div class="notice notice-error" style="margin-bottom: 18px" role="alert" id="cpProblem"{% if not problem %} hidden{% endif %}>{% icon 'warning-circle' %}<span>{{ problem }}</span></div>
+
+    {% if deck and shown %}
+    <form method="post" id="cpForm" action="{% url 'lab_compare' %}">{% csrf_token %}
+        <section class="panel lb-form">
+            <div class="lb-compare-top">
+                <div class="field"><label class="label" for="cpDeck">Deck principal</label>
+                    <select class="select" name="deck" id="cpDeck" data-url="{% url 'lab_compare' %}">
+                        {% if my_decks %}<optgroup label="Seus decks">{% for row in my_decks %}<option value="{{ row.id }}"{% if row.id == deck.id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}</optgroup>{% endif %}
+                        {% if group_decks %}<optgroup label="Decks do grupo">{% for row in group_decks %}<option value="{{ row.id }}"{% if row.id == deck.id %} selected{% endif %}>{{ row.name }} ({{ row.owner.nickname }})</option>{% endfor %}</optgroup>{% endif %}
+                    </select></div>
+                <div class="field"><span class="label" id="cpQuickLabel">Comparar com</span>
+                    <div class="lb-quick" role="group" aria-labelledby="cpQuickLabel">{% for group in shown %}{% if group.size > 1 %}<button type="button" class="btn btn-ghost" data-pick="{{ group.key }}" aria-pressed="false">{{ group.name }}</button>{% endif %}{% endfor %}</div></div>
+            </div>
+
+            <div class="lb-picked" id="cpPicked" aria-live="polite" data-name="{{ deck.name }}" data-id="{{ deck.id }}" data-art="{% if deck.commander.image_normal %}{{ deck.commander.image_normal|art }}{% endif %}"></div>
+
+            <fieldset class="lb-hows"><legend class="label">Como testar</legend>
+                <label class="lb-how"><input type="radio" name="how" value="iguais"{% if how == 'iguais' %} checked{% endif %}><span><b>Nas mesmas partidas</b><small>Cada lista joga as mesmas mesas, com a mesma mão, contra outros decks. É a mais justa para versões de um deck.</small></span></label>
+                <label class="lb-how"><input type="radio" name="how" value="mesa"{% if how == 'mesa' %} checked{% endif %}><span><b>Todos na mesma mesa</b><small>Eles se enfrentam, trocando de lugar a cada partida.</small></span></label>
+                <label class="lb-how"><input type="radio" name="how" value="duplas"{% if how == 'duplas' %} checked{% endif %}><span><b>Um contra um</b><small>Cada dupla joga separada e sai a tabela de quem ganha de quem.</small></span></label>
+            </fieldset>
+            <div class="lb-row">
+                <div class="field" id="cpAgainst"><span class="label" id="cpAgainstLabel">Contra quem</span>
+                    <div class="seg" role="radiogroup" aria-labelledby="cpAgainstLabel">
+                        <label><input type="radio" name="against" value="grupo"{% if against == 'grupo' %} checked{% endif %}{% if not data.rivals.grupo %} disabled{% endif %}><span>Decks do grupo</span></label>
+                        <label><input type="radio" name="against" value="loja"{% if against == 'loja' %} checked{% endif %}{% if not data.rivals.loja %} disabled{% endif %}><span>Decks de loja</span></label>
+                    </div></div>
+                <div class="field"><span class="label" id="cpSizeLabel">Quantas partidas</span>
+                    <div class="seg" role="radiogroup" aria-labelledby="cpSizeLabel">
+                        <label><input type="radio" name="size" value="0" checked><span>Rápido</span></label>
+                        <label><input type="radio" name="size" value="1"><span>Normal</span></label>
+                        <label><input type="radio" name="size" value="2"><span>Caprichado</span></label>
+                    </div></div>
+            </div>
+            <details class="lb-fine"><summary>{% icon 'caret-down' %} Nível dos bots</summary>
+                <div class="seg" role="radiogroup" aria-label="Nível dos bots">{% for key, name, note in levels %}<label title="{{ note }}"><input type="radio" name="level" value="{{ key }}"{% if key == level %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></details>
+            <div class="lb-go"><button type="submit" class="btn btn-primary btn-lg" id="cpGo">{% icon 'flask' %} <span>Comparar</span></button><p id="cpTime" aria-live="polite"></p></div>
+        </section>
+
+        <div class="lb-title" id="cpAll"><h2>Trocar os escolhidos</h2><p>Marque até três para comparar com {{ deck.name }}.</p></div>
+        {% for group in shown %}<section class="lb-group"><h3>{{ group.name }}{% if group.note %} <small>{{ group.note }}</small>{% endif %}</h3>
+            <div class="lb-decks">{% for row, text in group.rows %}{% if row.pk in chosen %}{% include 'laboratorio/_escolher.html' with on=1 %}{% else %}{% include 'laboratorio/_escolher.html' with on=0 %}{% endif %}{% endfor %}</div></section>{% endfor %}
+    </form>
+    {{ data|json_script:'cpData' }}
+    {% else %}
+    <div class="panel empty">{% icon 'stack' %}<p>Para comparar é preciso pelo menos dois decks prontos. <a href="/decks/import/">Importe um deck</a> para começar.</p></div>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/laboratorio-comparar.js' %}"></script>{% endblock %}

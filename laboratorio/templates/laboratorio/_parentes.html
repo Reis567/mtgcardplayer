@@ -1,0 +1,3 @@
+{% load ui %}{# LABORATORIO: outras versoes deste deck e o botao para testar todas (lab_tags.lab_versions) #}
+{% if found %}<div class="notice lab-parents" id="labParents">{% icon 'flask' %}<span><b>{% if count == 2 %}Este deck tem outra versão{% else %}Este deck tem mais {{ found|length }} versões{% endif %}:</b> {% for other, many in found %}<a href="{% url 'deck_detail' other.pk %}">{{ other.name }}</a> ({{ many }} carta{{ many|pluralize }} diferente{{ many|pluralize }}){% if not forloop.last %}, {% endif %}{% endfor %}.</span>
+<a class="btn btn-primary" href="{% url 'lab_compare' %}?deck={{ deck.pk }}">{% icon 'flask' %} {% if count == 2 %}Comparar as duas{% else %}Comparar as {{ count }}{% endif %}</a></div>{% endif %}

@@ -67,7 +67,7 @@
 /* Exames: um embaixo do outro, abertos por toque */
 .md-exams-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .md-exams-head .md-title { margin-bottom: 0; }
-.md-exams { display: grid; gap: 12px; }
+.md-exams { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .md-exam { padding: 0; scroll-margin-top: calc(var(--nav-h) + 12px); }
 .md-exam > :not(summary) { margin-left: 20px; margin-right: 20px; }
 .md-exam[open] { padding-bottom: 20px; }
