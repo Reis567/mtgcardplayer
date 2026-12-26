@@ -3406,7 +3406,12 @@ const BT = (function () {
         const busy = fight && fight.busy;
         if (mineLast && last.id !== seenLast()) {
             // Ao abrir a pagina, combate de turno antigo nao pula na tela
-            if (busy || Number(last.turn) === Number(gameState.turn_number)) openResult(last, false);
+            if (busy || Number(last.turn) === Number(gameState.turn_number)) {
+                const wait = typeof GOLPE !== 'undefined' ? GOLPE.wait(last) : 0;      // GOLPE: a carta bate antes de o resumo cobrir a mesa
+                markLast(last.id);
+                if (wait) setTimeout(() => { if (((src() || {}).last || {}).id === last.id) openResult(last, false); }, wait);
+                else openResult(last, false);
+            }
             else markLast(last.id);
         }
         if (fight && fight.kind === 'block') {

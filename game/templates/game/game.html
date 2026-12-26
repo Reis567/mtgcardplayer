@@ -2233,6 +2233,7 @@
     <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
     <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
     <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/golpe.css' %}">
     {# MESA-LIMITADA: partida de draft, sem nada de comandante na tela #}
     {% if game.is_limited %}<link rel="stylesheet" href="{% asset 'css/mesa_limitada.css' %}">{% endif %}
     {% if game.treino %}<link rel="stylesheet" href="{% asset 'css/treino-mesa.css' %}">{% endif %}
@@ -2488,6 +2489,14 @@
 
             <div class="settings-section is-watch">
                 <h3>{% icon 'speaker-high' 'icon-sm' %} Som e reações</h3>
+                <label class="settings-check only-player">
+                    <input type="checkbox" id="golpe-tremer">
+                    <span><b>Tremer quando me atacam</b><small>Treme de leve quando atacam você e mais forte quando você toma dano. No celular o aparelho também vibra; no iPhone só a tela treme. Vale só neste aparelho.</small></span>
+                </label>
+                <label class="settings-check">
+                    <input type="checkbox" id="golpe-golpe">
+                    <span><b>Animação de ataque</b><small>A carta que ataca voa até o jogador ou até quem bloqueou. Vale só neste aparelho.</small></span>
+                </label>
                 <label class="settings-check only-player">
                     <input type="checkbox" id="cfSoundCheckbox" onchange="cfToggleSound(this)">
                     <span><b>Som da sua vez</b><small>Toca um aviso curto quando chega a sua vez e quando alguém responde. Vale só neste aparelho.</small></span>
@@ -13877,6 +13886,8 @@
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
     {% if game.treino %}<script src="{% asset 'js/treino-mesa.js' %}" data-game="{{ game.id }}"></script>{% endif %}
+    {# GOLPE: a carta que ataca voa ate o alvo, e a mesa treme quando voce e atacado #}
+    <script src="{% asset 'js/golpe.js' %}"></script>
     {# FIM: resumo e "Jogar de novo com a turma" na tela de fim da partida entre pessoas #}
     <script src="{% asset 'js/fim.js' %}"></script>
     {# CAMPO: cartas do tamanho que a fileira permite e o campo de um jogador em tamanho grande #}
