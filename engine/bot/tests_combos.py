@@ -158,6 +158,7 @@ class LoopTests(Table):
 
     def test_enjoo_de_invocacao(self):
         pieces = self.trio()
+        self.turn_of(self.me, 9)               # quem comeca e sorteado: na vez do bot as pecas teriam acabado de chegar
         view = fresh(self.game.id, self.bot.seat_position)
         self.assertEqual(len(loops.ready(view)), 1)
         view.perm(pieces[0].id).fresh = True

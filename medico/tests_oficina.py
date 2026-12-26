@@ -74,6 +74,15 @@ class WorkshopTests(DoctorCase):
         good = [{**tried[0], 'better': True, 'at': timezone.now()}]
         self.assertFalse(next(row for row in self.propose(tried=good) if row.out.name == first.out.name).bet)
 
+        # CASO 427: apagar o teste (ou o deck que o fez) nao apaga o que ele mostrou
+        test.refresh_from_db()
+        lab.remove(test)
+        kept = tried_swaps(self.deck)
+        self.assertEqual([(row['id'], row['wins'], row['wins_before'], row['out'], row['into']) for row in kept], [(None, 20, 20, tried[0]['out'], tried[0]['into'])])
+        page = self.workshop()
+        self.assertContains(page, 'Já testada, sem ganho')
+        self.assertNotContains(page, 'Ver o teste')
+
     def test_deck_de_combo_nao_troca_por_forma_de_vencer(self):
         rows = oficina.Oficina(Lista(self.deck), pieces={'uma-peca'}).write()
         self.assertFalse([row for row in rows if 'forma de vencer' in row.reason])

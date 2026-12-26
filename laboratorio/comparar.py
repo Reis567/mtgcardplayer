@@ -233,7 +233,13 @@ def _swap(experiment, plan, games, final):
             'stopped_early': final and blocks < plan.blocks and not plan.undecided()}
 
 
+EARLY = 20            # mesas: abaixo disso o placar balanca mais do que qualquer troca de cartas
+
+
 def _early(row):
+    if 0 < row.get('blocks', 0) < EARLY:
+        return 'Cedo demais para comparar: com %d mesa%s, uma ou duas vitórias de diferença são sorte. Olhe de novo a partir de %d.' % (
+            row['blocks'], '' if row['blocks'] == 1 else 's', EARLY)
     return 'Ainda jogando. A primeira conclusão possível sai com %d duplas de partidas.' % row['next'] if row.get('next') else \
         'Ainda jogando. A conclusão só é tirada em momentos marcados, para a sorte do meio do caminho não enganar.'
 

@@ -127,3 +127,14 @@ class ExperimentGame(models.Model):
         ordering = ['number']
         constraints = [models.UniqueConstraint(fields=['experiment', 'number'], name='experiment_game_number'),
                        models.UniqueConstraint(fields=['experiment', 'arm', 'block'], name='experiment_game_block')]
+
+
+class Lembranca(models.Model):
+    """O que um teste de troca mostrou, guardado quando ele e apagado: a Oficina nao pode sugerir de novo o que ja nao ajudou."""
+    owner = models.ForeignKey(PlayerProfile, on_delete=models.CASCADE, related_name='+')
+    commander = models.CharField(max_length=200, db_index=True)       # nome: vale para qualquer impressao e qualquer copia do deck
+    rows = models.JSONField(default=list)                             # evidence.results_of, sem o id e a data
+    tested_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-tested_at']

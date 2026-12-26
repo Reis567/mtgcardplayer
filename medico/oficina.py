@@ -85,7 +85,7 @@ class Proposal:
         short = lambda card: card.name.split(' // ')[0]
         image = lambda card: card.image_normal or card.image_small or ''
         return {'number': number, 'out': {'id': self.out.card.id, 'name': short(self.out.card), 'image': image(self.out.card), 'key': self.out.key},
-                'in': {'id': self.card.id, 'name': short(self.card), 'image': image(self.card)}, 'reason': self.reason, 'against': self.against, 'test': str(self.test['id']) if self.test else '',
+                'in': {'id': self.card.id, 'name': short(self.card), 'image': image(self.card)}, 'reason': self.reason, 'against': self.against, 'test': str(self.test['id'] or '') if self.test else '', 'tested': bool(self.test),
                 'ahead': bool(self.test and self.test['wins'] > self.test['wins_before']),
                 'level': self.level, 'bars': self.bars, 'price': money(self.price) or 'sem preço', 'price_value': self.price,
                 'gain': round(self.gain, 3), 'value': round(self.value, 3)}

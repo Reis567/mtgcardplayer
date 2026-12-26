@@ -23,11 +23,14 @@ So os Confrontos entram aqui (as outras experiencias jogam listas trocadas). So 
 bots jogando: servem de pista, nunca de prova sobre a mesa de verdade. Comparar `wins/seen` com `wins_missed/missed`
 a olho engana (partida longa mostra mais cartas); quem ja fez a conta certa e o `verdict`.
 """
+import logging
+
 from . import numbers as N
 from .lists import trust
-from .models import Experiment, ExperimentGame
+from .models import Experiment, ExperimentGame, Lembranca
 from .planos import SEATS
 
+log = logging.getLogger(__name__)
 ENOUGH = 15            # partidas com vencedor
 TRIED = 30             # mesas jogadas com as duas listas para uma troca contar como testada
 MOST_GAMES = 600       # as mais novas: o bastante para a conta, sem pesar na pagina
@@ -118,32 +121,47 @@ def tried_swaps(deck):
     """As trocas que o Laboratorio ja jogou com este comandante e este dono, do teste mais novo para o mais velho.
 
     [{'out': nomes que sairam, 'into': nomes que entraram, 'wins', 'wins_before', 'tables', 'better': provou ganho?, 'id', 'at'}]
-    Lista a mesma troca nos dois sentidos quando o teste comparou duas versoes: nao se sabe qual a pessoa chama de nova.
+    Vale para qualquer copia do deck, e continua valendo depois que o deck ou o teste e apagado (`id` None: sem pagina para abrir).
     """
+    if deck.commander is None:
+        return []
+    name = deck.commander.name
+    tests = Experiment.objects.filter(owner=deck.owner_id, kind=Experiment.SWAP).exclude(status__in=(Experiment.QUEUED, Experiment.RUNNING))
+    out = [{**row, 'id': test.pk, 'at': test.created_at} for test in tests.order_by('-created_at')[:20]
+           if test.lists['deck'].get('commander_name') == name for row in results_of(test)]
+    out += [{**row, 'id': None, 'at': kept.tested_at} for kept in Lembranca.objects.filter(owner=deck.owner_id, commander=name)[:20] for row in kept.rows]
+    return sorted(out, key=lambda row: row['at'], reverse=True)
+
+
+def results_of(test):
+    """O placar de cada lista de uma troca contra a de agora. Entre duas versoes vale nos dois sentidos: nao se sabe qual a pessoa chama de nova."""
     from cards.models import Card
     from .planos import plan_for
-    out = []
-    tests = Experiment.objects.filter(deck__owner=deck.owner_id, deck__commander=deck.commander_id, kind='swap').exclude(
-        status__in=('queued', 'running')).order_by('-created_at')[:12]
-    for test in tests:
-        entry = test.lists['deck']
-        slots = [pk for pk, quantity in entry['cards'] for _ in range(quantity)]
-        results = {}
-        for arm, block, result in test.games.values_list('arm', 'block', 'result'):
-            results.setdefault(block, {})[arm] = result
-        verdicts = None
-        for number, arm in enumerate(test.plan.get('arms') or ()):
-            swap = {int(place): card for place, card in (arm.get('swap') or {}).items() if card}
-            both = [row for row in results.values() if 0 in row and number in row]
-            if not number or not swap or len(both) < TRIED:
-                continue
-            verdicts = verdicts or plan_for(test).verdicts()
-            before, after = [sum(row[side] == ExperimentGame.WIN for row in both) for side in (0, number)]
-            verdict = (verdicts.get(number) if isinstance(verdicts, dict) else verdicts[number]) or {}
-            names = dict(Card.objects.filter(pk__in=set(swap.values()) | {slots[place] for place in swap}).values_list('pk', 'name'))
-            gone, came = {names.get(slots[place]) for place in swap}, {names.get(card) for card in swap.values()}
-            made = {'tables': len(both), 'id': test.pk, 'at': test.created_at}
-            out.append({**made, 'out': gone, 'into': came, 'wins': after, 'wins_before': before, 'better': verdict.get('verdict') == 'above'})
-            if test.plan.get('version'):
-                out.append({**made, 'out': came, 'into': gone, 'wins': before, 'wins_before': after, 'better': verdict.get('verdict') == 'below'})
+    slots = [pk for pk, quantity in test.lists['deck']['cards'] for _ in range(quantity)]
+    results, out, verdicts = {}, [], None
+    for arm, block, result in test.games.values_list('arm', 'block', 'result'):
+        results.setdefault(block, {})[arm] = result
+    for number, arm in enumerate(test.plan.get('arms') or ()):
+        swap = {int(place): card for place, card in (arm.get('swap') or {}).items() if card}
+        both = [row for row in results.values() if 0 in row and number in row]
+        if not number or not swap or len(both) < TRIED:
+            continue
+        verdicts = verdicts or plan_for(test).verdicts()
+        before, after = [sum(row[side] == ExperimentGame.WIN for row in both) for side in (0, number)]
+        verdict = verdicts[number]['verdict']
+        names = dict(Card.objects.filter(pk__in=set(swap.values()) | {slots[place] for place in swap}).values_list('pk', 'name'))
+        gone, came = [sorted({names[card] for card in cards if card in names}) for cards in ((slots[place] for place in swap), swap.values())]
+        out.append({'tables': len(both), 'out': gone, 'into': came, 'wins': after, 'wins_before': before, 'better': verdict == 'above'})
+        if test.plan.get('version'):
+            out.append({'tables': len(both), 'out': came, 'into': gone, 'wins': before, 'wins_before': after, 'better': verdict == 'below'})
     return out
+
+
+def remember(sender, instance, **kwargs):
+    """Antes de apagar um teste de troca, guarda o placar dele. Apagar nunca falha por causa disto."""
+    try:
+        rows = results_of(instance) if instance.kind == Experiment.SWAP else []
+        if rows:
+            Lembranca.objects.create(owner_id=instance.owner_id, commander=instance.lists['deck'].get('commander_name') or '', rows=rows, tested_at=instance.created_at)
+    except Exception:
+        log.exception('o placar do teste %s nao foi guardado', instance.pk)

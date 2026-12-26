@@ -36,14 +36,17 @@
     function pairs(list) { return list.map(function (row) { return [row.out.id, row.in.id]; }); }
     function plural(count, one, many) { return count + ' ' + (count === 1 ? one : many); }
     function money(value) { return 'US$ ' + value.toFixed(2).replace('.', ','); }
+    function betsIn(list) { return list.filter(function (row) { return row.level === 'aposta'; }).length; }
+    /* Aposta marcada: diz antes de mexer que aquilo nao e melhoria */
+    function betWarning(list) { var bets = betsIn(list); return bets ? plural(bets, 'delas é aposta', 'delas são apostas') + ': o app não espera que ajudem, e podem piorar o deck. ' : ''; }
     /* Sem nada marcado, o teste usa as que ajudam, na ordem. As apostas so entram quando nao ha outra coisa */
     var sure = data.rows.filter(function (row) { return row.level !== 'aposta'; });
     function forTest() { var list = picked(); return list.length ? list : sure.length ? sure : data.rows; }
 
     function draw() {
-        var list = picked(), total = list.reduce(function (sum, row) { return sum + (row.price_value || 0); }, 0);
+        var list = picked(), bets = betsIn(list), total = list.reduce(function (sum, row) { return sum + (row.price_value || 0); }, 0);
         if (bar) {
-            $('ofBarText').textContent = list.length ? plural(list.length, 'troca marcada', 'trocas marcadas') + (total ? ', perto de ' + money(total) : '') : 'Nenhuma troca marcada';
+            $('ofBarText').textContent = list.length ? plural(list.length, 'troca marcada', 'trocas marcadas') + (bets ? ', ' + (bets === list.length ? (bets === 1 ? 'é aposta' : 'todas apostas') : plural(bets, 'é aposta', 'são apostas')) : '') + (total ? ', perto de ' + money(total) : '') : 'Nenhuma troca marcada';
             ['ofCopy', 'ofApply'].forEach(function (id) { if ($(id)) $(id).disabled = busy || !list.length; });
         }
         all('[data-first]').forEach(function (button) {
@@ -153,12 +156,15 @@
     if ($('ofApply')) $('ofApply').addEventListener('click', function (event) {
         var button = event.currentTarget, list = picked();
         UI.confirm({ title: 'Aplicar ' + plural(list.length, 'troca', 'trocas') + '?', ok: 'Aplicar', cancel: 'Voltar',
-                     text: 'As cartas do deck mudam agora. A lista de antes fica guardada em Versões, e o Médico tem o botão de desfazer.' }).then(function (yes) {
+                     text: betWarning(list) + 'As cartas do deck mudam agora. A lista de antes fica guardada em Versões, e o Médico tem o botão de desfazer.' }).then(function (yes) {
             if (yes) run(button, data.apply, { swaps: list.map(function (row) { return { out: row.out.id, in: row.in.id, qty: 1 }; }), count: data.count }, function () { location.href = data.doctor + '#receita'; });
         });
     });
     if ($('ofCopy')) $('ofCopy').addEventListener('click', function (event) {
-        run(event.currentTarget, data.copy, { changes: pairs(picked()) }, function (answer) { location.href = answer.url; });
+        var button = event.currentTarget, list = picked(), bets = betWarning(list);
+        (bets ? UI.confirm({ title: 'Gerar cópia com ' + plural(list.length, 'troca', 'trocas') + '?', ok: 'Gerar assim', cancel: 'Voltar', text: bets + 'O deck original não muda.' }) : Promise.resolve(true)).then(function (yes) {
+            if (yes) run(button, data.copy, { changes: pairs(list) }, function (answer) { location.href = answer.url; });
+        });
     });
 
     /* ---- intocaveis: a lista de propostas muda, entao a pagina se refaz */
