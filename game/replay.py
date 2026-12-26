@@ -141,7 +141,8 @@ def build_frame(game):
             players[seat]['bf'].append(card)
             on_field[str(row['id'])] = key
         else:
-            card = _describe({}, row, table)
+            # HIDEAWAY: escondida no exilio, a mesa so ve o verso
+            card = {'fd': 1} if zone == 'exile' and row['is_face_down'] else _describe({}, row, table)
             if zone == 'command' and row['is_commander'] and row['commander_cast_count']:
                 card['cc'] = row['commander_cast_count']
             players[seat]['gy' if zone == 'graveyard' else 'ex' if zone == 'exile' else 'cmd'].append(card)

@@ -1108,10 +1108,13 @@ class Sim:
             self.bind(seat, zone, found[0], card['i'])
         else:
             card_id = self.ctx.resolve(name, seat)
-            if card_id is None:
+            if name == FACE_DOWN and zone == 'ex':   # HIDEAWAY: escondida no exilio, so o verso
+                card = {'i': self.ctx.new_id(), 'fd': 1}
+            elif card_id is None:
                 self.sure = False
                 return None
-            card = {'i': self.ctx.new_id(), 'c': card_id}
+            else:
+                card = {'i': self.ctx.new_id(), 'c': card_id}
         self.emit('add', seat, zone, card, self.slot(seat, zone, card['i']), source)
         return card
 
@@ -1124,6 +1127,13 @@ class Sim:
             self.sure = False
             return
         card, from_seat, hint = None, actor, None
+        if source == 'exile' and data.get('hideaway') and target == 'battlefield':
+            # HIDEAWAY: a escondida foi jogada: o verso do exilio passa a ter nome
+            card_id = self.ctx.resolve(name, actor)
+            found = self.pick('ex', actor, lambda c: bool(c.get('fd'))) if card_id is not None else None
+            if found:
+                shown = {'i': found[1]['i'], 'c': card_id}
+                self.emit('card', found[0], 'ex', shown)
         if source in ZONES and not enters_down:
             zone = ZONES[source]
             test = (lambda c: bool(c.get('fd'))) if (was_down or name == FACE_DOWN) and zone == 'bf' else self.named(name)
