@@ -9,14 +9,14 @@ from django.db import migrations, models
 def link_old_copies(apps, schema_editor):
     """As copias que a Oficina ja tinha gerado ("Nome (15 mudancas)") viram a primeira rodada do deck de mesmo nome."""
     Deck, Rodada, DeckCard = (apps.get_model(*path) for path in (('decks', 'Deck'), ('medico', 'Rodada'), ('decks', 'DeckCard')))
-    names = lambda deck: set(DeckCard.objects.filter(deck_id=deck.pk).values_list('card__name', flat=True))
-    for copy in Deck.objects.filter(name__contains=' mudança', is_archived=False):
+    names = lambda deck: set(DeckCard._base_manager.filter(deck_id=deck.pk, board='main').values_list('card__name', flat=True))
+    for copy in Deck._base_manager.filter(name__contains=' mudança', is_archived=False):
         match = re.match(r'^(.+) \((?:\d+ mudanças?)(?: \d+)?\)$', copy.name)
-        parent = match and Deck.objects.filter(owner_id=copy.owner_id, commander_id=copy.commander_id, name=match.group(1), is_archived=False,
+        parent = match and Deck._base_manager.filter(owner_id=copy.owner_id, commander_id=copy.commander_id, name=match.group(1), is_archived=False,
                                                created_at__lt=copy.created_at).order_by('-created_at').first()
         if parent:
             before, after = names(parent), names(copy)
-            Rodada.objects.get_or_create(deck_id=copy.pk, defaults={'parent_id': parent.pk, 'number': 1, 'gone': sorted(before - after), 'came': sorted(after - before)})
+            Rodada._base_manager.get_or_create(deck_id=copy.pk, defaults={'parent_id': parent.pk, 'number': 1, 'gone': sorted(before - after), 'came': sorted(after - before)})
 
 
 class Migration(migrations.Migration):
