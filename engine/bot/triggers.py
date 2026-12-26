@@ -37,7 +37,7 @@ from engine.assist import triggers as T
 from engine.assist.reader import front_types, lines as oracle_lines
 
 from . import cards as C
-from . import families, phrases, repeats
+from . import families, motors, phrases, repeats
 from . import seats as S
 from .view import bot_state
 
@@ -56,7 +56,10 @@ DEALT_DAMAGE = 'dealt_damage'              # e causado dano a propria criatura (
 ATTACKS_ALONE = 'attacks_alone'            # "whenever a creature you control attacks alone"
 ATTACKS_MANY = 'attacks_many'              # "whenever you attack with two or more creatures" (Trigger.nth = quantas)
 ATTACKS_SELF_MANY = 'attacks_self_many'    # "whenever ~ and at least two other creatures attack"
-_OWN_EVENTS = (COMBAT_DAMAGE, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, DEALT_DAMAGE, ATTACKS_ALONE, ATTACKS_MANY, ATTACKS_SELF_MANY)
+TAPPED_SELF = 'tapped_self'                # "whenever ~ becomes tapped" (terreno fica de fora: o Auto-Pay ja cobra)
+TAPPED = 'tapped'                          # "whenever a Dwarf you control becomes tapped"
+_OWN_EVENTS = (COMBAT_DAMAGE, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, DEALT_DAMAGE, ATTACKS_ALONE, ATTACKS_MANY, ATTACKS_SELF_MANY,
+               TAPPED_SELF, TAPPED)
 _OWN_RULES = (
     (re.compile(r'^Whenever ~ deals (?:combat )?damage to (?:a player|an opponent), '), COMBAT_DAMAGE, False),
     (re.compile(r'^Whenever a creature you control deals combat damage to (?:a player|an opponent), '),
@@ -68,6 +71,9 @@ _OWN_RULES = (
     (re.compile(r'^Whenever ~ is dealt damage, '), DEALT_DAMAGE, False),
     (re.compile(r"^(?:If ~ hasn't been exerted this turn, y|Y)ou may (?=exert (?:~|it) as it attacks\. When you do, )"), T.ATTACKS_SELF, False),
     (re.compile(r'^Whenever a creature you control attacks alone, '), ATTACKS_ALONE, False),
+    (re.compile(r'^Whenever ~ attacks (?:an opponent|a player), '), T.ATTACKS_SELF, False),
+    (re.compile(r'^Whenever ~ becomes tapped, '), TAPPED_SELF, False),
+    (re.compile(r'^Whenever an? (?!creature an opponent)[^,]+? you control becomes tapped, '), TAPPED, False),
     (re.compile(r'^Whenever you attack with (?P<n>two|three|four|five) or more creatures, '), ATTACKS_MANY, True),
     (re.compile(r'^Whenever ~ and at least (?P<n>two) other creatures attack, '), ATTACKS_SELF_MANY, False),
 )
@@ -78,9 +84,9 @@ _KNOWN_EVENTS = frozenset([
     T.ATTACHED_DIES, T.DIES_SELF, T.DIES, T.LEAVES_SELF, T.GRAVE_SELF, T.GAIN_LIFE, T.LOSE_LIFE, T.DISCARD, T.COUNTERS_SELF, T.COUNTERS,
     T.SACRIFICE, T.LEAVES, T.GRAVE, T.CREATED, T.HIT_SELF, T.HIT_ATTACHED, T.HIT, T.HIT_ME])
 # "put a +1/+1 counter on it": nestes acontecimentos "it" e a propria permanente...
-_IT_SELF = frozenset([T.ENTERS_SELF, T.ATTACKS_SELF, T.PHASE, T.GAIN_LIFE, T.DRAW, T.COUNTERS_SELF, T.HIT_SELF, COMBAT_DAMAGE, DEALT_DAMAGE, ATTACKS_SELF_MANY])
+_IT_SELF = frozenset([T.ENTERS_SELF, T.ATTACKS_SELF, T.PHASE, T.GAIN_LIFE, T.DRAW, T.COUNTERS_SELF, T.HIT_SELF, COMBAT_DAMAGE, DEALT_DAMAGE, ATTACKS_SELF_MANY, TAPPED_SELF])
 # ...e nestes e a carta do acontecimento (a que entrou, a que atacou, a que causou o dano)
-_IT_SUBJECT = frozenset([T.ENTERS, T.ATTACKS, T.CREATED, T.COUNTERS, T.HIT, T.ATTACHED_ATTACKS, T.HIT_ATTACHED, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, ATTACKS_ALONE])
+_IT_SUBJECT = frozenset([T.ENTERS, T.ATTACKS, T.CREATED, T.COUNTERS, T.HIT, T.ATTACHED_ATTACKS, T.HIT_ATTACHED, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, ATTACKS_ALONE, TAPPED])
 _PLAIN_ETB = re.compile(r'^When ~ enters(?: the battlefield)?, ')
 # A parte da condicao que read_triggers marca como "a mesa nao confere" e o bot confere pela carta do acontecimento
 _QUALIFIER = re.compile(r' with (power|toughness|mana value) (\d+) or (greater|less)(?: enters?| attacks?)?$')
@@ -109,6 +115,7 @@ def _own_triggers(name, type_line, text, taken):
     found = []
     if any(kind in ('Instant', 'Sorcery') for kind in front_types(type_line)):
         return found
+    is_land = 'Land' in front_types(type_line)
     for line in oracle_lines(text, name):
         if line.index in taken or line.chapters or line.gated or line.level:
             continue
@@ -117,7 +124,7 @@ def _own_triggers(name, type_line, text, taken):
             continue
         for pattern, event, once in _OWN_RULES:
             match = pattern.match(body)
-            if not match:
+            if not match or is_land and event == TAPPED_SELF:
                 continue
             effect_text = body[match.end():].strip()
             found.append(T.Trigger(
@@ -172,6 +179,8 @@ def _attacking(effects, how):
     for effect in effects:
         if effect.kind == 'tokens':
             effect, found = replace(effect, token={**effect.token, 'attacking': how, 'tapped': True}), True
+        elif effect.kind == 'cheat':
+            effect, found = replace(effect, kind='charge', tapped=True), True
         elif effect.kind in ('counted', 'group', 'extra') and effect.riders:
             riders, inside = _attacking(effect.riders, how)
             effect, found = replace(effect, riders=riders), found or inside
@@ -191,6 +200,9 @@ def _read_effect(trigger):
     subject = 'self' if event in _IT_SELF or event in _GONE_SELF else 'other' if event in _IT_SUBJECT and not trigger.once else ''
     each_other = event == T.PHASE and trigger.scope != T.YOU
     text = repeats.first_time(trigger)[1]
+    if event == T.ENTERS:
+        text = motors.IF_CAST.sub('', text)
+    text = re.sub(r'\bReturn that creature to your hand at', "Return it to its owner's hand at", text)
     exert = _EXERT.match(text)
     each_foe = bool(_EACH_FOE.match(text))
     text = _EACH_FOE.sub(r'Create X \1s\2, where X is the number of opponents you have', _EXERT.sub('', text))
@@ -320,7 +332,7 @@ def for_person(info):
 
 # ---------------------------------------------------------------- retrato da mesa
 _FIELD_COLUMNS = ('id', 'controller_id', 'owner_id', 'card_id', 'is_token', 'is_face_down', 'is_transformed',
-                  'token_name', 'token_type', 'token_abilities', 'token_colors', 'counters')
+                  'token_name', 'token_type', 'token_abilities', 'token_colors', 'counters', 'is_tapped')
 _local = threading.local()
 
 
@@ -431,6 +443,12 @@ class Watch:
         more = {key: {kind: _int(value) - _int(old.get(kind)) for kind, value in now.items() if _int(value) > _int(old.get(kind))}
                 for key, now, old in grown}
         more = {key: kinds for key, kinds in more.items() if kinds}
+        turned = [key for key, row in self.field.items() if row['is_tapped'] and key in old_field and not old_field[key]['is_tapped']]
+        if turned:
+            for obj in GameObject.objects.filter(game_id=self.game_id, id__in=turned).select_related('card', 'controller'):
+                info = board.face(obj)
+                events.append({'kind': TAPPED, 'seat': self.seat_of.get(obj.controller_id), 'id': str(obj.id), 'name': info['name'],
+                               'thing': board.thing(obj, info)})
         if more:
             for obj in GameObject.objects.filter(game_id=self.game_id, id__in=list(more)).select_related('card', 'controller'):
                 info, seat = board.face(obj), self.seat_of.get(obj.controller_id)
@@ -583,6 +601,10 @@ def _own_match(trigger, event, perm):
         if trigger.event == ATTACKS_ALONE:
             return many == 1
         return many >= trigger.nth and (trigger.event == ATTACKS_MANY or str(event.get('id')) == perm['id'])
+    if trigger.event == TAPPED_SELF:
+        return kind == TAPPED and str(event.get('id')) == perm['id']
+    if trigger.event == TAPPED:
+        return kind == TAPPED and event.get('seat') == perm['seat'] and motors.tap_passes(trigger, event)
     if kind != COMBAT_DAMAGE:
         return False
     if trigger.event == COMBAT_DAMAGE:
@@ -596,7 +618,7 @@ def matches(ready, event, perm):
     trigger = ready.trigger
     if trigger.event in _OWN_EVENTS:
         return _own_match(trigger, event, perm)
-    if event['kind'] in (COMBAT_DAMAGE, DEALT_DAMAGE):
+    if event['kind'] in (COMBAT_DAMAGE, DEALT_DAMAGE, TAPPED):
         return False
     return T.match(trigger, event, perm)
 
@@ -629,6 +651,8 @@ def reason(trigger, event, perm, nick_of):
         return 'dano de combate em %s' % nick_of(event.get('defender'))
     if kind == DEALT_DAMAGE:
         return 'recebeu dano'
+    if kind == TAPPED:
+        return 'virou' if is_self else '%s virou' % name
     if kind == 'hit':
         return '%s causou dano em %s' % (name, nick_of(event.get('defender')))
     if kind == 'lose_life':
@@ -897,6 +921,7 @@ def note_cast(turn, card):
     notes = _notes(turn)
     notes['events'].append({'kind': 'cast', 'seat': turn.seat, 'id': card.id, 'name': card.name, 'thing': thing_of(card)})
     notes['cast'].append(card.id)
+    motors.note_cast(turn.game.id, turn.game.turn_number, card.id)
 
 
 def phase(turn, name):

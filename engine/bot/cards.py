@@ -339,6 +339,7 @@ ROLES = {
     'goad': 'other', 'cull': 'wipe', 'keep_one': 'wipe', 'deluge': 'wipe', 'ignition': 'wipe', 'max_edict': 'removal', 'syphon': 'other', 'hurts': 'burn',
     'poison': 'burn', 'rebase': 'pump', 'predation': 'removal', 'legion': 'tokens', 'victimize': 'recursion', 'raise_all': 'recursion',
     'living_death': 'wipe', 'summons': 'tokens', 'piles': 'draw', 'sift': 'draw', 'excavate': 'draw', 'deal': 'draw', 'discard_or': 'other',
+    'charge': 'ramp', 'expose': 'draw', 'dress': 'tutor',      # motors.py
     'more_combat': 'other', 'refresh': 'other', 'exert': 'other', 'nth': 'other',      # repeats.py
     'summon': 'recursion', 'impulse': 'draw', 'freebie': 'other', 'cascade': 'other',
     # gadgets.py
@@ -1302,6 +1303,9 @@ def parse_effect(sentence):
         found = phrases.parse(sentence)
         if found is None:
             found = families.parse(sentence.strip())
+        if found is None:
+            from . import motors
+            found = motors.parse(sentence.strip())
         return found if found is not None else repeats.parse(sentence.strip())
     return found
 
@@ -1506,7 +1510,7 @@ def _split_compound(sentence):
 
 
 # "You may X" no meio do texto: so para efeito que nunca faz mal a quem usa (o bot sempre diz sim)
-_MAY_KINDS = frozenset(['cheat', 'draw', 'draws', 'untap', 'tap', 'regrow', 'recur', 'tutor', 'fetch', 'counters', 'grow', 'gain', 'gains',
+_MAY_KINDS = frozenset(['cheat', 'charge', 'dress', 'draw', 'draws', 'untap', 'tap', 'regrow', 'recur', 'tutor', 'fetch', 'counters', 'grow', 'gain', 'gains',
                         'tokens', 'swarm', 'extra_land', 'scry', 'remove', 'mark', 'boost', 'steal', 'blink', 'clone', 'raise', 'explore',
                         'connive', 'mill', 'strip', 'hurt', 'exile_grave', 'mana', 'named', 'double', 'amass', 'pick_up', 'transform', 'goad'])
 

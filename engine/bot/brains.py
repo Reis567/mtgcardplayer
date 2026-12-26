@@ -25,7 +25,7 @@ import random
 import re
 from dataclasses import dataclass, field, replace
 
-from . import limits, memory
+from . import limits, memory, motors
 from .combat import Outcome, can_block, resolve
 from .cards import Filter
 from .view import filter_match          # bot-cartas
@@ -1574,6 +1574,7 @@ class Bom(Brain):
         score += sum(0.3 * amount for amount in outcome.commander_damage.values())
         score += sum(0.25 * amount for seat, amount in outcome.lifelink.items() if attackers and seat == attackers[0].seat)
         for unit in attackers:
+            score += unit.spark + (unit.bite if unit.id in outcome.unblocked else 0.0)      # motors.sparks
             if unit.id in outcome.dead:
                 score -= unit.value
         for group in blocks.values():
@@ -1628,6 +1629,7 @@ class Bom(Brain):
         others = rules.prey(candidates, view.opponents())
         if not candidates or not others:
             return None
+        motors.sparks(self, view)
         top = self.top_threat(view)
         best = None
         for other in others:
@@ -2032,6 +2034,7 @@ class Hard(Bom):
         others = rules.prey(candidates, view.opponents())
         if not candidates or not others:
             return None
+        motors.sparks(self, view)
         return rules.settle(self.best_attack(view, candidates, others, rules), candidates, others, creature_value)
 
     def best_attack(self, view, candidates, others, rules):

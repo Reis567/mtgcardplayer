@@ -29,6 +29,8 @@ class Unit:
     image: str = ''
     unknown: frozenset = frozenset()     # 'power' / 'toughness' que o texto da carta define e a mesa nao sabe calcular
     note: str = ''                       # BONUS: de quem e o bonus que a mesa nao calcula
+    spark: float = 0.0                   # motors.sparks: quanto vale o gatilho de ele atacar
+    bite: float = 0.0                    # ...e o de ele causar dano de combate ao jogador
 
     def has(self, keyword):
         return keyword in self.keywords

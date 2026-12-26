@@ -51,6 +51,8 @@ class Perm:
     raw: tuple = (0, 0)          # BONUS: a soma antes do ajuste a mao
     doubt: bool = False          # BONUS: havia bonus nao calculado antes do ajuste
     adjusted: bool = False       # BONUS: o jogador ajustou o numero a mao
+    spark: float = 0.0           # motors.sparks: o que o ataque dela dispara
+    bite: float = 0.0            # ...e o golpe dela no jogador
     unknown: frozenset = frozenset()   # 'power' / 'toughness' que o texto define e o bot nao sabe calcular (valor = palpite)
 
     def dies_to(self, amount):
@@ -123,7 +125,7 @@ class Perm:
         return Unit(id=self.id, name=self.name, power=self.power, toughness=self.toughness, keywords=self.keywords,
                     seat=self.seat, tapped=self.tapped, is_commander=self.is_commander, is_token=self.is_token,
                     value=value, can_attack=self.can_attack, can_block=self.can_block, image=self.image,
-                    unknown=self.unknown, note=self.note)
+                    unknown=self.unknown, note=self.note, spark=self.spark, bite=self.bite)
 
     @property
     def note(self):

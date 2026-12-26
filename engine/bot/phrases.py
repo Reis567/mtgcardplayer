@@ -898,7 +898,7 @@ _PRONOUN = re.compile(r"^(?P<then>then )?(?P<you>you )?(?P<head>(?:tap|untap|exi
                       r"(?P<rest>.*)$", re.I)
 # Efeitos que deixam uma carta em `Applier.last` (a que a proxima frase chama de "it")
 LEAVES_LAST = frozenset(['pump', 'boost', 'untap', 'tap', 'grow', 'mark', 'tokens', 'swarm', 'steal', 'raise', 'recur', 'regrow', 'clone',
-                         'counters', 'protect', 'cheat', 'blink', 'amass', 'legion', 'seize'])
+                         'counters', 'protect', 'cheat', 'charge', 'blink', 'amass', 'legion', 'seize'])
 _ABOUT_KINDS = frozenset(['boost', 'untap', 'tap', 'mark', 'counters', 'double', 'sac_self', 'exile_self', 'explore', 'connive', 'nofight', 'fight'])
 
 

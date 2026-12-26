@@ -80,6 +80,8 @@ LIMITS = (
     'monarca, piscar, ficha que copia criatura, tomar o controle até o fim do turno, explorar, bônus em grupo e o que fica marcado '
     'para o fim do turno, tripular veículo, terreno que vira criatura, equipamento que já entra equipado, aura de terreno que dá mana '
     'e escolher mais de um modo na mesma mágica.',
+    'Ninjutsu: só depois dos bloqueios, com a mana que sobrou, trocando um atacante sem bloqueio que valha menos que o ninja. '
+    'Aura buscada por gatilho: ele pega a que mais ajuda quem vai vestir.',
     'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), turnos extras, névoas, '
     'entrar como cópia, níveis de classe, infectar e habilidade ativada com modos.',
     'Mais de uma vez: ele repete gatilhos (Isshin, Panharmonicon, Teysa), dobra ou soma fichas e marcadores (Doubling Season, Mondrak, Hardened Scales), '

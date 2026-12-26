@@ -21,6 +21,7 @@ from . import seats as S
 from . import fight
 from . import extras        # habilidades repetidas, emprestadas e sagas
 from . import gadgets       # Rings of Brighthearth, Converge
+from . import motors        # ninjutsu e outros motores de comandante
 from . import loops         # combos conhecidos
 from . import limits        # quem pode, quem tem de atacar e quanto custa
 from . import repeats       # o que vale mais de uma vez, e jogar do cemiterio ou do topo
@@ -425,11 +426,14 @@ class Turn:
                     if not reached[str(obj.id)].cost:
                         obj.zone = 'hand'
                     objects[str(obj.id)] = obj
+            waiting = {card.id for card in view.hand + view.command if motors.saves_for_combat(view, card)}
             for card in view.hand + view.command + [found.card for found in reached.values()]:
                 info = card.info
                 found = reached.get(card.id)
                 if info.is_land or not info.playable or card.id in skipped or card.id not in objects:
                     continue
+                if self.me.get('stage') == 'main1' and card.id in waiting:
+                    continue                  # ninjutsu: entra no combate, no lugar de quem passar sem bloqueio
                 if info.multikick and capacity < info.cmc + max(2, limits.mana_of(info.multikick[0])):
                     continue                  # sem pagar nem uma vez entraria sem nada
                 if card.zone == 'command' and not card.is_commander:

@@ -17,6 +17,7 @@ from dataclasses import replace
 from . import cards as C
 from . import gadgets
 from . import phrases as P
+from . import motors
 from . import repeats
 from . import seats as S
 from . import view as V
@@ -436,6 +437,8 @@ _ALL_LANDS = re.compile(r'^Put all (?P<what>.+?) cards (?:from among them|reveal
 def grouped(sentences, position):
     """([Effect], quantas frases usou) das familias escritas em mais de uma frase, ou (None, 0)."""
     found, used = gadgets.grouped(sentences, position)
+    if not found:
+        found, used = motors.grouped(sentences, position)
     if found:
         return found, used
     first = sentences[position]
@@ -1080,7 +1083,7 @@ def _owner(perm):
 
 
 # ==================================================================== aplicacao
-class Families(gadgets.Gadgets, repeats.Repeats):
+class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors):
     """Aplicadores (mistura de deeds.Deeds, que e mistura de effects.Applier)."""
     hit = ()               # as permanentes que a ultima limpeza tirou, como estavam
 
@@ -1928,6 +1931,8 @@ def value(brain, view, effect, spell=True):
     found = gadgets.value(brain, view, effect, spell)
     if found is None:
         found = repeats.value(brain, view, effect)
+    if found is None:
+        found = motors.value(brain, view, effect)
     if found is not None:
         return found
     if effect.need and not need_met(view, effect.need) and kind in _OWN:

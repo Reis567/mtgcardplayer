@@ -18,7 +18,7 @@ O humano pode ajustar poder e resistencia de qualquer criatura do combate antes 
 """
 import uuid
 
-from . import instant
+from . import instant, motors
 from . import seats as S
 from .actor import Actor
 from .brains import brain_for, creature_value
@@ -352,6 +352,7 @@ def bot_attacks(turn, view, target, attackers):
         blockers = [unit_of(perm) for perm in defender_view.creatures(target.seat) if perm.can_block]
         brain = brain_for(target.level, turn.rng)
         assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
+        motors.ninjutsu(turn.game.id, turn.seat, units, assign, turn.brain)
         instant.combat_trick(turn.game.id, turn.seat, units, assign, True, target.life, target.commander_damage)
         instant.combat_trick(turn.game.id, target.seat, units, assign, False, target.life, target.commander_damage)
         settle(turn.game.id, actor, turn.seat, target.seat, units, assign)
@@ -430,6 +431,9 @@ def human_blocks(consumer, game, game_player, data):
     mover = Actor(game.id, attacker_gp)
     # Com os bloqueios na mesa, o bot atacante pode usar um truque de combate (Bom e Hard)
     me = view.seats[seat]
+    level = bot_state(game.table_state)['seats'].get(str(combat['attacker_seat']), {}).get('level') or attacker_gp.player.bot_level or 'medio'
+    if motors.ninjutsu(game.id, combat['attacker_seat'], attackers, assign, brain_for(level), inner=True):
+        view = read_table(type(game).objects.get(id=game.id))
     instant.combat_trick(game.id, combat['attacker_seat'], attackers, assign, True, me.life, me.commander_damage, inner=True)
     summary = settle(game.id, mover, combat['attacker_seat'], seat, attackers, assign, inner=True, adjusted=adjusted)
     return {'success': True, 'combat': summary['id']}
