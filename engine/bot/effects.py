@@ -19,6 +19,8 @@ ZONE_AFTER = {'destroy': 'graveyard', 'exile': 'exile', 'bounce': 'hand', 'damag
               'top': 'library', 'bottom': 'library', 'shuffle': 'library'}
 VERB = {'destroy': 'destruiu', 'exile': 'exilou', 'bounce': 'devolveu para a mão', 'damage': 'matou',
         'top': 'pôs no topo da biblioteca do dono', 'bottom': 'pôs no fundo da biblioteca do dono', 'shuffle': 'embaralhou na biblioteca do dono'}
+# Acompanhamentos de uma remocao que tem aplicador proprio (families.py); os outros sao tratados em Applier.rider
+RIDERS = frozenset(['extra', 'warp', 'manifest', 'owner_draws', 'dues', 'namesakes'])
 TO_LIBRARY = {'top': 'put_top', 'bottom': 'put_bottom', 'shuffle': 'shuffle_into'}
 BASIC_NAMES = ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes')
 
@@ -112,10 +114,12 @@ class Applier(D.Deeds):
         self.event = {}       # gatilho: {'player': assento, 'amount': quanto}
         self.paid = None      # a permanente sacrificada para pagar
         self.that = None      # a permanente que o efeito anterior tirou do campo, como estava
+        self.that_how = ''    # e como: 'destroy', 'exile', 'bounce'...
 
     def view(self):
         view = fresh(self.game_id, self.seat)
         view.own_id, view.event, view.paid, view.that = str(self.self_id or ''), self.event, self.paid, self.that
+        view.hit = self.hit
         return view
 
     def life(self, seat, delta):
@@ -211,7 +215,7 @@ class Applier(D.Deeds):
             target = self.brain.own_removal_target(view, effect)
             if target is None:
                 return
-        self.that = target
+        self.that, self.that_how = target, effect.how
         zone = remove_perm(self.actor, target, effect.how, self.inner)
         if effect.to == 'back' and zone == 'exile' and not target.is_token:
             self.sent.append(target.id)
@@ -231,13 +235,19 @@ class Applier(D.Deeds):
             target = self.brain.removal_target(view, effect)
             if target is None:
                 break
+            self.that = target
             zone = remove_perm(self.actor, target, effect.how, self.inner)
             self.parts.append('%s %s%s%s' % (VERB[effect.how], target.name, whose(view, target, self.seat),
                                              ' (comandante: volta para a zona de comando)' if zone == 'command' else ''))
             mark(self.marks, target)
+            for rider in effect.riders:
+                self.rider(view, target, rider)
 
     def rider(self, view, target, rider):
         owner = view.seats[target.seat]
+        if rider.kind in RIDERS:
+            self.one(rider, False)
+            return
         if rider.kind == 'lose':
             amount = rider.amount or (0 if target.is_token else int(target.info.cmc or 0))
             if amount > 0:
@@ -277,6 +287,9 @@ class Applier(D.Deeds):
         if effect.gain:
             change_life(self.actor, self.seat, effect.gain * len(hit), self.inner)
             self.parts.append('ganhou %d de vida' % (effect.gain * len(hit)))
+        self.hit = tuple(hit)
+        for rider in effect.riders:              # "draw a card for each creature destroyed this way"
+            self.one(rider, False)
 
     # ---- dano
     def do_damage(self, effect, spell):
@@ -365,6 +378,9 @@ class Applier(D.Deeds):
 
     def do_discard(self, effect, spell):
         view = self.view()
+        if effect.how == 'random':
+            self.drop(self.brain.rng.sample(list(view.hand), min(effect.amount, len(view.hand))))
+            return
         self.drop(self.brain.discards(view, min(effect.amount, len(view.hand))))
 
     def drop(self, gone):
@@ -406,6 +422,9 @@ class Applier(D.Deeds):
             left -= 50
         S.mark_fresh(self.game_id, self.seat, ids)
         self.last = ids
+        if effect.token.get('attacking'):
+            from . import triggers
+            triggers.joined_attack(ids)
         self.parts.append('criou %s' % token_text({**effect.token, 'count': max(1, len(ids))}))
 
     def do_fetch(self, effect, spell):
@@ -940,6 +959,8 @@ class Applier(D.Deeds):
         view = self.view()
         if effect.who == 'each_player':
             seats = [other.seat for other in view.seats.values() if other.alive]
+        elif effect.who == 'event':
+            seats = self.seats_for(view, 'event')
         else:
             other = gift_seat(view)
             if other is None:
@@ -1191,6 +1212,8 @@ def need_met(view, need):
         return True
     if need[0] == 'turn':
         return (view.active_seat == view.me) == (need[1] == 'mine')
+    if need[0] == 'main':
+        return view.active_seat == view.me and view.phase in ('main1', 'main2')
     if need[0] in ('at least', 'at most'):
         have = count_value(view, view.me, need[1])
         return have >= need[2] if need[0] == 'at least' else have <= need[2]
@@ -1617,7 +1640,7 @@ def regrow_options(view, effect):
     found = []
     for card in view.graveyard:
         info = card.info
-        if not card_matches(effect.target, info):
+        if not card_matches(effect.target, info) or effect.target.others and card.id == str(view.own_id):
             continue
         if effect.to == 'battlefield' and (not info.is_permanent or info.chooses_color or info.x_count):
             continue
@@ -1787,7 +1810,9 @@ def base_value(brain, view, effect, spell=True):
     if kind == 'fight':
         mine, theirs = fighters(view)
         if effect.on == 'self':
-            own = view.perm(view.source_id) if view.source_id else None
+            own = view.perm(view.source_id) if view.source_id and effect.about != 'last' else None
+            if own is None and effect.about == 'last' and spell:         # "Put a +1/+1 counter on target creature you control. Then it fights ..."
+                return value_of(brain, view, replace(effect, about='', on=''), spell)
             if own is None:
                 return 0.5 if theirs else 0.0       # ainda na mao: nao da para saber quem ela mata
             mine = [own]

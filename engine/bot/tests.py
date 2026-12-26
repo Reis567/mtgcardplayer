@@ -108,8 +108,7 @@ class CardReadingTests(SimpleTestCase):
         self.assertTrue(blast.playable)
         self.assertEqual(C.with_x(blast, 5).effects[0].amount, 5)
         # X que o bot nao sabe para que serve: nao joga. X so na metade de aventura: a frente joga normal.
-        odd = read('Heliod\'s Intervention', 'Instant', 'Choose one —\n• Destroy X target artifacts and/or enchantments.\n'
-                   '• Target player gains twice X life.', '{X}{W}{W}', 2)
+        odd = read('Estranha', 'Instant', 'Exchange control of X target artifacts and X target creatures.', '{X}{W}{W}', 2)
         self.assertFalse(odd.playable)
         horn = read('Horn of Valhalla // Ysgard\'s Call', 'Artifact — Equipment // Sorcery — Adventure',
                     'Equipped creature gets +1/+1 for each creature you control.\nEquip {3}', '{1}{W} // {X}{W}{W}', 2)

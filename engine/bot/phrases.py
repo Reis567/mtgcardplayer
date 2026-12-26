@@ -243,6 +243,25 @@ def _things(text):
 def count(text):
     """Contagem escrita por extenso -> (kind, arg, plus), ou None."""
     text = text.strip().rstrip('.')
+    if text == "that spell's mana value" and knows('spell'):
+        return ('event', 'mv', 0)
+    match = re.match(r'^(?:the number of )?(colors among permanents|different powers among creatures) you control$', text)
+    if match:
+        return ('my colors' if match.group(1).startswith('colors') else 'powers', '', 0)
+    if text == 'the number of card types among cards in your graveyard':
+        return ('grave types', '', 0)
+    if text == 'the mana value of a commander you own on the battlefield or in the command zone':
+        return ('commander mv', '', 0)
+    if text == 'the number of counters on that creature' and knows('that'):
+        return ('that counters', '', 0)
+    if text == "the number of cards in target opponent's hand":
+        return ('foe hand', '', 0)
+    match = re.match(r'^the number of (.+) those opponents control$', text)
+    if match:
+        flt = group(match.group(1))
+        return ('foe perms', flt, 0) if flt is not None and flt.controller == 'any' and not flt.combat else None
+    if text == 'the number of hits':
+        return getattr(_local, 'known', {}).get('hits')
     old = C.count_spec(text)
     if old is not None or C._GREATEST_POWER.match(text):
         return old or ('max_power', 'creature', 0)
@@ -277,6 +296,10 @@ def count(text):
         if whose == 'its' and knows('self'):
             return ('me', stat, 0)
         return ('that', stat, 0) if knows('that') else None
+    if text == 'the number of other attacking creatures' and knows('defending'):
+        return ('fellows', '', 0)
+    if text == 'the hand difference':
+        return ('foe lead', 'hand', 0)
     if text == 'your life total':
         return ('life', '', 0)
     if text == 'the number of cards in that player\'s hand' and knows('player'):
@@ -287,6 +310,15 @@ def count(text):
 def each(text):
     """O que vem depois de "for each" -> contagem, ou None."""
     text = text.strip().rstrip('.')
+    match = re.match(r'^different power among creatures you control$', text)
+    if match:
+        return ('powers', '', 0)
+    match = re.match(r'^(.+) target opponent controls$', text)
+    if match:
+        flt = group(match.group(1))
+        return ('foe perms', flt, 0) if flt is not None and flt.controller == 'any' and not flt.combat else None
+    if text == 'hits':                     # "for each creature destroyed this way" (families.follow)
+        return getattr(_local, 'known', {}).get('hits')
     old = C._each_phrase(text)
     if old is not None:
         return old
@@ -316,6 +348,8 @@ def _with_mark(text, spec):
     parts = _inner(text)
     if not parts or not any(C._marked(part, COUNT_MARK) for part in parts):
         return None
+    if not all(C._marked(part, COUNT_MARK) for part in parts):     # "create a token, then you gain life equal to ...": so a segunda depende da conta
+        return C.Effect('group', riders=[C.Effect('counted', count=spec, riders=[part], how='x') if C._marked(part, COUNT_MARK) else part for part in parts])
     return C.Effect('counted', count=spec, riders=parts, how='x')
 
 
@@ -656,7 +690,7 @@ def _others(text):
         if match.group('one'):
             return C.Effect('mana', amount=C.number(match.group(2)), keywords=(match.group('one').upper()[1],))
         return C.Effect('mana', amount=C.number(match.group(4)), how='any')
-    match = re.match(r'^you get ((?:\{E\})+)$', text)
+    match = re.match(r'^you get ((?:\{E\})+)$', text, re.I)
     if match:
         return C.Effect('named', amount=match.group(1).count('{E}'), how='energy')
     if low == 'you get an experience counter':
@@ -780,6 +814,28 @@ def need(text):
     low = text.lower()
     if low == "it's your turn":
         return ('turn', 'mine')
+    if low == 'you control your commander':
+        return ('at least', ('perms', C.Filter(commander=True, controller='you'), 0), 1)
+    match = re.match(r'^that player (?:controls more (.+) than you|has more (cards in hand|life) than you)$', text)
+    if match and knows('player'):
+        flt = group(match.group(1)) if match.group(1) else 'hand' if match.group(2) == 'cards in hand' else 'life'
+        if flt is None or match.group(1) and (flt.controller != 'any' or flt.combat):
+            return None
+        return ('at least', ('player lead', flt, 0), 1)
+    match = re.match(r'^an opponent (?:has more (life) than you|has more (cards in hand) than you|controls more (.+) than you)$', text)
+    if match:
+        flt = group(match.group(3)) if match.group(3) else None
+        if match.group(3) and (flt is None or flt.controller != 'any' or flt.combat):
+            return None
+        return ('at least', ('foe lead', 'life' if match.group(1) else 'hand' if match.group(2) else flt, 0), 1)
+    if low == 'you cast this spell during your main phase':
+        return ('main', 'mine')
+    match = re.match(r'^(\d+) is (\d+) or (more|less)$', low)       # "if X is 5 or more", com a marca no lugar do X
+    if match and int(match.group(1)) == C.X_MARK:
+        return ('at least' if match.group(3) == 'more' else 'at most', ('number', C.X_MARK, 0), int(match.group(2)))
+    match = re.match(r'^there are ' + _LEAST + r' card types among cards in your graveyard$', low)
+    if match and C.number(match.group(1)):
+        return ('at least', ('grave types', '', 0), C.number(match.group(1)))
     if low == "it's not your turn":
         return ('turn', 'other')
     if low in ('you have no cards in hand', 'you have no cards in your hand'):
@@ -840,8 +896,8 @@ _PRONOUN = re.compile(r"^(?P<then>then )?(?P<you>you )?(?P<head>(?:tap|untap|exi
                       r"(?P<rest>.*)$", re.I)
 # Efeitos que deixam uma carta em `Applier.last` (a que a proxima frase chama de "it")
 LEAVES_LAST = frozenset(['pump', 'boost', 'untap', 'tap', 'grow', 'mark', 'tokens', 'swarm', 'steal', 'raise', 'recur', 'regrow', 'clone',
-                         'counters', 'protect', 'cheat', 'blink', 'amass'])
-_ABOUT_KINDS = frozenset(['boost', 'untap', 'tap', 'mark', 'counters', 'double', 'sac_self', 'exile_self', 'explore', 'connive', 'nofight'])
+                         'counters', 'protect', 'cheat', 'blink', 'amass', 'legion', 'seize'])
+_ABOUT_KINDS = frozenset(['boost', 'untap', 'tap', 'mark', 'counters', 'double', 'sac_self', 'exile_self', 'explore', 'connive', 'nofight', 'fight'])
 
 
 def about_last(sentence, effects):
@@ -1062,18 +1118,36 @@ _SPELLED = (
     (re.compile(r'^Living weapon$', re.I), lambda n: 'When ~ enters, create a 0/0 black Phyrexian Germ creature token, then attach ~ to it.'),
     (re.compile(r'^For Mirrodin!$', re.I), lambda n: 'When ~ enters, create a 2/2 red Rebel creature token, then attach ~ to it.'),
     (re.compile(r'^Job select$', re.I), lambda n: 'When ~ enters, create a 1/1 colorless Hero creature token, then attach ~ to it.'),
+    (re.compile(r'^Toxic (\d+)$', re.I), lambda n: 'Whenever ~ deals combat damage to a player, that player gets %s.' % _many(n, 'poison counter')),
+    (re.compile(r'^Melee$', re.I), lambda n: 'Whenever ~ attacks, it gets +1/+1 until end of turn.'),      # o bot ataca um jogador por vez
+    (re.compile(r'^Evolve$', re.I), lambda n: 'Whenever another creature you control enters, evolve.'),
+    (re.compile(r'^Dethrone$', re.I), lambda n: 'Whenever ~ attacks, dethrone.'),
+    (re.compile(r'^Battle cry$', re.I), lambda n: 'Whenever ~ attacks, battle cry.'),
+    (re.compile(r'^Mentor$', re.I), lambda n: 'Whenever ~ attacks, mentor.'),
+    (re.compile(r'^Exalted$', re.I), lambda n: 'Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.'),
+    (re.compile(r'^Persist$', re.I), lambda n: 'When ~ dies, persist.'),
+    (re.compile(r'^Undying$', re.I), lambda n: 'When ~ dies, undying.'),
+    (re.compile(r'^Ravenous$', re.I), lambda n: '~ enters with %d +1/+1 counters on it.\nWhen ~ enters, if %d is 5 or more, draw a card.' % (C.X_MARK, C.X_MARK)),
+    (re.compile(r'^Vanishing (\d+)$', re.I), lambda n: '~ enters with %s on it.\nAt the beginning of your upkeep, vanish.' % _many(n, 'time counter')),
     (re.compile(r'^Extort$', re.I), lambda n: 'Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life. '
                                               'You gain life equal to the life lost this way.'),
 )
 _ENTER_TAPPED = re.compile(r'^(?P<what>(?:nonbasic )?[a-z]+(?:(?:, |,? and )(?:nonbasic )?[a-z]+)*) your opponents control enter tapped\.?$', re.I)
-_WORTH_SPELLING = re.compile(r'\b(?:afterlife|fabricate|support|prowess|annihilator|riot|unleash|modular|living weapon|for mirrodin|job select|extort)\b'
+_WORTH_SPELLING = re.compile(r'\b(?:afterlife|fabricate|support|prowess|annihilator|riot|unleash|modular|living weapon|for mirrodin|job select|extort'
+                             r'|toxic|melee|evolve|dethrone|battle cry|mentor|exalted|persist|undying|ravenous|vanishing|exiled cards?)\b'
                              r'|opponents control enter tapped', re.I)
+
+
+# Fiend Hunter: o par "quando entra, exile" / "quando sai, devolva" e a mesma prisao de Banishing Light, em duas linhas
+_BORROWED = re.compile(r"^(?P<head>When (?P<me>[^,\n]+?) enters(?: the battlefield)?, (?:you may )?)exile (?P<what>(?:another |up to one (?:other )?)?target [^.\n]+)\.\n"
+                       r"When (?P=me) leaves the battlefield, return the exiled card to the battlefield under its owner's control\.?$", re.M)
 
 
 def spell_out(text):
     """O texto da carta com as palavras-chave de _SPELLED trocadas pela frase que elas querem dizer."""
     if not text or not _WORTH_SPELLING.search(text):
         return text
+    text = _BORROWED.sub(r'\g<head>exile \g<what> until \g<me> leaves the battlefield.', text)
     out = []
     for raw in text.split('\n'):
         line = re.sub(r'\s*\([^()]*\)', '', raw).strip()
@@ -1107,7 +1181,7 @@ def spell_out(text):
 
 
 _SHARED = re.compile(r"^(?P<who>each opponent|each other player|each player|that player|defending player|you|any number of target (?:players|opponents) each) "
-                     r"(?P<first>.+?),? and (?P<second>(?:loses?|gains?|discards?|sacrifices?|mills?|draws?|creates?|adds?) .+)$", re.I)
+                     r"(?P<first>.+?),? and (?P<second>(?:loses?|gains?|discards?|sacrifices?|mills?|draws?|creates?|adds?|gets?) .+)$", re.I)
 
 
 def shared(sentence):
@@ -1178,6 +1252,12 @@ class Told:
         self.effects, self.optional, self.uses, self.limit = list(effects), optional, uses, limit
 
 
+def _all_effects(effects):
+    for effect in effects:
+        yield effect
+        yield from _all_effects(effect.riders)
+
+
 def tell(text, modes=(), subject='', **known):
     """O efeito de um gatilho -> Told (effects vazio quando alguma frase nao foi lida inteira).
 
@@ -1237,6 +1317,16 @@ def tell(text, modes=(), subject='', **known):
             if found and not unread:
                 effects = found
                 break
+        else:
+            # Regra geral das magicas (families.settle): a parte principal lida, o resto que so e escolha ou ajuda
+            # fica para a pessoa. Com "you may" na frente, nao: a escolha e da frase inteira
+            if not may:
+                from . import families
+                found, unread = families.settle(sentences)
+                left = [effect.how for effect in _all_effects(found) if effect.kind == 'left']
+                # "it" sozinho num gatilho pode ser o alvo ou a propria carta: na duvida, a linha inteira fica para a pessoa
+                if left and not unread and not any(re.search(r'\b(?:it|them)\b', text) for text in left):
+                    effects = found
     if not effects:
         return Told(optional=optional)
     if uses and subject == 'other' and any(effect.target is not None and effect.target.others for effect in effects):
