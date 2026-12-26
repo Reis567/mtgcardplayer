@@ -342,8 +342,9 @@ class Deeds(F.Families):
 
     def stack(self, perm, kind, amount):
         """N marcadores de uma vez: um toque por marcador ate 3, dai para cima grava o total."""
+        amount = self.grown(perm, kind, amount)
         if amount <= 3:
-            self.add_counters(perm, kind, amount)
+            self.add_counters(perm, kind, amount, grown=True)
         else:
             self.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': perm.id, 'type': kind,
                                                               'value': _whole(perm.counters.get(kind)) + amount}})
@@ -480,7 +481,8 @@ class Deeds(F.Families):
                 self.parts.append('não havia o que copiar')
             return
         source = options[0]
-        result = self.ok('copy_object', {'object_id': source.id, 'count': effect.amount})
+        again = self.token_times({'name': source.name, 'type': source.info.type_line}, self.seat)
+        result = self.ok('copy_object', {'object_id': source.id, 'count': min(50, effect.amount * again)})
         ids = [str(item) for item in result.get('token_ids') or result.get('created') or ()]
         if ids:
             S.mark_fresh(self.game_id, self.seat, ids)
@@ -496,7 +498,8 @@ class Deeds(F.Families):
         source = options[0]
         self.last = ids
         self.show(source)
-        self.parts.append('criou %s de %s' % ('uma ficha cópia' if effect.amount == 1 else '%d fichas cópia' % effect.amount, source.name))
+        made = max(1, len(ids)) if again > 1 else effect.amount
+        self.parts.append('criou %s de %s' % ('uma ficha cópia' if made == 1 else '%d fichas cópia' % made, source.name))
 
     # ---- mudar de zona
     def do_leave_self(self, effect, spell):

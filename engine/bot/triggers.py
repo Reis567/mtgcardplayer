@@ -37,7 +37,7 @@ from engine.assist import triggers as T
 from engine.assist.reader import front_types, lines as oracle_lines
 
 from . import cards as C
-from . import families, phrases
+from . import families, phrases, repeats
 from . import seats as S
 from .view import bot_state
 
@@ -66,6 +66,7 @@ _OWN_RULES = (
     (re.compile(r'^Whenever (?:equipped|enchanted) creature deals combat damage to (?:a player|an opponent), '),
      COMBAT_DAMAGE_HOST, False),
     (re.compile(r'^Whenever ~ is dealt damage, '), DEALT_DAMAGE, False),
+    (re.compile(r"^(?:If ~ hasn't been exerted this turn, y|Y)ou may (?=exert (?:~|it) as it attacks\. When you do, )"), T.ATTACKS_SELF, False),
     (re.compile(r'^Whenever a creature you control attacks alone, '), ATTACKS_ALONE, False),
     (re.compile(r'^Whenever you attack with (?P<n>two|three|four|five) or more creatures, '), ATTACKS_MANY, True),
     (re.compile(r'^Whenever ~ and at least (?P<n>two) other creatures attack, '), ATTACKS_SELF_MANY, False),
@@ -99,6 +100,7 @@ class Ready:
     plain_etb: bool = False   # "When ~ enters, ...": na carta conjurada quem aplica e turn.entered
     why: str = ''             # por que nao aplica (vazio quando aplica)
     turn_limit: int = 0       # "This ability triggers only once each turn" -> 1
+    first: bool = False       # "attacks for the first time each turn": so na primeira vez (o dobro, se algo o dobra)
     qualifier: tuple = ()     # ('power', 4, 'greater'): condicao sobre a carta que entrou / atacou
 
 
@@ -159,6 +161,24 @@ _MANA_TIMES = frozenset([T.ENTERS_SELF, T.ENTERS, T.CAST])
 _NEEDS_SELF = frozenset(['mark', 'boost', 'counters', 'untap', 'tap', 'double', 'explore', 'connive', 'transform', 'fight', 'adapt', 'clone'])
 
 
+_EXERT = re.compile(r'^exert (?:~|it) as it attacks\. When you do, ', re.I)
+# "for each opponent, create a 1/1 white Human creature token that's tapped and attacking that player..."
+_EACH_FOE = re.compile(r"^for each opponent, create an? (?!X)(.+? token)( that's tapped and attacking that (?:player|opponent)(?: or a planeswalker they control)?)$", re.I)
+
+
+def _attacking(effects, how):
+    """As fichas destes efeitos entram viradas e atacando -> (efeitos, achou alguma?)."""
+    out, found = [], False
+    for effect in effects:
+        if effect.kind == 'tokens':
+            effect, found = replace(effect, token={**effect.token, 'attacking': how, 'tapped': True}), True
+        elif effect.kind in ('counted', 'group', 'extra') and effect.riders:
+            riders, inside = _attacking(effect.riders, how)
+            effect, found = replace(effect, riders=riders), found or inside
+        out.append(effect)
+    return out, found
+
+
 def _read_effect(trigger):
     """(efeitos, opcional, em quem cai o "it", motivo de nao aplicar, limite por turno, condicao a mais)."""
     from .effects import Applier
@@ -170,7 +190,12 @@ def _read_effect(trigger):
     event = trigger.event
     subject = 'self' if event in _IT_SELF or event in _GONE_SELF else 'other' if event in _IT_SUBJECT and not trigger.once else ''
     each_other = event == T.PHASE and trigger.scope != T.YOU
-    text, joins = families.smooth_trigger(trigger.effect_text, event_card=event in _IT_SUBJECT and not trigger.once,
+    text = repeats.first_time(trigger)[1]
+    exert = _EXERT.match(text)
+    each_foe = bool(_EACH_FOE.match(text))
+    text = _EACH_FOE.sub(r'Create X \1s\2, where X is the number of opponents you have', _EXERT.sub('', text))
+    text = text[:1].upper() + text[1:]
+    text, joins = families.smooth_trigger(text, event_card=event in _IT_SUBJECT and not trigger.once,
                                           attacking=event in (T.ATTACKS_SELF, T.ATTACKS, ATTACKS_MANY))
     told = phrases.tell(text, modes=[mode[0] for mode in trigger.modes], subject=subject,
                         player=event in _HAS_PLAYER and not trigger.once or each_other or event in _HAS_CONTROLLER and trigger.scope != T.YOU and not trigger.once,
@@ -179,11 +204,13 @@ def _read_effect(trigger):
                         that=event in _IT_SUBJECT and not trigger.once, spell=event == T.CAST and not trigger.once)
     effects = told.effects
     if joins:
-        if not any(effect.kind == 'tokens' for effect in effects):
+        effects, found = _attacking(effects, 'each' if each_foe else True)
+        if not found:
             return (), told.optional, '', 'efeito que o bot não lê inteiro', 0, ()
-        effects = [replace(effect, token={**effect.token, 'attacking': True}) if effect.kind == 'tokens' else effect for effect in effects]
     if not effects:
         return (), told.optional, '', 'efeito que o bot não lê inteiro', 0, ()
+    if exert:
+        effects = [C.Effect('exert', optional=True)] + [replace(effect, optional=True) for effect in effects]
     if any(getattr(Applier, 'do_' + effect.kind, None) is None and not effect.cost for effect in _flat(effects)):
         return (), told.optional, '', 'efeito que o bot lê, mas não aplica num gatilho', 0, ()
     it = subject if told.uses else ''
@@ -198,7 +225,7 @@ def _read_effect(trigger):
     if any(effect.kind == 'mana' for effect in _flat(effects)) and event not in _MANA_TIMES \
             and not (event == T.PHASE and trigger.phase in ('main1', 'main2')):
         return (), told.optional, '', 'mana que se perde fora das fases principais', 0, ()
-    return tuple(effects), told.optional, it, '', told.limit, qualifier
+    return tuple(effects), told.optional or bool(exert), it, '', told.limit, qualifier
 
 
 def _flat(effects):
@@ -241,7 +268,7 @@ def read(name, type_line, text):
         cleaned = C.clean_text(trigger.text, name)
         plain = trigger.event == T.ENTERS_SELF and bool(cleaned and _PLAIN_ETB.match(cleaned[0]))
         found.append(Ready(trigger=trigger, effects=effects, optional=optional, it=it, plain_etb=plain, why=why,
-                           turn_limit=turn_limit, qualifier=qualifier))
+                           turn_limit=turn_limit, qualifier=qualifier, first=repeats.first_time(trigger)[0]))
     return tuple(found)
 
 
@@ -438,6 +465,11 @@ def etb_done(game_id, object_id):
     watch = _open().get(str(game_id))
     if watch is not None:
         watch.handled.add(str(object_id))
+
+
+def etb_times(view, seat, card):
+    """Quantas vezes o "When ~ enters" desta carta acontece (Panharmonicon, Elesh Norn, Yarok)."""
+    return repeats.times(view, seat, card.id, {'kind': 'enters', 'seat': seat, 'id': card.id, 'thing': thing_of(card)})
 
 
 def sacrificed(game_id, object_id):
@@ -746,6 +778,10 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
     told = list(saved.get('told') or [])
     capped = bool(saved.get('capped'))
     applied = 0
+    doubled = {perm['seat'] for perm, info, gone in candidates if not gone and 'additional time' in (info['text'] or '')}
+    if doubled and not table_now:
+        from .view import read_table
+        table_now.append(read_table(game))
     left = {}          # (assento, motivo) -> gatilhos que ficaram para o humano
     for perm, info, ready, event, times in plan:
         key = '%s:%d' % (perm['id'], ready.trigger.index)
@@ -758,8 +794,10 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
             continue
         gp = players[perm['seat']]
         level = (seat_states.get(str(perm['seat'])) or {}).get('level') or gp.player.bot_level or 'medio'
-        for _ in range(times):
-            if ready.turn_limit and counts.get(key, 0) >= ready.turn_limit:
+        echo = repeats.times(table_now[0], perm['seat'], perm['id'], event) if perm['seat'] in doubled else 1
+        limit = ready.turn_limit or (echo if ready.first else 0)
+        for _ in range(times * echo):
+            if limit and counts.get(key, 0) >= limit:
                 break             # "this ability triggers only once each turn"
             if total >= MAX_PER_TURN or counts.get(key, 0) >= MAX_PER_TRIGGER:
                 if not capped:
@@ -778,7 +816,7 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
             brain = brain_for(level, rng)
             told_by = {'player': _player_of(event, perm), 'amount': event.get('amount') or 0,
                        'subject': str(event.get('id') or '') if ready.trigger.event in _IT_SUBJECT else '',
-                       'card': str(event.get('id') or ''), 'counters': event.get('counters') or {}, 'attackers': charging,
+                       'card': str(event.get('id') or ''), 'resolved': counts.get(key, 0) + 1, 'counters': event.get('counters') or {}, 'attackers': charging,
                        'mv': (mana_value(game_id, event.get('id')) or 0) if event['kind'] == 'cast' else 0}
             if ready.optional:
                 view = fresh(game_id, perm['seat'])

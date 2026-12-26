@@ -23,6 +23,7 @@ from . import extras        # habilidades repetidas, emprestadas e sagas
 from . import gadgets       # Rings of Brighthearth, Converge
 from . import loops         # combos conhecidos
 from . import limits        # quem pode, quem tem de atacar e quanto custa
+from . import repeats       # o que vale mais de uma vez, e jogar do cemiterio ou do topo
 from . import memory        # CEREBRO: o que e publico sobre os outros
 from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
 from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
@@ -213,7 +214,7 @@ class Turn:
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
             self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None, uses={},
-                      held=[], reserved=[], did=False, extra_land=0)     # bot-cartas: extra_land (Explore)
+                      held=[], reserved=[], did=False, extra_land=0, more_combat=0, combats=0, fought=[], wake_all=False, copied=[])     # bot-cartas: extra_land (Explore)
             self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
         acts = int(self.me.get('acts') or 0) + 1
         self.save(acts=acts)
@@ -254,18 +255,20 @@ class Turn:
 
     def keep_tapped(self):
         """bot-cartas: "~ doesn't untap during your untap step": a mesa desvirou tudo, estas voltam a ficar viradas."""
-        stuck = set(self.me.get('stuck') or ())
-        if not stuck:
+        stuck, worn = set(self.me.get('stuck') or ()), set(self.me.get('worn') or ())      # worn: exerted
+        if not stuck and not worn:
             return
-        ids = [perm.id for perm in self.view().of(self.seat) if perm.id in stuck and perm.info.stays_tapped]
+        ids = [perm.id for perm in self.view().of(self.seat) if perm.id in stuck and perm.info.stays_tapped or perm.id in worn]
         if ids:
             self.actor.ok('bot_tap', {'object_ids': ids, 'tapped': True})
-        self.save(stuck=[])
+        self.save(stuck=[], worn=[])
 
     def stage_main1(self):
         return self.main('combat')
 
     def stage_main2(self):
+        if repeats.next_combat(self):        # Aurelia, Aggravated Assault: outra fase de combate antes de seguir
+            return None
         if self.game.current_phase != 'main2':
             self.actor.act('go_to_phase', {'phase': 'main2'})
             self.game.current_phase = 'main2'
@@ -284,13 +287,16 @@ class Turn:
             return 'acted'
         if not self.me.get('land') or int(self.me.get('extra_land') or 0) > 0:     # bot-cartas: terreno a mais (Explore)
             lands = playable_lands(view, [card for card in view.hand if card.info.is_land])     # bot-cartas
+            reached = {found.card.id: found for found in repeats.elsewhere(self, view, lands=True)}
+            if reached:                      # do cemiterio ou do topo antes: nao gasta carta da mao
+                lands = playable_lands(view, [found.card for found in reached.values()]) or lands
             if lands:
                 mana_now = len(view.lands(self.seat)) + 1
                 view.hand_has_play = any(not card.info.is_land and card.info.playable and card.info.cmc <= mana_now
                                          for card in view.hand)
                 land = self.brain.choose_land(view, lands)
                 if land is not None:
-                    self.play_land(land)
+                    self.play_land(land, reached.get(land.id))
                     self.save(did=True)
                     return 'acted'
         play = self.pick(view)
@@ -310,14 +316,16 @@ class Turn:
         return None
 
     # ---- terreno
-    def play_land(self, card):
+    def play_land(self, card, reached=None):
+        if reached is not None:
+            repeats.spend(self, reached)
         self.actor.ok('move_card', {'object_id': card.id, 'zone': 'battlefield'})
         if card.info.enters_tapped:
             self.actor.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})
         if self.me.get('land'):
             self.save(extra_land=max(0, int(self.me.get('extra_land') or 0) - 1))     # bot-cartas: gastou o terreno a mais
         self.save(land=True)
-        note = ' (entra virado)' if card.info.enters_tapped else ''
+        note = (reached.note if reached is not None else '') + (' (entra virado)' if card.info.enters_tapped else '')
         if card.info.chooses_color:
             color = self.choose_color(card)
             if color:
@@ -333,7 +341,8 @@ class Turn:
             triggers.etb_done(self.game.id, card.id)       # CEREBRO: aplicado aqui, o gatilho nao repete
             applier = Applier(self.game.id, self.actor, self.brain, card.name)
             applier.self_id = card.id
-            applier.run(card.info.etb, spell=False)
+            for _ in range(triggers.etb_times(self.view(), self.seat, card)):
+                applier.run(card.info.etb, spell=False)
             if applier.parts:
                 note += ': ' + '; '.join(applier.parts)
             extra = {'marks': applier.marks, 'todo': applier.todo}
@@ -410,8 +419,15 @@ class Turn:
         if capacity > 0:
             objects = {str(obj.id): obj for obj in GameObject.objects.filter(
                 game=self.game, owner=self.gp, zone__in=('hand', 'command')).select_related('card')}
-            for card in view.hand + view.command:
+            reached = {found.card.id: found for found in repeats.elsewhere(self, view, lands=False)}
+            if reached:                      # contam como na mao so para a conta do pagamento (repeats.take faz a passagem ao jogar)
+                for obj in GameObject.objects.filter(id__in=list(reached)).select_related('card'):
+                    if not reached[str(obj.id)].cost:
+                        obj.zone = 'hand'
+                    objects[str(obj.id)] = obj
+            for card in view.hand + view.command + [found.card for found in reached.values()]:
                 info = card.info
+                found = reached.get(card.id)
                 if info.is_land or not info.playable or card.id in skipped or card.id not in objects:
                     continue
                 if info.multikick and capacity < info.cmc + max(2, limits.mana_of(info.multikick[0])):
@@ -419,8 +435,14 @@ class Turn:
                 if card.zone == 'command' and not card.is_commander:
                     continue
                 tax = card.tax if card.zone == 'command' else 0
+                if found is not None and found.cost:           # Flashback: outro custo, e a carta vai para o exilio
+                    price = limits.mana_of(found.cost)
+                    preview = wallet.payable(objects[card.id], self.keep_life, extras={'flashback': 1}) if price <= capacity else None
+                    if preview is not None and not info.x_count:
+                        plays.append(Play('cast', card, cost=price, taps=plan_taps(preview), reached=found))
+                    continue
                 if info.cmc + tax > capacity:
-                    if not info.x_count and info.cmc + tax <= capacity + 4:
+                    if found is None and not info.x_count and info.cmc + tax <= capacity + 4:
                         later.append(Play('cast', card, cost=info.cmc + tax))
                     continue
                 x = 0
@@ -444,7 +466,7 @@ class Turn:
                     if preview is None:
                         continue
                 taps = plan_taps(preview)
-                plays.append(Play('cast', card, cost=info.cmc + tax, taps=taps, x=x,
+                plays.append(Play('cast', card, cost=info.cmc + tax, taps=taps, x=x, reached=found,
                                   prep=tuple(preview.get('bot_prep') or ())))
             if view.creatures(self.seat):
                 for perm in view.of(self.seat):
@@ -462,7 +484,7 @@ class Turn:
         lands_in_hand = sum(1 for card in view.hand if card.info.is_land)
         notes = {'later': later, 'land_next': lands_in_hand - (0 if self.me.get('land') else 1) >= 1}
         play = self.brain.pick_play(Context(view=view, plays=plays, capacity=capacity, notes=notes))
-        if play is not None and play.kind == 'cast' and len(held) < 3 and self.brain.defers(view, play.perm):
+        if play is not None and play.kind == 'cast' and play.reached is None and len(held) < 3 and self.brain.defers(view, play.perm):
             self.save(held=sorted(held | {play.perm.id}), reserved=sorted(reserved | set(play.taps)))
             return self.pick(view)
         return play
@@ -472,13 +494,22 @@ class Turn:
             return self.equip(view, play)
         card = play.perm
         info = card.info
-        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep, x=play.x)
+        found = play.reached
+        flash = found is not None and bool(found.cost)
+        undo = repeats.take(self, found) if found is not None and not flash else None
+        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep, x=play.x, extras={'flashback': 1} if flash else None)
         if paid is None:
+            if undo is not None:
+                undo()
             self.skip(card.id)
             return None
         data = {'card': info.name, 'image': card.image, 'card_id': card.id, 'paid': paid['cost'], 'sources': paid['taps']}
         if play.x:
             data['x'] = play.x
+        place = ''
+        if found is not None:
+            repeats.spend(self, found)
+            place = found.note
         if info.converge:
             info = replace(info, etb_counters=paid.get('colors') or 0)
             card = replace(card, info=info)
@@ -496,25 +527,23 @@ class Turn:
         if stopped:
             data.pop('cast_note', None)
             data = {'marks': data.pop('cast_marks', []), 'todo': data.pop('cast_todo', []), **data}
-            self.say('%s conjurou %s%s%s: anulada por %s com %s' % (
-                self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, paid_text(paid) + cast_note,
+            self.say('%s conjurou %s%s%s%s: anulada por %s com %s' % (
+                self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, place, paid_text(paid) + cast_note,
                 stopped['nick'], stopped['with']), 'cast_spell', countered=True, **data)
             return 'acted'
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
-            self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
+            self.actor.ok('move_card', {'object_id': card.id, 'zone': 'exile' if flash else 'graveyard'})
             effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
-            applier = Applier(self.game.id, self.actor, self.brain, info.name)
-            applier.self_id = card.id          # bot-cartas: "Exile ~" / "Shuffle ~ into its owner's library"
-            done = applier.run(effects)
-            text = '%s conjurou %s%s%s' % (self.actor.nick, info.name, paid_text(paid), x_text(play.x))
+            done = repeats.apply_spell(self, view, card, effects)
+            text = '%s conjurou %s%s%s%s' % (self.actor.nick, info.name, place, paid_text(paid), x_text(play.x))
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
             self.say(text, 'cast_spell', marks=done.marks, todo=done.todo, **data)
             return 'acted'
-        return self.entered(view, card, data, from_command=card.zone == 'command')
+        return self.entered(view, card, data, from_command=card.zone == 'command', place=place)
 
-    def entered(self, view, card, data, from_command=False):
+    def entered(self, view, card, data, from_command=False, place=''):
         """Uma permanente do bot acabou de entrar no campo: o que a carta manda fazer ao entrar."""
         info = card.info
         S.mark_fresh(self.game.id, self.seat, [card.id])
@@ -557,11 +586,12 @@ class Turn:
         if info.etb:
             applier = Applier(self.game.id, self.actor, self.brain, info.name)
             applier.self_id = card.id
-            applier.run(info.etb, spell=False)
+            for _ in range(triggers.etb_times(self.view(), self.seat, card)):      # Panharmonicon, Elesh Norn
+                applier.run(info.etb, spell=False)
             parts.extend(applier.parts)
             todo.extend(applier.todo)
             marks.extend(applier.marks)
-        text = '%s conjurou %s%s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name,
+        text = '%s conjurou %s%s%s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name, place,
                                          paid_text({'cost': data.get('paid')}), x_text(data.get('x')) + cast_note)
         if parts:
             text += ': ' + '; '.join(parts)

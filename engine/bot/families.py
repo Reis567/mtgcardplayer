@@ -17,6 +17,7 @@ from dataclasses import replace
 from . import cards as C
 from . import gadgets
 from . import phrases as P
+from . import repeats
 from . import seats as S
 from . import view as V
 from .actor import actor_for_seat
@@ -340,6 +341,8 @@ def follow(sentence, effects):
     last = effects[-1] if effects else None
     if last is None or last.cost:
         return False
+    if last.kind == 'refresh':
+        return repeats.follow(sentence, last)
     if last.kind in ('wipe', 'cull'):
         if last.kind == 'cull' and C._RIDER_IGNORE.match(sentence):
             return True
@@ -859,6 +862,7 @@ _BARE = {                      # palavra-chave escrita por phrases.spell_out: o 
     'battle cry': ('battlecry', ''), 'mentor': ('mentor', ''), 'vanish': ('vanish', ''),
 }
 _SMOOTH_TRIGGER = (
+    (re.compile(r"(damage to each opponent) and each planeswalker (?:you don't control|they control)\b", re.I), r'\1'),     # planeswalker: a conta do bot nao ataca nenhum
     (re.compile(r'\bdraws? an additional card\b'), lambda m: m.group(0).replace('an additional', 'a')),
     (re.compile(r'\bcreate a Food token or a Treasure token\b', re.I), lambda m: m.group(0)[:6] + ' a Treasure token'),
     (re.compile(r'\b(haste until end of turn) and attacks this combat if able\b'), r'\1'),
@@ -871,7 +875,7 @@ _SMOOTH_TRIGGER = (
      'Draw cards equal to the hand difference'),
 )
 _ENERGY_WORD = re.compile(r'\byou get ' + _N + r' \{E\}(?!\{)', re.I)
-_ATTACKING = re.compile(r" (?:that's|that is|that are) tapped and attacking$")
+_ATTACKING = re.compile(r" (?:that's|that is|that are) tapped and attacking(?: that (?:player|opponent)(?: or a planeswalker they control)?)?(?=$|, where X is |\. )")
 _POWER_OF = re.compile(r'^(?:it|that creature) deals damage equal to its power to ', re.I)
 
 
@@ -1076,7 +1080,7 @@ def _owner(perm):
 
 
 # ==================================================================== aplicacao
-class Families(gadgets.Gadgets):
+class Families(gadgets.Gadgets, repeats.Repeats):
     """Aplicadores (mistura de deeds.Deeds, que e mistura de effects.Applier)."""
     hit = ()               # as permanentes que a ultima limpeza tirou, como estavam
 
@@ -1922,6 +1926,8 @@ def value(brain, view, effect, spell=True):
     kind, me = effect.kind, view.me
     nothing = NEG if spell and not effect.optional else 0.0
     found = gadgets.value(brain, view, effect, spell)
+    if found is None:
+        found = repeats.value(brain, view, effect)
     if found is not None:
         return found
     if effect.need and not need_met(view, effect.need) and kind in _OWN:

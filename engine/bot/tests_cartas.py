@@ -340,7 +340,7 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual(plain.effects[0].role, 'counter')
         self.assertEqual(plain.reactive, 'counter')
         self.assertFalse(plain.playable)
-        self.assertEqual(plain.why_not, 'anulação (o bot não anula)')
+        self.assertEqual(plain.why_not, 'anulação: só sai em resposta')
         self.assertEqual(plain.unread, [])
         negate = read('Negate').effects[0]
         self.assertEqual(negate.target.exclude, ('creature',))
@@ -373,7 +373,7 @@ class NewReadingTests(SimpleTestCase):
             info = read(name)
             self.assertFalse(info.playable, name)
             self.assertTrue(info.unread, name)
-            self.assertEqual(info.why_not, 'anulação (o bot não anula)')
+            self.assertEqual(info.why_not, 'anulação: só sai em resposta')
 
     def test_o_filtro_da_anulacao_confere_a_magica(self):
         bears, bolt = read('Grizzly Bears'), read('Thrill of Possibility')

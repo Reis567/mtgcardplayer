@@ -342,6 +342,7 @@ def bot_attacks(turn, view, target, attackers):
         actor.ok('bot_tap', {'object_ids': tapping, 'tapped': True})
     from . import triggers
     attackers = triggers.attack(turn, target.seat, attackers)     # CEREBRO: "whenever ~ attacks" antes da conta
+    turn.save(fought=sorted(set(turn.me.get('fought') or ()) | {perm.id for perm in attackers}))      # repeats: "creatures that attacked this turn"
     units = [unit_of(perm) for perm in attackers]
     if target.is_bot:
         # O defensor pode responder ao ataque antes de bloquear (Bom e Hard)

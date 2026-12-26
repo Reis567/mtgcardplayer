@@ -40,6 +40,7 @@ def snapshot(deck):
 def coverage(copies):
     """Quantas cartas (fora terrenos) o bot joga lendo tudo, joga so em parte, ou nem joga."""
     from engine.bot.cards import read_card
+    from engine.bot.instant import counter_of
     from engine.bot.triggers import still_unread
     out = {'total': 0, 'full': 0, 'part': 0, 'none': 0, 'cannot': [], 'partly': []}
     for card, quantity in copies:
@@ -51,7 +52,9 @@ def coverage(copies):
         if info is not None and info.is_land:
             continue
         out['total'] += quantity
-        if info is None or not info.playable:
+        if info is not None and not info.playable and 'instant' in info.types and counter_of(card) is not None:
+            out['full'] += quantity          # anulacao lida: o Bom e o Hard usam na vez dos outros
+        elif info is None or not info.playable:
             out['none'] += quantity
             out['cannot'].append([card.name, (info.why_not if info else '') or 'efeito que o bot não sabe aplicar'])
         elif left:

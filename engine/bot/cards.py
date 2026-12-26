@@ -339,6 +339,7 @@ ROLES = {
     'goad': 'other', 'cull': 'wipe', 'keep_one': 'wipe', 'deluge': 'wipe', 'ignition': 'wipe', 'max_edict': 'removal', 'syphon': 'other', 'hurts': 'burn',
     'poison': 'burn', 'rebase': 'pump', 'predation': 'removal', 'legion': 'tokens', 'victimize': 'recursion', 'raise_all': 'recursion',
     'living_death': 'wipe', 'summons': 'tokens', 'piles': 'draw', 'sift': 'draw', 'excavate': 'draw', 'deal': 'draw', 'discard_or': 'other',
+    'more_combat': 'other', 'refresh': 'other', 'exert': 'other', 'nth': 'other',      # repeats.py
     'summon': 'recursion', 'impulse': 'draw', 'freebie': 'other', 'cascade': 'other',
     # gadgets.py
     'slip': 'other', 'awaken': 'other', 'wish': 'recursion', 'tinker': 'pump', 'purge': 'other', 'cauldron': 'other', 'presence': 'removal', 'obliterate': 'wipe',
@@ -1297,8 +1298,11 @@ def parse_effect(sentence):
     found = _parse_effect(sentence)
     if found is None:
         from . import families, phrases
+        from . import repeats
         found = phrases.parse(sentence)
-        return found if found is not None else families.parse(sentence.strip())
+        if found is None:
+            found = families.parse(sentence.strip())
+        return found if found is not None else repeats.parse(sentence.strip())
     return found
 
 
@@ -2261,11 +2265,11 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         info.playable, info.why_not = False, 'carta de duas metades'
     elif is_spell and (info.unread or not (info.effects or info.modes)):
         info.playable = False
-        info.why_not = 'anulação (o bot não anula)' if 'counter' in roles else 'efeito que o bot não sabe aplicar'
+        info.why_not = 'anulação: só sai em resposta' if 'counter' in roles else 'efeito que o bot não sabe aplicar'
     elif is_spell and info.reactive and info.reactive not in REACTIVE_READY:
         # Lida inteira, mas so serve em resposta: fica de fora ate o cerebro saber usar (REACTIVE_READY)
         info.playable = False
-        info.why_not = 'anulação (o bot não anula)' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
+        info.why_not = 'anulação: só sai em resposta' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
                             or info.attach_each or info.attach_return or info.attach_base or info.enchants and not info.unread
                             or _counted_aura(info, raw_text)):   # BONUS

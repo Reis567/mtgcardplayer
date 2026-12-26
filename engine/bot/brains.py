@@ -321,6 +321,7 @@ class Play:
     x: int = 0                # X escolhido para o custo
     ability: object = None    # kind 'ability': a cards.BotAbility
     mark: str = ''            # kind 'ability': marca de "ja usei neste turno"
+    reached: object = None    # repeats.Reached: a carta vem do cemiterio ou do topo da biblioteca
 
     @property
     def key(self):
@@ -725,7 +726,11 @@ class Brain:
                     if value > best:
                         best, play.mode = value, index
                 return best
-            return self.spell_value(view, info.effects)
+            value = self.spell_value(view, info.effects)
+            if value > 0:
+                from . import repeats
+                value *= 1 + len(repeats.fan(view, view.me, info.effects)[1])      # Zada: uma copia por criatura
+            return value
         if info.is_creature:
             keywords = info.keywords
             value = stats_value(info.power + info.etb_counters, info.toughness + info.etb_counters, keywords, info.cmc,
@@ -1377,6 +1382,9 @@ class Bom(Brain):
         criatura que sozinha o mata, ou bloqueador no caminho do ataque dele."""
         info = card.info
         if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
+            return False
+        from . import repeats
+        if repeats.fan(view, view.me, info.effects)[1]:
             return False
         first = info.effects[0]
         if first.kind == 'pump':

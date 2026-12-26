@@ -1262,13 +1262,13 @@ class BotTurnTests(BotTableBase):
     def test_permanente_com_texto_que_o_bot_nao_aplica_vai_para_o_registro(self):
         self.clear(self.bot)
         self.lands(self.bot, 6)
-        # bot-cerebro: era a Primordial Sage; o gatilho dela agora o bot aplica (tests_cerebro.EtbOnceTests)
-        text = 'Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.'
+        # era a Rhystic Study: agora a propria mesa cobra quem jogou (repeats.handled)
+        text = 'If an opponent would mill one or more cards, they mill twice that many cards instead.'
         GameObject.objects.create(game=self.game, owner=self.bot, controller=self.bot, zone='hand',
-                                  card=make_card('Rhystic Study', 'Enchantment', '{2}{G}', text))
+                                  card=make_card('Moinho', 'Enchantment', '{2}{G}', text))
         self.turn_of(self.bot)
         self.run_bot()
-        row = GameAction.objects.filter(game=self.game, data__bot=True, data__card='Rhystic Study').first()
+        row = GameAction.objects.filter(game=self.game, data__bot=True, data__card='Moinho').first()
         self.assertIsNotNone(row)
         self.assertEqual(row.data['unread'], [text])
         feed = self.public()['bot']['feed']

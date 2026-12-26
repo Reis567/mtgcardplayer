@@ -148,15 +148,15 @@ class Wallet:
             best[extra.id] = max(best.get(extra.id, 0), gain)
         return total + sum(best.values())
 
-    def preview_spell(self, spell, pool=None, used=None, x=0):
+    def preview_spell(self, spell, pool=None, used=None, x=0, extras=None):
         found = self.found
         sources = self.sources() if used is None else [
             replace(source, tapped=True) if source.id in used else source for source in found['sources']]
-        return build_preview(spell, {'x': int(x or 0)}, found['pool'] if pool is None else pool, sources, rules=found['rules'],
+        return build_preview(spell, {'x': int(x or 0), 'extras': dict(extras or {})}, found['pool'] if pool is None else pool, sources, rules=found['rules'],
                              life=found['life'], identity=found['identity'], blockers=found['blockers'],
                              no_life=found['no_life'], node_limit=PLAN_NODES)
 
-    def payable(self, obj, keep_life=1, x=0):
+    def payable(self, obj, keep_life=1, x=0, extras=None):
         """Plano de pagamento da carta (da mao ou da zona de comando), ou None se nao da para pagar.
 
         Quando o plano normal nao paga e ha mana que so o bot ativa, o plano volta com `bot_prep`:
@@ -165,8 +165,8 @@ class Wallet:
         spell = T.spell_of(obj, self.gp)
         if spell is None:
             return None
-        preview = self._good(self.preview_spell(spell, x=x), keep_life)
-        if preview is None and self.extras and not x:
+        preview = self._good(self.preview_spell(spell, x=x, extras=extras), keep_life)
+        if preview is None and self.extras and not x and not extras:
             preview = self.with_extras(spell, keep_life)
         return preview
 
@@ -309,17 +309,19 @@ def colors_spent(plan):
     return len({symbol for tap in plan['taps'] for symbol in str(tap.get('mana') or '') if symbol in 'WUBRG'})
 
 
-def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False):
+def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False, extras=None):
     """Paga e joga a carta pelas acoes do Auto-Pay. Devolve o resumo do pagamento ou None se nao deu.
 
     prep: ativacoes do plano (`bot_prep`) a fazer antes; a mana delas vai para a reserva e o Auto-Pay a gasta.
-    x: o valor do X do custo. inner: dentro de uma acao que ja esta em curso (resposta a um ataque).
+    x: o valor do X do custo. extras: custo alternativo escolhido ({'flashback': 1}). inner: dentro de uma acao que ja esta em curso (resposta a um ataque).
     """
     act = actor.inner if inner else actor.act
     prepared = prepare(actor, prep, inner)
     asked = {'object_id': str(object_id)}
     if x:
         asked['x'] = int(x)
+    if extras:
+        asked['extras'] = dict(extras)
     result = act('autopay_preview', asked)
     if not (isinstance(result, dict) and result.get('success')):
         return None

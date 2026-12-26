@@ -157,7 +157,9 @@ class PhraseTests(SimpleTestCase):
                 self.assertEqual(bonus.applied_line('Teste', 'Enchantment', line), sums)
 
     def test_o_que_sobra_para_a_pessoa_e_so_o_obrigatorio(self):
-        self.assertEqual(triggers.for_person(info_of('Hardened Scales')), info_of('Hardened Scales').unread)
+        self.assertEqual(triggers.for_person(info_of('Hardened Scales')), [])            # repeats.py soma o marcador
+        whole = C.read('Teste', 'Enchantment', 'If an opponent would mill one or more cards, they mill twice that many cards instead.', '{1}', 1, None, None)
+        self.assertEqual(triggers.for_person(whole), whole.unread)
         # evocar, exercer, ativar: o bot nao faz, e nao ha nada para ninguem aplicar
         odd = C.read('Teste', 'Creature — Elf', 'You may exert ~ as it attacks.\n{2}, {T}: Choose a color at random.\n'
                      'Whenever ~ attacks, exchange control of two target lands.', '{2}', 2, '2', '2')

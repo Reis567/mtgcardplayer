@@ -1285,6 +1285,17 @@ def tell(text, modes=(), subject='', **known):
         many = 2 if exact else C.number(match.group(2)) if match.group(2) else 9
         return Told([C.Effect('modal', modes=read, take=many, how='exact' if exact else 'some')])
     sentences = C._sentences(text)
+    from . import repeats
+    parts = repeats.resolved_times(sentences)
+    if parts is not None:                    # Omnath: "... if this is the first time this ability has resolved this turn"
+        effects, uses = [], False
+        for when, some in parts:
+            told = tell('. '.join(some), subject=subject, **known)
+            if not told.effects or told.limit:
+                return Told()
+            uses = uses or told.uses
+            effects.extend([C.Effect('nth', count=when, riders=told.effects)] if when else told.effects)
+        return Told(effects, False, uses)
     known['controller'] = bool(known.get('controller')) and 'target' not in text      # "its controller" seria o do alvo
     limit = 0
     if len(sentences) > 1 and _ONCE.match(sentences[-1]):

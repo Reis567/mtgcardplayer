@@ -15,6 +15,7 @@ Arquivos:
     brains.py   os quatro niveis (Noob, Medio, Bom, Hard): decisoes diferentes de verdade
     turn.py     o turno do bot, um passo por vez (o mesmo codigo roda ao vivo e na simulacao)
     fight.py    protocolo de combate: bot ataca humano, humano ataca bot, bot contra bot
+    repeats.py  gatilho dobrado, combate a mais, copia de magica, jogar do cemiterio e do topo da biblioteca
     triggers.py gatilhos das permanentes dos bots: o que a mesa percebe e o bot le inteiro, ele aplica
     instant.py  jogadas fora da propria vez (Bom e Hard): anulacao, resposta a ataque, truque de combate, fim do turno alheio
     runner.py   ritmo ao vivo: uma tarefa por partida, pausa, forcar passar, retomada apos reinicio
@@ -64,8 +65,8 @@ LIMITS = (
     'criatura que ele escolhe é sempre o mais comum no deck dele.',
     # bot-cartas (rodada 4): custo adicional, buscas e o que continua de fora
     'Custo X: só quando o X é dano, compra, fichas, vida, marcadores ou o valor de mana do que ele busca. Custo '
-    'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Nunca usa custo '
-    'alternativo (conjurar sem pagar, convocar, escavar, reforço). Não joga cartas que não entende.',
+    'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. De custo alternativo, só Flashback '
+    '(não usa conjurar sem pagar, convocar, escavar, reforço). Não joga cartas que não entende.',
     'Buscar no grimório, devolver do cemitério, vidência e lutar: ele escolhe por uma regra simples (terreno se falta '
     'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra, a não ser que a carta obrigue). Busca sem revelar não '
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
@@ -79,8 +80,13 @@ LIMITS = (
     'monarca, piscar, ficha que copia criatura, tomar o controle até o fim do turno, explorar, bônus em grupo e o que fica marcado '
     'para o fim do turno, tripular veículo, terreno que vira criatura, equipamento que já entra equipado, aura de terreno que dá mana '
     'e escolher mais de um modo na mesma mágica.',
-    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), copiar mágica, turnos extras, névoas, '
+    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), turnos extras, névoas, '
     'entrar como cópia, níveis de classe, infectar e habilidade ativada com modos.',
+    'Mais de uma vez: ele repete gatilhos (Isshin, Panharmonicon, Teysa), dobra ou soma fichas e marcadores (Doubling Season, Mondrak, Hardened Scales), '
+    'conta a segunda e a terceira vez no turno (Omnath), ganha fases de combate (Aurelia, Karlach, Aggravated Assault; até cinco a mais por turno) e '
+    'copia instantâneas e feitiços (Zada, Double Vision). Ficha criada atacando cada oponente: só a do oponente atacado entra no combate.',
+    'Jogar de outros lugares: terrenos e mágicas do cemitério (Muldrotha, Karador, Crucible, Gravecrawler) e do topo do deck (Courser, Mystic Forge), '
+    'e Flashback pago só com mana. Fica de fora quando há custo a mais, como sacrificar um terreno ou pagar vida (Bolas\'s Citadel).',
     'Regras de ataque: ele paga a taxa por atacante (Ghostly Prison), respeita quem não pode atacar você e quantos podem, e a '
     'criatura incitada ataca outro jogador. No seu ataque a mesa só avisa a taxa: quem paga é você.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',

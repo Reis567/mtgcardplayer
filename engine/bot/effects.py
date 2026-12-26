@@ -114,12 +114,15 @@ class Applier(D.Deeds):
         self.event = {}       # gatilho: {'player': assento, 'amount': quanto}
         self.paid = None      # a permanente sacrificada para pagar
         self.that = None      # a permanente que o efeito anterior tirou do campo, como estava
+        self.focus = ''       # copia de magica (repeats.apply_spell): a unica criatura propria que pode ser alvo
         self.that_how = ''    # e como: 'destroy', 'exile', 'bounce'...
 
     def view(self):
         view = fresh(self.game_id, self.seat)
         view.own_id, view.event, view.paid, view.that = str(self.self_id or ''), self.event, self.paid, self.that
         view.hit = self.hit
+        if self.focus:          # copia de magica com alvo marcado (Zada): das minhas criaturas, so esta existe
+            view.field = [perm for perm in view.field if perm.seat != self.seat or perm.id == self.focus or not perm.is_creature]
         return view
 
     def life(self, seat, delta):
@@ -401,7 +404,33 @@ class Applier(D.Deeds):
         self.parts.append('perdeu %d de vida' % effect.amount)
 
     # ---- fichas, terrenos, cemiterio, marcadores
+    def raised(self):
+        """Ha em campo carta que muda a quantidade de fichas ou marcadores? (Doubling Season, Hardened Scales)"""
+        found = self.__dict__.get('_raised')
+        if found is None:
+            from game.models import GameObject
+            found = self.__dict__['_raised'] = GameObject.objects.filter(
+                game_id=self.game_id, zone='battlefield', is_face_down=False, card__oracle_text__icontains='that many').exists()
+        return found
+
+    def token_times(self, token, seat):
+        from . import repeats
+        return repeats.token_times(self.view(), seat, token) if self.raised() else 1
+
+    def grown(self, perm, kind, amount):
+        """Quantos marcadores entram de verdade em `perm`, com o que dobra ou soma marcador em campo."""
+        from . import repeats
+        return min(MAX_SWARM, repeats.counter_amount(self.view(), self.seat, perm, kind, amount)) if self.raised() else amount
+
     def make_tokens(self, token, for_seat=None):
+        left = min(MAX_SWARM, token['count'] * self.token_times(token, self.seat if for_seat is None else for_seat))
+        ids = []
+        while left > 0:                      # a mesa cria ate 50 por vez
+            ids.extend(self._make_tokens({**token, 'count': min(left, 50)}, for_seat))
+            left -= 50
+        return ids
+
+    def _make_tokens(self, token, for_seat=None):
         result = self.ok('create_token', {
             'token_name': token['name'], 'token_type': token['type'], 'token_power': token['power'],
             'token_toughness': token['toughness'], 'token_colors': token['colors'],
@@ -424,7 +453,9 @@ class Applier(D.Deeds):
         self.last = ids
         if effect.token.get('attacking'):
             from . import triggers
-            triggers.joined_attack(ids)
+            # Adeline: uma ficha por oponente, cada uma atacando um deles; neste combate so entra a que ataca este
+            share = len(ids) // max(1, len(self.view().opponents())) if effect.token['attacking'] == 'each' else len(ids)
+            triggers.joined_attack(ids[:max(1, share)])
         self.parts.append('criou %s' % token_text({**effect.token, 'count': max(1, len(ids))}))
 
     def do_fetch(self, effect, spell):
@@ -488,8 +519,7 @@ class Applier(D.Deeds):
             targets = [best] if best is not None else []
         self.last = [perm.id for perm in targets]
         for perm in targets:
-            for _ in range(min(effect.amount, MAX_SWARM)):
-                self.ok('add_counter', {'object_id': perm.id, 'counter_type': '+1/+1'})
+            self.stack(perm, '+1/+1', min(effect.amount, MAX_SWARM))
         if targets:
             self.parts.append('pôs %d marcador%s +1/+1 em %s' % (
                 effect.amount, '' if effect.amount == 1 else 'es', ', '.join(perm.name for perm in targets[:6])))
@@ -538,7 +568,8 @@ class Applier(D.Deeds):
             triggers.etb_done(self.game_id, card.id)      # CEREBRO: aplicado aqui, o gatilho nao repete
             inner = Applier(self.game_id, self.actor, self.brain, info.name, inner=self.inner)
             inner.self_id = card.id
-            inner.run(info.etb, spell=False)
+            for _ in range(triggers.etb_times(self.view(), self.seat, card)):
+                inner.run(info.etb, spell=False)
             self.parts.extend('%s: %s' % (info.name, part) for part in inner.parts)
             self.marks.extend(inner.marks)
             self.todo.extend(inner.todo)
@@ -907,8 +938,8 @@ class Applier(D.Deeds):
         if effect.on == 'target':
             mark(self.marks, targets[0])
 
-    def add_counters(self, perm, kind, amount):
-        for _ in range(amount):
+    def add_counters(self, perm, kind, amount, grown=False):
+        for _ in range(amount if grown else self.grown(perm, kind, amount)):
             self.ok('add_counter', {'object_id': perm.id, 'counter_type': kind})
 
     def do_grow(self, effect, spell):

@@ -16,6 +16,8 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
+        (NOVO, 'Bots usam cartas que valem mais de uma vez: Isshin e Panharmonicon repetem gatilhos, Aurelia e Karlach atacam de novo, Doubling Season e Mondrak dobram fichas e marcadores.', ''),
+        (NOVO, 'Bots jogam do cemitério e do topo do deck: Muldrotha, Karador, Crucible of Worlds, Courser of Kruphix, Mystic Forge e as mágicas com Flashback.', ''),
         (NOVO, 'Descobrir o que melhora este deck: o app monta até três versões do seu deck, cada uma para um lado, e elas jogam as mesmas mesas. A que ganhar mais vira sugestão. Está em Melhorar o deck, na aba [[Testar]].', '/medico/'),
         (MELHOR, 'A receita do Médico leva em conta o que já foi testado: troca que jogou e não ganhou mais não volta, e a que ganhou mostra o placar.', '/medico/'),
         (NOVO, 'Comparar decks: escolha um deck e as cópias dele, os do mesmo comandante, os do grupo ou os de loja já vêm marcados. É só mandar jogar.', '/laboratorio/comparar/'),
