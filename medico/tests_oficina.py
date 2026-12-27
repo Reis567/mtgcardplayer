@@ -210,6 +210,13 @@ class WorkshopTests(DoctorCase):
         self.assertEqual((test.kind, test.mode, test.plan['names']), ('versions', 'trio', ['Original', '1ª rodada', '2ª rodada']))
         self.assertEqual(self.client.get(together).status_code, 200)
         self.assertEqual(send('medico_oficina_testar', {**body, 'decks': [str(two.pk)]}, two).status_code, 400)
+        # CASO 432: apagar a rodada do meio nao solta a ultima do original, e ela passa a contar as trocas das duas
+        names = lambda deck: {row.card.name for row in deck.cards.select_related('card')}
+        two.remove()
+        self.assertEqual([(row['label'], row['deck'].pk) for row in rodadas.family(self.deck)], [('Original', self.deck.pk), ('2ª rodada', three.pk)])
+        kept = rodadas.behind(three)[0]
+        self.assertEqual((set(kept.gone), set(kept.came)), (names(self.deck) - names(three), names(three) - names(self.deck)))
+        self.assertEqual(self.client.get(together).status_code, 200)
 
     def test_direcoes_montam_pacotes_diferentes_e_o_que_perdeu_nao_volta(self):
         """CASO 428: a sugestao sai de partidas: tres versoes do deck, cada uma para um lado, nas mesmas mesas."""

@@ -22,6 +22,18 @@ def record(parent, copy):
                                  gone=sorted(before - after), came=sorted(after - before))
 
 
+def unlink(sender, instance, **kwargs):
+    """Antes de apagar um deck do meio do caminho: as rodadas que sairam dele passam a sair do anterior, com as trocas das duas somadas."""
+    middle = Rodada.objects.filter(deck=instance).first()
+    if middle is None or middle.parent_id is None:
+        return
+    for row in Rodada.objects.filter(parent=instance):
+        gone = (set(middle.gone) | set(row.gone)) - set(middle.came) - (set(middle.gone) & set(row.came))
+        came = (set(middle.came) | set(row.came)) - set(row.gone) - (set(middle.gone) & set(row.came))
+        row.parent_id, row.gone, row.came = middle.parent_id, sorted(gone), sorted(came)
+        row.save(update_fields=['parent', 'gone', 'came'])
+
+
 def behind(deck):
     """As rodadas que levaram ate este deck, da mais nova para a primeira."""
     out, seen, at = [], set(), deck.pk

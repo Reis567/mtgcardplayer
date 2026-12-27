@@ -27,7 +27,7 @@ def page(experiment, number):
     labels = arm_names(experiment)
     mine = next((seat for seat, (_, me) in names.items() if me), None)
     return {'number': number, 'shared': turns(stories[0][:same], names), 'shared_count': same, 'names': [name for name, _ in names.values()],
-            'columns': [{'title': labels.get(row.arm, '') if len(games) > 1 else '', 'result': row.get_result_display(), 'won': row.result == 'win',
+            'columns': [{'title': labels.get(row.arm, '') if len(games) > 1 else '', 'result': result_of(experiment, row), 'won': row.result == 'win',
                          'turn': row.data.get('turn'), 'turns': turns(story[same:], names)} for row, story in zip(games, stories)], 'mine': mine}
 
 
@@ -39,9 +39,22 @@ def seats(experiment, game):
         seat = game.block % 2
         return {seat: (table[0], True), 1 - seat: (table[1], False)}
     seat, foes = plan_for(experiment).seating(game.block)
+    if experiment.kind == 'versions':        # mesao: os numeros da mesa sao das versoes, e a primeira e a referencia
+        lists = experiment.plan['names']
+        table = [(lists[index], False) for index in foes]
+        table.insert(seat, (lists[0], True))
+        return dict(enumerate(table))
     table = [(experiment.lists['opponents'][index]['name'], False) for index in foes]
     table.insert(seat, (experiment.lists['deck']['name'], True))
     return dict(enumerate(table))
+
+
+def result_of(experiment, game):
+    """No mesao quem venceu tem nome; nas outras, o resultado e do deck testado."""
+    if experiment.kind == 'versions':
+        winner = 0 if game.result == 'win' else game.data.get('by')
+        return '%s venceu' % experiment.plan['names'][winner] if winner is not None else 'Sem vencedor'
+    return game.get_result_display()
 
 
 def shared(stories):

@@ -79,6 +79,13 @@ class CompararDecksTests(LabBase):
         self.drain()
         page = self.client.get(reverse('lab_experiment', args=[made.pk]))
         self.assertContains(page, reverse('deck_detail', args=[self.decks[2].pk]))
+        # CASO 432: rever uma partida do mesao dava erro 500. Todas as voltas da mesa, com os nomes das versoes
+        self.assertTrue(made.games.exclude(story='').exists())
+        for game in made.games.exclude(story=''):
+            seen = self.client.get(reverse('lab_review', args=[made.pk, game.number]))
+            self.assertEqual(seen.status_code, 200)
+            self.assertEqual(sorted(seen.context['v']['names']), sorted(made.plan['names']))
+            self.assertRegex(seen.context['v']['columns'][0]['result'], 'venceu|Sem vencedor')
         self.assertEqual(self.ask_for(self.decks[0], [self.decks[1]], how='duplas').status_code, 200)
 
     def test_pedidos_errados(self):
