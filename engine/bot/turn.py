@@ -15,6 +15,7 @@ principal -> descartar ate 7 -> passar.
 """
 import logging
 import random
+import re
 from dataclasses import replace
 
 from . import seats as S
@@ -32,10 +33,11 @@ from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for, creature_value
 from .effects import Applier, fresh
 from .deeds import land_to_enchant
+from .effects import place_curse
 from .effects import (ability_cost_value, ability_kills_itself, cost_objects, creature_type_choice, land_color, need_met, no_hand_limit,
                       open_jails, playable_lands, static_land_drops)      # bot-cartas
-from .cards import COLOR_NAMES, X_MARK, with_x
-from .mana import Wallet, cast, empty_pool, pay_cost, plan_taps
+from .cards import COLOR_NAMES, X_MARK, Effect, with_x
+from .mana import CHEAPER, Wallet, cast, empty_pool, pay_cost, plan_taps
 from .view import bot_state
 
 log = logging.getLogger('engine.bot')
@@ -161,6 +163,7 @@ def settle_losses(game, seat_states):
     return False
 
 
+_RAIN = 'that mana from a Treasure was spent to cast has cascade'
 class Turn:
     def __init__(self, game, gp, actor, state, rng=None):
         self.game = game
@@ -215,7 +218,7 @@ class Turn:
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
             self.save(turn=self.game.turn_number, stage='start', fresh=[], skip=[], acts=0, land=False, temp=None, uses={},
-                      held=[], reserved=[], did=False, extra_land=0, more_combat=0, combats=0, fought=[], wake_all=False, copied=[])     # bot-cartas: extra_land (Explore)
+                      held=[], reserved=[], did=False, extra_land=0, more_combat=0, combats=0, fought=[], raided={}, rained=False, wake_all=False, copied=[])     # bot-cartas: extra_land (Explore)
             self.flush()      # ja: o que entrar em campo neste passo e anotado por cima disto
         acts = int(self.me.get('acts') or 0) + 1
         self.save(acts=acts)
@@ -445,7 +448,7 @@ class Turn:
                     if preview is not None and not info.x_count:
                         plays.append(Play('cast', card, cost=price, taps=plan_taps(preview), reached=found))
                     continue
-                if info.cmc + tax > capacity:
+                if info.cmc + tax > capacity and not (CHEAPER.search(info.text or '') and wallet.payable(objects[card.id], self.keep_life) is not None):
                     if found is None and not info.x_count and info.cmc + tax <= capacity + 4:
                         later.append(Play('cast', card, cost=info.cmc + tax))
                     continue
@@ -470,7 +473,10 @@ class Turn:
                     if preview is None:
                         continue
                 taps = plan_taps(preview)
-                plays.append(Play('cast', card, cost=info.cmc + tax, taps=taps, x=x, reached=found,
+                price = info.cmc + tax
+                if price > capacity:              # o texto da carta a deixou mais barata
+                    price = min(capacity, instant.plan_cost(preview))
+                plays.append(Play('cast', card, cost=price, taps=taps, x=x, reached=found,
                                   prep=tuple(preview.get('bot_prep') or ())))
             if view.creatures(self.seat):
                 for perm in view.of(self.seat):
@@ -519,6 +525,9 @@ class Turn:
             card = replace(card, info=info)
         triggers.note_cast(self, card)                  # CEREBRO: "whenever you cast" / "an opponent casts"
         cast_note = ''
+        if 'Treasure' in paid['taps'] and not self.me.get('rained') and any(_RAIN in (perm.info.text or '') for perm in view.of(self.seat)):
+            self.save(rained=True)          # Rain of Riches: a primeira magica do turno paga com Tesouro tem cascata
+            info = replace(info, cast_effects=[*info.cast_effects, Effect('cascade', amount=info.cmc)])
         if info.cast_effects:
             # bot-cartas: "When you cast this spell, ...": acontece mesmo que a magica seja anulada
             first = Applier(self.game.id, self.actor, self.brain, info.name).run(info.cast_effects, spell=False)
@@ -569,6 +578,8 @@ class Turn:
             self.actor.ok('bot_tap', {'object_ids': [], 'counter': {
                 'object_id': card.id, 'type': 'loyalty', 'value': info.loyalty}})
             parts.append('lealdade %d' % info.loyalty)
+        if info.curse:
+            parts.append(place_curse(self.view(), card.id))
         if info.chooses_type:           # bot-cartas
             picked = self.choose_type(card)
             if picked:
@@ -761,12 +772,14 @@ class Turn:
         target_seat, attackers = choice
         target = view.seats.get(target_seat)
         attackers = [perm for perm in attackers if perm.can_attack]
+        raided = dict(self.me.get('raided') or {})
+        attackers = [perm for perm in attackers if target_seat not in raided.get(perm.id, ()) or "can't attack a player it has already attacked this turn" not in (perm.info.text or '')]
         if target is not None and target.alive and attackers:
             attackers = self.pay_to_attack(view, target, attackers)
         if target is None or not target.alive or not attackers:
             self.save(stage='main2')
             return None
-        self.save(did=True)
+        self.save(did=True, raided={**raided, **{perm.id: list(raided.get(perm.id, ())) + [target_seat] for perm in attackers}})
         return fight.bot_attacks(self, view, target, attackers)
 
     def kick(self, card, parts):

@@ -57,9 +57,10 @@ ATTACKS_ALONE = 'attacks_alone'            # "whenever a creature you control at
 ATTACKS_MANY = 'attacks_many'              # "whenever you attack with two or more creatures" (Trigger.nth = quantas)
 ATTACKS_SELF_MANY = 'attacks_self_many'    # "whenever ~ and at least two other creatures attack"
 TAPPED_SELF = 'tapped_self'                # "whenever ~ becomes tapped" (terreno fica de fora: o Auto-Pay ja cobra)
+CURSED = 'cursed'                          # "whenever enchanted player is attacked"
 TAPPED = 'tapped'                          # "whenever a Dwarf you control becomes tapped"
 _OWN_EVENTS = (COMBAT_DAMAGE, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, DEALT_DAMAGE, ATTACKS_ALONE, ATTACKS_MANY, ATTACKS_SELF_MANY,
-               TAPPED_SELF, TAPPED)
+               TAPPED_SELF, TAPPED, CURSED)
 _OWN_RULES = (
     (re.compile(r'^Whenever ~ deals (?:combat )?damage to (?:a player|an opponent), '), COMBAT_DAMAGE, False),
     (re.compile(r'^Whenever a creature you control deals combat damage to (?:a player|an opponent), '),
@@ -69,6 +70,7 @@ _OWN_RULES = (
     (re.compile(r'^Whenever (?:equipped|enchanted) creature deals combat damage to (?:a player|an opponent), '),
      COMBAT_DAMAGE_HOST, False),
     (re.compile(r'^Whenever ~ is dealt damage, '), DEALT_DAMAGE, False),
+    (re.compile(r'^Whenever enchanted player is attacked, '), CURSED, True),
     (re.compile(r"^(?:If ~ hasn't been exerted this turn, y|Y)ou may (?=exert (?:~|it) as it attacks\. When you do, )"), T.ATTACKS_SELF, False),
     (re.compile(r'^Whenever a creature you control attacks alone, '), ATTACKS_ALONE, False),
     (re.compile(r'^Whenever ~ attacks (?:an opponent|a player), '), T.ATTACKS_SELF, False),
@@ -164,7 +166,7 @@ _HAS_AMOUNT = frozenset([T.GAIN_LIFE, T.LOSE_LIFE, T.HIT_SELF, T.HIT_ATTACHED, C
 _HAS_DEFENDER = frozenset([T.ATTACKS_SELF, T.ATTACKS, T.ATTACHED_ATTACKS, ATTACKS_ALONE, ATTACKS_SELF_MANY])
 _GONE_SELF = frozenset([T.DIES_SELF, T.GRAVE_SELF, T.LEAVES_SELF])
 # Mana que se perde quando a etapa acaba: so vale gerar nos gatilhos das fases principais e do que acontece nelas
-_MANA_TIMES = frozenset([T.ENTERS_SELF, T.ENTERS, T.CAST])
+_MANA_TIMES = frozenset([T.ENTERS_SELF, T.ENTERS, T.CAST, T.SACRIFICE])
 _NEEDS_SELF = frozenset(['mark', 'boost', 'counters', 'untap', 'tap', 'double', 'explore', 'connive', 'transform', 'fight', 'adapt', 'clone'])
 
 
@@ -617,6 +619,8 @@ def _own_match(trigger, event, perm):
         if trigger.event == ATTACKS_ALONE:
             return many == 1
         return many >= trigger.nth and (trigger.event == ATTACKS_MANY or str(event.get('id')) == perm['id'])
+    if trigger.event == CURSED:
+        return kind == 'attacks' and event.get('defender') is not None and perm.get('cursed') == str(event.get('defender'))
     if trigger.event == TAPPED_SELF:
         return kind == TAPPED and str(event.get('id')) == perm['id']
     if trigger.event == TAPPED:
@@ -734,7 +738,8 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
     links = links if isinstance(links, dict) else {}
     candidates = []
     for obj, info, seat in board.field(game, bots):
-        candidates.append(({'id': str(obj.id), 'seat': seat, 'host': links.get(str(obj.id))}, info, False))
+        candidates.append(({'id': str(obj.id), 'seat': seat, 'host': links.get(str(obj.id)),
+                            'cursed': str(((seat_states.get(str(seat)) or {}).get('chosen') or {}).get(str(obj.id)) or '')}, info, False))
     hosted = {}
     seen_gone = set()
     for event in events:
@@ -856,7 +861,7 @@ def resolve(game_id, events, rng=None, inner=False, cast_ids=frozenset()):
             brain = brain_for(level, rng)
             told_by = {'player': _player_of(event, perm), 'amount': event.get('amount') or 0,
                        'subject': str(event.get('id') or '') if ready.trigger.event in _IT_SUBJECT else '',
-                       'card': str(event.get('id') or ''), 'resolved': counts.get(key, 0) + 1, 'counters': event.get('counters') or {}, 'attackers': charging,
+                       'card': str(event.get('id') or ''), 'resolved': counts.get(key, 0) + 1, 'counters': event.get('counters') or {}, 'attackers': charging, 'who': event.get('seat'),
                        'mv': (mana_value(game_id, event.get('id')) or 0) if event['kind'] == 'cast' else 0}
             if ready.optional:
                 view = fresh(game_id, perm['seat'])

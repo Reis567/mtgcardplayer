@@ -204,3 +204,97 @@ class OddSpellTests(tests_motores.MotorTableTests):
         self.play()
         small.refresh_from_db()
         self.assertEqual((self.zone(ogre), small.zone, small.controller_id, self.zone(spell)), ('graveyard', 'battlefield', self.me.id, 'library'))
+
+
+GOLDSPAN = ('Flying, haste\nWhenever Goldspan Dragon attacks or becomes the target of a spell, create a Treasure token.\n'
+            'Treasures you control have "{T}, Sacrifice this artifact: Add two mana of any one color."')
+CAVERN = 'This spell costs {X} less to cast, where X is the greatest number of artifacts an opponent controls.\nFlying'
+LAELIA = ('Haste\nWhenever Laelia attacks, exile the top card of your library. You may play that card this turn.\n'
+          'Whenever one or more cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on Laelia.')
+DAREDEVIL = ("When Dire Fleet Daredevil enters, exile target instant or sorcery card from an opponent's graveyard. You may cast it this turn, and mana of any type can be "
+             'spent to cast that spell. If that spell would be put into a graveyard, exile it instead.')
+CURSE = 'Enchant player\nWhenever enchanted player is attacked, create a Gold token. Each opponent attacking that player does the same.'
+NOVELIST = 'Whenever you sacrifice an artifact, put a +1/+1 counter on Crime Novelist and add {R}.'
+RAIN = ('When Rain of Riches enters, create two Treasure tokens.\nThe first spell you cast each turn that mana from a Treasure was spent to cast has cascade.')
+
+
+class PrintTests(OddSpellTests):
+    """CASO 432: as cartas dos prints do Matheus."""
+    def test_nenhuma_fica_pela_metade(self):
+        for name, kind, text in (
+            ('Goldspan Dragon', 'Creature \u2014 Dragon', GOLDSPAN), ('Cavern-Hoard Dragon', 'Creature \u2014 Dragon', CAVERN), ('Laelia, the Blade Reforged', 'Creature \u2014 Human', LAELIA),
+            ('Dire Fleet Daredevil', 'Creature \u2014 Human Pirate', DAREDEVIL), ('Curse of Opulence', 'Enchantment \u2014 Aura Curse', CURSE),
+            ('Crime Novelist', 'Creature \u2014 Goblin', NOVELIST), ('Rain of Riches', 'Enchantment', RAIN),
+            ('Break Through the Line', 'Enchantment', "{R}: Target creature with power 2 or less gains haste until end of turn and can't be blocked this turn."),
+            ('Guild Artisan', 'Legendary Enchantment \u2014 Background', 'Commander creatures you own have "Whenever this creature attacks a player, if no opponent has more life than that player, you create two Treasure tokens."'),
+        ):
+            info = C.read(name, kind, text, '{2}{R}')
+            self.assertEqual((triggers.still_unread(info), info.playable), ([], True), name)
+
+    def test_goldspan_dobra_o_tesouro_dele_e_so_dele(self):
+        from .mana import Wallet
+        token = C.parse_effect('Create a Treasure token').token
+        for gp in (self.bot, self.me):
+            GameObject.objects.create(game=self.game, owner=gp, controller=gp, zone='battlefield', is_token=True, token_name='Treasure', token_type=token['type'],
+                                      token_abilities=token['abilities'])
+        self.assertEqual(Wallet(self.game, self.bot).capacity, 1)
+        self.own('Goldspan Dragon', 'Creature \u2014 Dragon', GOLDSPAN, is_tapped=True)
+        self.assertEqual((Wallet(self.game, self.bot).capacity, Wallet(self.game, self.me).capacity), (2, 1))
+        self.assertIsNotNone(Wallet(self.game, self.bot).payable_cost('{R}{R}', once=True))
+
+    def test_dragao_mais_barato_com_os_artefatos_do_oponente(self):
+        self.mountains(4)
+        for number in range(4):
+            self.own('Relic %d' % number, 'Artifact', gp=self.me)
+        dragon = self.own('Cavern-Hoard Dragon', 'Creature \u2014 Dragon', CAVERN, '{6}{R}{R}', '6', '6', zone='hand')
+        self.play()
+        self.assertEqual(self.zone(dragon), 'battlefield')
+
+    def test_laelia_cresce_ao_exilar_do_topo(self):
+        laelia = self.own('Laelia', 'Creature \u2014 Human', LAELIA, power='2', toughness='2')
+        self.finish()
+        laelia.refresh_from_db()
+        self.assertEqual((laelia.counters or {}).get('+1/+1'), 1)
+
+    def test_daredevil_conjura_do_cemiterio_do_oponente(self):
+        self.mountains(4)
+        ogre = self.own('Ogre', 'Creature \u2014 Ogre', '', '{3}', '2', '2', gp=self.me, is_tapped=True)
+        bolt = self.own('Zap', 'Instant', 'Zap deals 3 damage to target creature.', '{U}', zone='graveyard', gp=self.me)
+        self.own('Dire Fleet Daredevil', 'Creature \u2014 Human Pirate', DAREDEVIL, '{1}{R}', '2', '1', zone='hand')
+        self.play()
+        self.assertEqual((self.zone(bolt), self.zone(ogre)), ('exile', 'graveyard'))
+
+    def test_maldicao_da_ouro_quando_o_amaldicoado_e_atacado(self):
+        self.mountains(1)
+        self.own('Curse of Opulence', 'Enchantment \u2014 Aura Curse', CURSE, '{R}', zone='hand')
+        self.own('Bear', 'Creature \u2014 Bear', power='3', toughness='3')
+        self.finish()
+        self.assertEqual(self.tokens('Gold'), 1)
+
+    def test_emblema_da_chandra(self):
+        from .actor import Actor
+        from .brains import brain_for
+        from .effects import Applier
+        Applier(self.game.id, Actor(self.game.id, self.bot), brain_for('bom'), 'Chandra, Torch of Defiance').run(
+            [plunder.E('emblem', how='Whenever you cast a spell, this emblem deals 5 damage to any target')])
+        self.mountains(1)
+        self.own('Elf', 'Creature \u2014 Elf', '', '{R}', '1', '1', zone='hand')
+        before = self.life(self.me)
+        self.play()
+        self.assertEqual(self.life(self.me), before - 5)
+
+    def test_tibalts_trickery_anula_e_da_outra(self):
+        from .instant import respond_to_cast
+        self.mountains(2)
+        self.own("Tibalt's Trickery", 'Instant', ("Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many cards, then exiles cards from the top of their library until they "
+                 'exile a nonland card with a different name than that spell. They may cast that card without paying its mana cost. Then they put the exiled cards on the bottom of '
+                 'their library in a random order.'), '{1}{R}', zone='hand')
+        GameObject.objects.filter(game=self.game, owner=self.me, zone='library').delete()
+        pile = self.top_of(self.me, *[('Island %d' % n, 'Basic Land \u2014 Island', '', '') for n in range(4)], ('Drake', 'Creature \u2014 Drake', '', '{U}'))
+        dragon = self.own('Big Dragon', 'Creature \u2014 Dragon', '', '{9}', '12', '12', gp=self.me)
+        said = respond_to_cast(self.game.id, self.me.seat_position, dragon.id)
+        self.assertEqual((said or {}).get('with'), "Tibalt's Trickery")
+        zones = [self.zone(card) for card in pile]
+        self.assertEqual((self.zone(dragon), zones[-1]), ('graveyard', 'exile'))      # pessoa: ela decide se conjura
+        self.assertIn(zones.count('graveyard'), (1, 2, 3))
+        self.assertEqual(zones.count('graveyard') + zones.count('library'), 4)

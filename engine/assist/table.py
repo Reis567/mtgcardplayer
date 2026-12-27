@@ -212,6 +212,9 @@ def _recent_arrivals(game, game_player, seated):
     return names, uncertain
 
 
+_RICH = 'Treasures you control have "{T}, Sacrifice this artifact: Add two mana of any one color."'
+
+
 def gather(game, game_player, obj=None, amounts=None, steps=False, paid=None):
     """Tudo o que a previa precisa, lido do banco agora.
 
@@ -239,6 +242,7 @@ def gather(game, game_player, obj=None, amounts=None, steps=False, paid=None):
 
     faces = {}
     first = {}
+    rich = {item.controller_id for item in field if not item.is_face_down and item.card is not None and _RICH in (item.card.oracle_text or '') and 'Level 2' not in item.card.oracle_text}
     for item in field:
         if item.is_face_down:
             continue   # virada para baixo: 2/2 sem texto
@@ -246,6 +250,8 @@ def gather(game, game_player, obj=None, amounts=None, steps=False, paid=None):
         name, type_line, text, _ = faces[item.id]
         if item.is_token and item.card is None:
             text = _TOKEN_TAP.sub('{T}, ', text)
+            if name == 'Treasure' and item.controller_id in rich:      # Goldspan Dragon: cada Tesouro da duas manas
+                text = text.replace('one mana of any color', 'two mana of any one color')
             faces[item.id] = (name, type_line, text, faces[item.id][3])
         first[item.id] = read_card(name, type_line, text, {})
 
@@ -682,6 +688,13 @@ def _reduction(what, game, game_player, field, faces, ctx, grave, attached):
         kinds = _GRAVE_TYPES[match.group(1)]
         amount = sum(1 for type_line in grave if any(kind in re.split(r'\u2014| - ', type_line)[0] for kind in kinds))
         return amount, '%d carta%s do seu cemitério' % (amount, '' if amount == 1 else 's')
+    if what == 'the greatest number of artifacts an opponent controls':
+        piles = {}
+        for item in field:
+            if item.controller_id != game_player.id and not item.is_face_down and 'Artifact' in (faces[item.id][1] or ''):
+                piles[item.controller_id] = piles.get(item.controller_id, 0) + 1
+        amount = max(piles.values(), default=0)
+        return amount, 'artefatos do oponente que mais tem: %d' % amount
     match = re.fullmatch(r'your devotion to (white|blue|black|red|green)', what)
     if match:
         amount = ctx['devotion'][_COLOR_NAMES[match.group(1)]]

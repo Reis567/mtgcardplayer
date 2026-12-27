@@ -54,6 +54,21 @@ _CAPSTONE = re.compile(r'^exile cards from the top of your library until you exi
 _SOLSTICE = re.compile(r"^exile cards from the top of your library until you exile a nonland card\. you may cast that card without paying its mana cost if the spell's mana value is less than the number of Mountains you control\. "
                        r"if you don't cast that card this way, put it into your hand$", re.I)
 _WHISTLE = re.compile(r'^whistle$', re.I)
+_SNATCH = re.compile(r"^exile target instant or sorcery card from an opponent's graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead$", re.I)
+_BALANCE = re.compile(r'^(?:you may )?reveal the top card of your library\. if you do, you may cast that card without paying its mana cost if the two spells have the same mana value$', re.I)
+_EMBLEM = re.compile(r'^you get an emblem with "(?P<text>[^"]+?)\.?"?$', re.I)
+_CURSE_GOLD = re.compile(r'^create a Gold token\. each opponent attacking that player does the same$', re.I)
+_EXILED_FROM = 'cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on'
+_PASSIVE = (
+    re.compile(r'^this spell costs \{X\} less to cast, where X is the greatest number of artifacts an opponent controls$', re.I),       # engine.assist.table._reduction
+    re.compile(r'^treasures you control have "\{T\}, sacrifice ~: add two mana of any one color\."$', re.I),                              # engine.assist.table.gather
+    re.compile(r'^whenever one or more cards are put into exile from your library and/or your graveyard, put a \+1/\+1 counter on ~$', re.I),      # own_exiled
+    re.compile(r"^~ can't attack a player it has already attacked this turn$", re.I),                                                       # turn.stage_combat
+    re.compile(r'^equipped creature has nonbasic landwalk$', re.I),                                                                       # view.walk_past
+    re.compile(r'^the first spell you cast each turn that mana from a treasure was spent to cast has cascade$', re.I),                       # turn: rain
+)
+V._NEW_COUNTS['richer foes'] = lambda view, seat, arg: sum(
+    1 for other in view.opponents(seat) if other.life > view.seats[(view.__dict__.get('event') or {}).get('player', other.seat)].life)
 _PER_FOE = re.compile(r'^for each opponent, exile up to one target (?P<what>.+?) that player controls until ~ leaves the battlefield$', re.I)
 
 
@@ -129,10 +144,15 @@ def _read(text, size):
         return [E('redig', how='same' if 'shares' in what else 'creature' if what.startswith('creature') else 'nonland' if what.startswith('nonland') else 'permanent')]
     if _DISCARDS.match(text) and not P.knows('player'):
         return [E('empty_hit', amount=C.number(_DISCARDS.match(text).group('n')))]
+    if _BALANCE.match(text) and P.knows('spell'):
+        return [E('balance', optional=True)]
+    match = _EMBLEM.match(text)
+    if match:
+        return [E('emblem', how=match.group('text'))]
     match = _CAPSTONE.match(text)
     if match:
         return [E('capstone', amount=int(match.group('n')))]
-    for pattern, kind in ((_BURN_EXILE, 'burn_exile'), (_SPOTLIGHT, 'spotlight'), (_SOLSTICE, 'solstice'), (_WHISTLE, 'whistle')):
+    for pattern, kind in ((_BURN_EXILE, 'burn_exile'), (_SPOTLIGHT, 'spotlight'), (_SOLSTICE, 'solstice'), (_WHISTLE, 'whistle'), (_SNATCH, 'snatch'), (_CURSE_GOLD, 'curse_gold')):
         if pattern.match(text):
             return [E(kind)]
     for pattern, kind in ((_HORN, 'horn'), (_OOZE, 'ooze'), (_TRUTHS, 'truths'), (_CYCLE_HAND, 'cycle_hand')):
@@ -145,6 +165,8 @@ def need(text):
     """Condicoes daqui ("Activate only if you created a token this turn")."""
     if re.match(r'^you created a token this turn$', text.strip(), re.I):
         return ('at least', ('made tokens', '', 0), 1)
+    if text.strip().lower() == 'no opponent has more life than that player':
+        return ('at most', ('richer foes', '', 0), 0)
     match = re.match(r'^you control (twenty|thirty|fifty) or more (artifact|creature)s$', text.strip(), re.I)
     if match:
         return ('at least', ('perms', replace(P.group(match.group(2).lower()), controller='you'), 0), WORDS[match.group(1).lower()])
@@ -158,8 +180,9 @@ _SWAPS = (('xorn', _XORN), ('manufactor', _MANUFACTOR), ('visitor', _VISITOR))
 
 
 def handled(line):
-    bare = (line or '').strip().rstrip('.')
-    return any(pattern.match(bare) for _, pattern in _SWAPS)
+    bare = (line or '').strip()
+    bare = bare if bare.endswith('."') else bare.rstrip('.')
+    return any(pattern.match(bare) for _, pattern in _SWAPS) or any(pattern.match(bare) for pattern in _PASSIVE)
 
 
 def _swap_kinds(perm):
@@ -274,6 +297,7 @@ class Plunder:
             return
         if effect.who == 'you':
             self.parts.append('exilou do topo %s' % ', '.join(card.name for card in cards))
+        self.own_exiled(sum(card.seat == self.seat for card in cards))
         played = self.play_exiled(cards, lands=effect.how == 'play', wild=effect.to == 'wild', free=effect.to == 'free')
         if effect.riders and not played:
             for other in effect.riders:
@@ -418,6 +442,63 @@ class Plunder:
             finally:
                 self.event = before
 
+    # ---- o que as cartas do Ragavan pedem
+    def do_snatch(self, effect, spell):
+        from game.models import GameObject
+        from .gadgets import _graves
+        from .families import free_ok
+        from .mana import Wallet
+        view = self.view()
+        room = Wallet(view.game, self.actor.gp).capacity
+        pile = [card for seat, card in _graves(view) if card.seat != self.seat and card.info.types & {'instant', 'sorcery'}]
+        ready = [card for card in pile if free_ok(card.info) and card.info.cmc <= room]
+        card = max(ready or pile, key=lambda card: card.info.cmc, default=None)
+        if card is None:
+            return
+        self.show(card)
+        self.ok('move_card', {'object_id': card.id, 'zone': 'exile'})
+        self.parts.append('exilou %s do cemitério' % card.name)
+        if self.play_exiled([card], lands=False, wild=True) and GameObject.objects.filter(pk=card.id, zone='graveyard').exists():
+            self.ok('move_card', {'object_id': card.id, 'zone': 'exile'})
+
+    def do_balance(self, effect, spell):
+        from .families import free_ok, free_worth
+        view = self.view()
+        top = V.library_cards(view)[:1]
+        if not top:
+            return
+        self.show(top[0])
+        same = not top[0].info.is_land and top[0].info.cmc == int((self.event or {}).get('mv') or 0)
+        self.parts.append('revelou %s do topo' % top[0].name)
+        if same and free_ok(top[0].info) and free_worth(self.brain, view, top[0]) > 0:
+            self.cast_free(top[0], 'conjurou %s sem pagar' % top[0].name)
+
+    def do_emblem(self, effect, spell):
+        name = 'Emblema de %s' % self.source.split(',')[0]
+        text = effect.how[:1].upper() + effect.how[1:].replace('this emblem', name) + '.'
+        self._make_tokens({'name': name, 'type': 'Emblem', 'power': '', 'toughness': '', 'colors': '',
+                           'abilities': text, 'count': 1, 'row': 'enchantments'})
+        self.parts.append('ganhou o emblema: %s' % text)
+
+    def do_curse_gold(self, effect, spell):
+        """Um Ouro para mim, e um para quem atacou, se for um oponente meu."""
+        gold = {'name': 'Gold', 'type': 'Token Artifact', 'power': '', 'toughness': '', 'colors': '', 'count': 1, 'row': 'artifacts',
+                'abilities': 'Sacrifice this artifact: Add one mana of any color.'}
+        gold = (C.parse_effect('Create a Gold token') or E('tokens')).token or gold
+        self.do_tokens(E('tokens', amount=1, token={**gold, 'count': 1}), spell)
+        who = (self.event or {}).get('who')
+        if who is not None and who != self.seat:
+            self.make_tokens({**gold, 'count': 1}, for_seat=who)
+            self.parts.append('%s também criou um Ouro' % self.nick(self.view(), who))
+
+    def own_exiled(self, many=1):
+        """Cartas do meu deck ou cemiterio foram para o exilio: Laelia cresce."""
+        if many:
+            for perm in self.view().of(self.seat):
+                if _EXILED_FROM in (perm.info.text or ''):
+                    self.ok('bot_tap', {'object_ids': [], 'counter': {'object_id': perm.id, 'type': '+1/+1', 'value': int((perm.counters or {}).get('+1/+1') or 0) + 1}})
+                    self.parts.append('%s ganhou um marcador +1/+1' % perm.name)
+
     # ---- do topo do proprio deck
     def do_spotlight(self, effect, spell):
         """Cada oponente escolhe: sem criatura, fama nao lhe custa nada; com criatura, dar uma carta e um Tesouro sai mais barato."""
@@ -438,6 +519,7 @@ class Plunder:
             if done(cards):
                 break
         self.parts.append('exilou do topo %s' % ', '.join(card.name for card in cards[-6:]) if cards else 'não havia carta no topo')
+        self.own_exiled(len(cards))
         return cards
 
     def do_capstone(self, effect, spell):
@@ -491,6 +573,13 @@ def value(brain, view, effect, spell=True):
         return 50.0
     if kind == 'redig':
         return -1.6
+    if kind == 'snatch':
+        from .gadgets import _graves
+        return 2.0 if any(card.seat != view.me and card.info.types & {'instant', 'sorcery'} for _, card in _graves(view)) else 0.0
+    if kind in ('balance', 'curse_gold'):
+        return 0.9
+    if kind == 'emblem':
+        return 7.0
     if kind == 'burn_exile':
         return 0.1
     if kind == 'empty_hit':

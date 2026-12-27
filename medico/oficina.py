@@ -138,8 +138,8 @@ class Oficina:
         return item.key in self.locked
 
     def stays(self, item):
-        """Nao se propoe tirar: intocavel, peca de combo completo, cita o comandante, sem dado nenhum."""
-        if self.is_locked(item) or item.short.lower() in self.came or item.key in self.pieces or item.record is None or item.back_land:
+        """Nao se propoe tirar: intocavel, peca de combo completo, cita o comandante, sem dado nenhum, ou que as partidas mostraram boa."""
+        if self.sign(item.name) == 'boa' or self.is_locked(item) or item.short.lower() in self.came or item.key in self.pieces or item.record is None or item.back_land:
             return True
         text = (item.card.oracle_text or '').lower()
         return any(leader.name.split(' // ')[0].split(',')[0].lower() in text for leader in self.lista.leaders)

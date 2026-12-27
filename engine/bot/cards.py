@@ -1758,7 +1758,8 @@ def usable_ability(ability):
         return None
     from . import gadgets
     sentences, need, less = [], None, None
-    for sentence in _sentences(ability.effect_text):
+    from .phrases import rewrite
+    for sentence in _sentences(rewrite(ability.effect_text)):
         if any(pattern.fullmatch(sentence) for pattern, _ in AE.TIMING):
             continue
         match = _ONLY_IF.match(sentence)
@@ -1929,6 +1930,7 @@ class CardInfo:
     reactive: str = ''                   # magica que so serve em resposta ('counter'): quem usa e o cerebro
     no_hand_limit: bool = False          # "You have no maximum hand size"
     land_drops: int = 0                  # "You may play an additional land on each of your turns"
+    curse: bool = False                  # aura de jogador (Curse of Opulence): o bot escolhe um oponente ao entrar
     chooses_type: bool = False           # "As ~ enters, choose a creature type" (o bot anota o tipo que escolheu)
     joins_type: bool = False             # "~ is the chosen type in addition to its other types"
     every_type: bool = False             # changeling
@@ -2235,7 +2237,8 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
                                    if not (ability.sac and ability.effects[0].kind == 'fetch'))
         if info.abilities:
             # Linha de habilidade que o bot usa sozinho nao e "texto nao lido"
-            texts = [ability.text.rstrip('.') for ability in info.abilities]
+            from .phrases import rewrite
+            texts = [rewrite(ability.text).rstrip('.') for ability in info.abilities]
             info.unread = [line for line in info.unread if not any(line.rstrip('.').endswith(text) for text in texts)]
 
     info.keywords = frozenset(keywords)
@@ -2443,6 +2446,9 @@ def _read_permanent(info, lines, keywords, roles):
             continue
         if _CHOOSE_TYPE.match(bare):
             info.chooses_type = True
+            continue
+        if bare == 'Enchant player':
+            info.curse = True
             continue
         if _JOINS_TYPE.match(bare):
             info.joins_type = True

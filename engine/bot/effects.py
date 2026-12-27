@@ -567,6 +567,8 @@ class Applier(D.Deeds):
             if color:
                 note_choice(self.game_id, self.seat, card.id, color)
                 self.parts.append('%s: cor escolhida %s' % (info.name, COLOR_NAMES[color]))
+        if info.curse:
+            self.parts.append('%s: %s' % (info.name, place_curse(self.view(), card.id)))
         if info.chooses_type:
             tribe = creature_type_choice(self.view())
             if tribe:
@@ -1583,6 +1585,16 @@ def note_choice(game_id, seat, card_id, value):
         chosen[str(card_id)] = value
         mine['chosen'] = chosen
     S.change_seat(game_id, seat, apply)
+
+
+def place_curse(view, card_id):
+    """Aura de jogador (Curse of Opulence): no oponente com menos defesa, que e quem mais vai ser atacado."""
+    foes = view.opponents()
+    if not foes:
+        return 'sem oponente para encantar'
+    foe = min(foes, key=lambda other: (len(view.creatures(other.seat)), other.life, other.seat))
+    note_choice(view.game.id, view.me, card_id, str(foe.seat))
+    return 'encantou %s' % foe.nickname
 
 
 def static_land_drops(view, seat):

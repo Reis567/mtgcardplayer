@@ -1169,6 +1169,9 @@ _REWRITE += (
     (re.compile(r'^The owner of (?P<what>target [^\n]+?) puts it into their library second from the top or on the bottom\.', re.M), r"Put \g<what> on the bottom of its owner's library."),
     (re.compile(r', you may draw (?P<n>a|two|three) cards?\. If you do, discard (?P<d>a|two) cards?\.'),
      lambda match: ', draw %s card%s, then discard %s card%s.' % (match['n'], '' if match['n'] == 'a' else 's', match['d'], '' if match['d'] == 'a' else 's')),
+    (re.compile(r"^Whenever an? (?P<who>[A-Z][a-z]+) you control attacks, choose one that hasn't been chosen this turn \u2014", re.M), 'Whenever one or more \\g<who>s you control attack, choose one \u2014'),
+    (re.compile(r"gains haste until end of turn and can't be blocked this turn"), "can't be blocked this turn"),
+    (re.compile(r'^Commander creatures you own have "Whenever this creature attacks a player, (?P<rest>[^"]+?)\.?"(?: \([^\n]*\))?$', re.M), r'Whenever a commander you control attacks, \g<rest>.'),
     (re.compile(r'\nParadigm(?: \([^\n]*\))?$', re.M), ''),
     (re.compile(r'^Reveal cards from the top of your library until you reveal a creature card\. Put that card into your hand [^\n]*? When you reveal a creature card this way, put X \+1/\+1 counters on target creature you control, [^\n]+$', re.M), 'Whistle.'),
     (re.compile(r'^Creatures target player controls get \+', re.M), 'Creatures you control get +'),
@@ -1177,7 +1180,7 @@ _REWRITE += (
      ' '.join('Search your library for an instant card with mana value %d, reveal it, put it into your hand, then shuffle.' % n for n in (3, 2, 1))),
 )
 _WORTH = re.compile(r'has (?:[a-z ,]+ and )?"Whenever this creature|\. That player(?: or that planeswalker\'s controller)? discards |you may waterbend |gain all basic land types'
-                    r'|second from the top or on the bottom|Creatures target player controls get|Put each of those cards into your hand instead|repeat this process for instant|If you do, discard |\nParadigm|When you reveal a creature card this way|choose Khans or Dragons|was dealt combat damage by| attacks, s?he deals damage equal to ')
+                    r'|second from the top or on the bottom|Creatures target player controls get|Put each of those cards into your hand instead|repeat this process for instant|hasn.t been chosen this turn|gains haste until end of turn and can.t be blocked|Commander creatures you own have "Whenever|If you do, discard |\nParadigm|When you reveal a creature card this way|choose Khans or Dragons|was dealt combat damage by| attacks, s?he deals damage equal to ')
 
 
 def rewrite(text):

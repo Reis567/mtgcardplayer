@@ -110,6 +110,10 @@ def spell_colors(spell):
     return set(re.findall(r'[WUBRG]', text or ''))
 
 
+# O texto da propria carta pode baixar o custo dela
+CHEAPER = re.compile(r'^(?:This spell costs \{[^}]+\} less to cast|Affinity for |Undaunted)', re.M)
+
+
 class Wallet:
     """As fontes de mana de um assento agora, lidas uma vez."""
 
@@ -185,6 +189,9 @@ class Wallet:
         spell = T.spell_of(obj, self.gp)
         if spell is None:
             return None
+        if obj.card_id and CHEAPER.search(obj.card.oracle_text or '') and obj.zone in T.CAST_ZONES:
+            # o que ha na mesa baixa o custo: so a leitura completa sabe quanto
+            spell = T.gather(self.game, self.gp, obj)['spell'] or spell
         preview = self._good(self.preview_spell(spell, x=x, extras=extras), keep_life)
         if preview is None and self.extras and not x and not extras:
             preview = self.with_extras(spell, keep_life)

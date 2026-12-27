@@ -611,6 +611,9 @@ class Deeds(F.Families):
 
     def do_mana(self, effect, spell):
         from .mana import add_to_pool
+        view = self.view()
+        if self.event and (view.active_seat != self.seat or view.phase not in ('main1', 'main2')):
+            return                # a etapa acaba e a mana se perde (Crime Novelist fora da fase principal)
         if effect.how == 'any':
             symbols = [want_color(self.view(), self.actor.gp)] * min(effect.amount, MOST)
         else:

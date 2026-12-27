@@ -341,6 +341,16 @@ def field_stats(game, table_state, objects, cards, seat_of, players):
     return out
 
 
+def walk_past(field, seats):
+    """Trailblazer's Boots: quem calca passa sem bloqueio quando todos os adversarios vivos tem terreno nao basico."""
+    worn = [perm for perm in field if any('has nonbasic landwalk' in (extra.info.text or '') for extra in perm.attachments)]
+    if worn:
+        rough = {perm.seat for perm in field if perm.is_land and 'Basic' not in perm.info.type_line}
+        for perm in worn:
+            if all(seat in rough for seat, other in seats.items() if other.alive and seat != perm.seat):
+                perm.keywords = frozenset(perm.keywords) | {'unblockable'}
+
+
 def read_table(game, me=None, cards=None):
     """Monta a Table. `me` e o assento do bot que vai decidir (so a mao dele entra)."""
     from django.db.models import Count
@@ -396,6 +406,7 @@ def read_table(game, me=None, cards=None):
                              GameObject.objects.filter(game=game, zone='graveyard').values_list('owner_id', 'card__type_line')]),
         casts=once(lambda: commander_casts(GameObject.objects.filter(game=game, is_commander=True, is_token=False), seat_of)))
     stats.apply(field_perms, ctx)
+    walk_past(field_perms, seats)
     arrived = newcomers(table_state, game.turn_number)
     for perm in field_perms:
         if perm.is_creature or perm.idle:
@@ -424,6 +435,8 @@ def filter_match(flt, perm, me=None):
     Nao olha regra de alvo (resistencia a magia, manto) nem indestrutivel: isso e de quem mira ou destroi."""
     if flt is None:
         return True
+    if perm.info.type_line == 'Emblem':
+        return False              # emblema nao e permanente: ninguem mira nem destroi
     mine = perm.seat == me
     if flt.controller == 'opp' and mine:
         return False

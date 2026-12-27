@@ -1770,6 +1770,7 @@ class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder)
             self.show(card)
             self.ok('move_card', {'object_id': card.id, 'zone': 'exile'})
         self.parts.append('exilou do topo %s' % ', '.join(card.name for card in top) if top else 'a biblioteca estava vazia')
+        self.own_exiled(len(top))
         self.play_exiled(top)
 
     def play_exiled(self, cards, lands=True, wild=False, free=False):
@@ -1798,6 +1799,8 @@ class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder)
             for card in left:
                 cost = (card.info.mana_cost or '').split(' // ')[0]
                 worth = free_worth(self.brain, view, card)
+                if worth == HOLD:
+                    worth = 0.4               # guardar para depois nao da: ou joga agora, ou fica no exilio
                 if cost and wild:
                     cost = '{%d}' % card.info.cmc
                 if cost and worth > 0 and worth != HOLD and (free or wallet.payable_cost(cost, card.name, keep_life=5, once=True) is not None):

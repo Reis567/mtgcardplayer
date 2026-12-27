@@ -341,6 +341,9 @@ _C_IGNORE = (
     re.compile(r'^If you control a commander, you may cast this spell without paying its mana cost$', re.I),
     re.compile(r'^Cleave (?:\{[^}]+\})+$'),
 )
+# Tibalt's Trickery: quem perdeu a magica ganha outra, do proprio deck
+_C_TRICK = re.compile(r"^Choose 1, 2, or 3 at random\. Its controller mills that many cards, then exiles cards from the top of their library until they exile a nonland card with a different name "
+                      r"than that spell\. They may cast that card without paying its mana cost\. (?:Then )?they put the exiled cards on the bottom of their library in a random order$", re.I)
 _CANT_BE_COUNTERED = re.compile(r"can't be countered", re.I)
 _OWN_CANT = r"(?:this spell|~) can't be countered[^.\n]*"
 
@@ -415,6 +418,8 @@ def read_counter(name, type_line, oracle_text):
     if main.group('mv'):
         fields['mv_max' if main.group('cmp') == 'less' else 'mv_min'] = int(main.group('mv'))
     gifts, own = [], []
+    if _C_TRICK.match('. '.join(rest)):
+        gifts, rest = [('trick', 0)], []
     for sentence in rest:
         if _C_EXILE.match(sentence):
             fields['to'] = 'exile'
@@ -598,6 +603,41 @@ def _respond_to_cast(game_id, caster_seat, object_id, from_zone, x, inner, rng):
     return None
 
 
+def _trick(game_id, caster, spell, brain):
+    """Tibalt's Trickery: tritura de 1 a 3, exila ate achar outra magica, e quem perdeu a dele pode conjura-la sem pagar."""
+    from game.models import GameObject
+    from .families import free_ok, free_worth
+    from .view import zone_cards
+    theirs, seat = Actor(game_id, caster), caster.seat_position
+    view = read_table(caster.game, me=seat)
+    library = zone_cards(view, list(GameObject.objects.filter(game_id=game_id, owner=caster, zone='library').order_by('zone_position')), seat)
+    many = brain.rng.randint(1, 3)
+    for card in library[:many]:
+        theirs.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'}, inner=True)
+    away, found = [], None
+    for card in library[many:]:
+        away.append(card)
+        if not card.info.is_land and card.name != spell.card.name:
+            found = card
+            break
+    for card in away:
+        theirs.ok('move_card', {'object_id': card.id, 'zone': 'exile'}, inner=True)
+    parts = ['%s triturou %d' % (caster.player.nickname, many)]
+    if found is not None and not caster.player.is_bot:
+        for card in away[:-1]:
+            theirs.ok('put_bottom', {'object_id': card.id}, inner=True)
+        return parts + ['%s está no exílio: %s pode conjurar sem pagar, ou pôr no fundo do deck' % (found.name, caster.player.nickname)]
+    if found is not None and free_ok(found.info) and free_worth(brain, view, found) > 0:
+        other = Applier(game_id, theirs, brain, found.name, inner=True)
+        other.cast_free(found, 'conjurou %s sem pagar' % found.name)
+        parts.append('%s %s' % (caster.player.nickname, '; '.join(other.parts)))
+        away.remove(found)
+    brain.rng.shuffle(away)
+    for card in away:
+        theirs.ok('put_bottom', {'object_id': card.id}, inner=True)
+    return parts
+
+
 def _counter(game_id, gp, brain, option, spell, face, caster, inner):
     from .turn import paid_text
     actor = Actor(game_id, gp)
@@ -621,6 +661,8 @@ def _counter(game_id, gp, brain, option, spell, face, caster, inner):
             if caster.player.is_bot:
                 S.mark_fresh(game_id, caster_seat, ids)
             parts.append('%s criou %s' % (caster_nick, token_text(what)))
+        elif kind == 'trick':
+            parts.extend(_trick(game_id, caster, spell, brain))
         elif kind == 'lose':
             change_life(actor, caster_seat, -what, inner=True)
             parts.append('%s perdeu %d de vida' % (caster_nick, what))
