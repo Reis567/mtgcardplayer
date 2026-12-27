@@ -227,6 +227,10 @@ def parse_count(text):
     if text.startswith('twice '):
         inner = parse_count(text[6:])
         return Count(inner.kind, inner.arg, inner.who, inner.plus * 2, inner.times * 2) if inner else None
+    match = re.match(r'^the number of (.+) plus the number of (.+)$', text)
+    if match:
+        first, second = parse_count(match.group(1)), parse_count(match.group(2))
+        return Count('sum', (first, second)) if first and second else None
     text = re.sub(r'^the number of ', '', text)
     match = re.match(r'^(.+) and each (.+)$', text)
     if match:
@@ -285,9 +289,81 @@ def _number(word):
     return int(word) if word.isdigit() else _NUMBERS.get(word.lower())
 
 
+_PERMANENT_CARD = tuple((('type', name, False),) for name in ('artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'))
+
+
+def _when_more(text):
+    """Condicoes menos comuns, todas conferidas com o que a mesa ja tem: mao, vida, cemiterio, titulos, marcadores."""
+    if text == 'you have no cards in hand':
+        return (('at_most', Count('hand'), 0),)
+    match = re.match(r'^you have (?:exactly )?(\w+) or (fewer|more) cards in (?:your )?hand$', text)
+    if match and _number(match.group(1)) is not None:
+        return (('at_most' if match.group(2) == 'fewer' else 'count', Count('hand'), _number(match.group(1))),)
+    if text == 'you have more cards in hand than each opponent':
+        return (('hand_lead',),)
+    if text == 'you have more life than each opponent':
+        return (('life_lead',),)
+    match = re.match(r'^(you|an opponent) ha(?:ve|s) (\w+) or less life$', text)
+    if match and _number(match.group(2)) is not None:
+        return (('low_life', match.group(1) == 'you', _number(match.group(2))),)
+    if text in ('your life total is greater than your starting life total', 'you have more life than your starting life total'):
+        return (('life_over', 1),)
+    match = re.match(r'^an opponent has (\w+) or more cards in (?:their|his or her) graveyard$', text)
+    if match and _number(match.group(1)):
+        return (('foe_grave', _number(match.group(1))),)
+    match = re.match(r'^(?:there are )?(\w+) or more permanent cards (?:are )?in your graveyard$', text)
+    if match and _number(match.group(1)):
+        return (('count', Count('grave', Match(_PERMANENT_CARD)), _number(match.group(1))),)
+    match = re.match(r"^(?:there's|there is) an? (.+? card) in your graveyard$", text)
+    if match:
+        count = parse_count(match.group(1) + ' in your graveyard')
+        return (('count', count, 1),) if count else None
+    match = re.match(r"^(?:you're|you are) the monarch$|^you have the (initiative)$", text)
+    if match:
+        return (('title', match.group(1) or 'monarch'),)
+    match = re.match(r'^an opponent controls an? (.+)$', text)
+    if match:
+        count = parse_count(match.group(1) + ' your opponents control') or parse_count(match.group(1) + 's your opponents control')
+        return (('count', count, 1),) if count else None
+    match = re.match(r'^you control no (.+)$', text)
+    if match and not re.match(r'(?:un)?tapped |other ', match.group(1)):
+        count = parse_count(match.group(1) + ' you control')
+        return (('at_most', count, 0),) if count else None
+    match = re.match(r'^~ has (?:an? )?(?:([a-z]+|\+1/\+1|-1/-1) )?counters? on it$', text)
+    if match:
+        return (('count', Count('counters', match.group(1), 'self'), 1),)
+    match = re.match(r'^~ has no (?:([a-z]+|\+1/\+1) )?counters on it$', text)
+    if match:
+        return (('at_most', Count('counters', match.group(1), 'self'), 0),)
+    if text == '~ is attached to a creature':
+        return (('worn',),)
+    return None
+
+
+def _named_subject(when, rest):
+    """'as long as it's untapped' depois de '~ has hexproof': o "it" e a propria carta (ou a criatura anexada)."""
+    who = '~' if rest.startswith('~ ') else 'enchanted creature' if re.match(r'(?:Enchanted|Equipped) creature ', rest) else ''
+    if not who:
+        return when
+    return re.sub(r"^it has ", who + ' has ', re.sub(r"^it(?:'s| is) ", who + ' is ', when))
+
+
 def parse_when(text):
     """-> tupla de condicoes, ou None quando a mesa nao sabe conferir."""
     text = text.strip()
+    found = _when_known(text)
+    if found is None:
+        found = _when_more(text)
+    if found is None and ' and ' in text:
+        # "~ is untapped and you control an Island": as duas metades tem de ser lidas inteiras
+        for match in re.finditer(r' and ', text):
+            first, second = parse_when(text[:match.start()]), parse_when(text[match.end():])
+            if first and second:
+                return first + second
+    return found
+
+
+def _when_known(text):
     if text == "it's your turn":
         return (('my_turn',),)
     if text in ('you control your commander', 'you control a commander'):
@@ -336,7 +412,7 @@ def parse_when(text):
 
 # ---------------------------------------------------------------- a frase
 _SIZE = re.compile(
-    r'^gets? ([+-])(\d+|X)/([+-])(\d+|X)(?:, where X is (?P<x>.+?))?(?: for each (?P<each>.+?))?'
+    r'^gets? (?:an additional )?([+-])(\d+|X)/([+-])(\d+|X)(?:, where X is (?P<x>.+?))?(?: for each (?P<each>.+?))?'
     r'(?P<tail>(?: and|,) (?:has|have|is|are|can\'t|doesn\'t|loses?|attacks?)\b.*)?$')
 _BASE = re.compile(
     r'^(?P<head>(?:(?:loses all abilities and )?(?:is|are) an? [A-Za-z ,]*?with|has|have)) base power and toughness '
@@ -346,7 +422,7 @@ _LOSES_ALL = re.compile(r'\blos(?:es|e) all (?:other )?abilities\b')
 _SUBJECT = re.compile(r"^(.+?) (?=(?:also )?(?:gets?|ha(?:s|ve) [a-z, ]+ and gets?|has base|have base|is an? |are |loses all abilities and is)\b)")
 _FORBIDDEN_TAIL = re.compile(r'\bgets?\b|\bpower\b(?! \d+ or less)|\btoughness\b|\bas long as\b|\bfor each\b')
 # Frase que mexe em poder/resistencia (ou em ser criatura): se nao for lida, tem de aparecer como nao lida
-_TOUCHES = re.compile(r'\bgets? [+-][\dX]|\bbase power\b|\bbase toughness\b|power and toughness each|'
+_TOUCHES = re.compile(r'\bgets? (?:an additional )?[+-][\dX]|\bbase power\b|\bbase toughness\b|power and toughness each|'
                       r"(?:power|toughness) (?:is|are)(?: each)? equal to\b|switch|\bis an? \d+/\d+\b|\bis \d+/\d+\b")
 # O que nao vale o tempo todo: gatilho, ativada, lealdade, magica, ate o fim do turno
 _MOMENT = re.compile(r'^(?:When|Whenever|At)\b|\buntil (?:end of|your next)\b|^[+\u2212-]?\d+: |^0: |\bemblem\b|\bthis turn, |'
@@ -469,7 +545,7 @@ def _sentence(text, source):
         else:
             match = re.match(r'^(.+) as long as ([^"]+)$', text)
             if match:
-                when, text = parse_when(match.group(2)), match.group(1)
+                when, text = parse_when(_named_subject(match.group(2), match.group(1))), match.group(1)
             else:
                 match = re.match(r'^(.+) during your turn$', text)
                 if match:
@@ -502,7 +578,9 @@ def _only_words(text, source):
     if match:
         when, text = parse_when(match.group(1)), match.group(2)
         if re.match(r'^~ ', match.group(1)):
-            text = re.sub(r'^it (?=has )', '~ ', text)
+            text = re.sub(r"^it (?=has |can't)", '~ ', text)
+        elif re.match(r'(?:enchanted|equipped) creature ', match.group(1)):
+            text = re.sub(r"^it (?=has |can't)", 'enchanted creature ', text)
     else:
         match = re.match(r'^During your turn, (.+)$', text) or re.match(r'^(.+) during your turn$', text)
         if match:
@@ -510,7 +588,7 @@ def _only_words(text, source):
         else:
             match = re.match(r'^(.+) as long as ([^"]+)$', text)
             if match:
-                when, text = parse_when(match.group(2)), match.group(1)
+                when, text = parse_when(_named_subject(match.group(2), match.group(1))), match.group(1)
     match = _WORDS_ONLY.match(text) if when is not None else None
     if not match:
         return None
@@ -526,7 +604,22 @@ def _only_words(text, source):
     return Grant(subject[0], groups=subject[1], when=when, keywords=words, text=source)
 
 
-_CLEAN_TAIL = re.compile(r"(?: and|,) (?:(?:has|have) (?P<words>[a-z, ]+)|can't be blocked|can't block|attacks? each combat if able)$")
+_CLEAN_TAIL = re.compile(r"(?: and|,) (?:(?:has|have) (?P<words>(?:[a-z, ]|ward \{[^}]+\})+)|can't be blocked|can't block|attacks? each combat if able)$")
+
+
+_SWAPPED = re.compile(r"^Enchanted (?:creature|permanent) (?:(?:loses all abilities and )?is an? [A-Za-z ,]*?creature with|loses all abilities and has|has) base power and toughness \d+/\d+"
+                      r"(?: in addition to its other (?:creature )?types)?$")
+_WEAKER = re.compile(r"^Enchanted creature gets [+-]\d+/[+-]\d+ and loses all abilities$")
+
+
+def swapped_line(line):
+    """Aura que troca o tamanho (e as habilidades) de quem a usa, lida inteira: stats._creature ja aplica."""
+    return bool(_SWAPPED.match(line.rstrip('.')))
+
+
+def star_line(line):
+    """"~'s power and toughness are each equal to ..." que a mesa sabe contar."""
+    return bool(re.match(r"^~'s (?:power|toughness)", line) and _define(line.rstrip('.')))
 
 
 _NOT_A_TYPE = re.compile(r'(?:(?:un)?tapped|equipped|enchanted|blocking|modified|goaded|fortified|hosted|premium|suspected|'
@@ -542,21 +635,23 @@ def applied_line(name, type_line, line):
     if any(check[0] == 'sub' and any(_NOT_A_TYPE.match(word) for word in check[1])
            for grant in found.grants for group in grant.groups for option in group.match.options for check in option):
         return False
-    pieces = _split(line.rstrip('.'))
+    pieces = list(_halves(_split(line.rstrip('.'))))
+    if len(pieces) == 2 and len(_split(line.rstrip('.'))) == 1:
+        return all(applied_line(name, type_line, piece) for piece in pieces)
     if len(pieces) != 1 or '"' in line or len(_clauses(pieces[0])) != 1 or 'attacks' in line:
         return False
     if all(not grant.sized for grant in found.grants):
         return True
     text = re.sub(r'^As long as .+?, ', '', pieces[0])
     text = re.sub(r' as long as [^"]+$| during your turn$', '', re.sub(r'^During your turn, ', '', text))
-    rest = re.sub(r"^.+? gets? [+-][\dX]+/[+-][\dX]+", '', text)
+    rest = re.sub(r"^.+? gets? (?:an additional )?[+-][\dX]+/[+-][\dX]+", '', text)
     rest = re.sub(r"(?: for each |, where X is )(?:(?! and (?:has|have|can't)\b).)+", '', rest)
     if not rest:
         return True
     tail = _CLEAN_TAIL.fullmatch(rest)
     if not tail:
         return False
-    return not tail.group('words') or all(part.strip() in KEYWORDS and part.strip() != 'ward'
+    return not tail.group('words') or all(part.strip() in KEYWORDS and part.strip() != 'ward' or re.match(r'^ward \{[^}]+\}$', part.strip())
                                           for part in re.split(r', and |, | and ', tail.group('words')) if part.strip())
 
 
@@ -635,7 +730,7 @@ def _read(name, type_line, oracle_text):
         pieces = _split(body)
         if pieces and (_ACTIVATED.match(pieces[0]) or re.match(r'^(?:When|Whenever|At)\b|^[+\u2212-]?\d+: ', pieces[0])):
             continue        # o resto da linha explica a habilidade ou o gatilho
-        for sentence in pieces:
+        for sentence in _halves(pieces):
             quoted = re.sub(r'"[^"]*"', '""', sentence)
             if _MOMENT.search(quoted) or _ACTIVATED.match(sentence) or line.chapters:
                 continue
@@ -658,6 +753,39 @@ def _read(name, type_line, oracle_text):
             made = _sentence(sentence, line.raw)
             grants.extend(made if made else [_unread(sentence, line.raw)])
     return Bonus(tuple(grants), tuple(defines), tuple(not_creature), land, choice)
+
+
+_STAYS_TAPPED = re.compile(r"\b[Ee]nchanted (?:creature|permanent|artifact|land) (?:loses all abilities and )?doesn't untap during its controller's untap step(?=\.|,? and |$)")
+
+
+def kept_tapped(game_id, seat_id):
+    """Os ids das permanentes viradas deste jogador que uma aura nao deixa desvirar na etapa de desvirar."""
+    from game.models import Game, GameObject
+    links = (Game.objects.filter(id=game_id).values_list('table_state', flat=True).first() or {}).get('attach')
+    if not isinstance(links, dict) or not links:
+        return []
+    rows = GameObject.objects.filter(game_id=game_id, id__in=list(links), zone='battlefield', is_face_down=False).select_related('card')
+    hosts = [links[str(obj.id)] for obj in rows if obj.card_id and _STAYS_TAPPED.search(obj.card.oracle_text or '')]
+    if not hosts:
+        return []
+    return [str(found) for found in GameObject.objects.filter(
+        game_id=game_id, id__in=hosts, controller_id=seat_id, zone='battlefield', is_tapped=True).values_list('id', flat=True)]
+
+
+_TWO = re.compile(r"^(?P<when>(?:As long as [^,]+|During your turn), )?(?P<a>(?:~|(?:[Ee]quipped|[Ee]nchanted) creature) (?:gets? [+-]\d+/[+-]\d+|has [a-z ]+)),? and "
+                  r"(?P<b>(?:other |each other |attacking )?(?:[A-Za-z]+ )?(?:creatures?|permanents|artifacts)(?: you control)? (?:have|has|can't) [a-z, ]+)$")
+
+
+def _halves(sentences):
+    """'As long as ..., ~ gets +2/+2 and creatures you control have vigilance' -> duas frases, cada uma com a condicao."""
+    for sentence in sentences:
+        match = _TWO.match(sentence)
+        if match:
+            when = match['when'] or ''
+            yield when + match['a']
+            yield when + match['b']
+        else:
+            yield sentence
 
 
 def _split(body):

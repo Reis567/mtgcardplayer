@@ -10,7 +10,7 @@ from django.test import SimpleTestCase
 
 from game.models import GameAction, GameObject
 
-from . import brains, turn
+from . import brains, triggers, turn
 from . import cards as C
 from . import effects as E
 from .tests import BotTableBase, make_card
@@ -547,13 +547,14 @@ class NewReadingTests(SimpleTestCase):
         self.assertEqual([(e.kind, e.amount, e.to) for e in lido.effects], [('damage', 2, 'any')])
         self.assertFalse(C.read_text('').ok)
         self.assertFalse(C.read_text(None).ok)
-        self.assertFalse(C.read_text('Venture into the dungeon.').ok)
+        self.assertTrue(C.read_text('Venture into the dungeon.').ok)
 
     def test_frase_composta_so_vale_se_cada_pedaco_e_lido(self):
         self.assertEqual(kinds(C.parse_sentences(['Draw two cards and create a Treasure token'])[0]), ['draw', 'tokens'])
         self.assertEqual(kinds(C.parse_sentences(['Scry 1, then draw a card'])[0]), ['scry', 'draw'])
-        self.assertEqual(C.parse_sentences(['Destroy target artifact and target enchantment']),
-                         ([], ['Destroy target artifact and target enchantment']))
+        pair, left = C.parse_sentences(['Destroy target artifact and target enchantment'])
+        self.assertEqual(([(effect.kind, effect.target.types) for effect in pair], left),
+                         ([('remove', ('artifact',)), ('remove', ('enchantment',))], []))
         self.assertEqual(C.parse_sentences(['Draw a card and detain target creature'])[1], ['Draw a card and detain target creature'])
         self.assertEqual(kinds(C.parse_sentences(['Each player discards their hand, then draws seven cards'])[0]), ['wheel'])
 
@@ -1471,12 +1472,15 @@ class AbilityReadingTests(SimpleTestCase):
     def test_hino_de_um_grupo(self):
         self.assertEqual([(others, flt.subtypes, power, toughness) for others, flt, power, toughness, _ in read('Elvish Archdruid').lords],
                          [(True, ('Elf',), 1, 1)])
-        for text in ('Attacking creatures you control get +1/+0.', 'Tapped creatures you control have hexproof.',
+        for text in ('Tapped creatures you control have hexproof.',
                      'Equipped creatures you control get +1/+1.', 'Nonblack creatures get -1/-1.',
                      'Other Elves you control get +1/+1 and have "{T}: Add {G}."'):
             with self.subTest(text=text):
                 info = C.read('Estranha', 'Enchantment', text, '{2}', 2)
                 self.assertEqual((info.lords, info.unread), ((), [text]))
+        # Bonus de quem ataca: vira gatilho de ataque, e so ele
+        raid = triggers.read('Estranha', 'Enchantment', 'Attacking creatures you control get +1/+0.')
+        self.assertEqual([(ready.trigger.event, ready.effects[0].kind, ready.effects[0].power) for ready in raid], [('attacks', 'charge_up', 1)])
         # Estas a mesa ja soma sozinha (engine/bonus.py): nada sobra para a pessoa
         for text in ('Commander creatures you control get +2/+2.', 'Other Elves you control get +1/+1 as long as you have 30 life.'):
             with self.subTest(text=text):

@@ -43,7 +43,7 @@ MAX_BOTS = 3
 # O que o bot nao sabe fazer nesta versao (texto unico: tela de entrada e relatorio)
 LIMITS = (
     # bot-cerebro (rodada 4): anulacao e gatilhos
-    'Anular: só o Bom e o Hard, só com anulação que eles leem inteira (Counterspell, Negate, Swan Song...) e mana aberta, '
+    'Anular: só o Bom e o Hard, com anulação que eles entendem (as que cobram mana, escolhem o tipo da carta ou dão algo em troca também) e mana aberta, '
     'e só a carta que vai da sua mão ou da zona de comando para o campo. A mesa não tem pilha: a carta anulada sai do campo '
     'na hora, e o Desfazer volta tudo. Não anula o que não pode ser anulado, nem habilidades. Dá para desligar no painel Bots.',
     'Fora da vez dele só o Bom e o Hard jogam: anulação, remoção instantânea em resposta a um ataque contra ele (antes de '
@@ -55,7 +55,7 @@ LIMITS = (
     'principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
     'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
     'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
-    'combate, ganhar ou perder vida, descartar, sacrificar): aplica sozinho os que lê inteiros. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
+    'combate, ganhar ou perder vida, descartar, sacrificar): aplica sozinho os que lê inteiros; quando só sobra um bônus no fim da frase, faz a parte principal e escreve o que ficou de fora. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
     'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',
     'Efeitos contínuos: poder e resistência são os que a mesa mostra na carta (equipamento, aura, hino e marcadores já somados; '
     'com "?" há bônus que a mesa não calcula). Além disso, só terreno a mais por turno e mão sem limite.',
@@ -80,6 +80,9 @@ LIMITS = (
     'monarca, piscar, ficha que copia criatura, tomar o controle até o fim do turno, explorar, bônus em grupo e o que fica marcado '
     'para o fim do turno, tripular veículo, terreno que vira criatura, equipamento que já entra equipado, aura de terreno que dá mana '
     'e escolher mais de um modo na mesma mágica.',
+    'Também faz (rodada 8): subir nível de Classe, masmorras e iniciativa, o Anel, moeda, aura que segura virado ou empresta '
+    'habilidade, cartas preparadas e bônus que só valem "enquanto" algo acontece. Formas opcionais de jogar uma carta (Warp, Craft, '
+    'Saddle, subir nível de criatura) ele ignora: usa a carta do jeito comum.',
     'Ninjutsu: só depois dos bloqueios, com a mana que sobrou, trocando um atacante sem bloqueio que valha menos que o ninja. '
     'Aura buscada por gatilho: ele pega a que mais ajuda quem vai vestir.',
     'Também faz (lote 49): proteção, infectar, regenerar, turno extra, névoa quando o ataque mataria, congelar, reciclar o que não dá '

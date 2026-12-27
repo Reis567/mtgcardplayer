@@ -39,6 +39,12 @@ def context(**known):
 
 def common():
     from . import common as found
+    from . import wider  # noqa: F401  (acrescenta as palavras-chave dele a common.SPELLED)
+    return found
+
+
+def wider():
+    from . import wider as found
     return found
 
 
@@ -313,7 +319,7 @@ def count(text):
         return ('life', '', 0)
     if text == 'the number of cards in that player\'s hand' and knows('player'):
         return ('event', 'hand', 0)
-    return None
+    return wider().count(text)
 
 
 def each(text):
@@ -334,7 +340,8 @@ def each(text):
     if old is not None:
         return old
     match = re.match(r'^other (.+)$', text)
-    return _things('other ' + match.group(1) if match else text)
+    found = _things('other ' + match.group(1) if match else text)
+    return found if found is not None else wider().count('the number of ' + text)
 
 
 # ---------------------------------------------------------------- contagem em volta de um efeito qualquer
@@ -826,7 +833,7 @@ def need(text):
     text = text.strip()
     low = text.lower()
     from . import plunder
-    found = common().need(text) or plunder.need(text)
+    found = common().need(text) or plunder.need(text) or wider().need(text)
     if found:
         return found
     if low == "it's your turn":
@@ -1200,6 +1207,11 @@ def _worth_common():
 
 
 @lru_cache(maxsize=1)
+def _worth_wider():
+    return re.compile(wider().WORTH.lstrip('|'), re.M)
+
+
+@lru_cache(maxsize=1)
 def _worth_spelled():
     return re.compile(r'\b(?:%s)\b' % common().WORTH_SPELLING, re.I)
 
@@ -1208,6 +1220,8 @@ def rewrite(text):
     if text and _WORTH.search(text):
         for pattern, made in _REWRITE:
             text = pattern.sub(made, text)
+    if text and _worth_wider().search(text):
+        text = wider().rewrite(text)
     if text and _worth_common().search(text):
         for pattern, made in common().REWRITE:
             text = pattern.sub(made, text)
@@ -1348,6 +1362,12 @@ def tell(text, modes=(), subject='', **known):
             if told.effects and not told.uses:
                 read.append(told.effects)
         return Told([C.Effect('modal', modes=read)] if read else ())
+    match = re.match(r"^choose one that hasn't been chosen( this turn)? \u2014$", text.strip(), re.I)
+    if match:
+        told = tell('choose one \u2014', modes, subject, **known)
+        for effect in told.effects:          # cada modo uma vez (por turno, ou para sempre): Applier.do_modal guarda quais
+            effect.how = 'turn' if match.group(1) else 'ever'
+        return told
     match = re.match(r'^choose (two|one or more|one or both|up to (one|two|three|four)) \u2014$', text.strip(), re.I)
     if match:
         read = []

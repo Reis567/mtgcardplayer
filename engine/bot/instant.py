@@ -31,6 +31,7 @@ from functools import lru_cache
 from . import cards as C
 from . import common
 from . import memory
+from . import phrases
 from . import triggers
 from .actor import Actor
 from .brains import block_score, brain_for, creature_value
@@ -333,13 +334,30 @@ def _end_of_turn(game_id, ending_seat, inner):
 # A leitura e estrita: a carta so e usada quando TODAS as frases dela sao entendidas. O que sobra
 # (Mana Drain, Arcane Denial, modais, custo com X...) continua na mao, como antes.
 COUNTER_KEY = 'counter'          # table_state['bot']['counter']: False desliga a anulacao na partida
-ZONE_TEXT = {'graveyard': 'o cemitério', 'exile': 'o exílio', 'hand': 'a mão do dono', 'command': 'a zona de comando'}
-_SPELL_TYPES = frozenset(['creature', 'artifact', 'enchantment', 'planeswalker', 'instant', 'sorcery', 'battle'])
+ZONE_TEXT = {'graveyard': 'o cemitério', 'exile': 'o exílio', 'hand': 'a mão do dono', 'command': 'a zona de comando',
+             'top': 'o topo do deck do dono', 'bottom': 'o fundo do deck do dono'}
+_SPELL_TYPES = frozenset(['legendary', 'creature', 'artifact', 'enchantment', 'planeswalker', 'instant', 'sorcery', 'battle'])
 _COUNTER_RE = re.compile(
-    r"^Counter target (?:(?P<spec>[a-z][a-z, ]*?) )?spell(?P<wide>, activated ability, or triggered ability)?"
-    r"(?: with mana value (?P<mv>\d+) or (?P<cmp>less|greater))?"
+    r"^Counter target (?:(?:activated(?: ability)?(?:,| or) )?triggered ability,? or )?(?:(?P<spec>[a-z][a-z, -]*?) )?spell(?P<wide>, activated ability, or triggered ability| or ability)?(?: you don't control)?"
+    r"(?: with mana value (?P<mv>\d+)(?: or (?P<cmp>less|greater))?)?"
     r"(?P<hand> \[that wasn't cast from its owner's hand\])?"
-    r"(?: unless its controller pays \{(?P<tax>\d+)\})?$")
+    r"(?: unless its controller pays \{(?P<tax>\d+)\}(?: (?P<plus>plus an additional \{1\} )?for each (?P<each>.+))?)?$")
+_C_TOP = re.compile(r"^If that spell is countered this way, put it on (?P<w>top|the bottom) of its owner's library instead of into that player's graveyard$", re.I)
+_C_EITHER_END = re.compile(r"^If that spell is countered this way, put that card on your choice of the top or bottom of its owner's library instead of into that player's graveyard$", re.I)
+_C_DRAWS = re.compile(r"^Its controller (?:may )?draws? (?:up to )?" + C._NUM + r" cards?(?: at the beginning of the next turn's upkeep)?$", re.I)
+_C_LIFE = re.compile(r'^As an additional cost to cast this spell, pay (\d+) life$', re.I)
+# O que o bot perde ao usar a anulacao sem isto: so vantagem dele (a conta de leitura marca a carta como lida em parte)
+_C_SPARE = (
+    re.compile(r"^At the beginning of your next (?:first )?main phase, (?:you may )?add ", re.I),
+    re.compile(r"^(?:Its controller|Your opponents) can't cast (?:noncreature )?spells this turn$", re.I),
+    re.compile(r"^If [^.]+, (?:instead )?counter that spell(?: unless its controller pays \{\d+\})?(?: instead)?(?:, .+)?$", re.I),
+    re.compile(r"^Counter that spell instead if .+$", re.I),
+    re.compile(r"^If (?:that spell's|the amount of mana|it was|that spell targets) .+$", re.I),
+    re.compile(r"^You get an amount of \{E\} ", re.I),
+    re.compile(r"^(?:Storm|Cascade|Teamwork \d+)$"),
+    re.compile(r"^You may (?:cast|shuffle|return) .+$", re.I),
+    re.compile(r"^Its controller (?:loses life equal|discards a card)", re.I),
+)
 _C_EXILE = re.compile(r"^If that spell is countered this way, exile it instead of putting it into its owner's graveyard$", re.I)
 _C_HAND = re.compile(r"^If that spell is countered this way, put it into its owner's hand instead of into that player's "
                      r"graveyard$", re.I)
@@ -351,6 +369,11 @@ _C_IGNORE = (
     re.compile(r"^(?:If [^,]+, )?you may .+ rather than pay (?:this spell's|~'s) mana cost$", re.I),
     re.compile(r'^If you control a commander, you may cast this spell without paying its mana cost$', re.I),
     re.compile(r'^Cleave (?:\{[^}]+\})+$'),
+    C._OPTIONAL_LINE,
+    re.compile(r'^Devoid$|^~ gains? devoid$', re.I),
+    re.compile(r'^When you cycle this card, you may ', re.I),
+    re.compile(r'^As an additional cost to cast this spell, you may ', re.I),
+    re.compile(r'^If they do, (?:you |surveil|scry|draw|create)', re.I),       # so vale quando o dono paga, e ai o bot nem usa
 )
 # Tibalt's Trickery: quem perdeu a magica ganha outra, do proprio deck
 _C_TRICK = re.compile(r"^Choose 1, 2, or 3 at random\. Its controller mills that many cards, then exiles cards from the top of their library until they exile a nonland card with a different name "
@@ -369,9 +392,20 @@ class Counter:
     mv_min: int = None
     not_from_hand: bool = False        # Wash Away pelo custo normal: so magica que nao veio da mao
     tax: int = 0                       # "unless its controller pays {N}": so e usada se o dono nao tem como pagar
-    to: str = 'graveyard'              # para onde vai a carta anulada: graveyard | exile | hand
+    each: tuple = ()                   # ... mais {N} por esta contagem (phrases.count): Counter.price
+    step: int = 1                      # quanto cada um soma na taxa
+    life: int = 0                      # custo a mais em vida
+    left: tuple = ()                   # frases que o bot perde (nenhuma e custo nem ajuda quem perdeu a magica)
+    to: str = 'graveyard'              # para onde vai a carta anulada: graveyard | exile | hand | top | bottom
     gifts: tuple = ()                  # o que acontece com quem conjurou: ('tokens', ficha) | ('lose', N)
     after: tuple = ()                  # o que o bot faz em seguida (efeitos de cards.py: comprar, ganhar vida)
+
+    def price(self, view):
+        """A taxa agora."""
+        if not self.each:
+            return self.tax
+        from .view import count_value
+        return self.tax + self.step * count_value(view, view.me, self.each)
 
 
 @dataclass
@@ -395,7 +429,7 @@ def _spec(text):
             colors.add(C._COLOR_WORDS[word])
         else:
             return None
-    if types and non:
+    if types and non or 'legendary' in types and ' or ' not in (text or ''):
         return None
     return frozenset(types), frozenset(non), frozenset(colors)
 
@@ -406,11 +440,28 @@ def read_counter(name, type_line, oracle_text):
     types = {word.lower() for word in (type_line or '').split('—')[0].split()}
     if 'instant' not in types:
         return None
-    sentences = []
-    for line in C.clean_text(oracle_text, name):
+    sentences, spare, life = [], [], 0
+    lines = [phrases.plain_line(line) for line in C.clean_text(phrases.spell_out(oracle_text), name)]
+    choose = next((place for place, line in enumerate(lines) if re.match(r'^Choose (?:one|one or both|one or more) \u2014$', line)), None)
+    if choose is not None:              # escolher so o modo da anulacao e sempre permitido
+        modes = [line for line in lines[choose + 1:] if line.startswith('\u2022')]
+        ours = [line for line in modes if re.match(r'^\u2022 Counter target ', line)]
+        if len(ours) != 1 or len(lines) != choose + 1 + len(modes):
+            return None
+        lines = lines[:choose] + [phrases.plain_mode(ours[0])]
+        spare = [line for line in modes if line not in ours]
+    for line in lines:
         sentences.extend(C._sentences(line))
     main, rest = None, []
     for sentence in sentences:
+        match = re.match(r'^(Counter target .+?), then (.+)$', sentence)
+        if match and main is None:
+            sentence, more = match.groups()
+            rest.append(more[:1].upper() + more[1:])
+        match = _C_LIFE.match(sentence)
+        if match:
+            life = int(match.group(1))
+            continue
         if any(rule.match(sentence) for rule in _C_IGNORE):
             continue
         if main is None:
@@ -426,7 +477,16 @@ def read_counter(name, type_line, oracle_text):
         return None
     fields = {'types': spec[0], 'non': spec[1], 'colors': spec[2], 'not_from_hand': bool(main.group('hand')),
               'tax': int(main.group('tax') or 0)}
-    if main.group('mv'):
+    if main.group('each'):
+        count = phrases.count('the number of ' + _many(main.group('each'))) or phrases.count(main.group('each'))
+        if count is None:
+            return None
+        fields['each'] = count
+        if not main.group('plus'):
+            fields['tax'], fields['step'] = 0, int(main.group('tax'))
+    if main.group('mv') and not main.group('cmp'):
+        fields['mv_max'] = fields['mv_min'] = int(main.group('mv'))
+    elif main.group('mv'):
         fields['mv_max' if main.group('cmp') == 'less' else 'mv_min'] = int(main.group('mv'))
     gifts, own = [], []
     if _C_TRICK.match('. '.join(rest)):
@@ -449,16 +509,48 @@ def read_counter(name, type_line, oracle_text):
         if match and C.number(match.group(1)):
             gifts.append(('lose', C.number(match.group(1))))
             continue
+        match = _C_TOP.match(sentence)
+        if match or _C_EITHER_END.match(sentence):
+            fields['to'] = 'top' if match and match['w'] == 'top' else 'bottom'
+            continue
+        match = _C_DRAWS.match(sentence)
+        if match and C.number(match.group(1)):
+            gifts.append(('draw', C.number(match.group(1))))
+            continue
+        if any(rule.match(sentence) for rule in _C_SPARE):
+            spare.append(sentence)
+            continue
         own.append(sentence)
-    after, unread = C.parse_sentences(own) if own else ([], [])
-    if unread or any(effect.kind not in ('draw', 'gain') for effect in after):
+    with phrases.context(spell=True, controller=True):
+        after, unread = C.parse_sentences(own) if own else ([], [])
+    if unread or any(effect.kind not in _C_AFTER for effect in _every(after)):
         return None
-    return Counter(gifts=tuple(gifts), after=tuple(after), **fields)
+    return Counter(gifts=tuple(gifts), after=tuple(after), left=tuple(spare), life=life, **fields)
+
+
+# O que pode vir depois da anulacao, no meio da jogada de outra pessoa: nada que mate um jogador ali nem peca um alvo que mude a mesa
+_C_AFTER = frozenset(['draw', 'gain', 'later', 'counted', 'tokens', 'mill', 'untap', 'scry', 'surveil', 'amass', 'proliferate', 'mark', 'counters', 'venture', 'hurt', 'ring',
+                      'extra_land', 'discard', 'named', 'connive'])
+
+
+def _every(effects):
+    for effect in effects:
+        yield effect
+        yield from _every(effect.riders)
+
+
+def _many(text):
+    """'Faerie you control' -> 'Faeries you control' (as contagens sao lidas no plural)."""
+    head, _, tail = text.partition(' ')
+    if head.lower() in ('card', 'creature', 'artifact', 'land', 'enchantment') or head[:1].isupper():
+        head += '' if head.endswith('s') else 's'
+        return (head + ' ' + tail).strip()
+    return text
 
 
 def counter_of(card):
     """Counter de uma carta do banco (cards.models.Card), ou None. Carta de duas faces fica de fora."""
-    if card is None or (getattr(card, 'layout', '') or 'normal') != 'normal':
+    if card is None or (getattr(card, 'layout', '') or 'normal') not in ('normal', 'modal_dfc'):
         return None
     return read_counter(card.name, card.type_line or '', card.oracle_text or '')
 
@@ -533,11 +625,15 @@ def counter_options(game, gp, view, info, colors, from_zone, x, caster):
         counter = counter_of(obj.card) if obj is not None else None
         if counter is None or not fits(counter, info, colors, from_zone, x):
             continue
-        if counter.tax:
+        if counter.tax or counter.each:
             if room is None:
                 room = Wallet(game, caster).capacity
-            if room >= counter.tax:
+            if room >= counter.price(view):
                 continue                  # o dono pagaria: a carta seria gasta a toa
+        if counter.life and view.my.life < counter.life + KEEP_LIFE:
+            continue
+        if any(effect.kind == 'hurt' and effect.amount >= caster.life for effect in _every(counter.after)):
+            continue
         if any(kind == 'lose' and amount >= caster.life for kind, amount in counter.gifts):
             continue                      # nada que acabe com um jogador no meio da jogada dele
         if wallet is None:
@@ -658,13 +754,21 @@ def _counter(game_id, gp, brain, option, spell, face, caster, inner):
         raise RuntimeError('pagamento recusado')
     actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'}, inner=True)
     zone = counter.to
-    if spell.is_commander and zone in ('graveyard', 'exile'):
+    if spell.is_commander and zone in ('graveyard', 'exile', 'top', 'bottom'):
         zone = 'command'
-    actor.ok('move_card', {'object_id': str(spell.id), 'zone': zone}, inner=True)
     applier = Applier(game_id, actor, brain, card.name, inner=True)
+    applier.event = {'player': caster.seat_position, 'amount': 0, 'subject': '', 'card': str(spell.id), 'who': caster.seat_position,
+                     'mv': int(getattr(spell.card, 'cmc', 0) or 0)}
+    if zone in ('top', 'bottom'):
+        Actor(game_id, caster).ok('put_top' if zone == 'top' else 'put_bottom', {'object_id': str(spell.id)}, inner=True)
+    else:
+        actor.ok('move_card', {'object_id': str(spell.id), 'zone': zone}, inner=True)
+    if counter.life:
+        change_life(actor, gp.seat_position, -counter.life, inner=True)
     from . import seats as S
     S.change_seat(game_id, gp.seat_position, lambda mine: mine.update(waited=0))      # a espera rendeu
     caster_seat, caster_nick = caster.seat_position, caster.player.nickname
+    caster_actor = Actor(game_id, caster)
     parts = ['a carta foi para %s' % ZONE_TEXT[zone]]
     for kind, what in counter.gifts:
         if kind == 'tokens':
@@ -674,6 +778,10 @@ def _counter(game_id, gp, brain, option, spell, face, caster, inner):
             parts.append('%s criou %s' % (caster_nick, token_text(what)))
         elif kind == 'trick':
             parts.extend(_trick(game_id, caster, spell, brain))
+        elif kind == 'draw':
+            for _ in range(what):
+                (caster_actor.inner)('draw_card', {})
+            parts.append('%s comprou %d' % (caster_nick, what))
         elif kind == 'lose':
             change_life(actor, caster_seat, -what, inner=True)
             parts.append('%s perdeu %d de vida' % (caster_nick, what))

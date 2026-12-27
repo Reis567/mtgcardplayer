@@ -246,6 +246,7 @@ def _use(turn, view, card, move):
             return False
     if move.kind == 'cycle':
         triggers.discarded(turn.game.id, turn.seat, card)
+        triggers.shout(turn.game.id, 'cycle', turn.seat, card.id)
         turn.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
         applier.run(move.effects, spell=False)
         verb = 'reciclou %s' % card.name

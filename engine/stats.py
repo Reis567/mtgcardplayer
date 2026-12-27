@@ -39,6 +39,7 @@ class Context:
     pump: dict = field(default_factory=dict)       # id -> bonus da criatura ate o fim do turno (bot)
     eot: dict = field(default_factory=dict)        # id -> {'p','t','kw'} ate o fim do turno (assistentes)
     choices: dict = field(default_factory=dict)    # id da carta -> tipo ou cor escolhida ao entrar
+    titles: dict = field(default_factory=dict)     # 'monarch' / 'initiative' -> assento
     manual: dict = field(default_factory=dict)     # id -> {'p','t','turn'} ajuste a mao do jogador
 
 
@@ -59,7 +60,7 @@ def context(table_state, turn, active, **extra):
     choices = {**choices, **{str(key): value for key, value in asdict(table.get('mana_colors')).items() if isinstance(value, str)},
                **{str(key): value for key, value in asdict(table.get('pt_choice')).items() if isinstance(value, str)}}
     return Context(
-        turn=turn, active=active, start_life=20 if table.get('match') else START_LIFE, manual=manual, choices=choices,
+        turn=turn, active=active, start_life=20 if table.get('match') else START_LIFE, manual=manual, choices=choices, titles=asdict(table.get('titles')),
         temp={int(seat): saved['temp'] for seat, saved in seats.items() if str(seat).isdigit() and isinstance(saved, dict)
               and isinstance(saved.get('temp'), dict) and saved['temp'].get('turn') == turn},
         pump={str(key): value for key, value in asdict(bot.get('pump')).items()
@@ -252,6 +253,8 @@ class Table:
                     if re.search(r'\b(?:tribal|kindred)\b' if name == 'kindred' else r'\b%s\b' % name, line)})
             if count.arg is None:
                 return len(cards)
+            if count.arg.options == ((('type', 'permanent', False),),):
+                return sum(1 for line in cards if not re.search(r'\b(?:instant|sorcery)\b', line))
             return sum(1 for line in cards if any(all(
                 bool(re.search(r'\b(?:%s)\b' % '|'.join(re.escape(word.lower()) for word in
                                                          ((value,) if isinstance(value, str) else value)), line)) != negated
@@ -295,8 +298,25 @@ class Table:
             return not source.tapped
         if kind == 'count':
             return self.count(item[1], source, source) >= item[2]
+        if kind == 'at_most':
+            return self.count(item[1], source, source) <= item[2]
         if kind == 'host':
             return self.fits(item[1], target, source)
+        if kind == 'worn':
+            return any(perm.id == source.attached_to and perm.is_creature for perm in self.perms)
+        if kind == 'title':
+            return self.ctx.titles.get(item[1]) == seat
+        if kind == 'low_life':
+            seats = (seat,) if item[1] else [other for other in self.ctx.alive if other != seat]
+            return any(self.ctx.life.get(other, START_LIFE) <= item[2] for other in seats)
+        if kind in ('hand_lead', 'life_lead'):
+            have = self.ctx.hands if kind == 'hand_lead' else self.ctx.life
+            return all(have.get(seat, 0) > have.get(other, 0) for other in self.ctx.alive if other != seat)
+        if kind == 'foe_grave':
+            if self.ctx.graves is None:
+                raise _Unknown(kind)
+            owners = [owner for owner, _ in self.ctx.graves() if owner != seat]
+            return any(owners.count(other) >= item[1] for other in set(owners))
         if kind == 'blessing':
             # Com dez permanentes a bencao vem; antes disso, so quem joga sabe se ja a teve
             if sum(1 for perm in self.perms if perm.seat == seat) >= 10:

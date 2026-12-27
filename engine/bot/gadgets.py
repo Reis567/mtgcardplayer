@@ -113,8 +113,8 @@ _ELSEWHERE = (
 
 
 def handled(line):
-    from . import common, extras, limits, motors, offhand, plunder, repeats
-    if common.handled(line) or offhand.reads(line):
+    from . import common, extras, limits, motors, offhand, plunder, repeats, wider
+    if common.handled(line) or wider.handled(line) or offhand.reads(line):
         return True
     bare = (line or '').strip().rstrip('.')
     return motors.handled(line) or plunder.handled(line) or repeats.handled(line) or any(pattern.match(bare) for pattern in _ELSEWHERE) or bool(extras._BORROWS.match(bare)) or bool(limits.rules_of('', line))

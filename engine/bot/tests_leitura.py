@@ -284,9 +284,10 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual(qualifier('Tireless Tracker', 'sacrifice'), ('sacrificed',))
         self.assertEqual(fired('Firemane Commando'), {'attacks_many': ['draw']})
 
-    def test_sacrificio_de_outra_pessoa_a_mesa_nao_ve(self):
+    def test_sacrificio_de_qualquer_um_conta(self):
+        # O sacrificio que um bot faz e avisado (Watch.sacked); o de uma pessoa a mesa nao tem como distinguir, e ai nao dispara
         info = C.read('Inventada', 'Enchantment', 'Whenever an opponent sacrifices a creature, draw a card.', '{2}', 2)
-        self.assertEqual([ready.effects for ready in triggers.read(info.name, info.type_line, info.text)], [()])
+        self.assertEqual([ready.effects for ready in triggers.read(info.name, info.type_line, info.text)][0][0].kind, 'draw')
 
     def test_prisao_em_duas_linhas(self):
         hunter = read('Fiend Hunter')

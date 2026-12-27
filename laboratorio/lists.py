@@ -53,7 +53,10 @@ def coverage(copies):
             continue
         out['total'] += quantity
         if info is not None and not info.playable and 'instant' in info.types and counter_of(card) is not None:
-            out['full'] += quantity          # anulacao lida: o Bom e o Hard usam na vez dos outros
+            # anulacao lida: o Bom e o Hard usam na vez dos outros (em parte, se ele perde um extra do texto)
+            out['part' if counter_of(card).left else 'full'] += quantity
+            if counter_of(card).left:
+                out['partly'].append(card.name)
         elif info is None or not info.playable:
             out['none'] += quantity
             out['cannot'].append([card.name, (info.why_not if info else '') or 'efeito que o bot não sabe aplicar'])

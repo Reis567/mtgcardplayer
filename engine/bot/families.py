@@ -20,6 +20,7 @@ from . import phrases as P
 from . import motors
 from . import common
 from . import plunder
+from . import wider
 from . import repeats
 from . import seats as S
 from . import view as V
@@ -445,6 +446,8 @@ def grouped(sentences, position):
         found, used = plunder.grouped(sentences, position)
     if not found:
         found, used = motors.grouped(sentences, position)
+    if not found:
+        found, used = wider.grouped(sentences, position)
     if found:
         return found, used
     first = sentences[position]
@@ -1089,7 +1092,7 @@ def _owner(perm):
 
 
 # ==================================================================== aplicacao
-class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder, common.Common):
+class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder, common.Common, wider.Wider):
     """Aplicadores (mistura de deeds.Deeds, que e mistura de effects.Applier)."""
     hit = ()               # as permanentes que a ultima limpeza tirou, como estavam
 
@@ -1956,6 +1959,8 @@ def value(brain, view, effect, spell=True):
         found = plunder.value(brain, view, effect, spell)
     if found is None:
         found = common.value(brain, view, effect, spell)
+    if found is None:
+        found = wider.value(brain, view, effect, spell)
     if found is not None:
         return found
     if effect.need and not need_met(view, effect.need) and kind in _OWN:

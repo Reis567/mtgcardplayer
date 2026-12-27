@@ -683,7 +683,8 @@ def _cost_option(text):
     match = re.match(r'^pay ((?:\{(?:\d+|[WUBRGC](?:/[WUBRG])?)\})+)$', text)
     if match:
         return Effect('pay', how=match.group(1))
-    return None
+    from . import wider
+    return wider.cost_option(text)
 
 
 def _ability_cost(text):
@@ -1324,6 +1325,9 @@ def parse_effect(sentence):
         if found is None:
             from . import common
             found = common.parse(sentence)
+        if found is None:
+            from . import wider
+            found = wider.parse(sentence)
         return found if found is not None else repeats.parse(sentence.strip())
     return found
 
@@ -1556,6 +1560,16 @@ def _it_is_another(sentence, effects):
 
 def parse_sentences(sentences):
     """Lista de frases -> (efeitos, frases nao lidas)."""
+    effects, unread = _parse_all(sentences)
+    if unread:
+        from . import wider
+        again = wider.reread(list(sentences), _parse_all)      # as mesmas frases, ditas do jeito que os leitores conhecem
+        if again:
+            return again, []
+    return effects, unread
+
+
+def _parse_all(sentences):
     from . import families, phrases
     effects, unread = [], []
     sentences = list(sentences)
@@ -1766,9 +1780,15 @@ def usable_ability(ability):
     if len(costs) > 1:
         return None
     from . import gadgets
-    sentences, need, less = [], None, None
+    sentences, need, less, chosen = [], None, None, None
     from .phrases import rewrite
-    for sentence in _sentences(rewrite(ability.effect_text)):
+    if ability.modes and re.match(r'^Choose (?:one|two|one or both|one or more)(?: \u2014|\.|$)', ability.effect_text):
+        from . import phrases
+        head = re.match(r'^Choose (?:one or both|one or more|one|two)', ability.effect_text).group(0)
+        chosen = phrases.tell(head + ' \u2014', modes=[mode[0] for mode in ability.modes]).effects
+        if not chosen:
+            return None
+    for sentence in _sentences(rewrite(ability.effect_text)) if chosen is None else ():
         if any(pattern.fullmatch(sentence) for pattern, _ in AE.TIMING):
             continue
         match = _ONLY_IF.match(sentence)
@@ -1784,7 +1804,7 @@ def usable_ability(ability):
         sentences.append(sentence)
     if ability.conditional and need is None:
         return None          # condicao que nao e o "Activate only if" conferido aqui (need_met)
-    effects, unread = parse_sentences(sentences)
+    effects, unread = (chosen, []) if chosen else parse_sentences(sentences)
     if not effects or unread:
         return None
     if any(touches_self(effect) for effect in effects) and any(part.kind in (A.SAC_SELF, A.EXILE_SELF) for part in ability.parts):
@@ -1910,6 +1930,7 @@ class CardInfo:
     attach_toughness: int = 0
     attach_keywords: tuple = ()
     attach_steal: bool = False           # aura que toma a criatura (Control Magic); common.take_by_aura
+    attach_lean: str = ''                # aura lida so por wider.leaning: 'mine' | 'theirs'
     attach_goad: bool = False            # aura que incita (Shiny Impetus): vai na criatura do oponente
     attach_lock: bool = False            # aura que vai em criatura do OPONENTE (Pacifism, Darksteel Mutation)
     attach_pacify: bool = False          # ...e a criatura encantada nao ataca nem bloqueia (Pacifism)
@@ -2301,6 +2322,8 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         # Lida inteira, mas so serve em resposta: fica de fora ate o cerebro saber usar (REACTIVE_READY)
         info.playable = False
         info.why_not = 'anulação: só sai em resposta' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
+    elif info.aura and _leans(info, raw_text):
+        pass
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock or info.attach_steal
                             or info.attach_each or info.attach_return or info.attach_base or info.enchants and not info.unread or gifts(info, raw_text)
                             or _counted_aura(info, raw_text)):   # BONUS
@@ -2319,6 +2342,20 @@ def gifts(info, text=None):
     """Quanto valem os gatilhos que a aura ou o equipamento da a quem o usa (Curiosity, Mask of Memory), so os que o bot aplica."""
     from .triggers import host_gifts
     return host_gifts(info.name, info.type_line, text if text is not None else info.text or '')
+
+
+def _leans(info, text):
+    """Aura que os outros leitores nao aproveitam: vai em criatura minha ou na de um oponente? Marca attach_lock / attach_lean."""
+    if (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock or info.attach_steal or info.attach_each
+            or info.attach_return or info.attach_base or info.enchants or info.attach_goad):
+        return False
+    from . import wider
+    side = wider.leaning(info.name, info.type_line, text)
+    if not side or not wider.aura_works(info, text):
+        return False
+    info.attach_lock = side == 'theirs'
+    info.attach_lean = side
+    return True
 
 
 def _counted_aura(info, text):
@@ -2691,7 +2728,11 @@ def read_card(card, back=False):
         return read(card.back_face_name, card.back_face_type_line or '', card.back_face_oracle_text or '',
                     card.back_face_mana_cost or '', 0, card.back_face_power, card.back_face_toughness,
                     card.colors or '', card.layout or 'normal')
-    return read(card.name, card.type_line or '', card.oracle_text or '', card.mana_cost or '', card.cmc or 0,
+    text = card.oracle_text or ''
+    if card.layout == 'prepare':
+        from .wider import with_spell
+        text = with_spell(card)
+    return read(card.name, card.type_line or '', text, card.mana_cost or '', card.cmc or 0,
                 card.power, card.toughness, card.colors or '', card.layout or 'normal', card.loyalty or '')
 
 

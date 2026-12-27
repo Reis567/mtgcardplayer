@@ -839,9 +839,9 @@ class Sim:
     def on_untap(self, actor, data, text):
         self.on_tap(actor, data, text, want=False)
 
-    def untap_all(self, seat):
+    def untap_all(self, seat, held=()):
         for card in list(self.player(seat)['bf']):
-            if card.get('t'):
+            if card.get('t') and card.get('i') not in held:
                 self.change(seat, 'bf', card, t=None)
 
     def on_untap_all(self, actor, data, text):
@@ -856,7 +856,7 @@ class Sim:
             self.emit('tbl', 'active', seat)
         if self.state['phase'] != 'untap':
             self.emit('tbl', 'phase', 'untap')
-        self.untap_all(seat)
+        self.untap_all(seat, data.get('held') or ())
 
     def on_starting_player(self, actor, data, text):
         if isinstance(data.get('seat'), int) and data['seat'] in self.ctx.seats and self.state['active'] != data['seat']:

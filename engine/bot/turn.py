@@ -569,6 +569,7 @@ class Turn:
             more += ' com sobrecarga' if play.way else ''
             more += ' com recompra (volta para a mão)' if bought else ''
             done = repeats.apply_spell(self, view, card, effects)
+            triggers.aimed(self.game.id, self.seat, effects, done.marks)
             text = '%s conjurou %s%s%s%s%s' % (self.actor.nick, info.name, place, paid_text(paid), x_text(play.x), more)
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
@@ -616,6 +617,7 @@ class Turn:
                 parts.append('sem %s para encantar: foi para o cemitério' % ('terreno' if info.enchants else 'criatura'))
             else:
                 self.actor.ok('attach', {'object_id': card.id, 'target_id': target.id})
+                triggers.shout(self.game.id, triggers.TARGETED, self.seat, target.id)
                 if info.attach_steal:
                     common.take_by_aura(self, card.id, target)
                 owner = '' if target.seat == self.seat else ' (de %s)' % view.seats[target.seat].nickname

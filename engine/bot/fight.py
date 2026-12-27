@@ -274,7 +274,8 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
                 mover.ok('add_counter', {'object_id': perm_id, 'counter_type': '-1/-1'}, inner=inner)
     for seat, amount in outcome.lifelink.items():
         if amount > 0 and seat in seats and seats[seat].alive:
-            mover.ok('change_life', {'target_seat': seat, 'delta': amount}, inner=inner)
+            from .effects import change_life
+            change_life(mover, seat, amount, inner)
 
     units = {unit.id: unit for unit in attackers}
     for group in assign.values():

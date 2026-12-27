@@ -424,11 +424,15 @@ def read_table(game, me=None, cards=None):
 
     field_perms = [perm for perm in (make(obj) for obj in objects) if perm.seat is not None]
     link(field_perms, table_state.get('attach'))
+    from . import wider
+    for perm in field_perms:
+        wider.grade(perm)                   # Classe: so o texto dos niveis ja alcancados
     if me is not None:
         from . import gadgets
         from .extras import lend
         gadgets.share(field_perms, state, cards)      # antes: o Marvin tambem copia o que o caldeirao deu
         lend(field_perms)
+        wider.lend(field_perms)
     ctx = stats.context(
         table_state, game.turn_number, game.active_player_seat, life={seat: item.life for seat, item in seats.items()},
         hands={seat: item.hand_count for seat, item in seats.items()},
@@ -447,6 +451,7 @@ def read_table(game, me=None, cards=None):
 
     table = Table(game=game, turn=game.turn_number, phase=game.current_phase, active_seat=game.active_player_seat,
                   seats=seats, field=field_perms, me=me, state=state, cards=cards, seat_of=seat_of)
+    table.__dict__['ctx'] = ctx               # as condicoes de engine/bonus.py tambem servem a gatilhos e magicas (wider._holds)
     for obj in mine:
         perm = make(obj)
         perm.seat = me
@@ -456,6 +461,7 @@ def read_table(game, me=None, cards=None):
             table.command.append(perm)
         else:
             table.graveyard.append(perm)
+    wider.crown_ring(table, state)
     if me is not None:
         gadgets.adjust(table)
     return table
@@ -470,7 +476,7 @@ def filter_match(flt, perm, me=None):
     if perm.info.type_line == 'Emblem':
         return False              # emblema nao e permanente: ninguem mira nem destroi
     mine = perm.seat == me
-    if flt.controller == 'opp' and mine:
+    if flt.controller in ('opp', 'them') and mine:        # 'them': o jogador do acontecimento (quem mira confere qual)
         return False
     if flt.controller == 'you' and not mine:
         return False

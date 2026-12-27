@@ -102,12 +102,20 @@ def life_weight(life):
     return 0.3
 
 
+def theirs(view, flt, perm):
+    """Filtro "that player controls" / "defending player controls": so as do jogador do acontecimento."""
+    if flt.controller != 'them':
+        return True
+    seat = (view.__dict__.get('event') or {}).get('player')
+    return seat is None or perm.seat == seat
+
+
 def legal_targets(view, flt, me, how=''):
     """Permanentes do campo que o efeito pode mirar, do ponto de vista do assento `me`."""
     found = []
     for perm in view.field:
         mine = perm.seat == me
-        if flt.controller == 'opp' and mine:
+        if flt.controller in ('opp', 'them') and mine or not theirs(view, flt, perm):
             continue
         if flt.controller == 'you' and not mine:
             continue
@@ -760,7 +768,7 @@ class Brain:
                 return HOLD if best < self.hold_value else best * 0.8
             if not mine or info.attach_power + info.attach_toughness < 0:
                 return NEG
-            value = 0.4 + self.attach_bonus(info)
+            value = 0.4 + max(self.attach_bonus(info), 1.0 if info.attach_lean else 0.0)
             if info.attach_each:
                 from .view import count_of
                 value += 0.45 * (info.attach_each[0] + info.attach_each[1]) * count_of(view.field, view.me, info.attach_each[2])
@@ -1032,7 +1040,7 @@ def legal_targets_all(view, flt, how):
                 continue
             if 'token' in flt.exclude and perm.is_token:
                 continue
-            if flt.controller == 'opp' and perm.seat == view.me:
+            if flt.controller in ('opp', 'them') and perm.seat == view.me or not theirs(view, flt, perm):
                 continue
             if not filter_match(flt, perm, view.me):     # bot-cartas: "todos ... com poder 4 ou mais", ver view.filter_match
                 continue
@@ -1544,11 +1552,13 @@ class Bom(Brain):
     def wants_counter(self, view, info, caster, commander, options):
         """Bom: anula a primeira coisa que pesa o bastante, com a anulacao mais barata que serve."""
         value = self.cast_weight(view, info, caster, commander)
-        option = min(options, key=lambda item: (not item.counter.tax, item.cost))
-        bar = self.counter_bar - (2.0 if option.counter.tax else 0.0)
+        option = min(options, key=lambda item: (not (item.counter.tax or item.counter.each), item.cost))
+        bar = self.counter_bar - (2.0 if (option.counter.tax or option.counter.each) else 0.0)
         for kind, what in option.counter.gifts:
             if kind == 'tokens':
                 bar += 0.6 * int(what.get('count') or 1)
+            elif kind == 'draw':
+                bar += 0.8 * what
         return self.for_later(view, option if value >= bar else None, value)
 
     def pick_play(self, ctx):
@@ -1761,23 +1771,25 @@ class Hard(Bom):
         value = self.cast_weight(view, info, caster, commander)
         if len(view.opponents()) > 1 and caster != self.top_threat(view) and 'wipe' not in info.roles:
             value *= 0.75
-        soft = [item for item in options if item.counter.tax]
-        hard = [item for item in options if not item.counter.tax]
+        soft = [item for item in options if item.counter.tax or item.counter.each]
+        hard = [item for item in options if not (item.counter.tax or item.counter.each)]
         if soft:
             option = min(soft, key=lambda item: item.cost)
             if value >= 3.5:
                 return option
         if not hard:
             return None
-        option = min(hard, key=lambda item: (item.counter.to == 'hand', item.cost))
+        option = min(hard, key=lambda item: (item.counter.to in ('hand', 'top'), item.cost))
         bar = 6.5 if len(hard) == 1 else 5.0
         if commander:
             bar -= 1.0
-        if option.counter.to == 'hand':
+        if option.counter.to in ('hand', 'top'):
             bar += 1.0                    # Remand: a carta volta, vale so o tempo
         for kind, what in option.counter.gifts:
             if kind == 'tokens':
                 bar += 0.6 * int(what.get('count') or 1)
+            elif kind == 'draw':
+                bar += 0.8 * what
         return self.for_later(view, option if value >= bar else None, value)
 
     def expects(self, view, counter):

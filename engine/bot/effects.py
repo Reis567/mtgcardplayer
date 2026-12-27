@@ -91,6 +91,9 @@ def pump_perm(game_id, perm_id, turn, power, toughness, keywords=()):
 
 
 def change_life(actor, seat, delta, inner=False):
+    if delta > 0:
+        from . import wider
+        delta = wider.life_gained(actor.game_id, seat, int(delta))       # "you gain twice that much life instead"
     if delta:
         actor.ok('change_life', {'target_seat': seat, 'delta': int(delta)}, inner=inner)
 
@@ -767,6 +770,8 @@ class Applier(D.Deeds):
             else:
                 self.ok('put_bottom', {'object_id': card.id})
         looked = 'a carta do topo' if len(top) == 1 else 'as %d cartas do topo' % len(top)
+        from . import triggers
+        triggers.shout(self.game_id, 'surveil' if effect.how == 'surveil' else 'scry', self.seat)
         if effect.how == 'surveil':
             self.parts.append('olhou %s%s' % (looked, ': %s para o cemitério' % ', '.join(card.name for card in away)
                                               if away else ' e deixou no topo'))
@@ -982,6 +987,8 @@ class Applier(D.Deeds):
             self.parts.append('%s já tem marcador +1/+1: não adapta' % perm.name)
             return
         self.add_counters(perm, '+1/+1', effect.amount)
+        from . import triggers
+        triggers.shout(self.game_id, 'monstrous', self.seat, perm.id)
         self.parts.append('%s adaptou %d (+%d/+%d)' % (perm.name, effect.amount, effect.amount, effect.amount))
 
     def do_proliferate(self, effect, spell):
@@ -1213,7 +1220,17 @@ class Applier(D.Deeds):
                 for inner in effect.modes[index]:
                     self.one(inner, spell)
             return
-        for inner in max(effect.modes, key=lambda mode: mode_value(self.brain, view, mode)):
+        modes = list(enumerate(effect.modes))
+        if effect.how in ('turn', 'ever'):         # "choose one that hasn't been chosen this turn"
+            saved = (view.seat_state().get('modes') or {}).get(str(self.self_id)) or [0, []]
+            used = saved[1] if effect.how == 'ever' or saved[0] == view.turn else []
+            modes = [(index, mode) for index, mode in modes if index not in used]
+            if not modes:
+                return
+        index, mode = max(modes, key=lambda item: mode_value(self.brain, view, item[1]))
+        if effect.how in ('turn', 'ever'):
+            S.change_seat(self.game_id, self.seat, lambda mine: mine.update(modes={**(mine.get('modes') or {}), str(self.self_id): [view.turn, used + [index]]}))
+        for inner in mode:
             self.one(inner, spell)
 
 

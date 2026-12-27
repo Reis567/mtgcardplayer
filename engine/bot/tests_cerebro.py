@@ -128,7 +128,8 @@ class TriggerReadingTests(SimpleTestCase):
         self.assertEqual((other[0].it, other[0].effects[0].on), ('subject', 'self'))    # a que entrou, nao a carta de teste
         aimed = triggers.read('Carta de teste', 'Creature — Elf', 'When this creature enters, destroy target artifact. '
                               'Put a +1/+1 counter on it.')
-        self.assertEqual(aimed[0].effects, ())
+        # faz a parte principal; o marcador no alvo destruido fica de fora, e escrito
+        self.assertEqual(([effect.kind for effect in aimed[0].effects], aimed[0].part), (['remove'], 'Put a +1/+1 counter on it'))
 
     def test_efeito_nao_lido_inteiro_nao_e_aplicado(self):
         (study,) = ready_of('Rhystic Study')
@@ -436,8 +437,13 @@ class CounterReadingTests(SimpleTestCase):
         self.assertEqual(self.read('Disdainful Stroke').mv_min, 4)
 
     def test_o_que_nao_e_lido_inteiro_nao_e_usado(self):
-        for name in ('Mana Drain', 'Arcane Denial', 'Cryptic Command', 'Flusterstorm', 'Stifle'):
+        for name in ('Cryptic Command', 'Stifle'):
             self.assertIsNone(self.read(name), name)
+
+    def test_anula_e_deixa_o_resto_a_vista(self):
+        for name, rest in (('Mana Drain', 1), ('Flusterstorm', 1), ('Arcane Denial', 0)):
+            self.assertEqual(len(self.read(name).left), rest, name)       # o que ele nao faz fica escrito
+        self.assertEqual(self.read('Arcane Denial').gifts, (('draw', 2),))
 
     def test_quem_a_anulacao_pode_mirar(self):
         from . import instant

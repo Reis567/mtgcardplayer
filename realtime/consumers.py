@@ -4105,19 +4105,26 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # Reset lands played
         game.players.update(lands_played_this_turn=0)
 
-        # Desvirar permanentes do jogador ativo
+        # Desvirar permanentes do jogador ativo (menos as que uma aura segura viradas)
+        try:
+            from engine.bonus import kept_tapped
+            held = kept_tapped(game.id, active.id)
+        except Exception:
+            log.exception('partida %s: falha ao conferir as auras que seguram virado', game.id)
+            held = []
         GameObject.objects.filter(
             game=game,
             controller=active,
             zone='battlefield',
             is_tapped=True
-        ).update(is_tapped=False)
+        ).exclude(id__in=held).update(is_tapped=False)
 
         GameAction.objects.create(
             game=game,
             action_type='turn_change',
             player=game_player,
             display_text=f"Turno {game.turn_number} - {active.player.nickname}",
+            data={'held': held} if held else {},
             turn_number=game.turn_number,
             phase=game.current_phase
         )
