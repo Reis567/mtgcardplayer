@@ -18,17 +18,17 @@ O humano pode ajustar poder e resistencia de qualquer criatura do combate antes 
 """
 import uuid
 
-from . import instant, motors
+from . import instant, motors, prints
 from . import seats as S
 from .actor import Actor
 from .brains import brain_for, creature_value
 from .cards import KEYWORD_NAMES
-from .combat import block_problem, resolve
+from .combat import block_problem, can_block, resolve
 from .effects import remove_perm
 from .view import bot_state, read_table
 
 SHOWN_KEYWORDS = ('flying', 'reach', 'first strike', 'double strike', 'deathtouch', 'trample', 'lifelink',
-                  'vigilance', 'haste', 'menace', 'defender', 'indestructible', 'unblockable', 'cant_block')
+                  'vigilance', 'haste', 'menace', 'defender', 'indestructible', 'unblockable', 'cant_block') + prints.WORDS
 
 
 PT_NOTES = {
@@ -113,12 +113,15 @@ def creature_value_of(unit):
     return stats_value(unit.power, unit.toughness, unit.keywords, commander=unit.is_commander, token=unit.is_token)
 
 
-def legal(assign, attackers):
-    """Tira do bloqueio o que as palavras-chave nao deixam (seguranca para o bloqueio dos bots)."""
+def legal(assign, attackers, blockers=()):
+    """Tira do bloqueio o que as palavras-chave nao deixam (seguranca para o bloqueio dos bots) e poe o que elas obrigam."""
     by_id = {unit.id: unit for unit in attackers}
+    assign = prints.lured(assign, attackers, blockers, lambda attacker, unit: can_block(unit, attacker))
     good = {}
     for attacker_id, group in assign.items():
         attacker = by_id.get(attacker_id)
+        if attacker is not None and attacker.marks:
+            group = group[:prints.limits_of(attacker)[1]]
         if attacker is None or not group or block_problem(attacker, group):
             continue
         good[attacker_id] = group
@@ -249,13 +252,21 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
     defender = seats[defender_seat]
     attacker_name = seats[attacker_seat].nickname
 
-    life_before = defender.life
+    life_before = defender.life - outcome.drained
     rest = outcome.player_damage
     for commander_id, amount in outcome.commander_damage.items():
         mover.ok('commander_damage', {'target_seat': defender_seat, 'commander_id': commander_id, 'delta': amount}, inner=inner)
         rest -= amount
     if rest > 0:
         mover.ok('change_life', {'target_seat': defender_seat, 'delta': -rest}, inner=inner)
+    if outcome.drained:
+        mover.ok('change_life', {'target_seat': defender_seat, 'delta': -outcome.drained}, inner=inner)
+    if outcome.poison:
+        mover.ok('poison', {'target_seat': defender_seat, 'delta': outcome.poison}, inner=inner)
+    for perm_id, amount in outcome.shrunk.items():
+        if perm_id not in outcome.dead and view.perm(perm_id) is not None:
+            for _ in range(min(20, amount)):
+                mover.ok('add_counter', {'object_id': perm_id, 'counter_type': '-1/-1'}, inner=inner)
     for seat, amount in outcome.lifelink.items():
         if amount > 0 and seat in seats and seats[seat].alive:
             mover.ok('change_life', {'target_seat': seat, 'delta': amount}, inner=inner)
@@ -264,7 +275,7 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
     for group in assign.values():
         for blocker in group:
             units[blocker.id] = blocker
-    dead_bot, dead_human = [], []
+    dead_bot, dead_human, kept = [], [], set()
     for unit_id in outcome.dead:
         unit = units[unit_id]
         perm = view.perm(unit_id)
@@ -275,12 +286,16 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
         if seats[unit.seat].is_bot:
             zone = remove_perm(mover, perm, 'damage', inner=inner)
             entry['zone'] = zone
+            if zone == 'battlefield':          # regenerou, ou a armadura morreu no lugar
+                kept.add(unit_id)
+                continue
             dead_bot.append(entry)
         else:
             dead_human.append(entry)
 
     summary = summarize(view, attacker_seat, defender_seat, attackers, assign, outcome)
     rows = summary['rows']
+    summary['dead'] = [entry for entry in summary['dead'] if entry['id'] not in kept]
     summary.update(id='r' + uuid.uuid4().hex[:10], turn=game.turn_number, dead_bot=dead_bot, dead_human=dead_human,
                    adjusted=bool(adjusted), forced=bool(forced))
     # Regra do Commander, igual para todo mundo: 21 de dano de um mesmo comandante e derrota. Bot ou
@@ -305,7 +320,11 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
             text += ', %d de comandante' % summary['commander_damage']
         text += '.'
     else:
-        text += ' Nenhum dano em %s.' % defender.nickname
+        text += ' Nenhum dano em %s.' % defender.nickname if not outcome.poison else ''
+    if outcome.poison:
+        text += ' %s recebeu %d de veneno.' % (defender.nickname, outcome.poison)
+    if outcome.drained:
+        text += ' %s perdeu %d de vida.' % (defender.nickname, outcome.drained)
     dead_names = [entry['name'] for entry in dead_bot] + ['%s (de %s, não movida)' % (entry['name'], seats[entry['seat']].nickname)
                                                             for entry in dead_human]
     if dead_names:
@@ -351,7 +370,7 @@ def bot_attacks(turn, view, target, attackers):
         defender_view = read_table(type(view.game).objects.get(id=view.game.id), me=target.seat)
         blockers = [unit_of(perm) for perm in defender_view.creatures(target.seat) if perm.can_block]
         brain = brain_for(target.level, turn.rng)
-        assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
+        assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units, blockers)
         motors.ninjutsu(turn.game.id, turn.seat, units, assign, turn.brain)
         instant.combat_trick(turn.game.id, turn.seat, units, assign, True, target.life, target.commander_damage)
         instant.combat_trick(turn.game.id, target.seat, units, assign, False, target.life, target.commander_damage)
@@ -536,7 +555,7 @@ def human_attacks(consumer, game, game_player, data):
     blockers = [unit_of(perm, overrides) for perm in defender_view.creatures(target_seat) if perm.can_block]
     brain = brain_for(target.level)
     dummy = bot_state(game.table_state)['seats'].get(str(target_seat), {}).get('dummy')     # TREINO: o boneco nao bloqueia
-    assign = {} if dummy else legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units)
+    assign = {} if dummy else legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units, blockers)
     instant.combat_trick(game.id, target_seat, units, assign, False, target.life, target.commander_damage, inner=True)
     mover = Actor(game.id, target.gp)
     adjusted = any(getattr(unit, 'adjusted', False) for unit in units + blockers)

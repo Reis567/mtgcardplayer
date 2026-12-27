@@ -25,7 +25,7 @@ import random
 import re
 from dataclasses import dataclass, field, replace
 
-from . import limits, memory, motors
+from . import limits, memory, motors, prints
 from .combat import Outcome, can_block, resolve
 from .cards import Filter
 from .view import filter_match          # bot-cartas
@@ -61,6 +61,7 @@ def stats_value(power, toughness, keywords, cmc=0, unread=False, commander=False
         value += 2.5
     if 'hexproof' in keywords:
         value += 0.8
+    value += prints.worth(keywords, power)
     if 'defender' in keywords:
         value -= power * 0.8
     if unread:
@@ -265,7 +266,7 @@ def chump_if_lethal(attackers, assign, free, life, cmd_taken=None, memo=None):
                    key=lambda unit: -(outcome.unblocked.get(unit.id, 0) + (100 if unit.is_commander else 0)))
     for attacker in loose:
         options = sorted((unit for unit in free if can_block(unit, attacker)), key=lambda unit: unit.value)
-        need = 2 if attacker.has('menace') else 1
+        need = prints.limits_of(attacker)[0]
         if len(options) < need:
             continue
         chosen = options[:need]

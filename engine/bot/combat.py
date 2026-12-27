@@ -11,6 +11,8 @@ Protecao, resguardo, regeneracao e prevencao de dano NAO sao tratados.
 """
 from dataclasses import dataclass, field
 
+from . import prints
+
 
 @dataclass
 class Unit:
@@ -31,6 +33,10 @@ class Unit:
     note: str = ''                       # BONUS: de quem e o bonus que a mesa nao calcula
     spark: float = 0.0                   # motors.sparks: quanto vale o gatilho de ele atacar
     bite: float = 0.0                    # ...e o de ele causar dano de combate ao jogador
+    marks: frozenset = frozenset()       # prints.marks_of: medo, travessia, bushido, protecao de cor...
+    colors: str = ''
+    sorts: frozenset = frozenset()       # tipos e subtipos
+    home: frozenset = frozenset()        # o que quem controla tem em campo (travessia de terreno)
 
     def has(self, keyword):
         return keyword in self.keywords
@@ -45,6 +51,9 @@ class Outcome:
     damage: dict = field(default_factory=dict)           # id -> dano marcado
     lifelink: dict = field(default_factory=dict)         # assento -> vida ganha
     killed_by: dict = field(default_factory=dict)        # id morto -> nome de quem matou
+    poison: int = 0                                      # marcadores de veneno (infectar)
+    drained: int = 0                                     # vida perdida, sem ser dano (afligir)
+    shrunk: dict = field(default_factory=dict)           # id -> marcadores -1/-1 (definhar, infectar)
 
     def died(self, unit):
         return unit.id in self.dead
@@ -58,7 +67,7 @@ def can_block(blocker, attacker):
         return False
     if attacker.has('flying') and not (blocker.has('flying') or blocker.has('reach')):
         return False
-    return True
+    return not ((attacker.marks or blocker.marks) and prints.evades(attacker, blocker))
 
 
 def block_problem(attacker, blockers):
@@ -72,9 +81,12 @@ def block_problem(attacker, blockers):
             return '%s não pode ser bloqueada' % attacker.name
         if attacker.has('flying') and not (blocker.has('flying') or blocker.has('reach')):
             return '%s voa: só bloqueia quem tem voar ou alcance' % attacker.name
+        why = prints.evades(attacker, blocker) if attacker.marks or blocker.marks else ''
+        if why:
+            return why
     if attacker.has('menace') and len(blockers) == 1:
         return '%s tem ameaçar: precisa de dois bloqueadores ou nenhum' % attacker.name
-    return ''
+    return prints.crowd(attacker, blockers) if attacker.marks else ''
 
 
 def _lethal(unit, marked, deathtouch):
@@ -96,17 +108,22 @@ def resolve(attackers, blocks, defender_seat=None):
     Devolve Outcome. A ordem em que o atacante distribui o dano entre varios bloqueadores e
     escolhida para matar o maximo (o que pede menos dano primeiro)."""
     out = Outcome()
-    marked = out.damage
+    marked, shrunk = out.damage, out.shrunk
     touched = set()          # quem recebeu dano de toque mortifero
+    blocked = {attacker.id: list(blocks.get(attacker.id) or []) for attacker in attackers}
+    special = any(unit.marks for unit in attackers) or any(unit.marks for group in blocked.values() for unit in group)
+    if special:
+        attackers, blocked, out.drained = prints.ready(attackers, blocked)
     alive = {unit.id: unit for unit in attackers}
-    for group in blocks.values():
+    for group in blocked.values():
         for blocker in group:
             alive[blocker.id] = blocker
-    blocked = {attacker.id: list(blocks.get(attacker.id) or []) for attacker in attackers}
 
     def deal(source, target, amount):
-        if amount <= 0:
+        if amount <= 0 or special and prints.safe(source, target):
             return
+        if special and ('wither' in source.marks or 'infect' in source.marks):
+            shrunk[target.id] = shrunk.get(target.id, 0) + amount
         marked[target.id] = marked.get(target.id, 0) + amount
         if source.has('deathtouch'):
             touched.add(target.id)
@@ -118,9 +135,12 @@ def resolve(attackers, blocks, defender_seat=None):
     def hit_player(source, amount):
         if amount <= 0:
             return
-        out.player_damage += amount
+        if 'infect' in source.marks:
+            out.poison += amount
+        else:
+            out.player_damage += amount
         out.unblocked[source.id] = out.unblocked.get(source.id, 0) + amount
-        if source.is_commander:
+        if source.is_commander and 'infect' not in source.marks:      # 10 de veneno chega sempre antes de 21
             out.commander_damage[source.id] = out.commander_damage.get(source.id, 0) + amount
         if source.has('lifelink'):
             out.lifelink[source.seat] = out.lifelink.get(source.seat, 0) + amount
@@ -129,7 +149,7 @@ def resolve(attackers, blocks, defender_seat=None):
         for unit in list(alive.values()):
             # Resistencia que so o texto da carta define: a conta nao da a criatura por morta (so toque mortifero)
             guess = 'toughness' in unit.unknown
-            dead = unit.toughness <= 0 and not guess
+            dead = unit.toughness - shrunk.get(unit.id, 0) <= 0 and not guess
             if not dead and not unit.has('indestructible'):
                 dead = (marked.get(unit.id, 0) >= unit.toughness and not guess) or unit.id in touched
             if dead:
@@ -148,7 +168,7 @@ def resolve(attackers, blocks, defender_seat=None):
             was_blocked = bool(group)
             living = [blocker for blocker in group if blocker.id in alive]
             if _strikes(attacker, first_step) and attacker.power > 0:
-                if not was_blocked:
+                if not was_blocked or 'ghost' in attacker.marks:
                     pending.append(('player', attacker, None, attacker.power))
                 else:
                     left = attacker.power
@@ -172,13 +192,19 @@ def resolve(attackers, blocks, defender_seat=None):
             else:
                 deal(source, target, amount)
         sweep()
+    if special:
+        for unit_id, name in prints.stoned(attackers, blocked).items():
+            unit = alive.get(unit_id)
+            if unit is not None and not unit.has('indestructible'):
+                out.dead.add(unit_id)
+                out.killed_by[unit_id] = name
     out.killed_by = {unit_id: name for unit_id, name in out.killed_by.items() if unit_id in out.dead}
     return out
 
 
 def swing_value(outcome, attackers, blocks, life_weight=1.0):
     """Saldo do combate do ponto de vista de quem ATACA: o que matou menos o que perdeu, mais o dano."""
-    total = outcome.player_damage * life_weight
+    total = (outcome.player_damage + outcome.drained + 3 * outcome.poison) * life_weight
     for attacker in attackers:
         if attacker.id in outcome.dead:
             total -= attacker.value

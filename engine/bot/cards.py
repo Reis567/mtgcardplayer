@@ -18,6 +18,8 @@ from engine.assist.plan import read_cost_rules
 from engine.assist.reader import nickname
 from engine.assist.sources import read_ability
 
+from . import prints
+
 X_MARK = 77            # numero que fica no lugar do X ao ler a carta; with_x troca pelo X escolhido
 
 NUMBER_WORDS = {
@@ -30,6 +32,7 @@ _NUM = r'(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|th
 COMBAT_KEYWORDS = (
     'flying', 'reach', 'first strike', 'double strike', 'deathtouch', 'trample', 'lifelink',
     'vigilance', 'haste', 'menace', 'defender', 'indestructible', 'hexproof', 'shroud', 'flash',
+    'fear', 'intimidate', 'shadow', 'horsemanship', 'skulk', 'wither', 'infect', 'flanking',      # prints.py
 )
 KEYWORD_NAMES = {
     'flying': 'voar', 'reach': 'alcance', 'first strike': 'iniciativa', 'double strike': 'golpe duplo',
@@ -37,7 +40,7 @@ KEYWORD_NAMES = {
     'vigilance': 'vigilância', 'haste': 'ímpeto', 'menace': 'ameaçar', 'defender': 'defensor',
     'indestructible': 'indestrutível', 'hexproof': 'resistência a magia', 'shroud': 'manto',
     'flash': 'lampejo', 'ward': 'resguardo', 'protection': 'proteção', 'unblockable': 'imbloqueável',
-    'cant_block': 'não bloqueia',
+    'cant_block': 'não bloqueia', **prints.NAMES,
 }
 # Palavras-chave sem efeito na conta do bot, mas que nao contam como "texto nao lido"
 _HARMLESS_KEYWORDS = ('changeling', 'devoid')
@@ -1906,6 +1909,8 @@ class CardInfo:
     attach_base: tuple = ()              # aura que troca o poder/resistencia base: (poder, resistencia)
     attach_strip: bool = False           # ...e a criatura perde todas as habilidades
     aura: bool = False
+    regen: tuple = ()                    # prints.regeneration: quem regenera, custo e se vira
+    umbra: bool = False                  # aura que morre no lugar de quem veste
     enchants: str = ''                  # aura de terreno: 'land' ou o tipo basico (Wild Growth, Utopia Sprawl)
     anthem_power: int = 0                # "Creatures you control get +X/+Y"
     anthem_toughness: int = 0
@@ -2373,6 +2378,17 @@ def _read_permanent(info, lines, keywords, roles):
     lines, modal_etb = join_modal_etb([phrases.plain_line(line) for line in lines])
     info.etb.extend(modal_etb)
     for line in lines:
+        found = prints.tags(line.rstrip('.'))
+        if found is not None:
+            keywords.update(found)
+            continue
+        shield = prints.regeneration(line.rstrip('.'))
+        if shield is not None:
+            info.regen += (shield,)
+            continue
+        if line.rstrip('.') in ('Umbra armor', 'Totem armor'):
+            info.umbra = True
+            continue
         found = _keyword_line(line)
         if found is not None:
             keywords.update(word for word in found if word not in _HARMLESS_KEYWORDS)
@@ -2527,6 +2543,8 @@ def _read_permanent(info, lines, keywords, roles):
         match = _ATTACH_HAS.match(bare)
         if match:
             extra = _keyword_list(match.group(1))
+            if extra is None:
+                extra = prints.protections(match.group(1))
             if extra is not None:
                 info.attach_keywords += tuple(extra)
                 continue
@@ -2539,6 +2557,11 @@ def _read_permanent(info, lines, keywords, roles):
             # na lista do que ele nao leu
             info.attach_power += int(match.group(1))
             info.attach_toughness += int(match.group(2))
+            shield = re.search(r' and has (protection from .+)$', bare)
+            shield = prints.protections(shield.group(1)) if shield else None
+            if shield is not None:
+                info.attach_keywords += shield
+                continue
             info.unread.append(line)
             continue
         match = _ATTACH_TYPED.match(bare)

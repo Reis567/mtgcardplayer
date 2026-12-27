@@ -11,6 +11,7 @@ from . import seats as S
 from .actor import BotActionFailed, actor_for_seat
 from .brains import (HOLD, NEG, creature_value, creature_value_of_card, legal_targets, legal_targets_all, life_weight,
                      perm_value)
+from . import prints
 from .cards import COLOR_NAMES, KEYWORD_NAMES, Filter, card_matches
 from . import deeds as D
 from .view import count_value, filter_match, library_cards, read_table
@@ -45,6 +46,8 @@ def remove_perm(actor, perm, how, inner=False):
     Criatura que morre com uma aura do tipo Unhallowed Pact volta ao campo na hora (a aura vai para o
     cemiterio, ou volta presa nela no caso de Gift of Immortality)."""
     zone = ZONE_AFTER[how]
+    if how in ('destroy', 'damage') and perm.is_creature and prints.survives(actor, perm, inner):
+        return 'battlefield'
     if perm.is_commander and zone in ('graveyard', 'exile', 'library'):
         zone = 'command'
     if zone == 'library' and not perm.is_token:

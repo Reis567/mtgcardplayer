@@ -9,8 +9,10 @@ from dataclasses import dataclass, field
 from engine import stats
 
 from . import cards as C
+from . import prints
 from .combat import Unit
 
+_ALL_TRIBES = frozenset(['Wall', 'Human', 'Vampire', 'Werewolf', 'Zombie', 'Scion', 'Dragon', 'Spirit', 'Cleric', 'Knight', 'Saproling', 'Demon', 'Goblin', 'Elf'])
 BOT_KEY = 'bot'            # onde o estado dos bots mora em Game.table_state
 
 
@@ -53,6 +55,7 @@ class Perm:
     adjusted: bool = False       # BONUS: o jogador ajustou o numero a mao
     spark: float = 0.0           # motors.sparks: o que o ataque dela dispara
     bite: float = 0.0            # ...e o golpe dela no jogador
+    home: frozenset = frozenset()      # prints: o que quem controla tem em campo (travessia)
     unknown: frozenset = frozenset()   # 'power' / 'toughness' que o texto define e o bot nao sabe calcular (valor = palpite)
 
     def dies_to(self, amount):
@@ -71,6 +74,10 @@ class Perm:
         if self.not_creature:
             return set(self.info.types) - {'creature'}
         return set(self.info.types) | {'creature'} if self.crewed else set(self.info.types)
+
+    @property
+    def tribes(self):
+        return _ALL_TRIBES if self.info.every_type else frozenset()
 
     @property
     def is_land(self):
@@ -125,7 +132,8 @@ class Perm:
         return Unit(id=self.id, name=self.name, power=self.power, toughness=self.toughness, keywords=self.keywords,
                     seat=self.seat, tapped=self.tapped, is_commander=self.is_commander, is_token=self.is_token,
                     value=value, can_attack=self.can_attack, can_block=self.can_block, image=self.image,
-                    unknown=self.unknown, note=self.note, spark=self.spark, bite=self.bite)
+                    unknown=self.unknown, note=self.note, spark=self.spark, bite=self.bite, marks=prints.marks_of(self.keywords), colors=self.colors or '',
+                    sorts=frozenset() if self.face_down else frozenset(self.info.types) | frozenset(self.info.subtypes) | self.tribes, home=self.home)
 
     @property
     def note(self):
@@ -351,6 +359,29 @@ def walk_past(field, seats):
                 perm.keywords = frozenset(perm.keywords) | {'unblockable'}
 
 
+def settle_homes(field):
+    """O que cada jogador tem em campo, para a travessia ("can't be blocked as long as defending player controls an Island")."""
+    if not any('walk:' in word for perm in field for word in perm.keywords):
+        return
+    homes = {}
+    for perm in field:
+        if perm.face_down:
+            continue
+        home = homes.setdefault(perm.seat, set())
+        if perm.is_land:
+            home.update(perm.info.subtypes)
+            home.update(word for word, held in (('nonbasic', 'Basic' not in perm.info.type_line), ('legendary', 'legendary' in perm.info.types),
+                                                ('artifact', 'artifact' in perm.info.types), ('snow land', 'Snow' in perm.info.type_line)) if held)
+        for word in ('artifact', 'enchantment'):
+            if word in perm.info.types:
+                home.add(word)
+                if word == 'artifact' and perm.is_creature:
+                    home.add('artifact creature')
+    for perm in field:
+        if perm.is_creature:
+            perm.home = frozenset(homes.get(perm.seat, ()))
+
+
 def read_table(game, me=None, cards=None):
     """Monta a Table. `me` e o assento do bot que vai decidir (so a mao dele entra)."""
     from django.db.models import Count
@@ -407,6 +438,7 @@ def read_table(game, me=None, cards=None):
         casts=once(lambda: commander_casts(GameObject.objects.filter(game=game, is_commander=True, is_token=False), seat_of)))
     stats.apply(field_perms, ctx)
     walk_past(field_perms, seats)
+    settle_homes(field_perms)
     arrived = newcomers(table_state, game.turn_number)
     for perm in field_perms:
         if perm.is_creature or perm.idle:
