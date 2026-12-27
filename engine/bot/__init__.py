@@ -89,6 +89,8 @@ LIMITS = (
     'copia instantâneas e feitiços (Zada, Double Vision). Ficha criada atacando cada oponente: só a do oponente atacado entra no combate.',
     'Jogar de outros lugares: terrenos e mágicas do cemitério (Muldrotha, Karador, Crucible, Gravecrawler) e do topo do deck (Courser, Mystic Forge), '
     'e Flashback pago só com mana. Fica de fora quando há custo a mais, como sacrificar um terreno ou pagar vida (Bolas\'s Citadel).',
+    'Tesouros e outras fichas que se sacrificam por mana: ele gasta só quando a mana dos terrenos não chega, e só para conjurar cartas. '
+    'Carta sua que ele exila e pode conjurar (Ragavan, Etali, Grenzo): ele joga na hora ou deixa no exílio, e ela volta para você quando sai do campo.',
     'Regras de ataque: ele paga a taxa por atacante (Ghostly Prison), respeita quem não pode atacar você e quantos podem, e a '
     'criatura incitada ataca outro jogador. No seu ataque a mesa só avisa a taxa: quem paga é você.',
     'Bônus temporários das suas cartas (gigantismo, hinos) ele não vê: ajuste o poder e a resistência no painel de combate.',

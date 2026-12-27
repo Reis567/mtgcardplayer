@@ -814,6 +814,10 @@ def need(text):
     """Condicao que a mesa confere: ('at least' | 'at most', contagem, n) -> effects.need_met; None se nao da."""
     text = text.strip()
     low = text.lower()
+    from . import plunder
+    found = plunder.need(text)
+    if found:
+        return found
     if low == "it's your turn":
         return ('turn', 'mine')
     if low == 'you control your commander':
@@ -1145,8 +1149,47 @@ _BORROWED = re.compile(r"^(?P<head>When (?P<me>[^,\n]+?) enters(?: the battlefie
                        r"When (?P=me) leaves the battlefield, return the exiled card to the battlefield under its owner's control\.?$", re.M)
 
 
+# Linhas que so existem em uma ou duas cartas, trocadas antes da leitura por algo que o bot sabe (plunder.py)
+_REWRITE = (
+    # Outpost Siege e irmaos: das duas escolhas o bot fica sempre com Khans (a que rende sem depender de nada)
+    (re.compile(r'^As [^\n]+? enters(?: the battlefield)?, choose Khans or Dragons\.\n(?:\u2022 )?Khans \u2014 (?P<a>[^\n]+)\n(?:\u2022 )?Dragons \u2014 [^\n]+$', re.M), r'\g<a>'),
+    (re.compile(r'^\{X\}: Destroy each nonland permanent with mana value X whose controller was dealt combat damage by [^\n]+? this turn\. Activate only once each turn\.$', re.M),
+     'Whenever ~ deals combat damage to a player, hellkite.'),
+    (re.compile(r'(?<= attacks, )s?he (?=deals damage equal to )'), 'it '),
+)
+_REWRITE += (
+    # "Enchanted creature has menace and "Whenever this creature ...": o gatilho dado vira o gatilho de quem veste
+    (re.compile(r'^(?P<who>Enchanted|Equipped) creature (?P<gets>gets [+-]\d+/[+-]\d+)?(?P<and> and )?(?P<has>has )(?P<words>[a-z ,]+? and )?"Whenever this creature (?P<rest>[^"]+?)\.?"(?: \([^\n]*\))?$', re.M),
+     lambda match: ('%s creature %s\n' % (match['who'], ' and '.join(filter(None, (match['gets'], match['words'] and 'has ' + match['words'][:-5])))) if match['gets'] or match['words'] else '')
+     + 'Whenever %s creature %s.' % (match['who'].lower(), match['rest'])),
+    (re.compile(r'(?<=deals )(?P<n>\d+|X) damage to target player(?: or planeswalker)?\. That player(?: or that planeswalker\'s controller)? discards ', re.I), r'\g<n> damage to target opponent. That player discards '),
+    # Custo a mais que e opcional: o bot nunca paga, entao a parte que depende dele nao acontece
+    (re.compile(r'^As an additional cost to cast this spell, you may waterbend [^\n]+\n(?P<body>[^\n]*?) If this spell\'s additional cost was paid, [^.\n]+\.', re.M), r'\g<body>'),
+    (re.compile(r'^Lands you control gain all basic land types until end of turn\.\n', re.M), ''),
+    (re.compile(r'^The owner of (?P<what>target [^\n]+?) puts it into their library second from the top or on the bottom\.', re.M), r"Put \g<what> on the bottom of its owner's library."),
+    (re.compile(r', you may draw (?P<n>a|two|three) cards?\. If you do, discard (?P<d>a|two) cards?\.'),
+     lambda match: ', draw %s card%s, then discard %s card%s.' % (match['n'], '' if match['n'] == 'a' else 's', match['d'], '' if match['d'] == 'a' else 's')),
+    (re.compile(r'\nParadigm(?: \([^\n]*\))?$', re.M), ''),
+    (re.compile(r'^Reveal cards from the top of your library until you reveal a creature card\. Put that card into your hand [^\n]*? When you reveal a creature card this way, put X \+1/\+1 counters on target creature you control, [^\n]+$', re.M), 'Whistle.'),
+    (re.compile(r'^Creatures target player controls get \+', re.M), 'Creatures you control get +'),
+    (re.compile(r' Put each of those cards into your hand instead if there are three or more Lesson cards in your graveyard\.'), ''),
+    (re.compile(r'^Search your library for an instant card with mana value 3, reveal it, and put it into your hand\. Then repeat this process for instant cards with mana values 2 and 1\. Then shuffle\.', re.M),
+     ' '.join('Search your library for an instant card with mana value %d, reveal it, put it into your hand, then shuffle.' % n for n in (3, 2, 1))),
+)
+_WORTH = re.compile(r'has (?:[a-z ,]+ and )?"Whenever this creature|\. That player(?: or that planeswalker\'s controller)? discards |you may waterbend |gain all basic land types'
+                    r'|second from the top or on the bottom|Creatures target player controls get|Put each of those cards into your hand instead|repeat this process for instant|If you do, discard |\nParadigm|When you reveal a creature card this way|choose Khans or Dragons|was dealt combat damage by| attacks, s?he deals damage equal to ')
+
+
+def rewrite(text):
+    if text and _WORTH.search(text):
+        for pattern, made in _REWRITE:
+            text = pattern.sub(made, text)
+    return text
+
+
 def spell_out(text):
     """O texto da carta com as palavras-chave de _SPELLED trocadas pela frase que elas querem dizer."""
+    text = rewrite(text)
     if not text or not _WORTH_SPELLING.search(text):
         return text
     text = _BORROWED.sub(r'\g<head>exile \g<what> until \g<me> leaves the battlefield.', text)

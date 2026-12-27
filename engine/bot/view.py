@@ -459,6 +459,8 @@ def filter_match(flt, perm, me=None):
         return False
     if flt.not_colors and set(flt.not_colors) & set(perm.colors or ''):
         return False
+    if flt.many_colors is not None and ((len(set(perm.colors or '') & set('WUBRG')) > 1) != flt.many_colors or not flt.many_colors and not perm.colors):
+        return False
     if flt.colors and not (set(flt.colors) & set(perm.colors or '')):
         return False
     if flt.legendary is not None and ('legendary' in types) != flt.legendary:

@@ -31,8 +31,10 @@ from .models import Experiment, ExperimentGame, Lembranca
 from .planos import SEATS
 
 log = logging.getLogger(__name__)
+PARTY = 20              # partidas em que a carta veio, para a historia dizer algo dela
 ENOUGH = 15            # partidas com vencedor
 TRIED = 30             # mesas jogadas com as duas listas para uma troca contar como testada
+HISTORY = 1200         # partidas de todas as versoes do deck
 MOST_GAMES = 600       # as mais novas: o bastante para a conta, sem pesar na pagina
 
 
@@ -115,6 +117,62 @@ def for_deck(deck):
 
 def _fact():
     return {'seen': 0, 'wins': 0, 'missed': 0, 'wins_missed': 0, 'played': 0, 'stuck': 0, 'bot': 'full', 'verdict': '', 'p': 1.0}
+
+
+def lineage(deck, most=40):
+    """Os testes do mesmo dono com o mesmo comandante: o deck, as copias dele e as que ja foram apagadas."""
+    if deck.commander is None:
+        return []
+    tests = Experiment.objects.filter(owner=deck.owner_id, kind__in=(Experiment.MATCH, Experiment.SWAP, 'versions')).order_by('-created_at')[:most * 2]
+    return [test for test in tests if test.lists['deck'].get('commander_name') == deck.commander.name][:most]
+
+
+def history(deck):
+    """O que as partidas de TODAS as versoes do deck mostraram de cada carta, esteja ela na lista de agora ou nao.
+
+    {'games', 'played': parte das magicas que sai da mao, 'cards': {nome: {'came', 'wins', 'expected', 'played', 'stuck', 'edge', 'sign'}}}
+    came: partidas em que veio. expected: vitorias que as MESMAS listas teriam sem olhar a carta. played, stuck: parte das copias que saiu da
+    mao e que ficou presa. edge: ganho por partida, ja descontado o ganho medio das cartas (partida longa mostra mais cartas e quem vence jogou
+    mais). sign: 'parada' (quase nunca sai da mao), 'boa' ou 'ruim' (longe da media por mais de dois desvios) ou ''. E pista, nao prova.
+    """
+    from cards.models import Card
+    tests = lineage(deck)
+    rows = list(ExperimentGame.objects.filter(experiment__in=[test.pk for test in tests]).exclude(result=ExperimentGame.NONE).order_by('-id').values_list(
+        'experiment_id', 'arm', 'result', 'data')[:HISTORY]) if tests else []
+    rows = [(test, arm, result == ExperimentGame.WIN, data['cards']) for test, arm, result, data in rows if data.get('cards')]
+    total, facts = {}, {}
+    for test, arm, won, _ in rows:
+        count = total.setdefault((test, arm), [0, 0])
+        count[0] += 1
+        count[1] += won
+    for test, arm, won, cards in rows:
+        base = total[test, arm][1] / total[test, arm][0]
+        for pk, (copies, played, stuck) in cards.items():
+            fact = facts.setdefault(int(pk), [0, 0, 0.0, 0.0, 0, 0, 0])
+            for place, amount in enumerate((1, won, base, base * (1 - base), copies, played, stuck)):
+                fact[place] += amount
+    known = {card.pk: card for card in Card.objects.filter(pk__in=facts).only('pk', 'name', 'type_line')}
+    facts = {pk: fact for pk, fact in facts.items() if pk in known and 'Land' not in (known[pk].type_line or '').split(' // ')[0] and fact[4]}
+    if not facts:
+        return {'games': len(rows), 'played': 0.0, 'cards': {}}
+    merged = {}
+    for pk, fact in facts.items():                    # impressoes diferentes da mesma carta contam juntas
+        kept = merged.setdefault(known[pk].name, [0] * 7)
+        for place, amount in enumerate(fact):
+            kept[place] += amount
+    usual = sum(fact[5] for fact in merged.values()) / sum(fact[4] for fact in merged.values())
+    drift = sum(fact[1] - fact[2] for fact in merged.values()) / sum(fact[0] for fact in merged.values())
+    out = {}
+    for name, (came, wins, expected, spread, copies, played, stuck) in merged.items():
+        edge, left, held = (wins - expected) / came - drift, played / copies, stuck / copies
+        sign = ''
+        if came >= PARTY:
+            if left <= usual / 2 and held >= 0.35:
+                sign = 'parada'
+            elif came >= 2 * PARTY and abs(edge) * came >= 2 * spread ** 0.5 and spread:
+                sign = 'boa' if edge > 0 else 'ruim'
+        out[name] = {'came': came, 'wins': wins, 'expected': expected, 'played': left, 'stuck': held, 'edge': edge, 'sign': sign}
+    return {'games': len(rows), 'played': usual, 'cards': out}
 
 
 def tried_swaps(deck):

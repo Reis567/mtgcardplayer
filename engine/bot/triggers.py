@@ -290,10 +290,26 @@ def applied_lines(name, type_line, text):
 
 
 @lru_cache(maxsize=4096)
+def host_gifts(name, type_line, text):
+    """Soma do que rendem os gatilhos de quem veste esta carta e que o bot aplica sozinho."""
+    if 'nchanted creature' not in (text or '') and 'quipped creature' not in (text or ''):
+        return 0.0
+    total = 0.0
+    for ready in read(name, type_line, text):
+        if ready.effects and re.match(r'^Whenever (?:enchanted|equipped) creature (?:deals|attacks)', ready.trigger.text):
+            total += 1.6 if 'deals' in ready.trigger.text[:40] else 1.2
+    return total
+
+
+@lru_cache(maxsize=4096)
 def _automatic(name, type_line, text):
     by_line = {}
     for ready in read(name, type_line, text):
         by_line.setdefault(ready.trigger.text, []).append(bool(ready.effects))
+        # Gatilho de escolha com todos os modos lidos: as linhas "\u2022 ..." tambem sao aplicadas
+        if len(ready.effects) == 1 and ready.effects[0].kind == 'modal' and len(ready.effects[0].modes) == len(ready.trigger.modes):
+            for mode in ready.trigger.modes:
+                by_line.setdefault('\u2022 ' + mode[0].lstrip('\u2022 '), []).append(True)
     return frozenset(line for raw, applied in by_line.items() if all(applied) for line in map(phrases.plain_line, C.clean_text(raw, name)))
 
 

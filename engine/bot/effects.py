@@ -113,6 +113,7 @@ class Applier(D.Deeds):
         self.sent = []        # cartas exiladas que voltam depois ("return that card ...")
         self.event = {}       # gatilho: {'player': assento, 'amount': quanto}
         self.paid = None      # a permanente sacrificada para pagar
+        self.hit_seat = None  # o jogador que levou o dano do efeito anterior
         self.that = None      # a permanente que o efeito anterior tirou do campo, como estava
         self.focus = ''       # copia de magica (repeats.apply_spell): a unica criatura propria que pode ser alvo
         self.that_how = ''    # e como: 'destroy', 'exile', 'bounce'...
@@ -332,6 +333,7 @@ class Applier(D.Deeds):
         kind, target = choice
         verb = 'tirou %d de vida de' if effect.how == 'lose' else 'causou %d de dano a'
         if kind == 'player':
+            self.hit_seat = target
             change_life(self.actor, target, -amount, self.inner)
             self.parts.append((verb + ' %s') % (amount, view.seats[target].nickname))
             if effect.gain:
@@ -423,6 +425,17 @@ class Applier(D.Deeds):
         return min(MAX_SWARM, repeats.counter_amount(self.view(), self.seat, perm, kind, amount)) if self.raised() else amount
 
     def make_tokens(self, token, for_seat=None):
+        if for_seat is not None and for_seat != self.seat:
+            return self._raise_tokens(token, for_seat)
+        from .plunder import swapped          # Xorn, Academy Manufactor: a ficha vira outra(s)
+        view, ids = self.view(), []
+        for item in swapped(view, token):
+            ids.extend(self._raise_tokens(item))
+        if ids and view.seat_state().get('made') != view.turn:
+            S.change_seat(self.game_id, self.seat, lambda mine: mine.update(made=view.turn))
+        return ids
+
+    def _raise_tokens(self, token, for_seat=None):
         left = min(MAX_SWARM, token['count'] * self.token_times(token, self.seat if for_seat is None else for_seat))
         ids = []
         while left > 0:                      # a mesa cria ate 50 por vez
@@ -529,7 +542,7 @@ class Applier(D.Deeds):
         """Uma permanente entra em campo por efeito (busca, cemiterio): o mesmo que a carta manda ao entrar
         quando e conjurada (virada, marcadores, lealdade, aura, efeitos de entrada)."""
         info = card.info
-        self.ok('move_card', {'object_id': card.id, 'zone': 'battlefield'})
+        self.ok('move_card', {'object_id': card.id, 'zone': 'battlefield', **({'target_seat': self.seat} if card.seat != self.seat else {})})
         S.mark_fresh(self.game_id, self.seat, [card.id])
         if tapped or info.enters_tapped:
             self.ok('bot_tap', {'object_ids': [card.id], 'tapped': True})

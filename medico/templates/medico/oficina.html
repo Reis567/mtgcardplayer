@@ -100,7 +100,7 @@
     <section id="partidas" data-tab>
         <h2 class="md-title">O que as simulações mostram</h2>
         {% if not form.games %}<div class="panel md-none" id="ofNoGames">{% icon 'flask' %}<div><b>Este deck ainda não jogou no Laboratório.</b><p>Depois do primeiro teste, aqui aparece quem carrega o deck e por que ele perde.</p></div></div>{% else %}
-        <p class="md-note">{{ form.games }} partidas entre bots, {{ form.wins }} vitória{{ form.wins|pluralize }}.{% if not form.enough %} Ainda é pouco: leia como pista.{% endif %}</p>
+        <p class="md-note">{{ form.games }} partidas entre bots, {{ form.wins }} vitória{{ form.wins|pluralize }}.{% if form.family %} Esta lista ainda jogou pouco, então valem as partidas de todas as versões deste deck.{% endif %}{% if not form.enough %} Ainda é pouco: leia como pista.{% endif %}</p>
         <div class="of-two">
             <article class="panel md-game" id="ofWhy"><h3>{% icon 'heart-break' %} Por que eu perco</h3>
                 {% for row in form.reasons %}<div class="of-why"><p><b>{{ row.text }}</b> em {{ row.share }} das derrotas{% if row.other %}, contra {{ row.other }} das vitórias{% endif %}.</p><div class="of-meter"><span style="width: {{ row.width }}%"></span></div><a class="btn btn-ghost btn-sm" href="?foco={{ row.id }}#mudancas">{% icon 'crosshair' %} {{ row.focus }}</a></div>{% empty %}<p class="md-small">{% if form.enough %}Nada se repete muito mais nas derrotas do que nas vitórias.{% else %}Faltam derrotas para comparar.{% endif %}</p>{% endfor %}

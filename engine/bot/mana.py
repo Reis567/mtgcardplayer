@@ -119,9 +119,25 @@ class Wallet:
         self.found = found if found is not None else T.gather(game, game_player, None)
         self.used = frozenset(used)
         self._extras = extras
+        self._once = None
 
     def spend(self, ids):
-        return Wallet(self.game, self.gp, self.found, self.used | frozenset(ids), self._extras)
+        rest = Wallet(self.game, self.gp, self.found, self.used | frozenset(ids), self._extras)
+        rest._once = self._once
+        return rest
+
+    @property
+    def once(self):
+        """Fichas e artefatos que so existem para virar mana (Treasure, Gold, Lotus Petal), desvirados e livres. Uma vez cada."""
+        if self._once is None:
+            self._once = []
+            if self.found.get('unrecognized'):           # a conta comum, que so vira, deixa estas de fora e anota o nome
+                known = {source.id for source in self.found['sources'] if source.options}
+                for source in T.gather(self.game, self.gp, None, steps=True)['sources']:
+                    options = [option for option in source.options if option.after == 'sacrifice' and not option.explicit and not option.cost]
+                    if source.id not in known and source.auto and not source.tapped and not source.blocked and options:
+                        self._once.append(replace(source, options=options))
+        return [source for source in self._once if source.id not in self.used]
 
     @property
     def extras(self):
@@ -146,15 +162,19 @@ class Wallet:
         for extra in self.extras:
             gain = max(len(output) for output in extra.outputs) - (1 if extra.cost else 0) - (1 if extra.counted else 0)
             best[extra.id] = max(best.get(extra.id, 0), gain)
-        return total + sum(best.values())
+        return total + sum(best.values()) + sum(max(len(option.mana) for option in source.options) for source in self.once)
 
-    def preview_spell(self, spell, pool=None, used=None, x=0, extras=None):
+    def preview_spell(self, spell, pool=None, used=None, x=0, extras=None, once=False):
         found = self.found
         sources = self.sources() if used is None else [
             replace(source, tapped=True) if source.id in used else source for source in found['sources']]
+        if once:
+            mine = [source for source in self.once if source.id not in (used or ())]
+            ids = {source.id for source in mine}
+            sources = [source for source in sources if source.id not in ids] + mine
         return build_preview(spell, {'x': int(x or 0), 'extras': dict(extras or {})}, found['pool'] if pool is None else pool, sources, rules=found['rules'],
                              life=found['life'], identity=found['identity'], blockers=found['blockers'],
-                             no_life=found['no_life'], node_limit=PLAN_NODES)
+                             no_life=found['no_life'], node_limit=PLAN_NODES, steps=once)
 
     def payable(self, obj, keep_life=1, x=0, extras=None):
         """Plano de pagamento da carta (da mao ou da zona de comando), ou None se nao da para pagar.
@@ -168,6 +188,8 @@ class Wallet:
         preview = self._good(self.preview_spell(spell, x=x, extras=extras), keep_life)
         if preview is None and self.extras and not x and not extras:
             preview = self.with_extras(spell, keep_life)
+        if preview is None and self.once:          # so com o que se sacrifica: o Auto-Pay da mesa tambem so usa quando o resto nao paga
+            preview = self._good(self.preview_spell(spell, x=x, extras=extras, once=True), keep_life)
         return preview
 
     # ---- mana preparada pelo bot
@@ -235,11 +257,14 @@ class Wallet:
             frontier = following[:6]
         return None
 
-    def payable_cost(self, cost_text, name='Habilidade', type_line='Artifact', keep_life=1):
-        """Plano para um custo de mana solto (equipar)."""
+    def payable_cost(self, cost_text, name='Habilidade', type_line='Artifact', keep_life=1, once=False):
+        """Plano para um custo de mana solto (equipar). once: vale gastar Tesouro nisto (habilidade e equipar: nao vale)."""
         faces = C.spell_faces(name, cost_text, type_line)
         spell = {'object_id': '', 'name': name, 'image': '', 'faces': faces, 'colors': [[]], 'notes': [[]], 'tax': 0}
-        return self._good(self.preview_spell(spell), keep_life)
+        preview = self._good(self.preview_spell(spell), keep_life)
+        if preview is None and once and self.once:
+            preview = self._good(self.preview_spell(spell, once=True), keep_life)
+        return preview
 
     def _good(self, preview, keep_life):
         plan = preview.get('plan')
@@ -340,19 +365,24 @@ def cast(actor, object_id, keep_life=1, prep=None, x=0, inner=False, extras=None
     return {'cost': plan['mana_used'], 'taps': prepared + [tap['name'] for tap in plan['taps']], 'colors': colors_spent(plan), 'face': preview['face']}
 
 
-def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=(), inner=False):
+def pay_cost(actor, game, cost_text, name, keep_life=1, exclude=(), inner=False, once=False):
     """Paga um custo de mana solto (equipar, ativar) virando as fontes do plano. True se pagou.
 
     exclude: fontes que nao podem entrar no plano (a permanente que vai virar como parte do custo)."""
     from realtime.consumers import update_table
     wallet = Wallet(game, actor.gp, used=frozenset(str(item) for item in exclude))
-    preview = wallet.payable_cost(cost_text, name, keep_life=keep_life)
+    preview = wallet.payable_cost(cost_text, name, keep_life=keep_life, once=once)
     if preview is None:
         return False
     plan = preview['plan']
-    ids = [tap['id'] for tap in plan['taps']]
+    ids = [tap['id'] for tap in plan['taps'] if tap.get('after') != 'sacrifice']
     if ids:
         actor.ok('bot_tap', {'object_ids': ids, 'tapped': True}, inner=inner)
+    for tap in plan['taps']:
+        if tap.get('after') == 'sacrifice':
+            from . import triggers
+            triggers.sacrificed(game.id, tap['id'])
+            actor.ok('move_card', {'object_id': tap['id'], 'zone': 'graveyard'}, inner=inner)
     if plan['life_loss']:
         actor.ok('change_life', {'target_seat': actor.seat, 'delta': -plan['life_loss']}, inner=inner)
     pool_after = plan['pool_after']

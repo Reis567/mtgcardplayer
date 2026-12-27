@@ -113,9 +113,9 @@ _ELSEWHERE = (
 
 
 def handled(line):
-    from . import extras, limits, motors, repeats
+    from . import extras, limits, motors, plunder, repeats
     bare = (line or '').strip().rstrip('.')
-    return motors.handled(line) or repeats.handled(line) or any(pattern.match(bare) for pattern in _ELSEWHERE) or bool(extras._BORROWS.match(bare)) or bool(limits.rules_of('', line))
+    return motors.handled(line) or plunder.handled(line) or repeats.handled(line) or any(pattern.match(bare) for pattern in _ELSEWHERE) or bool(extras._BORROWS.match(bare)) or bool(limits.rules_of('', line))
 
 
 # ---------------------------------------------------------------- a mesa

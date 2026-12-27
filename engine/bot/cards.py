@@ -96,6 +96,7 @@ class Filter:
     commander: bool = None
     toughness_min: int = None
     mana: bool = False           # "with a mana ability"
+    many_colors: bool = None     # True: "multicolored"; False: "monocolored"
 
     def describe(self, many=False):
         """O grupo em portugues, para o registro e para os avisos: 'criatura', '2 artefatos ou criaturas'."""
@@ -116,7 +117,7 @@ TYPE_NAMES = {'creature': ('criatura', 'criaturas'), 'artifact': ('artefato', 'a
 _TYPE_WORDS = ('creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle')
 _TARGET_RE = re.compile(
     r'^(?P<pre>(?:(?:non[a-z]+|attacking or blocking|attacking|blocking|tapped|untapped|legendary|another'
-    r'|white|blue|black|red|green) )*)'
+    r'|white|blue|black|red|green|multicolored|monocolored) )*)'
     r'(?P<noun>[a-z]+(?:(?:, | or |, or | and/or )[a-z]+)*)'
     r'(?P<ctrl> an opponent controls| you don\'t control| you control| your opponents control)?'
     r'(?: with (?P<cond>.+?))?$', re.I)
@@ -143,7 +144,7 @@ def _parse_target(text):
     if not match:
         return None
     types, exclude, not_colors, colors = [], [], [], []
-    combat, tapped, legendary, others = False, None, None, False
+    combat, tapped, legendary, others, many = False, None, None, False, None
     for word in match.group('pre').replace('attacking or blocking', 'attacking_or_blocking').split():
         low = word.lower()
         if low in ('attacking', 'blocking', 'attacking_or_blocking'):
@@ -156,6 +157,8 @@ def _parse_target(text):
             legendary = True
         elif low == 'another':
             others = True
+        elif low in ('multicolored', 'monocolored'):
+            many = low == 'multicolored'
         elif low in _COLOR_WORDS:
             colors.append(_COLOR_WORDS[low])
         elif low.startswith('non'):
@@ -200,7 +203,7 @@ def _parse_target(text):
         elif cond.group('mn'):
             extra['mv_max' if cond.group('md').lower() == 'less' else 'mv_min'] = int(cond.group('mn'))
     return Filter(types=tuple(types), exclude=tuple(exclude), controller=controller, combat=combat, tapped=tapped,
-                  not_colors=tuple(not_colors), legendary=legendary, colors=tuple(colors), others=others, **extra)
+                  not_colors=tuple(not_colors), legendary=legendary, colors=tuple(colors), others=others, many_colors=many, **extra)
 
 
 # ---------------------------------------------------------------- efeitos
@@ -340,6 +343,8 @@ ROLES = {
     'poison': 'burn', 'rebase': 'pump', 'predation': 'removal', 'legion': 'tokens', 'victimize': 'recursion', 'raise_all': 'recursion',
     'living_death': 'wipe', 'summons': 'tokens', 'piles': 'draw', 'sift': 'draw', 'excavate': 'draw', 'deal': 'draw', 'discard_or': 'other',
     'charge': 'ramp', 'expose': 'draw', 'dress': 'tutor',      # motors.py
+    'loot': 'draw', 'hoard': 'ramp', 'win': 'other', 'feast': 'removal', 'pillage': 'removal', 'hellkite': 'removal', 'muster': 'burn', 'horn': 'draw',      # plunder.py
+    'ooze': 'other', 'truths': 'draw', 'cycle_hand': 'draw',
     'more_combat': 'other', 'refresh': 'other', 'exert': 'other', 'nth': 'other',      # repeats.py
     'summon': 'recursion', 'impulse': 'draw', 'freebie': 'other', 'cascade': 'other',
     # gadgets.py
@@ -545,6 +550,8 @@ def _card_filter(text):
             return None                      # "green creature or artifact": nao da para saber o que o adjetivo pega
         if len(parts) == 1 and not lead and low.startswith('non') and low[3:] in _CARD_TYPES:
             exclude.append(low[3:])          # "noncreature" (spell)
+        elif len(parts) == 1 and not lead and low == 'multicolored':
+            return Filter(many_colors=True)
         elif len(parts) == 1 and not lead and low in _COLOR_WORDS:
             colors.append(_COLOR_WORDS[low]) # "blue" (spell)
         elif low == 'permanent' and noun == low:
@@ -595,6 +602,8 @@ def card_matches(flt, info):
     if flt.colors and not (set(flt.colors) & set(info.colors or '')):
         return False
     if flt.not_colors and set(flt.not_colors) & set(info.colors or ''):
+        return False
+    if flt.many_colors is not None and (len(set(info.colors or '') & set('WUBRG')) > 1) != flt.many_colors:
         return False
     if flt.mv_max is not None and info.cmc > flt.mv_max:
         return False
@@ -2275,7 +2284,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         info.playable = False
         info.why_not = 'anulação: só sai em resposta' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
     elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
-                            or info.attach_each or info.attach_return or info.attach_base or info.enchants and not info.unread
+                            or info.attach_each or info.attach_return or info.attach_base or info.enchants and not info.unread or gifts(info, raw_text)
                             or _counted_aura(info, raw_text)):   # BONUS
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
     elif 'land' not in types and not mana_cost and not is_spell:
@@ -2286,6 +2295,12 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
 _CHOOSE = re.compile(r'^Choose (one|two)( or both| or more)? —$')
 _CHOOSE_THREE = re.compile(r'^Choose three\. You may choose the same mode more than once\.?$')
 _CHOOSE_BOTH = re.compile(r'^Choose one\. If you control a commander as you cast this spell, you may choose both instead\.?$')
+
+
+def gifts(info, text=None):
+    """Quanto valem os gatilhos que a aura ou o equipamento da a quem o usa (Curiosity, Mask of Memory), so os que o bot aplica."""
+    from .triggers import host_gifts
+    return host_gifts(info.name, info.type_line, text if text is not None else info.text or '')
 
 
 def _counted_aura(info, text):

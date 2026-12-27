@@ -836,7 +836,8 @@ class Brain:
     def attach_bonus(info):
         from engine.bonus import counted_boost   # BONUS: All That Glitters, Blackblade, Cranial Plating...
         counted = 2.0 if (info.equip_cost or not info.attach_each) and counted_boost(info.name, info.type_line, info.text) else 0.0
-        return max(0.0, counted + info.attach_power * 1.0 + info.attach_toughness * 0.6 + 0.9 * len(info.attach_keywords))
+        from .cards import gifts
+        return max(0.0, counted + gifts(info) + info.attach_power * 1.0 + info.attach_toughness * 0.6 + 0.9 * len(info.attach_keywords))
 
     def equip_target(self, view, equipment):
         info = equipment.info

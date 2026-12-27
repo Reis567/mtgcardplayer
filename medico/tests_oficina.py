@@ -255,3 +255,39 @@ class WorkshopTests(DoctorCase):
         self.assertNotIn((out, into), [(row['out'].name, row['card'].name) for row in write([test])])
         kept = next(row for row in write([{**test, 'wins': 15, 'better': True}]) if (row['out'].name, row['card'].name) == (out, into))
         self.assertEqual(kept['test']['wins'], 15)
+
+    def test_as_partidas_mandam_na_rodada_nova(self):
+        """CASO 432: a carta que nunca sai da mao sai do deck, e a que foi tirada e ia bem pode voltar."""
+        first = self.propose()
+        leaves, enters = first[0].out, first[0].card
+        fact = {'came': 60, 'wins': 12, 'expected': 15.0, 'played': 0.1, 'stuck': 0.6, 'edge': 0.0, 'sign': 'parada'}
+        shop = oficina.Oficina(Lista(self.deck), past={'played': 0.8, 'cards': {}})
+        shop.write()
+        idle = next(item for item in shop.lista.spells if not shop.stays(item) and item.qty == 1 and item.name not in {row.out.name for row in first}
+                    and oficina.how_bot(item.card)[0] != 'none')
+        rows = self.propose(past={'played': 0.8, 'cards': {idle.name: fact}})
+        row = next(row for row in rows if row.out.name == idle.name)
+        self.assertIn('ficou parada: em 60 partidas em que veio, saiu da mão só 10% das vezes, e a média do deck é 80%', row.reason)
+        # A que saiu numa rodada nao volta, a nao ser que o deck ganhasse mais com ela
+        gone = {enters.name.split(' // ')[0].lower()}
+        self.assertNotIn(enters.name, [row.card.name for row in self.propose(settled=((), gone))])
+        good = {**fact, 'wins': 25, 'played': 0.9, 'stuck': 0.0, 'edge': 0.17, 'sign': 'boa'}
+        back = next(row for row in self.propose(settled=((), gone), past={'played': 0.8, 'cards': {enters.name: good}}) if row.card.name == enters.name)
+        self.assertIn('o deck ganhou 25 de 60, e o normal seriam 15', back.reason)
+        # E a que entrou numa rodada so fica protegida enquanto as partidas nao disserem que vai mal
+        came = {leaves.short.lower()}
+        self.assertNotIn(leaves.name, [row.out.name for row in self.propose(settled=(came, ()))])
+        self.assertIn(leaves.name, [row.out.name for row in self.propose(settled=(came, ()), past={'played': 0.8, 'cards': {leaves.name: {**fact, 'sign': 'ruim'}}})])
+
+    def test_terreno_troca_por_terreno(self):
+        from cards import synergy as S
+        shop = oficina.Oficina(Lista(self.deck))
+        rows = shop.write()
+        lands = [row for row in rows if row.record[S.R_FLAGS] & S.F_LAND]
+        self.assertLessEqual(len(lands), oficina.LAND_SWAPS)
+        self.assertLessEqual(len(rows), oficina.MOST)
+        for row in lands:
+            self.assertTrue(row.out.land)
+            self.assertIn('Terreno por terreno', row.reason)
+            self.assertNotIn(row.card.name, self.names())
+        self.assertFalse([row for row in rows if row.out.land and not row.record[S.R_FLAGS] & S.F_LAND])

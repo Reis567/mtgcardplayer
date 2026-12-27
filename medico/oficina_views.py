@@ -15,7 +15,7 @@ from decks.versions import main_part
 from decks.views import json_body, need_player
 from laboratorio import forma, jobs, report
 from laboratorio import service as lab
-from laboratorio.evidence import tried_swaps
+from laboratorio.evidence import history, tried_swaps
 from laboratorio.lists import snapshot, usable_decks
 from laboratorio.models import Experiment
 
@@ -69,7 +69,8 @@ class WorkshopView(View):
             if meta:
                 uses = oficina.read_group([row for row in group if row.is_picked])
             stuck = [row['name'] for row in form['stuck']]
-            proposals = oficina.Oficina(lista, deck_combos(deck)[2], lab_facts_now, focus, uses, budget, stuck, tried_swaps(deck), rodadas.settled(deck)).write()
+            proposals = oficina.Oficina(lista, deck_combos(deck)[2], lab_facts_now, focus, uses, budget, stuck, tried_swaps(deck), rodadas.settled(deck), past=history(deck),
+                                        hint=form['reasons'][0]['id'] if form['enough'] and form['reasons'] else '').write()
             if order == 'preco':
                 proposals.sort(key=lambda row: (row.bet, -row.value))
             rows = [row.row(number) for number, row in enumerate(proposals, 1)]
@@ -151,7 +152,7 @@ def packs_for(deck):
         return []
     form = forma.read(deck)
     return oficina.directions(lista, [row['id'] for row in form['reasons']], pieces=deck_combos(deck)[2], lab=lab_facts(deck),
-                              stuck=[row['name'] for row in form['stuck']], tried=tried_swaps(deck), settled=rodadas.settled(deck))
+                              stuck=[row['name'] for row in form['stuck']], tried=tried_swaps(deck), settled=rodadas.settled(deck), past=history(deck))
 
 
 class TestView(View):

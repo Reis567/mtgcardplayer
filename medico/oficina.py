@@ -17,7 +17,7 @@ from cards.models import Card
 from decks.service import legal_status
 from laboratorio.lists import how_bot
 
-from .lista import reading, wins_of
+from .lista import Item, reading, wins_of
 from .models import locked_keys
 from .receita import ROLE_WORDS, money
 
@@ -31,6 +31,11 @@ GAIN_MIN = -0.35          # abaixo de SURE a troca e uma aposta: quase empate, s
 GAIN_MORE = -2.0         # segunda rodada em diante: a pessoa pediu mais trocas, entao completa a lista com apostas
 SURE = 0.04
 LESS_USED = 0.05         # entra uma carta bem menos jogada com o comandante, e nada concreto pede por ela: tambem e aposta
+HINT = 0.2              # o motivo mais comum das derrotas pesa isto, sem ninguem pedir
+LAND_SWAPS = 3
+LAND_USE = 0.2          # terreno que entra: pelo menos isto dos decks do comandante
+LAND_AHEAD = 0.1        # e isto a mais do que o que sai
+BASICS = 12             # com menos basicos que isto, nenhum sai
 CHEAP = 0.25            # carta quase de graca conta como isto na ordem por preco
 
 
@@ -94,7 +99,10 @@ class Proposal:
 
 
 class Oficina:
-    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=(), settled=((), ()), only=False):
+    def __init__(self, lista, pieces=(), lab=None, focus='', group=None, budget=None, stuck=(), tried=(), settled=((), ()), only=False, past=None, hint=''):
+        self.usual = (past or {}).get('played') or 0.0
+        self.past = (past or {}).get('cards') or {}   # laboratorio.evidence.history: as partidas de todas as versoes do deck
+        self.hint = hint if hint in FOCUS_LABELS and not focus else ''      # o motivo mais comum das derrotas
         self.only = only                              # directions: so entra o que serve ao foco
         self.came, self.gone = map(set, settled)      # rodadas.settled: o que as rodadas anteriores puseram e tiraram
         self.tried = tried                            # laboratorio.evidence.tried_swaps: o que ja foi para o teste
@@ -106,6 +114,11 @@ class Oficina:
         self.budget = budget
         self.stuck = set(stuck)                      # nomes das que ficaram paradas na mao nas derrotas
         self.locked = locked_keys(lista.deck)
+        # A rodada nova nao desfaz a velha, a nao ser que as partidas digam o contrario
+        self.back = {name.split(' // ')[0].lower(): fact for name, fact in self.past.items()
+                     if fact['sign'] == 'boa' and name.split(' // ')[0].lower() in self.gone}
+        self.gone -= set(self.back)
+        self.came -= {name.split(' // ')[0].lower() for name, fact in self.past.items() if fact['sign'] in ('parada', 'ruim')}
 
     # ------------------------------------------------------------ preparo
     def _ready(self):
@@ -137,7 +150,15 @@ class Oficina:
             value += {'above': 0.35, 'below': -0.25}.get((self.lab.get(name) or {}).get('verdict'), 0.0)
             if name.split(' // ')[0] in self.stuck:
                 value -= 0.15
+            value += {'parada': -0.5, 'ruim': -0.25, 'boa': 0.25}.get(self.sign(name), 0.0)
         return value
+
+    def sign(self, name):
+        return (self.past.get(name) or {}).get('sign') or ''
+
+    def idle(self, item):
+        """Quase nunca saiu da mao, e nao e porque o bot nao sabe ler a carta: vale trocar."""
+        return self.sign(item.name) == 'parada' and how_bot(item.card)[0] != 'none'
 
     # ------------------------------------------------------------ quanto vale entrar e sair, no estado de agora
     def coming(self, item, card):
@@ -155,6 +176,10 @@ class Oficina:
         if cmc <= 2 and self.early < deckplan.EARLY_MIN:
             value += 0.15
             why.append('dá o que fazer nos primeiros turnos')
+        known = self.back.get(record[S.R_NAME].split(' // ')[0].lower())
+        if known:
+            value += 0.35
+            why.insert(0, 'volta: tinha saído numa rodada, mas nas partidas em que ela veio o deck ganhou %d de %d, e o normal seriam %d' % (known['wins'], known['came'], round(known['expected'])))
         boost, words = self.focused(record, roles, cmc)
         if boost:
             value += boost
@@ -171,14 +196,15 @@ class Oficina:
         return value, why, against
 
     def focused(self, record, roles, cmc):
-        """O motivo das derrotas que a pessoa quer atacar."""
+        """O motivo das derrotas que a pessoa quer atacar; sem escolha, o mais comum nas partidas, com peso menor."""
+        focus = self.focus or self.hint
         creature = bool(record[S.R_FLAGS] & S.F_CREATURE)
         hit = {
             'cedo': (cmc <= 3 and (creature or 'removal' in roles)) or 'wipe' in roles,
             'criaturas': creature and cmc <= 3, 'terrenos': 'ramp' in roles and cmc <= 2, 'sobra': 'draw' in roles,
             'comandante': 'ramp' in roles and cmc <= 2, 'presas': cmc <= 2, 'fecha': bool(self.builder.wins(record)),
-        }.get(self.focus)
-        return (0.45, 'ataca o motivo das derrotas: %s' % FOCUS_LABELS[self.focus].lower()) if hit else (0.0, '')
+        }.get(focus)
+        return (0.45 if self.focus else HINT, 'ataca o motivo das derrotas: %s' % FOCUS_LABELS[focus].lower()) if hit else (0.0, '')
 
     def leaving(self, item):
         """(valor de manter, por que sai)."""
@@ -198,7 +224,13 @@ class Oficina:
             why = why or 'há carta cara demais: %d de custo %d ou mais' % (self.top, deckplan.TOP_END)
         if self.focus == 'presas' and item.cmc >= 5:
             value -= 0.2
-        if item.short in self.stuck:
+        if self.idle(item):
+            fact = self.past[item.name]
+            why = 'ficou parada: em %d partidas em que veio, saiu da mão só %d%% das vezes, e a média do deck é %d%%' % (fact['came'], round(100 * fact['played']), round(100 * self.usual))
+        elif self.sign(item.name) == 'ruim':
+            fact = self.past[item.name]
+            why = 'veio em %d partidas e o deck ganhou %d; o normal seriam %d' % (fact['came'], fact['wins'], round(fact['expected']))
+        elif item.short in self.stuck:
             why = why or 'ficou parada na mão nas derrotas'
         elif (self.lab.get(item.name) or {}).get('verdict') == 'below':
             why = why or 'o deck ganhou menos quando ela veio'
@@ -224,6 +256,47 @@ class Oficina:
         status = legal_status(cards.values())
         return [(item, cards[key]) for key, item in found.items() if key in cards and status.get(key) not in ('banned', 'not_legal')]
 
+    def lands_swaps(self):
+        """Terreno por terreno: sai o que os decks do comandante quase nao usam (ou um basico, se sobram), entra o que usam muito."""
+        have, legal, coming = self.lista.names, self.lista.identity, []
+        for row in self.plan.pool():
+            record, use = row[0], row[1] or 0.0
+            name = played.front(record[S.R_NAME]).lower()
+            if (record[S.R_FLAGS] & S.F_LAND and use >= LAND_USE and name not in have and name not in self.gone
+                    and not (self.budget and (record[S.R_PRICE] is None or record[S.R_PRICE] > self.budget))):
+                coming.append((use, record))
+        coming = sorted(coming, key=lambda row: (-row[0], row[1][S.R_NAME]))[:20]
+        cards = Card.objects.in_bulk([record[S.R_ID] for _, record in coming])
+        status = legal_status(cards.values())
+        going = [item for item in self.lista.lands if not self.is_locked(item) and item.short.lower() not in self.came and item.key not in self.pieces]
+        basics = sum(item.qty for item in going if item.basic)
+        made = []
+        for use, record in coming:
+            card = cards.get(record[S.R_ID])
+            if card is None or status.get(card.pk) in ('banned', 'not_legal'):
+                continue
+            new = Item(card, 1, legal, record, use)
+            if new.basic or not new.land or new.tapped == 'sempre':
+                continue
+            fits = [item for item in going if set(item.colors) <= set(new.colors) and use - self.land_use(item) >= LAND_AHEAD and (not item.basic or basics > BASICS)]
+            if not fits:
+                continue
+            leave = min(fits, key=lambda item: (item.basic, item.tapped != 'sempre', self.land_use(item), item.short))
+            going.remove(leave)
+            basics -= leave.basic
+            words = 'Terreno por terreno: está em %d%% dos decks de %s. %s.' % (played.percent(use), self.lista.short,
+                                                                               'Sai um básico, e ainda ficam %d' % basics if leave.basic else
+                                                                               'O que sai entra sempre virado' if leave.tapped == 'sempre' else
+                                                                               'O que sai está em %d%%' % played.percent(leave.use) if leave.use else 'O que sai é raro neles')
+            made.append(Proposal(leave, card, record, min(0.24, 0.05 + 0.25 * (use - self.land_use(leave))), words, ''))
+            if len(made) == LAND_SWAPS:
+                break
+        return made
+
+    def land_use(self, item):
+        """Basico conta como zero: todo deck o usa, mas mais uma copia dele nao faz falta."""
+        return 0.0 if item.basic else item.use or 0.0
+
     def write(self, most=MOST):
         """[Proposal], da que mais ajuda para a que menos ajuda. [] quando nao ha dado do comandante."""
         if self.plan is None or self.lista.count < 40:
@@ -235,6 +308,8 @@ class Oficina:
             incoming = [(item, card) for item, card in incoming if card.name not in lost and how_bot(card)[0] != 'none'       # o bot nao joga: o teste nao mediria nada
                         and self.focused(item['record'], self.plan.roles_of(item['record']), item['record'][S.R_CMC])[0]]
         support, made = self.builder.support(), []
+        lands = [] if self.only else self.lands_swaps()
+        most -= len(lands)
         while len(made) < most and incoming and cuts:
             enter = max(((*self.coming(item, card), item, card) for item, card in incoming
                          if not self.builder.lacking(item['record'], support) and not self._over(item)), key=lambda row: row[0], default=None)
@@ -251,18 +326,19 @@ class Oficina:
             incoming = [row for row in incoming if row[0] is not item]
             cuts.remove(leave)
             made.append(Proposal(leave, card, item['record'], gain, self.words(item, leave, why, against_out), against,
-                                 not (why or against or self.drags(leave)) and self.less_used(item, leave)))
+                                 not (why or against or self.drags(leave) or self.idle(leave)) and self.less_used(item, leave)))
             self._apply(item, leave)
+        made += lands
         for row in made:
             row.learn(self.tried)
         return sorted(made, key=lambda row: (row.bet, -row.gain))
 
     def drags(self, leave):
-        return (self.lab.get(leave.name) or {}).get('verdict') == 'below'
+        return (self.lab.get(leave.name) or {}).get('verdict') == 'below' or self.sign(leave.name) == 'ruim'
 
     def less_used(self, item, leave):
         """Entra uma carta bem menos jogada com este comandante do que a que sai."""
-        return self.plan.source == 'usage' and (leave.use or 0) - (self.use.get(item['record'][S.R_ID]) or 0) >= LESS_USED
+        return self.plan.source == 'usage' and not leave.land and (leave.use or 0) - (self.use.get(item['record'][S.R_ID]) or 0) >= LESS_USED
 
     def _over(self, item):
         roles = self.plan.roles_of(item['record'])
@@ -290,7 +366,7 @@ class Oficina:
             else:
                 out.append('Está em %d%% dos decks de %s. A que sai %s.' % (new, self.lista.short, 'está em %d%%' % was if was else 'é rara neles'))
         if against_out:
-            out.append(('A que sai ' + against_out if against_out.startswith('ficou') else against_out[0].upper() + against_out[1:]) + '.')
+            out.append(('A que sai ' + against_out if against_out.startswith(('ficou', 'veio')) else against_out[0].upper() + against_out[1:]) + '.')
         return ' '.join(out) or 'Encaixa melhor no plano do comandante.'
 
 

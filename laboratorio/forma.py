@@ -5,6 +5,7 @@
 
 carry    cartas que mais aparecem nas vitorias: {'pk', 'name', 'came', 'wins', 'rate', 'base', 'sure'}
 stuck    cartas que ficam na mao nas derrotas: {'pk', 'name', 'held', 'seen', 'share'}
+family   True quando o deck ainda jogou pouco e a leitura vem de todas as versoes dele (mesmo dono, mesmo comandante)
 reasons  motivos das derrotas: {'id', 'text', 'share', 'other', 'focus', 'count'}; `other` e a parte das VITORIAS em que o
          mesmo aconteceu. So entra o que acontece bem mais quando perde: o que acontece igual nas duas nao explica nada.
 
@@ -13,7 +14,7 @@ partidas em que ela veio, contra a media do deck, e o "ja da para confiar" vem d
 """
 from collections import Counter
 
-from .evidence import for_deck
+from .evidence import for_deck, lineage
 from .models import Experiment, ExperimentGame
 
 MOST = 400
@@ -28,9 +29,10 @@ FOCUS = {
 }
 
 
-def rows_of(deck):
+def rows_of(deck, family=False):
     """[(venceu, dados)] das partidas em que este deck jogou com a propria lista: confrontos e o braco 0 das trocas."""
-    tests = list(Experiment.objects.filter(deck=deck, kind__in=('match', 'swap', 'versions')).order_by('-created_at').values_list('pk', flat=True)[:30])
+    tests = [test.pk for test in lineage(deck, 30)] if family else list(
+        Experiment.objects.filter(deck=deck, kind__in=('match', 'swap', 'versions')).order_by('-created_at').values_list('pk', flat=True)[:30])
     rows = ExperimentGame.objects.filter(experiment__in=tests, arm=0).exclude(result=ExperimentGame.NONE).order_by('-id').values_list('result', 'data')[:MOST]
     return tests, [(result == ExperimentGame.WIN, data) for result, data in rows if data.get('turn')]
 
@@ -71,7 +73,12 @@ WORDS = {
 def read(deck):
     from cards.models import Card
     tests, rows = rows_of(deck)
-    out = {'games': len(rows), 'wins': 0, 'losses': 0, 'tests': len(tests), 'enough': False, 'carry': [], 'stuck': [], 'reasons': [], 'how': []}
+    family = False
+    if sum(not won for won, _ in rows) < ENOUGH_LOSSES:
+        more_tests, more = rows_of(deck, True)
+        if len(more) > len(rows):
+            tests, rows, family = more_tests, more, True
+    out = {'family': family, 'games': len(rows), 'wins': 0, 'losses': 0, 'tests': len(tests), 'enough': False, 'carry': [], 'stuck': [], 'reasons': [], 'how': []}
     if not rows:
         return out
     now = dict(deck.cards.values_list('card_id', 'quantity'))

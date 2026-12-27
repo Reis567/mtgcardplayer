@@ -18,6 +18,7 @@ from . import cards as C
 from . import gadgets
 from . import phrases as P
 from . import motors
+from . import plunder
 from . import repeats
 from . import seats as S
 from . import view as V
@@ -437,6 +438,8 @@ _ALL_LANDS = re.compile(r'^Put all (?P<what>.+?) cards (?:from among them|reveal
 def grouped(sentences, position):
     """([Effect], quantas frases usou) das familias escritas em mais de uma frase, ou (None, 0)."""
     found, used = gadgets.grouped(sentences, position)
+    if not found:
+        found, used = plunder.grouped(sentences, position)
     if not found:
         found, used = motors.grouped(sentences, position)
     if found:
@@ -1083,7 +1086,7 @@ def _owner(perm):
 
 
 # ==================================================================== aplicacao
-class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors):
+class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder):
     """Aplicadores (mistura de deeds.Deeds, que e mistura de effects.Applier)."""
     hit = ()               # as permanentes que a ultima limpeza tirou, como estavam
 
@@ -1769,13 +1772,15 @@ class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors):
         self.parts.append('exilou do topo %s' % ', '.join(card.name for card in top) if top else 'a biblioteca estava vazia')
         self.play_exiled(top)
 
-    def play_exiled(self, cards):
+    def play_exiled(self, cards, lands=True, wild=False, free=False):
+        """Joga do exilio o que der. lands: "play" (e nao so "cast"); wild: mana de qualquer cor paga; free: sem pagar. Devolve quantas jogou."""
         from .effects import need_met
         from .mana import Wallet, pay_cost
         view = self.view()
         if view.active_seat != self.seat:
-            return
-        land = next((card for card in cards if card.info.is_land), None)
+            return 0
+        played = 0
+        land = next((card for card in cards if card.info.is_land), None) if lands else None
         if land is not None and self.land_open(view):
             def spend(mine):
                 if mine.get('land'):
@@ -1784,6 +1789,7 @@ class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors):
             S.change_seat(self.game_id, self.seat, spend)
             self.arrive(land)
             self.parts.append('jogou o terreno %s do exílio' % land.name)
+            played += 1
         left = [card for card in cards if free_ok(card.info)]
         for _ in range(len(left)):
             view = self.view()
@@ -1792,14 +1798,21 @@ class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors):
             for card in left:
                 cost = (card.info.mana_cost or '').split(' // ')[0]
                 worth = free_worth(self.brain, view, card)
-                if cost and worth > 0 and worth != HOLD and wallet.payable_cost(cost, card.name, keep_life=5) is not None:
+                if cost and wild:
+                    cost = '{%d}' % card.info.cmc
+                if cost and worth > 0 and worth != HOLD and (free or wallet.payable_cost(cost, card.name, keep_life=5, once=True) is not None):
                     ready.append((worth, card, cost))
             if not ready:
-                return
+                break
             _, card, cost = max(ready, key=lambda item: item[0])
             left = [other for other in left if other is not card]
-            if pay_cost(self.actor, view.game, cost, card.name, keep_life=5, inner=self.inner):
+            if free:
+                self.cast_free(card, 'conjurou %s do exílio sem pagar' % card.name)
+                played += 1
+            elif pay_cost(self.actor, view.game, cost, card.name, keep_life=5, inner=self.inner, once=True):
                 self.cast_free(card, 'pagou %s e conjurou %s do exílio' % (cost, card.name))
+                played += 1
+        return played
 
     def cast_free(self, card, words):
         """A carta resolve: permanente entra, magica faz o efeito e vai para o cemiterio. O custo ja foi tratado."""
@@ -1933,6 +1946,8 @@ def value(brain, view, effect, spell=True):
         found = repeats.value(brain, view, effect)
     if found is None:
         found = motors.value(brain, view, effect)
+    if found is None:
+        found = plunder.value(brain, view, effect, spell)
     if found is not None:
         return found
     if effect.need and not need_met(view, effect.need) and kind in _OWN:

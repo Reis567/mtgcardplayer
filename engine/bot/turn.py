@@ -797,7 +797,7 @@ class Turn:
         attackers = sorted(attackers, key=lambda perm: (rules.must(perm), creature_value(perm)), reverse=True)
         while attackers:
             cost = rules.bill(target.seat, len(attackers))
-            if pay_cost(self.actor, self.game, cost, rules.names(target.seat)[0], exclude=[perm.id for perm in attackers]):
+            if pay_cost(self.actor, self.game, cost, rules.names(target.seat)[0], exclude=[perm.id for perm in attackers], once=True):
                 self.say('%s pagou %s para atacar %s (%s)' % (self.actor.nick, cost, target.nickname, ', '.join(rules.names(target.seat))))
                 return attackers
             attackers.pop()
