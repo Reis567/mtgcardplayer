@@ -61,12 +61,12 @@ LIMITS = (
     'com "?" há bônus que a mesa não calcula). Além disso, só terreno a mais por turno e mão sem limite.',
     # bot-cartas (rodada 4): o que ele faz pela metade nas permanentes
     'Terreno que entra desvirado se pagar vida ou revelar uma carta: ele nunca paga nem revela, então entra virado. '
-    'Equipamento que dá proteção: ele conta só o +X/+X; a proteção aparece no registro para você respeitar. O tipo de '
+    'O tipo de '
     'criatura que ele escolhe é sempre o mais comum no deck dele.',
     # bot-cartas (rodada 4): custo adicional, buscas e o que continua de fora
     'Custo X: só quando o X é dano, compra, fichas, vida, marcadores ou o valor de mana do que ele busca. Custo '
-    'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. De custo alternativo, só Flashback '
-    '(não usa conjurar sem pagar, convocar, escavar, reforço). Não joga cartas que não entende.',
+    'adicional: só sacrificar, descartar ou pagar vida, e ele não conjura se não tiver como pagar. Reforço (Kicker), Buyback, Overload, '
+    'Offspring e Squad: ele paga com a mana que sobrar. Os outros custos alternativos, fora Flashback, ele não usa: joga a carta pelo custo normal.',
     'Buscar no grimório, devolver do cemitério, vidência e lutar: ele escolhe por uma regra simples (terreno se falta '
     'mana, senão a carta de mais valor que cabe na mana dele; na luta, só quando a criatura dele mata a outra, a não ser que a carta obrigue). Busca sem revelar não '
     'mostra o nome no registro. Edito de sacrifício em você com mais de uma opção: ele avisa no registro e a escolha '
@@ -82,8 +82,10 @@ LIMITS = (
     'e escolher mais de um modo na mesma mágica.',
     'Ninjutsu: só depois dos bloqueios, com a mana que sobrou, trocando um atacante sem bloqueio que valha menos que o ninja. '
     'Aura buscada por gatilho: ele pega a que mais ajuda quem vai vestir.',
-    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), turnos extras, névoas, '
-    'entrar como cópia, níveis de classe, infectar e habilidade ativada com modos.',
+    'Também faz (lote 49): proteção, infectar, regenerar, turno extra, névoa quando o ataque mataria, congelar, reciclar o que não dá '
+    'para jogar, voltar do cemitério pagando o custo, e as manutenções que pedem pagamento.',
+    'Continua sem jogar ou sem usar: mágicas com modos de custo próprio (Spree), '
+    'entrar como cópia, níveis de classe e habilidade ativada com modos.',
     'Mais de uma vez: ele repete gatilhos (Isshin, Panharmonicon, Teysa), dobra ou soma fichas e marcadores (Doubling Season, Mondrak, Hardened Scales), '
     'conta a segunda e a terceira vez no turno (Omnath), ganha fases de combate (Aurelia, Karlach, Aggravated Assault; até cinco a mais por turno) e '
     'copia instantâneas e feitiços (Zada, Double Vision). Ficha criada atacando cada oponente: só a do oponente atacado entra no combate.',

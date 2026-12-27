@@ -365,13 +365,16 @@ _TOKEN_RE = re.compile(
     r'((?:[A-Z][a-z\'-]+ )+?)(artifact |enchantment )?creature tokens?'
     r'(?: with ([a-z ,]+?))?$')
 _TOKEN_QUOTE = re.compile(r'^(?P<head>[Cc]reates? .+? creature tokens?) with (?:(?P<kw>[a-z ,]+?),? and )?"(?P<said>[^"]+)"$')
-_NAMED_TOKEN_RE = re.compile(r'^[Cc]reates? ' + _NUM + r' (?:(tapped) )?(Treasure|Food|Clue|Blood|Map|Powerstone) tokens?$')
+_NAMED_TOKEN_RE = re.compile(r'^[Cc]reates? ' + _NUM + r' (?:(tapped) )?(Treasure|Food|Clue|Blood|Map|Powerstone|Lander|Mutagen|Gold) tokens?$')
 _NAMED_TOKENS = {
     'Treasure': ('Artifact — Treasure', '{T}, Sacrifice this artifact: Add one mana of any color.'),
     'Food': ('Artifact — Food', '{2}, {T}, Sacrifice this artifact: You gain 3 life.'),
     'Clue': ('Artifact — Clue', '{2}, Sacrifice this artifact: Draw a card.'),
     'Blood': ('Artifact — Blood', '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.'),
     'Map': ('Artifact — Map', '{1}, {T}, Sacrifice this artifact: Target creature you control explores.'),
+    'Lander': ('Artifact — Lander', '{2}, {T}, Sacrifice this artifact: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'),
+    'Mutagen': ('Artifact — Mutagen', '{1}, {T}, Sacrifice this artifact: Put a +1/+1 counter on target creature. Activate only as a sorcery.'),
+    'Gold': ('Artifact — Gold', 'Sacrifice this artifact: Add one mana of any color.'),
     'Powerstone': ('Artifact — Powerstone', '{T}: Add {C}. This mana can\'t be spent to cast a nonartifact spell.'),
 }
 
@@ -1318,6 +1321,9 @@ def parse_effect(sentence):
         if found is None:
             from . import motors
             found = motors.parse(sentence.strip())
+        if found is None:
+            from . import common
+            found = common.parse(sentence)
         return found if found is not None else repeats.parse(sentence.strip())
     return found
 
@@ -1903,6 +1909,7 @@ class CardInfo:
     attach_power: int = 0                # bonus de equipamento / aura
     attach_toughness: int = 0
     attach_keywords: tuple = ()
+    attach_steal: bool = False           # aura que toma a criatura (Control Magic); common.take_by_aura
     attach_goad: bool = False            # aura que incita (Shiny Impetus): vai na criatura do oponente
     attach_lock: bool = False            # aura que vai em criatura do OPONENTE (Pacifism, Darksteel Mutation)
     attach_pacify: bool = False          # ...e a criatura encantada nao ataca nem bloqueia (Pacifism)
@@ -2036,6 +2043,8 @@ def count_spec(text):
 def read_star(info, lines, power, toughness):
     """Poder/resistencia que o texto define ("igual ao numero de..."). O que o bot conta com certeza vai
     para info.star; o que ele nao sabe vai para info.star_unknown (NUNCA e tratado como zero)."""
+    from . import phrases
+    count_of = lambda text: count_spec(text) or phrases.count(text)
     stars = {'power': not _is_number(power), 'toughness': not _is_number(toughness)}
     fixed = {}
     for stat, raw in (('power', power), ('toughness', toughness)):
@@ -2045,7 +2054,7 @@ def read_star(info, lines, power, toughness):
         bare = line.strip().rstrip('.')
         match = _STAR_SPLIT.match(bare)
         if match:
-            spec = count_spec(match.group(1))
+            spec = count_of(match.group(1))
             if spec:
                 found.setdefault('power', spec)
                 found.setdefault('toughness', (spec[0], spec[1], spec[2] + int(match.group(2))))
@@ -2053,7 +2062,7 @@ def read_star(info, lines, power, toughness):
             continue
         match = _STAR_BOTH.match(bare)
         if match:
-            spec = count_spec(match.group(1))
+            spec = count_of(match.group(1))
             if spec:
                 found.setdefault('power', spec)
                 found.setdefault('toughness', spec)
@@ -2061,7 +2070,7 @@ def read_star(info, lines, power, toughness):
             continue
         match = _STAR_ONE.match(bare)
         if match:
-            spec = count_spec(match.group(2))
+            spec = count_of(match.group(2))
             if spec:
                 found.setdefault(match.group(1).lower(), spec)
                 used.append(line)
@@ -2115,6 +2124,7 @@ _LAND_BONUS = re.compile(r'^Whenever enchanted (?:land|Forest|Plains|Island|Swam
 _ETB_RE = re.compile(r'^When ~ enters(?: the battlefield)?, (you may )?(.+)$')
 _ENTERS_COUNTERS = re.compile(r'^~ enters(?: the battlefield)? with ' + _NUM + r' \+1/\+1 counters? on it$', re.I)
 _ENTERS_COUNTED = re.compile(r'^~ enters(?: the battlefield)? with ((?:an?|X|77|two|three) (?:\+1/\+1|[a-z]+) counters?) on it((?:, where X is| for each) (?!time ).+)$', re.I)
+_ENTERS_IF = re.compile(r'^~ enters(?: the battlefield)? with ' + _NUM + r' (?!loyalty)(\+1/\+1|-1/-1|[a-z]+) counters? on it if (.+)$', re.I)
 _ENTERS_OTHER = re.compile(r'^~ enters(?: the battlefield)? with ' + _NUM + r' (?!loyalty)(-1/-1|[a-z]+) counters? on it$', re.I)
 _ENTERS_TAPPED = re.compile(r'^~ enters(?: the battlefield)? tapped(?: unless .+)?$', re.I)
 _SHOCK = re.compile(r"^As ~ enters(?: the battlefield)?, you may pay \d+ life\. If you don't, it enters(?: the battlefield)? tapped\.?$", re.I)
@@ -2291,7 +2301,7 @@ def _read(name, type_line, oracle_text, mana_cost, cmc, power, toughness, colors
         # Lida inteira, mas so serve em resposta: fica de fora ate o cerebro saber usar (REACTIVE_READY)
         info.playable = False
         info.why_not = 'anulação: só sai em resposta' if info.reactive == 'counter' else 'só serve em resposta (o bot não usa)'
-    elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock
+    elif info.aura and not (info.attach_power or info.attach_toughness or info.attach_keywords or info.attach_lock or info.attach_steal
                             or info.attach_each or info.attach_return or info.attach_base or info.enchants and not info.unread or gifts(info, raw_text)
                             or _counted_aura(info, raw_text)):   # BONUS
         info.playable, info.why_not = False, 'aura que o bot não sabe usar'
@@ -2357,8 +2367,9 @@ def _read_spell(info, lines, roles):
             info.unread = joined
         return
     sentences = []
+    from . import offhand
     for line in joined:
-        if _OPTIONAL_LINE.match(line):
+        if _OPTIONAL_LINE.match(line) or offhand.reads(line):
             continue
         sentences.extend(_sentences(line))
     effects, unread = families.settle(sentences)
@@ -2503,6 +2514,15 @@ def _read_permanent(info, lines, keywords, roles):
                 effect = phrases.parse('Put %s on ~%s' % (match.group(1), match.group(2)))
             if effect is not None and effect.kind == 'counted':
                 info.etb.append(effect)
+                continue
+        if bare == 'You control enchanted creature':
+            info.attach_steal = True
+            continue
+        match = _ENTERS_IF.match(bare)
+        if match and number(match.group(1)):
+            met = read_need(match.group(3))
+            if met is not None:
+                info.etb.append(Effect('mark', amount=number(match.group(1)), on='self', how=match.group(2).lower(), need=met))
                 continue
         match = _ENTERS_OTHER.match(bare)
         if match and number(match.group(1)):

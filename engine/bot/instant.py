@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from . import cards as C
+from . import common
 from . import memory
 from . import triggers
 from .actor import Actor
@@ -83,7 +84,7 @@ def safe(effect):
     nada que tire vida de jogador (a remocao e o dano vao sempre numa criatura ou permanente escolhida)."""
     if effect.kind == 'damage':
         return effect.to in ('creature', 'any')
-    return effect.kind in ('remove', 'pump', 'draw', 'gain', 'tokens', 'counters', 'fetch')
+    return effect.kind in ('remove', 'pump', 'draw', 'gain', 'tokens', 'counters', 'fetch', 'fog')
 
 
 def instants(game, gp, view, wallet):
@@ -140,7 +141,7 @@ def _setup(game_id, seat):
     if gp is None:
         return None
     view = read_table(game, me=seat)
-    if not view.hand:
+    if not view.hand or common.silenced(view, view.active_seat) and view.active_seat != seat:
         return None
     options = instants(game, gp, view, Wallet(game, gp))
     if not options:
@@ -177,6 +178,16 @@ def _answer_attack(game_id, seat, units, inner):
 
     base = score(units)
     best = None
+    foggy = [(card, preview) for card, preview in options if any(effect.kind == 'fog' for effect in card.info.effects)]
+    if foggy:
+        from .combat import resolve
+        from .fight import commander_would_kill
+        out = resolve(units, legal(brain.choose_blocks(units, blockers, life, taken), units, blockers))
+        # Neblina so quando o golpe mata, ou leva quase metade da vida
+        if out.player_damage >= life or commander_would_kill(out, taken) or me.life - out.player_damage < 12 and out.player_damage >= 0.45 * life:
+            card, preview = min(foggy, key=lambda item: plan_cost(item[1]))
+            if play(game_id, Actor(game_id, gp), brain, card, preview, 'Em resposta ao ataque, ', inner):
+                return {unit.id for unit in units}
     for card, preview in options:
         effect = card.info.effects[0]
         if effect.kind == 'remove':
@@ -581,7 +592,7 @@ def _respond_to_cast(game_id, caster_seat, object_id, from_zone, x, inner, rng):
         if gp is None or not gp.is_alive:
             continue
         view = read_table(game, me=seat)
-        if not view.hand:
+        if not view.hand or common.silenced(view, caster_seat):
             continue
         options = counter_options(game, gp, view, info, spell.card.colors or '', from_zone, x, caster)
         if not options:

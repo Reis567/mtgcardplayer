@@ -243,8 +243,11 @@ class CardReadingTests(SimpleTestCase):
         self.assertEqual(star('Tarmogoyf', "Tarmogoyf's power is equal to the number of card types among cards in all "
                               "graveyards and its toughness is equal to that number plus 1.", '*', '1+*'),
                          ((), ('power', 'toughness'), (0, 1)))
-        self.assertEqual(star("Gaea's Avenger", "Gaea's Avenger's power and toughness are each equal to 1 plus the number of "
-                              "artifacts your opponents control.", '1+*', '1+*'), ((), ('power', 'toughness'), (1, 1)))
+        # lote 49: "1 plus the number of ... your opponents control" passou a ser contado
+        avenger = star("Gaea's Avenger", "Gaea's Avenger's power and toughness are each equal to 1 plus the number of "
+                       "artifacts your opponents control.", '1+*', '1+*')
+        self.assertEqual(([(row[0], row[1], row[2].types, row[2].controller, row[3]) for row in avenger[0]], avenger[1:]),
+                         ([('power', 'perms', ('artifact',), 'opp', 1), ('toughness', 'perms', ('artifact',), 'opp', 1)], ((), (1, 1))))
         self.assertEqual(star('Ficha X', '', 'X', 'X'), ((), ('power', 'toughness'), (0, 0)))
         # Criatura de numeros fixos nao entra nisso, e a linha lida sai do "texto nao lido"
         self.assertFalse(C.read('Urso', 'Creature — Bear', '', '{1}{G}', 2, '2', '2').variable_pt)

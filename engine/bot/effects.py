@@ -556,7 +556,7 @@ class Applier(D.Deeds):
         if info.aura:
             view = self.view()
             target = (D.land_to_enchant(view, info) if info.enchants else self.brain.goad_target(view) if info.attach_goad
-                      else self.brain.lock_target(view) if info.attach_lock
+                      else self.brain.lock_target(view) if info.attach_lock or info.attach_steal
                       else self.brain.buff_target(view))
             if target is None:
                 self.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
@@ -1966,6 +1966,8 @@ def base_value(brain, view, effect, spell=True):
             return NEG if spell else 0.0
         if not mine_turn:
             return HOLD if spell else 0.0
+        if effect.toughness < 0:              # {R}: +1/-1: so quem continua vivo
+            targets = [perm for perm in targets if perm.toughness + effect.toughness * times > 0]
         ready = [perm for perm in targets if perm.can_attack
                  or ('haste' in effect.keywords and perm.fresh and not perm.tapped and not perm.locked and not perm.has('defender') and perm.power > 0)]
         if not ready:

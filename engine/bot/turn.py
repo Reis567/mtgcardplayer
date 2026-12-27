@@ -21,6 +21,8 @@ from dataclasses import replace
 from . import seats as S
 from . import fight
 from . import extras        # habilidades repetidas, emprestadas e sagas
+from . import common        # custos a mais, manutencao, turno extra, historico do turno
+from . import offhand       # reciclar e habilidades do cemiterio
 from . import gadgets       # Rings of Brighthearth, Converge
 from . import motors        # ninjutsu e outros motores de comandante
 from . import loops         # combos conhecidos
@@ -206,6 +208,7 @@ class Turn:
     def step(self):
         watch = triggers.open_watch(self.game.id)       # CEREBRO: retrato da mesa antes do passo
         try:
+            common.give_back(self.game, self.state)     # Control Magic saiu do campo: a criatura volta
             open_jails(self.game, self.state)           # bot-cartas: Banishing Light saiu do campo, o exilado volta
             status = self.run()
             self.flush()
@@ -240,7 +243,7 @@ class Turn:
         first_turn_of_game = self.game.turn_number == 1
         acted = False
         self.keep_tapped()                              # bot-cartas: Mana Vault nao desvira
-        if not (first_turn_of_game and players == 2):       # em mesa de dois, quem comeca nao compra
+        if not (first_turn_of_game and players == 2) and not common.skips_draw(self.view(), self.seat):       # em mesa de dois, quem comeca nao compra
             result = self.actor.act('draw_card', {})
             if not (isinstance(result, dict) and result.get('success')):
                 # Comprar com a biblioteca vazia: eliminado pela regra (nao "concedeu")
@@ -280,6 +283,8 @@ class Turn:
 
     def main(self, next_stage):
         view = self.view()
+        if common.dawn(self, view):
+            return 'acted'
         self.sweep_auras(view)
         if loops.step(self, first_main=next_stage == 'combat'):
             self.save(did=True)
@@ -316,6 +321,9 @@ class Turn:
             if status:
                 self.save(did=True)
             return status
+        if offhand.step(self, late=next_stage == 'end'):
+            self.save(did=True)
+            return 'acted'
         self.save(stage=next_stage)
         return None
 
@@ -433,6 +441,12 @@ class Turn:
             for card in view.hand + view.command + [found.card for found in reached.values()]:
                 info = card.info
                 found = reached.get(card.id)
+                wide = common.overloaded(info.name, info.type_line, info.text) if found is None and card.id not in skipped and card.id in objects and 'Overload' in (info.text or '') else None
+                if wide is not None and limits.mana_of(wide[0]) <= capacity:
+                    preview = wallet.payable(objects[card.id], self.keep_life, extras={'overload': 1})
+                    if preview is not None:
+                        plays.append(Play('cast', replace(card, info=replace(info, effects=list(wide[1]), modes=[], playable=True)), cost=limits.mana_of(wide[0]),
+                                          taps=plan_taps(preview), way={'overload': 1}))
                 if info.is_land or not info.playable or card.id in skipped or card.id not in objects:
                     continue
                 if self.me.get('stage') == 'main1' and card.id in waiting:
@@ -507,7 +521,7 @@ class Turn:
         found = play.reached
         flash = found is not None and bool(found.cost)
         undo = repeats.take(self, found) if found is not None and not flash else None
-        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep, x=play.x, extras={'flashback': 1} if flash else None)
+        paid = cast(self.actor, card.id, self.keep_life, prep=play.prep, x=play.x, extras={'flashback': 1} if flash else play.way)
         if paid is None:
             if undo is not None:
                 undo()
@@ -546,10 +560,16 @@ class Turn:
             return 'acted'
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
-            self.actor.ok('move_card', {'object_id': card.id, 'zone': 'exile' if flash else 'graveyard'})
             effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
+            more = ''
+            if not flash and not play.way:
+                effects, more = common.boost_spell(self, view, card, effects)
+            bought = not flash and common.buy_back(self, card)
+            self.actor.ok('move_card', {'object_id': card.id, 'zone': 'exile' if flash else 'hand' if bought else 'graveyard'})
+            more += ' com sobrecarga' if play.way else ''
+            more += ' com recompra (volta para a mão)' if bought else ''
             done = repeats.apply_spell(self, view, card, effects)
-            text = '%s conjurou %s%s%s%s' % (self.actor.nick, info.name, place, paid_text(paid), x_text(play.x))
+            text = '%s conjurou %s%s%s%s%s' % (self.actor.nick, info.name, place, paid_text(paid), x_text(play.x), more)
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
             self.say(text, 'cast_spell', marks=done.marks, todo=done.todo, **data)
@@ -571,6 +591,7 @@ class Turn:
         parts, todo, marks = [], list(data.pop('cast_todo', ())), list(data.pop('cast_marks', ()))      # bot-cartas
         if info.multikick:
             self.kick(card, parts)
+        common.kick_permanent(self, card, parts)
         cast_note = data.pop('cast_note', '')
         if info.x_value is not None and info.etb_counters:
             parts.append('entrou com %d marcador%s +1/+1' % (info.etb_counters, '' if info.etb_counters == 1 else 'es'))
@@ -588,13 +609,15 @@ class Turn:
             self.save(extra_land=int(self.me.get('extra_land') or 0) + info.land_drops)
         if info.aura:
             target = (land_to_enchant(view, info) if info.enchants else self.brain.goad_target(view) if info.attach_goad
-                      else self.brain.lock_target(view) if info.attach_lock
+                      else self.brain.lock_target(view) if info.attach_lock or info.attach_steal
                       else self.brain.buff_target(view))
             if target is None:
                 self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
                 parts.append('sem %s para encantar: foi para o cemitério' % ('terreno' if info.enchants else 'criatura'))
             else:
                 self.actor.ok('attach', {'object_id': card.id, 'target_id': target.id})
+                if info.attach_steal:
+                    common.take_by_aura(self, card.id, target)
                 owner = '' if target.seat == self.seat else ' (de %s)' % view.seats[target.seat].nickname
                 parts.append('encantou %s%s' % (target.name, owner))
                 marks.append({'id': target.id, 'name': target.name, 'image': target.image, 'seat': target.seat})
@@ -606,6 +629,7 @@ class Turn:
             parts.extend(applier.parts)
             todo.extend(applier.todo)
             marks.extend(applier.marks)
+        common.breed(self, card, parts)
         text = '%s conjurou %s%s%s%s%s' % (self.actor.nick, 'o comandante ' if from_command else '', info.name, place,
                                          paid_text({'cost': data.get('paid')}), x_text(data.get('x')) + cast_note)
         if parts:

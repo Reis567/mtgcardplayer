@@ -4082,6 +4082,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         # sair (desistiu ou foi eliminado no proprio turno): antes, nesse caso, um jogador era pulado.
         later = [p for p in alive_players if p.seat_position > game.active_player_seat]
         active = later[0] if later else alive_players[0]
+        if (game.table_state or {}).get('extra_turns'):      # um bot ganhou um turno a mais (engine/bot/common.py)
+            from engine.bot.common import next_seat
+            seat = next_seat(game, {p.seat_position for p in alive_players})
+            active = next((p for p in alive_players if p.seat_position == seat), active)
 
         replay_frame(game, 'turn')   # REPLAY: a mesa no fim do turno, antes de qualquer mudanca
         old_seat = game.active_player_seat

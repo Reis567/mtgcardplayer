@@ -17,6 +17,7 @@ import re
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import lru_cache
 
 from . import cards as C
 
@@ -34,6 +35,11 @@ def context(**known):
         yield
     finally:
         _local.known = old
+
+
+def common():
+    from . import common as found
+    return found
 
 
 def knows(what):
@@ -85,6 +91,8 @@ def _piece(words, spells):
             out['not_colors'].extend('WUBRG')
         elif low in C._COLOR_WORDS:
             out['colors'].append(C._COLOR_WORDS[low])
+        elif '/' in low and all(part in C._COLOR_WORDS for part in low.split('/')):       # "white or blue" (common.join_colors)
+            out['colors'].append(''.join(C._COLOR_WORDS[part] for part in low.split('/')))
         elif re.fullmatch(r'non-[A-Z][a-z]+', word):
             out['not_subtypes'].append(word[4:])
         elif low.startswith('non'):
@@ -104,6 +112,7 @@ def _piece(words, spells):
             return None
     if not noun or len(out['subtypes']) > 1 or len(out['colors']) > 1:
         return None
+    out['colors'] = list(''.join(out['colors']))
     if types:
         out['types'] = [types[-1]]
         if len(types) > 1:
@@ -164,7 +173,7 @@ def _narrow(flt, text):
 
 def group(text):
     """"other creatures you control with flying" / "nontoken artifact" / "non-Human creature" -> Filter, ou None."""
-    text = (text or '').strip()
+    text = common().join_colors((text or '').strip())
     controller = 'any'
     for phrase, who in _CONTROL:
         if phrase in text + ' ':
@@ -476,6 +485,8 @@ def _boost(text):
         extra = ['cant_block']
     power, toughness = int(match.group('p') or 0), int(match.group('t') or 0)
     target = where.get('target')
+    if power > 0 and toughness < 0 and where['on'] == 'self' and not extra:
+        return C.Effect('boost', power=power, toughness=toughness, on='self')          # effects.value so usa se ela sobrevive
     if power < 0 or toughness < 0:
         if where['on'] not in ('group', 'target') or extra or power > 0 or toughness > 0:
             return None
@@ -815,7 +826,7 @@ def need(text):
     text = text.strip()
     low = text.lower()
     from . import plunder
-    found = plunder.need(text)
+    found = common().need(text) or plunder.need(text)
     if found:
         return found
     if low == "it's your turn":
@@ -1183,9 +1194,22 @@ _WORTH = re.compile(r'has (?:[a-z ,]+ and )?"Whenever this creature|\. That play
                     r'|second from the top or on the bottom|Creatures target player controls get|Put each of those cards into your hand instead|repeat this process for instant|hasn.t been chosen this turn|gains haste until end of turn and can.t be blocked|Commander creatures you own have "Whenever|If you do, discard |\nParadigm|When you reveal a creature card this way|choose Khans or Dragons|was dealt combat damage by| attacks, s?he deals damage equal to ')
 
 
+@lru_cache(maxsize=1)
+def _worth_common():
+    return re.compile(common().WORTH.lstrip('|'), re.M)
+
+
+@lru_cache(maxsize=1)
+def _worth_spelled():
+    return re.compile(r'\b(?:%s)\b' % common().WORTH_SPELLING, re.I)
+
+
 def rewrite(text):
     if text and _WORTH.search(text):
         for pattern, made in _REWRITE:
+            text = pattern.sub(made, text)
+    if text and _worth_common().search(text):
+        for pattern, made in common().REWRITE:
             text = pattern.sub(made, text)
     return text
 
@@ -1193,7 +1217,7 @@ def rewrite(text):
 def spell_out(text):
     """O texto da carta com as palavras-chave de _SPELLED trocadas pela frase que elas querem dizer."""
     text = rewrite(text)
-    if not text or not _WORTH_SPELLING.search(text):
+    if not text or not (_WORTH_SPELLING.search(text) or _worth_spelled().search(text)):
         return text
     text = _BORROWED.sub(r'\g<head>exile \g<what> until \g<me> leaves the battlefield.', text)
     out = []
@@ -1218,7 +1242,13 @@ def spell_out(text):
                     extra.append(write(int(match.group(1)) if match.groups() else 0))
                     break
             else:
-                kept.append(part)
+                for pattern, write in common().SPELLED:
+                    match = pattern.match(part)
+                    if match:
+                        extra.append(write(*match.groups()))
+                        break
+                else:
+                    kept.append(part)
         if not extra:
             out.append(raw)
             continue

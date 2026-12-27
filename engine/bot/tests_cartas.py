@@ -1054,10 +1054,11 @@ class PermanentReadingTests(SimpleTestCase):
         self.assertEqual((chronicle.tribe_power, chronicle.tribe_keywords), (2, ('first strike', 'trample')))
         self.assertEqual(chronicle.unread, ['Whenever you cast a spell of the chosen type, draw a card.'])
 
-    def test_equipamento_com_protecao_conta_o_bonus_e_avisa_a_protecao(self):
+    def test_equipamento_com_protecao_conta_o_bonus_e_a_protecao(self):
         sword = read('Sword of Fire and Ice')
         self.assertEqual((sword.attach_power, sword.attach_toughness, sword.equip_cost), (2, 2, '{2}'))
-        self.assertIn('Equipped creature gets +2/+2 and has protection from red and from blue.', sword.unread)
+        self.assertNotIn('Equipped creature gets +2/+2 and has protection from red and from blue.', sword.unread)
+        self.assertLessEqual({'pro:R', 'pro:U'}, set(sword.attach_keywords))
 
     def test_auras(self):
         glitter = read('All That Glitters')
@@ -1505,7 +1506,7 @@ class AbilityReadingTests(SimpleTestCase):
 
     def test_so_aplica_o_que_le_inteiro(self):
         for text in ('Look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand.',
-                     'You may sacrifice a creature. If you do, take an extra turn after this one.',
+                     'You may sacrifice a creature. If you do, take control of the next turn of target player.',
                      'Create X 1/1 green Elf creature tokens, where X is the number of creatures that died this turn.',
                      "Exile target creature until it's your next turn."):
             with self.subTest(text=text):

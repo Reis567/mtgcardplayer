@@ -322,6 +322,7 @@ class Play:
     x: int = 0                # X escolhido para o custo
     ability: object = None    # kind 'ability': a cards.BotAbility
     mark: str = ''            # kind 'ability': marca de "ja usei neste turno"
+    way: dict = None          # custo alternativo escolhido no Auto-Pay ({'overload': 1})
     reached: object = None    # repeats.Reached: a carta vem do cemiterio ou do topo da biblioteca
 
     @property
@@ -750,7 +751,7 @@ class Brain:
             if info.attach_goad:
                 target = self.goad_target(view)
                 return self.goad_value(view, target, info.attach_power) if target is not None else NEG
-            if info.attach_lock:
+            if info.attach_lock or info.attach_steal:
                 from .cards import Filter
                 options = [perm for perm in legal_targets(view, Filter(types=('creature',)), view.me) if perm.seat != view.me]
                 if not options:

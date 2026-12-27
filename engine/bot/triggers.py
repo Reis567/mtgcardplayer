@@ -37,7 +37,7 @@ from engine.assist import triggers as T
 from engine.assist.reader import front_types, lines as oracle_lines
 
 from . import cards as C
-from . import families, motors, phrases, repeats
+from . import common, families, motors, phrases, repeats
 from . import seats as S
 from .view import bot_state
 
@@ -57,10 +57,13 @@ ATTACKS_ALONE = 'attacks_alone'            # "whenever a creature you control at
 ATTACKS_MANY = 'attacks_many'              # "whenever you attack with two or more creatures" (Trigger.nth = quantas)
 ATTACKS_SELF_MANY = 'attacks_self_many'    # "whenever ~ and at least two other creatures attack"
 TAPPED_SELF = 'tapped_self'                # "whenever ~ becomes tapped" (terreno fica de fora: o Auto-Pay ja cobra)
+BLOCKED = 'blocked'                        # "whenever ~ becomes blocked"
+BLOCKS = 'blocks'                          # "whenever ~ blocks"
+UNTAPPED = 'untapped'                      # "whenever ~ becomes untapped"
 CURSED = 'cursed'                          # "whenever enchanted player is attacked"
 TAPPED = 'tapped'                          # "whenever a Dwarf you control becomes tapped"
 _OWN_EVENTS = (COMBAT_DAMAGE, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, DEALT_DAMAGE, ATTACKS_ALONE, ATTACKS_MANY, ATTACKS_SELF_MANY,
-               TAPPED_SELF, TAPPED, CURSED)
+               TAPPED_SELF, TAPPED, CURSED, BLOCKED, BLOCKS, UNTAPPED)
 _OWN_RULES = (
     (re.compile(r'^Whenever ~ deals (?:combat )?damage to (?:a player|an opponent), '), COMBAT_DAMAGE, False),
     (re.compile(r'^Whenever a creature you control deals combat damage to (?:a player|an opponent), '),
@@ -75,6 +78,10 @@ _OWN_RULES = (
     (re.compile(r'^Whenever a creature you control attacks alone, '), ATTACKS_ALONE, False),
     (re.compile(r'^Whenever ~ attacks (?:an opponent|a player), '), T.ATTACKS_SELF, False),
     (re.compile(r'^Whenever ~ becomes tapped, '), TAPPED_SELF, False),
+    (re.compile(r'^Whenever ~ becomes blocked, '), BLOCKED, True),
+    (re.compile(r'^Whenever ~ blocks, '), BLOCKS, True),
+    (re.compile(r'^Whenever ~ blocks or becomes blocked, '), BLOCKED + BLOCKS, True),
+    (re.compile(r'^Whenever ~ becomes untapped, '), UNTAPPED, False),
     (re.compile(r'^Whenever an? (?!creature an opponent)[^,]+? you control becomes tapped, '), TAPPED, False),
     (re.compile(r'^Whenever you attack with (?P<n>two|three|four|five) or more creatures, '), ATTACKS_MANY, True),
     (re.compile(r'^Whenever ~ and at least (?P<n>two) other creatures attack, '), ATTACKS_SELF_MANY, False),
@@ -86,7 +93,7 @@ _KNOWN_EVENTS = frozenset([
     T.ATTACHED_DIES, T.DIES_SELF, T.DIES, T.LEAVES_SELF, T.GRAVE_SELF, T.GAIN_LIFE, T.LOSE_LIFE, T.DISCARD, T.COUNTERS_SELF, T.COUNTERS,
     T.SACRIFICE, T.LEAVES, T.GRAVE, T.CREATED, T.HIT_SELF, T.HIT_ATTACHED, T.HIT, T.HIT_ME])
 # "put a +1/+1 counter on it": nestes acontecimentos "it" e a propria permanente...
-_IT_SELF = frozenset([T.ENTERS_SELF, T.ATTACKS_SELF, T.PHASE, T.GAIN_LIFE, T.DRAW, T.COUNTERS_SELF, T.HIT_SELF, COMBAT_DAMAGE, DEALT_DAMAGE, ATTACKS_SELF_MANY, TAPPED_SELF])
+_IT_SELF = frozenset([T.ENTERS_SELF, T.ATTACKS_SELF, T.PHASE, T.GAIN_LIFE, T.DRAW, T.COUNTERS_SELF, T.HIT_SELF, COMBAT_DAMAGE, DEALT_DAMAGE, ATTACKS_SELF_MANY, TAPPED_SELF, BLOCKED, BLOCKS, BLOCKED + BLOCKS, UNTAPPED])
 # ...e nestes e a carta do acontecimento (a que entrou, a que atacou, a que causou o dano)
 _IT_SUBJECT = frozenset([T.ENTERS, T.ATTACKS, T.CREATED, T.COUNTERS, T.HIT, T.ATTACHED_ATTACKS, T.HIT_ATTACHED, COMBAT_DAMAGE_ANY, COMBAT_DAMAGE_HOST, ATTACKS_ALONE, TAPPED])
 _PLAIN_ETB = re.compile(r'^When ~ enters(?: the battlefield)?, ')
@@ -384,8 +391,8 @@ class Watch:
             self.life[seat] = life
         self.draws = {player_id: total for player_id, total in GameAction.objects.filter(
             game_id=self.game_id, action_type='draw').values_list('player_id').annotate(total=Count('id'))}
-        table = Game.objects.filter(id=self.game_id).values_list('table_state', flat=True).first() or {}
-        links = table.get('attach')
+        table, self.turn = Game.objects.filter(id=self.game_id).values_list('table_state', 'turn_number').first() or ({}, None)
+        links = (table or {}).get('attach')
         self.attach = dict(links) if isinstance(links, dict) else {}
 
     def diff(self):
@@ -395,6 +402,7 @@ class Watch:
         old_field, old_life, old_draws, old_attach = self.field, self.life, self.draws, self.attach
         sacked, self.sacked = self.sacked, set()
         dropped, self.dropped = self.dropped, []
+        turn = self.turn                  # o que aconteceu desde o retrato e do turno dele
         self.take()
         events = []
         new_ids = [key for key in self.field if key not in old_field]
@@ -462,6 +470,8 @@ class Watch:
                 for key, now, old in grown}
         more = {key: kinds for key, kinds in more.items() if kinds}
         turned = [key for key, row in self.field.items() if row['is_tapped'] and key in old_field and not old_field[key]['is_tapped']]
+        events.extend({'kind': UNTAPPED, 'seat': self.seat_of.get(row['controller_id']), 'id': key, 'name': ''} for key, row in self.field.items()
+                      if not row['is_tapped'] and key in old_field and old_field[key]['is_tapped'])
         if turned:
             for obj in GameObject.objects.filter(game_id=self.game_id, id__in=turned).select_related('card', 'controller'):
                 info = board.face(obj)
@@ -474,6 +484,7 @@ class Watch:
                     # Quem pos: a mesa nao guarda; marcador que ajuda quase sempre e de quem controla, o que atrapalha nao conta
                     events.append({'kind': 'counter', 'seat': seat, 'id': str(obj.id), 'name': info['name'], 'thing': board.thing(obj, info),
                                    'counter': kind, 'count': min(amount, MAX_PER_TRIGGER), 'amount': amount, 'by': None if kind.startswith('-') else seat})
+        common.note(self.game_id, turn, events)
         return events
 
 
@@ -549,10 +560,45 @@ def flush(game_id, events=(), rng=None, inner=False, cast_ids=()):
         return 0
 
 
+def clash(game_id, attackers, assign, inner=False):
+    """Depois dos bloqueios: "whenever ~ becomes blocked" e "whenever ~ blocks" das criaturas dos bots. Mexe em `attackers` e `assign`."""
+    if not assign:
+        return
+    try:
+        _clash(game_id, attackers, assign, inner)
+    except Exception:
+        log.exception('gatilhos: falha nos bloqueios da partida %s', game_id)
+
+
+def _clash(game_id, attackers, assign, inner):
+    from game.models import Game, GameObject
+    from .fight import unit_of
+    from .view import read_table
+    by_id = {unit.id: (unit, BLOCKED) for unit in attackers if assign.get(unit.id)}
+    by_id.update({unit.id: (unit, BLOCKS) for group in assign.values() for unit in group})
+    loud = {str(item) for item, text in GameObject.objects.filter(game_id=game_id, id__in=list(by_id)).values_list('id', 'card__oracle_text')
+            if text and re.search(r'^Whenever [^,\n]+ (?:blocks|becomes blocked|blocks or becomes blocked), ', text, re.M)}
+    events = [{'kind': kind, 'seat': unit.seat, 'id': key, 'name': unit.name} for key, (unit, kind) in by_id.items() if key in loud]
+    if not events or not flush(game_id, events, inner=inner):
+        return
+    view = read_table(Game.objects.get(id=game_id))
+
+    def again(unit):
+        perm = view.perm(unit.id)
+        if perm is None or not view.seats[unit.seat].is_bot:
+            return None if perm is None else unit
+        return unit_of(perm)
+    attackers[:] = [unit for unit in map(again, attackers) if unit is not None]
+    for key in list(assign):
+        assign[key] = [unit for unit in map(again, assign[key]) if unit is not None]
+
+
 def cast_now(game_id, event):
     """Resolve so os gatilhos de uma magica que o humano acabou de conjurar, sem olhar o que mais mudou na mesa
     (a carta que "entrou" ainda pode ser anulada): o resto e do flush que vem depois."""
     try:
+        watch = _open().get(str(game_id))
+        common.note(game_id, watch.turn if watch is not None else None, [event])
         return resolve(str(game_id), [event], inner=True)
     except Exception:
         log.exception('gatilhos: falha na partida %s', game_id)
@@ -560,11 +606,13 @@ def cast_now(game_id, event):
 
 
 def _flush(key, pending, rng, inner, cast_ids):
+    given = list(pending)
     watch = _open().get(key)
     if watch is None:
         watch = Watch(key)          # ninguem abriu retrato: valem so os avisados (e o que eles encadearem)
     else:
         pending = watch.diff() + pending
+    common.note(key, watch.turn, given)
     total = 0
     for event in [event for event in pending if event['kind'] == T.PHASE and event.get('phase') in ('upkeep', 'end')]:
         extra = phase_duties(key, event, rng, inner)
@@ -621,6 +669,10 @@ def _own_match(trigger, event, perm):
         return many >= trigger.nth and (trigger.event == ATTACKS_MANY or str(event.get('id')) == perm['id'])
     if trigger.event == CURSED:
         return kind == 'attacks' and event.get('defender') is not None and perm.get('cursed') == str(event.get('defender'))
+    if trigger.event in (BLOCKED, BLOCKS, BLOCKED + BLOCKS):
+        return kind in (BLOCKED, BLOCKS) and kind in trigger.event and str(event.get('id')) == perm['id']
+    if trigger.event == UNTAPPED:
+        return kind == UNTAPPED and str(event.get('id')) == perm['id']
     if trigger.event == TAPPED_SELF:
         return kind == TAPPED and str(event.get('id')) == perm['id']
     if trigger.event == TAPPED:
@@ -638,7 +690,7 @@ def matches(ready, event, perm):
     trigger = ready.trigger
     if trigger.event in _OWN_EVENTS:
         return _own_match(trigger, event, perm)
-    if event['kind'] in (COMBAT_DAMAGE, DEALT_DAMAGE, TAPPED):
+    if event['kind'] in (COMBAT_DAMAGE, DEALT_DAMAGE, TAPPED, UNTAPPED, BLOCKED, BLOCKS):
         return False
     return T.match(trigger, event, perm)
 
@@ -671,6 +723,8 @@ def reason(trigger, event, perm, nick_of):
         return 'dano de combate em %s' % nick_of(event.get('defender'))
     if kind == DEALT_DAMAGE:
         return 'recebeu dano'
+    if kind in (BLOCKED, BLOCKS, UNTAPPED):
+        return {BLOCKED: 'foi bloqueada', BLOCKS: 'bloqueou', UNTAPPED: 'desvirou'}[kind]
     if kind == TAPPED:
         return 'virou' if is_self else '%s virou' % name
     if kind == 'hit':

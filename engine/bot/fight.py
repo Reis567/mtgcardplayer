@@ -200,6 +200,11 @@ def commander_loss(game_id, seat):
     return name, int(worst[1])
 
 
+def commander_would_kill(outcome, taken):
+    """Este golpe fecha 21 de dano de um mesmo comandante?"""
+    return any(int((taken or {}).get(key, 0) or 0) + amount >= 21 for key, amount in outcome.commander_damage.items())
+
+
 RULE_LOSS = {
     'commander': 'recebeu 21 de dano de um comandante',
     'poison': 'chegou a 10 marcadores de veneno',
@@ -372,6 +377,7 @@ def bot_attacks(turn, view, target, attackers):
         brain = brain_for(target.level, turn.rng)
         assign = legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units, blockers)
         motors.ninjutsu(turn.game.id, turn.seat, units, assign, turn.brain)
+        triggers.clash(turn.game.id, units, assign)
         instant.combat_trick(turn.game.id, turn.seat, units, assign, True, target.life, target.commander_damage)
         instant.combat_trick(turn.game.id, target.seat, units, assign, False, target.life, target.commander_damage)
         settle(turn.game.id, actor, turn.seat, target.seat, units, assign)
@@ -441,6 +447,7 @@ def human_blocks(consumer, game, game_player, data):
     refused, found = read_blocks(game, game_player, data)
     if refused:
         return refused
+    from . import triggers
     combat, view, attackers, assign, adjusted = found
     seat = game_player.seat_position
     attacker_gp = game.players.select_related('player').filter(seat_position=combat['attacker_seat']).first()
@@ -453,6 +460,7 @@ def human_blocks(consumer, game, game_player, data):
     level = bot_state(game.table_state)['seats'].get(str(combat['attacker_seat']), {}).get('level') or attacker_gp.player.bot_level or 'medio'
     if motors.ninjutsu(game.id, combat['attacker_seat'], attackers, assign, brain_for(level), inner=True):
         view = read_table(type(game).objects.get(id=game.id))
+    triggers.clash(game.id, attackers, assign, inner=True)
     instant.combat_trick(game.id, combat['attacker_seat'], attackers, assign, True, me.life, me.commander_damage, inner=True)
     summary = settle(game.id, mover, combat['attacker_seat'], seat, attackers, assign, inner=True, adjusted=adjusted)
     return {'success': True, 'combat': summary['id']}
@@ -556,6 +564,8 @@ def human_attacks(consumer, game, game_player, data):
     brain = brain_for(target.level)
     dummy = bot_state(game.table_state)['seats'].get(str(target_seat), {}).get('dummy')     # TREINO: o boneco nao bloqueia
     assign = {} if dummy else legal(brain.choose_blocks(units, blockers, target.life, target.commander_damage), units, blockers)
+    from . import triggers
+    triggers.clash(game.id, units, assign, inner=True)
     instant.combat_trick(game.id, target_seat, units, assign, False, target.life, target.commander_damage, inner=True)
     mover = Actor(game.id, target.gp)
     adjusted = any(getattr(unit, 'adjusted', False) for unit in units + blockers)

@@ -18,6 +18,7 @@ from . import cards as C
 from . import gadgets
 from . import phrases as P
 from . import motors
+from . import common
 from . import plunder
 from . import repeats
 from . import seats as S
@@ -343,6 +344,8 @@ def follow(sentence, effects):
     last = effects[-1] if effects else None
     if last is None or last.cost:
         return False
+    if common.follow(sentence, effects):
+        return True
     if last.kind == 'refresh':
         return repeats.follow(sentence, last)
     if last.kind in ('wipe', 'cull'):
@@ -1086,7 +1089,7 @@ def _owner(perm):
 
 
 # ==================================================================== aplicacao
-class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder):
+class Families(gadgets.Gadgets, repeats.Repeats, motors.Motors, plunder.Plunder, common.Common):
     """Aplicadores (mistura de deeds.Deeds, que e mistura de effects.Applier)."""
     hit = ()               # as permanentes que a ultima limpeza tirou, como estavam
 
@@ -1951,6 +1954,8 @@ def value(brain, view, effect, spell=True):
         found = motors.value(brain, view, effect)
     if found is None:
         found = plunder.value(brain, view, effect, spell)
+    if found is None:
+        found = common.value(brain, view, effect, spell)
     if found is not None:
         return found
     if effect.need and not need_met(view, effect.need) and kind in _OWN:
