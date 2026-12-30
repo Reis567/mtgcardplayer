@@ -42,6 +42,7 @@ class Context:
     choices: dict = field(default_factory=dict)    # id da carta -> tipo ou cor escolhida ao entrar
     titles: dict = field(default_factory=dict)     # 'monarch' / 'initiative' -> assento
     effects: dict = field(default_factory=dict)    # ALTERAR: id -> efeitos postos a mao que valem agora (engine/efeitos.py)
+    blessed: frozenset = frozenset()               # assentos com a bencao da cidade marcada na mesa
     manual: dict = field(default_factory=dict)     # id -> {'p','t','turn'} ajuste a mao do jogador
 
 
@@ -63,6 +64,7 @@ def context(table_state, turn, active, **extra):
                **{str(key): value for key, value in asdict(table.get('pt_choice')).items() if isinstance(value, str)}}
     return Context(
         turn=turn, active=active, effects=F.active_rows(table, turn, active), start_life=20 if table.get('match') else START_LIFE, manual=manual, choices=choices, titles=asdict(table.get('titles')),
+        blessed=frozenset(int(seat) for seat, saved in asdict(asdict(table.get('mesa')).get('status')).items() if str(seat).isdigit() and asdict(saved).get('bencao')),
         temp={int(seat): saved['temp'] for seat, saved in seats.items() if str(seat).isdigit() and isinstance(saved, dict)
               and isinstance(saved.get('temp'), dict) and saved['temp'].get('turn') == turn},
         pump={str(key): value for key, value in asdict(bot.get('pump')).items()
@@ -326,7 +328,7 @@ class Table:
             return any(owners.count(other) >= item[1] for other in set(owners))
         if kind == 'blessing':
             # Com dez permanentes a bencao vem; antes disso, so quem joga sabe se ja a teve
-            if sum(1 for perm in self.perms if perm.seat == seat) >= 10:
+            if sum(1 for perm in self.perms if perm.seat == seat) >= 10 or seat in self.ctx.blessed:
                 return True
             raise _Unknown('a bênção da cidade')
         raise _Unknown(kind)

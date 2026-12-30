@@ -257,6 +257,17 @@ def static_sections():
                     'Marcador de atordoamento é gasto no lugar de desvirar. O de finalidade manda para o exílio em vez do cemitério. O de escudo pergunta antes.',
                     'Saga, planeswalker, batalha, Sala e Caso abrem numa aba própria. A Saga anda um capítulo no começo de cada turno seu e avisa quando é o último.',
                 )),
+                block('Combate entre pessoas', bullets(
+                    'Quando alguém ataca você, abre o painel de bloqueio. Escolha quem bloqueia e confirme. Quem atacou vê a mesma conta e toca em [[Aplicar o combate]]. Até lá nada muda na mesa.',
+                    'Mudou de ideia? [[Mudar bloqueios]]. Não quer a conta? [[Resolver à mão]]. Se quem atacou não responde, depois de 30 segundos aparece [[Aplicar sem esperar]].',
+                    'Para obrigar a criatura de outro jogador a atacar, abra o menu dela e toque em [[Incitar (tem de atacar)]]. A marca some no seu próximo turno.',
+                )),
+                block('Exílio, turnos e o botão Mesa', bullets(
+                    'Jogar do exílio: no menu da carta, abra [[Exílio e tempo]], escolha quem pode jogar e até quando. Ela aparece no alto da mesa de quem pode jogar, com o botão Jogar.',
+                    'Turno extra: [[Mesa]], Turnos e etapas, escolha a pessoa e toque no mais. Ele vem logo depois do turno atual.',
+                    'Votação: [[Mesa]], Votação. No voto secreto, os votos só aparecem quando a votação termina.',
+                    'Maldição em jogador: no menu da carta, Prender em um jogador. O nome dela aparece junto da pessoa.',
+                )),
                 block('Fichas, dados e anotações', bullets(
                     '[[Criar Token...]] (clique direito num espaço vazio do seu campo) tem fichas prontas, como Treasure, Food e Clue, '
                     'busca das fichas oficiais pelo nome em inglês e ficha livre. Dá para criar várias e já viradas.',

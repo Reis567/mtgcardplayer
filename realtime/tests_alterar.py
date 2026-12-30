@@ -241,3 +241,24 @@ class PermanentTests(AlterarBase):
         self.good('card_doors', case, solved=True)
         self.assertEqual(self.state(self.b)['doors'], {str(room.id): {'d': [0]}, str(case.id): {'s': 1}})
         self.assertFalse(self.do('card_doors', self.bear, doors=[0])['success'])
+
+
+class TogetherTests(AlterarBase):
+    """Com as outras frentes: fora de fase a carta nao esquece o que tem, e o combate entre pessoas ve a mudanca."""
+
+    def test_fora_de_fase_guarda_efeito_copia_e_marcador(self):
+        self.good('card_copy', self.elf, source=str(self.foe.id), until='always')
+        self.good('card_effect', self.elf, p=2, t=2, until='always')
+        self.good('card_counters', self.elf, counter='+1/+1', delta=1)
+        self.assertTrue(self.act(self.a, 'fase_sair', {'object_ids': [str(self.elf.id)]})['success'])
+        self.assertEqual(self.again(self.elf).zone, 'phased')
+        self.turn()
+        self.assertEqual(self.state(self.a)['copies'], {str(self.elf.id): 'Elfo'})
+        self.turn()
+        self.assertEqual((self.again(self.elf).zone, self.size(self.elf)), ('battlefield', (6, 6)))
+
+    def test_etapa_de_desvirar_pulada_nao_gasta_atordoamento(self):
+        GameObject.objects.filter(id=self.foe.id).update(is_tapped=True, counters={'stun': 1})
+        self.assertTrue(self.act(self.a, 'turno_pular', {'seat': self.b.seat_position, 'what': 'untap'})['success'])
+        self.turn()
+        self.assertEqual((self.again(self.foe).is_tapped, self.again(self.foe).counters), (True, {'stun': 1}))

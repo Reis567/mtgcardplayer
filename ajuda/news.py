@@ -15,7 +15,14 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
-    ('2026-12-30', 'Alterar qualquer carta, bot que espera resposta e cube draft', (
+    ('2026-12-30', 'Alterar cartas, combate entre pessoas, exílio e o botão Mesa', (
+        (NOVO, 'Combate entre pessoas: quem é atacado escolhe os bloqueios, os dois conferem a mesma conta e só então a vida muda. Dá tempo de usar truque, e a conta se refaz. Funciona também na mesa com bots.', ''),
+        (NOVO, 'Atacar planeswalker e batalha, e incitar criatura de outro jogador: ela ganha um selo até o seu próximo turno.', ''),
+        (NOVO, 'Botão [[Mesa]]: turno extra, pular etapa, votação, emblemas, masmorras, o Anel, bênção da cidade e velocidade, tudo num lugar só.', ''),
+        (NOVO, 'Exílio e tempo: marque uma carta exilada para jogar depois ou suspenda com marcadores que saem sozinhos. O que foi exilado ou emprestado por um tempo volta sozinho.', ''),
+        (NOVO, 'Sair de fase: a carta some com o que está preso nela e volta sozinha, com os mesmos marcadores.', ''),
+        (NOVO, 'Biblioteca: exile ou revele do topo, faça cascata, descubra ou revele até achar um tipo de carta.', ''),
+        (MELHOR, 'Passou o turno com cartas demais? A mesa pergunta o que descartar e lembra de quem não tem limite. E dá para editar uma ficha criada e corrigir a taxa do comandante.', ''),
         (NOVO, 'Alterar: em qualquer carta sua no campo, toque de +1/+0 a -3/-3, dano marcado, dobrar e trocar poder com resistência. Vale para uma, para as selecionadas ou para o time inteiro, até quando você disser, e cada efeito sai separado.', ''),
         (NOVO, 'Dar ou tirar habilidades, virar criatura, mudar tipo e cor, virar cópia de outra carta. Entra na conta do combate.', ''),
         (NOVO, 'Marcadores de carga, escudo, óleo, tempo e o que mais você escrever, vários de uma vez, com dobrar e passar para outra carta. O atordoamento segura a carta virada, e o escudo pergunta antes do cemitério.', ''),

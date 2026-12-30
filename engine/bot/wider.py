@@ -664,6 +664,15 @@ def crown_ring(table, state):
             perm.keywords = frozenset(perm.keywords) | {'skulk'}
 
 
+def crown_people(table, table_state):
+    """MESA: o portador do Anel de uma pessoa (table_state['mesa']['status']) vale o mesmo."""
+    status = ((table_state or {}).get('mesa') or {}).get('status') or {}
+    for seat, saved in status.items():
+        perm = table.perm((saved.get('anel') or {}).get('portador')) if isinstance(saved, dict) and (saved.get('anel') or {}).get('portador') else None
+        if perm is not None and str(perm.seat) == str(seat):
+            perm.keywords = frozenset(perm.keywords) | {'skulk'}
+
+
 def extra_faces(state, titles, bots):
     """Gatilhos que nao sao de permanente nenhuma: o Anel (nivel 2 e 4) e a iniciativa -> [(perm, info)]."""
     found = []

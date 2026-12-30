@@ -464,20 +464,6 @@ def again(game_id, seat):
     update_table(game_id, change)
 
 
-def next_seat(game, alive):
-    """Na passagem de turno: o assento que tem um turno a mais guardado (tirado da lista), ou None."""
-    waiting = (game.table_state or {}).get('extra_turns')
-    if not waiting:
-        return None
-    from realtime.consumers import update_table
-    seat = waiting[-1]
-
-    def change(table):
-        table['extra_turns'] = list(table.get('extra_turns') or [])[:-1]
-    update_table(game.id, change)
-    return seat if seat in alive else None
-
-
 def take_by_aura(turn, aura_id, target):
     """"You control enchanted creature": muda de dono enquanto a aura durar."""
     turn.actor.ok('move_card', {'object_id': target.id, 'zone': 'battlefield', 'target_seat': turn.seat})
@@ -494,7 +480,7 @@ def give_back(game, state):
         taken = saved.get('taken') if isinstance(saved, dict) else None
         if not taken:
             continue
-        there = {str(item) for item in GameObject.objects.filter(game=game, id__in=list(taken), zone='battlefield').values_list('id', flat=True)}
+        there = {str(item) for item in GameObject.objects.filter(game=game, id__in=list(taken), zone__in=('battlefield', 'phased')).values_list('id', flat=True)}
         gone = {aura: item for aura, item in taken.items() if aura not in there}
         if not gone:
             continue

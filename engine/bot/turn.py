@@ -322,7 +322,7 @@ class Turn:
         first_turn_of_game = self.game.turn_number == 1
         acted = False
         self.keep_tapped()                              # bot-cartas: Mana Vault nao desvira
-        if not (first_turn_of_game and players == 2) and not common.skips_draw(self.view(), self.seat):       # em mesa de dois, quem comeca nao compra
+        if not (first_turn_of_game and players == 2) and not common.skips_draw(self.view(), self.seat) and 'draw' not in self.lost_steps():       # em mesa de dois, quem comeca nao compra
             result = self.actor.act('draw_card', {})
             if not (isinstance(result, dict) and result.get('success')):
                 # Comprar com a biblioteca vazia: eliminado pela regra (nao "concedeu")
@@ -338,6 +338,11 @@ class Turn:
         if drops:
             self.save(extra_land=drops)
         return 'acted' if acted else None
+
+    def lost_steps(self):
+        """MESA: etapas que alguem mandou este bot pular neste turno."""
+        from realtime import mesa
+        return mesa.skipped_now(self.game.table_state, self.game.turn_number)
 
     def keep_tapped(self):
         """bot-cartas: "~ doesn't untap during your untap step": a mesa desvirou tudo, estas voltam a ficar viradas."""
@@ -897,6 +902,9 @@ class Turn:
 
     # ---- combate
     def stage_combat(self):
+        if 'combat' in self.lost_steps():
+            self.save(stage='main2')
+            return None
         triggers.phase(self, 'combat_begin')            # CEREBRO: "at the beginning of combat on your turn"
         view = self.view()
         choice = self.brain.choose_attacks(self.spare_pieces(view))

@@ -1308,6 +1308,11 @@ from game import duelo   # noqa: E402
 GAME_ACTIONS = GAME_ACTIONS | frozenset(duelo.ACTIONS)
 UNDOABLE.update(duelo.UNDO)
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | (frozenset(duelo.UNDO) - {'duel_goad'})
+# MESA: fase, turnos, exilio com prazo, topo da biblioteca, emblemas, masmorra, votacao... (realtime/mesa.py e exilio.py)
+from . import mesa   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | mesa.ACTIONS
+UNDOABLE.update(mesa.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(mesa.UNDO)
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -1445,7 +1450,7 @@ def state_for_seat(state, seat):
             'front_face': None,
         } for card in zones['hand']]
         zones_data[zone_seat] = {**zones, 'hand': hidden_hand}
-    return assistentes_for_seat({**state, 'zones_data': zones_data}, seat)   # ASSISTENTES: lembretes so de quem recebe
+    return assistentes_for_seat(mesa.for_seat({**state, 'zones_data': zones_data}, seat), seat)   # ASSISTENTES: lembretes so de quem recebe
 
 
 # Sala de espera: quem esta com a pagina aberta. Uma queda de conexao (trocar de aba no
@@ -2110,6 +2115,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             on_field = set().union(*field_ids.values()) if field_ids else set()
             saved_links = table_now.get('attach') or {}
             saved_notes = table_now.get('notes') or {}
+            shown_field = on_field
+            on_field = on_field | mesa.kept_ids(table_now)   # MESA: fora de fase, a carta nao perde anexo nem anotacao
             attachments = {child: host for child, host in saved_links.items() if child in on_field and host in on_field}
             notes = {card_id: text for card_id, text in saved_notes.items() if card_id in on_field}
             # AUTOPAY: a cor escolhida tambem so vale enquanto a carta esta no campo (ao voltar, escolhe-se de novo)
@@ -2126,6 +2133,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                         if table.get(name):
                             table[name] = {c: v for c, v in _as_dict(table[name]).items() if c in on_field}
                 update_table(game.id, prune)
+            on_field = shown_field
+            attachments = {c: h for c, h in attachments.items() if c in on_field and h in on_field}
             # PENDENCIAS: arte de ficha que ja nao existe sai do que e guardado
             saved_art = table_now.get('token_art') or {}
             if saved_art:
@@ -2211,6 +2220,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **hideaway_state(game, table_now, objects),  # HIDEAWAY
                 **people_state(game, table_now, players),  # GENTE
                 **duelo.table_state(game, table_now, players),  # DUELO
+                **mesa.state(game, table_now, players, objects, cards, seat_of, on_field),  # MESA
                 'revanche': rematch_state(game),  # FIM
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
@@ -2284,6 +2294,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 self._assistentes_after(action, data, result, assist_held)   # ASSISTENTES
                 if isinstance(result, dict) and result.get('success'):
                     self._hideaway_after()   # HIDEAWAY
+                    mesa.after(self.game_id, self.seat, action, data, result)   # MESA
                 done = isinstance(result, dict) and result.get('success')
                 if done and (action in UNDO_BARRIERS or result.get('barrier')):   # MAGICA: resolver embaralhando a biblioteca
                     _undo.pop(game_key, None)
@@ -2385,6 +2396,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             assistentes_after_undo(game, current)   # ASSISTENTES: lembrete ja fechado continua fechado
             pedidos.after_undo(game, current)   # PEDIDOS: pedido ja respondido continua respondido
             duelo.after_undo(game, current)   # DUELO: o bloqueio ja proposto continua proposto
+            mesa.after_undo(game, current)   # MESA: voto e limite de mao de cada um ficam
             # BOT: pausa, ritmo e "comecar" tambem ficam como estao agora
             bot_now = current.get('bot') if isinstance(current.get('bot'), dict) else None
             bot_old = (game.table_state or {}).get('bot')
@@ -2465,6 +2477,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return alterar.handle(self, action, data, game, game_player)
             if action in duelo.ACTIONS:   # DUELO
                 return duelo.act(self, action, data, game, game_player)
+            if action in mesa.ACTIONS:   # MESA
+                return mesa.handle(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from game import gente
@@ -2833,8 +2847,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if current_idx == len(phases) - 1:
                     return self._advance_turn(game, game_player)
 
-                game.current_phase = phases[current_idx + 1]
+                game.current_phase = phases[mesa.phase_after(game, phases, current_idx)]   # MESA: etapa pulada
                 save_game(game)
+                if game.current_phase in ('end', 'cleanup'):
+                    mesa.turn_ends(game)
 
                 GameAction.objects.create(
                     game=game,
@@ -3771,6 +3787,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 old_phase = game.current_phase
                 game.current_phase = target_phase
                 save_game(game)
+                if target_phase in ('end', 'cleanup'):
+                    mesa.turn_ends(game)   # MESA: o que volta na etapa final
 
                 GameAction.objects.create(
                     game=game,
@@ -4125,23 +4143,19 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         if not alive_players:
             return {'success': False, 'error': 'No alive players'}
 
-        # O proximo vivo depois do assento da vez. Vale tambem quando quem estava na vez acabou de
-        # sair (desistiu ou foi eliminado no proprio turno): antes, nesse caso, um jogador era pulado.
-        later = [p for p in alive_players if p.seat_position > game.active_player_seat]
-        active = later[0] if later else alive_players[0]
-        if (game.table_state or {}).get('extra_turns'):      # um bot ganhou um turno a mais (engine/bot/common.py)
-            from engine.bot.common import next_seat
-            seat = next_seat(game, {p.seat_position for p in alive_players})
-            active = next((p for p in alive_players if p.seat_position == seat), active)
+        mesa.turn_ends(game)   # MESA: quem pulou a etapa final na tela recebe agora o que voltava nela
+        # O proximo vivo depois do assento da vez (vale tambem quando quem estava na vez acabou de sair),
+        # com os turnos extras e os pulados (realtime/mesa.py)
+        active = mesa.next_active(game, alive_players)
 
         replay_frame(game, 'turn')   # REPLAY: a mesa no fim do turno, antes de qualquer mudanca
         old_seat = game.active_player_seat
-        stays = alterar.stay_tapped(game, active.seat_position, game.turn_number, old_seat)   # ALTERAR
         game.active_player_seat = active.seat_position
         game.turn_number += 1
         game.current_phase = 'untap'
         save_game(game)
         clock_turn_change(game.id, old_seat)
+        lost = mesa.turn_began(game, active, old_seat, game.turn_number - 1)   # MESA: volta de fase antes de desvirar
         # PENDENCIAS: as setas valem para o turno em que foram desenhadas
         steady = {'turn': game.turn_number, 'ids': steady_ids(game, active)}
 
@@ -4160,13 +4174,15 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         except Exception:
             log.exception('partida %s: falha ao conferir as auras que seguram virado', game.id)
             held = []
-        held = list(dict.fromkeys([*held, *stays]))   # ALTERAR: atordoamento e "nao desvira"
-        GameObject.objects.filter(
-            game=game,
-            controller=active,
-            zone='battlefield',
-            is_tapped=True
-        ).exclude(id__in=held).update(is_tapped=False)
+        if 'untap' not in lost:
+            # ALTERAR: atordoamento (gasto agora) e "nao desvira"
+            held = list(dict.fromkeys([*held, *alterar.stay_tapped(game, active.seat_position, game.turn_number - 1, old_seat)]))
+            GameObject.objects.filter(
+                game=game,
+                controller=active,
+                zone='battlefield',
+                is_tapped=True
+            ).exclude(id__in=held).update(is_tapped=False)
 
         GameAction.objects.create(
             game=game,
@@ -4180,7 +4196,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         alterar.turned(game, active)   # ALTERAR: prazos e capitulos
         # CONFORTO: quem pediu compra automatica recebe a carta do turno aqui, na mesma
         # transacao do passar de turno (duas abas ou um reenvio nao compram duas vezes)
-        self._conforto_turn_start(game, active)
+        if 'draw' not in lost:
+            self._conforto_turn_start(game, active)
         self._autopay_turn_start(game)   # AUTOPAY: a mana que sobrou na reserva nao passa de turno
         if game.kind == 'solo':   # TREINO: turno para onde da para voltar
             from treino.tables import mark_turn

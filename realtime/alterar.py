@@ -53,10 +53,10 @@ def _no(text):
     return {'success': False, 'error': text}
 
 
-def ids_on_field(game):
+def ids_on_field(game, phased=False):
     from game.models import GameObject
     return {str(key): seat for key, seat in GameObject.objects.filter(
-        game=game, zone='battlefield').values_list('id', 'controller__seat_position')}
+        game=game, zone__in=('battlefield', 'phased') if phased else ('battlefield',)).values_list('id', 'controller__seat_position')}
 
 
 # ---------------------------------------------------------------- acoes
@@ -548,13 +548,13 @@ def turned(game, active):
     from game.models import GameObject
     try:
         table = type(game).objects.filter(id=game.id).values_list('table_state', flat=True).first() or {}
-        where = ids_on_field(game)
+        where = ids_on_field(game, phased=True)      # fora de fase, a carta nao perde o que tem
         if table.get(F.KEY):
             mine = {key for key, seat in where.items() if seat == active.seat_position}
             _c().update_table(game.id, lambda now: F.prune(now, game.turn_number, active.seat_position, set(where), mine))
         over = [key for key, item in _dict(table.get('copias')).items()
                 if not F.alive(_dict(item), game.turn_number, active.seat_position, set(where))]
-        for obj in GameObject.objects.filter(game=game, id__in=over, zone='battlefield').select_related('card'):
+        for obj in GameObject.objects.filter(game=game, id__in=over, zone__in=('battlefield', 'phased')).select_related('card'):
             uncopy(game, obj)
         if _by_hand(game, active.seat_position):
             _sagas(game, active)
