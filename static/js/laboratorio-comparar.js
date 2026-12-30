@@ -50,7 +50,7 @@
         var pace = data.pace[mode + '-' + value('level')] || data.fallback[mode], minutes = total * pace / 60;
         $('cpGo').disabled = many < 2;
         $('cpGo').lastElementChild.textContent = many < 2 ? 'Comparar' : many === 2 ? 'Comparar os dois' : 'Comparar os ' + many;
-        $('cpTime').textContent = many < 2 ? 'Escolha pelo menos mais um deck.' : (how === 'iguais' ? data.iguais[size] + ' mesas iguais para cada um' : total + ' partidas') + ', ' + spell(minutes) + '. ' + (size ? '' : 'Só diferença grande aparece com tão poucas. ') + (data.people ? 'Tem mais gente na fila, então pode demorar mais.' : 'Pode fechar a página: o resultado fica guardado.');
+        $('cpTime').textContent = many < 2 ? 'Escolha pelo menos mais um deck.' : (form.querySelector('[name="every"]').checked ? '' : 'Até ') + (how === 'iguais' ? data.iguais[size] + ' mesas iguais para cada um' : total + ' partidas') + ', ' + spell(minutes) + '. ' + (size ? '' : 'Só diferença grande aparece com tão poucas. ') + (data.people ? 'Tem mais gente na fila, então pode demorar mais.' : 'Pode fechar a página: o resultado fica guardado.');
     }
 
     form.addEventListener('change', function (event) {

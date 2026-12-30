@@ -16,6 +16,8 @@
         <div class="lb-actions">
             <form method="post" action="{% url 'lab_action' x.id 'parar' %}" data-when="open"{% if not x.is_open %} hidden{% endif %}>{% csrf_token %}<button class="btn btn-ghost">{% icon 'pause' %} Parar</button></form>
             {% if x.status == 'cancelled' or x.status == 'failed' %}<form method="post" action="{% url 'lab_action' x.id 'continuar' %}">{% csrf_token %}<button class="btn btn-primary">{% icon 'play' %} Continuar</button></form>{% endif %}
+            <form method="post" action="{% url 'lab_action' x.id 'todas' %}" data-when="open"{% if not p.stoppable %} hidden{% endif %}>{% csrf_token %}<button class="btn btn-ghost" title="Não parar antes, mesmo com o resultado claro">{% icon 'fast-forward' %} Jogar todas</button></form>
+            {% if can_finish %}<form method="post" action="{% url 'lab_action' x.id 'todas' %}">{% csrf_token %}<button class="btn btn-primary" id="labFinish">{% icon 'play' %} Jogar as que faltam</button></form>{% endif %}
             {% if can_extend %}<form method="post" action="{% url 'lab_action' x.id 'mais' %}">{% csrf_token %}<button class="btn btn-primary" id="labMore">{% icon 'plus' %} Dobrar as partidas</button></form>{% endif %}
             <form method="post" action="{% url 'lab_action' x.id 'apagar' %}" id="labDelete" data-confirm="As partidas e os números dele somem para todo mundo." data-confirm-title="Apagar este teste?" data-confirm-ok="Apagar" data-confirm-danger="1">{% csrf_token %}<button class="btn btn-ghost">{% icon 'trash' %} Apagar</button></form>
         </div>

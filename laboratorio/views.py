@@ -125,7 +125,7 @@ class NewView(View):
             'groups': [(key, row[0]) for key, row in service.GROUPS.items()], 'spreads': SPREADS, 'olds': olds, 'versions': versions, 'foes': foes, 'before': asked.get('before', ''),
             'what': asked.get('what') or 'lands', 'spread': asked.get('spread') or '2',
             'mode': asked.get('mode') or 'duel', 'level': asked.get('level') or 'bom', 'first': asked.get('first') or 'any',
-            'games': as_number(asked.get('games')) or sizes[1], 'problem': problem, 'worker_alive': jobs.worker_alive(), 'data': data,
+            'games': as_number(asked.get('games')) or sizes[1], 'every': asked.get('every') == '1', 'problem': problem, 'worker_alive': jobs.worker_alive(), 'data': data,
         }, status=status)
 
     def post(self, request, slug):
@@ -146,26 +146,26 @@ class NewView(View):
         decks = {deck.pk: deck for deck in usable_decks()}
         rivals = {deck.pk: deck for deck in store_decks()} if slug == 'prova' else decks
         foes = [rivals[pk] for pk in as_uuids(form.getlist('foes')) if pk in rivals]
-        level, games = form.get('level') or '', as_number(form.get('games'))
+        level, games, every = form.get('level') or '', as_number(form.get('games')), form.get('every') == '1'
         if slug == 'todos':
-            return service.create_matrix(player, foes, level, games)
+            return service.create_matrix(player, foes, level, games, every)
         wanted = as_uuids([form.get('deck') or ''])
         deck = decks.get(wanted[0]) if wanted else None
         if deck is None:
             raise service.LabError('Escolha o deck que vai ser testado.')
         mode, first = form.get('mode') or '', form.get('first') or 'any'
         if slug in ('confronto', 'prova'):
-            return service.create(player, deck, foes, mode, level, games, first)
+            return service.create(player, deck, foes, mode, level, games, first, every)
         common = (player, deck, foes, mode, level, first, games)
         if slug == 'troca':
             options = [as_ids(text) for text in form.getlist('option')]
-            return service.create_swap(*common, as_ids(form.get('out')), options)
+            return service.create_swap(*common, as_ids(form.get('out')), options, every)
         if slug == 'combinacoes':
-            return service.create_combo(*common, as_ids(form.get('out')), as_ids(form.get('into')))
+            return service.create_combo(*common, as_ids(form.get('out')), as_ids(form.get('into')), every)
         if slug == 'dupla':
-            return service.create_pair(*common, as_ids(form.get('pair')), as_ids(form.get('out')))
+            return service.create_pair(*common, as_ids(form.get('pair')), as_ids(form.get('out')), every)
         if slug == 'quantidade':
-            return service.create_amount(*common, form.get('what') or '', form.get('spread') or '')
+            return service.create_amount(*common, form.get('what') or '', form.get('spread') or '', every)
         old = as_uuids([form.get('before') or ''])
         before = Experiment.objects.filter(pk=old[0]).first() if old else None
         kept = _version(form.get('before'))
@@ -178,7 +178,7 @@ class NewView(View):
             entry, name = service.snapshot(decks[old[0]]), decks[old[0]].name
         else:
             raise service.LabError('Escolha a lista antiga.')
-        return service.create_version(player, deck, entry, foes, mode, level, first, games, name)
+        return service.create_version(player, deck, entry, foes, mode, level, first, games, name, every)
 
 
 class CompareView(View):
@@ -210,7 +210,7 @@ class CompareView(View):
                 'people': len({row['x'].owner_id for row in report.queue()['rows']} - {player.id})}
         return render(request, 'laboratorio/compare.html', {
             'player': player, **split(decks, player), 'deck': deck, 'shown': shown, 'chosen': set(chosen), 'data': data, 'problem': problem, 'worker_alive': jobs.worker_alive(),
-            'how': asked.get('how') or '', 'against': asked.get('against') or ('grupo' if rivals.get('grupo', 0) >= 3 or not rivals.get('loja') else 'loja'),
+            'how': asked.get('how') or '', 'every': asked.get('every') == '1', 'against': asked.get('against') or ('grupo' if rivals.get('grupo', 0) >= 3 or not rivals.get('loja') else 'loja'),
             'level': asked.get('level') or 'bom', 'levels': [(key, LEVEL_NAMES[key], LEVEL_NOTES[key]) for key in LEVELS],
         }, status=status)
 
@@ -221,7 +221,7 @@ class CompareView(View):
         wanted = list(dict.fromkeys(as_uuids([form.get('deck') or '', *form.getlist('com')])))
         try:
             made = escolha.create(get_current_player(request), [known[pk] for pk in wanted if pk in known], form.get('how') or '', form.get('against') or 'grupo',
-                                  form.get('level') or '', as_number(form.get('size')), usable)
+                                  form.get('level') or '', as_number(form.get('size')), usable, form.get('every') == '1')
         except service.LabError as error:
             return JsonResponse({'error': str(error)}, status=400) if live else self.page(request, status=400, problem=str(error))
         url = reverse('lab_experiment', args=[made.pk])
@@ -330,7 +330,7 @@ def takes(experiment, player, result):
 
 
 def revision(experiment, context):
-    return '%s-%d-%s' % (experiment.status, context['p']['done'], int(context['p']['idle']))
+    return '%s-%d-%s%s' % (experiment.status, context['p']['done'], int(context['p']['idle']), '-t' if experiment.plan.get('all') else '')
 
 
 class ExperimentView(View):
@@ -338,7 +338,7 @@ class ExperimentView(View):
         player = get_current_player(request)
         experiment = get_object_or_404(Experiment.objects.select_related('owner', 'job', 'baseline', 'deck'), pk=experiment_id)
         context = context_for(experiment, player)
-        context.update(rev=revision(experiment, context), can_extend=service.can_extend(experiment, open_question(experiment, context['r'])),
+        context.update(rev=revision(experiment, context), can_extend=service.can_extend(experiment, open_question(experiment, context['r'])), can_finish=service.can_finish(experiment),
                        usable=experiment.deck_id is not None and usable_decks().filter(pk=experiment.deck_id).exists())
         return render(request, 'laboratorio/experiment.html', context)
 
@@ -366,12 +366,12 @@ class ExperimentLiveView(View):
 
 
 class ExperimentActionView(View):
-    """Parar, continuar, mais partidas, apagar (so o dono) e testar a lista de agora contra a deste teste (qualquer um)."""
+    """Parar, continuar, jogar todas, mais partidas, apagar (so o dono) e testar a lista de agora contra a deste teste (qualquer um)."""
 
     def post(self, request, experiment_id, action):
         player = get_current_player(request)
         experiment = get_object_or_404(Experiment.objects.select_related('owner', 'job', 'deck'), pk=experiment_id)
-        if action not in ('parar', 'continuar', 'mais', 'apagar'):
+        if action not in ('parar', 'continuar', 'mais', 'todas', 'apagar'):
             raise Http404
         try:
             if experiment.owner_id != player.id:
@@ -380,6 +380,8 @@ class ExperimentActionView(View):
                 service.stop(experiment)
             elif action == 'continuar':
                 service.resume(experiment)
+            elif action == 'todas':
+                service.play_all(experiment)
             elif action == 'mais':
                 service.extend(experiment)
             else:

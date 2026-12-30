@@ -87,7 +87,8 @@
                 <p class="lb-note" id="labLevelNote"></p></div>
             <div class="field"><span class="label" id="labGamesLabel">{% if slug == 'confronto' %}Partidas{% elif slug == 'todos' %}Partidas por dupla de decks{% elif slug == 'combinacoes' %}Partidas da triagem{% else %}Partidas com cada lista{% endif %}</span>
                 <div class="seg" role="radiogroup" aria-labelledby="labGamesLabel">{% for size in sizes %}<label><input type="radio" name="games" value="{{ size }}"{% if size == games %} checked{% endif %}><span>{{ size }}</span></label>{% endfor %}</div>
-                <p class="lb-note" id="labGamesNote"></p></div>
+                <p class="lb-note" id="labGamesNote"></p>
+                <label class="lb-every"><input type="checkbox" name="every" value="1"{% if every %} checked{% endif %}><span>Jogar todas<small>Sem marcar, o teste para sozinho quando o resultado já está claro.</small></span></label></div>
         </div>
         <div class="lb-go"><button type="submit" class="btn btn-primary btn-lg">{% icon 'flask' %} Começar o teste</button><p id="labTime"></p></div>
     </form>
