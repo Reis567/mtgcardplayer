@@ -1313,6 +1313,11 @@ from . import mesa   # noqa: E402
 GAME_ACTIONS = GAME_ACTIONS | mesa.ACTIONS
 UNDOABLE.update(mesa.UNDO)
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(mesa.UNDO)
+# FACIL: pagar com um toque e o aviso de terreno (realtime/facil.py)
+from . import facil   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | frozenset(facil.ACTIONS)
+UNDOABLE.update(facil.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(facil.ACTIONS)
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -2221,6 +2226,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **people_state(game, table_now, players),  # GENTE
                 **duelo.table_state(game, table_now, players),  # DUELO
                 **mesa.state(game, table_now, players, objects, cards, seat_of, on_field),  # MESA
+                **facil.state(game),  # FACIL
                 'revanche': rematch_state(game),  # FIM
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
@@ -2479,6 +2485,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return duelo.act(self, action, data, game, game_player)
             if action in mesa.ACTIONS:   # MESA
                 return mesa.handle(self, action, data, game, game_player)
+            if action in facil.ACTIONS:   # FACIL
+                return facil.handle(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from game import gente

@@ -1013,9 +1013,9 @@ class AutopaySafetyTests(AutopayBase):
 
     def test_20_auto_pay_desligado_nada_muda(self):
         state = self.state()
-        self.assertEqual(state['assist']['seats'], {'0': {'autopay': False, 'abilities': False, 'triggers': False,
+        self.assertEqual(state['assist']['seats'], {'0': {'autopay': True, 'abilities': False, 'triggers': False,
                                                           'counters': False},
-                                                    '1': {'autopay': False, 'abilities': False, 'triggers': False,
+                                                    '1': {'autopay': True, 'abilities': False, 'triggers': False,
                                                           'counters': False}})
         self.assertEqual([m['key'] for m in state['assist']['modules'] if m['available']],
                          ['autopay', 'abilities', 'triggers', 'counters'])   # ASSISTENTES: os tres novos existem
@@ -1030,12 +1030,14 @@ class AutopaySafetyTests(AutopayBase):
         self.assertNotIn('mana', Game.objects.get(id=self.game.id).table_state or {})
 
     def test_20_ligar_e_desligar_fica_no_perfil_e_e_de_cada_jogador(self):
+        self.act(self.a, 'assist_set', {'module': 'autopay', 'value': False})
+        self.assertFalse(self.state(self.b)['assist']['seats']['0']['autopay'])
         result = self.act(self.a, 'assist_set', {'module': 'autopay', 'value': True})
         self.assertTrue(result['success'])
         self.assertEqual(PlayerProfile.objects.get(id=self.a.player_id).assist, {'autopay': True})
         self.assertEqual(PlayerProfile.objects.get(id=self.b.player_id).assist, {})
         seats = self.state(self.b)['assist']['seats']
-        self.assertEqual((seats['0']['autopay'], seats['1']['autopay']), (True, False))
+        self.assertEqual((seats['0']['autopay'], seats['1']['autopay']), (True, True))   # FACIL: ja vem ligado
         self.assertIn(f'{self.a.player.nickname} ligou o Auto-Pay (Assistente de Jogo)', self.log_texts())
         # Vale em outra partida (outro aparelho, outra mesa): esta no perfil, nao na partida
         other_game, other_seats = make_game(players=2, hand=0, library=1)

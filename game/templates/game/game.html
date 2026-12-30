@@ -2236,6 +2236,7 @@
     {# ALTERAR: mudar poder, habilidades, marcadores, tipo; Saga, lealdade e portas #}
     <link rel="stylesheet" href="{% asset 'css/alterar.css' %}">
     <link rel="stylesheet" href="{% asset 'css/mesa-mais.css' %}">{# MESA MAIS #}
+    <link rel="stylesheet" href="{% asset 'css/facil.css' %}">{# FACIL #}
     <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
     <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     <link rel="stylesheet" href="{% asset 'css/golpe.css' %}">
@@ -2304,6 +2305,8 @@
             <div class="game-controls">
                 {% if game.treino %}<button onclick="TREINO.open()" id="trainBtn" title="Recomeçar, voltar a um turno ou guardar esta mesa">{% icon 'target' %}<span>Treino</span></button>{% endif %}
                 <button onclick="drawCard()" title="Comprar carta (D)">{% icon 'cards' %}<span>Comprar</span></button>
+                {# FACIL: o ataque mora ao lado de "Passar turno" #}
+                <button onclick="FC.attack()" id="attackBtn" class="fc-attack" title="Escolher quem ataca (A)" hidden>{% icon 'sword' %}<span>Atacar</span><b></b></button>
                 <button onclick="nextTurn()" class="primary" title="Passar o turno (P)">{% icon 'skip-forward' %}<span>Passar turno</span></button>
                 <button onclick="MM.panel()" id="mesaBtn" title="Mesa: turnos extras, emblemas, masmorra, votação, topo da biblioteca">{% icon 'table' %}<span>Mesa</span></button>
                 <button class="hd-icon" id="undoBtn" onclick="undoLast()" title="Desfazer a última jogada (Ctrl+Z)" disabled>{% icon 'arrow-counter-clockwise' %}</button>
@@ -2485,6 +2488,10 @@
                     <input type="checkbox" id="cfAutoDrawCheckbox" onchange="cfToggleAutoDraw(this)">
                     <span><b>Compra automática</b><small>Compra a carta do turno sozinho quando a vez chega em você. Desvirar já é automático.</small></span>
                 </label>
+                <label class="settings-check">
+                    <input type="checkbox" id="fcWarn">
+                    <span><b>Avisar antes de passar o turno</b><small>Lembra quando você tem terreno na mão e não baixou, ou quando dá para te matarem na volta. Vale só neste aparelho.</small></span>
+                </label>
                 <div class="settings-row">
                     <span><b>Desvirar tudo</b><small>Desvira todas as suas permanentes agora.</small></span>
                     <button class="settings-action" onclick="untapAll(); closeSettingsModal();" title="Desvirar todas as permanentes">
@@ -2541,6 +2548,7 @@
                     <div><kbd>U</kbd> Desvirar todas</div>
                     <div><kbd>D</kbd> Comprar carta</div>
                     <div><kbd>N</kbd> Próxima fase</div>
+                    <div><kbd>A</kbd> Atacar</div>
                     <div><kbd>P</kbd> Passar turno</div>
                     <div><kbd>S</kbd> Embaralhar</div>
                     <div><kbd>G</kbd> Ver cemitério</div>
@@ -2857,6 +2865,7 @@
                         <div class="shortcut-grid">
                             <div class="shortcut-item"><span class="shortcut-key">D</span><span class="shortcut-desc">Comprar carta</span></div>
                             <div class="shortcut-item"><span class="shortcut-key">N</span><span class="shortcut-desc">Próxima fase</span></div>
+                            <div class="shortcut-item"><span class="shortcut-key">A</span><span class="shortcut-desc">Atacar</span></div>
                             <div class="shortcut-item"><span class="shortcut-key">P</span><span class="shortcut-desc">Passar turno</span></div>
                             <div class="shortcut-item"><span class="shortcut-key">S</span><span class="shortcut-desc">Embaralhar biblioteca</span></div>
                             <div class="shortcut-item"><span class="shortcut-key">U</span><span class="shortcut-desc">Desvirar todas as permanentes</span></div>
@@ -8132,6 +8141,7 @@
                 case 'd': drawCard(); break;
                 case 'n': nextPhase(); break;
                 case 'p': nextTurn(); break;
+                case 'a': FC.attack(); break;   // FACIL
                 case 's': e.preventDefault(); askConfirm('Embaralhar a sua biblioteca?', '', 'Embaralhar').then(ok => { if (ok) shuffleLibrary(); }); break;  // CONFORTO: pergunta na propria mesa
                 case 'g': showZoneViewer('graveyard'); break;
                 case 'e': showZoneViewer('exile'); break;
@@ -12879,6 +12889,7 @@
                     if (typeof MG !== 'undefined' && MG.canResolve(card.id)) add('check', 'Resolver', 'resolve', 'is-main');   // MAGICA
                     if (typeof HW !== 'undefined') HW.options(card, true).forEach(([icon, , kind, label]) => add(icon, label, 'hw-' + kind, 'hw-act'));   // HIDEAWAY
                     add(card.is_tapped ? 'arrow-counter-clockwise' : 'arrow-clockwise', card.is_tapped ? 'Desvirar' : 'Virar', 'tap', 'is-main');
+                    if (FC.canAttack(card.id)) add('sword', 'Atacar', 'attack', 'is-main');   // FACIL
                     add('skull', 'Cemitério', 'graveyard');
                     add('prohibit', 'Exílio', 'exile');
                     add('hand', 'Mão', 'hand');
@@ -13025,6 +13036,7 @@
                 if (!ctx) { closeSheet('card'); return; }
                 if (kind === 'play') { closeSheet('card'); moveCard(id, 'battlefield'); }
                 else if (kind === 'resolve') { closeSheet('card'); MG.resolve(id); }   // MAGICA
+                else if (kind === 'attack') { closeSheet('card'); FC.attack([id]); }   // FACIL
                 else if (kind.startsWith('hw-')) { closeSheet('card'); HW.run(kind.slice(3), id); }   // HIDEAWAY
                 else if (kind === 'graveyard' || kind === 'exile' || kind === 'hand' || kind === 'command') { closeSheet('card'); moveCard(id, kind); }
                 else if (kind === 'top' || kind === 'bottom') { closeSheet('card'); sendToLibrary([id], kind); }
@@ -13162,7 +13174,7 @@
                         <button type="button" class="tq-x" onclick="TQ.closeSheet()" aria-label="Fechar">${UI.icon('x')}</button>
                     </div>
                     <div class="tq-sheet-body tq-life">
-                        <b class="tq-life-now${player.life <= 10 ? ' low' : ''}">${Number(player.life)}</b>
+                        <b data-fc-life="${s}" class="tq-life-now${player.life <= 10 ? ' low' : ''}">${Number(player.life)}</b>
                         <div class="tq-life-row">${[-10, -5, -1, 1, 5, 10].map(step).join('')}</div>
                         <button type="button" class="tq-wide tq-type-life" onclick="TQ.closeSheet(); TQ.typeLife(${s})">${UI.icon('pencil-simple')}<span>Digitar o valor</span></button>
                         <button type="button" class="tq-wide" onclick="TQ.closeSheet(); openThreatModal(${s})">{% if game.is_limited %}${UI.icon('drop')}<span>Veneno e títulos</span>{% else %}${UI.icon('sword')}<span>Dano de comandante e veneno</span>{% endif %}</button>
@@ -13919,6 +13931,8 @@
     <script src="{% asset 'js/fim.js' %}"></script>
     {# CAMPO: cartas do tamanho que a fileira permite e o campo de um jogador em tamanho grande #}
     <script src="{% asset 'js/campo.js' %}"></script>
+    {# FACIL: atacar, pagar, vida, perigo e o aviso ao passar o turno #}
+    <script src="{% asset 'js/facil.js' %}"></script>
     {# MESA-LIMITADA: tela da partida de draft; ajusta o que os scripts acima desenharam, por isso vem por ultimo #}
     {% if game.kind == 'draft' %}<script src="{% asset 'js/mesa_limitada.js' %}"></script>{% endif %}
 </body>

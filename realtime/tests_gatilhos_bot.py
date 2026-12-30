@@ -70,8 +70,8 @@ class ReaderTests(BotTableBase):
         self.assertEqual(contra.guess('X', 'Creature', 'Whenever you gain life, draw a card.'), ())
 
     def test_modulos_ligados_so_contra_bot_e_so_se_ninguem_desligou(self):
-        self.assertFalse(any(clean_assist({}).values()))
-        self.assertEqual({key for key, on in clean_assist({}, True).items() if on}, {'abilities', 'triggers'})
+        self.assertEqual({key for key, on in clean_assist({}).items() if on}, {'autopay'})
+        self.assertEqual({key for key, on in clean_assist({}, True).items() if on}, {'autopay', 'abilities', 'triggers'})
         self.assertFalse(clean_assist({'triggers': False}, True)['triggers'])
 
 

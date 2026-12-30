@@ -34,7 +34,7 @@ MODULES = (
         'name': 'Auto-Pay',
         'title': 'Assistente de pagamento',
         'description': 'Ao jogar uma carta, sugere quais fontes virar para pagar o custo de mana. '
-                       'Nada acontece antes de você confirmar. Desligado, a carta vai direto para o campo; '
+                       'Nada acontece antes de você confirmar. Já vem ligado; desligado, a carta vai direto para o campo; '
                        'o menu da carta continua com “Jogar (Auto-Pay)” para uma jogada só.',
         'available': True,
     },
@@ -86,12 +86,14 @@ AVAILABLE_KEYS = tuple(module['key'] for module in MODULES if module['available'
 # Contra a maquina a mesa resolve o efeito da carta de quem joga no que e do bot: estes vem ligados, e quem
 # desligou por conta propria (False gravado) continua desligado. Entre pessoas nada muda.
 WITH_BOTS = ('abilities', 'triggers')
+# Este ja vem ligado em qualquer mesa: so desliga quem escolheu desligar
+ALWAYS = ('autopay',)
 
 
 def clean_assist(raw, with_bots=False):
     """O que vale da preferencia gravada: so modulos conhecidos, so verdadeiro ou falso."""
     raw = raw if isinstance(raw, dict) else {}
-    return {key: raw.get(key) is True or bool(with_bots) and key in WITH_BOTS and raw.get(key) is not False for key in MODULE_KEYS}
+    return {key: raw.get(key) is True or (key in ALWAYS or bool(with_bots) and key in WITH_BOTS) and raw.get(key) is not False for key in MODULE_KEYS}
 
 
 def is_enabled(raw, key, with_bots=False):

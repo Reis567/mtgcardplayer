@@ -16,6 +16,12 @@ NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
     ('2026-12-30', 'Alterar cartas, combate entre pessoas, exílio e o botão Mesa', (
+        (NOVO, 'Atacar ficou fácil de achar: botão [[Atacar]] no topo, ao lado de [[Passar turno]] (no celular, o botão amarelo embaixo). Marque as criaturas no painel ou direto na mesa e escolha quem apanha. Vale contra bots e contra pessoas.', ''),
+        (NOVO, 'Pagar com um toque: [[Pagar]], perto dos seus terrenos. Toque no total e a mesa vira os terrenos certos, com a cor que você pedir.', ''),
+        (MELHOR, 'O Auto-Pay já vem ligado para todo mundo. Se você virar os terrenos antes, a carta entra direto. Para desligar, toque na etiqueta [[Auto-Pay]].', ''),
+        (MELHOR, 'Vida: toques seguidos no menos e no mais viram uma mudança só.', ''),
+        (NOVO, 'Aviso antes de passar o turno: terreno esquecido na mão, ou alguém que consegue te matar na volta. Desliga em Configurações da mesa.', ''),
+        (NOVO, 'Quem pode me matar: o escudo ao lado da sua vida mostra quanto dano pode vir no próximo turno, com e sem os seus bloqueios.', ''),
         (NOVO, 'Combate entre pessoas: quem é atacado escolhe os bloqueios, os dois conferem a mesma conta e só então a vida muda. Dá tempo de usar truque, e a conta se refaz. Funciona também na mesa com bots.', ''),
         (NOVO, 'Atacar planeswalker e batalha, e incitar criatura de outro jogador: ela ganha um selo até o seu próximo turno.', ''),
         (NOVO, 'Botão [[Mesa]]: turno extra, pular etapa, votação, emblemas, masmorras, o Anel, bênção da cidade e velocidade, tudo num lugar só.', ''),

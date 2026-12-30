@@ -1,0 +1,73 @@
+/* FACIL: atacar, pagar, vida, perigo. So o que e novo; as cores sao as da mesa. */
+.game-controls button.fc-attack { color: var(--bone-2); }
+.game-controls button.fc-attack[hidden] { display: none; }
+.game-controls button.fc-attack.is-ready { color: var(--w); border-color: var(--w); background: #191a1f; }
+.game-controls button.fc-attack.is-ready .icon { color: var(--w); }
+.game-controls button.fc-attack:disabled { opacity: .5; cursor: default; transform: none; }
+.fc-attack b:not(:empty) { display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; font-size: .74rem; font-weight: 800; color: #111216; background: var(--w); border-radius: 999px; }
+/* no computador o botao do topo basta; na faixa da mao so fica o ataque recolhido */
+.bt-dock.is-hand .bt-btn.is-attack:not(.is-kept) { display: none; }
+.bt-dock.is-phone .bt-btn.is-attack { min-height: 48px; padding: 0 18px; font-size: 1rem; font-weight: 800; color: #111216; background: var(--w); border-color: #050506; }
+.bt-dock.is-phone .bt-btn.is-attack .icon { color: #111216; width: 20px; height: 20px; }
+.bt-dock.is-phone .bt-btn.is-attack b { color: var(--w); background: #111216; }
+
+.bt-how { margin: 2px 0 0; font-size: .78rem; font-weight: 500; color: var(--bone-2); }
+.bt-atk.is-pick:not(.is-off) { cursor: pointer; }
+.bt-atk.is-pick:not(.is-off):hover { border-color: rgba(255, 255, 255, .34); }
+.bt-atk.is-pick.is-on { border-color: var(--w); }
+.bt-link.is-pill { min-height: 32px; padding: 0 12px; border: 1.5px solid rgba(255, 255, 255, .2); border-radius: 999px; }
+.bt-link.is-pill:disabled { opacity: .45; }
+
+.battlefield-row { position: relative; }
+.fc-pay { position: absolute; right: 8px; top: 6px; z-index: 6; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; font: inherit; font-size: .8rem; font-weight: 700; color: var(--bone); background: #191a1f; border: 1.5px solid rgba(255, 255, 255, .24); border-radius: 999px; cursor: pointer; }
+.fc-pay:hover { border-color: var(--w); }
+.fc-pay .icon { width: 14px; height: 14px; color: var(--w); }
+.fc-pay b { color: var(--bone-2); }
+body.tq .fc-pay { min-height: 40px; padding: 0 13px; }
+
+.fc-pad { position: fixed; z-index: 1740; width: 276px; padding: 12px; color: var(--bone); background: #191a1f; border: 2.5px solid #050506; border-radius: 14px; box-shadow: 6px 6px 0 #050506; }
+.fc-pad p { margin: 10px 0 0; font-size: .78rem; color: var(--bone-2); }
+.fc-pad-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 1rem; }
+.fc-x { display: grid; place-items: center; width: 34px; height: 34px; color: var(--bone-2); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.fc-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+.fc-nums button { min-height: 44px; font: inherit; font-size: 1.1rem; font-weight: 800; color: var(--bone); background: #24262c; border: 1.5px solid rgba(255, 255, 255, .16); border-radius: 10px; cursor: pointer; }
+.fc-nums button:hover:not(:disabled) { color: #111216; background: var(--w); border-color: var(--w); }
+.fc-nums button:disabled { opacity: .35; cursor: default; }
+.fc-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: .8rem; color: var(--bone-2); }
+.fc-colors > div { display: flex; gap: 6px; flex: 1 0 100%; }
+.fc-colors > div button { flex: 1; display: grid; place-items: center; min-height: 40px; background: #24262c; border: 1.5px solid rgba(255, 255, 255, .16); border-radius: 10px; cursor: pointer; }
+.fc-picked { display: inline-flex; gap: 2px; }
+.fc-link { min-height: 28px; font: inherit; font-weight: 700; color: var(--w); background: none; border: 0; cursor: pointer; }
+
+.player-life { position: relative; }
+.fc-sum { position: absolute; left: 50%; top: -9px; z-index: 5; transform: translateX(-50%); padding: 1px 8px; font-size: .78rem; font-weight: 800; color: #111216; background: var(--bone); border-radius: 999px; pointer-events: none; }
+
+.fc-danger { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; font: inherit; font-size: .76rem; font-weight: 700; color: var(--bone); background: #111216; border: 1.5px solid rgba(255, 255, 255, .2); border-radius: 999px; cursor: pointer; }
+.fc-danger .icon { width: 14px; height: 14px; }
+.fc-danger.is-risk { border-color: var(--w); }
+.fc-danger.is-dead { color: #fff; background: #b3261e; border-color: #050506; }
+.fc-shade { position: fixed; inset: 0; z-index: 1770; display: grid; place-items: center; padding: 14px; background: rgba(4, 7, 6, .6); }
+.fc-box { width: min(480px, 100%); max-height: calc(100dvh - 28px); overflow: auto; padding: 16px; color: var(--bone); background: #191a1f; border: 2.5px solid #050506; border-radius: 16px; }
+.fc-box p { margin: 6px 0 12px; font-size: .88rem; color: var(--bone-2); }
+.fc-box ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.fc-box li { display: flex; align-items: center; gap: 10px; padding: 10px; background: #111216; border: 1.5px solid rgba(255, 255, 255, .12); border-radius: 12px; }
+.fc-box li.is-dead { border-color: #cf5645; }
+.fc-box li > div { flex: 1; min-width: 0; }
+.fc-box li small, .fc-says { display: block; font-size: .8rem; color: var(--bone-2); }
+.is-dead .fc-says { color: #ff9c8d; font-weight: 700; }
+.fc-box dl { display: flex; gap: 12px; margin: 0; text-align: right; }
+.fc-box dt { font-size: .68rem; color: var(--bone-3); }
+.fc-box dd { margin: 0; font-size: 1.25rem; font-weight: 800; }
+.fc-box .fc-all { margin: 12px 0 0; }
+.fc-note { display: block; margin-top: 12px; font-size: .78rem; color: var(--bone-3); }
+.cf-named .fc-pay { position: static; margin-left: auto; min-height: 30px !important; font-size: .76rem; }
+.cf-named .fc-pay + .ap-dock.is-named { margin-left: 0; }
+.bt-dock.is-phone .bt-btn.is-attack b { min-width: 24px; padding: 0 6px; }
+.bt-panel.is-sheet .bt-link.is-pill { padding: 0 14px; }
+.fc-danger { flex: none; white-space: nowrap; }
+/* cabecalho: o nome de quem esta na vez nao some; o que e raro perde so o texto */
+@media (max-width: 1700px) { .game-controls button.hd-danger span { display: none; } .game-controls button.hd-danger { width: 38px; padding: 0; } }
+@media (max-width: 1500px) { .game-controls #mesaBtn span { display: none; } .game-controls #mesaBtn { width: 38px; padding: 0; } }
+body.tq .fc-danger { order: 4; min-height: 34px; }
+body.tq-phone .fc-danger { order: 5; min-height: 30px; }
+body.tq-phone .fc-danger:not(.is-dead) span { display: none; }

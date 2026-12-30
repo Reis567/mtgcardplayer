@@ -700,11 +700,11 @@ const BT = (function () {
         }
         html += DU.dock(duels());
         if (!spectator && canAct()) {
-            if (isMyTurn() && state.started) {
+            if (isMyTurn() && state.started && ableCount() + (fight && fight.kind === 'attack' && minimized ? 1 : 0)) {
                 const kept = fight && fight.kind === 'attack' && minimized;
                 html += kept
                     ? `<button type="button" class="bt-btn is-attack is-kept" data-bt="attack" title="Voltar ao ataque que você estava montando">${UI.icon('sword')}<span>Atacar</span><b>${fight.chosen.size}</b></button>`
-                    : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span></button>`;
+                    : `<button type="button" class="bt-btn is-attack" data-bt="attack" title="Declarar ataque contra um bot: ele escolhe os bloqueios e a mesa faz a conta">${UI.icon('sword')}<span>Atacar</span><b>${ableCount()}</b></button>`;
             }
             html += resultButton();
             if (stepMode && state.started) {
@@ -2220,7 +2220,7 @@ const BT = (function () {
             Object.keys(fight.blocks).forEach(id => { if (fight.blocks[id].length) blocks[id] = fight.blocks[id].slice(); });
             return { combat_id: fight.combat.id, blocks, pt, force: true };
         }
-        if (fight.kind === 'attack' && fight.chosen.size) return { target_seat: fight.target, attackers: [...fight.chosen].sort(), pt, at: aimsNow(), force: anyIdle() };
+        if (fight.kind === 'attack' && fight.chosen.size && isBotSeat(fight.target)) return { target_seat: fight.target, attackers: [...fight.chosen].sort(), pt, at: aimsNow(), force: anyIdle() };
         return null;
     }
 
@@ -2654,13 +2654,38 @@ const BT = (function () {
 
     // ---------------------------------------------------------------- eu ataco um bot
     function botTargets() {
-        return gameState.players.filter(player => player.is_alive && isBotSeat(player.seat_position));
+        return gameState.players.filter(player => player.is_alive && player.seat_position !== mySeat);
+    }
+
+    const readyToAttack = () => { const state = src(); return !!state && !!state.started && canAct() && isMyTurn() && botTargets().length > 0; };
+    // Quantas criaturas minhas podem atacar agora, para o botao do topo
+    const ableCount = () => (readyToAttack() ? attackPool().filter(unit => !unit.why).length : 0);
+
+    // FACIL: com o painel aberto, tocar na carta do campo marca e desmarca; tocar no jogador escolhe quem apanha
+    function fieldToggle(id) {
+        if (!fight || fight.kind !== 'attack' || fight.busy || minimized) return false;
+        const unit = attackPool().find(one => one.id === id);
+        if (!unit) return false;
+        if (fight.chosen.has(id)) { fight.chosen.delete(id); fight.allowed.delete(id); }
+        else if (unit.why) { fight.left = [{ id, name: unit.name, why: unit.why }]; }
+        else fight.chosen.add(id);
+        paintFight();
+        markField();
+        return true;
+    }
+
+    function fieldTarget(seat) {
+        if (!fight || fight.kind !== 'attack' || fight.busy || minimized || !botTargets().some(player => player.seat_position === seat)) return false;
+        fight.target = seat;
+        paintFight();
+        markField();
+        return true;
     }
 
     // O painel abre com o que ja esta selecionado na mesa (ou com as cartas do menu) marcado. Ataque recolhido
     // volta com o que tinha, mais a selecao nova. Selecionada que nao pode atacar fica de fora, e o painel diz por que.
     function openAttack(ids, seat, at) {
-        const state = bot();
+        const state = src();
         if (!state || !canAct()) return;
         if (!isMyTurn()) {
             showToast('Você só declara ataque no seu turno.', true);
@@ -2741,7 +2766,7 @@ const BT = (function () {
             const on = fight.chosen.has(unit.id);
             const off = !!unit.why && !on;
             const side = off ? '' : `<button type="button" class="bt-check${on ? ' is-on' : ''}" data-act="toggle" data-id="${esc(unit.id)}" role="checkbox" aria-checked="${on}" aria-label="${esc((on ? 'Tirar do ataque: ' : 'Atacar com ') + unit.name)}">${UI.icon('check')}</button>`;
-            return `<li class="bt-atk${on ? ' is-on' : ''}${off ? ' is-off' : ''}">
+            return `<li class="bt-atk is-pick${on ? ' is-on' : ''}${off ? ' is-off' : ''}"${off ? '' : ` data-act="toggle" data-id="${esc(unit.id)}"`}>
                 ${unitRow(unit, fight.units[unit.id], { side })}
                 ${on && view.preys.length ? `<div class="du-aim" role="radiogroup" aria-label="O que ${esc(unit.name)} ataca"><span>Ataca</span>${[{ id: '', name: target ? target.nickname : 'o jogador' }].concat(view.preys).map(one => `<button type="button" role="radio" aria-checked="${(view.aims[unit.id] || '') === one.id}" class="${(view.aims[unit.id] || '') === one.id ? 'is-on' : ''}" data-act="aim" data-id="${esc(unit.id)}" data-at="${esc(one.id)}">${esc(DU.shortName(one.name))}</button>`).join('')}</div>` : ''}
                 ${off ? `<div class="bt-why"><span>${UI.icon('prohibit')}${esc(unit.why)}</span>${unit.tapped ? '' : `<button type="button" class="bt-link" data-act="allow" data-id="${esc(unit.id)}" title="Se um efeito que a mesa não conhece deixa, o ataque vale">atacar mesmo assim</button>`}</div>` : ''}
@@ -2756,7 +2781,7 @@ const BT = (function () {
         return `
             <div class="bt-head">
                 ${target ? avatarHtml(target, 'md') : ''}
-                <div class="bt-title"><div class="bt-kicker">Seu ataque</div><h3>Atacar ${esc(target ? target.nickname : 'o bot')}</h3></div>
+                <div class="bt-title"><div class="bt-kicker">Seu ataque</div><h3>Atacar ${esc(target ? target.nickname : 'o bot')}</h3><p class="bt-how">Toque nas criaturas aqui ou direto na mesa.</p></div>
                 ${cornerTools()}
                 <button type="button" class="bt-x" data-act="min" aria-label="Recolher para olhar a mesa" title="Recolher para olhar a mesa (o ataque fica montado)">${UI.icon('minus')}</button>
             </div>
@@ -2764,7 +2789,7 @@ const BT = (function () {
                 ${targetsHtml}
                 ${(fight.left || []).length ? `<p class="bt-warn is-left">${UI.icon('info')}<span>Ficou de fora: ${fight.left.slice(0, 5).map(item => `<b>${esc(item.name)}</b> (${esc(item.why)})`).join(', ')}${fight.left.length > 5 ? ` e mais ${fight.left.length - 5}` : ''}.</span></p>` : ''}
                 ${view.mine.length ? `<div class="bt-sec"><h4>${able.length === view.mine.length ? 'Suas criaturas' : `Podem atacar (${able.length} de ${view.mine.length})`}</h4>
-                    <span class="bt-sec-acts"><button type="button" class="bt-link" data-act="all" ${able.length ? '' : 'disabled'}>Todas</button><button type="button" class="bt-link" data-act="none" ${count ? '' : 'disabled'}>Nenhuma</button></span></div>
+                    <span class="bt-sec-acts"><button type="button" class="bt-link is-pill" data-act="all" ${able.length && able.some(unit => !fight.chosen.has(unit.id)) ? '' : 'disabled'}>Marcar todas</button><button type="button" class="bt-link is-pill" data-act="none" ${count ? '' : 'disabled'}>Limpar</button></span></div>
                     <ul class="bt-atks">${rows}</ul>`
                     : `<p class="bt-note">${UI.icon('info')}<span>Você não tem criatura no campo para atacar.</span></p>`}
                 ${(out.notices || []).map(text => `<p class="bt-warn">${UI.icon('warning')}<span>${esc(text)}.</span></p>`).join('')}
@@ -2773,7 +2798,7 @@ const BT = (function () {
                     ? `<div class="bt-chips is-foe">${blockers.slice(0, 8).map(unit => `<span class="bt-chip">${picHtml(unit, 'is-mini')}<span>${esc(unit.name)} ${ptHtml(unit)}</span>${unit.kw.size ? `<small>${esc([...unit.kw].map(key => KW_NAMES[key]).filter(Boolean).slice(0, 2).join(', '))}</small>` : ''}</span>`).join('')}${blockers.length > 8 ? `<span class="bt-chip"><span>e mais ${blockers.length - 8}</span></span>` : ''}</div>`
                     : `<p class="bt-fine">${UI.icon('shield')}<span>${esc(target ? target.nickname : 'O bot')} não tem criatura desvirada para bloquear.</span></p>`}
                 ${target ? idleHtml(target.seat_position) : ''}
-                <p class="bt-fine">${UI.icon('info')}<span>O bot escolhe os bloqueios na hora. A mesa faz a conta e aplica vida, dano de comandante e as criaturas dele que morrerem; as suas que morrerem você move. Quem não tem vigilância vira. Dá para desfazer (Ctrl+Z).</span></p>
+                <p class="bt-fine">${UI.icon('info')}<span>${target && !isBotSeat(target.seat_position) ? `${esc(target.nickname)} escolhe os bloqueios, e vocês dois conferem a conta antes de valer.` : `O bot escolhe os bloqueios na hora. A mesa faz a conta e aplica vida, dano de comandante e as criaturas dele que morrerem; as suas que morrerem você move. Quem não tem vigilância vira. Dá para desfazer (Ctrl+Z).`}</span></p>
             </div>
             <div class="bt-foot">
                 <div class="bt-sum${lethal ? ' is-good' : ''}">
@@ -2797,6 +2822,7 @@ const BT = (function () {
         if (!fight || fight.kind !== 'attack' || fight.busy || !fight.chosen.size) return;
         const pt = {};
         Object.keys(fight.pt).forEach(id => { if (fight.chosen.has(id)) pt[id] = fight.pt[id]; });
+        if (!isBotSeat(fight.target)) { attackPerson(); return; }
         if (!sendAction('bot_attack', { target_seat: fight.target, attackers: [...fight.chosen], pt, at: aimsNow(), force: anyIdle() })) return;
         fight.busy = true;
         fight.busyAt = Date.now();
@@ -2804,6 +2830,16 @@ const BT = (function () {
         selectedCards.clear();
         updateCardSelectionVisual();
         paintFight();
+    }
+
+    // Contra pessoa: declara quem ataca o que; ela escolhe os bloqueios e os dois conferem a conta (duelo.js)
+    function attackPerson() {
+        const aims = aimsNow(), groups = {}, seat = fight.target;
+        [...fight.chosen].forEach(id => { const at = aims[id] || ''; (groups[at] = groups[at] || []).push(id); });
+        if (!Object.keys(groups).every(at => sendAction('declare_attack', Object.assign({ object_ids: groups[at], target_seat: seat }, at ? { target_object: at } : {})))) return;
+        selectedCards.clear();
+        updateCardSelectionVisual();
+        closeFight();
     }
 
     // "Atacar <bot>" no menu da carta abre o painel (o bot bloqueia e a conta e feita) em vez de so pôr o selo
@@ -3006,6 +3042,7 @@ const BT = (function () {
         if (!el || el.disabled || !fight) return;
         const act = el.dataset.act;
         const id = el.dataset.id;
+        if (act === 'toggle' && e.target.closest('.bt-edit, .du-aim, .bt-why')) return;   // o ajuste mora dentro da linha
         if (act === 'close') {
             // Cancelar o ataque devolve a selecao para a mesa: "Atacar" de novo nao pede para escolher outra vez
             const back = fight.kind === 'attack' ? [...fight.chosen] : [];
@@ -3700,5 +3737,5 @@ const BT = (function () {
     }
 
     const kit = { picHtml, ptHtml, ptEditor, avatarHtml, cornerTools, resultUnit, resultRowsHtml, resultSumHtml, inDuel, minimize, closeFight, paintFight, paintDock, playing };
-    return { kit, step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, openRecap, closeRecap, clearTicks, sayPlay, plays: () => plays.slice(), queue: () => tickQueue.length, playTurns, pendingTodo, openBots, closeBots, openAttack, attackReady: () => { const state = bot(); return !!state && !!state.started && canAct() && isMyTurn() && botTargets().length > 0; }, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    return { kit, step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, openRecap, closeRecap, clearTicks, sayPlay, plays: () => plays.slice(), queue: () => tickQueue.length, playTurns, pendingTodo, openBots, closeBots, openAttack, attackReady: readyToAttack, ableCount, fieldToggle, fieldTarget, creaturesOf, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();

@@ -19,6 +19,7 @@ teclado de game.html pelo mesmo teste.
 TABLE_KEYS = (
     ('d', 'D', 'Compra uma carta. Só na sua vez; fora dela a mesa avisa [[Não é a sua vez.]]'),
     ('n', 'N', 'Avança para a próxima fase. Só na sua vez; depois da Limpeza o turno passa.'),
+    ('a', 'A', 'Abre o painel de ataque, na sua vez.'),
     ('p', 'P', 'Passa o turno. Se a vez é de outro jogador, a mesa pergunta antes de passar o turno dele.'),
     ('u', 'U', 'Desvira todas as suas permanentes, sem perguntar.'),
     ('s', 'S', 'Embaralha a sua biblioteca, depois de confirmar.'),
@@ -234,6 +235,8 @@ def static_sections():
             'blocks': [
                 block('Vida', bullets(
                     'Qualquer jogador pode ajustar a vida de qualquer jogador (como numa mesa de verdade, alguém anota).',
+                    'Toques seguidos no − e no + viram uma mudança só, mostrada em cima do número até valer.',
+                    'O escudo ao lado da sua vida diz quanto dano os oponentes conseguem causar no próximo turno, contra as suas criaturas em pé. Toque para ver um por um.',
                     'A caixa de vida tem [[Perder]], [[Ganhar]] e [[Definir]], e botões de 1, 5 e 10.',
                     'Vida em 0 ou menos tira o jogador da partida, depois de uma confirmação. Subir a vida de novo traz o jogador de volta.',
                 )),
@@ -295,6 +298,14 @@ def static_sections():
                     'O relógio mostra o tempo da partida, do turno e o total de cada jogador. Não há limite de tempo.',
                 )),
             ],
+        },
+        {
+            'id': 'pagar', 'icon': 'arrow-clockwise', 'title': 'Pagar mana',
+            'intro': 'Dois jeitos de não virar terreno por terreno.',
+            'blocks': [block('Como funciona', bullets(
+                '[[Auto-Pay]]: ao jogar uma carta, a mesa mostra o que vai virar e você confirma. Já vem ligado; a etiqueta com o nome dele liga e desliga.',
+                '[[Pagar]], perto dos seus terrenos: escolha a cor, se precisar, e toque no total. A mesa vira os terrenos certos. Dá para desfazer.',
+            ))],
         },
         {
             'id': 'conversa', 'icon': 'chat-circle', 'title': 'Conversa, reações e conexão',
@@ -435,7 +446,8 @@ def dynamic_sections():
                 'Para jogar com amigos e bots, abra uma mesa e use [[Pôr um bot]] nos lugares vagos. Essas partidas não entram nas estatísticas.',
                 'Quando um bot ataca você, abre o painel de bloqueio: escolha os bloqueadores e confirme, ou use o botão de não bloquear. '
                 'O lápis ajusta poder e resistência quando há bônus que o bot não vê.',
-                'Para atacar um bot, use [[Atacar]] na sua vez: escolha o alvo e as criaturas. A mesa aplica a vida, o dano de comandante '
+                'Para atacar, use [[Atacar]] na sua vez: no topo da mesa, ao lado de [[Passar turno]], ou no botão amarelo do celular. O número diz quantas criaturas podem. '
+                'Marque as criaturas no painel ou direto na mesa e toque no jogador que vai apanhar. Entrar na etapa dos atacantes também abre o painel. A mesa aplica a vida, o dano de comandante '
                 'e as criaturas mortas do bot; as suas criaturas mortas você move.',
                 'Conceder com um bot vivo dá a vitória a ele; com dois ou mais, a partida é encerrada sem vencedor.',
                 'No fim, [[Jogar de novo]] repete a partida com o mesmo deck e os mesmos bots, e [[Trocar oponentes]] volta para a escolha.',
@@ -501,7 +513,8 @@ def dynamic_sections():
         'blocks': [
             block('O que tem lá', terms(
                 ('Assistente de Jogo', 'As chaves dos assistentes (%s).' % ', '.join(module['name'] for module in modules)),
-                ('Mesa e cartas', '[[Compra automática]] compra a carta do turno quando a vez chega em você; [[Desvirar tudo]] desvira as suas permanentes na hora.'),
+                ('Mesa e cartas', '[[Avisar antes de passar o turno]] lembra do terreno que ficou na mão e de quem consegue te matar na volta; '
+                 '[[Compra automática]] compra a carta do turno quando a vez chega em você; [[Desvirar tudo]] desvira as suas permanentes na hora.'),
                 ('Som e reações', '[[Tremer quando me atacam]] e [[Animação de ataque]] ligam e desligam o tremor e a carta que voa. [[Som da sua vez]] (vale só naquele aparelho), [[Silenciar reações dos outros]] e [[Ler reações em voz alta]].'),
                 ('Partida', '[[Encerrar a partida]] termina para a mesa inteira, sem vencedor, depois de confirmar.'),
                 ('Atalhos do teclado', 'A lista das teclas, para consulta rápida (no computador).'),

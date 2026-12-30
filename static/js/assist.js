@@ -120,9 +120,33 @@ const AP = (function () {
         return found;
     }
 
+    // Quem virou terrenos antes de jogar a carta ja pagou: ela entra direto, sem o painel cobrar de novo
+    const byHand = { turn: -1, ids: new Set() };
+    function noteTaps(action, data) {
+        const turn = gameState ? gameState.turn_number : -1;
+        if (byHand.turn !== turn) { byHand.turn = turn; byHand.ids.clear(); }
+        if (action === 'mana_virar') byHand.ids.add('pagar');
+        else if (action === 'undo' || action === 'untap_all') byHand.ids.clear();
+        else if (action === 'tap_card' && data) {
+            const card = (((gameState.zones_data || {})[mySeat] || {}).battlefield || []).find(item => item.id === data.object_id);
+            if (!card || !isLand(card)) return;
+            if (card.is_tapped) byHand.ids.delete(card.id); else byHand.ids.add(card.id);
+        }
+    }
+    function alreadyPaid() {
+        noteTaps('', null);
+        if (!byHand.ids.size) return false;
+        byHand.ids.clear();
+        return true;
+    }
+
     const moveCardBase = moveCard;
     moveCard = function (objId, zone, targetSeat = null, row = null) {
         if (zone === 'battlefield' && online() && wants(objId, { target_seat: targetSeat })) {
+            if (alreadyPaid()) {
+                direct = true;
+                try { return moveCardBase(objId, zone, targetSeat, row); } finally { direct = false; }
+            }
             closeModal();
             closeZoneViewer();
             open(objId, { row });
@@ -134,6 +158,7 @@ const AP = (function () {
     const sendActionBase = sendAction;
     sendAction = function (action, data = {}) {
         if (action === 'move_card' && data && data.zone === 'battlefield' && online() && wants(data.object_id, data)) {
+            if (!batch && alreadyPaid()) return sendActionBase(action, data);
             // Soltar varias cartas de uma vez manda uma jogada por carta: espera o fim do gesto
             if (!batch) {
                 batch = [];
@@ -142,6 +167,7 @@ const AP = (function () {
             batch.push(data);
             return true;
         }
+        noteTaps(action, data);
         return sendActionBase(action, data);
     };
 

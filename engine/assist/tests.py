@@ -1247,9 +1247,10 @@ class RegistryTests(SimpleTestCase):
     def test_preferencia_gravada_e_limpa(self):
         self.assertEqual(assist.clean_assist({'autopay': True, 'lixo': 1, 'triggers': 'sim'}),
                          {'autopay': True, 'abilities': False, 'triggers': False, 'counters': False})
-        self.assertEqual(assist.clean_assist('quebrado')['autopay'], False)
+        self.assertEqual(assist.clean_assist('quebrado')['autopay'], True)       # ja vem ligado
+        self.assertEqual(assist.clean_assist({'autopay': False})['autopay'], False)
         self.assertTrue(assist.is_enabled({'autopay': True}, 'autopay'))
-        self.assertFalse(assist.is_enabled({'autopay': 1}, 'autopay'))
+        self.assertFalse(assist.is_enabled({'triggers': 1}, 'triggers'))
         self.assertTrue(assist.is_enabled({'triggers': True}, 'triggers'))   # ASSISTENTES
         self.assertFalse(assist.is_enabled({'triggers': True}, 'counters'))
         self.assertFalse(assist.is_enabled({'inventado': True}, 'inventado'))
