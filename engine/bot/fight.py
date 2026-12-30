@@ -21,7 +21,7 @@ import uuid
 from . import instant, motors, prints
 from . import seats as S
 from .actor import Actor
-from .brains import brain_for, creature_value
+from .brains import brain_for, creature_value, prize_of
 from .cards import KEYWORD_NAMES
 from .combat import block_problem, can_block, resolve
 from .effects import remove_perm
@@ -124,6 +124,23 @@ def aim_at(view, units, wanted, attacker_seat, defender_seat):
         perm = view.perm(wanted.get(unit.id)) if isinstance(wanted.get(unit.id), str) else None
         kind = target_kind(perm)
         unit.aim = perm.id if kind == 'defense' or kind and perm.seat == defender_seat and attacker_seat != defender_seat else ''
+        unit.prize = prize_of(perm) if unit.aim else None      # o bot que defende sabe o que esta em jogo
+
+
+def aim_all(game, units, aims, attacker_seat, defender_seat):
+    """Os alvos que o bot escolheu, na mesa de agora (um gatilho de ataque pode ter tirado algum do campo)."""
+    if aims:
+        view = read_table(type(game).objects.get(id=game.id))
+        aim_at(view, units, aims, attacker_seat, defender_seat)
+        for unit in units:
+            unit.aim = unit.aim or aims.get(unit.id, '')      # sem alvo em campo o golpe se perde: nao vai para o jogador
+    return units
+
+
+def aim_shown(view, unit):
+    """O alvo no formato que a tela le: {'aim': {'id', 'name', 'kind'}}."""
+    perm = view.perm(unit.aim) if unit.aim else None
+    return {'aim': {'id': perm.id, 'name': perm.name, 'kind': target_kind(perm)}} if perm else {}
 
 
 def struck(view, outcome):
@@ -141,6 +158,21 @@ def struck(view, outcome):
         rows.append({'id': perm.id, 'name': perm.name, 'image': perm.image, 'kind': kind, 'seat': perm.seat, 'amount': amount,
                      'before': before, 'left': None if before is None else max(0, before - amount), 'is_commander': perm.is_commander})
     return rows
+
+
+def win_battle(game_id, row, inner=False):
+    """A batalha do bot foi derrotada: exila e conjura o outro lado sem pagar. Devolve a frase para o registro."""
+    from game.models import Game, GameObject
+    from .actor import actor_for_seat
+    owner = actor_for_seat(Game.objects.get(id=game_id), row['seat'])
+    owner.ok('move_card', {'object_id': row['id'], 'zone': 'exile'}, inner=inner)
+    card = GameObject.objects.select_related('card').get(id=row['id']).card
+    if not card or not card.is_double_faced() or not card.back_face_name or set((card.back_face_type_line or '').split()) & {'Instant', 'Sorcery'}:
+        return '%s foi derrotada e exilada (o outro lado o bot não conjura)' % row['name']
+    owner.ok('move_card', {'object_id': row['id'], 'zone': 'battlefield'}, inner=inner)
+    owner.ok('flip_card', {'object_id': row['id']}, inner=inner)
+    S.mark_fresh(game_id, row['seat'], [row['id']])
+    return '%s foi derrotada e voltou do outro lado' % row['name']
 
 
 def strike(game_id, rows):
@@ -354,8 +386,14 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
             dead_human.append(entry)
 
     for row in hits:
-        if row['kind'] == 'loyalty' and row['left'] == 0 and seats[row['seat']].is_bot:
+        if row['left'] != 0:
+            continue
+        if row['kind'] == 'loyalty' and seats[row['seat']].is_bot:
             dead_bot.append({**row, 'by': '', 'zone': remove_perm(mover, view.perm(row['id']), 'damage', inner=inner)})
+        elif row['kind'] == 'loyalty':           # o dono move, como faz com as criaturas dele
+            dead_human.append({**row, 'by': '', 'why': 'ficou sem lealdade'})
+        elif row['kind'] == 'defense' and seats[row['seat']].is_bot:
+            hit_text.append(win_battle(game_id, row, inner))
     summary = summarize(view, attacker_seat, defender_seat, attackers, assign, outcome)
     rows = summary['rows']
     summary['dead'] = [entry for entry in summary['dead'] if entry['id'] not in kept]
@@ -420,14 +458,21 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
 def bot_attacks(turn, view, target, attackers):
     """O bot da vez declara o ataque. Contra bot, resolve na hora; contra humano, espera os bloqueios."""
     actor = turn.actor
-    actor.ok('declare_attack', {'object_ids': [perm.id for perm in attackers], 'target_seat': target.seat})
+    aims = {perm.id: turn.brain.aims[perm.id] for perm in attackers if turn.brain.aims.get(perm.id)}
+    for goal in dict.fromkeys([''] + list(aims.values())):       # quem ataca o jogador primeiro; depois cada planeswalker ou batalha
+        ids = [perm.id for perm in attackers if aims.get(perm.id, '') == goal]
+        if ids:
+            actor.ok('declare_attack', {'object_ids': ids, 'target_seat': target.seat, **({'target_object': goal} if goal else {})})
+    mine = [goal for goal in set(aims.values()) if (view.perm(goal) or target).seat == turn.seat]
+    if mine:                 # a batalha minha: quem a protege nao muda mais
+        turn.save(guards={**(turn.me.get('guards') or {}), **{goal: target.seat for goal in mine}})
     tapping = [perm.id for perm in attackers if not perm.has('vigilance')]
     if tapping:
         actor.ok('bot_tap', {'object_ids': tapping, 'tapped': True})
     from . import triggers
     attackers = triggers.attack(turn, target.seat, attackers)     # CEREBRO: "whenever ~ attacks" antes da conta
     turn.save(fought=sorted(set(turn.me.get('fought') or ()) | {perm.id for perm in attackers}))      # repeats: "creatures that attacked this turn"
-    units = [unit_of(perm) for perm in attackers]
+    units = aim_all(turn.game, [unit_of(perm) for perm in attackers], aims, turn.seat, target.seat)
     if target.is_bot:
         # O defensor pode responder ao ataque antes de bloquear (Bom e Hard)
         removed = instant.answer_attack(turn.game.id, target.seat, units)
@@ -446,7 +491,7 @@ def bot_attacks(turn, view, target, attackers):
     combat = {
         'id': 'c' + uuid.uuid4().hex[:10], 'turn': view.turn, 'attacker_seat': turn.seat,
         'attacker_name': actor.nick, 'defender_seat': target.seat,
-        'attackers': [describe(unit) for unit in units],
+        'attackers': [{**describe(unit), **aim_shown(view, unit)} for unit in units],
     }
     S.change(turn.game.id, lambda state: state.update(combat=combat))
     turn.save(stage='blocks')
@@ -472,7 +517,11 @@ def read_blocks(game, game_player, data, combat=None, seat=None):
     for item in combat.get('attackers') or []:
         perm = view.perm(item.get('id'))
         if perm is not None and perm.seat == combat['attacker_seat']:
-            attackers.append(unit_of(perm, overrides))
+            unit = unit_of(perm, overrides)
+            aim = item.get('aim')
+            if aim:           # o alvo saiu do campo: o atacante nao passa a atacar o jogador
+                unit.aim = str(aim.get('id') if isinstance(aim, dict) else aim)
+            attackers.append(unit)
     raw = data.get('blocks') if isinstance(data.get('blocks'), dict) else {}
     by_id = {unit.id: unit for unit in attackers}
     used, assign = set(), {}

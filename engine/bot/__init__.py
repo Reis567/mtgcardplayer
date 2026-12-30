@@ -44,7 +44,7 @@ MAX_BOTS = 3
 LIMITS = (
     # bot-cerebro (rodada 4): anulacao e gatilhos
     'Anular: só o Bom e o Hard, com anulação que eles entendem (as que cobram mana, escolhem o tipo da carta ou dão algo em troca também) e mana aberta, '
-    'e só a carta que vai da sua mão ou da zona de comando para o campo. A mesa não tem pilha: a carta anulada sai do campo '
+    'e só a carta que vai da sua mão ou da zona de comando para o campo, ou que você joga do exílio, da cascata ou do topo pelos botões da mesa (arrastar não conta como conjurar). A mesa não tem pilha: a carta anulada sai do campo '
     'na hora, e o Desfazer volta tudo. Não anula o que não pode ser anulado, nem habilidades. Dá para desligar no painel Bots.',
     'Fora da vez dele o Noob não joga. Os outros jogam em quatro momentos: em resposta a um ataque contra ele (remoção, ou criatura com '
     'lampejo para bloquear), no combate (truque de +X/+X), quando a mesa vai destruir, exilar ou devolver uma criatura boa dele '
@@ -54,7 +54,10 @@ LIMITS = (
     'marcador, sacrificar ou exilar a própria carta, e uma parte a mais: sacrificar outra, descartar ou virar outra). Cada uma '
     'no máximo uma vez por turno, só no turno dele: bônus e "não pode ser bloqueada" antes do combate, o resto na segunda fase '
     'principal. Planeswalker: joga os que têm alguma habilidade de lealdade que ele entende '
-    'e usa uma por turno; ninguém ataca planeswalker na conta dele (tire a lealdade à mão).',
+    'e usa uma por turno.',
+    'Planeswalker e batalha: do Médio para cima ele ataca o planeswalker de outro jogador quando vale mais do que o dano na vida, e bloqueia para salvar o dele. '
+    'Batalha ele só ataca a própria; a dos outros, não. O Noob só ataca jogador.',
+    'Votação: ele entende nome de jogador, nome de carta em campo, sim ou não e as opções das cartas de votação mais conhecidas. No resto, sorteia.',
     'Gatilhos das próprias permanentes (entrar, morrer, atacar, começo de etapa, terreno que entra, conjurar, comprar, dano de '
     'combate, ganhar ou perder vida, descartar, sacrificar): aplica sozinho os que lê inteiros; quando só sobra um bônus no fim da frase, faz a parte principal e escreve o que ficou de fora. Os outros que a mesa percebe viram "gatilho para você aplicar" no registro; '
     'golpe duplo dispara uma vez só, e comandante que vai direto para a zona de comando não conta como morto.',

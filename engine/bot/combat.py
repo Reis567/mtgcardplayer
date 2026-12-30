@@ -38,6 +38,7 @@ class Unit:
     sorts: frozenset = frozenset()       # tipos e subtipos
     home: frozenset = frozenset()        # o que quem controla tem em campo (travessia de terreno)
     aim: str = ''                        # DUELO: id do planeswalker ou da batalha que ele ataca ('' = o jogador)
+    prize: tuple = None                  # (marcadores que faltam, quanto vale tirar todos) do que ele ataca, para a nota dos bots
     hurt: int = 0                        # DUELO: dano ja marcado nela neste turno
 
     def has(self, keyword):
@@ -61,6 +62,9 @@ class Outcome:
 
     def died(self, unit):
         return unit.id in self.dead
+
+
+PARTIAL = 0.6          # o planeswalker que so perde lealdade ainda vai usar a habilidade de novo
 
 
 def can_block(blocker, attacker):
@@ -217,6 +221,19 @@ def resolve(attackers, blocks, defender_seat=None, held=()):
             del marked[unit_id]
     out.killed_by = {unit_id: name for unit_id, name in out.killed_by.items() if unit_id in out.dead}
     return out
+
+
+def spoils(outcome, attackers):
+    """Quanto vale o dano que foi para planeswalkers e batalhas: derrubar vale tudo, tirar uma parte vale menos."""
+    if not outcome.struck:
+        return 0.0
+    prizes = {unit.aim: unit.prize for unit in attackers if unit.aim and unit.prize}
+    total = 0.0
+    for target, amount in outcome.struck.items():
+        left, worth = prizes.get(target) or (0, 0.0)
+        if left > 0:
+            total += worth if amount >= left else PARTIAL * worth * amount / left
+    return total
 
 
 def swing_value(outcome, attackers, blocks, life_weight=1.0):

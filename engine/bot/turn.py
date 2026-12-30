@@ -393,6 +393,9 @@ class Turn:
                     self.save(did=True)
                     return 'acted'
         play = self.pick(view)
+        if next_stage == 'combat' and self.toll_first(view, play):
+            self.save(stage=next_stage)
+            return None
         if play is not None:
             status = self.execute(view, play)
             if status:
@@ -942,6 +945,26 @@ class Turn:
             if perm.id in kept and not perm.has('vigilance') and not rules.must(perm):
                 perm.stays = True
         return view
+
+    def toll_first(self, view, play):
+        """Ghostly Prison na mesa inteira: a mana da taxa sai antes da jogada? True: ataca primeiro e conjura depois.
+
+        Sem isto ele gastava tudo na primeira fase principal e nunca atacava quem tem a taxa. Cabe a jogada e a taxa:
+        ataca com quantos a sobra paga. Nao cabe: o que valer mais."""
+        plan = getattr(self.brain, 'plan_against', None)
+        ready = [perm for perm in view.creatures(self.seat) if perm.can_attack]
+        rules = limits.war(view)
+        others = rules.prey(ready, view.opponents()) if plan and ready and play is not None else []
+        if not others or not all(rules.price(other.seat) for other in others):
+            return False
+        worth, seat = max((plan(view, other, ready)[1], other.seat) for other in others)
+        if worth <= 0:
+            return False
+        room = (rules.capacity if worth > play.value else rules.capacity - play.cost) // rules.price(seat)
+        if room < 1:
+            return False
+        self.save(toll=[view.turn, room])
+        return True
 
     def pay_to_attack(self, view, target, attackers):
         """Ghostly Prison e afins: paga a taxa por atacante. Sem mana para todos, ataca com menos."""

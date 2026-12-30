@@ -1041,7 +1041,8 @@ def human_before(game_id, seat, action, data):
                     'zone', 'owner__seat_position', 'is_token').first()
             except Exception:
                 row = None
-            if row and row[0] in ('hand', 'command') and row[1] == seat and not row[2]:
+            away = data.get('cast') is True and bool(row) and row[0] in ('exile', 'library', 'graveyard')      # realtime/exilio.play_it
+            if row and not row[2] and (away or row[0] in ('hand', 'command') and row[1] == seat):
                 held['cast'] = (object_id, row[0])
                 if action == 'autopay_confirm' and isinstance(data.get('x'), int):
                     held['x'] = data['x']

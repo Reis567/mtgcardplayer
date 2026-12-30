@@ -193,6 +193,9 @@ class War:
         """Quantas criaturas podem atacar `seat`, pelo limite das cartas e pela mana que ha para a taxa."""
         room = min([n for key in (None, seat) for n, _ in self.caps.get(key, ())] or [999])
         price = self.price(seat)
+        toll = self.view.seat_state().get('toll') if price and self.view.me == self.seat else None      # turn.toll_first
+        if toll and toll[0] == self.view.turn:
+            room = min(room, toll[1])
         return min(room, self.capacity // price) if price else room
 
     # ---- quem tem de

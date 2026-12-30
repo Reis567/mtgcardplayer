@@ -910,7 +910,7 @@ def value(brain, view, effect, spell=True):
     if kind == 'prepare':
         return 1.2
     if kind == 'coin':
-        from .families import value_of
+        from .effects import value_of
         return sum(sum(value_of(brain, view, part, spell) for part in mode) for mode in effect.modes) / 2
     if kind == 'peek':
         return (1.6 if effect.how == 'hand' else 0.9) if view.my.library_count > 1 else NEG
