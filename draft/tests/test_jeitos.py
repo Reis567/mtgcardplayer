@@ -272,6 +272,10 @@ class SealedWaysTests(Base):
         every = [surprises.GOLDEN, surprises.BLIND, surprises.GIFT, surprises.SWAP, surprises.REMATCH]
         league = table(('S1',), seats=2, mode='sealed', packs=6, start=False, config={'sets': ['tst'], 'league': True, 'surprises': every})[0]
         self.assertFalse({surprises.SWAP, surprises.REMATCH, surprises.BLIND} & set(surprises.possible(league)))
+        with self.assertRaises(service.DraftError):       # so dois e uma partida: ninguem chegaria a abrir pacote
+            service.configure(league, league.host, {'best_of': 1})
+        league.refresh_from_db()
+        self.assertEqual(league.best_of, 3)
         grid = table(('S2',), seats=2, mode='grid', packs=5, start=False, config={'sets': ['tst'], 'surprises': every})[0]
         self.assertFalse({surprises.GOLDEN, surprises.BLIND} & set(surprises.possible(grid)))
 

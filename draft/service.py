@@ -442,6 +442,8 @@ def configure(event, player, data):
                 raise DraftError('Tempo de montagem desconhecido.')
             event.build_seconds = data['build_seconds']
             changed.append('build_seconds')
+        if event.config.get('league') and event.seats == 2 and event.best_of == 1:
+            raise DraftError('Na liga de dois, cada confronto precisa ser melhor de 3: quem perde abre um pacote para o jogo seguinte.')
         if changed:
             _touch(event, *changed)
 

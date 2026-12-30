@@ -528,13 +528,15 @@ def dynamic_sections():
         'blocks': [
             block('Criar o draft', bullets(
                 'No menu [[Eventos]], em Draft e selado, use [[Criar draft]]. Já vem tudo pronto; para mudar, abra um dos quatro passos: o formato, as cartas, a mesa e as surpresas.',
+                'Escolha primeiro [[Draft]] ou [[Selado]], depois o jeito. Cada opção explica como funciona.',
                 'Em quase todo tipo dá para escolher a época das cartas, as raridades e [[Só cartas fortes]]. As cartas dos anos 90 são bem mais fracas, por isso tribal, tema, cores e comuns começam em 2003.',
-                '[[Escolha dupla]]: leve duas cartas antes de passar o pacote. [[Selado espelho]]: todo mundo abre as mesmas cartas.',
+                '[[Escolha dupla]]: leve duas cartas antes de passar o pacote. [[Carta queimada]]: leve uma e tire outra do jogo.',
+                '[[Tamanho do pacote]]: inteiro, 12 ou 9 cartas. O menor passa mais depressa.',
                 'A mesa vai de %d a %d lugares. Mande o link da sala para a turma; com [[Completar com bots]] ligado, lugar vazio vira bot na hora de começar.' % (MIN_SEATS, MAX_SEATS),
                 'Enquanto espera, quem criou pode mudar em [[Ajustes]] os lugares, o nível dos bots, o tempo e o tamanho de cada confronto.',
                 'Para experimentar, ligue [[Só teste]]: o draft não entra no histórico, só aparece para quem está nele e é apagado um dia depois de terminar.',
                 'Terminou um draft só contra bots? Na página dele, [[Apagar]] some com tudo na hora.',
-                'Em [[Selado]] ninguém passa pacote: cada um abre seis, só seus, e monta o deck.',
+                'Na sala, [[Como funciona]] mostra as regras do jeito escolhido.',
                 'Quando todos sentarem, quem criou usa [[Começar o draft]].',
             )),
             block('Surpresas', terms(*[(label, f'{when}. {text}') for label, when, _icon, text in SURPRISES.values()]),
@@ -545,6 +547,18 @@ def dynamic_sections():
                 'Na montagem, comece por quem vai comandar. Só entram no deck as cartas das cores dele, e dá para trocar de comandante até o fim.',
                 'O deck tem 60 cartas contando o comandante, com terreno básico grátis e sem limite de cópias. Quem chegar sem nenhuma lenda ganha uma sorteada.',
                 'Com todos prontos, abre uma mesa só, com 40 de vida e regras de Commander. Ela não entra no histórico do grupo.',
+            )),
+            block('Selado', bullets(
+                'Ninguém passa pacote: cada um abre os seus e monta o deck.',
+                '[[Liga]]: cada partida perdida abre mais um pacote, e as cartas ficam com você até o fim do torneio.',
+                '[[Duas metades]]: escolha duas de quatro metades prontas e o deck sai montado.',
+                '[[Selado espelho]]: todo mundo abre as mesmas cartas.',
+                '[[Selado de Commander]]: pacotes com lendas, deck de 60 e todos na mesma mesa, de 2 a 6.',
+            )),
+            block('Cartas no meio da mesa', bullets(
+                '[[Winston]], só para dois: três pilhas viradas. Olhe uma e leve, ou deixe crescer e olhe a próxima.',
+                '[[Grade]], de 2 a 4: nove cartas abertas, e cada um leva uma linha ou uma coluna.',
+                '[[Mesa aberta]], de 2 a 4: um pacote aberto para todos, uma carta por vez, em ida e volta.',
             )),
             block('Draft para dois', bullets(
                 'No primeiro passo, escolha [[Draft para dois]]. Se ninguém sentar, joga um bot.',
