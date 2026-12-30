@@ -36,8 +36,9 @@ from . import memory
 from . import phrases
 from . import triggers
 from .actor import Actor
-from .brains import block_score, brain_for, creature_value
+from .brains import LATE, block_score, brain_for, creature_value
 from .effects import Applier, change_life, token_text
+from .cards import with_x
 from .mana import Wallet, cast, plan_cost, plan_taps
 from .view import bot_state, info_of, read_table
 
@@ -178,12 +179,15 @@ def ready_now(turn, view, wanted):
     objects = {str(obj.id): obj for obj in GameObject.objects.filter(game=turn.game, owner=turn.gp, zone='hand').select_related('card')}
     for card in view.hand:
         info = card.info
-        if info.is_land or not info.playable or not info.instant_speed or info.x_count or info.multikick or 'counter' in info.roles \
+        if info.is_land or not info.playable or not info.instant_speed or info.multikick or 'counter' in info.roles \
                 or card.id not in objects or not wanted(info):
             continue
-        preview = wallet.payable(objects[card.id], KEEP_LIFE)
+        x = turn.brain.choose_x(view, card, (wallet.capacity - info.cmc) // info.x_count) if info.x_count else 0
+        preview = wallet.payable(objects[card.id], KEEP_LIFE, x=x) if x >= 1 else None if info.x_count else wallet.payable(objects[card.id], KEEP_LIFE)
         if preview is not None:
-            found.append(Play('cast', card, cost=plan_cost(preview), taps=plan_taps(preview), prep=tuple(preview.get('bot_prep') or ())))
+            if x:
+                card = replace(card, info=with_x(info, x))
+            found.append(Play('cast', card, cost=plan_cost(preview), taps=plan_taps(preview), x=x, prep=tuple(preview.get('bot_prep') or ())))
     return found
 
 
@@ -213,6 +217,27 @@ def surprise(game, gp, brain, view, units, score, base, level, inner):
     return best is not None and best[0] >= ANSWER_GAIN[level] and carry_out(turn, view, best[1])
 
 
+def late(view, effect):
+    """Pode sair no fim do turno de outro? Nada que acabe a partida no meio da jogada alheia."""
+    if effect.kind == 'damage':
+        return effect.to in ('creature', 'any', 'player') and all(effect.amount < other.life for other in view.opponents())
+    return effect.kind in LATE and effect.kind not in ('pump', 'fog', 'protect')
+
+
+def late_bar(brain, view):
+    """Quanto o alvo de uma remocao precisa valer no fim do turno do oponente."""
+    return max(getattr(brain, 'late_value', 0.0), brain.hold_value) - (1.5 if len(view.hand) >= 5 else 0.0)
+
+
+def worth_it(brain, view, info):
+    """Remocao simples so sai com alvo que valha (modal e permanente sao pesados pelo valor da jogada)."""
+    first = info.effects[0] if info.effects and not info.is_permanent and not info.modes else None
+    if first is None or first.kind not in ('remove', 'damage'):
+        return True
+    options = brain.removal_candidates(view, first) if first.kind == 'remove' else brain.burn_candidates(view, first) if first.to in ('creature', 'any') else []
+    return first.amount > 1 and first.kind == 'remove' and len(options) > 1 or any(brain.target_value(view, perm) >= late_bar(brain, view) for perm in options)
+
+
 def deploy(game_id, seat, lead, inner):
     """Fim do turno de quem joga antes: criaturas com lampejo, magicas modais e o que mais a mana que sobrou pagar."""
     from .brains import Context
@@ -223,13 +248,13 @@ def deploy(game_id, seat, lead, inner):
             break
         game, level, gp, view, _ = found
         turn = off_turn(game, gp, inner, lead)
-        plays = ready_now(turn, view, lambda info: info.is_permanent or bool(info.modes) or all(effect.kind in VALUE_KINDS for effect in info.effects))
+        plays = ready_now(turn, view, lambda info: info.is_permanent or bool(info.modes) or all(effect.kind in LATE for effect in info.effects) and worth_it(turn.brain, view, info))
         best = None
         for play in plays:
             play.value = turn.brain.play_value(Context(view=view, plays=plays, capacity=play.cost), play)
             info = play.perm.info
             effects = () if info.is_permanent else info.modes[play.mode] if info.modes and play.mode is not None else info.effects
-            if play.value > 0.3 and all(safe(effect) and effect.kind not in ('pump', 'fog') for effect in effects) and (best is None or play.value > best.value):
+            if play.value > 0.3 and all(late(view, effect) for effect in effects) and (best is None or play.value > best.value):
                 best = play
         if best is None or not carry_out(turn, view, best):
             break
@@ -431,7 +456,7 @@ def _end_of_turn(game_id, ending_seat, inner):
         brain = brain_for(level)
         best = None
         # com a mao cheia ele aceita alvo menor: carta parada na mao nao ajuda
-        bar = max(getattr(brain, 'late_value', 0.0), brain.hold_value) - (1.5 if len(view.hand) >= 5 else 0.0)
+        bar = late_bar(brain, view)
         for card, preview in options:
             effect = card.info.effects[0]
             if effect.kind == 'remove':

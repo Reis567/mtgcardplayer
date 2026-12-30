@@ -1368,6 +1368,7 @@ class BotEffectTests(BotTableBase):
         self.cast('Raise the Alarm')
         self.turn_of(self.bot)
         self.run_bot()
+        self.act(self.me, 'next_turn', {})        # as fichas entram no fim do turno do oponente
         tokens = GameObject.objects.filter(game=self.game, controller=self.bot, is_token=True)
         self.assertEqual(tokens.count(), 2)
         self.assertEqual({(token.token_power, token.token_toughness) for token in tokens}, {('1', '1')})
@@ -2169,6 +2170,31 @@ class FlashTests(OutOfTurnTests):
         self.human_turn()
         self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
         self.assertEqual(self.zone(spell), 'graveyard')
+
+    def test_compra_espera_o_fim_do_turno_do_oponente(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 5)
+        spell = self.card(self.bot, 'Estudo', 'Instant', '{1}{G}', 'Draw two cards.')
+        bears = self.put(self.bot, 'Grizzly Bears', 'hand')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual((self.zone(bears), self.zone(spell)), ('battlefield', 'hand'))      # joga o resto e guarda a mana dela
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual(self.zone(spell), 'graveyard')
+
+    def test_x_no_fim_do_turno(self):
+        self.clear(self.bot)
+        self.clear(self.me)
+        self.lands(self.bot, 5)
+        spell = self.card(self.bot, 'Exercito', 'Instant', '{X}{G}', 'Create X 1/1 green Elf Warrior creature tokens.')
+        self.turn_of(self.bot)
+        self.run_bot()
+        self.assertEqual(self.zone(spell), 'hand')
+        self.assertTrue(self.act(self.me, 'next_turn', {})['success'])
+        self.assertEqual(self.zone(spell), 'graveyard')
+        self.assertEqual(sum(obj.quantity if hasattr(obj, 'quantity') else 1 for obj in GameObject.objects.filter(
+            game=self.game, controller=self.bot, is_token=True, zone='battlefield')), 4)
 
     def test_salva_a_criatura_com_protecao(self):
         self.clear(self.bot)

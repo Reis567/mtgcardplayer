@@ -1183,6 +1183,36 @@ class Noob(Brain):
 
 
 # ---------------------------------------------------------------- Medio
+# O que tanto faz conjurar agora ou no fim do turno do oponente: melhor depois, com a mesa ja vista
+CALM = frozenset(['draw', 'gain', 'tokens', 'scry', 'surveil', 'investigate', 'counted', 'dig', 'topdeck', 'shuffle_self'])
+LATE = CALM | frozenset(['remove', 'damage', 'pump', 'counters', 'fetch', 'fog', 'protect', 'untap', 'exile_grave', 'mark'])       # instant.deploy
+
+
+def no_hurry(self, view, info):
+    """Compra, fichas, vida e magica modal: esperam, se esperar nao custa nada."""
+    if len(view.hand) >= 7:
+        return False
+    for effects in info.modes or [info.effects]:
+        for effect in effects:
+            if effect.kind not in LATE:
+                return False                     # nesta ele nao mexe no meio do turno de outro: que saia agora
+            if effect.kind == 'tokens' and view.my.life <= 20:
+                return False                     # as fichas bloqueiam ja nesta volta
+            if effect.kind == 'draw' and not any(other.info.is_land for other in view.hand) and len(view.lands(view.me)) < 5:
+                return False                     # pode achar o terreno desta vez
+            if effect.kind == 'remove':
+                options = self.removal_candidates(view, effect)
+            elif effect.kind == 'damage':
+                options = self.burn_candidates(view, effect) if effect.to in ('creature', 'any') else []
+                if effect.to in ('any', 'player') and self.face_value(view, effect.amount) >= 1000.0:
+                    return False
+            else:
+                continue
+            if any(self.target_value(view, perm) >= self.urgent for perm in options):
+                return False
+    return True
+
+
 def waits_for_later(self, view, card):
     """Instantanea que nao e urgente, e criatura com lampejo, ficam na mao com a mana guardada: saem em resposta a um
     ataque ou no fim do turno de quem joga antes. Urgente (sai ja, na vez dele): alvo que vale muito, criatura que
@@ -1190,18 +1220,20 @@ def waits_for_later(self, view, card):
     info = card.info
     if card.zone == 'hand' and info.is_creature and 'flash' in info.keywords:
         return 'haste' not in info.keywords and not info.is_mana_source      # aparece no fim do turno do oponente, ou para bloquear
-    if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
+    if info.is_permanent or 'instant' not in info.types or not (info.effects or info.modes):
         return False
+    if info.modes or all(effect.kind in CALM for effect in info.effects):
+        return no_hurry(self, view, info)
     from . import repeats
     if repeats.fan(view, view.me, info.effects)[1]:
         return False
     first = info.effects[0]
-    if first.kind == 'draw' and all(effect.kind in ('draw', 'gain', 'tokens') for effect in info.effects):
-        return len(view.lands(view.me)) >= 4 and any(other.info.is_land for other in view.hand)      # com terreno para baixar, comprar espera
     if first.kind == 'pump':
         return first.on == 'target'
     if first.kind == 'protect':
         return True
+    if any(effect.kind not in LATE for effect in info.effects):
+        return False
     if first.kind == 'remove':
         options = self.removal_candidates(view, first)
     elif first.kind == 'damage' and first.to in ('creature', 'any'):
@@ -1227,7 +1259,7 @@ def waits_for_later(self, view, card):
 
 class Medio(Brain):
     level = 'medio'
-    urgent = 5.0              # alvo que vale isto ele tira ja, na vez dele
+    urgent = 8.0              # alvo que vale isto ele tira ja, na vez dele
     late_value = 3.5          # e isto no fim do turno do oponente
 
     def defers(self, view, card):
