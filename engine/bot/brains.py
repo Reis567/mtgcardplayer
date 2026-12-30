@@ -1198,7 +1198,7 @@ def no_hurry(self, view, info):
                 return False                     # nesta ele nao mexe no meio do turno de outro: que saia agora
             if effect.kind == 'tokens' and view.my.life <= 20:
                 return False                     # as fichas bloqueiam ja nesta volta
-            if effect.kind == 'draw' and not any(other.info.is_land for other in view.hand) and len(view.lands(view.me)) < 5:
+            if effect.kind in ('draw', 'dig', 'topdeck') and not any(other.info.is_land for other in view.hand) and len(view.lands(view.me)) < 5:
                 return False                     # pode achar o terreno desta vez
             if effect.kind == 'remove':
                 options = self.removal_candidates(view, effect)
