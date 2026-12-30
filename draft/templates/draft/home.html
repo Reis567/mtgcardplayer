@@ -4,7 +4,7 @@
 
 {% block content %}
 <main class="page">
-    <div class="page-head"><div><h1>Draft e selado</h1><details class="dn-how"><summary>{% icon 'question' %} Como funciona</summary><ol><li><b>Escolham as cartas.</b> Cada um abre um pacote, fica com uma carta e passa o resto.</li><li><b>Montem o deck.</b> São 40 cartas, com terrenos básicos grátis.</li><li><b>Joguem.</b> Um torneio de um contra um, ou todos na mesma mesa no draft de Commander.</li></ol></details></div>{% if decks_count %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks de draft</a>{% endif %}</div>
+    <div class="page-head"><div><h1>{% if cube_open %}Cube draft{% else %}Draft e selado{% endif %}</h1><details class="dn-how"><summary>{% icon 'question' %} Como funciona</summary><ol><li><b>Escolham as cartas.</b> Cada um abre um pacote, fica com uma carta e passa o resto.</li><li><b>Montem o deck.</b> São 40 cartas, com terrenos básicos grátis.</li><li><b>Joguem.</b> Um torneio de um contra um, ou todos na mesma mesa no draft de Commander.</li></ol></details></div>{% if decks_count %}<a class="btn" href="{% url 'draft_decks' %}">{% icon 'books' %} Meus decks de draft</a>{% endif %}</div>
     {% if invites %}
     <section class="dn-row" style="margin:0 0 34px">
         <h2>Seu grupo quer jogar de novo</h2>
@@ -26,7 +26,7 @@
     {% endif %}
 
     <div id="draft-preparing" class="panel loading" hidden>{% icon 'circle-notch' %} Preparando as coleções. Leva cerca de um minuto, só na primeira vez.</div>
-    <form id="draft-new" action="{% url 'draft_create' %}" method="post">
+    <form id="draft-new"{% if cube_open %} data-start="cards"{% endif %} action="{% url 'draft_create' %}" method="post">
         {% csrf_token %}
         <div class="dn">
             <div class="dn-flow">
@@ -132,4 +132,4 @@
 </main>
 {{ options|json_script:'draft-options' }}
 {% endblock %}
-{% block extra_js %}{% include 'draft/_scripts.html' %}<script src="{% asset 'js/draft-home.js' %}"></script>{% endblock %}
+{% block extra_js %}{% include 'draft/_scripts.html' %}<script src="{% asset 'js/draft-cubo.js' %}"></script><script src="{% asset 'js/draft-home.js' %}"></script>{% endblock %}

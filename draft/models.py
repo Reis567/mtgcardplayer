@@ -25,7 +25,7 @@ class DraftEvent(models.Model):
     THEME, COLORS, CHAOS = 'theme', 'colors', 'chaos'
     KIND_CHOICES = [
         (SET, 'Por coleção'), (YEAR, 'Por ano'), (GENERAL, 'Geral'), (TRIBAL, 'Tribal'),
-        (CUBE, 'Cubo do grupo'), (PAUPER, 'Só comuns'), (THEME, 'Por tema'), (COLORS, 'Por cores'), (CHAOS, 'Caos'),
+        (CUBE, 'Cubo'), (PAUPER, 'Só comuns'), (THEME, 'Por tema'), (COLORS, 'Por cores'), (CHAOS, 'Caos'),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -163,6 +163,33 @@ class DraftCard(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['usable', 'rarity', 'year'], name='draft_card_pool')]
+
+
+class DraftCube(models.Model):
+    """Cubo salvo por alguem do grupo: uma lista de cartas para draftar (draft/cubes.py). Todos usam; so o dono muda."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(PlayerProfile, on_delete=models.CASCADE, related_name='draft_cubes')
+    name = models.CharField(max_length=60)
+    text = models.TextField(blank=True, default='')            # a lista como a pessoa escreveu, para editar depois
+    cards = models.JSONField(default=list)                     # ids das cartas achadas, repetidos quando a lista repete
+    missing = models.JSONField(default=list, blank=True)       # nomes que nao foram achados
+    source = models.CharField(max_length=200, blank=True, default='')     # endereco no CubeCobra, se veio de la
+    art = models.CharField(max_length=500, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return self.name
+
+
+class DraftCubeCopy(models.Model):
+    """A lista do cubo como estava quando o draft foi criado. Fica fora do evento para nao pesar a cada jogada."""
+    event = models.OneToOneField(DraftEvent, on_delete=models.CASCADE, related_name='cube_copy')
+    name = models.CharField(max_length=60)
+    cards = models.JSONField(default=list)
 
 
 class DraftCatalog(models.Model):

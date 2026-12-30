@@ -28,6 +28,7 @@
         pick.from = (best[0] || years[0]).year; pick.to = (best[best.length - 1] || years[0]).year;
     }
     const kind = () => (form.elements.kind && form.elements.kind.value) || 'general';
+    const cubes = D.cubes(options, () => panel());
     const kindInfo = () => (options.kinds || []).find(k => k.kind === kind()) || { kind: kind(), label: 'Draft', hint: '' };
     const sealed = () => ['sealed', 'mirror'].indexOf(form.elements.mode.value) !== -1;
     const mode = () => form.elements.mode.value, pod = () => mode() === 'commander', two = () => mode() === 'piles';
@@ -56,6 +57,7 @@
             '<label class="row"><b>Quantas</b><select class="select" data-random>' + [2, 3, 4, 5, 6].map(n => '<option' + (n === pick.random ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label><button type="button" class="btn" data-draw>' + icon('dice-five') + ' Sortear para mim</button></div><p class="muted" data-r="tribeline"></p><div class="dn-tiles" data-r="tiles"></div>',
         general: () => '<div class="dn-any">' + icon('globe') + '<div><h2>Cartas de toda a história do jogo</h2><p>Cada pacote mistura épocas e coleções, com as cores equilibradas. É só criar.</p></div></div>',
     };
+    PANELS.cube = () => cubes.panel(packs(), pod(), mode() === 'mirror');
     PANELS.theme = () => '<h2>Qual tema?</h2><div class="dn-themes">' + (options.themes || []).map(t => '<button type="button" class="dn-theme" data-theme="' + t.key + '" aria-pressed="' + (pick.theme === t.key) + '">' + icon(t.icon) + '<span><b>' + esc(t.label) + '</b><small>' + esc(t.hint) + '</small></span></button>').join('') + '</div>';
     PANELS.colors = () => '<h2>Quais cores?</h2><div class="dn-colors" role="group" aria-label="Cores">' + D.COLORS.map(c => '<button type="button" class="dn-color" data-mana="' + c + '" aria-pressed="' + (pick.colors.indexOf(c) !== -1) + '">' + UI.mana('{' + c + '}') + '<b>' + COLOR_NAMES[c] + '</b></button>').join('') + '</div><p class="hint">Marque duas ou três. Cartas sem cor também entram.</p>';
     const COLOR_NAMES = { W: 'Branco', U: 'Azul', B: 'Preto', R: 'Vermelho', G: 'Verde' };
@@ -141,6 +143,7 @@
     const surprises = () => [...form.querySelectorAll('[name="surprise"]:checked')].map(el => el.value).filter(key => !blocked(key));
     function base() {
         const k = kind();
+        if (k === 'cube') return cubes.config();
         if (k === 'theme') return { theme: pick.theme };
         if (k === 'colors') return { colors: pick.colors.slice() };
         if (k === 'set') return { sets: pick.sets.slice() };
@@ -156,10 +159,12 @@
         if (k === 'theme') return ((options.themes || []).find(t => t.key === pick.theme) || {}).label || 'Por tema';
         if (k === 'colors') return pick.colors.map(c => COLOR_NAMES[c]).join(', ') || 'Por cores';
         if (k === 'chaos') return 'Coleções sorteadas';
+        if (k === 'cube') return cubes.label();
         return k === 'general' ? 'Toda a história' : kindInfo().label;
     }
     function art() {
         const k = kind();
+        if (k === 'cube') return cubes.art() ? UI.art(cubes.art()) : '';
         const from = k === 'set' ? setOf(pick.sets[0]) : k === 'tribal' && pick.tribes.length ? tribeOf(pick.tribes[0]) : null;
         return from && from.art ? UI.art(from.art) : '';
     }
@@ -168,9 +173,7 @@
         if (k === 'set' && !pick.sets[0]) return 'Escolha uma coleção.';
         if (k === 'tribal' && pick.tribes.length === 1) return 'Escolha pelo menos duas tribos.';
         if (k === 'colors' && (pick.colors.length < 2 || pick.colors.length > 3)) return 'Marque duas ou três cores.';
-        const most = options.cube && options.cube.max_seats;
-        if (k === 'cube' && most && seatsNow() > most) return 'O cubo do grupo tem cartas para até ' + most + ' lugares.';
-        return '';
+        return k === 'cube' ? cubes.problem(seatsNow(), packs(), mode() === 'mirror') : '';
     }
     const MODES = { commander: 'Draft de Commander', piles: 'Draft para dois', draft: 'Draft', double: 'Escolha dupla', sealed: 'Selado', mirror: 'Selado espelho' };
     function fineLine() {
@@ -257,7 +260,7 @@
 
     form.addEventListener('change', event => {
         const el = event.target;
-        if (el.name === 'kind') panel();
+        if (el.name === 'kind' || (kind() === 'cube' && /packs$/.test(el.name))) panel();
         else if (el.matches('[data-split]')) { pick.split = el.checked; pick.slot = 0; paint(); }
         else if (el.name === 'mode') panel();
         else if (el.matches('[data-strong]')) { pick.strong = el.checked; paint(); }
@@ -275,6 +278,7 @@
     form.addEventListener('click', event => {
         const opener = event.target.closest('[data-open]');
         if (opener) { go(opener.dataset.open, !opener.closest('h2')); return; }
+        if (kind() === 'cube' && cubes.click(event)) return;
         const el = event.target.closest('[data-set],[data-slot],[data-tribe],[data-draw],[data-span],[data-theme],[data-mana],[data-eras],[data-mix]');
         if (!el) return;
         const d = el.dataset;
@@ -351,4 +355,5 @@
     });
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
     panel();
+    if (form.dataset.start) go(form.dataset.start, true);       // veio do menu "Cube draft": direto na escolha do cubo
 })();

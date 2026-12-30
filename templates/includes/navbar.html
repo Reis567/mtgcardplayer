@@ -10,7 +10,8 @@
             <details class="menu">
                 <summary class="nav-link {% if active_page == 'draft' or active_page == 'tournaments' or active_page == 'night' %}is-active{% endif %}">{% icon 'trophy' %} Eventos {% icon 'caret-down' 'caret' %}</summary>
                 <div class="menu-panel">
-                    <a href="/draft/" class="menu-item {% if active_page == 'draft' %}is-active{% endif %}"{% if active_page == 'draft' %} aria-current="page"{% endif %}>{% icon 'cards-three' %}<span>Draft e selado<small>Abram pacotes e montem o deck na hora</small></span></a>
+                    <a href="/draft/" class="menu-item {% if active_page == 'draft' and not cube_open %}is-active{% endif %}"{% if active_page == 'draft' and not cube_open %} aria-current="page"{% endif %}>{% icon 'cards-three' %}<span>Draft e selado<small>Abram pacotes e montem o deck na hora</small></span></a>
+                    <a href="/draft/?tipo=cube" class="menu-item {% if active_page == 'draft' and cube_open %}is-active{% endif %}"{% if active_page == 'draft' and cube_open %} aria-current="page"{% endif %}>{% icon 'cube' %}<span>Cube draft<small>Uma lista fixa de cartas: cubos famosos ou o seu</small></span></a>
                     <a href="/torneios/" class="menu-item {% if active_page == 'tournaments' %}is-active{% endif %}"{% if active_page == 'tournaments' %} aria-current="page"{% endif %}>{% icon 'trophy' %}<span>Torneios<small>Rodadas, confrontos e classificação</small></span></a>
                     <a href="/noite/" class="menu-item {% if active_page == 'night' %}is-active{% endif %}"{% if active_page == 'night' %} aria-current="page"{% endif %}>{% icon 'calendar' %}<span>Marcar uma noite<small>Dia, hora, quem vai e com que deck</small></span></a>
                 </div>

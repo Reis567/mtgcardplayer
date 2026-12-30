@@ -19,7 +19,7 @@ from django.db.models import Count, Q
 
 from cards.models import Card
 
-from . import catalog, surprises, themes
+from . import catalog, cubes, surprises, themes
 from .models import DraftCard
 from .ratings import COLORS, mana_made, ordered
 
@@ -688,7 +688,7 @@ class Opener:
                 elif event.kind == 'pauper':
                     rows = read_mixed(sampled(query, self.rng, MANY), flat=True)
                 elif event.kind == 'cube':
-                    rows = cube_rows()
+                    rows = cube_rows() if config.get('cube', cubes.GROUP) == cubes.GROUP else cubes.rows(cubes.ids_of(event))
                 else:
                     raise NotReady('Tipo de draft desconhecido.')
                 if len(rows) < PACK * 3:
@@ -701,6 +701,13 @@ class Opener:
         rows = self.box(pack_number).open(self.rng)
         cards = Card.objects.in_bulk([row.id for row in rows])
         return [cards[row.id] for row in rows if row.id in cards]
+
+
+def cube_pool(event):
+    """As fichas do cubo deste draft."""
+    if event.config.get('cube', cubes.GROUP) == cubes.GROUP:
+        return group_cube()
+    return DraftCard.objects.filter(usable=True, oracle_id__in=Card.objects.filter(pk__in=set(cubes.ids_of(event))).values('oracle_id'))
 
 
 def golden_pack(event, pack_number, rng):
@@ -721,7 +728,7 @@ def golden_pack(event, pack_number, rng):
             about |= Q(tribes__contains=f'|{name}|') | Q(cares__contains=f'|{name}|')
         query = narrowed(DraftCard.objects.filter(usable=True, score__gte=FLOOR), config).filter(about)
     elif kind == 'cube':
-        query = group_cube()
+        query = cube_pool(event)
     elif kind in ('pauper', 'chaos'):         # so comuns: o dourado e justamente o que nao caberia ali
         query = narrowed(DraftCard.objects.filter(usable=True, score__gte=FLOOR + 4), config)
     else:
@@ -760,7 +767,7 @@ KINDS = (
     ('chaos', 'Caos', 'Cada pacote é de uma coleção sorteada. Ninguém sabe o que vem.'),
     ('pauper', 'Só comuns', 'Só cartas que já saíram como comuns. Barato, simples e disputado.'),
     ('year', 'Por ano', 'Só cartas lançadas no ano (ou nos anos) que você escolher, com a arte da primeira vez.'),
-    ('cube', 'Cubo do grupo', 'As cartas que estão nos decks de vocês, uma cópia de cada.'),
+    ('cube', 'Cubo', 'Uma lista fixa de cartas: cubos famosos, o do grupo ou um seu.'),
 )
 MIN_TRIBES, MAX_TRIBES = 2, 8
 
@@ -769,21 +776,22 @@ def cube_size():
     return len(cube_rows())
 
 
-def options():
+def options(player=None):
     """O que a tela de criar draft oferece."""
     data = catalog.payload()
     size = cube_size() if data['years'] else 0
     seats = min(8, size // (PACK * 3))
-    kinds = [{'kind': kind, 'label': label, 'hint': hint} for kind, label, hint in KINDS if kind != 'cube' or seats >= 2]
+    kinds = [{'kind': kind, 'label': label, 'hint': hint} for kind, label, hint in KINDS]
     return {'ready': bool(data['sets']), 'kinds': kinds, 'sets': data['sets'], 'years': data['years'], 'tribes': data['tribes'],
-            'cube': {'cards': size, 'max_seats': seats if seats >= 2 else 0}, 'themes': themes.listed(),
+            'cube': {'cards': size, 'max_seats': seats if seats >= 2 else 0}, 'cubes': cubes.listed(player), 'themes': themes.listed(),
             'surprises': surprises.listed(), 'chances': list(surprises.CHANCES), 'mixes': [{'key': key, 'label': row[0], 'hint': row[1]} for key, row in MIXES.items()]}
 
 
-def check_config(kind, config, seats=8, packs=3):
+def check_config(kind, config, seats=8, packs=3, event=None):
     """Configuracao conferida e limpa, pronta para gravar. ValueError com texto para o jogador.
 
     Guarda tambem `label` e `art`, para as listas nao precisarem abrir o catalogo.
+    event: o draft que ja existe (ou o que se repete): o cubo dele e a copia guardada, nao o cubo como esta agora.
     """
     if not isinstance(config, dict):
         raise ValueError('Configuração inválida.')
@@ -793,7 +801,7 @@ def check_config(kind, config, seats=8, packs=3):
     if not data['sets'] and not data['years']:
         raise ValueError('O catálogo do draft ainda está sendo montado. Tente de novo em um minuto.')
     config = {**config, **_filters(kind, config, data)}
-    clean = {**_CHECKS[kind](config, data, seats, packs), **_rules(config)}
+    clean = {**(_check_cube(config, data, seats, packs, event) if kind == 'cube' else _CHECKS[kind](config, data, seats, packs)), **_rules(config)}
     if kind in FILTERED or kind == 'chaos':
         clean.update({key: config[key] for key in ('from', 'to', 'mix', 'strong') if config.get(key) and key not in clean})
     if kind != 'set':
@@ -994,13 +1002,25 @@ def random_tribes(count, tribes, rng=None):
     return [row['key'] for row in best[1]]
 
 
-def _check_cube(config, data, seats, packs):
+def _check_cube(config, data, seats, packs, event=None):
+    key = str(config.get('cube') or cubes.GROUP)
+    if key != cubes.GROUP:
+        held = cubes.copy_of(event)
+        made = {'name': held.name, 'ids': held.cards, 'art': config.get('art') or ''} if held else cubes.find(key)
+        if made is None:
+            raise ValueError('Esse cubo não existe mais. Escolha outro.')
+        size = len(made['ids'])
+        if size < (1 if config.get('same') else seats) * packs * PACK:      # espelho: uma pilha so, igual para todos
+            fits = size // (packs * PACK)
+            raise ValueError(f"{made['name']} tem {size} cartas. " + (
+                f'Com {packs} pacotes por pessoa, dá para {fits} lugares.' if fits >= 2 else f'Com {packs} pacotes por pessoa, não dá nem para dois.'))
+        return {'cube': key, 'cards': size, 'label': f"{made['name']}, {size} cartas", 'art': made['art']}
     size = cube_size()
     if size < seats * packs * PACK:
         fits = size // (packs * PACK)
         raise ValueError(f'Os decks do grupo somam {size} cartas diferentes para o cubo. '
                          + (f'Com {packs} pacotes, isso dá para {fits} lugares.' if fits >= 2 else 'Ainda é pouco para um draft.'))
-    return {'cards': size, 'label': f'Cubo do grupo, {size} cartas'}
+    return {'cube': key, 'cards': size, 'label': f'Cubo do grupo, {size} cartas'}
 
 
 _CHECKS = {

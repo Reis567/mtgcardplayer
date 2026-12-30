@@ -97,12 +97,12 @@ class DraftHomeView(View):
         seated = Q(places__player=player)
         going = events.filter(status__in=DraftEvent.OPEN)
         mine_ids = list(going.filter(seated).values_list('id', flat=True))
-        options = boosters.options()
+        options = boosters.options(player)
         kinds = [dict(kind, icon=KIND_ICONS.get(kind['kind'], 'cards-three')) for kind in options.get('kinds', [])]
         names = [kind['kind'] for kind in kinds]
         return render(request, 'draft/home.html', {
-            'active_page': 'draft', 'options': options, 'kinds': kinds,
-            'first_kind': 'general' if 'general' in names else names[0] if names else '',
+            'active_page': 'draft', 'cube_open': request.GET.get('tipo') == 'cube', 'options': options, 'kinds': kinds,
+            'first_kind': 'cube' if request.GET.get('tipo') == 'cube' and 'cube' in names else 'general' if 'general' in names else names[0] if names else '',
             'seat_choices': SEAT_CHOICES, 'pack_choices': PACK_CHOICES, 'sealed_choices': service.SEALED_CHOICES, 'time_choices': TIME_CHOICES,
             'decks_count': DraftSeat.objects.filter(player=player, deck__isnull=False, event__test=False).count(),
             'invites': _items(events.filter(status=DraftEvent.WAITING, previous__places__player=player).exclude(id__in=mine_ids).distinct(), player),
