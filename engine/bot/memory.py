@@ -343,8 +343,8 @@ def trick_guess(view, seat):
 def ambushers(view, seat):
     """Criaturas com lampejo conhecidas na mao dele que ele paga agora: podem aparecer para bloquear."""
     foe = foes(view).get(seat)
-    if foe is None or (view.seats[seat].is_bot):
-        return []              # o bot nao joga criatura com lampejo fora da vez
+    if foe is None:
+        return []
     return [card for card in foe.hand if card.info.is_creature and 'flash' in card.info.keywords
             and pays(card.info, foe.open, foe.colors)]
 

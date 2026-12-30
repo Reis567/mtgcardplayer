@@ -1,6 +1,6 @@
-"""BOT: jogadas fora da propria vez. So os niveis Bom e Hard.
+"""BOT: jogadas fora da propria vez. Medio, Bom e Hard (anular: so o Bom e o Hard).
 
-Quatro momentos, e so eles:
+Cinco momentos, e so eles:
 
     answer_attack   o bot esta sendo atacado: antes de bloquear, remove um atacante com uma
                     instantanea se a conta do combate melhora mais do que a carta vale
@@ -8,7 +8,9 @@ Quatro momentos, e so eles:
                     criatura dele em combate, se muda a conta (mata, salva, vira letal, evita letal)
     end_of_turn     no fim do turno de quem joga ANTES dele: remocao instantanea com a mana que
                     sobrou (ela desvira em seguida), no melhor alvo, se o alvo vale a carta; sem
-                    alvo que valha, uma instantanea de compra, vida ou fichas
+                    alvo que valha, compra, vida, fichas, magica modal ou criatura com lampejo (deploy)
+    save_perm       alguem usa a mesa para destruir, exilar ou devolver uma criatura boa dele: ele
+                    responde com uma protecao da mao
     respond_to_cast alguem conjurou uma carta (um humano pos a carta da mao ou da zona de comando
                     no campo, ou outro bot pagou a dele): o bot com uma anulacao que ele le inteira
                     e mana aberta decide se anula. A mesa nao tem pilha: a carta anulada sai do
@@ -41,10 +43,11 @@ from .view import bot_state, info_of, read_table
 
 log = logging.getLogger('engine.bot')
 
-LEVELS = ('bom', 'hard')
+LEVELS = ('bom', 'hard')              # quem anula
+OFF_TURN = ('medio', 'bom', 'hard')    # quem joga na vez dos outros
 CARD_COST = 1.5            # quanto vale a carta gasta, na mesma moeda da conta de combate
-ANSWER_GAIN = {'bom': 1.5, 'hard': 0.75}
-TRICK_GAIN = {'bom': 1.5, 'hard': 0.75}
+ANSWER_GAIN = {'medio': 2.0, 'bom': 1.5, 'hard': 0.75}
+TRICK_GAIN = {'medio': 2.0, 'bom': 1.5, 'hard': 0.75}
 KEEP_LIFE = 8
 VALUE_KINDS = frozenset(['draw', 'gain', 'tokens'])     # instantanea sem alvo que vale por si no fim do turno alheio
 
@@ -77,7 +80,7 @@ def seat_level(game, seat):
         return ''
     saved = (state.get('seats') or {}).get(str(seat))
     level = (saved or {}).get('level') or ''
-    return level if level in LEVELS else ''
+    return level if level in OFF_TURN else ''
 
 
 def safe(effect):
@@ -131,7 +134,8 @@ def play(game_id, actor, brain, card, preview, lead, inner):
     return True
 
 
-def _setup(game_id, seat):
+def _setup(game_id, seat, empty=False):
+    """empty: serve mesmo sem instantanea na mao (o lampejo e olhado a parte)."""
     from game.models import Game
     game = Game.objects.get(id=game_id)
     level = seat_level(game, seat)
@@ -145,9 +149,132 @@ def _setup(game_id, seat):
     if not view.hand or common.silenced(view, view.active_seat) and view.active_seat != seat:
         return None
     options = instants(game, gp, view, Wallet(game, gp))
-    if not options:
+    if not options and not empty:
         return None
     return game, level, gp, view, options
+
+
+# ---------------------------------------------------------------- qualquer carta fora da vez, pelo caminho da vez
+class Quiet(Actor):
+    """As maos do bot dentro da jogada de outro: nada abre entrada propria no desfazer."""
+
+    def act(self, action, data=None):
+        return self.inner(action, data)
+
+
+def off_turn(game, gp, inner, lead):
+    """Um Turn do bot na vez de outro: paga, conjura e resolve como na vez dele, sem perguntar a mesa."""
+    from .turn import Turn
+    turn = Turn(game, gp, (Quiet if inner else Actor)(game.id, gp), bot_state(game.table_state))
+    turn.away, turn.lead = True, lead
+    return turn
+
+
+def ready_now(turn, view, wanted):
+    """[Play] das cartas da mao que `wanted(info)` aceita e que ele paga agora."""
+    from game.models import GameObject
+    from .brains import Play
+    wallet, found = Wallet(turn.game, turn.gp), []
+    objects = {str(obj.id): obj for obj in GameObject.objects.filter(game=turn.game, owner=turn.gp, zone='hand').select_related('card')}
+    for card in view.hand:
+        info = card.info
+        if info.is_land or not info.playable or not info.instant_speed or info.x_count or info.multikick or 'counter' in info.roles \
+                or card.id not in objects or not wanted(info):
+            continue
+        preview = wallet.payable(objects[card.id], KEEP_LIFE)
+        if preview is not None:
+            found.append(Play('cast', card, cost=plan_cost(preview), taps=plan_taps(preview), prep=tuple(preview.get('bot_prep') or ())))
+    return found
+
+
+def carry_out(turn, view, play):
+    """Conjura e resolve os gatilhos que isso dispara. True se saiu."""
+    watch = triggers.open_watch(turn.game.id)
+    try:
+        done = turn.execute(view, play)
+        turn.flush()
+        notes = turn.__dict__.pop('_trigger_notes', None) or {'events': [], 'cast': []}
+        triggers.flush(turn.game.id, notes['events'], inner=turn.away and isinstance(turn.actor, Quiet), cast_ids=notes['cast'])
+        return bool(done)
+    finally:
+        triggers.close_watch(watch)
+
+
+def surprise(game, gp, brain, view, units, score, base, level, inner):
+    """Atacado: uma criatura com lampejo entra para bloquear, se a conta do combate melhora bastante."""
+    turn = off_turn(game, gp, inner, 'Em resposta ao ataque, ')
+    best = None
+    for play in ready_now(turn, view, lambda info: info.is_creature):
+        unit = play.perm.unit(creature_value(play.perm))
+        unit.can_block, unit.seat, unit.tapped = True, gp.seat_position, False
+        gain = score(units, [unit]) - base
+        if best is None or gain > best[0]:
+            best = (gain, play)
+    return best is not None and best[0] >= ANSWER_GAIN[level] and carry_out(turn, view, best[1])
+
+
+def deploy(game_id, seat, lead, inner):
+    """Fim do turno de quem joga antes: criaturas com lampejo, magicas modais e o que mais a mana que sobrou pagar."""
+    from .brains import Context
+    done = 0
+    for _ in range(4):
+        found = _setup(game_id, seat, empty=True)
+        if found is None:
+            break
+        game, level, gp, view, _ = found
+        turn = off_turn(game, gp, inner, lead)
+        plays = ready_now(turn, view, lambda info: info.is_permanent or bool(info.modes) or all(effect.kind in VALUE_KINDS for effect in info.effects))
+        best = None
+        for play in plays:
+            play.value = turn.brain.play_value(Context(view=view, plays=plays, capacity=play.cost), play)
+            info = play.perm.info
+            effects = () if info.is_permanent else info.modes[play.mode] if info.modes and play.mode is not None else info.effects
+            if play.value > 0.3 and all(safe(effect) and effect.kind not in ('pump', 'fog') for effect in effects) and (best is None or play.value > best.value):
+                best = play
+        if best is None or not carry_out(turn, view, best):
+            break
+        done += 1
+    return done
+
+
+# ---------------------------------------------------------------- salvar uma permanente do bot
+_HARD = re.compile(r'\b(?:hexproof|shroud|protection from)\b', re.I)
+
+
+def save_perm(game_id, seat, object_id, how):
+    """Vao destruir, exilar ou devolver esta permanente do bot: ele responde com uma protecao da mao? O nome da carta, ou ''."""
+    from django.db import transaction
+    try:
+        with transaction.atomic():
+            return _save_perm(game_id, seat, str(object_id), how)
+    except Exception:
+        log.exception('bot da partida %s, assento %s: erro ao proteger uma permanente', game_id, seat)
+        return ''
+
+
+def _save_perm(game_id, seat, object_id, how):
+    found = _setup(game_id, seat, empty=True)
+    if found is None:
+        return ''
+    game, level, gp, view, _ = found
+    perm = view.perm(object_id)
+    if perm is None or not (perm.is_commander or perm.is_creature and creature_value(perm) >= 4.0):
+        return ''
+    turn = off_turn(game, gp, True, 'Em resposta, ')
+
+    def helps(info):
+        first = info.effects[0] if info.effects and not info.is_permanent and not info.modes else None
+        if first is None or first.kind not in ('protect', 'pump') or first.on not in ('target', 'team'):
+            return False
+        words = ' '.join(first.keywords)
+        return bool(_HARD.search(words)) or how == 'destroy' and 'indestructible' in words
+    plays = ready_now(turn, view, helps)
+    if not plays:
+        return ''
+    play = min(plays, key=lambda item: item.cost)
+    from .windows import Locked
+    turn.brain = Locked(turn.brain, {'id': perm.id})
+    return play.perm.name if carry_out(turn, view, play) else ''
 
 
 # ---------------------------------------------------------------- em resposta a um ataque
@@ -162,7 +289,7 @@ def answer_attack(game_id, seat, units, inner=False):
 
 def _answer_attack(game_id, seat, units, inner):
     from .fight import legal
-    found = _setup(game_id, seat)
+    found = _setup(game_id, seat, empty=True)
     if found is None or not units:
         return set()
     game, level, gp, view, options = found
@@ -171,10 +298,10 @@ def _answer_attack(game_id, seat, units, inner):
     life, taken = me.life, me.commander_damage
     blockers = [perm.unit(creature_value(perm)) for perm in view.creatures(seat) if perm.can_block]
 
-    def score(attackers):
+    def score(attackers, more=()):
         if not attackers:
             return 0.0
-        assign = legal(brain.choose_blocks(attackers, blockers, life, taken), attackers)
+        assign = legal(brain.choose_blocks(attackers, blockers + list(more), life, taken), attackers)
         return block_score(attackers, assign, life, taken)[0]
 
     base = score(units)
@@ -206,6 +333,7 @@ def _answer_attack(game_id, seat, units, inner):
             if best is None or gain > best[0]:
                 best = (gain, card, preview, unit)
     if best is None or best[0] < ANSWER_GAIN[level]:
+        surprise(game, gp, brain, view, units, score, base, level, inner)
         return set()
     _, card, preview, unit = best
     actor = Actor(game_id, gp)
@@ -302,6 +430,8 @@ def _end_of_turn(game_id, ending_seat, inner):
         game, level, gp, view, options = found
         brain = brain_for(level)
         best = None
+        # com a mao cheia ele aceita alvo menor: carta parada na mao nao ajuda
+        bar = max(getattr(brain, 'late_value', 0.0), brain.hold_value) - (1.5 if len(view.hand) >= 5 else 0.0)
         for card, preview in options:
             effect = card.info.effects[0]
             if effect.kind == 'remove':
@@ -319,7 +449,7 @@ def _end_of_turn(game_id, ending_seat, inner):
                 continue
             for perm in targets:
                 value = brain.target_value(view, perm)
-                if value >= brain.hold_value and (best is None or value * weight > best[0]):
+                if value >= bar and (best is None or value * weight > best[0]):
                     best = (value * weight, card, preview, perm)
         if best is None:
             break
@@ -327,7 +457,7 @@ def _end_of_turn(game_id, ending_seat, inner):
         if not play(game_id, Actor(game_id, gp), aimed, best[1], best[2], lead, inner):
             break
         done += 1
-    return done
+    return done + deploy(game_id, following, lead, inner)
 
 
 # ================================================================ anulacao
@@ -800,6 +930,26 @@ def _counter(game_id, gp, brain, option, spell, face, caster, inner):
     return {'by': actor.seat, 'nick': actor.nick, 'with': card.name, 'to': zone}
 
 
+def pay_gifts(game_id, actor, counter, caster, spell):
+    """Uma pessoa anulou a magica do bot: o que a anulacao da a quem perdeu (Swan Song: um passaro). O resto da carta e com quem a jogou."""
+    from . import seats as S
+    applier = Applier(game_id, actor, brain_for((actor.gp.player.bot_level or 'medio')), spell.card.name, inner=True)
+    parts = []
+    for kind, what in counter.gifts:
+        if kind == 'tokens':
+            S.mark_fresh(game_id, caster.seat_position, applier.make_tokens(what, for_seat=caster.seat_position))
+            parts.append('criou %s' % token_text(what))
+        elif kind == 'draw':
+            for _ in range(what):
+                actor.inner('draw_card', {})
+            parts.append('comprou %d' % what)
+        elif kind == 'lose':
+            change_life(actor, caster.seat_position, -what, inner=True)
+            parts.append('perdeu %d de vida' % what)
+    if parts:
+        actor.say('%s %s' % (actor.nick, '; '.join(parts)), data={'bot': True, 'seat': actor.seat}, inner=True)
+
+
 def reserve_counter(turn, view, reserved):
     """Na vez do bot (turn.Turn.pick): as fontes que ficam de pe para a anulacao que ele tem na mao.
 
@@ -901,6 +1051,9 @@ def human_after(held, result):
                                                         'name': face['name'], 'thing': thing})
                     countered = respond_to_cast(held['game_id'], held['seat'], object_id, from_zone, x=held['x'],
                                                 inner=True)
+                    if not countered:
+                        from . import windows
+                        windows.played(held['game_id'], held['seat'], obj)
     except Exception:
         log.exception('bot da partida %s: erro ao olhar a jogada do assento %s', held['game_id'], held['seat'])
     triggers.flush(held['game_id'], inner=True)

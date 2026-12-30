@@ -29,7 +29,7 @@ LEVELS = ('noob', 'medio', 'bom', 'hard')
 LEVEL_NAMES = {'noob': 'Noob', 'medio': 'Médio', 'bom': 'Bom', 'hard': 'Hard'}
 LEVEL_NOTES = {
     'noob': 'Joga quase ao acaso, esquece de atacar e bloqueia mal, mas sempre faz alguma coisa no turno.',
-    'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
+    'medio': 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Joga instantâneas e criaturas com lampejo na sua vez, mas não anula. Faz a conta só com poder e resistência.',
     'bom': 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave e responde '
            'fora da vez dele (remoção no seu ataque, truque de combate, anulação). Lembra das cartas que você mostrou e olha '
            'a sua mana aberta.',
@@ -46,9 +46,10 @@ LIMITS = (
     'Anular: só o Bom e o Hard, com anulação que eles entendem (as que cobram mana, escolhem o tipo da carta ou dão algo em troca também) e mana aberta, '
     'e só a carta que vai da sua mão ou da zona de comando para o campo. A mesa não tem pilha: a carta anulada sai do campo '
     'na hora, e o Desfazer volta tudo. Não anula o que não pode ser anulado, nem habilidades. Dá para desligar no painel Bots.',
-    'Fora da vez dele só o Bom e o Hard jogam: anulação, remoção instantânea em resposta a um ataque contra ele (antes de '
-    'bloquear), truque de combate (+X/+X) quando muda a conta, e remoção, compra, vida ou fichas instantâneas no fim do turno '
-    'de quem joga antes dele.',
+    'Fora da vez dele o Noob não joga. Os outros jogam em quatro momentos: em resposta a um ataque contra ele (remoção, ou criatura com '
+    'lampejo para bloquear), no combate (truque de +X/+X), quando a mesa vai destruir, exilar ou devolver uma criatura boa dele '
+    '(proteção) e no fim do turno de quem joga antes dele (remoção, compra, vida, fichas, mágicas modais e lampejo). '
+    'Nesses momentos ele não para para perguntar se resolve: use o Desfazer se você tiver resposta.',
     'Habilidades ativadas: só as de efeito que ele lê inteiro e custo que ele sabe pagar (mana, virar, vida, tirar '
     'marcador, sacrificar ou exilar a própria carta, e uma parte a mais: sacrificar outra, descartar ou virar outra). Cada uma '
     'no máximo uma vez por turno, só no turno dele: bônus e "não pode ser bloqueada" antes do combate, o resto na segunda fase '

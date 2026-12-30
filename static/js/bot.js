@@ -26,7 +26,7 @@ const BT = (function () {
     const KW_OTHER = /^(ward|protection|hexproof|shroud|flash|changeling|devoid)\b/;
     const LEVEL_NOTES = {
         noob: 'Joga quase ao acaso, esquece de atacar e bloqueia mal, mas sempre faz alguma coisa no turno.',
-        medio: 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Faz a conta só com poder e resistência.',
+        medio: 'Usa a mana na curva, joga o comandante, ataca quando a troca compensa e bloqueia para não morrer. Joga instantâneas e criaturas com lampejo na sua vez, mas não anula. Faz a conta só com poder e resistência.',
         bom: 'Avalia a mesa, guarda remoção para o que importa, faz a conta de combate com palavras-chave e responde fora da vez dele (remoção no seu ataque, truque de combate).',
         hard: 'Tudo do Bom, mais: melhor sequência do turno pensando na mana do turno seguinte, combates simulados, letal em dois ataques e relógio da corrida. Em mesa cheia mira em quem pode matá-lo, guarda a remoção única para o comandante e segura a limpa-mesa quando está na frente.',
     };
@@ -661,7 +661,7 @@ const BT = (function () {
         } else if (active && state.started) {
             // (antes de comecar quem fala e o cartao da mao inicial)
             const stepping = stepMode && !humanOut();
-            const stage = stepping ? (stepGo ? (STAGES[info && info.stage] || 'jogando') : 'passo a passo') : state.paused ? 'pausado' : (STAGES[info && info.stage] || 'jogando');
+            const stage = stepping ? (state.ask ? 'esperando a mesa' : stepGo ? (STAGES[info && info.stage] || 'jogando') : 'passo a passo') : state.paused ? 'pausado' : state.ask ? 'esperando a mesa' : (STAGES[info && info.stage] || 'jogando');
             const moving = stepping ? !!stepGo : !state.paused && state.started;
             html += `<span class="bt-live${(state.paused && !stepping) || (stepping && !stepGo) ? ' is-paused' : ''}" title="${esc(active.nickname + ': ' + stage)}">${UI.icon('robot')}<span class="bt-live-tx"><b>${esc(active.nickname)}</b><small>${esc(stage)}${moving ? '<i class="bt-dots"><i></i><i></i><i></i></i>' : ''}</small></span></span>`;
         } else if (state.paused && !stepMode) {
@@ -817,7 +817,7 @@ const BT = (function () {
             else if (humanOut()) status = 'parado: você foi eliminado';
             else if (state.paused) status = 'pausado';
             else if (state.combat && Number(state.combat.attacker_seat) === player.seat_position) status = 'esperando o seu bloqueio';
-            else if (active && active.seat_position === player.seat_position) status = state.started ? (STAGES[info.stage] || 'jogando') : 'esperando você começar';
+            else if (active && active.seat_position === player.seat_position) status = state.started ? (state.ask ? 'esperando a resposta da mesa' : STAGES[info.stage] || 'jogando') : 'esperando você começar';
             return `<div class="bt-bot${player.is_alive ? '' : ' is-dead'}">
                 ${avatarHtml(player, 'md')}
                 <div class="bt-bot-tx">
@@ -842,7 +842,8 @@ const BT = (function () {
                 <button type="button" role="radio" aria-checked="${!!stepMode}" class="is-step${stepMode ? ' is-on' : ''}" data-speed="step" ${canAct() ? '' : 'disabled'} title="Os bots param depois de cada jogada e esperam você mandar a próxima">Passo a passo</button>
             </div>
             ${stepMode ? `<p class="bt-note">${UI.icon('info')}<span>Passo a passo: cada bot para depois de cada jogada. "Próximo passo" solta uma; "Turno todo" deixa o bot terminar o turno.</span></p>` : ''}
-            ${counterRow()}`;
+            ${counterRow()}
+            ${typeof BTR !== 'undefined' ? BTR.panelRow() : ''}`;
         const last = state.last ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver o último combate</button>` : '';
         return `
             <div class="bt-head">
@@ -920,6 +921,7 @@ const BT = (function () {
     }
 
     function onBotsClick(e) {
+        if (e.target.closest('[data-br], [data-br-mode]')) { BTR.onClick(e); return; }
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
         if (el.dataset.speed === 'step') setStep(true);
@@ -1502,7 +1504,7 @@ const BT = (function () {
     const READ_MS = { light: 900, plain: 1900, heavy: 3400 };
     const READ_SPEED = { slow: 1.6, normal: 1, fast: 0.6 };
     // perguntas e paineis que esperam uma resposta minha: aviso e quadro nao abrem por cima
-    const ASKING = '.pd-ask, .bt-panel.is-fight, .bn-pick, .bn-panel, .ap-panel, .as-search, .attach-banner';
+    const ASKING = '.br-box, .pd-ask, .bt-panel.is-fight, .bn-pick, .bn-panel, .ap-panel, .as-search, .attach-banner';
     const asking = () => [...document.querySelectorAll(ASKING)].filter(node => node.getClientRects().length);
     let tickQueue = [];
     let tickNow = null;        // { node, item, at, need, held }

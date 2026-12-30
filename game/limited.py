@@ -86,7 +86,7 @@ def create_match_game(entries, *, best_of, game_number, first_seat=None, source=
     bots = {str(seat): {'level': profile.bot_level or 'medio'}
             for seat, (profile, _deck) in enumerate(entries) if profile.is_bot}
     if bots:
-        table['bot'] = {'seats': bots, 'started': len(bots) == 2, 'paused': False, 'speed': 'normal', 'counter': True}
+        table['bot'] = {'seats': bots, 'started': len(bots) == 2, 'paused': False, 'speed': 'normal', 'counter': True, 'asking': '' if len(bots) == 2 else 'always'}
 
     with transaction.atomic():
         game = Game.objects.create(

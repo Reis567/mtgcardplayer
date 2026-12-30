@@ -1058,7 +1058,7 @@ def limited_kick(state):
 #   bot_preview, bot_bury                 do humano: conta do combate sem mexer na mesa; mover as mortas
 BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 # Escolhas do humano sobre os bots: nao voltam com o desfazer
-BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'counter')   # BOT cerebro: 'counter' = os bots podem anular
+BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'counter', 'asking', 'asks')   # BOT cerebro: 'counter' = os bots podem anular
 
 
 def people_state(game, table, players):
@@ -5044,6 +5044,14 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     zone = 'command'     # o bot sempre leva o comandante dele de volta
                 else:
                     told.append(f"{name} é comandante: o dono pode levá-lo para a zona de comando")
+            if with_bots and kind != assist_effects.SACRIFICE:
+                from engine.bot import instant, seats as bot_seats
+                if bot_seats.is_bot_gp(chosen.controller_id):
+                    how = {assist_effects.DESTROY: 'destroy', assist_effects.EXILE: 'exile', assist_effects.BOUNCE: 'bounce'}[kind]
+                    shield = instant.save_perm(game.id, chosen.controller.seat_position, object_id, how)
+                    if shield:
+                        told.append(f"{chosen.controller.player.nickname} respondeu com {shield}: {name} ficou no campo")
+                        return
             step('move_card', {'object_id': object_id, 'zone': zone})
             if zone == 'exile' and read.word == 'until' and source is not None and not chosen.is_token and with_bots:
                 contra.hold(game, source.id, object_id, 'exile', chosen.controller.seat_position)

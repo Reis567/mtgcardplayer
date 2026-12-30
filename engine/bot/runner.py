@@ -21,6 +21,7 @@ log = logging.getLogger('engine.bot')
 _tasks = {}          # partida -> tarefa em curso
 _poked = set()       # partidas que pediram outro passo enquanto um estava em curso
 _no_bots = set()     # partidas que ja se sabe que nao tem bot (nao consulta o banco a cada jogada)
+LOOK_AGAIN = 5.0     # segundos entre duas olhadas enquanto uma pergunta espera resposta
 MAX_STEPS = 4000     # passos por despertar; seguranca contra um laco sem fim
 
 
@@ -140,6 +141,8 @@ async def _run(game_id):
             if status != 'acted':
                 if game_id in _poked:
                     continue
+                if status in ('wait', 'asking'):      # prazo de quem nao responde e queda de conexao: olha de novo
+                    asyncio.get_running_loop().call_later(LOOK_AGAIN, kick, game_id)
                 return
             await asyncio.sleep(delay_for(speed) * (1 if os.environ.get('BOT_DELAY') else heavy))
     except asyncio.CancelledError:

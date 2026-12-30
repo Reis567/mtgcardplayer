@@ -3,6 +3,7 @@
 `step(game_id)` faz UMA coisa visivel pelo bot que esta na vez e devolve:
     'acted'  fez algo; chame de novo (ao vivo, depois de uma pausa de ritmo de gente)
     'wait'   fez algo e agora espera o humano (bloqueios)
+    'asking' a pergunta "resolve?" ainda espera alguem (windows.py)
     'idle'   nada a fazer agora (vez de humano, bots pausados, partida sem bot, espera em curso)
     'over'   a partida acabou
 
@@ -31,6 +32,7 @@ from . import repeats       # o que vale mais de uma vez, e jogar do cemiterio o
 from . import memory        # CEREBRO: o que e publico sobre os outros
 from . import instant       # CEREBRO: anulacao (reserve_counter, respond_to_cast)
 from . import triggers      # CEREBRO: gatilhos das permanentes dos bots
+from . import windows       # a pergunta "resolve?" antes de a jogada do bot valer
 from .actor import Actor, BotActionFailed
 from .brains import Context, Play, brain_for, creature_value
 from .effects import Applier, fresh
@@ -40,7 +42,7 @@ from .effects import (ability_cost_value, ability_kills_itself, cost_objects, cr
                       open_jails, playable_lands, static_land_drops)      # bot-cartas
 from .cards import COLOR_NAMES, X_MARK, Effect, with_x
 from .mana import CHEAPER, Wallet, cast, empty_pool, pay_cost, plan_taps
-from .view import bot_state
+from .view import bot_state, zone_cards
 
 log = logging.getLogger('engine.bot')
 
@@ -80,8 +82,18 @@ def step(game_id, rng=None):
     seat_states = state.get('seats') or {}
     if not seat_states:
         return 'idle'
-    if state.get('paused'):
+    ask = windows.current(state)
+    if ask is not None:
+        answer = windows.verdict(game, state, ask)
+        if answer == 'wait':
+            return 'asking'
+        if answer == 'stale':
+            windows.drop(game_id)
+            return 'acted'
+    elif state.get('paused'):
         return 'idle'
+    if (state.get('skip') or {}).get(str(game.active_player_seat)):      # chegou a vez de quem deixou passar ate aqui
+        S.change(game_id, lambda saved: saved.update(skip={key: on for key, on in saved['skip'].items() if key != str(game.active_player_seat)}))
     seated, alive = humans_alive(game, seat_states)
     if seated and not alive:
         return 'idle'            # o humano saiu da partida: os bots param
@@ -111,7 +123,7 @@ def step(game_id, rng=None):
         result = actor.act('next_turn', {})
         return 'acted' if isinstance(result, dict) and result.get('success') else 'idle'
     try:
-        return Turn(game, gp, actor, state, rng).step()
+        return Turn(game, gp, actor, state, rng).step(ask)
     except Exception as error:
         log.exception('bot da partida %s, assento %s: erro numa decisao', game_id, seat)
         return safe_pass(game_id, actor, 'teve um problema numa jogada (%s)' % type(error).__name__)
@@ -121,6 +133,7 @@ def safe_pass(game_id, actor, reason):
     """O bot desiste do que estava fazendo e passa o turno. Nunca levanta erro."""
     try:
         S.change(game_id, lambda state: state.pop('combat', None))
+        windows.drop(game_id)
         actor.say('%s %s e passou o turno' % (actor.nick, reason), data={'bot': True, 'seat': actor.seat, 'problem': True})
     except Exception:
         log.exception('bot da partida %s: nem o aviso de problema saiu', game_id)
@@ -167,6 +180,8 @@ def settle_losses(game, seat_states):
 
 _RAIN = 'that mana from a Treasure was spent to cast has cascade'
 class Turn:
+    away = False      # jogando na vez de outro (instant.off_turn): nada de perguntar a mesa no meio da jogada alheia
+    lead = ''         # 'No fim do turno de Ana, ': vai na frente da linha do registro
     def __init__(self, game, gp, actor, state, rng=None):
         self.game = game
         self.gp = gp
@@ -202,21 +217,80 @@ class Turn:
         return view
 
     def say(self, text, kind='manual', **data):
-        self.actor.say(text, kind, {'bot': True, 'seat': self.seat, **data})
+        self.actor.say(self.lead + text, kind, {'bot': True, 'seat': self.seat, **data})
 
     # ---- um passo
-    def step(self):
+    def step(self, ask=None):
         watch = triggers.open_watch(self.game.id)       # CEREBRO: retrato da mesa antes do passo
         try:
+            if ask is not None:         # so depois do retrato: a carta que esperava resposta entra em campo agora
+                S.change(self.game.id, lambda saved: saved.pop('ask', None))
             common.give_back(self.game, self.state)     # Control Magic saiu do campo: a criatura volta
             open_jails(self.game, self.state)           # bot-cartas: Banishing Light saiu do campo, o exilado volta
-            status = self.run()
+            status = self.run() if ask is None else self.resume(ask)
             self.flush()
             triggers.after_step(self)                   # CEREBRO: gatilhos do que o passo fez acontecer
             return status
         finally:
             triggers.close_watch(watch)
             self.flush()
+
+    def resume(self, ask):
+        """A mesa respondeu: o que estava anunciado acontece agora."""
+        if ask['kind'] == 'end':
+            self.save(asked=self.game.turn_number, stage='end')
+            return self.run()
+        self.save(did=True)
+        if ask['kind'] == 'ability':
+            found = windows.parked(ask['id'])
+            if found is None:                    # o servico reiniciou no meio da pergunta: o custo ja foi pago
+                self.say('%s: a habilidade de %s se perdeu e não fez nada' % (self.actor.nick, ask['name']), card=ask['name'], image=ask.get('image') or '')
+                return 'acted'
+            return self.finish_ability(*found, targets=ask.get('targets') or [])
+        return self.resolve_saved(ask)
+
+    def resolve_saved(self, ask):
+        from game.models import GameObject
+        saved = ask['spell']
+        view = self.view()
+        obj = GameObject.objects.filter(game=self.game, id=ask['card_id'], zone='battlefield').select_related('card').first()
+        found = zone_cards(view, [obj], self.seat) if obj is not None else []
+        if not found:
+            self.say('%s saiu do campo antes de resolver' % ask['name'], card=ask['name'], image=ask.get('image') or '')
+            return 'acted'
+        card = replace(found[0], zone=saved['zone'])
+        info = card.info
+        if saved.get('way'):
+            wide = common.overloaded(info.name, info.type_line, info.text)
+            if wide is not None:
+                info = replace(info, effects=list(wide[1]), modes=[], playable=True)
+        if saved.get('x'):
+            info = with_x(info, saved['x'])
+        if saved.get('converge') is not None:
+            info = replace(info, etb_counters=saved['converge'])
+        card = replace(card, info=info)
+        play = Play('cast', card, mode=saved.get('mode'), x=saved.get('x') or 0, way=saved.get('way'))
+        triggers._notes(self)['cast'].append(card.id)          # o "ao entrar" desta e de entered, nao dos gatilhos
+        return self.resolve(view, card, info, play, dict(saved['data']), saved.get('place') or '', saved.get('note') or '', bool(saved.get('flash')),
+                            targets=ask.get('targets') or [])
+
+    def ask_cast(self, view, card, info, play, data, place, cast_note, flash):
+        """A magica esta paga e ninguem dos bots anulou: pergunta a mesa. False: ninguem a perguntar."""
+        if self.away:
+            return False
+        effects = [] if info.is_permanent else info.modes[play.mode] if info.modes and play.mode is not None else info.effects
+        targets = windows.aims(self.brain, view, effects)
+        if info.aura and not info.enchants:
+            target = self.aura_target(view, info)
+            targets = [{'how': 'aura', 'id': target.id, 'name': target.name, 'image': target.image, 'seat': target.seat}] if target is not None else []
+        return bool(windows.open_window(
+            self, 'cast', card_id=card.id, name=info.name, image=card.image, cost=(data.get('paid') or '') + x_text(play.x), text=(info.text or '')[:600], targets=targets,
+            spell={'zone': card.zone, 'x': play.x, 'mode': play.mode, 'way': play.way, 'flash': flash, 'place': place, 'note': cast_note, 'data': data,
+                   'converge': info.etb_counters if info.converge else None}))
+
+    def aura_target(self, view, info):
+        return (land_to_enchant(view, info) if info.enchants else self.brain.goad_target(view) if info.attach_goad
+                else self.brain.lock_target(view) if info.attach_lock or info.attach_steal else self.brain.buff_target(view))
 
     def run(self):
         if self.me.get('turn') != self.game.turn_number:
@@ -550,7 +624,7 @@ class Turn:
             data['cast_note'] = cast_note
             data['cast_marks'], data['cast_todo'] = first.marks, first.todo
         # CEREBRO: outro bot (Bom ou Hard) pode anular: a carta sai do campo e o efeito nao acontece
-        stopped = instant.respond_to_cast(self.game.id, self.seat, card.id, card.zone, x=play.x or None, rng=self.rng)
+        stopped = instant.respond_to_cast(self.game.id, self.seat, card.id, card.zone, x=play.x or None, inner=self.away, rng=self.rng)
         if stopped:
             data.pop('cast_note', None)
             data = {'marks': data.pop('cast_marks', []), 'todo': data.pop('cast_todo', []), **data}
@@ -558,6 +632,12 @@ class Turn:
                 self.actor.nick, 'o comandante ' if card.zone == 'command' else '', info.name, place, paid_text(paid) + cast_note,
                 stopped['nick'], stopped['with']), 'cast_spell', countered=True, **data)
             return 'acted'
+        if self.ask_cast(view, card, info, play, data, place, cast_note, flash):
+            return 'wait'
+        return self.resolve(view, card, info, play, data, place, cast_note, flash)
+
+    def resolve(self, view, card, info, play, data, place, cast_note, flash, targets=()):
+        """A magica paga vale agora. targets: os alvos anunciados na pergunta (o bot nao pode trocar)."""
         if not info.is_permanent:
             # A magica resolve e vai para o cemiterio; o efeito e aplicado em seguida
             effects = info.modes[play.mode] if info.modes and play.mode is not None else info.effects
@@ -568,16 +648,25 @@ class Turn:
             self.actor.ok('move_card', {'object_id': card.id, 'zone': 'exile' if flash else 'hand' if bought else 'graveyard'})
             more += ' com sobrecarga' if play.way else ''
             more += ' com recompra (volta para a mão)' if bought else ''
-            done = repeats.apply_spell(self, view, card, effects)
+            if targets and windows.lost_aim(self.view(), self.brain, effects, targets):
+                self.say('%s conjurou %s%s%s: perdeu o alvo (%s) e não fez nada' % (self.actor.nick, info.name, place, paid_text({'cost': data.get('paid')}), targets[0]['name']), 'cast_spell', **data)
+                return 'acted'
+            brain = self.brain
+            if len(targets) == 1:
+                self.brain = windows.Locked(brain, targets[0])
+            try:
+                done = repeats.apply_spell(self, view, card, effects)
+            finally:
+                self.brain = brain
             triggers.aimed(self.game.id, self.seat, effects, done.marks)
-            text = '%s conjurou %s%s%s%s%s' % (self.actor.nick, info.name, place, paid_text(paid), x_text(play.x), more)
+            text = '%s conjurou %s%s%s%s%s' % (self.actor.nick, info.name, place, paid_text({'cost': data.get('paid')}), x_text(play.x), more)
             if done.parts:
                 text += ': ' + '; '.join(done.parts)
             self.say(text, 'cast_spell', marks=done.marks, todo=done.todo, **data)
             return 'acted'
-        return self.entered(view, card, data, from_command=card.zone == 'command', place=place)
+        return self.entered(view, card, data, from_command=card.zone == 'command', place=place, targets=targets)
 
-    def entered(self, view, card, data, from_command=False, place=''):
+    def entered(self, view, card, data, from_command=False, place='', targets=()):
         """Uma permanente do bot acabou de entrar no campo: o que a carta manda fazer ao entrar."""
         info = card.info
         S.mark_fresh(self.game.id, self.seat, [card.id])
@@ -609,9 +698,7 @@ class Turn:
         if info.land_drops:             # bot-cartas: o terreno a mais vale ja neste turno
             self.save(extra_land=int(self.me.get('extra_land') or 0) + info.land_drops)
         if info.aura:
-            target = (land_to_enchant(view, info) if info.enchants else self.brain.goad_target(view) if info.attach_goad
-                      else self.brain.lock_target(view) if info.attach_lock or info.attach_steal
-                      else self.brain.buff_target(view))
+            target = self.view().perm(targets[0]['id']) if targets else self.aura_target(view, info)
             if target is None:
                 self.actor.ok('move_card', {'object_id': card.id, 'zone': 'graveyard'})
                 parts.append('sem %s para encantar: foi para o cemitério' % ('terreno' if info.enchants else 'criatura'))
@@ -763,7 +850,23 @@ class Turn:
             cost = ability.cost_text.replace('~', perm.name)
             if spent:
                 cost += ': ' + ', '.join(item.name for item in spent)
-        applier = Applier(self.game.id, self.actor, self.brain, perm.name)
+        if windows.loud(ability):
+            targets = windows.aims(self.brain, self.view(), ability.effects)
+            asked = windows.open_window(self, 'ability', card_id=perm.id, name=perm.name, image=perm.image, cost=cost,
+                                        text=ability.text.replace('~', perm.name)[:600], targets=targets)
+            if asked:
+                windows.park(asked, (perm, ability, gone, spent, cost))
+                return 'wait'
+        return self.finish_ability(perm, ability, gone, spent, cost)
+
+    def finish_ability(self, perm, ability, gone, spent, cost, targets=()):
+        """O custo ja foi pago: a habilidade vale agora."""
+        brain = self.brain
+        if targets and windows.lost_aim(self.view(), brain, ability.effects, targets):
+            self.say('%s ativou %s (%s): perdeu o alvo (%s) e não fez nada' % (self.actor.nick, perm.name, cost, targets[0]['name']), 'cast_spell',
+                     card=perm.name, image=perm.image, card_id=perm.id, ability=ability.cost_text)
+            return 'acted'
+        applier = Applier(self.game.id, self.actor, windows.Locked(brain, targets[0]) if len(targets) == 1 else brain, perm.name)
         applier.self_id = '' if gone else perm.id
         applier.paid = next((item for item in spent if item.zone == 'battlefield'), perm if ability.sac else None)      # bot-cartas
         applier.run(ability.effects)
@@ -849,6 +952,8 @@ class Turn:
 
     # ---- fim do turno
     def stage_end(self):
+        if self.me.get('asked') != self.game.turn_number and windows.open_window(self, 'end', name=''):
+            return 'wait'
         triggers.phase(self, 'end')                     # CEREBRO: "at the beginning of your end step"
         view = self.view()
         extra = len(view.hand) - HAND_LIMIT

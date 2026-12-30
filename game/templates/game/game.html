@@ -13893,6 +13893,7 @@
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
+    <script src="{% asset 'js/bot-resposta.js' %}"></script>
     {% if game.treino %}<script src="{% asset 'js/treino-mesa.js' %}" data-game="{{ game.id }}"></script>{% endif %}
     {# GOLPE: a carta que ataca voa ate o alvo, e a mesa treme quando voce e atacado #}
     <script src="{% asset 'js/golpe.js' %}"></script>

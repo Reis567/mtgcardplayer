@@ -630,7 +630,7 @@ class Brain:
         return max(ready or mine, key=creature_value) if mine else None
 
     def defers(self, view, card):
-        """Esta instantanea fica para fora da vez (resposta a ataque, fim do turno do oponente)? So Bom e Hard."""
+        """Esta instantanea fica para fora da vez (resposta a ataque, fim do turno do oponente)? O Noob nunca espera."""
         return False
 
     # ------------------------------------------------------------ gatilhos das proprias permanentes
@@ -1183,14 +1183,62 @@ class Noob(Brain):
 
 
 # ---------------------------------------------------------------- Medio
+def waits_for_later(self, view, card):
+    """Instantanea que nao e urgente, e criatura com lampejo, ficam na mao com a mana guardada: saem em resposta a um
+    ataque ou no fim do turno de quem joga antes. Urgente (sai ja, na vez dele): alvo que vale muito, criatura que
+    sozinha o mata, ou bloqueador no caminho do ataque dele."""
+    info = card.info
+    if card.zone == 'hand' and info.is_creature and 'flash' in info.keywords:
+        return 'haste' not in info.keywords and not info.is_mana_source      # aparece no fim do turno do oponente, ou para bloquear
+    if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
+        return False
+    from . import repeats
+    if repeats.fan(view, view.me, info.effects)[1]:
+        return False
+    first = info.effects[0]
+    if first.kind == 'draw' and all(effect.kind in ('draw', 'gain', 'tokens') for effect in info.effects):
+        return len(view.lands(view.me)) >= 4 and any(other.info.is_land for other in view.hand)      # com terreno para baixar, comprar espera
+    if first.kind == 'pump':
+        return first.on == 'target'
+    if first.kind == 'protect':
+        return True
+    if first.kind == 'remove':
+        options = self.removal_candidates(view, first)
+    elif first.kind == 'damage' and first.to in ('creature', 'any'):
+        options = self.burn_candidates(view, first)
+        if first.to == 'any' and self.face_value(view, first.amount) >= 1000.0:
+            return False                         # o dano mata um oponente agora
+    else:
+        return False
+    if not options:
+        return True
+    if first.kind == 'remove' and first.amount > 1 and len(options) > 1:
+        return False                             # leva mais de um alvo de uma vez: ja vale a carta
+    best = max(options, key=lambda perm: self.target_value(view, perm))
+    if self.target_value(view, best) >= self.urgent:
+        return False
+    if best.is_creature and best.power >= view.my.life:
+        return False
+    if view.phase == 'main1' and best.is_creature and not best.tapped \
+            and any(perm.can_attack for perm in view.creatures(view.me)):
+        return False
+    return True
+
+
 class Medio(Brain):
     level = 'medio'
+    urgent = 5.0              # alvo que vale isto ele tira ja, na vez dele
+    late_value = 3.5          # e isto no fim do turno do oponente
+
+    def defers(self, view, card):
+        return waits_for_later(self, view, card)
 
 
 # ---------------------------------------------------------------- Bom
 class Bom(Brain):
     level = 'bom'
     hold_value = 3.8
+    urgent = 6.8
     wipe_margin = 3.0
     reads = True              # usa a memoria do que e publico (memory.py) e a mana aberta dos outros
     suspects = 0.5            # peso da suspeita (mana aberta sem carta conhecida); o certo sempre pesa inteiro
@@ -1388,37 +1436,7 @@ class Bom(Brain):
         return HOLD                 # truque de combate fica para o combate (instant.combat_trick)
 
     def defers(self, view, card):
-        """Remocao instantanea que nao e urgente fica na mao, com a mana dela guardada: sai em resposta a
-        um ataque ou no fim do turno de quem joga antes. Urgente (sai ja, na vez dele): alvo que vale muito,
-        criatura que sozinha o mata, ou bloqueador no caminho do ataque dele."""
-        info = card.info
-        if info.is_permanent or 'instant' not in info.types or info.modes or not info.effects:
-            return False
-        from . import repeats
-        if repeats.fan(view, view.me, info.effects)[1]:
-            return False
-        first = info.effects[0]
-        if first.kind == 'pump':
-            return first.on == 'target'
-        if first.kind == 'remove':
-            options = self.removal_candidates(view, first)
-        elif first.kind == 'damage' and first.to in ('creature', 'any'):
-            options = self.burn_candidates(view, first)
-            if first.to == 'any' and self.face_value(view, first.amount) >= 1000.0:
-                return False                         # o dano mata um oponente agora
-        else:
-            return False
-        if not options:
-            return True
-        best = max(options, key=lambda perm: self.target_value(view, perm))
-        if self.target_value(view, best) >= self.hold_value + 3.0:
-            return False
-        if best.is_creature and best.power >= view.my.life:
-            return False
-        if view.phase == 'main1' and best.is_creature and not best.tapped \
-                and any(perm.can_attack for perm in view.creatures(view.me)):
-            return False
-        return True
+        return waits_for_later(self, view, card)
 
     def wants_mulligan(self, hand, done, free=False):
         # Conta terrenos, jogadas baratas e se os terrenos da mao pagam as cores dessas jogadas

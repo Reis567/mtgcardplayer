@@ -129,6 +129,9 @@ def control(consumer, data, game, game_player, state):
             S.change(game.id, lambda saved: saved.update(counter=allowed))
             log('%s %s' % (nick, 'deixou os bots anularem mágicas' if allowed else 'proibiu os bots de anular mágicas'))
         return {'success': True}
+    if op == 'answer':
+        from . import windows
+        return windows.answer(consumer, data, game, game_player, state, log, refuse)
     if op == 'pass':
         # Forcar o bot da vez a passar: larga o que estiver fazendo (ate um ataque esperando bloqueio)
         seat = game.active_player_seat
@@ -136,6 +139,8 @@ def control(consumer, data, game, game_player, state):
             return refuse('Não é a vez de um bot.')
         owner = game.players.select_related('player').filter(seat_position=seat).first()
         S.change(game.id, lambda saved: saved.pop('combat', None))
+        from . import windows
+        windows.drop(game.id)
         log('%s forçou %s a passar o turno' % (nick, owner.player.nickname if owner else 'o bot'))
         game.refresh_from_db()
         return consumer._advance_turn(game, game_player)
@@ -207,7 +212,7 @@ def public_state(game, table, players):
             # start, main1, combat, blocks (esperando os bloqueios do humano), main2, end; '' fora da vez dele
             # (a vez acabou de chegar e ele ainda nao deu o primeiro passo: ja e 'start')
             'stage': '' if not mine else (saved.get('stage') or 'start') if saved.get('turn') == game.turn_number else 'start',
-            'thinking': bool(mine and started and humans_alive and not state.get('paused') and combat is None
+            'thinking': bool(mine and started and humans_alive and not state.get('paused') and combat is None and not state.get('ask')
                              and player.get('is_alive')),
         }
     try:
@@ -234,7 +239,10 @@ def public_state(game, table, players):
             'countered': bool(data.get('countered')),
         })
     last = state.get('last') if isinstance(state.get('last'), dict) else None
+    from . import windows
+    asked = windows.public(game, state, players)
     return {'bot': {
+        **asked,               # a pergunta "resolve?" aberta e o que cada pessoa escolheu ser perguntada
         'seats': seats,
         'started': started,
         'paused': bool(state.get('paused')),

@@ -192,7 +192,7 @@ class SoloNewView(View):
         return self._page(request, player, chosen=str(chosen) if chosen else None, asked=asked)
 
     def post(self, request):
-        from engine.bot.setup import SoloError, create_solo_game, opening_hands
+        from engine.bot.setup import ASKING, SoloError, create_solo_game, opening_hands
 
         player = get_current_player(request)
         if not player:
@@ -239,7 +239,7 @@ class SoloNewView(View):
             bots.append({'level': entry['level'], 'deck': bot_deck})
         try:
             extra = {'counter': counter} if _takes_counter() else {}
-            game = create_solo_game(player, deck, bots, speed=speed, **extra)
+            game = create_solo_game(player, deck, bots, speed=speed, asking=ASKING, **extra)
         except SoloError as problem:
             return again(str(problem))
         opening_hands(game)
@@ -265,7 +265,7 @@ class QuickPlayView(View):
         return redirect('lobby_list')
 
     def post(self, request):
-        from engine.bot.setup import SoloError, create_solo_game, opening_hands
+        from engine.bot.setup import ASKING, SoloError, create_solo_game, opening_hands
         from game.models import Game
 
         player = get_current_player(request)
@@ -282,7 +282,7 @@ class QuickPlayView(View):
             messages.error(request, 'Ainda não há deck pronto no grupo. Monte ou importe o primeiro.')
             return redirect('lobby_list')
         try:
-            game = create_solo_game(player, deck, [{'level': DEFAULT_LEVEL, 'deck': None}])
+            game = create_solo_game(player, deck, [{'level': DEFAULT_LEVEL, 'deck': None}], asking=ASKING)
         except SoloError as problem:
             messages.error(request, str(problem))
             return redirect('lobby_list')

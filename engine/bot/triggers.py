@@ -432,6 +432,7 @@ class Watch:
         from django.db.models import Count
         from game.models import Game, GameAction, GameObject, GamePlayer
         self.at = time.monotonic()
+        from .windows import waiting_card
         self.field = {str(row['id']): row for row in GameObject.objects.filter(
             game_id=self.game_id, zone='battlefield').values(*_FIELD_COLUMNS)}
         self.seat_of, self.life = {}, {}
@@ -448,6 +449,7 @@ class Watch:
             self.graves = {str(key): (seat, kind, name) for key, seat, kind, name in GameObject.objects.filter(game_id=self.game_id, zone='graveyard').values_list(
                 'id', 'owner__seat_position', 'card__type_line', 'card__name')}
         table, self.turn = Game.objects.filter(id=self.game_id).values_list('table_state', 'turn_number').first() or ({}, None)
+        self.field.pop(waiting_card(table), None)       # conjurada, mas ainda sem resposta da mesa: nao entrou no campo
         links = (table or {}).get('attach')
         self.attach = dict(links) if isinstance(links, dict) else {}
 

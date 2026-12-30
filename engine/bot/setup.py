@@ -25,12 +25,16 @@ def valid_decks():
     return group if group.exists() else Deck.playable()      # PRONTOS: grupo sem deck nenhum usa os de loja
 
 
-def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, counter=True):
+ASKING = 'always'        # partida com gente: o bot conjura e pergunta "resolve?" (windows.py)
+
+
+def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, counter=True, asking=''):
     """Cria e inicia a partida. Devolve o Game.
 
     player, deck   o humano e o deck dele (None, None na simulacao: so bots)
     bots           [{'level': 'medio', 'deck': Deck ou None (sorteado)}], de 1 a 3 (ate 4 sem humano)
     counter        CEREBRO: os bots Bom e Hard podem anular magicas (opcao "bots podem anular", ligada por padrao)
+    asking         o bot espera a resposta da mesa a cada magica: '' (simulacao, laboratorio) | windows.MODES
     """
     from game.models import Game
     from lobby.models import Lobby, LobbyPlayer
@@ -93,7 +97,8 @@ def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, 
         table = dict(game.table_state or {})
         table[BOT_KEY] = {'seats': seats, 'started': player is None, 'paused': False,
                           'speed': speed if speed in S.SPEEDS else 'normal',
-                          'counter': bool(counter)}       # CEREBRO
+                          'counter': bool(counter),       # CEREBRO
+                          'asking': asking if player is not None else ''}
         game.table_state = table
         game.save(update_fields=['kind', 'table_state'])
     return game

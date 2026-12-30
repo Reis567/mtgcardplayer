@@ -136,7 +136,7 @@ class SoloAgainView(View):
         from realtime.consumers import update_table
         from decks.models import Deck
         from engine.bot import LEVELS
-        from engine.bot.setup import SoloError, create_solo_game, opening_hands
+        from engine.bot.setup import ASKING, SoloError, create_solo_game, opening_hands
         from engine.bot.view import BOT_KEY
         from .history import SOLO_KIND
 
@@ -185,7 +185,7 @@ class SoloAgainView(View):
                 ).exclude(status='finished').order_by('-created_at').first()
                 if fresh:
                     return redirect('game_play', game_id=fresh.id)
-                again = create_solo_game(player, valid[mine.deck_id], bots, speed=speed)
+                again = create_solo_game(player, valid[mine.deck_id], bots, speed=speed, asking=ASKING)
                 update_table(again.id, lambda table: table.__setitem__(self.ORIGIN, origin))
         except SoloError as problem:
             messages.error(request, str(problem))

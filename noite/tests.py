@@ -1,4 +1,5 @@
 """NOITE: horario do Brasil, respostas, permissoes, abertura da sala, inicio, textos e calendario."""
+import time
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 
@@ -128,6 +129,7 @@ class PlanTests(Base):
         service.update(self.night.pk, self.ana, self.start, 5, 'Tragam lanche')
         self.assertEqual([row.player for row in self.see().going], [self.ana, self.bia])
         later = self.start + timedelta(days=1)
+        time.sleep(0.05)          # o relogio do Windows anda de 15 em 15 ms: a resposta e a mudanca podiam sair na mesma hora
         service.update(self.night.pk, self.ana, later, 5)
         night = self.see(self.bia)
         self.assertEqual([row.player for row in night.going], [self.ana])           # quem mudou continua indo
