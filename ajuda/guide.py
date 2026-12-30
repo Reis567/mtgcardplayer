@@ -459,6 +459,7 @@ def dynamic_sections():
                 'Em que turno isso sai: escolha até quatro cartas e veja a chance de ter todas na mão a cada turno, já com os tutores do deck.',
                 'Contra os decks de loja: o deck enfrenta até 12 Commander oficiais, para ver em que nível ele está.',
                 '[[Comparar decks]]: até quatro de uma vez. Quando um deck seu é cópia de outro, a página dele mostra as outras versões e o botão que já leva todas para o teste.',
+                'O teste para sozinho quando já dá para concluir, ou quando as partidas que faltam dificilmente dariam uma conclusão. Marque [[Jogar todas]] para ir até o fim.',
                 'O placar mostra o normal da mesa: com quatro jogadores, um deck na média ganha 1 em 4. Os bots Bom e Hard fecham os combos conhecidos do deck.',
             )),
             block('Rodadas de melhoria', bullets(
