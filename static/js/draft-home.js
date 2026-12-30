@@ -27,13 +27,20 @@
         const best = years.filter(y => y.year >= 1996 && y.year <= 1999);
         pick.from = (best[0] || years[0]).year; pick.to = (best[best.length - 1] || years[0]).year;
     }
-    const kind = () => (form.elements.kind && form.elements.kind.value) || 'general';
+    const kind = () => mode() === 'halves' ? 'general' : (form.elements.kind && form.elements.kind.value) || 'general';
     const cubes = D.cubes(options, () => panel());
     const kindInfo = () => (options.kinds || []).find(k => k.kind === kind()) || { kind: kind(), label: 'Draft', hint: '' };
-    const sealed = () => ['sealed', 'mirror'].indexOf(form.elements.mode.value) !== -1;
-    const mode = () => form.elements.mode.value, pod = () => mode() === 'commander', two = () => mode() === 'piles';
-    const seatsNow = () => two() ? 2 : Math.min(Number(form.elements.seats.value), pod() ? 6 : 8);
-    const packs = () => sealed() ? Number(form.elements.sealed_packs.value) : Number(form.elements.packs.value);
+    const mode = () => form.elements.mode.value, among = list => list.indexOf(mode()) !== -1;
+    const sealed = () => among(['sealed', 'mirror', 'league', 'halves', 'cmdsealed']), pod = () => among(['commander', 'cmdsealed']), two = () => among(['piles', 'winston']);
+    const turns = () => among(['piles', 'winston', 'grid', 'open']);               // cartas no meio da mesa, um por vez
+    const mostSeats = () => two() ? 2 : among(['grid', 'open']) ? 4 : pod() ? 6 : 8;
+    const seatsNow = () => two() ? 2 : Math.min(Number(form.elements.seats.value), mostSeats());
+    // Carta queimada e grade deixam carta pelo caminho: precisam de mais pacotes para a mesma pilha
+    const packsOf = n => mode() === 'burn' ? n * 2 : mode() === 'grid' ? n * 2 - 1 : n;
+    const packs = () => mode() === 'halves' ? 4 : sealed() ? Number(form.elements.sealed_packs.value) : packsOf(Number(form.elements.packs.value));
+    const sized = () => among(['draft', 'double', 'burn', 'open']), size = () => sized() ? Number(form.elements.size.value) : 0;
+    const mixes = () => sealed() ? 2 : among(['burn', 'grid']) ? 0 : packs();       // quantas colecoes da para misturar
+    const kept = () => packs() * (mode() === 'burn' ? Math.ceil((size() || 15) / 2) : size() || 15);
     const setOf = code => sets.find(s => s.code === code);
     const tribeOf = key => tribes.find(t => t.key === key);
     const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -46,7 +53,7 @@
 
     const PANELS = {
         set: () => '<h2>Qual coleção?</h2><div class="dn-bar"><label class="input-icon">' + icon('magnifying-glass') + '<input type="search" class="input" data-search="sets" placeholder="Nome, código ou ano" aria-label="Buscar coleção" value="' + esc(pick.search) + '"></label></div>' +
-            (sealed() ? '' : '<label class="switch" style="margin-bottom:14px"><input type="checkbox" data-split' + (pick.split ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">Uma coleção diferente em cada pacote</span></label>') +
+            (!mixes() ? '' : '<label class="switch" style="margin-bottom:14px"><input type="checkbox" data-split' + (pick.split ? ' checked' : '') + '><span class="switch-track"></span><span class="switch-text">' + (sealed() ? 'Misturar duas coleções<small>Metade dos pacotes de cada uma</small>' : 'Uma coleção diferente em cada pacote') + '</span></label>') +
             '<div data-r="slots"></div><div class="dn-tiles" data-r="tiles"></div>',
         year: () => '<h2>De que época?</h2><div class="dn-bar"><span class="dn-big" data-r="span"></span><span class="muted" data-r="spancount"></span></div>' +
             '<div class="dn-years" data-r="years"></div><div class="dn-axis"><span>' + (years[0] || {}).year + '</span><span>Toque num ano ou arraste para pegar vários</span><span>' + (years[years.length - 1] || {}).year + '</span></div>' +
@@ -87,11 +94,11 @@
         const k = kind(), tiles = $('[data-r="tiles"]');
         const top = tiles ? tiles.scrollTop : 0;
         if (k === 'set') {
-            if (sealed()) pick.split = false;
-            if (pick.split) while (pick.sets.length < packs()) pick.sets.push(pick.sets[pick.sets.length - 1]);
-            pick.sets.length = pick.split ? packs() : 1;
+            if (!mixes()) pick.split = false;
+            if (pick.split) while (pick.sets.length < mixes()) pick.sets.push(pick.sets[pick.sets.length - 1]);
+            pick.sets.length = pick.split ? mixes() : 1;
             pick.slot = Math.min(pick.slot, pick.sets.length - 1);
-            put($('[data-r="slots"]'), pick.split ? '<div class="dn-slots">' + pick.sets.map((code, i) => '<button type="button" data-slot="' + i + '" aria-pressed="' + (i === pick.slot) + '">Pacote ' + (i + 1) + ': ' + esc((setOf(code) || {}).name || 'escolher') + '</button>').join('') + '</div>' : '');
+            put($('[data-r="slots"]'), pick.split ? '<div class="dn-slots">' + pick.sets.map((code, i) => '<button type="button" data-slot="' + i + '" aria-pressed="' + (i === pick.slot) + '">' + (sealed() ? 'Coleção ' : 'Pacote ') + (i + 1) + ': ' + esc((setOf(code) || {}).name || 'escolher') + '</button>').join('') + '</div>' : '');
             const words = plain(pick.search).split(/\s+/).filter(Boolean);
             const found = sets.filter(s => { const hay = plain(s.name + ' ' + s.code + ' ' + s.released); return words.every(w => hay.indexOf(w) !== -1); });
             put(tiles, found.length ? found.map(s => tile('data-set', s.code, pick.sets[pick.slot] === s.code, s.art, s.name, String(s.released || '').slice(0, 4), number(s.cards) + ' cartas')).join('') : '<p class="muted">Nenhuma coleção com esse nome.</p>');
@@ -120,6 +127,8 @@
             if (k !== 'year' && (e.from !== firstYear || e.to !== lastYear)) { out.from = e.from; out.to = e.to; }
             if (k !== 'chaos') { if (k !== 'pauper' && pick.mix !== 'normal') out.mix = pick.mix; if (pick.strong) out.strong = true; }
         }
+        if (size()) out.size = size();
+        if (among(['burn', 'league', 'halves'])) out[mode()] = true;
         const rounds = pod() || two() ? '' : form.elements.rounds.value, extra = surprises();
         if (extra.length) { out.surprises = extra; out.chance = chance(); }
         if (mode() === 'double') out.double = true;
@@ -133,7 +142,10 @@
     const chance = () => Number((form.elements.chance && form.elements.chance.value) || 25);
     function blocked(key) {
         if (key === 'blind' && sealed()) return 'Só funciona no draft: no selado ninguém escolhe carta.';
-        if (two() && (key === 'golden' || key === 'blind')) return 'Não funciona com pilhas abertas: as cartas não vêm em pacotes.';
+        if (mode() === 'halves' && key === 'golden') return 'Nas duas metades não há pacotes para dourar.';
+        if (mode() === 'halves' && key === 'gift') return 'Nas duas metades o deck já vem pronto.';
+        if (mode() === 'league' && (key === 'swap' || key === 'rematch')) return 'Na liga o deck é seu até o fim: ele cresce a cada derrota.';
+        if (turns() && (key === 'golden' || key === 'blind')) return 'Não funciona com as cartas no meio da mesa.';
         if (pod() && key === 'gift') return 'No Commander a carta podia não caber nas cores do seu comandante.';
         if (pod() && key === 'rematch') return 'No Commander é uma partida só.';
         if (key === 'rematch' && form.elements.best_of.value !== '3') return 'Precisa de melhor de 3, no passo 3.';
@@ -146,13 +158,14 @@
         if (k === 'cube') return cubes.config();
         if (k === 'theme') return { theme: pick.theme };
         if (k === 'colors') return { colors: pick.colors.slice() };
-        if (k === 'set') return { sets: pick.sets.slice() };
+        if (k === 'set') return { sets: sealed() && pick.split ? Array.from({ length: packs() }, (_, i) => pick.sets[i % 2]) : pick.sets.slice() };
         if (k === 'year') return { from: pick.from, to: pick.to };
         if (k === 'tribal') return pick.tribes.length ? { tribes: pick.tribes.slice() } : { random: pick.random };
         return {};
     }
     function label() {
         const k = kind();
+        if (mode() === 'halves') return 'Metades sorteadas';
         if (k === 'set') return pick.sets.filter((c, i, all) => all.indexOf(c) === i).map(c => (setOf(c) || {}).name || '').join(', ');
         if (k === 'year') return pick.from === pick.to ? String(pick.from) : pick.from + ' a ' + pick.to;
         if (k === 'tribal') return pick.tribes.length ? pick.tribes.map(t => (tribeOf(t) || {}).label).join(', ') : 'Tribos sorteadas';
@@ -170,12 +183,16 @@
     }
     function problem() {
         const k = kind();
+        if (sized() && kept() < 36) return 'Com pacotes de ' + size() + ' cartas, aumente os pacotes por jogador no passo 3.';
+        if (mode() === 'league' && seatsNow() === 2 && form.elements.best_of.value === '1') return 'Na liga de dois, escolha melhor de 3 no passo 3: com uma partida só ninguém chega a abrir pacote novo.';
         if (k === 'set' && !pick.sets[0]) return 'Escolha uma coleção.';
         if (k === 'tribal' && pick.tribes.length === 1) return 'Escolha pelo menos duas tribos.';
         if (k === 'colors' && (pick.colors.length < 2 || pick.colors.length > 3)) return 'Marque duas ou três cores.';
         return k === 'cube' ? cubes.problem(seatsNow(), packs(), mode() === 'mirror') : '';
     }
-    const MODES = { commander: 'Draft de Commander', piles: 'Draft para dois', draft: 'Draft', double: 'Escolha dupla', sealed: 'Selado', mirror: 'Selado espelho' };
+    const MODES = { commander: 'Draft de Commander', piles: 'Draft para dois', draft: 'Draft', double: 'Escolha dupla', sealed: 'Selado', mirror: 'Selado espelho',
+        burn: 'Carta queimada', winston: 'Winston', grid: 'Grade', open: 'Mesa aberta', league: 'Selado em liga', halves: 'Duas metades', cmdsealed: 'Selado de Commander' };
+    const amount = () => two() ? packs() * 30 + ' cartas' : mode() === 'grid' ? Math.floor(packs() * 15 * seatsNow() / 9 / seatsNow()) * seatsNow() + ' grades' : mode() === 'halves' ? '4 metades' : packs() + ' pacotes';
     function fineLine() {
         const e = era(), k = kind(), out = [];
         if (k !== 'year') out.push(e.from === firstYear && e.to === lastYear ? 'toda época' : e.to === lastYear ? 'de ' + e.from + ' para cá' : e.from + ' a ' + e.to);
@@ -190,8 +207,8 @@
         const time = form.querySelector('[name="pick_seconds"]:checked').nextElementSibling.textContent;
         const now = {
             mode: MODES[f.mode.value],
-            cards: kindInfo().label + (label() && label() !== kindInfo().label ? ': ' + label() : ''),
-            table: (two() ? 'Dois jogadores, ' : seatsNow() + ' lugares, ') + (two() ? packs() * 30 + ' cartas, ' : packs() + ' pacotes, ') + (sealed() ? '' : 'tempo ' + time.toLowerCase() + ', ') + (pod() ? 'uma mesa só' : f.best_of.value === '3' ? 'melhor de 3' : 'uma partida') + (f.test.checked ? ', só teste' : ''),
+            cards: mode() === 'halves' ? 'Metades sorteadas, ' + fineLine().toLowerCase() : kindInfo().label + (label() && label() !== kindInfo().label ? ': ' + label() : ''),
+            table: (two() ? 'Dois jogadores, ' : seatsNow() + ' lugares, ') + amount() + (size() ? ' de ' + size() : '') + ', ' + (sealed() ? '' : 'tempo ' + time.toLowerCase() + ', ') + (pod() ? 'uma mesa só' : f.best_of.value === '3' ? 'melhor de 3' : 'uma partida') + (f.test.checked ? ', só teste' : ''),
             extra: names.length ? names.join(', ') : 'Nenhuma',
         };
         Object.keys(now).forEach(key => { form.querySelector('[data-now="' + key + '"]').textContent = now[key]; });
@@ -208,18 +225,26 @@
         });
         $('[data-r="chance"]').hidden = !on.length;
         $('[data-r="chanceline"]').textContent = chance() === 100 ? 'Todas as marcadas acontecem.' : on.length > 2 ? 'Cada uma é sorteada à parte. Saem no máximo duas por draft.' : 'Pode ser que não saia nenhuma.';
-        $('[data-r="timename"]').textContent = sealed() ? 'Tempo para montar' : two() ? 'Tempo por vez' : 'Tempo para escolher';
+        $('[data-r="timename"]').textContent = sealed() ? 'Tempo para montar' : turns() ? 'Tempo por vez' : 'Tempo para escolher';
+        const family = sealed() ? 'sealed' : 'draft';
+        form.querySelectorAll('[data-family]').forEach(el => { el.hidden = el.dataset.family !== family; });
+        f.family.value = family;
+        $('.dn-kinds').hidden = $('[data-r="choice"]').hidden = mode() === 'halves';
+        $('[data-r="halfnote"]').hidden = mode() !== 'halves';
+        $('[data-r="leagueline"]').hidden = mode() !== 'league';
+        $('[data-r="size"]').hidden = !sized();
         $('[data-r="seats"]').hidden = two();
         $('[data-r="twoline"]').hidden = !two();
-        form.querySelectorAll('[name="seats"]').forEach(el => { el.parentElement.hidden = pod() && Number(el.value) > 6; });
-        if (pod() && Number(f.seats.value) > 6) form.querySelector('[name="seats"][value="6"]').checked = true;
+        form.querySelectorAll('[name="seats"]').forEach(el => { el.parentElement.hidden = Number(el.value) > mostSeats(); });
+        if (!two() && Number(f.seats.value) > mostSeats()) form.querySelector('[name="seats"][value="' + mostSeats() + '"]').checked = true;
         $('[data-r="cup"]').hidden = pod();
         $('[data-r="podnote"]').hidden = !pod();
         $('[data-r="cuprounds"]').hidden = two();
         $('[data-r="cupname"]').textContent = two() ? 'As partidas' : 'O torneio';
-        $('[data-r="packshead"]').textContent = two() ? 'O monte' : 'Os pacotes';
+        $('[data-r="packshead"]').textContent = two() ? 'O monte' : mode() === 'halves' ? 'A montagem' : 'Os pacotes';
+        form.querySelectorAll('[data-r="submit"]').forEach(el => { el.textContent = sealed() ? 'Criar selado' : 'Criar draft'; });
         $('[data-r="packsname"]').textContent = two() ? 'Cartas em disputa' : 'Pacotes por jogador';
-        form.querySelectorAll('[name="packs"]').forEach(el => { el.nextElementSibling.textContent = two() ? Number(el.value) * 30 : el.value; });
+        form.querySelectorAll('[name="packs"]').forEach(el => { el.nextElementSibling.textContent = two() ? Number(el.value) * 30 : packsOf(Number(el.value)); });
     }
     let step = 'mode';
     function go(name, still) {
@@ -237,31 +262,32 @@
 
     function summary() {
         put($('[data-r="pack"]'), '<div class="dpack"><div class="dpack-top"></div><div class="dpack-body">' + (art() ? '<img src="' + esc(art()) + '" alt="">' : '<span class="dpack-mark">' + icon(D.KIND_ICONS[kind()] || 'cards-three') + '</span>') +
-            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + (two() ? packs() * 30 + ' cartas' : packs() + ' pacotes') + '</div></div>');
+            '<div class="dpack-label"><small>' + esc(kindInfo().label) + '</small><b>' + esc(label()) + '</b></div></div><div class="dpack-foot">' + amount() + '</div></div>');
         put($('[data-r="problem"]'), problem() ? '<p class="small muted m0">' + problem() + '</p>' : '');
         form.querySelectorAll('[type="submit"]').forEach(el => { el.disabled = !!problem(); });
         steps();
         const seconds = Number(form.elements.pick_seconds.value), seg = form.querySelector('[name="pick_seconds"]:checked');
         // Teto do tempo das escolhas: 15 cartas por pacote, com o prazo caindo ate um terco
         let most = 0;
-        const size = pod() ? 20 : 15;
-        for (let left = size; left > 1; left--) most += Math.max(8, Math.round(seconds * (.3 + .7 * (left - 1) / (size - 1))));
-        $('[data-r="time"]').textContent = sealed() ? (seconds ? 'Cada um tem 25 minutos para montar o deck.' : 'Sem limite para montar o deck.') :
-            two() ? (seconds ? 'Até ' + (seconds >= 120 ? seconds / 60 + ' minutos' : seconds + ' segundos') + ' para escolher uma pilha.' : 'Sem limite.') :
+        const whole = pod() ? 20 : size() || 15;
+        for (let left = whole; left > 1; left--) most += Math.max(8, Math.round(seconds * (.3 + .7 * (left - 1) / (whole - 1))));
+        $('[data-r="time"]').textContent = sealed() ? (seconds ? 'Cada um tem ' + (mode() === 'halves' ? 15 : 25) + ' minutos para montar o deck.' : 'Sem limite para montar o deck.') :
+            turns() ? (seconds ? 'Até ' + (seconds >= 120 ? seconds / 60 + ' minutos' : seconds + ' segundos') + ' na vez de cada um.' : 'Sem limite.') :
             seg.parentElement.title + (seconds ? ' As escolhas levam no máximo ' + Math.round(most * packs() / 60) + ' minutos.' : '');
         $('[data-r="packs"]').hidden = sealed();
-        $('[data-r="sealedpacks"]').hidden = !sealed();
+        $('[data-r="sealedpacks"]').hidden = !sealed() || mode() === 'halves';
         const many = seatsNow(), way = form.elements.rounds.value;
         $('[data-r="rounds"]').textContent = way === 'one' || many === 2 ? 'Uma rodada.' : way === 'all' ? (many - 1 + many % 2) + ' rodadas com a mesa cheia.' : '3 rodadas' + (many <= 4 ? ', todos contra todos.' : '.');
         $('[data-r="level"]').hidden = !form.elements.fill_bots.checked;
         $('[data-r="barname"]').textContent = label();
-        $('[data-r="barline"]').textContent = ({ sealed: 'Selado, ', mirror: 'Selado espelho, ', double: 'Escolha dupla, ', commander: 'Draft de Commander, ', piles: 'Draft para dois' }[mode()] || 'Draft, ') + (two() ? '' : seatsNow() + ' lugares');
+        $('[data-r="barline"]').textContent = MODES[mode()] + (two() ? '' : ', ' + seatsNow() + ' lugares');
     }
 
     form.addEventListener('change', event => {
         const el = event.target;
         if (el.name === 'kind' || (kind() === 'cube' && /packs$/.test(el.name))) panel();
         else if (el.matches('[data-split]')) { pick.split = el.checked; pick.slot = 0; paint(); }
+        else if (el.name === 'family') { form.querySelector('[name="mode"][value="' + el.value + '"]').checked = true; panel(); }
         else if (el.name === 'mode') panel();
         else if (el.matches('[data-strong]')) { pick.strong = el.checked; paint(); }
         else if (el.dataset.era) { const e = era(); e[el.dataset.era] = Number(el.value); if (e.from > e.to) { if (el.dataset.era === 'from') e.to = e.from; else e.from = e.to; } paint(); }
@@ -341,7 +367,7 @@
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({
                 name: f.name.value, kind: kind(), config: config(), seats: seatsNow(), packs: packs(),
-                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: sealed() ? 'sealed' : two() ? 'piles' : 'draft', bot_level: f.bot_level.value, test: f.test.checked,
+                pick_seconds: Number(f.pick_seconds.value), best_of: Number(f.best_of.value), fill_bots: f.fill_bots.checked, mode: sealed() ? 'sealed' : turns() ? mode() : 'draft', bot_level: f.bot_level.value, test: f.test.checked,
             }),
         }).then(r => r.json().catch(() => ({}))).then(data => {
             if (data.url) { location.href = data.url; return; }

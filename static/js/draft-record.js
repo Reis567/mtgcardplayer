@@ -6,8 +6,10 @@
     const record = JSON.parse(document.getElementById('draft-data').textContent);
     // Torneio em andamento: so o proprio lugar tem o que mostrar
     const seats = record.seats.filter(seat => record.open !== false || seat.position === record.mine).sort((a, b) => (a.place || 99) - (b.place || 99) || a.position - b.position);
-    const pod = !!(record.event.config || {}).commander, piles = record.event.mode === 'piles', end = pod ? 'a partida' : 'o torneio';
-    const title = n => n === 91 ? 'Comandante sorteado' : piles ? 'Vez ' + n : 'Pacote ' + n;
+    const pod = !!(record.event.config || {}).commander, shared = ['piles', 'winston', 'grid', 'open'].indexOf(record.event.mode) !== -1, piles = shared, end = pod ? 'a partida' : 'o torneio';
+    const title = n => n === 91 ? 'Comandante sorteado' : n === 90 ? 'Presente' : n > 100 ? 'Pacote da derrota ' + (n - 100) : halves ? 'Metade ' + n : piles ? 'Vez ' + n : 'Pacote ' + n;
+    const burn = !!(record.event.config || {}).burn;
+    const halves = !!(record.event.config || {}).halves;
     const sealed = record.event.mode === 'sealed', faces = record.faces || {};
     let at = Math.max(0, seats.findIndex(seat => seat.position === record.mine)), view = sealed || /ver=deck/.test(location.search) ? 'deck' : 'picks';
     seats.forEach(seat => { D.remember(seat.picks); if (seat.deck) { D.remember(seat.deck.main); D.remember(seat.deck.side); if (seat.deck.commander) D.remember([seat.deck.commander]); } });
@@ -23,7 +25,7 @@
         const spot = list.findIndex(item => item.token === token);
         if (view !== 'picks' || spot < 0 || (card.seen || []).length < 2) { D.zoom(card, []); return; }
         const go = by => () => look(list[spot + by].token);
-        const box = D.dialog(title(card.pack_number) + (piles ? '' : ', escolha ' + card.pick_number), '<p class="muted m0"><b class="dr-took">' + esc(D.short(card)) + '</b>' + (card.auto ? ' foi pelo tempo.' : ' foi a escolha.') + (piles ? ' Estas eram as cartas nas três pilhas.' : ' O resto seguiu para o próximo lugar.') + '</p><div class="dr-seen">' +
+        const box = D.dialog(title(card.pack_number) + (piles ? '' : ', escolha ' + (burn ? (card.pick_number + 1) / 2 : card.pick_number)), '<p class="muted m0"><b class="dr-took">' + esc(D.short(card)) + '</b>' + (card.auto ? ' foi pelo tempo.' : ' foi a escolha.') + (piles ? ({ piles: ' Estas eram as cartas nas três pilhas.', winston: ' Esta era a pilha.', grid: ' Estas eram as cartas da grade.', open: ' Estas eram as cartas na mesa.' })[record.event.mode] : ' O resto seguiu para o próximo lugar.') + '</p><div class="dr-seen">' +
             card.seen.map(id => { const f = faces[id] || ['', '']; return '<button type="button" class="dc' + (String(id) === String(card.id) ? ' is-took' : '') + '" data-face="' + esc(id) + '" aria-label="' + esc(f[0]) + '">' + D.face({ name: f[0], type_line: '', image: f[1] }) + '</button>'; }).join('') +
             '</div><div class="row row-between" style="margin-top:16px"><button type="button" class="btn" data-act="prev"' + (spot > 0 ? '' : ' disabled') + '>' + icon('arrow-left') + ' Anterior</button><button type="button" class="btn" data-act="next"' + (spot < list.length - 1 ? '' : ' disabled') + '>Próxima ' + icon('arrow-right') + '</button></div>',
             { prev: go(-1), next: go(1) }, 'is-wide');
@@ -39,11 +41,12 @@
 
     function picks(seat) {
         if (!seat.picks || !seat.picks.length) return '<div class="empty">' + icon('eye-slash') + '<h3>As escolhas de ' + esc(seat.nickname) + ' aparecem quando ' + end + ' acabar</h3></div>';
-        const numbers = [...new Set(seat.picks.map(card => card.pack_number))].sort((a, b) => a - b);
+        const single = record.event.mode === 'open' ? 'Uma por vez, na ordem' : '';      // mesa aberta: uma carta por vez, tudo numa lista so
+        const numbers = single ? [0] : [...new Set(seat.picks.map(card => card.pack_number))].sort((a, b) => a - b);
         return numbers.map(n => {
-            const list = seat.picks.filter(card => card.pack_number === n).sort((a, b) => a.pick_number - b.pick_number);
-            return '<section class="dr-pack"><h3>' + title(n) + '</h3><div class="dr-cards">' + list.map(card =>
-                '<figure><button type="button" class="dc" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card).replace('<img ', '<img loading="lazy" ') + '</button><figcaption>' + (sealed || piles || n === 91 ? '' : '<span class="num">' + card.pick_number + 'ª</span>') +
+            const list = seat.picks.filter(card => single || card.pack_number === n).sort((a, b) => a.pack_number - b.pack_number || a.pick_number - b.pick_number);
+            return '<section class="dr-pack"><h3>' + (single || title(n)) + '</h3><div class="dr-cards">' + list.map(card =>
+                '<figure><button type="button" class="dc" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card).replace('<img ', '<img loading="lazy" ') + '</button><figcaption>' + (sealed || (piles && !single) || n === 91 ? '' : '<span class="num">' + (single ? list.indexOf(card) + 1 : burn ? (card.pick_number + 1) / 2 : card.pick_number) + 'ª</span>') +
                 (card.auto ? '<span title="O tempo acabou e a carta foi escolhida sozinha">' + icon('timer') + ' pelo tempo</span>' : card.from ? '<span class="truncate">de ' + esc(card.from) + '</span>' : '') + '</figcaption></figure>').join('') + '</div></section>';
         }).join('');
     }

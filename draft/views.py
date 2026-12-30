@@ -28,6 +28,7 @@ KIND_ICONS = {
 }
 SEAT_CHOICES = (2, 3, 4, 5, 6, 7, 8)
 PACK_CHOICES = (3, 4, 5)
+WIDE_CHOICES = tuple(range(3, service.WIDE_PACKS + 1))      # grade e carta queimada gastam mais pacotes
 TIME_CHOICES = (
     {'value': 120, 'label': 'Calmo', 'hint': 'Até 2 minutos na primeira carta de cada pacote, e menos conforme ele esvazia.'},
     {'value': 60, 'label': 'Normal', 'hint': 'Até 60 segundos na primeira carta de cada pacote, e menos conforme ele esvazia.'},
@@ -130,7 +131,7 @@ class DraftCreateView(View):
         if data.get('mode') == 'sealed':          # o selado tem as proprias quantidades
             sealed_packs = numbers['packs'] if numbers['packs'] in service.SEALED_CHOICES else service.SEALED_PACKS
             numbers['packs'] = PACK_CHOICES[0]
-        if numbers['seats'] not in SEAT_CHOICES or numbers['packs'] not in PACK_CHOICES or numbers['best_of'] not in (1, 3) \
+        if numbers['seats'] not in SEAT_CHOICES or numbers['packs'] not in WIDE_CHOICES or numbers['best_of'] not in (1, 3) \
                 or numbers['pick_seconds'] not in [choice['value'] for choice in TIME_CHOICES]:
             return JsonResponse({'error': 'Alguma opção do draft não vale. Recarregue a página.'}, status=400)
         if data.get('mode') == 'sealed':

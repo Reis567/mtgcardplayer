@@ -31,7 +31,7 @@ from django.utils import timezone
 from accounts.models import PlayerProfile
 from cards.models import Card
 
-from . import boosters, bots, bridge, commander, cubes, live, piles, pod, ratings, surprises, tribes
+from . import boosters, bots, bridge, commander, cubes, halves, live, piles, pod, ratings, surprises, tribes
 from .models import DraftEvent, DraftPack, DraftPick, DraftSeat
 
 log = logging.getLogger('draft')
@@ -39,7 +39,10 @@ log = logging.getLogger('draft')
 MIN_SEATS, MAX_SEATS = 2, 8
 MIN_PACKS, MAX_PACKS = 3, 5
 PICK_SECONDS = {'relaxed': 120, 'normal': 60, 'fast': 30, 'none': 0}
-MODES = ('draft', 'sealed', 'piles')
+MODES = ('draft', 'sealed', *piles.WAYS)
+WIDE_PACKS = 10          # carta queimada e grade gastam mais pacotes para a mesma pilha
+LEAGUE_PACK = 100        # numero do pacote ganho em cada derrota do selado em liga: 101, 102...
+LEAST_CARDS = 36         # pilha menor que isto nao da um deck
 SEALED_PACKS = 6
 SEALED_CHOICES = (5, 6, 7, 8)
 SEALED_BUILD = (900, 1500, 2400, 0)
@@ -78,9 +81,21 @@ def _int_between(value, low, high, name):
     return value
 
 
-def _time_to_build(mode, pick_seconds, bigger=False):
+def _one_way(mode, config):
+    """As regras que nao combinam entre si: fica a mais forte, e o que nao cabe no jeito escolhido sai."""
+    off = {'draft': ('same', 'league', 'halves'), 'sealed': ('double', 'burn', 'size')}.get(
+        mode, ('same', 'league', 'halves', 'double', 'burn', 'commander') + (() if mode == 'open' else ('size',)))
+    order = ('commander', 'burn', 'double') if mode == 'draft' else ('halves', 'commander', 'league', 'same')
+    won = next((key for key in order if config.get(key) is True and key not in off), None)
+    drop = set(off) | {key for key in order if key != won} | ({'size'} if won == 'commander' else set())
+    return {key: value for key, value in config.items() if key not in drop}
+
+
+def _time_to_build(mode, pick_seconds, bigger=False, made=False):
     if not pick_seconds:
         return 0
+    if made:                     # as metades ja vem montadas
+        return 900
     return 1500 if mode == 'sealed' or bigger else 1200 if pick_seconds >= 100 else 900 if pick_seconds >= 45 else 480
 
 
@@ -92,16 +107,19 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     seats = _int_between(seats, MIN_SEATS, MAX_SEATS, 'Lugares')
     if mode not in MODES:
         raise DraftError('Jeito de jogar desconhecido.')
-    config = dict(config or {})
-    if mode == 'piles':                 # draft para dois: a mesa e de dois, e pilha nao e pacote
-        seats = 2
-        config.update(double=False, same=False, commander=False)
-    elif mode != 'draft':
-        config['commander'] = False
+    config = _one_way(mode, dict(config or {}))
+    if mode in piles.WAYS:              # mesa aberta: um por vez, e pilha nao e pacote
+        low, high = piles.WAYS[mode].seats_range
+        seats = max(low, min(high, seats))
     if config.get('commander') is True:
         seats, best_of = min(seats, commander.MAX_SEATS), 1
         config.update(double=True, same=False, rounds='')
-    packs = (packs if packs in SEALED_CHOICES else SEALED_PACKS) if mode == 'sealed' else _int_between(packs, MIN_PACKS, MAX_PACKS, 'Pacotes')
+    if config.get('halves') is True:
+        kind, packs = DraftEvent.GENERAL, halves.OFFER
+    elif mode == 'sealed':
+        packs = packs if packs in SEALED_CHOICES else SEALED_PACKS
+    else:
+        packs = _int_between(packs, MIN_PACKS, WIDE_PACKS if mode == 'grid' or config.get('burn') is True else MAX_PACKS, 'Pacotes')
     pick_seconds = _int_between(pick_seconds, 0, 600, 'Tempo por escolha')
     if 0 < pick_seconds < 10:
         raise DraftError('Tempo por escolha: o mínimo é 10 segundos.')
@@ -111,12 +129,14 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
     if bot_level not in LEVELS:
         raise DraftError('Nível de bot desconhecido.')
     if build_seconds is None:
-        build_seconds = _time_to_build(mode, pick_seconds, config.get('commander') is True)
+        build_seconds = _time_to_build(mode, pick_seconds, config.get('commander') is True, config.get('halves') is True)
     build_seconds = _int_between(build_seconds, 0, 3600, 'Tempo de montagem')
     try:
         config = boosters.check_config(kind, config, seats=seats, packs=packs, event=before)
     except ValueError as problem:
         raise DraftError(str(problem)) from None
+    if mode != 'sealed' and boosters.kept(config, packs) < LEAST_CARDS:
+        raise DraftError('Com pacotes desse tamanho cada um fica com poucas cartas. Aumente os pacotes por jogador.')
     name = ' '.join(str(name or '').split())[:80] or f'Draft de {host.nickname}'
     sweep()
     with transaction.atomic():
@@ -381,9 +401,10 @@ def configure(event, player, data):
             raise DraftError('O draft já começou.', 'started')
         changed = []
         if data.get('seats') is not None:
-            if event.mode == 'piles':
-                raise DraftError('O draft para dois é só para dois.')
-            seats = _int_between(data['seats'], MIN_SEATS, commander.MAX_SEATS if commander.on(event) else MAX_SEATS, 'Lugares')
+            high = piles.WAYS[event.mode].seats_range[1] if piles.on(event) else commander.MAX_SEATS if commander.on(event) else MAX_SEATS
+            if high == MIN_SEATS:
+                raise DraftError('Este draft é só para dois.')
+            seats = _int_between(data['seats'], MIN_SEATS, high, 'Lugares')
             sitting = list(event.places.order_by('position'))
             if seats < len(sitting):
                 raise DraftError('Já tem mais gente sentada do que isso.')
@@ -465,12 +486,18 @@ def start(event, player, rng=None):
     # Abrir pacotes le o catalogo: fora da transacao, para nao segurar a vez de gravar de quem esta jogando
     try:
         opener = boosters.Opener(event, rng)
-        if event.mode == 'sealed' and event.config.get('same'):         # espelho: a mesma pilha para todos
+        hands = halves.deal(event, count, rng) if halves.on(event) else None
+        if hands:                                                       # cada metade entra como um pacote de quem a recebeu
+            rounds = [[hand[number]['cards'] for hand in hands] for number in range(event.packs)]
+        elif event.mode == 'sealed' and event.config.get('same'):         # espelho: a mesma pilha para todos
             rounds = [[[card.pk for card in opener.open(number)]] * count for number in range(1, event.packs + 1)]
         else:
             rounds = [[[card.pk for card in opener.open(number)] for _ in range(count)] for number in range(1, event.packs + 1)]
         fate = surprises.draw(event, count, rng)
         _gild(event, fate, rounds, rng)
+        short = event.config.get('size')
+        if short:
+            rounds = [[boosters.shrink(cards, short, rng) for cards in opened] for opened in rounds]
         if commander.on(event):           # cada pacote ganha lendas e mana, depois do sorteio do dourado
             more = commander.extras(event, count * event.packs, rng)
             if not more:
@@ -478,7 +505,7 @@ def start(event, player, rng=None):
             rounds = [[cards + more[number * count + at] for at, cards in enumerate(opened)] for number, opened in enumerate(rounds)]
     except boosters.NotReady as problem:
         raise DraftError(str(problem), 'not_ready') from None
-    if min(len(cards) for opened in rounds for cards in opened) < MIN_PACK:
+    if min(len(cards) for opened in rounds for cards in opened) < min(MIN_PACK, event.config.get('size') or MIN_PACK):
         log.error('draft %s: pacote curto', event.pk)
         raise DraftError('Não há cartas suficientes para esta mesa. Crie outro draft com menos lugares ou outro tema.', 'not_ready')
     with transaction.atomic():
@@ -498,10 +525,12 @@ def start(event, player, rng=None):
             seat.position = index
             seat.save()
         if event.mode == 'sealed':
+            if hands:
+                event.piles = {'halves': {str(at): [{key: row[key] for key in ('label', 'color', 'theme')} for row in hand] for at, hand in enumerate(hands)}}
             return _deal_sealed(event, seats, rounds, fate)
         event.fate = fate
-        if event.mode == 'piles':
-            return _deal_piles(event, piles.shuffled(rounds, rng))
+        if piles.on(event):
+            return _deal_shared(event, rounds, count, rng)
         packs = []
         for number, opened in enumerate(rounds, 1):
             size = min(len(cards) for cards in opened)
@@ -519,11 +548,11 @@ def start(event, player, rng=None):
     return event
 
 
-def _deal_piles(event, cards):
-    """Draft para dois: tudo o que foi aberto vira um monte, com tres cartas viradas para cima."""
+def _deal_shared(event, rounds, count, rng):
+    """Mesa aberta (draft/piles.py): o que foi aberto vai para o meio da mesa."""
     now = timezone.now()
-    event.status, event.seats, event.started_at, event.clock_at, event.pack_number = event.DRAFTING, 2, now, now, 1
-    event.piles = piles.deal(cards, token)
+    event.status, event.seats, event.started_at, event.clock_at, event.pack_number = event.DRAFTING, count, now, now, 1
+    event.piles = piles.WAYS[event.mode].deal(rounds, count, token, rng)
     event.save(update_fields=['status', 'seats', 'started_at', 'clock_at', 'pack_number', 'fate', 'piles'])
     table = table_of(event)
     table.settle(now)
@@ -559,7 +588,7 @@ def _deal_sealed(event, seats, rounds, fate):
             picks += [DraftPick(seat=seat, card_id=pk, pack_number=number, pick_number=spot, token=token()) for spot, pk in enumerate(cards, 1)]
     DraftPick.objects.bulk_create(picks)
     event.seats, event.started_at, event.clock_at, event.pack_number, event.fate = len(seats), now, now, event.packs, fate
-    event.save(update_fields=['seats', 'started_at', 'clock_at', 'pack_number', 'fate'])
+    event.save(update_fields=['seats', 'started_at', 'clock_at', 'pack_number', 'fate', 'piles'])
     _begin_building(event, now)
     if event.status == event.BUILDING:
         _touch(event)
@@ -575,12 +604,18 @@ def pick_limit(event, left, size):
     return max(8, round(event.pick_seconds * (0.3 + 0.7 * share)))
 
 
+def burning(event):
+    """Carta queimada: leva uma e tira outra do jogo antes de passar."""
+    return event.mode == 'draft' and event.config.get('burn') is True
+
+
 def doubled(event):
-    return event.mode != 'sealed' and event.config.get('double') is True
+    """O pacote para duas vezes em cada mao: duas cartas levadas, ou uma levada e uma queimada."""
+    return event.mode != 'sealed' and event.config.get('double') is True or burning(event)
 
 
 def table_of(event):
-    return piles.Piles(event) if event.mode == 'piles' else Table(event)
+    return piles.table(event) if piles.on(event) else Table(event)
 
 
 class Table:
@@ -626,9 +661,10 @@ class Table:
         seen = [pk for _, pk in pack.cards]
         number = pack.size - len(pack.cards) + 1
         pick = DraftPick(seat=seat, card_id=card_id, pack_number=pack.pack_number, pick_number=number, auto=auto, token=tok, seen=seen)
-        if self._pools is not None:
-            self._pools[seat.position].append((pack.pack_number, number, card_id, seen))
-        self.picks.append(pick)
+        if not (burning(self.event) and number % 2 == 0):          # a queimada nao e de ninguem
+            if self._pools is not None:
+                self._pools[seat.position].append((pack.pack_number, number, card_id, seen))
+            self.picks.append(pick)
         self.clock += 1
         # Escolha dupla: depois da primeira carta o pacote continua na mao
         if not doubled(self.event) or number % 2 == 0:
@@ -647,6 +683,9 @@ class Table:
             return 0
         if surprises.blind(self.event, pack.pack_number):
             return self.grope(seat, pack)
+        if burning(self.event) and (pack.size - len(pack.cards)) % 2:
+            sheets = ratings.sheets({pk for _, pk in pack.cards})
+            return bots.burn([sheets[pk] for _, pk in pack.cards], seat.player.bot_level if seat.player.is_bot else '')
         pool, cards, total, seen = self.view(seat, pack)
         bot = seat.player.is_bot
         return bots.choose(pool, cards, total=total, seen=seen, level=seat.player.bot_level if bot else '', for_bot=bot, commander=commander.on(self.event))
@@ -667,7 +706,7 @@ class Table:
         history = self.pools[seat.position]
         late = [row for row in history if row[1] >= 4 and row[0] % 2]       # sinais: so de quem passa nesta direcao
         sheets = ratings.sheets({pk for _, pk in pack.cards} | {row[2] for row in history} | {pk for row in late for pk in row[3]})
-        return ([sheets[row[2]] for row in history], [sheets[pk] for _, pk in pack.cards], self.event.packs * max(pack.size, 1),
+        return ([sheets[row[2]] for row in history], [sheets[pk] for _, pk in pack.cards], self.event.packs * max(pack.size, 1) // (2 if burning(self.event) else 1),
                 [(row[1], [sheets[pk] for pk in row[3]]) for row in late])
 
     def expire(self, now):
@@ -741,7 +780,7 @@ def _drafting(seat, pile=False):
     event = _locked(seat.event_id)
     if event.status != event.DRAFTING:
         raise DraftError('Não é hora de escolher cartas.', 'phase')
-    if (event.mode == 'piles') != pile:
+    if piles.on(event) != pile:
         raise DraftError('Este draft não se joga assim. Recarregue a página.', 'phase')
     table = table_of(event)
     mine = next((place for place in table.seats.values() if place.pk == seat.pk), None)
@@ -764,6 +803,8 @@ def pick(seat, card_token, pack=None, pick=None, now=None):
         front = table.front(mine.position)
         index = next((spot for spot, (tok, _) in enumerate(front.cards) if tok == card_token), None) if front else None
         number = front.size - len(front.cards) + 1 if front else None
+        if index is None and burning(event) and pick is not None and pick % 2 == 0 and (pack or 0) <= event.pack_number and pick != number:
+            return None                      # reenvio de uma carta que ja foi queimada
         if index is None or (pack is not None and pack != front.pack_number) or (pick is not None and pick != number):
             last = DraftPick.objects.filter(seat=seat).order_by('-pack_number', '-pick_number').first()
             if last and last.auto:
@@ -780,20 +821,19 @@ def pick(seat, card_token, pack=None, pick=None, now=None):
 
 
 def take_pile(seat, index, number=None, now=None):
-    """Draft para dois: leva a pilha inteira. `number` e a vez que a tela mostrava: pedido repetido ou atrasado nao leva outra."""
+    """Mesa aberta: joga a opcao `index` (pilha, linha, carta, levar ou deixar). `number` e a vez que a tela mostrava: pedido repetido ou atrasado nao leva outra."""
     with transaction.atomic():
         event, table, mine = _drafting(seat, pile=True)
         if number is not None and number != table.data['number']:
-            last = table.data['last'] or {}
-            if last.get('seat') == mine.position and number == table.data['number'] - 1 and not last.get('auto'):
+            if table.data.get('done') == {'seat': mine.position, 'number': number}:
                 return                    # reenvio do mesmo clique
             if DraftPick.objects.filter(seat=mine, pack_number=number, auto=False).exists():
                 return
             raise DraftError('Essa vez já passou.', 'stale')
         if table.current() is not mine:
             raise DraftError('Agora é a vez do outro jogador.', 'stale')
-        if index not in range(piles.PILES) or not table.data['piles'][index]:
-            raise DraftError('Essa pilha está vazia.')
+        if index not in table.options():
+            raise DraftError('Essa pilha está vazia.' if event.mode == 'piles' else 'Essa escolha não vale agora.')
         _still(event)
         table.take(mine, index, auto=False)
         mine.missed, mine.auto, mine.left, mine.notice = 0, False, False, {}
@@ -803,7 +843,7 @@ def take_pile(seat, index, number=None, now=None):
 
 
 def wake(seat):
-    """Draft para dois: quem estava no automatico tocou na tela e volta a escolher."""
+    """Mesa aberta: quem estava no automatico tocou na tela e volta a escolher."""
     with transaction.atomic():
         event, _, mine = _drafting(seat, pile=True)
         if mine.auto:
@@ -1188,12 +1228,36 @@ def save_build(seat, main, basics, rev=None, leader=None):
             main = [item for item in main if item != extra['commander']]
         same = mine.build.get('main') == main and mine.build.get('basics') == basics and mine.build.get('commander', '') == extra.get('commander', '')
         rev = rev if isinstance(rev, int) and not isinstance(rev, bool) else None
+        if halves.on(event) and mine.build.get('halves'):
+            extra['halves'] = mine.build['halves']
         mine.build = {'main': main, 'basics': basics, 'auto': bool(same and mine.build.get('auto')), 'rev': rev, **extra}
         if not same:
             mine.deck_ready = False
         mine.save(update_fields=['build', 'deck_ready'])
         _touch(event)
         return mine
+
+
+def choose_halves(seat, chosen):
+    """Selado de duas metades: junta as duas escolhidas num deck pronto. Pode trocar ate ficar pronto."""
+    with transaction.atomic():
+        event, mine = _editing(seat)
+        if not halves.on(event):
+            raise DraftError('Este selado não é de metades.', 'phase')
+        if not isinstance(chosen, (list, tuple)) or len(chosen) != 2 or any(type(item) is not int or not 1 <= item <= halves.OFFER for item in chosen) \
+                or chosen[0] == chosen[1]:
+            raise DraftError('Escolha duas metades.')
+        mine.build = {**_built(_halved(event, mine, sorted(chosen))), 'halves': sorted(chosen)}
+        mine.deck_ready = False
+        mine.save(update_fields=['build', 'deck_ready'])
+        _touch(event)
+        return mine
+
+
+def _halved(event, seat, chosen=None):
+    rows = list(DraftPick.objects.filter(seat=seat, pack_number__lte=halves.OFFER).values_list('token', 'pack_number', 'card_id'))
+    chosen = chosen or halves.best(rows, ratings.sheets({pk for _, _, pk in rows}))
+    return _fit_gift(event, seat, halves.join(event, seat.position, [row[:2] for row in rows], chosen), _pool(seat))
 
 
 def hint(seat):
@@ -1204,6 +1268,10 @@ def hint(seat):
         raise DraftError('Espere o próximo pacote.', 'phase')
     if surprises.blind(event, front.pack_number):
         raise DraftError('Às cegas não tem dica.', 'phase')
+    if burning(event) and (front.size - len(front.cards)) % 2:
+        index = table.suggest(mine, front)
+        return {'pack': front.pack_number, 'pick': front.size - len(front.cards) + 1,
+                'cards': [{'token': front.cards[index][0], 'why': 'é a mais forte que sobrou para o vizinho'}]}
     pool, pack, total, seen = table.view(mine, front)
     return {'pack': front.pack_number, 'pick': front.size - len(front.cards) + 1,
             'cards': [{'token': front.cards[index][0], 'why': why} for index, why in bots.explain(pool, pack, total=total, seen=seen, commander=commander.on(event))]}
@@ -1225,6 +1293,8 @@ def auto_build(seat, colors=None, leader=''):
         pool = _pool(mine)
         if commander.on(event):
             built = commander.build(pool, leader=check_leader(mine, leader))
+        elif halves.on(event) and not colors:
+            built = _halved(event, mine)
         else:
             built = _fit_gift(event, mine, bots.auto_build(pool, for_bot=mine.player.is_bot, colors=colors[:3]), pool)
         mine.build = _built(built)
@@ -1294,6 +1364,7 @@ def _finish_seat(event, seat):
     if not main or problems(seat):
         pool = _pool(seat)
         built = commander.finish(seat.build, pool, seat.player.is_bot) if commander.on(event) else \
+            _halved(event, seat) if halves.on(event) and not main else \
             _fit_gift(event, seat, bots.finish_build(main, pool, for_bot=seat.player.is_bot), pool)
         seat.build = _built(built)
         if not seat.player.is_bot:
@@ -1369,6 +1440,31 @@ def _replace_left(event):
         seat.player, seat.deck, seat.left = bot, None, False
         _write_deck(event, seat)
         seat.save(update_fields=['player', 'deck', 'left', 'notice'])
+
+
+def league_pack(event, position, rng=None):
+    """Selado em liga: quem perdeu uma partida abre mais um pacote. Devolve as cartas; elas ficam na pilha do lugar."""
+    seat = DraftSeat.objects.filter(event=event, position=position).first()        # o mesmo bot pode ocupar dois lugares
+    if seat is None:
+        return []
+    rng = rng or random.SystemRandom()
+    cards = boosters.open_booster(event, rng, rng.randint(1, event.packs))
+    last = DraftPick.objects.filter(seat=seat, pack_number__gt=LEAGUE_PACK).order_by('-pack_number').values_list('pack_number', flat=True).first()
+    DraftPick.objects.bulk_create([DraftPick(seat=seat, card_id=card.pk, pack_number=(last or LEAGUE_PACK) + 1, pick_number=spot, token=token())
+                                   for spot, card in enumerate(cards, 1)])
+    return cards
+
+
+def league_build(event, position):
+    """O melhor deck com a pilha de agora, para o bot que abriu pacote: ({id: copias}, basicos)."""
+    seat = DraftSeat.objects.filter(event=event, position=position).first()
+    pool = _pool(seat)
+    built = bots.auto_build(pool, for_bot=True)
+    ids = dict(DraftPick.objects.filter(seat=seat).values_list('token', 'card_id'))
+    main = defaultdict(int)
+    for item in built['main']:
+        main[str(ids[item])] += 1
+    return dict(main), built['basics']
 
 
 def tournament_finished(event):
@@ -1467,7 +1563,11 @@ def _millis(moment):
 
 def event_face(event):
     """O rosto do draft para listas: tipo, nome da colecao ou das tribos, arte e o torneio."""
-    way = 'Draft de Commander' if commander.on(event) else 'Draft para dois' if event.mode == 'piles' else ('Selado espelho' if event.config.get('same') else 'Selado') if event.mode == 'sealed' else 'Escolha dupla' if doubled(event) else ''
+    config = event.config
+    if event.mode == 'sealed':
+        way = 'Selado de Commander' if commander.on(event) else 'Duas metades' if halves.on(event) else 'Selado em liga' if config.get('league') else 'Selado espelho' if config.get('same') else 'Selado'
+    else:
+        way = piles.LABELS.get(event.mode) or ('Draft de Commander' if commander.on(event) else 'Carta queimada' if burning(event) else 'Escolha dupla' if doubled(event) else '')
     kind = event.get_kind_display()
     return {'kind_label': f'{way}, {kind.lower()}' if way else kind, 'extras': boosters.config_extras(event.kind, event.config), 'label': boosters.config_label(event.kind, event.config),
             'art': boosters.config_art(event.kind, event.config), 'tournament_url': bridge.tournament_url(event)}
@@ -1503,21 +1603,30 @@ def _current(event):
     return event
 
 
-def _piles_state(event, seats):
-    """Tudo menos o monte: as pilhas e o que cada um levou estao abertos para os dois."""
-    data = event.piles
-    cards = Card.objects.in_bulk({pk for pile in data['piles'] for _, pk in pile} | set((data['last'] or {}).get('ids', [])))
-    turn = next((seat for seat in seats if seat.position == data['turn']), None)
+def _shared_state(event, seats, mine):
+    """A mesa aberta como ESTE lugar a ve. O monte e os pacotes por abrir nunca saem; no Winston, nem as pilhas viradas."""
+    data, seen = event.piles, piles.table(event).view(mine.position if mine and not mine.left else None)
     last = data['last']
-    rows = DraftPick.objects.filter(seat__event=event).select_related('card').order_by('pack_number', 'pick_number')
-    taken = defaultdict(list)
-    for row in rows:
-        taken[row.seat_id].append(card_dict(row.card, row.token))
-    return {
-        'piles': [[card_dict(cards[pk], tok) for tok, pk in pile] for pile in data['piles']], 'left': len(data['stack']),
-        'turn': data['turn'], 'number': data['number'], 'deadline': _millis(turn.pick_deadline) if turn else 0, 'seconds': event.pick_seconds,
-        'last': {'seat': last['seat'], 'pile': last['pile'], 'names': [cards[pk].name for pk in last['ids'] if pk in cards]} if last else None,
-        'taken': {seat.position: taken[seat.pk] for seat in seats}}
+    pairs = [card for pile in seen.get('piles', []) for card in pile] + seen.get('cards', []) + [cell for cell in seen.get('cells', []) if cell]
+    cards = Card.objects.in_bulk({pk for _, pk in pairs} | set((last or {}).get('ids', [])))
+
+    def face(pair):
+        return card_dict(cards[pair[1]], pair[0]) if pair else None
+    turn = next((seat for seat in seats if seat.position == data['turn']), None)
+    taken = {seat.position: [] for seat in seats}
+    if event.mode in piles.OPEN_HANDS:
+        where = {seat.pk: seat.position for seat in seats}
+        for row in DraftPick.objects.filter(seat__event=event).select_related('card').order_by('pack_number', 'pick_number'):
+            taken[where[row.seat_id]].append(card_dict(row.card, row.token))
+    out = {**seen, 'kind': event.mode, 'turn': data['turn'], 'number': data['number'], 'deadline': _millis(turn.pick_deadline) if turn else 0,
+           'seconds': event.pick_seconds, 'taken': taken,
+           'last': {**{key: value for key, value in last.items() if key != 'ids'}, 'names': [cards[pk].name for pk in last.get('ids', []) if pk in cards]} if last else None}
+    for key in ('cards', 'cells'):
+        if key in seen:
+            out[key] = [face(pair) for pair in seen[key]]
+    if 'piles' in seen:
+        out['piles'] = [[face(pair) for pair in pile] for pile in seen['piles']]
+    return out
 
 
 def state_for(event, player):
@@ -1533,17 +1642,17 @@ def state_for(event, player):
     queues = defaultdict(int)
     for pack in packs:
         queues[pack.holder] += 1
-    if event.mode == 'piles' and event.status == event.DRAFTING:
+    if piles.on(event) and event.status == event.DRAFTING:
         queues[event.piles['turn']] = 1
     state = {
         'now': _millis(timezone.now()), 'version': event.version, 'event': event_dict(event),
         'seats': [seat_dict(event, seat, online, picks.get(seat.pk, 0), queues[seat.position]) for seat in seats],
         'me': None, 'direction': 'left' if event.pack_number % 2 else 'right', 'round': event.pack_number, 'pack': None, 'pool': [],
-        'picks_total': sum(DraftPack.objects.filter(event=event, origin=0).values_list('size', flat=True)),
+        'picks_total': sum((size + 1) // 2 if burning(event) else size for size in DraftPack.objects.filter(event=event, origin=0).values_list('size', flat=True)),
         'build': None, 'build_deadline': _millis(event.build_deadline), 'next': None,
     }
-    if event.mode == 'piles' and event.status == event.DRAFTING:
-        state['piles'] = _piles_state(event, seats)
+    if piles.on(event) and event.status == event.DRAFTING:
+        state['piles'] = _shared_state(event, seats, mine)
     if event.next_id and event.next.status == event.WAITING:
         state['next'] = {'id': str(event.next_id), 'host': event.next.host.nickname}
     if mine is None:
@@ -1564,8 +1673,9 @@ def state_for(event, player):
             'seconds': pick_limit(event, len(front.cards), front.size),
         }
         state['pack']['back'], state['pack']['gone'] = _wheel(rows, front, len(seats), doubled(event))
-        if state['pack']['blind']:
+        if state['pack']['blind'] or burning(event):          # a queimada tambem sumiu, e ninguem a levou
             state['pack']['gone'] = []
+        state['pack']['burn'] = burning(event) and state['pack']['pick'] % 2 == 0
     if event.status in (event.DRAFTING, event.BUILDING):          # nomes das tribos em portugues, para os filtros
         found = {word for card in state['pool'] + (state['pack'] or {}).get('cards', []) for word in _subtypes(card['type_line'])}
         state['tribes'] = {word: tribes.label(word) for word in found}
@@ -1574,6 +1684,8 @@ def state_for(event, player):
         build = mine.build or {}
         state['build'] = {'main': build.get('main', []), 'basics': build.get('basics') or dict.fromkeys(ratings.COLORS, 0),
                           'saved': bool(build), 'auto': bool(build.get('auto')), 'rev': build.get('rev'), 'commander': build.get('commander', '')}
+        if halves.on(event):
+            state['halves'] = {'offers': halves.offers(event, mine.position), 'chosen': build.get('halves') or []}
         state['me']['problems'] = problems(mine)
         if event.status == event.BUILDING:      # para agrupar por funcao e marcar as mais fortes na montagem
             sheets = ratings.sheets({card['id'] for card in state['pool']})
@@ -1679,7 +1791,7 @@ def record_for(event, player):
                 step = 1 if row.pack_number % 2 else -1
                 picks.append({
                     **card_dict(row.card, row.token), 'pack_number': row.pack_number, 'pick_number': row.pick_number, 'auto': row.auto,
-                    'from': '' if event.mode != 'draft' or row.pack_number == commander.GIFT_PACK else names.get((seat.position - step * ((row.pick_number - 1) // (2 if doubled(event) else 1))) % len(seats), ''),
+                    'from': '' if event.mode != 'draft' or row.pack_number >= surprises.GIFT_PACK else names.get((seat.position - step * ((row.pick_number - 1) // (2 if doubled(event) else 1))) % len(seats), ''),
                     'seen': [] if event.status == event.DRAFTING and surprises.blind(event, row.pack_number) else [pk for pk in row.seen if pk in seen]})
             given = {item['token'] for item in gifts if item['from'] == seat.position}
             entry['picks'] = [card for card in picks if card['pack_number'] != surprises.GIFT_PACK]

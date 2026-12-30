@@ -82,17 +82,16 @@ def _lead(pool, pack, values, look, total, only=''):
     return out
 
 
-def choose_pile(pool, piles, *, total=45, level='', rng=None, for_bot=False):
-    """Draft para dois: posicao da pilha que vale mais, somando so o que ajuda este deck. Pilha vazia nao vale."""
-    cards = [sheet for pile in piles for sheet in pile]
-    values, at = _rate(pool, cards, total=total, level=level, rng=rng, for_bot=for_bot)[0], 0
-    best = None
-    for index, pile in enumerate(piles):
-        worth = sum(max(0.0, value - 34) for value in values[at:at + len(pile)])
-        at += len(pile)
-        if pile and (best is None or worth > best[0]):
-            best = (worth, index)
-    return best[1]
+def values(pool, cards, *, total=45, level='', rng=None, for_bot=False):
+    """Mesa aberta (draft/piles.py): quanto cada carta vale para este lugar. Perto de 34 ou menos, nao ajuda o deck."""
+    return _rate(pool, cards, total=total, level=level, rng=rng, for_bot=for_bot)[0] if cards else []
+
+
+def burn(pack, level='', rng=None):
+    """Carta queimada: a mais forte que sobrou, para o vizinho nao levar."""
+    noise = NOISE.get(level, 0)
+    worth = [1 if sheet.basic else sheet.score + ((rng or random).gauss(0, noise) if noise else 0) for sheet in pack]
+    return max(range(len(pack)), key=lambda index: worth[index])
 
 
 COLOR_NAMES = {'W': 'branco', 'U': 'azul', 'B': 'preto', 'R': 'vermelho', 'G': 'verde'}

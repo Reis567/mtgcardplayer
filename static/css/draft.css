@@ -923,3 +923,88 @@ body.draft-full .draft-net { top: 82px; }
     .dq-foot .btn { flex: 1; }
     .dq-link { flex-direction: column; }
 }
+
+/* ---------- Criar: primeiro draft ou selado, depois o jeito ---------- */
+.dn-families { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+.dn-family { position: relative; display: flex; align-items: center; gap: 16px; padding: 18px 20px; cursor: pointer; background: var(--ink-3); border: var(--bw) solid var(--line); border-radius: var(--radius); line-height: 1.35; }
+.dn-family:hover, .dn-family:has(input:checked) { background: var(--ink-4); }
+.dn-family input { position: absolute; opacity: 0; }
+.dn-family > .icon { flex: none; width: 38px; height: 38px; color: var(--bone-2); }
+.dn-family b { display: block; font-size: 1.25rem; }
+.dn-family small { color: var(--bone-2); font-size: .9rem; }
+.dn-family:has(input:checked) { border-color: var(--w); }
+.dn-family:has(input:checked) > .icon { color: var(--brass); }
+.dn-family:has(input:focus-visible) { outline: 3px solid var(--w); outline-offset: 2px; }
+.dn-ways { margin: 0 0 10px; font-size: .95rem; font-weight: 700; color: var(--bone-2); }
+.dn-modes + .dn-ways { margin-top: 20px; }
+.dn-any[hidden], .dn-kinds[hidden], .dn-choice[hidden] { display: none; }
+[data-family="sealed"], [data-family="draft"] { margin-bottom: 18px; }
+
+/* ---------- Mesa aberta: Winston, grade e pacote para todos ---------- */
+.dt-table { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 12px 24px 16px; }
+.dt-table .dc { cursor: pointer; }
+.dt-table .dc.is-new { animation: d-arrive .3s var(--ease) both; }
+.dt-table:not(.is-mine) .d-grid, .dt-table:not(.is-mine) .dt-grid { opacity: .8; }
+.dt-grid { margin: auto; display: grid; grid-template-columns: var(--side, 44px) repeat(3, var(--cw, 170px)); gap: var(--gap, 12px); align-items: stretch; }
+.dt-grid .dc { width: var(--cw, 170px); transition: opacity .12s, box-shadow .12s; }
+.dt-grid .dc.is-on { box-shadow: 0 0 0 2px var(--tinta), 0 0 0 6px var(--w); z-index: 1; }
+.dt-table.has-on .dt-grid .dc:not(.is-on) { opacity: .5; }
+.dt-table.is-gone .dc.is-on { opacity: .3; }
+.dt-hole { width: var(--cw, 170px); aspect-ratio: 1 / 1.394; border: 2px dashed var(--line); border-radius: 10px; }
+.dt-line { display: grid; place-items: center; min-height: var(--side, 44px); padding: 0; border: var(--bw) solid var(--line); border-radius: 10px; background: var(--ink-3); color: var(--bone); cursor: pointer; }
+.dt-line .icon { width: 22px; height: 22px; }
+.dt-line:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--ink-4); }
+.dt-line[aria-pressed="true"] { background: var(--w); border-color: var(--w); color: #111216; }
+.dt-line:disabled { opacity: .35; cursor: default; }
+.dt-next { list-style: none; display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 12px; padding: 0; }
+.dt-next li { opacity: .55; }
+.dt-next li.is-now { opacity: 1; border-radius: 50%; box-shadow: 0 0 0 3px var(--w); }
+.dt-backs { flex: none; display: flex; justify-content: center; gap: 14px; margin-bottom: 14px; }
+.dt-back { display: grid; justify-items: center; gap: 6px; min-width: 92px; }
+.dt-back span { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px 14px; border: var(--bw) solid var(--line); border-radius: 10px; background: var(--ink-3); }
+.dt-back span .icon { width: 24px; height: 24px; color: var(--bone-2); }
+.dt-back b { font-size: 1.3rem; }
+.dt-back small { color: var(--bone-2); font-weight: 600; }
+.dt-back.is-look span { border-color: var(--w); }
+.dt-back.is-look .icon { color: var(--brass); }
+.dt-back.is-look small { color: var(--bone); }
+.dt-back.is-empty { opacity: .45; }
+.dt-back.is-stack { margin-left: 18px; }
+.dt-wait { margin: auto; display: grid; justify-items: center; gap: 10px; text-align: center; }
+.dt-wait h2, .dt-wait p { margin: 0; }
+.dt-wait p { max-width: 44ch; }
+.d-hands { flex-wrap: wrap; }
+
+/* ---------- Carta queimada ---------- */
+.is-burn .d-grid .dc.is-on { box-shadow: 0 0 0 2px var(--tinta), 0 0 0 6px var(--blood); }
+
+/* ---------- Duas metades ---------- */
+.dh-half { margin-top: 26px; padding: 18px 20px 20px; background: var(--ink-2); border: var(--bw) solid var(--line); border-radius: var(--radius-lg); }
+.dh-half.is-on { border-color: var(--w); }
+.dh-half header { display: flex; align-items: center; gap: 14px; }
+.dh-half header span { flex: 1; min-width: 0; }
+.dh-half h2 { margin: 0; font-size: 1.25rem; }
+.dh-half small { color: var(--bone-2); }
+.dh-half .btn[aria-pressed="true"] { background: var(--w); border-color: var(--w); color: #111216; }
+.dh-half .d-stage-grid { margin-top: 16px; }
+.d-stage-foot > span { margin-right: auto; }
+
+@media (max-width: 760px) {
+    .dn-families { gap: 10px; margin-bottom: 16px; }
+    .dn-family { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; }
+    .dn-family > .icon { width: 30px; height: 30px; }
+    .dn-family b { font-size: 1.1rem; }
+    .dn-family small { font-size: .84rem; }
+    .dt-table { padding: 8px; }
+    .dt-backs { gap: 8px; }
+    .dt-back { min-width: 0; flex: 1; max-width: 88px; }
+    .dt-back span { padding: 8px 6px; }
+    .dt-back.is-stack { margin-left: 0; }
+    .dh-half { padding: 14px 12px; }
+    .d-stage-foot > span { margin-right: 0; }
+}
+@media (max-width: 760px) {
+    .d-confirm.is-two { flex-wrap: wrap; }
+    .d-confirm.is-two .d-tip { flex: 1 0 100%; }
+    .d-confirm.is-two .btn { flex: 1; }
+}
