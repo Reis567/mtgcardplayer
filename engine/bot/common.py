@@ -576,7 +576,6 @@ class Common:
             S.change_seat(self.game_id, perm.seat, lambda mine: mine.update(worn=(list(mine.get('worn') or []) + [str(perm.id)])[-60:]))
         else:
             self.ok('add_counter', {'object_id': perm.id, 'counter_type': 'stun'})
-            self.todo.append('%s não desvira na próxima etapa de desvirar' % perm.name)
         self.parts.append('%s não desvira na próxima vez' % perm.name)
 
     def do_disguise(self, effect, spell):

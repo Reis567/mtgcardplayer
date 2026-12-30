@@ -15,7 +15,11 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
-    ('2026-12-30', 'O bot pergunta se resolve, bots entre amigos e cube draft', (
+    ('2026-12-30', 'Alterar qualquer carta, bot que espera resposta e cube draft', (
+        (NOVO, 'Alterar: em qualquer carta sua no campo, toque de +1/+0 a -3/-3, dano marcado, dobrar e trocar poder com resistência. Vale para uma, para as selecionadas ou para o time inteiro, até quando você disser, e cada efeito sai separado.', ''),
+        (NOVO, 'Dar ou tirar habilidades, virar criatura, mudar tipo e cor, virar cópia de outra carta. Entra na conta do combate.', ''),
+        (NOVO, 'Marcadores de carga, escudo, óleo, tempo e o que mais você escrever, vários de uma vez, com dobrar e passar para outra carta. O atordoamento segura a carta virada, e o escudo pergunta antes do cemitério.', ''),
+        (NOVO, 'Saga mostra o capítulo e anda sozinha no seu turno. Planeswalker entra com a lealdade e tem os botões das habilidades. Sala abre as portas e Caso marca resolvido.', ''),
         (NOVO, 'O bot conjura e espera: a mesa escolhe [[Resolve]], [[Vou responder]] ou [[Foi anulada]]. A sua anulação vale na hora, e no fim do turno dele você ainda pode jogar. Dá para pedir a pergunta só quando você pode responder, ou nunca.', ''),
         (NOVO, 'Bots na mesa entre amigos: em cada lugar vago da sala, [[Pôr um bot]], com o nível e o deck que vocês quiserem. Quem chegar depois toma o lugar dele.', '/lobby/'),
         (MELHOR, 'Bots jogam na vez dos outros: guardam remoção, compra, fichas e criatura com lampejo para responder a um ataque ou para o fim do turno. Agora o Médio também faz isso.', ''),

@@ -2232,6 +2232,8 @@
     <script src="{% asset 'js/portugues.js' %}"></script>
     <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
     <link rel="stylesheet" href="{% asset 'css/hideaway.css' %}">
+    {# ALTERAR: mudar poder, habilidades, marcadores, tipo; Saga, lealdade e portas #}
+    <link rel="stylesheet" href="{% asset 'css/alterar.css' %}">
     <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
     <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     <link rel="stylesheet" href="{% asset 'css/golpe.css' %}">
@@ -12817,7 +12819,7 @@
 
             function counterName(type) {
                 if (type.startsWith('marker-')) return 'Marcador ' + (MARKER_NAMES[type.slice(7)] || type.slice(7));
-                return type;
+                return typeof AL !== 'undefined' ? AL.name(type) : type;   // ALTERAR
             }
 
             function cardSig(card, ctx) {
@@ -13086,6 +13088,7 @@
                         ${tile('skull', 'Cemitério', 'graveyard')}
                         ${tile('prohibit', 'Exílio', 'exile')}
                         ${tile('hand', 'Mão', 'hand')}
+                        ${typeof AL !== 'undefined' ? tile('sliders', 'Alterar', 'alter') : ''}
                         ${tile('dots-three', 'Mais...', 'more')}
                         <button type="button" class="tq-x" onclick="TQ.multi('end')" aria-label="Sair da seleção">${UI.icon('x')}</button>
                     </div>
@@ -13121,6 +13124,7 @@
 
             function multi(kind) {
                 if (kind === 'end' || !selectedCards.size) { endMulti(true); return; }
+                if (kind === 'alter') { AL.openSelected(); endMulti(true); return; }   // ALTERAR
                 if (kind === 'tap') {
                     selectedCards.forEach(id => { toggleCardTapVisual(id); pendingTaps.add(id); });
                     tapSelected();
@@ -13887,6 +13891,8 @@
     <script src="{% asset 'js/pedidos.js' %}"></script>
     {# MAGICA: o Resolver de instantanea e feitico que esperam no campo #}
     <script src="{% asset 'js/magica.js' %}"></script>
+    {# ALTERAR: o painel de mudar cartas do campo; usa o numero do bonus.js #}
+    <script src="{% asset 'js/alterar.js' %}"></script>
     {# HIDEAWAY: escolher, ver e jogar a carta escondida #}
     <script src="{% asset 'js/hideaway.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}

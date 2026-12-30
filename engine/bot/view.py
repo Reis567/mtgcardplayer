@@ -46,6 +46,7 @@ class Perm:
     not_creature: bool = False   # BONUS: deus sem devocao, reconfigurar preso, Song of the Dryads: nao e criatura agora
     asleep: str = ''             # bot-tela: por que nao e criatura agora ("devocao 3 de 5"), quando a mesa sabe dizer
     crewed: bool = False         # bot-tela: veiculo tripulado neste turno (o assistente anotou): e criatura
+    added: frozenset = frozenset()   # ALTERAR: tipos que a permanente ganhou a mao (engine/efeitos.py)
     copied_cost: str = ''        # bot-tela: custo da carta copiada, na ficha de copia (conta para a devocao)
     base: tuple = (0, 0)         # BONUS: de onde a soma parte (impresso, asterisco contado ou valor de base trocado)
     parts: list = field(default_factory=list)   # BONUS: [(de onde vem, poder, resistencia, detalhe)], para mostrar ao jogador
@@ -72,8 +73,8 @@ class Perm:
         if self.face_down:
             return {'creature'}
         if self.not_creature:
-            return set(self.info.types) - {'creature'}
-        return set(self.info.types) | {'creature'} if self.crewed else set(self.info.types)
+            return (set(self.info.types) | self.added) - {'creature'}
+        return set(self.info.types) | self.added | ({'creature'} if self.crewed else set())
 
     @property
     def tribes(self):

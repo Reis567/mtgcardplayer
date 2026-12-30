@@ -408,6 +408,7 @@ const BN = (function () {
         if (!card || !acts) return;
         const mine = !!myCard(card.id) && !watching;
         const buttons = [], now = ptOf(card.id), why = whyHtml(card);
+        if (typeof AL !== 'undefined' && AL.can(card.id)) buttons.push(`<button type="button" onclick="AL.open('${card.id}')">${UI.icon('sliders')}<span>Alterar</span></button>`);   // ALTERAR
         if (mine && attaches(card)) buttons.push(`<button type="button" onclick="BN.open('${card.id}')">${UI.icon('link')}<span>${attachLabel(card)}</span></button>`);
         if (canAdjust(card) && now && now.ask) buttons.push(`<button type="button" onclick="BN.choice('${card.id}')">${UI.icon('question')}<span>${now.pick ? 'Trocar a escolha' : (now.ask === 'color' ? 'Escolher a cor' : 'Escolher o tipo')}</span></button>`);
         // A conta abre no botao: dentro da folha ela empurrava os botoes de marcador para fora da tela
@@ -493,7 +494,7 @@ const BN = (function () {
     function whyHtml(card) {
         const now = card && ptOf(card.id);
         if (!now) return '';
-        if (now.nc) return '<div class="bn-why"><p class="bn-why-total"><b>Não é criatura agora</b></p><p class="bn-why-line"><span>O texto da carta diz que ela só é criatura quando a condição se cumpre.</span></p></div>';
+        if (now.nc) return '<div class="bn-why"><p class="bn-why-total"><b>Não é criatura agora</b></p><p class="bn-why-line"><span>Ou o texto dela pede uma condição que ainda não se cumpre, ou alguém mudou o tipo dela.</span></p></div>';
         if (!sized(now) || (!now.parts && !now.un && !now.adj && `${now.p}/${now.t}` === printedSize(card))) return '';
         const base = (now.b || []).join('/');
         const printed = card.is_face_down ? '2/2' : printedSize(card);
@@ -502,7 +503,7 @@ const BN = (function () {
         const detail = text => text && !['marcador', 'turno', 'mao'].includes(text) ? ` <i>${esc(text)}</i>` : '';
         return `<div class="bn-why"><p class="bn-why-total"><span>Agora</span><b>${now.p}/${now.t}${now.un ? '?' : ''}</b></p>`
             + (base === printed ? line('Impresso', esc(base)) : (swapped ? line('Impresso', esc(printed)) : line(`Pelo texto da carta${printed ? ` <i>impresso ${esc(printed)}</i>` : ''}`, esc(base))))
-            + (now.parts || []).map(part => part[3] === 'base' ? line(`${esc(part[0])} <i>valor de base</i>`, `${part[1]}/${part[2]}`)
+            + (now.parts || []).map(part => part[3] === 'base' || part[3] === 'troca' ? line(`${esc(part[0])}${part[3] === 'base' ? ' <i>valor de base</i>' : ''}`, `${part[1]}/${part[2]}`)
                 : line(esc(part[0]) + detail(part[3]), `${signed(part[1])}/${signed(part[2])}`)).join('')
             + (now.un || []).map(note => line(`${esc(note[0])} <i>${esc(note[1])}</i>`, '?', 'is-open')).join('') + '</div>';
     }
@@ -614,7 +615,7 @@ const BN = (function () {
             + (canAdjust(card) ? `<p class="bn-hint">${now && now.un ? 'A mesa não calcula tudo desta carta. Ponha o número certo:' : 'Falta algo na conta? Ponha o número certo:'}</p>
                 <div class="bn-steps">${step('power', 'Poder', old[0])}${step('toughness', 'Resistência', old[1])}</div>
                 <label class="bn-turn"><input type="checkbox" name="turn" ${turn ? 'checked' : ''}><span>Só neste turno</span></label>
-                <div class="bn-foot">${now && now.adj ? '<button type="button" data-bn="clear">Tirar o ajuste</button>' : ''}<button type="button" class="is-main" data-bn="save">Usar este número</button></div>` : '');
+                <div class="bn-foot">${typeof AL !== 'undefined' ? '<button type="button" data-bn="more">Mais mudanças</button>' : ''}${now && now.adj ? '<button type="button" data-bn="clear">Tirar o ajuste</button>' : ''}<button type="button" class="is-main" data-bn="save">Usar este número</button></div>` : '');
     }
 
     // Os tipos mais provaveis: os das minhas criaturas (campo, mao e comando), do mais comum para o menos
@@ -659,6 +660,7 @@ const BN = (function () {
         else if (button.dataset.bn === 'unpick') sendChoice('');
         else if (button.dataset.bn === 'save') savePanel();
         else if (button.dataset.bn === 'clear') { if (sendAction('pt_adjust', { object_id: panel.id, clear: true })) closePanel(); }
+        else if (button.dataset.bn === 'more') { const id = panel.id; closePanel(); AL.open(id, 'size'); }   // ALTERAR
         else if (button.dataset.bn === 'close') closePanel();
     }
 

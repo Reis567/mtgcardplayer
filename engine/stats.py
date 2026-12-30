@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from . import bonus as B
+from . import efeitos as F
 
 _SIZE_COUNTER = re.compile(r'([+-]\d+)/([+-]\d+)')
 _SYMBOL = re.compile(r'\{([^}]+)\}')
@@ -40,6 +41,7 @@ class Context:
     eot: dict = field(default_factory=dict)        # id -> {'p','t','kw'} ate o fim do turno (assistentes)
     choices: dict = field(default_factory=dict)    # id da carta -> tipo ou cor escolhida ao entrar
     titles: dict = field(default_factory=dict)     # 'monarch' / 'initiative' -> assento
+    effects: dict = field(default_factory=dict)    # ALTERAR: id -> efeitos postos a mao que valem agora (engine/efeitos.py)
     manual: dict = field(default_factory=dict)     # id -> {'p','t','turn'} ajuste a mao do jogador
 
 
@@ -60,7 +62,7 @@ def context(table_state, turn, active, **extra):
     choices = {**choices, **{str(key): value for key, value in asdict(table.get('mana_colors')).items() if isinstance(value, str)},
                **{str(key): value for key, value in asdict(table.get('pt_choice')).items() if isinstance(value, str)}}
     return Context(
-        turn=turn, active=active, start_life=20 if table.get('match') else START_LIFE, manual=manual, choices=choices, titles=asdict(table.get('titles')),
+        turn=turn, active=active, effects=F.active_rows(table, turn, active), start_life=20 if table.get('match') else START_LIFE, manual=manual, choices=choices, titles=asdict(table.get('titles')),
         temp={int(seat): saved['temp'] for seat, saved in seats.items() if str(seat).isdigit() and isinstance(saved, dict)
               and isinstance(saved.get('temp'), dict) and saved['temp'].get('turn') == turn},
         pump={str(key): value for key, value in asdict(bot.get('pump')).items()
@@ -103,6 +105,7 @@ class Table:
         if perm.face_down:
             return ('creature',)
         types = perm.info.types - {'creature'} if perm.not_creature else perm.info.types
+        types = types | set(perm.added)
         if perm.id in self.became:       # Darksteel Mutation: "is an Insect artifact creature" tambem conta como artefato
             types = types | {name for name in ('artifact', 'enchantment') if re.search(r'\b%s\b' % name, self.became[perm.id])}
         return types
@@ -117,6 +120,8 @@ class Table:
         if kind == 'sub':
             if perm.face_down:
                 return False
+            if any(name in str(item.get('sub') or '').split() for item in self.ctx.effects.get(perm.id) or () for name in value):
+                return True
             if perm.id in self.became and not (set(value) & B.OTHER_SUBTYPES):
                 return any(re.search(r'\b%s\b' % re.escape(name), self.became[perm.id]) for name in value)
             if any(name in perm.info.subtypes for name in value):
@@ -156,9 +161,11 @@ class Table:
         """Tem a palavra-chave agora: propria, de anexo, de hino ou ate o fim do turno (e ninguem a tirou)."""
         key = (perm.id, word)
         if key not in self._words:
-            mute = any(grant.lose for extra in perm.attachments for grant in self.reads[extra.id].attach)
+            effects = self.ctx.effects.get(perm.id) or ()
+            got, lost = F.words_of(effects, perm.counters)
+            mute = any(grant.lose for extra in perm.attachments for grant in self.reads[extra.id].attach) or any(item.get('mute') for item in effects)
             saved = self.ctx.eot.get(perm.id) or {}
-            self._words[key] = not any(word in grant.minus for extra in perm.attachments for grant in self.reads[extra.id].attach) and (
+            self._words[key] = word in got or word not in lost and not any(word in grant.minus for extra in perm.attachments for grant in self.reads[extra.id].attach) and (
                 not mute and word in perm.info.keywords and not perm.face_down
                 or any(word in extra.info.attach_keywords or any(word in grant.keywords and not grant.when for grant in self.reads[extra.id].attach)
                        for extra in perm.attachments)
@@ -360,11 +367,19 @@ def share(first, second):
 
 def apply(perms, ctx):
     """Preenche power, toughness, keywords, unknown, not_creature, parts, notes e printed de cada Perm."""
+    on_field = {perm.id for perm in perms}
+    ctx.effects = {key: kept for key, kept in (
+        (key, [item for item in found if F.alive(item, ctx.turn, ctx.active, on_field)]) for key, found in ctx.effects.items()) if kept}
+    for perm in perms:      # ALTERAR: tipo e cor trocados a mao valem para todos os hinos, antes de qualquer conta
+        for item in ctx.effects.get(perm.id) or ():
+            perm.added = perm.added | frozenset(item.get('add') or ())
+            if isinstance(item.get('col'), str):
+                perm.colors = item['col']
     table = Table(perms, ctx)
     for perm in perms:
         # Veiculo tripulado (ou outra permanente que o assistente fez virar criatura ate o fim do turno) (bot-tela)
         if not perm.face_down and not perm.info.is_creature:
-            perm.crewed = 'creature' in ((ctx.eot.get(perm.id) or {}).get('kw') or ())
+            perm.crewed = 'creature' in ((ctx.eot.get(perm.id) or {}).get('kw') or ()) or 'creature' in perm.added
     for perm in perms:
         read = table.reads[perm.id]
         for rule in read.not_creature:
@@ -382,9 +397,15 @@ def apply(perms, ctx):
                 perm.notes.append((perm.name, 'pode não ser criatura agora: leia o texto'))
         if any(table.reads[extra.id].land for extra in perm.attachments):
             perm.not_creature, perm.asleep = True, 'virou terreno'
+        for item in ctx.effects.get(perm.id) or ():      # o mais novo manda
+            if item.get('off'):
+                perm.not_creature, perm.asleep = True, 'deixou de ser criatura'
+            elif 'creature' in (item.get('add') or ()):
+                perm.not_creature = False
     # Quem perdeu as habilidades nao da bonus nem se define pelo texto
     mute = {perm.id for perm in perms for extra in perm.attachments
             if any(grant.lose for grant in table.reads[extra.id].attach) or table.reads[extra.id].land}
+    mute |= {key for key, found in ctx.effects.items() if any(item.get('mute') for item in found)}
     fields = [(perm, grant) for perm in perms if perm.id not in mute
               for grant in table.reads[perm.id].grants if grant.scope == 'field']
     for perm in perms:
@@ -461,6 +482,15 @@ def _creature(table, perm, mute, fields):
                     value[stat] = item
                     loose.discard(stat)
             parts.append((source.name, value['power'], value['toughness'], 'base'))
+    effects = ctx.effects.get(perm.id) or ()
+    for item in effects:
+        base = item.get('b')
+        if isinstance(base, list) and len(base) == 2:
+            for stat, amount in zip(STATS, base):
+                if amount is not None:
+                    value[stat] = _int(amount)
+                    loose.discard(stat)
+            parts.append((item.get('l') or 'efeito', value['power'], value['toughness'], 'base'))
     unknown |= loose
     start = dict(value)
 
@@ -515,6 +545,16 @@ def _creature(table, perm, mute, fields):
     if saved:
         add('até o fim do turno', _int(saved.get('p')), _int(saved.get('t')), 'turno')
         keywords.update(word for word in saved.get('kw') or () if isinstance(word, str))
+    for item in effects:
+        add(item.get('l') or 'efeito', _int(item.get('p')), _int(item.get('t')), 'turno' if item.get('u') == 'turn' else '')
+        if item.get('kw') and 'locked' in item['kw']:
+            perm.locked = True
+    got, gone = F.words_of(effects, perm.counters)
+    lost = (lost - got) | gone
+    keywords |= got - {'locked'}
+    if sum(1 for item in effects if item.get('sw')) % 2:
+        value['power'], value['toughness'] = value['toughness'], value['power']
+        parts.append(('poder e resistência trocados', value['power'], value['toughness'], 'troca'))
     perm.raw, perm.doubt = (value['power'], value['toughness']), bool(unknown)
     saved = ctx.manual.get(perm.id)
     if saved:

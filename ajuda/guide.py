@@ -250,6 +250,13 @@ def static_sections():
                     '[[Radiação]], [[Storm]] e [[Ingressos]], além de um de nome livre.',
                     'Monarca, iniciativa e dia e noite ficam na mesma janela do dano de comandante, em [[Títulos da mesa]] e [[Dia e noite]].',
                 )),
+                block('Alterar uma carta do campo', bullets(
+                    'No menu da carta (ou na folha dela, no celular), [[Alterar]] junta tudo: poder, habilidades, marcadores, tipo e cópia.',
+                    'Escolha em quem vale: só ela, as selecionadas ou todas as suas criaturas. E até quando: fim do turno, seu próximo turno, enquanto outra carta estiver no campo, ou sempre.',
+                    'O que está valendo aparece no fim do painel. Cada efeito sai no X dele.',
+                    'Marcador de atordoamento é gasto no lugar de desvirar. O de finalidade manda para o exílio em vez do cemitério. O de escudo pergunta antes.',
+                    'Saga, planeswalker, batalha, Sala e Caso abrem numa aba própria. A Saga anda um capítulo no começo de cada turno seu e avisa quando é o último.',
+                )),
                 block('Fichas, dados e anotações', bullets(
                     '[[Criar Token...]] (clique direito num espaço vazio do seu campo) tem fichas prontas, como Treasure, Food e Clue, '
                     'busca das fichas oficiais pelo nome em inglês e ficha livre. Dá para criar várias e já viradas.',

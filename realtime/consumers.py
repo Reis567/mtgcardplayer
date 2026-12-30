@@ -674,6 +674,7 @@ def release_links(game, object_id):
             if key in _as_dict(table.get(name)):
                 table[name] = {card: value for card, value in table[name].items() if card != key}
         limits.forget(table, key)        # BOT: criatura incitada que saiu do campo
+        alterar.forget(table, key)       # ALTERAR
         return loose
     loose = update_table(game.id, change) or []
     for child in GameObject.objects.filter(game=game, id__in=loose, zone='battlefield').select_related('card'):
@@ -681,6 +682,7 @@ def release_links(game, object_id):
             child.battlefield_row = row_for(child)
             child.save(update_fields=['battlefield_row'])
     contra.release(game, object_id)   # CONTRA: "ate esta carta sair do campo"
+    alterar.loose_sources(game, key)   # ALTERAR: copias que dependiam dela
 
 
 def steady_ids(game, active):
@@ -1296,6 +1298,11 @@ from . import contra   # noqa: E402
 GAME_ACTIONS = GAME_ACTIONS | frozenset(contra.ACTIONS)
 UNDOABLE.update(contra.UNDO)
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | frozenset(contra.UNDO)
+# ALTERAR: poder, habilidades, tipo, marcadores, copia e Saga mudados a mao (realtime/alterar.py)
+from . import alterar   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | frozenset(alterar.ACTIONS)
+UNDOABLE.update(alterar.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | (frozenset(alterar.UNDO) - {'card_damage', 'card_counters'})
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -1305,8 +1312,9 @@ def assistentes_state(game, table, objects, cards, seat_of):
     from engine.assist import board
     try:
         seat_flags = board.flags(game.id)
-        if not board.any_on(seat_flags):
-            return {}
+        if not board.any_on(seat_flags):   # ALTERAR: dano marcado a mao aparece mesmo sem assistente
+            marked = board.shown_end_of_turn(table, game.turn_number, objects, cards)
+            return {'assist_eot': marked} if marked else {}
         return {
             'assist_hints': contra.hints(objects, cards, seat_of, seat_flags, board.hints(objects, cards, seat_of, seat_flags)),
             'assist_eot': board.shown_end_of_turn(table, game.turn_number, objects, cards),
@@ -1969,6 +1977,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             # Dono e controlador saem do mapa de assentos e a carta do cache: uma consulta so
             objects = list(GameObject.objects.filter(game=game).exclude(zone='library'))
             cards = cached_cards(obj.card_id for obj in objects)
+            altered = alterar.effects_now(game, game.table_state or {}, objects)   # ALTERAR
             for obj in objects:
                 seat = seat_of.get(obj.controller_id)
                 if seat is None:
@@ -2072,6 +2081,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                             } if is_dfc else None
                         }
                     obj_data['is_face_down'] = bool(obj.is_face_down and obj.zone == 'battlefield')   # PENDENCIAS: ficha tambem
+                    alterar.dress(obj_data, altered)   # ALTERAR
                     if obj.is_token and obj.card_id:
                         # Ficha de copia: tem a carta inteira (imagem e texto), mas e ficha
                         obj_data['is_token'] = True
@@ -2188,6 +2198,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **autopay_state(game, table_now, players),  # AUTOPAY
                 **bonus_deaths(assistentes_state(game, table_now, objects, cards, seat_of), pt),  # ASSISTENTES, BONUS
                 'pt': pt,  # BONUS
+                **alterar.state(game, table_now, objects, altered, zones_data),  # ALTERAR
                 **pedidos.state(game, table_now, players, objects, cards, seat_of, on_field),  # PEDIDOS
                 **bot_public_state(game, table_now, players),  # BOT
                 **limited_state(game, table_now, seat_of),  # MESA-LIMITADA
@@ -2443,6 +2454,8 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return pedidos.handle(self, action, data, game, game_player)
             if action in contra.ACTIONS:   # CONTRA
                 return contra.handle(self, action, data, game, game_player)
+            if action in alterar.ACTIONS:   # ALTERAR
+                return alterar.handle(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from game import gente
@@ -2491,6 +2504,10 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
                 old_zone = obj.zone
                 old_controller = obj.controller
+                if old_zone == 'battlefield' and new_zone != 'battlefield':   # ALTERAR
+                    if alterar.dies_to_exile(obj, new_zone):
+                        new_zone = 'exile'
+                    alterar.leaving(game, obj, new_zone)
 
                 # Get card/token name for logging
                 card_name = obj.token_name if obj.is_token else (obj.card.name if obj.card else 'Unknown')
@@ -2579,6 +2596,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     magica.note_entry(game, obj, old_zone)
                     from game import hideaway   # HIDEAWAY
                     hideaway.entered(game, obj)
+                    alterar.entered(game, obj)   # ALTERAR: lealdade, defesa, capitulo I
 
                 # GENTE: a frase da jogada (game/gente.py). Carta escondida nunca vai com nome para o registro
                 from game import gente
@@ -2864,7 +2882,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     controller=game_player,
                     zone='battlefield',
                     is_tapped=True
-                ).update(is_tapped=False)
+                ).exclude(id__in=alterar.stunned(game, game_player.seat_position)).update(is_tapped=False)
 
                 if count > 0:
                     GameAction.objects.create(
@@ -3444,6 +3462,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return {'success': True, 'token_destroyed': True}
 
                 old_zone = obj.zone
+                if old_zone == 'battlefield':   # ALTERAR
+                    alterar.leaving(game, obj, 'library')
+                    release_links(game, obj.id)
                 card_name = obj.card.name if obj.card else 'Unknown'
                 # Carta que vem da mao ou da propria biblioteca nao tem o nome divulgado
                 shown_name = 'uma carta da mão' if old_zone == 'hand' else ('uma carta da biblioteca' if old_zone == 'library' else card_name)
@@ -3512,6 +3533,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return {'success': True, 'token_destroyed': True}
 
                 old_zone = obj.zone
+                if old_zone == 'battlefield':   # ALTERAR
+                    alterar.leaving(game, obj, 'library')
+                    release_links(game, obj.id)
                 card_name = obj.card.name if obj.card else 'Unknown'
                 # Carta que vem da mao ou da propria biblioteca nao tem o nome divulgado
                 shown_name = 'uma carta da mão' if old_zone == 'hand' else ('a carta do topo' if old_zone == 'library' else card_name)
@@ -3623,6 +3647,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                     return {'success': True, 'token_destroyed': True}
 
                 old_zone = obj.zone
+                if old_zone == 'battlefield':   # ALTERAR
+                    alterar.leaving(game, obj, 'library')
+                    release_links(game, obj.id)
                 card_name = obj.card.name if obj.card else 'Unknown'
                 if old_zone == 'hand':
                     card_name = 'uma carta da mão'
@@ -3911,6 +3938,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 if hideaway.amounts(hideaway.text_of(source)):
                     for entry in GameObject.objects.select_related('card').filter(id__in=created):
                         hideaway.entered(game, entry)
+                if copied_card is not None:   # ALTERAR: a copia tambem entra com lealdade, defesa ou capitulo I
+                    for entry in GameObject.objects.select_related('card', 'controller').filter(id__in=created):
+                        alterar.entered(game, entry)
                 # PENDENCIAS: copia de ficha oficial leva a arte junto
                 source_art = token_art_of(game.table_state, source.id) if copied_card is None else None
                 if source_art:
@@ -4097,6 +4127,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
 
         replay_frame(game, 'turn')   # REPLAY: a mesa no fim do turno, antes de qualquer mudanca
         old_seat = game.active_player_seat
+        stays = alterar.stay_tapped(game, active.seat_position, game.turn_number, old_seat)   # ALTERAR
         game.active_player_seat = active.seat_position
         game.turn_number += 1
         game.current_phase = 'untap'
@@ -4120,6 +4151,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
         except Exception:
             log.exception('partida %s: falha ao conferir as auras que seguram virado', game.id)
             held = []
+        held = list(dict.fromkeys([*held, *stays]))   # ALTERAR: atordoamento e "nao desvira"
         GameObject.objects.filter(
             game=game,
             controller=active,
@@ -4136,6 +4168,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             turn_number=game.turn_number,
             phase=game.current_phase
         )
+        alterar.turned(game, active)   # ALTERAR: prazos e capitulos
         # CONFORTO: quem pediu compra automatica recebe a carta do turno aqui, na mesma
         # transacao do passar de turno (duas abas ou um reenvio nao compram duas vezes)
         self._conforto_turn_start(game, active)

@@ -145,7 +145,8 @@ class CommonTableTests(tests_repete.RepeatTableTests):
         self.own('Frost Lynx', 'Creature \u2014 Cat', "When Frost Lynx enters, tap target creature an opponent controls. That creature doesn't untap during its controller's next untap step.", '{1}', zone='hand')
         self.lands(self.bot, 1)
         self.play()
-        self.assertEqual(self.counters(beast, 'stun'), 1)       # de uma pessoa: o marcador lembra
+        beast.refresh_from_db()     # de uma pessoa: o marcador segura virada na vez dela e se gasta
+        self.assertEqual((beast.is_tapped, self.counters(beast, 'stun')), (True, 0))
 
     def test_neblina_quando_o_ataque_mata(self):
         self.own('Fog', 'Instant', 'Prevent all combat damage that would be dealt this turn.', '{1}', zone='hand')
