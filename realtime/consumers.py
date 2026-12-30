@@ -1115,7 +1115,7 @@ def bot_recent_actions(game, table, rows):
         return rows
 
 
-BOT_UNDO_THROUGH = ('bot_block', 'bot_attack', 'bot_bury')
+BOT_UNDO_THROUGH = ('bot_block', 'bot_attack', 'bot_bury', 'duel_ok', 'duel_block')
 
 
 def bot_undo_skip(game_id, stack, seat):
@@ -1303,6 +1303,11 @@ from . import alterar   # noqa: E402
 GAME_ACTIONS = GAME_ACTIONS | frozenset(alterar.ACTIONS)
 UNDOABLE.update(alterar.UNDO)
 AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | (frozenset(alterar.UNDO) - {'card_damage', 'card_counters'})
+# DUELO: o ataque entre pessoas: bloqueio, a conta que os dois confirmam e as marcas (game/duelo.py)
+from game import duelo   # noqa: E402
+GAME_ACTIONS = GAME_ACTIONS | frozenset(duelo.ACTIONS)
+UNDOABLE.update(duelo.UNDO)
+AUTOPAY_UNDO_ALONE = AUTOPAY_UNDO_ALONE | (frozenset(duelo.UNDO) - {'duel_goad'})
 ASSISTENTES_STALE = 'A mesa mudou depois da prévia. Confira de novo.'
 _REMINDER_ID_RE = re.compile(r'[0-9a-f]{12}')
 
@@ -2205,6 +2210,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 **spells_state(table_now, objects, cards, seat_of),  # MAGICA
                 **hideaway_state(game, table_now, objects),  # HIDEAWAY
                 **people_state(game, table_now, players),  # GENTE
+                **duelo.table_state(game, table_now, players),  # DUELO
                 'revanche': rematch_state(game),  # FIM
                 'winner_id': str(game.winner_id) if game.winner_id else None,
                 # PENDENCIAS: setas desenhadas na mesa (quem recarrega ou entra depois ve as mesmas)
@@ -2281,7 +2287,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 done = isinstance(result, dict) and result.get('success')
                 if done and (action in UNDO_BARRIERS or result.get('barrier')):   # MAGICA: resolver embaralhando a biblioteca
                     _undo.pop(game_key, None)
-                elif done and action in UNDOABLE and self.seat is not None:
+                elif done and action in UNDOABLE and self.seat is not None and not result.get('no_undo'):   # DUELO: esperar o outro nao e jogada
                     if merge:
                         stack[-1]['at'] = now
                         stack[-1]['label'] = UNDOABLE[action] + ' (várias)'
@@ -2378,6 +2384,7 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 game.save(update_fields=['table_state'])
             assistentes_after_undo(game, current)   # ASSISTENTES: lembrete ja fechado continua fechado
             pedidos.after_undo(game, current)   # PEDIDOS: pedido ja respondido continua respondido
+            duelo.after_undo(game, current)   # DUELO: o bloqueio ja proposto continua proposto
             # BOT: pausa, ritmo e "comecar" tambem ficam como estao agora
             bot_now = current.get('bot') if isinstance(current.get('bot'), dict) else None
             bot_old = (game.table_state or {}).get('bot')
@@ -2456,11 +2463,13 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 return contra.handle(self, action, data, game, game_player)
             if action in alterar.ACTIONS:   # ALTERAR
                 return alterar.handle(self, action, data, game, game_player)
+            if action in duelo.ACTIONS:   # DUELO
+                return duelo.act(self, action, data, game, game_player)
             # BOT: acoes da partida contra a maquina, em engine/bot/actions.py
             if action in BOT_ACTIONS:
                 from game import gente
-                if not gente.has_bots(game.table_state):   # DUELO: o ataque entre pessoas usa as mesmas acoes de combate
-                    from game import duelo
+                # DUELO: o ataque entre pessoas usa as mesmas acoes de combate, tambem na mesa que tem bots
+                if not gente.has_bots(game.table_state) or duelo.is_mine(data.get('combat_id')):
                     return duelo.handle(self, action, data, game, game_player)
                 from engine.bot import actions as bot_actions
                 return bot_actions.handle(self, action, data, game, game_player)
@@ -4467,6 +4476,9 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
                 game=game, id__in=ids, zone='battlefield', controller=game_player).select_related('card')}
             if len(mine) != len(ids):
                 return {'success': False, 'error': 'Só dá para atacar com o que você controla no campo.'}
+            prey, error = duelo.prey_of(game, seat, target, data.get('target_object'))   # DUELO: planeswalker ou batalha
+            if error:
+                return {'success': False, 'error': error}
             old_phase = game.current_phase
             if target and game.active_player_seat == seat and old_phase not in ('combat_attackers', 'combat_blockers', 'combat_damage'):
                 # Atacar na propria vez leva a mesa para "Atacantes": e por ali que o servidor
@@ -4479,27 +4491,32 @@ class GameConsumer(AsyncJsonWebsocketConsumer):
             def change_attacks(table):
                 by = attacks_now(table, game.turn_number, old_phase)
                 changed = 0
+                at = duelo.aims(table, game.turn_number)   # DUELO
                 for card_id in ids:
-                    if by.get(card_id) != target_seat:
+                    if by.get(card_id) != target_seat or at.get(card_id) != (prey.id if prey else None):
                         changed += 1
                     if target_seat is None:
                         by.pop(card_id, None)
                     else:
                         by[card_id] = target_seat
-                table['attacks'] = {'turn': game.turn_number, 'phase': game.current_phase, 'by': by}
+                    at.pop(card_id, None)
+                    if prey:
+                        at[card_id] = prey.id
+                at = {card_id: aim for card_id, aim in at.items() if card_id in by}
+                table['attacks'] = {'turn': game.turn_number, 'phase': game.current_phase, 'by': by, **({'at': at} if at else {})}
                 return changed
             changed = update_table(self.game_id, change_attacks)
             if changed:
                 names = [public_name(mine[card_id]) for card_id in ids]
                 shown = ', '.join(names[:6]) + ('...' if len(names) > 6 else '')
                 if target:
-                    log('attack', f"{nick} atacou {target.player.nickname} com {shown}",
+                    log('attack', f"{nick} atacou {duelo.prey_name(prey, target)} com {shown}",
                         {'attackers': names, 'defender': target.player.nickname,
                          **({} if gente.has_bots(game.table_state) else gente.play(
                              'attack', marks=[gente.mark_of(mine[card_id], seat) for card_id in ids][:gente.MARKS_MAX]))})
                 else:
                     log('attack', f"{nick} tirou do ataque: {shown}", {'attackers': names, 'defender': None})
-            return {'success': True, 'attacking': changed}
+            return {'success': True, 'attacking': changed, 'notices': duelo.warnings(self.game_id, seat, target_seat, ids) if changed and target else []}
 
         return {'success': False, 'error': 'Unknown action'}
 

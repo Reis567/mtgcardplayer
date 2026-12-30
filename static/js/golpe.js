@@ -19,7 +19,7 @@ const GOLPE = (function () {
         return lasts[lasts.length - 1] || null;
     };
     const attack = () => {
-        const list = bots() ? [bots().combat] : (gameState.gente && gameState.gente.combats) || [];
+        const list = bots() ? [bots().combat].concat((gameState.duelo || {}).combats || []) : (gameState.gente && gameState.gente.combats) || [];
         return list.find(one => one && mine(one.defender_seat)) || null;
     };
 
@@ -74,7 +74,7 @@ const GOLPE = (function () {
     }
     function lunge(row, hit, wait, landed) {
         const blocker = (row.blockers || [])[0];
-        const from = placeOf(row.id, row.seat != null ? row.seat : hit.attacker_seat), to = blocker ? placeOf(blocker.id, hit.defender_seat) : areaOf(hit.defender_seat);
+        const from = placeOf(row.id, row.seat != null ? row.seat : hit.attacker_seat), to = blocker ? placeOf(blocker.id, hit.defender_seat) : row.aim ? placeOf(row.aim, hit.defender_seat) : areaOf(hit.defender_seat);
         if (!from || !to || !row.image) { setTimeout(landed, wait + GO); return; }
         const real = cardOf(row.id), wide = Math.min(Math.max(Math.min(from.width, from.height * .72), 56), 120), tall = wide * 1.4;
         const a = center(from), b = center(to), dx = b.x - a.x, dy = b.y - a.y, tilt = Math.max(-16, Math.min(16, dx / 30));

@@ -37,6 +37,8 @@ class Unit:
     colors: str = ''
     sorts: frozenset = frozenset()       # tipos e subtipos
     home: frozenset = frozenset()        # o que quem controla tem em campo (travessia de terreno)
+    aim: str = ''                        # DUELO: id do planeswalker ou da batalha que ele ataca ('' = o jogador)
+    hurt: int = 0                        # DUELO: dano ja marcado nela neste turno
 
     def has(self, keyword):
         return keyword in self.keywords
@@ -54,6 +56,8 @@ class Outcome:
     poison: int = 0                                      # marcadores de veneno (infectar)
     drained: int = 0                                     # vida perdida, sem ser dano (afligir)
     shrunk: dict = field(default_factory=dict)           # id -> marcadores -1/-1 (definhar, infectar)
+    struck: dict = field(default_factory=dict)           # DUELO: planeswalker ou batalha -> dano que levou
+    aimed: dict = field(default_factory=dict)            # DUELO: atacante -> dano no planeswalker ou na batalha
 
     def died(self, unit):
         return unit.id in self.dead
@@ -102,11 +106,12 @@ def _strikes(unit, first_step):
     return unit.has('first strike') == first_step
 
 
-def resolve(attackers, blocks, defender_seat=None):
+def resolve(attackers, blocks, defender_seat=None, held=()):
     """attackers: lista de Unit. blocks: {id do atacante: [Unit bloqueadores]}.
 
     Devolve Outcome. A ordem em que o atacante distribui o dano entre varios bloqueadores e
-    escolhida para matar o maximo (o que pede menos dano primeiro)."""
+    escolhida para matar o maximo (o que pede menos dano primeiro).
+    held: atacantes que foram bloqueados e ficaram sem bloqueador (ele saiu do campo): seguem bloqueados."""
     out = Outcome()
     marked, shrunk = out.damage, out.shrunk
     touched = set()          # quem recebeu dano de toque mortifero
@@ -118,6 +123,8 @@ def resolve(attackers, blocks, defender_seat=None):
     for group in blocked.values():
         for blocker in group:
             alive[blocker.id] = blocker
+    before = {unit.id: unit.hurt for unit in alive.values() if unit.hurt > 0}
+    marked.update(before)
 
     def deal(source, target, amount):
         if amount <= 0 or special and prints.safe(source, target):
@@ -134,6 +141,12 @@ def resolve(attackers, blocks, defender_seat=None):
 
     def hit_player(source, amount):
         if amount <= 0:
+            return
+        if source.aim:
+            out.struck[source.aim] = out.struck.get(source.aim, 0) + amount
+            out.aimed[source.id] = out.aimed.get(source.id, 0) + amount
+            if source.has('lifelink'):
+                out.lifelink[source.seat] = out.lifelink.get(source.seat, 0) + amount
             return
         if 'infect' in source.marks:
             out.poison += amount
@@ -165,7 +178,7 @@ def resolve(attackers, blocks, defender_seat=None):
             if attacker.id not in alive:
                 continue
             group = blocked[attacker.id]
-            was_blocked = bool(group)
+            was_blocked = bool(group) or attacker.id in held
             living = [blocker for blocker in group if blocker.id in alive]
             if _strikes(attacker, first_step) and attacker.power > 0:
                 if not was_blocked or 'ghost' in attacker.marks:
@@ -198,6 +211,10 @@ def resolve(attackers, blocks, defender_seat=None):
             if unit is not None and not unit.has('indestructible'):
                 out.dead.add(unit_id)
                 out.killed_by[unit_id] = name
+    for unit_id, amount in before.items():     # so o dano deste combate
+        marked[unit_id] -= amount
+        if not marked[unit_id]:
+            del marked[unit_id]
     out.killed_by = {unit_id: name for unit_id, name in out.killed_by.items() if unit_id in out.dead}
     return out
 

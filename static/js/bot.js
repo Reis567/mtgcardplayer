@@ -81,7 +81,7 @@ const BT = (function () {
             const lasts = (state.lasts || []).slice().reverse();
             genteOf = state;
             genteNow = Object.assign({}, state, {
-                combat: (state.combats || []).find(one => !IS_SPECTATOR && Number(one.defender_seat) === mySeat) || null,
+                combat: null,     // DUELO: quem le e pendingBlock, por duels()
                 last: lasts.find(mine) || lasts[0] || null,
             });
         }
@@ -133,10 +133,32 @@ const BT = (function () {
         return player && player.is_alive && isBotSeat(player.seat_position) ? player : null;
     }
 
-    // O ataque de um bot que espera os MEUS bloqueios
+    // DUELO: os combates entre pessoas, na mesa de pessoas (gente) e na mesa que tambem tem bots (duelo).
+    // `deal` = os bloqueios ja foram propostos e a conta espera os dois; sem ele, o defensor ainda escolhe.
+    function duels() {
+        const state = gente() || (gameState && gameState.duelo) || {};
+        return playing() ? state.combats || [] : [];
+    }
+
+    function isDuel(combat) {
+        return !!combat && String(combat.id || '').charAt(0) === 'h';
+    }
+
+    function inDuel(one) {
+        return !IS_SPECTATOR && (Number(one.attacker_seat) === mySeat || Number(one.defender_seat) === mySeat);
+    }
+
+    // A conta que espera a minha confirmacao vem antes da que so espera o outro
+    function pendingDeal() {
+        if (!canAct()) return null;
+        const mine = duels().filter(one => one.deal && inDuel(one));
+        return mine.find(one => !(one.deal.ok || []).includes(mySeat)) || mine[0] || null;
+    }
+
+    // O ataque (de um bot ou de uma pessoa) que espera os MEUS bloqueios
     function pendingBlock() {
         const state = src();
-        const combat = state && state.combat;
+        const combat = (state && state.combat) || duels().find(one => !one.deal && !IS_SPECTATOR && Number(one.defender_seat) === mySeat);
         return combat && canAct() && Number(combat.defender_seat) === mySeat && (combat.attackers || []).length ? combat : null;
     }
 
@@ -210,7 +232,7 @@ const BT = (function () {
                 // por que nao ataca agora ('' = pode) e se nem criatura e (deus sem devocao, veiculo sem tripulacao)
                 why: String(sent.why || ''), idle: !!sent.idle,
                 image: sent.image || (card && card.image_small) || '', big: (card && (card.image_normal || card.image_small)) || sent.image || '',
-                exact: true,
+                exact: true, aim: sent.aim && sent.aim.id ? sent.aim : null,     // DUELO: ataca um planeswalker ou uma batalha
                 // BOT-17: poder/resistencia que o texto da carta define e a mesa nao sabe calcular. Os numeros
                 // sao palpite; enquanto o lapis nao disser o valor, a conta nao da a criatura por morta por dano.
                 ptUnknown: Array.isArray(sent.pt_unknown) ? sent.pt_unknown.slice() : [], ptNote: String(sent.pt_note || ''),
@@ -275,7 +297,7 @@ const BT = (function () {
 
     // A conta do combate, igual a engine/bot/combat.resolve. blocks: { idAtacante: [criaturas] }
     function resolve(attackers, blocks) {
-        const out = { playerDamage: 0, commanderDamage: 0, unblocked: {}, dead: new Set(), marked: {}, lifelink: {}, killedBy: {} };
+        const out = { playerDamage: 0, commanderDamage: 0, unblocked: {}, aimed: {}, dead: new Set(), marked: {}, lifelink: {}, killedBy: {} };
         const touched = new Set();
         const alive = new Map();
         attackers.forEach(unit => alive.set(unit.id, unit));
@@ -316,6 +338,10 @@ const BT = (function () {
             });
             pending.forEach(([target, source, amount]) => {
                 link(source, amount);
+                if (!target && source.aim) {      // DUELO
+                    out.aimed[source.id] = (out.aimed[source.id] || 0) + amount;
+                    return;
+                }
                 if (!target) {
                     out.playerDamage += amount;
                     out.unblocked[source.id] = (out.unblocked[source.id] || 0) + amount;
@@ -669,9 +695,10 @@ const BT = (function () {
             const stage = stepping ? (state.ask ? 'esperando a mesa' : stepGo ? (STAGES[info && info.stage] || 'jogando') : 'passo a passo') : state.paused ? 'pausado' : state.ask ? 'esperando a mesa' : (STAGES[info && info.stage] || 'jogando');
             const moving = stepping ? !!stepGo : !state.paused && state.started;
             html += `<span class="bt-live${(state.paused && !stepping) || (stepping && !stepGo) ? ' is-paused' : ''}" title="${esc(active.nickname + ': ' + stage)}">${UI.icon('robot')}<span class="bt-live-tx"><b>${esc(active.nickname)}</b><small>${esc(stage)}${moving ? '<i class="bt-dots"><i></i><i></i><i></i></i>' : ''}</small></span></span>`;
-        } else if (state.paused && !stepMode) {
+        } else if (state.paused && !stepMode && !duels().length) {
             html += `<span class="bt-live is-paused" title="Os bots estão pausados">${UI.icon('pause')}<span class="bt-live-tx"><b>Bots pausados</b><small>não jogam até você soltar</small></span></span>`;
         }
+        html += DU.dock(duels());
         if (!spectator && canAct()) {
             if (isMyTurn() && state.started) {
                 const kept = fight && fight.kind === 'attack' && minimized;
@@ -704,10 +731,8 @@ const BT = (function () {
     // GENTE: o ataque que espera os meus bloqueios, os que eu fiz e esperam os outros, e o resumo recolhido
     function genteDock() {
         const block = pendingBlock();
-        const waits = IS_SPECTATOR ? [] : (gente().combats || []).filter(one => Number(one.attacker_seat) === mySeat);
-        const who = waits.map(one => (findPlayerBySeat(Number(one.defender_seat)) || {}).nickname).filter(Boolean).join(', ');
         return (block ? `<button type="button" class="bt-btn is-alert" data-bt="block" title="Escolher os bloqueadores">${UI.icon('shield')}<span>Bloquear</span><b>${block.attackers.length}</b></button>` : '')
-            + (who ? `<span class="bt-live is-wait" title="${esc(who)} ainda não respondeu ao seu ataque">${UI.icon('hourglass')}<span class="bt-live-tx"><b>${esc(who)}</b><small>${waits.length > 1 ? 'escolhem' : 'escolhe'} bloqueios</small></span></span>` : '')
+            + DU.dock(duels())
             + resultButton();
     }
 
@@ -756,7 +781,10 @@ const BT = (function () {
         dock.classList.toggle('is-phone', !inHand && phone);
         if (!inHand && phone) {
             const zones = document.querySelector('.my-zones-row');
-            const top = zones && zones.getClientRects().length ? zones.getBoundingClientRect().top : window.innerHeight;
+            let top = zones && zones.getClientRects().length ? zones.getBoundingClientRect().top : window.innerHeight;
+            // os botoes "Respondo" e "Sem resposta" flutuam no mesmo lugar: a doca fica por cima deles
+            const answer = document.querySelector('.cf-respond.cf-respond-float');
+            if (answer && answer.getClientRects().length && answer.childElementCount) top = Math.min(top, answer.getBoundingClientRect().top);
             dock.style.bottom = Math.max(8, Math.round(window.innerHeight - top) + 8) + 'px';
         } else dock.style.bottom = '';
         const html = dockHtml();
@@ -765,7 +793,7 @@ const BT = (function () {
             dock.innerHTML = html;
         }
         // No celular a doca so aparece quando ha o que fazer com ela (o painel "Bots" fica no menu "...")
-        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="attack"], [data-bt="pause"], [data-bt="result"], .bt-btn.is-todo');
+        const useful = !!dock.querySelector('.bt-live, [data-bt="block"], [data-bt="deal"], [data-bt="attack"], [data-bt="pause"], [data-bt="result"], .bt-btn.is-todo');
         // (eliminado, no celular: o cartao "Voce foi eliminado" ja traz os mesmos botoes)
         dock.hidden = !inHand && phone && (!useful || (!!fight && !minimized) || !!botsBox || !!playsBox || humanOut());
     }
@@ -787,6 +815,8 @@ const BT = (function () {
         else if (act === 'attack') {
             openAttack();
         } else if (act === 'result') restore();
+        else if (act === 'deal') openDeal(el.dataset.key, true);
+        else if (act === 'duel-hand') DU.byHand(el.dataset.key);
         else if (act === 'block') openBlock(true);
     }
 
@@ -1281,6 +1311,7 @@ const BT = (function () {
             </div>
             ${tabs}
             ${table && !IS_SPECTATOR ? prefHtml() : ''}
+            ${DU.wayHtml()}
             <div class="bt-body">${todo}${muted}${body}
                 ${short ? `<p class="bt-plays-note">${UI.icon('info')}<span>Daqui para trás a mesa só guarda as últimas jogadas; o registro da partida tem todas.</span></p>` : ''}
             </div>`;
@@ -1381,7 +1412,8 @@ const BT = (function () {
     function onPlaysClick(e) {
         const el = e.target.closest('button');
         if (!el || el.disabled) return;
-        if (el.dataset.done) markDone(el.dataset.done);
+        if (el.dataset.act === 'duel-way') { DU.setWay(el.dataset.to); paintPlays(); }
+        else if (el.dataset.done) markDone(el.dataset.done);
         else if (el.dataset.mute !== undefined) { const group = pendingGroups()[Number(el.dataset.mute)]; if (group) setMuted(group.text, true); }
         else if (el.dataset.way) {
             try { localStorage.setItem('bt-gente', el.dataset.way); } catch (err) { /* so nesta vez */ }
@@ -2142,7 +2174,7 @@ const BT = (function () {
         if (!quiet) {
             paintDock();
             markField();
-            if (wasResult) openBlock(false);   // o ataque que chegou enquanto eu lia o resumo
+            if (wasResult) { openBlock(false); if (!fight) dueDeal(); }   // o ataque que chegou enquanto eu lia o resumo
         }
     }
 
@@ -2188,7 +2220,7 @@ const BT = (function () {
             Object.keys(fight.blocks).forEach(id => { if (fight.blocks[id].length) blocks[id] = fight.blocks[id].slice(); });
             return { combat_id: fight.combat.id, blocks, pt, force: true };
         }
-        if (fight.kind === 'attack' && fight.chosen.size) return { target_seat: fight.target, attackers: [...fight.chosen].sort(), pt, force: anyIdle() };
+        if (fight.kind === 'attack' && fight.chosen.size) return { target_seat: fight.target, attackers: [...fight.chosen].sort(), pt, at: aimsNow(), force: anyIdle() };
         return null;
     }
 
@@ -2223,12 +2255,13 @@ const BT = (function () {
         const saved = fight.preview;
         if (!saved || saved.sig !== fight.sig || !saved.data || !(saved.data.rows || []).length) return null;
         const data = saved.data;
-        const out = { playerDamage: Number(data.player_damage) || 0, commanderDamage: Number(data.commander_damage) || 0, unblocked: {}, dead: new Set(), lethal: !!data.lethal, exact: true,
+        const out = { playerDamage: Number(data.player_damage) || 0, commanderDamage: Number(data.commander_damage) || 0, unblocked: {}, aimed: {}, poison: Number(data.poison) || 0, struck: data.struck || [], dead: new Set(), lethal: !!data.lethal, exact: true,
             // por que e letal: 'life' (a vida chega a zero) ou 'commander' (um comandante chega a 21, com a vida ainda positiva)
             lethalBy: String(data.lethal_by || ''), lethalCommander: data.lethal_commander || null, warnings: {}, notices: data.notices || [] };
         data.rows.forEach(row => {
             if (row.warning) out.warnings[row.id] = String(row.warning);
             if (row.to_player) out.unblocked[row.id] = Number(row.to_player);
+            if (row.to_aim) out.aimed[row.id] = Number(row.to_aim);
             if (row.died) out.dead.add(row.id);
             (row.blockers_died || []).forEach(id => out.dead.add(id));
         });
@@ -2240,7 +2273,7 @@ const BT = (function () {
         if (!fight) return;
         askPreview();
         const root = fight.root;
-        const html = fight.kind === 'block' ? blockHtml() : fight.kind === 'attack' ? attackHtml() : resultHtml();
+        const html = fight.kind === 'block' ? blockHtml() : fight.kind === 'attack' ? attackHtml() : fight.kind === 'deal' ? DU.dealHtml(fight) : resultHtml();
         if (root.dataset.sig !== html) {
             const body = root.querySelector('.bt-body');
             const scroll = body ? body.scrollTop : 0;
@@ -2254,7 +2287,7 @@ const BT = (function () {
         fight.shade.classList.toggle('is-sheet', sheet);
         placeFight(sheet);
         if (feedBox && feedBox.children.length) placeTicker(null);
-        root.setAttribute('aria-label', fight.kind === 'block' ? 'Bloqueio' : fight.kind === 'attack' ? 'Declarar ataque' : 'Resultado do combate');
+        root.setAttribute('aria-label', fight.kind === 'block' ? 'Bloqueio' : fight.kind === 'attack' ? 'Declarar ataque' : fight.kind === 'deal' ? 'Conferir o combate' : 'Resultado do combate');
     }
 
     // ---- o canto do painel de combate (computador)
@@ -2432,10 +2465,27 @@ const BT = (function () {
         });
         creaturesOf(mySeat).forEach(unit => { units[unit.id] = unit; });
         // GENTE: o atacante mudou o ataque com o painel aberto: o que eu ja tinha escolhido continua
-        const kept = fight && fight.kind === 'block' && !bot() ? fight : {};
+        const kept = fight && fight.kind === 'block' && isDuel(combat) ? fight : isDuel(combat) && combat.draft ? combat.draft : {};
         const blocks = {};
         combat.attackers.forEach(item => { blocks[item.id] = ((kept.blocks || {})[item.id] || []).slice(); });
         openFight('block', { combat, units, blocks, pt: Object.assign({}, kept.pt),  picking: null, editing: firstGuess(combat.attackers.map(item => units[item.id])) });
+    }
+
+    // ---------------------------------------------------------------- DUELO: os dois conferem a conta (o desenho e de duelo.js)
+    function openDeal(key, byHand) {
+        const combat = duels().find(one => one.key === key && one.deal);
+        if (!combat) return;
+        if (fight && fight.kind === 'deal' && fight.key === key) {
+            if (byHand && minimized) restore();
+            return;
+        }
+        openFight('deal', { combat, key, units: {}, editing: null });
+    }
+
+    // Abre sozinho so quando falta a minha palavra
+    function dueDeal() {
+        const due = pendingDeal();
+        if (due && !(due.deal.ok || []).includes(mySeat)) openDeal(due.key, false);
     }
 
     function blockView() {
@@ -2492,14 +2542,16 @@ const BT = (function () {
             const dead = out.dead.has(attacker.id);
             const through = out.unblocked[attacker.id] || 0;
             let verdict;
-            if (!group.length) verdict = `<span class="bt-verdict is-bad">${UI.icon('sword')}passa: você leva <b>${through}</b></span>`;
+            const hits = out.aimed[attacker.id] || 0;
+            if (!group.length && attacker.aim) verdict = `<span class="bt-verdict is-bad">${UI.icon('target')}passa: <b>${hits}</b> em ${esc(DU.shortName(attacker.aim.name))}</span>`;
+            else if (!group.length) verdict = `<span class="bt-verdict is-bad">${UI.icon('sword')}passa: você leva <b>${through}</b></span>`;
             else {
                 const lost = group.filter(blocker => out.dead.has(blocker.id)).map(blocker => blocker.name);
                 // bloqueio que a regra nao aceita (uma so contra ameacar, sem voar contra voar): a conta so vale se eu confirmar assim mesmo
                 verdict = (problem ? `<span class="bt-verdict is-void">${UI.icon('warning')}não vale pela regra; se confirmar assim mesmo:</span>` : '')
                     + `<span class="bt-verdict ${dead ? 'is-good' : ''}">${UI.icon(dead ? 'skull' : 'shield')}${dead ? 'atacante morre' : 'atacante sobrevive'}</span>`
                     + (lost.length ? `<span class="bt-verdict is-bad">${UI.icon('skull')}você perde ${esc(lost.join(', '))}</span>` : `<span class="bt-verdict is-good">${UI.icon('shield-check')}seus bloqueadores sobrevivem</span>`)
-                    + (through ? `<span class="bt-verdict is-bad">${UI.icon('sword')}atropela: passam <b>${through}</b></span>` : '');
+                    + (through || hits ? `<span class="bt-verdict is-bad">${UI.icon('sword')}atropela: passam <b>${through || hits}</b>${hits ? ' em ' + esc(DU.shortName(attacker.aim.name)) : ''}</span>` : '');
             }
             const chips = group.map(blocker => `<span class="bt-chip">${picHtml(blocker, 'is-mini')}<span>${esc(blocker.name)} ${ptHtml(blocker)}</span>${blocker.ptNote || blocker.adjusted ? `<button type="button" class="bt-chip-x is-edit${fight.editing === blocker.id ? ' is-on' : ''}" data-act="edit" data-id="${esc(blocker.id)}" aria-label="Ajustar poder/resistência de ${esc(blocker.name)}" title="Ajustar poder/resistência à mão">${UI.icon('pencil-simple')}</button>` : ''}<button type="button" class="bt-chip-x" data-act="unblock" data-atk="${esc(attacker.id)}" data-id="${esc(blocker.id)}" aria-label="Tirar ${esc(blocker.name)} do bloqueio">${UI.icon('x')}</button></span>`).join('');
             const picking = fight.picking === attacker.id;
@@ -2540,27 +2592,29 @@ const BT = (function () {
         return `
             <div class="bt-head">
                 ${attackerPlayer ? avatarHtml(attackerPlayer, 'md') : ''}
-                <div class="bt-title"><div class="bt-kicker">${bot() ? 'Ataque do bot' : 'Você foi atacado'}</div><h3>${esc(combat.attacker_name || 'O outro jogador')} ataca você com ${plural(view.attackers.length, 'criatura', 'criaturas')}</h3></div>
+                <div class="bt-title"><div class="bt-kicker">${isDuel(combat) ? 'Você foi atacado' : 'Ataque do bot'}</div><h3>${esc(combat.attacker_name || 'O outro jogador')} ataca você com ${plural(view.attackers.length, 'criatura', 'criaturas')}</h3></div>
                 ${cornerTools()}
                 <button type="button" class="bt-x" data-act="min" aria-label="Recolher para olhar a mesa" title="Recolher para olhar a mesa (o ataque continua esperando)">${UI.icon('minus')}</button>
             </div>
             <div class="bt-body">
+                ${isDuel(combat) ? `<p class="bt-fine">${UI.icon('info')}<span>${DU.attackerWaits(combat) ? `Escolha quem bloqueia. Depois ${esc(combat.attacker_name)} confere a mesma conta, e só então a vida muda.` : 'Escolha quem bloqueia. Ao confirmar, a conta já vale.'}</span></p>` : ''}
                 <ul class="bt-atks">${rows}</ul>
                 ${view.mine.length ? '' : `<p class="bt-note">${UI.icon('info')}<span>Você não tem criatura no campo: não há como bloquear.</span></p>`}
                 ${idleHtml(mySeat)}
                 <p class="bt-fine">${UI.icon('info')}<span>A conta usa poder, resistência e as palavras-chave mostradas. Efeito que a mesa não conhece (truque, hino, proteção)? Ajuste o número no lápis antes de confirmar.${inexact ? ' Os números das suas criaturas vêm do texto da carta e dos marcadores +1/+1.' : ''}</span></p>
+                ${isDuel(combat) ? DU.wayHtml() : ''}
             </div>
             <div class="bt-foot">
                 <div class="bt-sum${lethal ? ' is-lethal' : ''}">
                     <span class="bt-sum-life"><small>Sua vida</small><b>${life}</b>${UI.icon('arrow-right')}<b class="${out.playerDamage ? 'is-down' : ''}">${after}</b></span>
-                    <span class="bt-sum-tx">${out.playerDamage ? `Você leva <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.` : 'Nenhum dano passa.'}
-                        ${killed.length ? ` ${bot() ? 'Morre do bot' : 'Do outro lado morre'}: ${esc(killed.join(', '))}.` : ''}${lost.length ? ` Você perde: ${esc(lost.join(', '))}.` : ''}${byCommander ? ` <b>${commanderLossText(byCommander, 'você perde')}</b>` : lethal ? ' <b>Isso mata você.</b>' : ''}</span>
+                    <span class="bt-sum-tx">${out.playerDamage ? `Você leva <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.` : out.poison || Object.keys(out.aimed).length ? '' : 'Nenhum dano passa.'}${DU.extraText(out, true)}
+                        ${killed.length ? ` ${isDuel(combat) ? 'Do outro lado morre' : 'Morre do bot'}: ${esc(killed.join(', '))}.` : ''}${lost.length ? ` Você perde: ${esc(lost.join(', '))}.` : ''}${byCommander ? ` <b>${commanderLossText(byCommander, 'você perde')}</b>` : lethal ? ' <b>Isso mata você.</b>' : ''}</span>
                 </div>
                 ${fight.error ? `<p class="bt-warn is-error">${UI.icon('warning-circle')}<span>${esc(fight.error)}</span></p>` : ''}
                 <div class="bt-acts">
-                    ${bot() ? '' : `<button type="button" class="bt-btn" data-act="by-hand" ${fight.busy ? 'disabled' : ''} title="Largar a conta: ninguém perde nada e vocês ajustam a vida e as cartas na mesa">${UI.icon('hand-palm')}<span>Resolver à mão</span></button>`}
+                    ${!isDuel(combat) ? '' : `<button type="button" class="bt-btn" data-act="by-hand" ${fight.busy ? 'disabled' : ''} title="Largar a conta: ninguém perde nada e vocês ajustam a vida e as cartas na mesa">${UI.icon('hand-palm')}<span>Resolver à mão</span></button>`}
                     ${total ? `<button type="button" class="bt-btn" data-act="clear" ${fight.busy ? 'disabled' : ''}>${UI.icon('eraser')}<span>Limpar</span></button>` : ''}
-                    <button type="button" class="bt-btn is-main" data-act="send-block" ${fight.busy ? 'disabled' : ''}>${UI.icon(total ? 'shield-check' : 'sword')}<span>${fight.busy ? 'Resolvendo' : total ? (anyProblem ? 'Confirmar assim mesmo' : `Confirmar ${plural(total, 'bloqueio', 'bloqueios')}`) : `Não bloquear${out.playerDamage ? ' e levar ' + out.playerDamage : ''}`}</span><kbd>Enter</kbd></button>
+                    <button type="button" class="bt-btn is-main" data-act="send-block" ${fight.busy ? 'disabled' : ''}>${UI.icon(total ? 'shield-check' : 'sword')}<span>${fight.busy ? 'Resolvendo' : total ? (anyProblem ? 'Confirmar assim mesmo' : `Confirmar ${plural(total, 'bloqueio', 'bloqueios')}`) : `Não bloquear${out.playerDamage && !(isDuel(combat) && DU.attackerWaits(combat)) ? ' e levar ' + out.playerDamage : ''}`}</span><kbd>Enter</kbd></button>
                 </div>
             </div>`;
     }
@@ -2579,7 +2633,7 @@ const BT = (function () {
         const send = () => {
             const pt = {};
             Object.keys(fight.pt).forEach(id => { pt[id] = fight.pt[id]; });
-            if (!sendAction('bot_block', { combat_id: fight.combat.id, blocks, pt, force: force || fight.forced === true })) return;
+            if (!sendAction(isDuel(fight.combat) ? 'duel_block' : 'bot_block', { combat_id: fight.combat.id, blocks, pt, force: force || fight.forced === true })) return;
             fight.busy = true;
             fight.busyAt = Date.now();
             fight.error = '';
@@ -2605,7 +2659,7 @@ const BT = (function () {
 
     // O painel abre com o que ja esta selecionado na mesa (ou com as cartas do menu) marcado. Ataque recolhido
     // volta com o que tinha, mais a selecao nova. Selecionada que nao pode atacar fica de fora, e o painel diz por que.
-    function openAttack(ids, seat) {
+    function openAttack(ids, seat, at) {
         const state = bot();
         if (!state || !canAct()) return;
         if (!isMyTurn()) {
@@ -2636,17 +2690,28 @@ const BT = (function () {
             fight.chosen = chosen;
             Object.assign(fight.units, units);
             if (target) fight.target = target.seat_position;
+            wanted.forEach(id => { if (at) fight.at[id] = at; else delete fight.at[id]; });
             if (wanted.length) fight.left = left;
             restore();
             markField();
             return;
         }
-        openFight('attack', { units, chosen, left, allowed: new Set(), target: (target || targets[0]).seat_position, editing: firstGuess(Object.values(units).filter(unit => chosen.has(unit.id))) });
+        const aims = {};
+        if (at) wanted.forEach(id => { aims[id] = at; });
+        openFight('attack', { units, chosen, left, at: aims, allowed: new Set(), target: (target || targets[0]).seat_position, editing: firstGuess(Object.values(units).filter(unit => chosen.has(unit.id))) });
     }
 
     // Quem aparece no painel de ataque: as criaturas e, no fim, o que ainda nao e criatura
     function attackPool() {
         return creaturesOf(mySeat).concat(idleOf(mySeat));
+    }
+
+    // DUELO: { atacante: planeswalker ou batalha } do que ainda esta em campo
+    function aimsNow() {
+        const open = new Set(DU.preys(fight.target).map(one => one.id));
+        const out = {};
+        [...fight.chosen].sort().forEach(id => { if (open.has(fight.at[id])) out[id] = fight.at[id]; });
+        return out;
     }
 
     function attackView() {
@@ -2660,8 +2725,9 @@ const BT = (function () {
         if (!targets.some(player => player.seat_position === fight.target) && targets.length) fight.target = targets[0].seat_position;
         const off = unit => unit.why && !fight.chosen.has(unit.id);
         const shown = mine.filter(unit => !off(unit)).concat(mine.filter(off)).map(unit => adjusted(unit, fight.pt));
-        const attackers = shown.filter(unit => fight.chosen.has(unit.id));
-        return { mine: shown, attackers, targets, outcome: (attackers.length && serverOutcome()) || resolve(attackers, {}) };
+        const aims = aimsNow(), preys = DU.preys(fight.target);
+        const attackers = shown.filter(unit => fight.chosen.has(unit.id)).map(unit => (aims[unit.id] ? Object.assign({}, unit, { aim: preys.find(one => one.id === aims[unit.id]) }) : unit));
+        return { preys, aims, mine: shown, attackers, targets, outcome: (attackers.length && serverOutcome()) || resolve(attackers, {}) };
     }
 
     function attackHtml() {
@@ -2677,6 +2743,7 @@ const BT = (function () {
             const side = off ? '' : `<button type="button" class="bt-check${on ? ' is-on' : ''}" data-act="toggle" data-id="${esc(unit.id)}" role="checkbox" aria-checked="${on}" aria-label="${esc((on ? 'Tirar do ataque: ' : 'Atacar com ') + unit.name)}">${UI.icon('check')}</button>`;
             return `<li class="bt-atk${on ? ' is-on' : ''}${off ? ' is-off' : ''}">
                 ${unitRow(unit, fight.units[unit.id], { side })}
+                ${on && view.preys.length ? `<div class="du-aim" role="radiogroup" aria-label="O que ${esc(unit.name)} ataca"><span>Ataca</span>${[{ id: '', name: target ? target.nickname : 'o jogador' }].concat(view.preys).map(one => `<button type="button" role="radio" aria-checked="${(view.aims[unit.id] || '') === one.id}" class="${(view.aims[unit.id] || '') === one.id ? 'is-on' : ''}" data-act="aim" data-id="${esc(unit.id)}" data-at="${esc(one.id)}">${esc(DU.shortName(one.name))}</button>`).join('')}</div>` : ''}
                 ${off ? `<div class="bt-why"><span>${UI.icon('prohibit')}${esc(unit.why)}</span>${unit.tapped ? '' : `<button type="button" class="bt-link" data-act="allow" data-id="${esc(unit.id)}" title="Se um efeito que a mesa não conhece deixa, o ataque vale">atacar mesmo assim</button>`}</div>` : ''}
                 ${on && unit.why ? `<div class="bt-why is-forced"><span>${UI.icon('warning')}${esc(unit.why)}: vai atacar porque você mandou</span></div>` : ''}
             </li>`;
@@ -2711,7 +2778,7 @@ const BT = (function () {
             <div class="bt-foot">
                 <div class="bt-sum${lethal ? ' is-good' : ''}">
                     <span class="bt-sum-life"><small>Vida de ${esc(target ? target.nickname : 'o bot')}</small><b>${life}</b>${UI.icon('arrow-right')}<b class="${out.playerDamage ? 'is-down' : ''}">${life - out.playerDamage}</b></span>
-                    <span class="bt-sum-tx">${count ? `Se nada for bloqueado: <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.${lethal ? (out.lethalBy === 'commander' && out.lethalCommander ? ` <b>${commanderLossText(out.lethalCommander, 'o bot perde se passar')}</b>` : ' <b>É letal se passar.</b>') : ''}` : 'Marque as criaturas que atacam.'}</span>
+                    <span class="bt-sum-tx">${count ? `Se nada for bloqueado: <b>${out.playerDamage}</b> de dano${out.commanderDamage ? ` (${out.commanderDamage} de comandante)` : ''}.${DU.extraText(out, false)}${lethal ? (out.lethalBy === 'commander' && out.lethalCommander ? ` <b>${commanderLossText(out.lethalCommander, 'o bot perde se passar')}</b>` : ' <b>É letal se passar.</b>') : ''}` : 'Marque as criaturas que atacam.'}</span>
                 </div>
                 ${fight.error ? `<p class="bt-warn is-error">${UI.icon('warning-circle')}<span>${esc(fight.error)}</span></p>` : ''}
                 <div class="bt-acts">
@@ -2730,7 +2797,7 @@ const BT = (function () {
         if (!fight || fight.kind !== 'attack' || fight.busy || !fight.chosen.size) return;
         const pt = {};
         Object.keys(fight.pt).forEach(id => { if (fight.chosen.has(id)) pt[id] = fight.pt[id]; });
-        if (!sendAction('bot_attack', { target_seat: fight.target, attackers: [...fight.chosen], pt, force: anyIdle() })) return;
+        if (!sendAction('bot_attack', { target_seat: fight.target, attackers: [...fight.chosen], pt, at: aimsNow(), force: anyIdle() })) return;
         fight.busy = true;
         fight.busyAt = Date.now();
         fight.error = '';
@@ -2741,16 +2808,16 @@ const BT = (function () {
 
     // "Atacar <bot>" no menu da carta abre o painel (o bot bloqueia e a conta e feita) em vez de so pôr o selo
     const declareAttackBase = declareAttack;
-    declareAttack = function (cardId, seat) {
+    declareAttack = function (cardId, seat, at) {
         if (seat !== null && seat !== undefined && isBotSeat(seat) && canAct()) {
             hideContextMenu();
             const mine = new Set(fieldOf(mySeat).map(card => card.id));
             const ids = (cardId ? [cardId] : [...selectedCards]).filter(id => mine.has(id));
             if (!ids.length) return;
-            openAttack(ids, Number(seat));
+            openAttack(ids, Number(seat), at);
             return;
         }
-        return declareAttackBase(cardId, seat);
+        return at ? DU.declare(cardId, seat, at) : declareAttackBase(cardId, seat);
     };
 
     // ---------------------------------------------------------------- resultado do combate
@@ -2786,6 +2853,10 @@ const BT = (function () {
     }
 
     // "2/3?" no resumo: o numero usado na conta foi palpite
+    function editBtn(unit, on) {
+        return on ? `<button type="button" class="bt-chip-x is-edit${fight.editing === unit.id ? ' is-on' : ''}" data-act="edit" data-id="${esc(unit.id)}" aria-label="Ajustar poder/resistência de ${esc(unit.name)}" title="Ajustar poder/resistência à mão">${UI.icon('pencil-simple')}</button>` : '';
+    }
+
     function resultPt(unit) {
         const mark = stat => (unit.ptUnknown.includes(stat) ? '?' : '');
         return `${Number(unit.power)}${mark('power')}/${Number(unit.toughness)}${mark('toughness')}`;
@@ -2831,36 +2902,39 @@ const BT = (function () {
     }
 
     // Quem atacou, quem bloqueou quem, quem morreu e o dano que passou
-    function resultRowsHtml(last) {
+    // `soon`: a conta ainda nao valeu (DUELO); `edit`: com o lapis em cada criatura
+    function resultRowsHtml(last, soon, edit) {
+        const died_ = soon ? 'morre' : 'morreu', lives = soon ? 'sobrevive' : 'sobreviveu';
         return (last.rows || []).map(row => {
             const attacker = resultUnit(row);
             const died = new Set(row.blockers_died || []);
             const blockers = (row.blockers || []).map(item => {
                 const unit = resultUnit(item);
-                return `<span class="bt-res-unit${died.has(item.id) ? ' is-dead' : ''}">${picHtml(unit)}<span><b>${esc(unit.name)}</b><small>${resultPt(unit)}${died.has(item.id) ? ' · morreu' : ' · sobreviveu'}</small>${resultGuessHtml(unit)}</span></span>`;
+                return `<span class="bt-res-unit${died.has(item.id) ? ' is-dead' : ''}">${picHtml(unit)}<span><b>${esc(unit.name)}</b><small>${resultPt(unit)} · ${died.has(item.id) ? died_ : lives}</small>${resultGuessHtml(unit)}</span>${editBtn(unit, edit)}</span>`;
             }).join('');
             return `<li class="bt-res-row">
-                <span class="bt-res-unit${row.died ? ' is-dead' : ''}">${picHtml(attacker)}<span><b>${attacker.commander ? UI.icon('crown') : ''}${esc(attacker.name)}</b><small>${resultPt(attacker)}${row.died ? ' · morreu' : ''}</small>${resultGuessHtml(attacker)}</span></span>
+                <span class="bt-res-unit${row.died ? ' is-dead' : ''}">${picHtml(attacker)}<span><b>${attacker.commander ? UI.icon('crown') : ''}${esc(attacker.name)}</b><small>${resultPt(attacker)}${row.died ? ' · ' + died_ : ''}</small>${resultGuessHtml(attacker)}</span>${editBtn(attacker, edit)}</span>
                 <span class="bt-res-mid">${UI.icon(row.blockers && row.blockers.length ? 'shield' : 'arrow-right')}</span>
-                <span class="bt-res-side">${blockers || `<span class="bt-res-free">sem bloqueio</span>`}
-                    ${row.to_player ? `<span class="bt-res-dmg">${UI.icon('sword')}${Number(row.to_player)} de dano</span>` : ''}</span>
+                <span class="bt-res-side">${blockers || `<span class="bt-res-free">${row.held ? 'bloqueada: o bloqueador saiu do campo' : 'sem bloqueio'}</span>`}
+                    ${row.to_player ? `<span class="bt-res-dmg">${UI.icon('sword')}${Number(row.to_player)} de dano</span>` : ''}${row.to_aim ? `<span class="bt-res-dmg">${UI.icon('target')}${Number(row.to_aim)} em ${esc(DU.shortName(((last.struck || []).find(one => one.id === row.aim) || {}).name || 'planeswalker'))}</span>` : ''}</span>
+                ${edit ? DU.editorFor(row) : ''}
             </li>`;
         }).join('');
     }
 
     // A vida de quem defendeu, antes e depois, e o dano
-    function resultSumHtml(last) {
+    function resultSumHtml(last, soon) {
         const iDefended = !IS_SPECTATOR && Number(last.defender_seat) === mySeat;
         const damage = Number(last.player_damage) || 0;
         const link = Object.keys(last.lifelink || {}).map(seat => {
             const player = findPlayerBySeat(Number(seat));
-            return player ? `${esc(player.nickname)} ganhou ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
+            return player ? `${esc(player.nickname)} ${soon ? 'ganha' : 'ganhou'} ${Number(last.lifelink[seat])} de vida (vínculo com a vida).` : '';
         }).join(' ');
         const cmd = last.lethal_by === 'commander' && last.lethal_commander ? last.lethal_commander : null;
-        const loss = cmd ? ` <b>${commanderLossText(cmd, iDefended ? 'você perdeu' : esc(last.defender_name) + ' perdeu')}</b>` : '';
+        const loss = cmd ? ` <b>${commanderLossText(cmd, iDefended ? (soon ? 'você perde' : 'você perdeu') : esc(last.defender_name) + (soon ? ' perde' : ' perdeu'))}</b>` : '';
         return `<div class="bt-sum is-result${damage && iDefended ? ' is-lethal' : ''}">
                     <span class="bt-sum-life"><small>${iDefended ? 'Sua vida' : 'Vida de ' + esc(last.defender_name)}</small><b>${Number(last.life_before)}</b>${UI.icon('arrow-right')}<b class="${damage ? 'is-down' : ''}">${Number(last.life_after)}</b></span>
-                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')}${loss} ${link}</span>
+                    <span class="bt-sum-tx">${damage ? `<b>${damage}</b> de dano${last.commander_damage ? `, ${Number(last.commander_damage)} de comandante` : ''}.` : last.poison || (last.struck || []).length ? '' : soon ? 'Nenhum dano passa.' : (iDefended ? 'Você não levou dano.' : 'Nenhum dano passou.')}${DU.extraText(last, iDefended)}${loss} ${link}</span>
                 </div>`;
     }
 
@@ -2874,7 +2948,7 @@ const BT = (function () {
         const deadRows = mineDead.map(item => {
             const here = cardById(item.id) && !fight.moved.has(item.id);
             const unit = resultUnit(item);
-            return `<li>${picHtml(unit)}<span class="bt-dead-tx"><b>${esc(item.name)}</b><small>${item.by ? 'morta por ' + esc(item.by) : 'recebeu dano letal'}</small></span>
+            return `<li>${picHtml(unit)}<span class="bt-dead-tx"><b>${esc(item.name)}</b><small>${item.why ? esc(item.why) : item.by ? 'morta por ' + esc(item.by) : 'recebeu dano letal'}</small></span>
                 ${here ? `<span class="bt-dead-acts">${item.is_commander
                     ? `<button type="button" class="bt-mini is-wide" data-act="bury" data-id="${esc(item.id)}">${UI.icon('crown')}Zona de comando</button><button type="button" class="bt-mini is-wide" data-act="move" data-id="${esc(item.id)}" data-zone="graveyard">${UI.icon('skull')}Cemitério</button>`
                     : `<button type="button" class="bt-mini is-wide" data-act="bury" data-id="${esc(item.id)}">${UI.icon('skull')}Cemitério</button>`}</span>`
@@ -2942,6 +3016,8 @@ const BT = (function () {
         }
         if (act === 'min') { minimize(); return; }
         if (act === 'side' || act === 'rise') { moveCorner(act); return; }
+        if (act === 'duel-way') { DU.setWay(el.dataset.to); paintFight(); return; }
+        if (fight.kind === 'deal' && DU.click(act, el, fight)) return;
         if (act === 'edit') fight.editing = fight.editing === id ? null : id;
         else if (act === 'pt') changePt(el.closest('.bt-edit').dataset.id, el.dataset.which, Number(el.dataset.step));
         else if (act === 'pt-reset') delete fight.pt[id];
@@ -2968,8 +3044,9 @@ const BT = (function () {
         } else if (act === 'all') attackPool().forEach(unit => { if (!unit.why) fight.chosen.add(unit.id); });
         else if (act === 'none') fight.chosen.clear();
         else if (act === 'target') fight.target = Number(el.dataset.seat);
+        else if (act === 'aim') { if (el.dataset.at) fight.at[id] = el.dataset.at; else delete fight.at[id]; }
         else if (act === 'by-hand') {
-            if (sendAction('bot_block', { combat_id: fight.combat.id, manual: true })) { dismissed = fight.combat.id; closeFight(true); paintDock(); }
+            if (sendAction('duel_hand', { combat_id: fight.combat.id })) { dismissed = fight.combat.id; closeFight(true); paintDock(); }
             return;
         } else if (act === 'send-attack') { sendAttack(); return; }
         else if (act === 'move') moveDead(id, el.dataset.zone);
@@ -3436,8 +3513,13 @@ const BT = (function () {
         }
         if (fight && fight.kind === 'block') {
             const combat = pendingBlock();
-            if (combat && !bot() && combat.id !== fight.combat.id && !minimized) openBlock(true);
+            if (combat && isDuel(combat) && isDuel(fight.combat) && combat.id !== fight.combat.id && !minimized) openBlock(true);
             else if (!combat || combat.id !== fight.combat.id) closeFight(true);
+        }
+        if (fight && fight.kind === 'deal') {
+            const now = duels().find(one => one.key === fight.key && one.deal);
+            if (now) { fight.combat = now; DU.settled(fight); }
+            else closeFight(true);
         }
         if (fight && fight.kind === 'attack' && (!isMyTurn() || !canAct() || !botTargets().length)) closeFight(true);
         if (fight && fight.kind === 'result' && fight.last && state.last && state.last.id !== fight.last.id && !fight.byHand) closeFight(true);
@@ -3455,6 +3537,7 @@ const BT = (function () {
             else if (minimized && !isMyTurn() && !deadHere().length) closeFight(true);
         }
         if (!fight && asked) openBlock(false);
+        if (!fight && !asked) dueDeal();
         if (!pendingBlock()) dismissed = '';
         paintRecap();
     }
@@ -3479,6 +3562,7 @@ const BT = (function () {
     });
 
     cfAfterRender.push(function () {
+        if (typeof DU === 'undefined') return;     // a mesa chegou antes de duelo.js: ele redesenha quando carrega
         onState();
         paintDock();
         paintStart();
@@ -3507,7 +3591,8 @@ const BT = (function () {
         try {
             if (!data || data.type !== 'action_result' || !data.result) return;
             if (data.action === 'bot_preview') onPreview(data.result);
-            else if (data.action === 'bot_block' || data.action === 'bot_attack') {
+            else if (DU.onResult(data)) return;
+            else if (data.action === 'bot_block' || data.action === 'duel_block' || data.action === 'bot_attack') {
                 if (!fight) return;
                 if (data.result.success) return;   // o resultado chega com o estado novo (bot.last)
                 fight.busy = false;
@@ -3517,7 +3602,7 @@ const BT = (function () {
                     return;
                 }
                 fight.error = data.result.error || 'A mesa recusou. Tente de novo.';
-                if (data.result.code === 'illegal' && data.action === 'bot_block') fight.forced = true;
+                if (data.result.code === 'illegal' && data.action !== 'bot_attack') fight.forced = true;
                 paintFight();
             } else if (data.action === 'bot_control') {
                 waiting = '';
@@ -3556,6 +3641,7 @@ const BT = (function () {
             e.preventDefault();
             if (fight.kind === 'block') sendBlock();
             else if (fight.kind === 'attack') sendAttack();
+            else if (fight.kind === 'deal') DU.confirm(fight);
             else closeFight();
         }
     }, true);
@@ -3613,5 +3699,6 @@ const BT = (function () {
         };
     }
 
-    return { step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, openRecap, closeRecap, clearTicks, sayPlay, plays: () => plays.slice(), queue: () => tickQueue.length, playTurns, pendingTodo, openBots, closeBots, openAttack, attackReady: () => { const state = bot(); return !!state && !!state.started && canAct() && isMyTurn() && botTargets().length > 0; }, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
+    const kit = { picHtml, ptHtml, ptEditor, avatarHtml, cornerTools, resultUnit, resultRowsHtml, resultSumHtml, inDuel, minimize, closeFight, paintFight, paintDock, playing };
+    return { kit, step: () => ({ on: !!stepMode, go: stepGo }), setStep, stepNext, openMana, glowing: () => [...glow.keys()], openPlays, closePlays, openRecap, closeRecap, clearTicks, sayPlay, plays: () => plays.slice(), queue: () => tickQueue.length, playTurns, pendingTodo, openBots, closeBots, openAttack, attackReady: () => { const state = bot(); return !!state && !!state.started && canAct() && isMyTurn() && botTargets().length > 0; }, openBlock, openResult, togglePause, forcePass, resolve, blockProblem, state: () => ({ fight, minimized }), cover: corner => (fight ? fightCover(corner) : 0) };
 })();

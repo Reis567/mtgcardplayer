@@ -2227,6 +2227,7 @@
     <link rel="stylesheet" href="{% asset 'css/pedidos.css' %}">
     {# BOT-TELA: partida contra a maquina (etiqueta no assento, controles do bot, paineis de combate) #}
     <link rel="stylesheet" href="{% asset 'css/bot.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/duelo.css' %}">
     {# PORTUGUES #}
     <link rel="stylesheet" href="{% asset 'css/portugues.css' %}">
     <script src="{% asset 'js/portugues.js' %}"></script>
@@ -13899,6 +13900,8 @@
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
     <script src="{% asset 'js/bot.js' %}"></script>
+    {# DUELO: o combate entre pessoas: conferir a conta, atacar planeswalker e batalha, incitar #}
+    <script src="{% asset 'js/duelo.js' %}"></script>
     <script src="{% asset 'js/bot-resposta.js' %}"></script>
     {% if game.treino %}<script src="{% asset 'js/treino-mesa.js' %}" data-game="{{ game.id }}"></script>{% endif %}
     {# GOLPE: a carta que ataca voa ate o alvo, e a mesa treme quando voce e atacado #}
