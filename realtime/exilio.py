@@ -191,7 +191,7 @@ def play_it(consumer, game, gp, obj, whence):
         obj.save(update_fields=['counters'])
     land = 'Land' in ((obj.card.type_line if obj.card else '') or '').split(' // ')[0]
     move = {'object_id': str(obj.id), 'zone': 'battlefield'}
-    held = _c().bot_before_action(consumer, 'move_card', move)
+    held = _c().bot_before_action(consumer, 'move_card', {**move, 'cast': True})     # daqui e conjurar: um bot pode anular
     try:
         result = _run(consumer, 'move_card', move, f'{gp.player.nickname} jogou {_name(obj)} {whence}', 'land' if land else 'cast')
         _c().bot_after_action(held, result)

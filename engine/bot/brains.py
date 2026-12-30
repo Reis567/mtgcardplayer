@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from . import limits, memory, motors, prints
-from .combat import Outcome, can_block, resolve
+from .combat import Outcome, can_block, resolve, spoils
 from .cards import Filter
 from .view import filter_match          # bot-cartas
 
@@ -178,12 +178,46 @@ def is_lethal(outcome, life, cmd_taken=None):
     return False
 
 
+def prize_of(perm):
+    """(marcadores que faltam, valor) de um planeswalker ou de uma batalha; None se nao da para saber."""
+    if perm.face_down:
+        return None
+    info = perm.info
+    if 'planeswalker' in perm.types:
+        usable = sum(1 for ability in info.abilities if ability.kind == 'loyalty')
+        left = perm.loyalty or 0
+        return (left, 1.0 + 0.5 * info.cmc + 0.25 * left + 0.6 * usable) if left > 0 else None
+    left = perm.counters.get('defense') if 'battle' in perm.types else None
+    return (int(left), 1.0 + 0.8 * info.cmc) if str(left or '').isdigit() and int(left) > 0 else None
+
+
+def aimed(units, goal):
+    """As mesmas unidades, atacando `goal` (id, marcadores, valor) ou, sem ele, o jogador."""
+    for unit in units:
+        unit.aim, unit.prize = (goal[0], goal[1:]) if goal else ('', None)
+    return units
+
+
+def share(units, goal):
+    """Quem basta para derrubar `goal` vai nele; o resto ataca o jogador."""
+    aimed(units, None)
+    if goal:
+        enough = [unit for unit in units if unit.power >= goal[1]]
+        going, need = [min(enough, key=lambda unit: unit.power)] if enough else [], goal[1]
+        for unit in sorted(units, key=lambda unit: -unit.power) if not going else ():
+            if need > 0:
+                going.append(unit)
+                need -= unit.power
+        aimed(going, goal)
+    return units
+
+
 def block_score(attackers, assign, life, cmd_taken=None, memo=None):
     """Saldo do bloqueio para quem DEFENDE."""
     outcome = resolve(attackers, assign) if memo is None else clash(attackers, assign, memo)
     if is_lethal(outcome, life, cmd_taken):
         return -1000.0 - outcome.player_damage, outcome
-    score = -outcome.player_damage * life_weight(life)
+    score = -outcome.player_damage * life_weight(life) - spoils(outcome, attackers)
     for attacker in attackers:
         if attacker.id in outcome.dead:
             score += attacker.value
@@ -201,10 +235,13 @@ def clash(attackers, assign, memo):
     out = Outcome()
     for attacker in attackers:
         group = assign.get(attacker.id) or ()
-        key = (attacker.id, tuple([unit.id for unit in group]))
+        key = (attacker.id, attacker.aim, tuple([unit.id for unit in group]))
         found = memo.get(key)
         if found is None:
             found = memo[key] = resolve([attacker], {attacker.id: list(group)} if group else {})
+        for target, amount in found.struck.items():
+            out.struck[target] = out.struck.get(target, 0) + amount
+        out.aimed.update(found.aimed)
         out.player_damage += found.player_damage
         out.commander_damage.update(found.commander_damage)
         out.unblocked.update(found.unblocked)
@@ -228,29 +265,30 @@ def greedy_blocks(attackers, blockers, life, cmd_taken=None, memo=None):
     order = sorted(attackers, key=lambda unit: -(unit.power * (1.5 if unit.has('trample') else 1) + unit.value * 0.2))
 
     def duel(attacker, group):
-        key = (attacker.id, tuple([unit.id for unit in group]))
+        key = (attacker.id, attacker.aim, tuple([unit.id for unit in group]))
         found = memo.get(key)
         if found is None:
             found = memo[key] = resolve([attacker], {attacker.id: group} if group else {})
+        hurt = spoils(found, [attacker]) if attacker.aim else 0.0
         if not found.dead:
-            return found.player_damage, False, 0
-        return found.player_damage, attacker.id in found.dead, sum([unit.value for unit in group if unit.id in found.dead])
+            return found.player_damage, False, 0, hurt
+        return found.player_damage, attacker.id in found.dead, sum([unit.value for unit in group if unit.id in found.dead]), hurt
 
     for attacker in order:
         options = [unit for unit in free if can_block(unit, attacker)]
         if not options:
             continue
-        alone = duel(attacker, [])[0]
+        alone, _, _, loss = duel(attacker, [])
         groups = [] if attacker.has('menace') else [[unit] for unit in options]
         if len(options) >= 2:
             short = sorted(options, key=lambda unit: -(unit.power + unit.toughness))[:5]
             groups.extend([list(pair) for pair in itertools.combinations(short, 2)])
         best, best_gain = None, 0.0
         for group in groups:
-            damage, attacker_dies, lost = duel(attacker, group)
-            if lost and not attacker_dies and (alone - damage) < 0.25 * life:
+            damage, attacker_dies, lost, hurt = duel(attacker, group)
+            if lost and not attacker_dies and (alone - damage) < 0.25 * life and lost >= loss - hurt:
                 continue        # entregar criatura sem matar nada so quando o golpe pesa na vida
-            gain = (alone - damage) * weight - lost
+            gain = (alone - damage) * weight + loss - hurt - lost
             if attacker_dies:
                 gain += attacker.value
             if attacker.is_commander:
@@ -953,8 +991,35 @@ class Brain:
         return options[:amount]
 
     # ------------------------------------------------------------ combate
+    aims = {}            # {atacante: planeswalker ou batalha} do ultimo choose_attacks; quem nao esta aqui ataca o jogador
+
     def units(self, perms):
         return [perm.unit(creature_value(perm)) for perm in perms]
+
+    def prey(self, view, seat):
+        """O que ha para atacar alem do jogador `seat`: os planeswalkers dele e a batalha minha que ele protege."""
+        found = [(perm.id, *prize_of(perm)) for perm in view.of(seat) if prize_of(perm) and 'planeswalker' in perm.types]
+        guards = ((view.state.get('seats') or {}).get(str(view.me)) or {}).get('guards') or {}
+        found += [(perm.id, *prize_of(perm)) for perm in view.of(view.me)
+                  if 'battle' in perm.types and prize_of(perm) and guards.get(perm.id, seat) == seat]
+        return sorted(found, key=lambda goal: -goal[2])[:2]
+
+    def simple_aims(self, view, choice):
+        """Medio: se o golpe nao mata o jogador, os menores atacantes que bastam vao no planeswalker mais valioso."""
+        self.aims = {}
+        if not choice:
+            return choice
+        seat, chosen = choice
+        goals = self.prey(view, seat)
+        if goals and sum(perm.power for perm in chosen) < view.seats[seat].life:
+            going, need = [], goals[0][1]
+            for perm in sorted(chosen, key=lambda perm: perm.power):
+                if need <= 0:
+                    break
+                going.append(perm.id)
+                need -= perm.power
+            self.aims = {ident: goals[0][0] for ident in going}
+        return choice
 
     def choose_attacks(self, view):
         """Devolve (assento atacado, [Perm atacantes]) ou None."""
@@ -983,7 +1048,7 @@ class Brain:
             if chosen and (best is None or len(chosen) > len(best[1])
                            or (len(chosen) == len(best[1]) and other.life < view.seats[best[0]].life)):
                 best = (other.seat, chosen)
-        return rules.settle(best, attackers, others, creature_value)
+        return self.simple_aims(view, rules.settle(best, attackers, others, creature_value))
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
         """Medio: mata de graca quando da (pela conta simples dele) e bloqueia o resto so para nao morrer."""
@@ -1633,7 +1698,7 @@ class Bom(Brain):
     def attack_score(self, attackers, blocks, outcome, target):
         if is_lethal(outcome, target.life, target.commander_damage):
             return 1000.0 + outcome.player_damage
-        score = outcome.player_damage * self.off_weight(target.life)
+        score = outcome.player_damage * self.off_weight(target.life) + spoils(outcome, attackers)
         score += sum(0.3 * amount for amount in outcome.commander_damage.values())
         score += sum(0.25 * amount for seat, amount in outcome.lifelink.items() if attackers and seat == attackers[0].seat)
         for unit in attackers:
@@ -1665,7 +1730,7 @@ class Bom(Brain):
                 return True
         return False
 
-    def plan_against(self, view, other, candidates):
+    def plan_against(self, view, other, candidates, goal=None):
         """Guloso: entra o atacante que melhora o saldo, prevendo o bloqueio do defensor."""
         blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
         chosen, best = [], 0.0
@@ -1674,19 +1739,51 @@ class Bom(Brain):
         candidates = [perm for perm in candidates if rules.free(perm, other.seat)]
         order = sorted(candidates, key=lambda perm: (-(perm.has('flying') or perm.has('unblockable')), -perm.power))
         memo = {}
+        going = set()
         for perm in order:
             if len(chosen) >= room:
                 break
-            trial = chosen + [perm]
-            units = self.units(trial)
-            blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
-            score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, clash(units, blocks, memo), other),
-                              guessing=False) - toll * len(trial)
-            if score > best + 0.05:
-                chosen, best = trial, score
+            trial, found = chosen + [perm], None
+            for target in (goal, None) if goal else (None,):
+                there = going | {perm.id} if target else going
+                units = self.units(trial)
+                if there:
+                    aimed([unit for unit in units if unit.id in there], goal)
+                blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
+                score = self.wary(view, units, blockers, other, self.attack_score(units, blocks, clash(units, blocks, memo), other),
+                                  guessing=False) - toll * len(trial)
+                if score > best + 0.05 and (found is None or score > found[0]):
+                    found = (score, there)
+            if found:
+                chosen, best, going = trial, found[0], found[1]
         return chosen, best
 
+    def split(self, view, other, chosen, goals, goal):
+        """Quem ataca o que: parte de `share` e troca o alvo de um atacante por vez enquanto a conta melhora."""
+        if not goals:
+            return {}
+        blockers = self.units(perm for perm in view.creatures(other.seat) if perm.can_block)
+        units, memo = share(self.units(chosen), goal), {}
+
+        def worth():
+            blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
+            return self.attack_score(units, blocks, clash(units, blocks, memo), other)
+        best = worth()
+        for unit in units:
+            for option in [None] + goals:
+                kept = unit.aim, unit.prize
+                aimed([unit], option)
+                if unit.aim == kept[0]:
+                    continue
+                score = worth()
+                if score > best + 1e-6:
+                    best = score
+                else:
+                    unit.aim, unit.prize = kept
+        return {unit.id: unit.aim for unit in units if unit.aim}
+
     def choose_attacks(self, view):
+        self.aims = {}
         candidates = [perm for perm in view.creatures(view.me) if perm.can_attack]
         rules = limits.war(view)
         others = rules.prey(candidates, view.opponents())
@@ -1696,16 +1793,18 @@ class Bom(Brain):
         top = self.top_threat(view)
         best = None
         for other in others:
-            chosen, score = self.plan_against(view, other, candidates)
-            if not chosen:
-                continue
-            if other.seat == top and len(others) > 1:
-                score += 0.6
-            if best is None or score > best[2]:
-                best = (other.seat, chosen, score)
+            goals = self.prey(view, other.seat)
+            for goal in [None] + goals:
+                chosen, score = self.plan_against(view, other, candidates, goal)
+                if not chosen:
+                    continue
+                if other.seat == top and len(others) > 1:
+                    score += 0.6
+                if best is None or score > best[2]:
+                    best = (other.seat, chosen, score, goals, goal)
         if best is None:
             return rules.settle(None, candidates, others, creature_value)
-        seat, chosen, score = best
+        seat, chosen, score, goals, goal = best
         if score < 900:
             # Segura bloqueadores se o contra-ataque mata (tira primeiro quem menos contribui)
             chosen = list(chosen)
@@ -1713,6 +1812,7 @@ class Bom(Brain):
                 if self.crack_back_lethal(view, set()):
                     break          # morre de qualquer jeito: melhor correr
                 chosen.remove(max(chosen, key=lambda perm: (not perm.has('vigilance'), perm.toughness, -perm.power)))
+        self.aims = self.split(view, view.seats[seat], chosen, goals, goal)
         return rules.settle((seat, chosen), candidates, others, creature_value)
 
     def choose_blocks(self, attackers, blockers, life, cmd_taken=None):
@@ -2094,6 +2194,7 @@ class Hard(Bom):
         return kills(other.life - outcome.player_damage, taken, outcome.dead)
 
     def choose_attacks(self, view):
+        self.aims = {}
         candidates = [perm for perm in view.creatures(view.me) if perm.can_attack]
         rules = limits.war(view)
         others = rules.prey(candidates, view.opponents())
@@ -2112,9 +2213,7 @@ class Hard(Bom):
             able = [perm for perm in candidates if rules.free(perm, other.seat)]
             room, toll = rules.most(other.seat), self.TOLL * rules.price(other.seat)
             pool = sorted(able, key=lambda perm: -creature_value(perm))[:self.MAX_SUBSET]
-            unit_of = {unit.id: unit for unit in self.units(candidates)}
-            base, _ = self.plan_against(view, other, candidates)
-            options = [tuple(base)] if base else []
+            options = []
             if len(able) > len(pool) and len(able) <= room:
                 options.append(tuple(able))         # mesa larga: o ataque total tambem e avaliado
             for size in range(1, min(len(pool), room) + 1):
@@ -2122,21 +2221,25 @@ class Hard(Bom):
             bias = 1.2 * threats[other.seat] / top if len(others) > 1 else 0.0
             memo = {}
             small = len(blockers) <= 4
-            for combo in options:
-                units = [unit_of[perm.id] for perm in combo]
-                if small and len(units) <= 4:
-                    blocks = search_blocks(units, blockers, other.life, other.commander_damage, limit=400, memo=memo)
-                else:
-                    blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
-                outcome = clash(units, blocks, memo)
-                score = self.attack_score(units, blocks, outcome, other) + bias - toll * len(units)
-                ranked.append((score, other.seat, combo, outcome))
+            goals = self.prey(view, other.seat)
+            unit_of = {unit.id: unit for unit in self.units(candidates)}
+            for goal in [None] + goals:
+                base, _ = self.plan_against(view, other, candidates, goal)
+                for combo in ([tuple(base)] if base else []) + options:
+                    units = share([unit_of[perm.id] for perm in combo], goal) if goals else [unit_of[perm.id] for perm in combo]
+                    if small and len(units) <= 4:
+                        blocks = search_blocks(units, blockers, other.life, other.commander_damage, limit=400, memo=memo)
+                    else:
+                        blocks = greedy_blocks(units, blockers, other.life, other.commander_damage, memo)
+                    outcome = clash(units, blocks, memo)
+                    score = self.attack_score(units, blocks, outcome, other) + bias - toll * len(units)
+                    ranked.append((score, other.seat, combo, outcome, goal))
         ranked.sort(key=lambda item: -item[0])
         if self.reads and ranked:
             # So entre os melhores: o truque que o defensor mostrou, ou que a mana aberta dele deixa suspeitar
             walls = {other.seat: self.units(perm for perm in view.creatures(other.seat) if perm.can_block) for other in others}
-            again = [(self.wary(view, self.units(combo), walls[seat], view.seats[seat], score), seat, combo, outcome)
-                     for score, seat, combo, outcome in ranked[:8]]
+            again = [(self.wary(view, share(self.units(combo), goal), walls[seat], view.seats[seat], score), seat, combo, outcome, goal)
+                     for score, seat, combo, outcome, goal in ranked[:8]]
             if any(new[0] != old[0] for new, old in zip(again, ranked)):
                 ranked = sorted(again + ranked[8:24], key=lambda item: -item[0])
         if not ranked or ranked[0][0] <= 0.05:
@@ -2147,7 +2250,7 @@ class Hard(Bom):
         quiet = 0 if doomed else self.crack_back_damage(view, set(), set())     # o que eu levo sem atacar
         shortlist = ranked[:8] + [item for item in ranked[8:] if len(item[2]) <= 2][:4]
         best = None
-        for score, seat, combo, outcome in shortlist:
+        for score, seat, combo, outcome, goal in shortlist:
             wins_now = score >= 900 and len(others) == 1
             if not wins_now and not doomed:
                 tapped = {perm.id for perm in combo if not perm.has('vigilance') or perm.id in outcome.dead}
@@ -2161,9 +2264,10 @@ class Hard(Bom):
                         cost *= 0.5
                     score -= cost
             if best is None or score > best[0] + 1e-9:
-                best = (score, seat, combo)
+                best = (score, seat, combo, goal)
         if best is None or best[0] <= 0.05:
             return None
+        self.aims = self.split(view, view.seats[best[1]], best[2], self.prey(view, best[1]), best[3])
         return best[1], list(best[2])
 
     def crack_back_damage(self, view, tapped_ids, dead_ids):

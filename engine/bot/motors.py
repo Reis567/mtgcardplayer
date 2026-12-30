@@ -300,5 +300,7 @@ def _swap(game_id, seat, units, assign, brain, inner):
     entered = read_table(Game.objects.get(id=game_id), me=seat).perm(card.id)
     units.remove(unit)
     if entered is not None:
-        units.append(unit_of(entered))
+        ninja = unit_of(entered)
+        ninja.aim, ninja.prize = unit.aim, unit.prize        # entra atacando o mesmo alvo
+        units.append(ninja)
     return True

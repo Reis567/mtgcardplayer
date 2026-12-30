@@ -269,3 +269,30 @@ class TableTests(Base):
         view = read_table(self.fresh_game())
         said = limits.notices(view, 0, 1, [view.perm(str(card.id)) for card in cards])
         self.assertEqual(said, ['Crawlspace: no máximo 2 atacantes'])
+
+
+class TollFirstTests(Base):
+    levels = ('bom',)
+
+    def play(self, lands, power='3'):
+        self.card(self.me, 'Ghostly Prison')
+        self.turn_of(self.bot)
+        self.lands(self.bot, lands)
+        card = make_card('Atacante', 'Creature — Beast', '{1}{G}', '', power, '3')
+        self.beast = GameObject.objects.create(game=self.game, card=card, owner=self.bot, controller=self.bot, zone='battlefield')
+        self.spell = self.put(self.bot, 'Grizzly Bears')
+        self.run_bot()
+        combat = self.state().get('combat')
+        if combat:
+            self.act(self.me, 'bot_block', {'combat_id': combat['id'], 'blocks': {}})
+            self.run_bot()
+        return bool(combat), self.zone(self.spell)
+
+    def test_sobra_mana_para_a_taxa_ataca_e_depois_conjura(self):
+        self.assertEqual(self.play(4), (True, 'battlefield'))
+
+    def test_golpe_grande_vale_mais_do_que_a_jogada(self):
+        self.assertEqual(self.play(2, '15'), (True, 'hand'))
+
+    def test_golpe_pequeno_nao_vale_a_jogada(self):
+        self.assertEqual(self.play(2), (False, 'battlefield'))

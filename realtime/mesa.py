@@ -12,7 +12,6 @@ Tudo fica em Game.table_state['mesa']; os turnos extras continuam em table_state
 Aviso e carta escondida sao de um assento so: vao em 'mesa_meu' e state_for_seat entrega a cada um o que e dele.
 """
 import logging
-import random
 import uuid
 
 from . import masmorras as M
@@ -599,7 +598,8 @@ def voto(consumer, data, game, gp):
                 'votos': {}, 'aberta': True}
         for other in game.players.select_related('player').filter(is_alive=True):
             if _is_bot(other):
-                poll['votos'][str(other.seat_position)] = random.randrange(len(options))
+                from engine.bot import ballot
+                poll['votos'][str(other.seat_position)] = ballot.choose(game, other.seat_position, options, opener=seat)
         change(game.id, lambda mine: mine.update(voto=poll))
         say(game, gp, f"{nick} abriu uma votação{' secreta' if poll['secreto'] else ''}: {title} ({', '.join(options)})")
         return {'success': True, 'id': poll['id']}
