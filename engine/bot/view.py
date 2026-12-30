@@ -462,6 +462,7 @@ def read_table(game, me=None, cards=None):
         else:
             table.graveyard.append(perm)
     wider.crown_ring(table, state)
+    wider.crown_people(table, table_state)
     if me is not None:
         gadgets.adjust(table)
     return table

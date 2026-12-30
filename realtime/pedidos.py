@@ -551,6 +551,8 @@ def bot_answer(game, owner, obj, ask, asker):
     try:
         said = apply_ask(game, owner, obj, ask, asker, command=ask['op'] in ('exile', 'destroy', 'damage', 'shrink', 'sacrifice',
                                                                               'shuffle', 'top', 'bottom'))
+        from . import exilio
+        exilio.after_ask(game, ask, obj.id, owner)      # MESA
         return 'done', said
     except Refused as error:
         log.warning('pedidos: o bot nao conseguiu aplicar na partida %s: %s', game.id, error)
@@ -610,6 +612,7 @@ def ask_reply(consumer, data, game, gp):
 
 def ask_apply(consumer, data, game, gp):
     from game.models import GamePlayer
+    from . import exilio
     ask = find_ask(game, data)
     if ask is None or ask.get('status') not in WAITING:
         return refuse('gone', GONE)
@@ -625,6 +628,7 @@ def ask_apply(consumer, data, game, gp):
     with bots_watching(game):
         said = apply_ask(game, gp, obj, ask, asker, command=data.get('command') is True,
                          riders=data.get('riders') is not False, dies=dies)
+        exilio.after_ask(game, ask, obj.id, gp)       # MESA: "ate esta carta sair do campo" volta sozinha
         set_status(game.id, ask['id'], 'done', said=said)
     result = {'success': True, 'status': 'done', 'said': said}
     if ask['op'] == 'shuffle':

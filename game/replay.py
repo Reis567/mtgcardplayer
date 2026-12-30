@@ -108,9 +108,9 @@ def build_frame(game):
         if seat is not None:
             players[seat]['hand' if row['zone'] == 'hand' else 'lib'] = row['total']
 
-    on_field = {}
+    on_field, away = {}, {}
     commanders = {}
-    rows = list(GameObject.objects.filter(game_id=game.id, zone__in=PUBLIC_ZONES).order_by(
+    rows = list(GameObject.objects.filter(game_id=game.id, zone__in=PUBLIC_ZONES + ('phased',)).order_by(
         'zone', 'zone_position', 'id').values(*_FIELDS))
     for row in rows:
         if row['is_commander']:
@@ -120,7 +120,7 @@ def build_frame(game):
         if seat is None:
             continue
         zone = row['zone']
-        if zone == 'battlefield':
+        if zone in ('battlefield', 'phased'):      # MESA: fora de fase, continua desenhada, com a anotacao
             key = short_id(row['id'])
             card = {'i': key, 'r': ROW_CODES.get(row['battlefield_row'], '')}
             if row['is_tapped']:
@@ -140,6 +140,8 @@ def build_frame(game):
                     card['o'] = owner
             players[seat]['bf'].append(card)
             on_field[str(row['id'])] = key
+            if zone == 'phased':
+                away[key] = 'Fora de fase'
         else:
             # HIDEAWAY: escondida no exilio, a mesa so ve o verso
             card = {'fd': 1} if zone == 'exile' and row['is_face_down'] else _describe({}, row, table)
@@ -160,6 +162,7 @@ def build_frame(game):
     saved_notes = table.get('notes') if isinstance(table.get('notes'), dict) else {}
     notes = {on_field[card_id]: str(text)[:NOTE_MAX] for card_id, text in saved_notes.items()
              if card_id in on_field and text}
+    notes.update(away)
     if notes:
         frame['notes'] = notes
     titles = table.get('titles') if isinstance(table.get('titles'), dict) else {}

@@ -219,7 +219,7 @@ def settle(game):
         return
     sources = set(links) | {str(item.get('source')) for item in pending}
     here = {str(one) for one in GameObject.objects.filter(
-        game=game, id__in=sources, zone='battlefield').values_list('id', flat=True)}
+        game=game, id__in=sources, zone__in=('battlefield', 'phased')).values_list('id', flat=True)}
     if sources - here:
         _drop(game, lambda key: key not in here)
     ids = [one for key, link in links.items() if key in here for one in link['cards']]
