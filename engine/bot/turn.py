@@ -108,6 +108,11 @@ def step(game_id, rng=None):
     if seated and not state.get('started') and game.turn_number <= 1:
         return 'idle'            # espera o humano terminar o mulligan e mandar comecar
     pending = state.get('combat')
+    if pending and pending.get('turn') == game.turn_number and not any(
+            gp.seat_position == pending.get('defender_seat') and gp.is_alive for gp in game.players.all()):
+        S.change(game_id, lambda saved: saved.pop('combat', None))        # SALA: o atacado saiu da partida antes de bloquear
+        S.change_seat(game_id, seat, lambda mine: mine.update(stage='main2'))
+        return 'acted'
     if pending and pending.get('turn') == game.turn_number:
         return 'idle'            # ataque esperando os bloqueios do humano
     gp = game.players.select_related('player', 'deck__commander', 'deck__partner_commander').filter(

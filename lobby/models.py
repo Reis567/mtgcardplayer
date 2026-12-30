@@ -29,6 +29,7 @@ class Lobby(models.Model):
         ('normal', 'Normal'),
         ('test', 'Teste'),
         ('solo', 'Contra a maquina'),
+        ('bots', 'Com bots'),       # SALA: gente e bots na mesma mesa (a sala vira isto ao comecar)
     ]
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='normal', db_index=True)
 

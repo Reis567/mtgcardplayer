@@ -412,6 +412,9 @@ def dynamic_sections():
                 'No começo, um cartão oferece [[Mulligan]] e [[Ficar com a mão e começar]]; os bots esperam você.',
                 'Os controles dos bots ficam na mesa: [[Pausar]] e [[Continuar]], [[Forçar a passar]] (se um bot travar) e o painel [[Bots]], '
                 'com o nível de cada um, as últimas jogadas e o texto de carta que o bot não aplicou, para você conferir.',
+                'Quando um bot conjura, a mesa pergunta se resolve: [[Resolve]], [[Vou responder]] (jogue a sua carta e depois [[Pronto, pode seguir]]) ou [[Foi anulada]]. '
+                'Em [[Quando perguntar]] você escolhe entre toda mágica, só quando puder responder ou nunca. Com mais gente na mesa, quem não responde em 30 segundos deixa passar.',
+                'Para jogar com amigos e bots, abra uma mesa e use [[Pôr um bot]] nos lugares vagos. Essas partidas não entram nas estatísticas.',
                 'Quando um bot ataca você, abre o painel de bloqueio: escolha os bloqueadores e confirme, ou use o botão de não bloquear. '
                 'O lápis ajusta poder e resistência quando há bônus que o bot não vê.',
                 'Para atacar um bot, use [[Atacar]] na sua vez: escolha o alvo e as criaturas. A mesa aplica a vida, o dano de comandante '

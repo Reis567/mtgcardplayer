@@ -5,7 +5,7 @@
 {% if mode %}
 <form method="post" action="{% url 'game_delete' game_id %}" class="delete-game {{ form_class }}" data-delete-mode="{{ mode }}"
       {% if mode == 'day' %}data-confirm-title="Apagar esta partida para todos os jogadores?" data-confirm="Ela é encerrada agora e sai do histórico e dos números de todos.&#10;Como há mais gente nela, quem jogou tem 24 horas para devolvê-la ao histórico, pelo perfil. Depois disso ela some de vez.&#10;Encerrar é diferente: a partida termina sem vencedor e continua no histórico."
-      {% elif kind == 'solo' %}data-confirm-title="Apagar esta partida contra a máquina?" data-confirm="Ela some de vez, agora: não fica resumo, nem replay, nem o “jogar de novo”.&#10;Encerrar é diferente: a partida termina e fica guardada por 7 dias, com resumo e replay."
+      {% elif kind == 'solo' or kind == 'bots' %}data-confirm-title="Apagar esta partida contra a máquina?" data-confirm="Ela some de vez, agora: não fica resumo, nem replay, nem o “jogar de novo”.&#10;Encerrar é diferente: a partida termina e fica guardada por 7 dias, com resumo e replay."
       {% elif kind == 'test' %}data-confirm-title="Apagar esta partida de teste?" data-confirm="Ela some de vez, agora, para todos que estão nela: não fica resumo nem replay.&#10;Encerrar é diferente: a partida de teste termina e fica guardada por 24 horas."
       {% else %}data-confirm-title="Apagar esta partida?" data-confirm="Ela some de vez, agora: não vai para o histórico nem para os números, e não fica resumo nem replay.&#10;Encerrar é diferente: a partida termina sem vencedor e fica guardada no histórico."
       {% endif %} data-confirm-ok="Apagar partida" data-confirm-danger data-confirm-icon="trash">

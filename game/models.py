@@ -47,6 +47,7 @@ class Game(models.Model):
         ('normal', 'Normal'),
         ('test', 'Teste'),
         ('solo', 'Contra a maquina'),
+        ('bots', 'Com bots'),            # SALA: mesa de amigos completada com bots: nao conta para ninguem
         ('draft', 'Draft'),          # MESA-LIMITADA: jogo de uma partida do torneio de um draft
         ('pod', 'Draft de Commander'),   # a mesa unica de um draft de Commander (draft/pod.py)
     ]

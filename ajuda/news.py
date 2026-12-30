@@ -15,6 +15,12 @@ from datetime import date
 NOVO, MELHOR, CORRIGIDO = 'Novo', 'Melhorou', 'Corrigido'
 
 NEWS = (
+    ('2026-12-30', 'O bot pergunta se resolve, bots entre amigos e cube draft', (
+        (NOVO, 'O bot conjura e espera: a mesa escolhe [[Resolve]], [[Vou responder]] ou [[Foi anulada]]. A sua anulação vale na hora, e no fim do turno dele você ainda pode jogar. Dá para pedir a pergunta só quando você pode responder, ou nunca.', ''),
+        (NOVO, 'Bots na mesa entre amigos: em cada lugar vago da sala, [[Pôr um bot]], com o nível e o deck que vocês quiserem. Quem chegar depois toma o lugar dele.', '/lobby/'),
+        (MELHOR, 'Bots jogam na vez dos outros: guardam remoção, compra, fichas e criatura com lampejo para responder a um ataque ou para o fim do turno. Agora o Médio também faz isso.', ''),
+        (NOVO, 'Cube draft: seis cubos famosos prontos, o cubo dos decks do grupo, ou o seu, colando a lista ou o endereço do CubeCobra.', '/draft/?tipo=cube'),
+    )),
     ('2026-12-26', 'Melhorar o deck, ataques que batem e bots que fazem mais', (
         (NOVO, 'Bots usam o motor de mais comandantes: ninjas da Yuriko entram no lugar de quem passou sem bloqueio, Kaalia põe o dragão da mão já atacando, Light-Paws busca auras, Magda junta tesouros e Korvold sacrifica para comprar.', ''),
         (MELHOR, 'Montar deck automático: até dois terrenos a mais e mais cartas grandes que decidem a partida. Nos testes contra decks de loja, os comandantes pouco usados foram de 16 para 25 vitórias em 96 mesas.', '/decks/'),

@@ -12,6 +12,8 @@ def build_lobby_state(lobby):
             'photo_url': lp.player.photo_url,
             'avatar_color': lp.player.avatar_color or '#c9a24b',
             'is_ready': lp.is_ready,
+            'is_bot': lp.player.is_bot,   # SALA
+            'level': lp.player.bot_level if lp.player.is_bot else '',
             'reserved': lp.reserved,   # NOITE: confirmou a noite e ainda nao chegou
             'deck_id': str(lp.deck.id) if lp.deck else None,
             'deck_name': lp.deck.name if lp.deck else None,

@@ -28,6 +28,27 @@ def valid_decks():
 ASKING = 'always'        # partida com gente: o bot conjura e pergunta "resolve?" (windows.py)
 
 
+def level_profile(level, index):
+    """O perfil do bot numero `index` (a partir de 0) deste nivel, seja qual for o numero."""
+    return S.bot_profile(level, index) if index < MAX_BOTS else _extra_profile(level, index)
+
+
+def draw_deck(taken, pool=None, rng=None):
+    """(deck sorteado sem repetir comandante de `taken` enquanto houver outro, lista ja lida para o proximo sorteio)."""
+    pool = pool if pool is not None else list(valid_decks().select_related('commander'))
+    if not pool:
+        raise SoloError('Não há deck válido para o bot usar.')
+    return (rng or random).choice([option for option in pool if option.commander_id not in taken] or pool), pool
+
+
+def bot_table(seats, speed='normal', counter=True, started=False, asking=''):
+    """O estado dos bots com que uma partida nasce (table_state['bot']). seats: {assento: {'level'}}."""
+    return {'seats': seats, 'started': bool(started), 'paused': False,
+            'speed': speed if speed in S.SPEEDS else 'normal',
+            'counter': bool(counter),       # CEREBRO
+            'asking': asking}               # windows.py: '' = o bot joga direto, sem perguntar "resolve?"
+
+
 def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, counter=True, asking=''):
     """Cria e inicia a partida. Devolve o Game.
 
@@ -55,21 +76,15 @@ def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, 
             raise SoloError('Nível de bot desconhecido.')
         bot_deck = entry.get('deck')
         if bot_deck is None:
-            if pool is None:
-                pool = list(valid_decks().select_related('commander'))
-            if not pool:
-                raise SoloError('Não há deck válido para o bot usar.')
-            # Sorteio sem repetir comandante enquanto houver outro
             taken = {seat_deck.commander_id for _, seat_deck in seated} | ({deck.commander_id} if deck is not None else set())
-            options = [option for option in pool if option.commander_id not in taken] or pool
-            bot_deck = rng.choice(options)
+            bot_deck, pool = draw_deck(taken, pool, rng)
         elif not bot_deck.is_valid:
             raise SoloError('O deck escolhido para o bot não é válido.')
         index = used.get(level, 0)
         used[level] = index + 1
         if index >= MAX_BOTS + 1:
             raise SoloError('Bots demais do mesmo nível.')
-        profile = S.bot_profile(level, index) if index < MAX_BOTS else _extra_profile(level, index)
+        profile = level_profile(level, index)
         seated.append((profile, bot_deck))
 
     with transaction.atomic():
@@ -95,10 +110,7 @@ def create_solo_game(player, deck, bots, rng=None, speed='normal', humans=True, 
             if gp.player.is_bot:
                 seats[str(gp.seat_position)] = {'level': gp.player.bot_level}
         table = dict(game.table_state or {})
-        table[BOT_KEY] = {'seats': seats, 'started': player is None, 'paused': False,
-                          'speed': speed if speed in S.SPEEDS else 'normal',
-                          'counter': bool(counter),       # CEREBRO
-                          'asking': asking if player is not None else ''}
+        table[BOT_KEY] = bot_table(seats, speed, counter, started=player is None, asking=asking if player is not None else '')
         game.table_state = table
         game.save(update_fields=['kind', 'table_state'])
     return game

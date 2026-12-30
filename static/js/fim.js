@@ -23,7 +23,7 @@
     }
 
     function paint() {
-        const people = !!gameState && gameState.status === 'finished' && 'revanche' in gameState && !gameState.bot;
+        const people = !!gameState && gameState.status === 'finished' && 'revanche' in gameState && (!gameState.bot || !!gameState.revanche);
         const old = document.getElementById('fimBox');
         const root = people && (document.querySelector('.closed-overlay:not(#deletedOverlay)') || document.querySelector('#winnerOverlay.show'));
         if (!root) { if (old) old.remove(); return; }

@@ -732,7 +732,8 @@ def solo_abandoned(game, game_player):
     aberta para sempre. Aqui ela encerra sem vencedor, com o mesmo registro do "Encerrar
     partida", sem depender de mais ninguem. Devolve o apelido de quem saiu, ou None.
     """
-    if game.kind not in ('solo', 'pod') or game.status == 'finished' or game_player.player.is_bot:
+    from engine.bot.seats import has_bots
+    if not (game.kind in ('solo', 'pod', 'bots') or game.kind == 'test' and has_bots(game)) or game.status == 'finished' or game_player.player.is_bot:
         return None
     if game.players.filter(is_alive=True, player__is_bot=False).exists():
         return None
@@ -821,7 +822,7 @@ def table_owner_seat(game):
         return _table_owners[key]
     seats = {player_id: seat for player_id, seat in game.players.values_list('player_id', 'seat_position')}
     owner = None
-    joined = LobbyPlayer.objects.filter(lobby__game_id=game.id).order_by('joined_at', 'id')
+    joined = LobbyPlayer.objects.filter(lobby__game_id=game.id, player__is_bot=False).order_by('joined_at', 'id')
     for player_id in joined.values_list('player_id', flat=True):
         if player_id in seats:
             owner = seats[player_id]
@@ -1058,7 +1059,7 @@ def limited_kick(state):
 #   bot_preview, bot_bury                 do humano: conta do combate sem mexer na mesa; mover as mortas
 BOT_ACTIONS = frozenset(['bot_say', 'bot_tap', 'bot_control', 'bot_block', 'bot_attack', 'bot_preview', 'bot_bury'])
 # Escolhas do humano sobre os bots: nao voltam com o desfazer
-BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'counter', 'asking', 'asks')   # BOT cerebro: 'counter' = os bots podem anular
+BOT_KEPT_ON_UNDO = ('paused', 'speed', 'started', 'ready', 'counter', 'asking', 'asks')   # BOT cerebro: 'counter' = os bots podem anular
 
 
 def people_state(game, table, players):
@@ -1526,10 +1527,11 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def remove_absent(self, lobby_id, scheduled):
         """(lugares liberados, ainda ha ausente dentro da carencia)."""
-        from lobby.models import LobbyPlayer
+        from lobby import bots
+        from lobby.models import Lobby, LobbyPlayer
         now = time.time()
         removed, pending = 0, False
-        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting', reserved=False):   # NOITE: lugar guardado espera
+        for seat in LobbyPlayer.objects.filter(lobby_id=lobby_id, lobby__status='waiting', reserved=False, player__is_bot=False):   # NOITE: lugar guardado espera
             key = _lobby_key(lobby_id, seat.player_id)
             if _lobby_online.get(key, 0) > 0:
                 continue
@@ -1539,11 +1541,16 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
                 removed += 1
             else:
                 pending = True
+        if removed:
+            room = Lobby.objects.filter(id=lobby_id).first()
+            if room is not None:
+                bots.tidy(room)       # SALA: so sobraram bots
         return removed, pending
 
     @database_sync_to_async
     def ensure_seat(self):
         """Garante o lugar do jogador na mesa: 'ok', 'full', 'started' ou 'closed'."""
+        from lobby import bots
         from lobby.models import Lobby, LobbyPlayer
         lobby = Lobby.objects.filter(id=self.lobby_id).first()
         if lobby is None:
@@ -1552,9 +1559,9 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
             return 'ok'
         if lobby.status != 'waiting':
             return 'started'
-        taken = set(lobby.players.values_list('seat_position', flat=True))
-        if len(taken) >= lobby.max_players:
+        if not bots.make_room(lobby):       # SALA: bot cede o lugar para quem chega
             return 'full'
+        taken = set(lobby.players.values_list('seat_position', flat=True))
         seat = 0
         while seat in taken:
             seat += 1
@@ -1579,11 +1586,12 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
         except Lobby.DoesNotExist:
             return None
         for seated in state['players']:
-            seated['online'] = _lobby_online.get(_lobby_key(self.lobby_id, seated['id']), 0) > 0
+            seated['online'] = seated['is_bot'] or _lobby_online.get(_lobby_key(self.lobby_id, seated['id']), 0) > 0
         return state
 
     def _my_seat(self):
         """Lugar do jogador nesta mesa (senta de novo se a queda tirou), ou (None, motivo)."""
+        from lobby import bots
         from lobby.models import Lobby, LobbyPlayer
         lobby = Lobby.objects.filter(id=self.lobby_id).first()
         if lobby is None:
@@ -1593,9 +1601,9 @@ class LobbyConsumer(AsyncJsonWebsocketConsumer):
             return seat, None
         if lobby.status != 'waiting':
             return None, 'A partida desta mesa já começou.'
-        taken = set(lobby.players.values_list('seat_position', flat=True))
-        if len(taken) >= lobby.max_players:
+        if not bots.make_room(lobby):       # SALA: bot cede o lugar para quem chega
             return None, 'A mesa está cheia.'
+        taken = set(lobby.players.values_list('seat_position', flat=True))
         position = 0
         while position in taken:
             position += 1
