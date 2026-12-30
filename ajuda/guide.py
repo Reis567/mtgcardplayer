@@ -523,7 +523,7 @@ def dynamic_sections():
                 ('Geral', 'Cartas de toda a história do jogo.'),
                 ('Tribal', 'De 2 a 8 tribos, com as criaturas delas e cartas que ajudam. Escolha as tribos ou use [[Sortear para mim]].'),
                 ('Só comuns', 'Pacotes só com cartas comuns.'),
-                ('Cubo do grupo', 'Cartas que estão nos decks do grupo. Só aparece quando há cartas suficientes.'),
+                ('Cubo', 'Uma lista fixa de cartas, com uma cópia de cada. Use um cubo famoso, o do grupo (as cartas dos decks de vocês) ou monte o seu colando a lista ou o endereço do CubeCobra.'),
             )),
             block('Escolher as cartas', bullets(
                 'Cada um abre um pacote, fica com uma carta e passa o resto. Todos escolhem ao mesmo tempo, até os pacotes acabarem.',

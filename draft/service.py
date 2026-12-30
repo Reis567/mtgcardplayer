@@ -31,7 +31,7 @@ from django.utils import timezone
 from accounts.models import PlayerProfile
 from cards.models import Card
 
-from . import boosters, bots, bridge, commander, live, piles, pod, ratings, surprises, tribes
+from . import boosters, bots, bridge, commander, cubes, live, piles, pod, ratings, surprises, tribes
 from .models import DraftEvent, DraftPack, DraftPick, DraftSeat
 
 log = logging.getLogger('draft')
@@ -85,7 +85,7 @@ def _time_to_build(mode, pick_seconds, bigger=False):
 
 
 def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pick_seconds=60, best_of=3, fill_bots=True,
-                 bot_level='bom', build_seconds=None, mode='draft', test=False):
+                 bot_level='bom', build_seconds=None, mode='draft', test=False, before=None):
     """Cria o draft e senta quem criou. DraftError (ValueError) com texto em portugues se algo nao valer."""
     if host is None or not host.listed:
         raise DraftError('Entre com o seu perfil para criar um draft.')
@@ -114,7 +114,7 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
         build_seconds = _time_to_build(mode, pick_seconds, config.get('commander') is True)
     build_seconds = _int_between(build_seconds, 0, 3600, 'Tempo de montagem')
     try:
-        config = boosters.check_config(kind, config, seats=seats, packs=packs)
+        config = boosters.check_config(kind, config, seats=seats, packs=packs, event=before)
     except ValueError as problem:
         raise DraftError(str(problem)) from None
     name = ' '.join(str(name or '').split())[:80] or f'Draft de {host.nickname}'
@@ -124,6 +124,8 @@ def create_event(host, *, name='', kind='set', config=None, seats=8, packs=3, pi
             name=name, host=host, kind=kind, config=config, seats=seats, packs=packs, pick_seconds=pick_seconds,
             build_seconds=build_seconds, best_of=best_of, fill_bots=bool(fill_bots), bot_level=bot_level, mode=mode, test=bool(test))
         DraftSeat.objects.create(event=event, player=host, position=0)
+        if kind == DraftEvent.CUBE:             # a lista fica com o draft: mexer no cubo depois nao muda este
+            cubes.freeze(event, config['cube'], before)
     return event
 
 
@@ -296,7 +298,7 @@ def again(event, player):
             name = re.sub(r' \(de novo\)$', '', event.name)[:70] + ' (de novo)'
             found = create_event(player, name=name, kind=event.kind, config=event.config, seats=seats, packs=event.packs,
                                  pick_seconds=event.pick_seconds, best_of=event.best_of, fill_bots=event.fill_bots,
-                                 bot_level=event.bot_level, build_seconds=event.build_seconds, mode=event.mode, test=event.test)
+                                 bot_level=event.bot_level, build_seconds=event.build_seconds, mode=event.mode, test=event.test, before=event)
             event.next = found
             _touch(event, 'next')
         else:
@@ -386,7 +388,7 @@ def configure(event, player, data):
             if seats < len(sitting):
                 raise DraftError('Já tem mais gente sentada do que isso.')
             try:
-                boosters.check_config(event.kind, event.config, seats=seats, packs=event.packs)
+                boosters.check_config(event.kind, event.config, seats=seats, packs=event.packs, event=event)
             except ValueError as problem:
                 raise DraftError(str(problem)) from None
             for index, seat in enumerate(sitting):      # sem buracos: quem estava num lugar que sumiu continua sentado

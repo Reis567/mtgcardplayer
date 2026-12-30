@@ -871,3 +871,55 @@ body.draft-full .draft-net { top: 82px; }
     .dp-col h3 { flex-direction: column; gap: 0; margin-bottom: 6px; font-size: .84rem; }
     .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
+
+/* ---------- Cubo: a escolha, as cartas e a janela de criar ---------- */
+.dq-head { margin: 22px 0 10px; font-size: 1rem; }
+.dq-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.dq-tile { position: relative; display: flex; align-items: stretch; min-height: 104px; padding: 0; overflow: hidden; text-align: left; color: var(--bone); background: var(--ink-3); border: var(--bw) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.dq-tile:hover { background: var(--ink-4); }
+.dq-tile[aria-pressed="true"] { border-color: var(--w); }
+.dq-tile:focus-visible { outline: 3px solid var(--w); outline-offset: 2px; }
+.dq-art { position: relative; flex: none; width: 86px; display: grid; place-items: center; background: var(--ink-4); color: var(--bone-2); }
+.dq-art .icon { width: 32px; height: 32px; }
+.dq-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.dq-text { flex: 1; min-width: 0; padding: 11px 13px; line-height: 1.32; }
+.dq-text b, .dq-text small, .dq-text em { display: block; }
+.dq-text small { margin-top: 3px; color: var(--bone-2); font-size: .85rem; }
+.dq-text em { margin-top: 6px; font-style: normal; font-weight: 600; font-size: .85rem; }
+.dq-new { border-style: dashed; }
+.dq-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 16px 18px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--ink-3); }
+.dq-now > div:first-child { flex: 1 1 320px; min-width: 0; }
+.dq-now h3 { margin: 0 0 4px; font-size: 1.12rem; }
+.dq-now p { margin: 3px 0 0; }
+.dq-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dn-choice > .hint { margin: 0 0 14px; }
+.dq-view .modal-box { width: min(1180px, 100%); }
+.dq-tools { display: flex; flex-wrap: wrap; gap: 10px; }
+.dq-tools .input-icon { flex: 1 1 220px; }
+.dq-group { margin: 20px 0 10px; }
+.dq-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.dq-cards .dc { width: 100%; cursor: pointer; }
+.dq-qty { position: absolute; right: 6%; top: 4%; padding: 2px 8px; border-radius: 8px; background: var(--w); color: #111216; }
+.dq-edit .modal-box { width: min(720px, 100%); }
+.dq-form { display: grid; gap: 18px; }
+.dq-form textarea { width: 100%; min-height: 190px; resize: vertical; line-height: 1.5; }
+.dq-link { display: flex; gap: 8px; }
+.dq-link .input { flex: 1; min-width: 0; }
+.dq-result:empty { display: none; }
+.dq-found { display: flex; align-items: center; gap: 14px; }
+.dq-found > b { font-size: 2rem; line-height: 1; }
+.dq-found small { display: block; color: var(--bone-2); }
+.dq-miss { margin-top: 14px; }
+.dq-miss h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.dq-miss ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 230px; overflow: auto; }
+.dq-miss li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dq-foot { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 640px) {
+    .dq-tiles { grid-template-columns: 1fr; }
+    .dq-acts, .dq-acts .btn { width: 100%; }
+    .dq-cards { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .dq-view, .dq-edit { padding: 8px; }
+    .dq-view .modal-body, .dq-edit .modal-body { padding: 14px; }
+    .dq-foot .btn { flex: 1; }
+    .dq-link { flex-direction: column; }
+}
