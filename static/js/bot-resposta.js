@@ -106,7 +106,8 @@ const BTR = (function () {
         const own = answerOf(ask, mySeat);
         const act = plays() && own !== 'ok' && ((ask.seats || []).map(Number).includes(mySeat) || own);
         return `<button type="button" class="br-open" data-br="big">${UI.icon('caret-up')}<span>${ask.kind === 'end' ? 'Fim do turno de ' + esc(ask.nick) : esc(ask.name)}</span></button>
-            ${act ? `<button type="button" class="br-btn is-main" data-br="ok">${UI.icon('check')}<span>${ask.kind === 'end' ? 'Pode encerrar' : 'Resolve'}</span></button>` : ''}`;
+            ${act ? `<button type="button" class="br-btn is-main" data-br="ok">${UI.icon('check')}<span>${own === 'hold' ? 'Pronto, pode seguir' : ask.kind === 'end' ? 'Pode encerrar' : 'Resolve'}</span></button>
+                ${own === 'hold' && ask.kind !== 'end' ? `<button type="button" class="br-btn" data-br="countered">${UI.icon('prohibit')}<span>Foi anulada</span></button>` : ''}` : ''}`;
     }
 
     function modeList() {
@@ -194,7 +195,10 @@ const BTR = (function () {
         if (act === 'when') { sayMode = !sayMode; paint(); }
         else if (act === 'small') { small = ask ? ask.id : ''; paint(); }
         else if (act === 'big') { small = ''; paint(); }
-        else answer(act);
+        else {
+            if (act === 'hold' && ask) small = ask.id;      // vai jogar: o quadro sai da frente do campo
+            answer(act);
+        }
     }
 
     // Enter: resolve. So quando nada mais espera o teclado.
