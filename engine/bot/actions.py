@@ -97,9 +97,26 @@ def control(consumer, data, game, game_player, state):
             display_text=text[:250], turn_number=game.turn_number, phase=game.current_phase)
 
     if op == 'start':
-        if not state.get('started'):
-            S.change(game.id, lambda saved: saved.update(started=True))
-            log('%s começou a partida contra a máquina' % nick)
+        if state.get('started'):
+            return {'success': True}
+        # SALA: com mais de uma pessoa, os bots so comecam quando todas ficaram com a mao (ou quando quem ja ficou
+        # manda comecar sem esperar: `now`)
+        people = {gp.seat_position: gp.player.nickname for gp in game.players.select_related('player').filter(is_alive=True)
+                  if str(gp.seat_position) not in state['seats']}
+
+        def ready(saved):
+            done = set(saved.get('ready') or ()) | {game_player.seat_position}
+            waiting = [] if data.get('now') and game_player.seat_position in (saved.get('ready') or ()) else sorted(set(people) - done)
+            saved['ready'] = sorted(done)
+            if not waiting:
+                saved['started'] = True
+            return waiting
+        waiting = S.change(game.id, ready)
+        if len(people) > 1 and game_player.seat_position not in (state.get('ready') or ()):
+            log('%s ficou com a mão inicial' % nick)
+        if not waiting:
+            log('Todos com a mão escolhida: a partida começou' if len(people) > 1 and not data.get('now')
+                else '%s começou a partida%s' % (nick, ' sem esperar os outros' if len(people) > 1 else ' contra a máquina'))
         return {'success': True}
     if op in ('pause', 'resume'):
         paused = op == 'pause'
@@ -237,6 +254,7 @@ def public_state(game, table, players):
     return {'bot': {
         'seats': seats,
         'started': started,
+        'ready': [] if started else list(state.get('ready') or ()),      # SALA: pessoas que ja ficaram com a mao
         'paused': bool(state.get('paused')),
         'counter': state.get('counter') is not False,      # CEREBRO: os bots (Bom e Hard) podem anular
         'speed': state.get('speed') if state.get('speed') in S.SPEEDS else 'normal',

@@ -17,7 +17,25 @@
     .seat.is-ready { transform: translate(-2px, -2px); border-color: var(--g); box-shadow: 6px 6px 0 var(--g); }
     .seat.is-me::before { content: 'você'; position: absolute; top: 12px; left: 12px; z-index: 2; padding: 3px 9px; font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #17132b; background: var(--w); border: 2px solid var(--tinta); border-radius: 7px; box-shadow: var(--shadow-0); font-weight: 800; }
     .seat-empty { align-items: center; justify-content: center; gap: 12px; border-style: dashed; background: none; box-shadow: none; color: var(--bone-2); font-weight: 600; }
-    .seat-empty .icon { width: 40px; height: 40px; color: var(--bone-3); }
+    .seat-empty > .icon { width: 40px; height: 40px; color: var(--bone-3); }
+
+    /* SALA: bots nos lugares vagos */
+    .seat.is-bot { border-style: dashed; background: #2a2d35; }
+    .seat.is-bot.is-ready { transform: none; border-color: var(--line); box-shadow: var(--shadow-1); }
+    .seat-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+    .bots-note { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0 0; color: var(--bone-2); font-size: .9rem; line-height: 1.4; }
+    .bots-note[hidden] { display: none; }
+    .bots-note .icon { flex: none; margin-top: 2px; color: var(--brass); }
+    .bot-box { display: flex; flex-direction: column; width: min(620px, 100%); }
+    .bot-box .modal-body { overflow: auto; }
+    .bot-box h4 { margin: 0 0 10px; font-size: 1rem; }
+    .bot-levels { display: grid; gap: 6px; margin-bottom: 22px; }
+    .bot-levels label { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start; padding: 11px 14px; background: var(--ink-0); border: var(--bw) solid var(--line); border-radius: 12px; cursor: pointer; }
+    .bot-levels label:has(:checked) { border-color: var(--brass); }
+    .bot-levels input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--brass); }
+    .bot-levels b { display: block; }
+    .bot-levels small { color: var(--bone-2); font-size: .82rem; line-height: 1.35; }
+    .bot-box .deck-list { max-height: 264px; }
 
     .start { display: flex; align-items: center; gap: 18px; margin: 20px 0 26px; padding: 16px 20px; }
     .start .progress { flex: 1; max-width: 260px; }
@@ -86,7 +104,14 @@
         .seat-deck { font-size: .76rem; }
         .seat-away { margin-top: 2px; font-size: .7rem; }
         .seat.is-me::before { top: 8px; left: 8px; }
-        .seat-empty .icon { width: 30px; height: 30px; }
+        .seat-empty > .icon { width: 30px; height: 30px; }
+        .seat-tools .btn { padding: 6px 9px; }
+        .seat.is-bot { padding-top: 62px; }
+        .modal:has(.bot-box) { padding: 10px; }
+        .bot-box { max-height: calc(100dvh - 20px); }
+        .bot-box .modal-body { padding: 16px; }
+        .bot-box .deck-list { max-height: none; overflow: visible; }
+        .bot-box .modal-foot .btn { flex: 1; }
         .start { flex-wrap: wrap; gap: 10px 14px; margin: 14px 0 18px; padding: 14px 16px; }
         .start .progress { flex-basis: 100%; max-width: none; }
         .fair { margin-bottom: 18px; padding: 14px 16px; }
@@ -121,6 +146,8 @@
     </div>
 
     <div class="seats" id="playersGrid"></div>
+    {# SALA #}
+    <p class="bots-note" id="botsNote" hidden>{% icon 'robot' %}<span>Com bot na mesa, a partida não entra no histórico nem nas estatísticas. Um amigo que chegar pelo convite com a mesa cheia toma o lugar de um bot.</span></p>
 
     <div class="panel start" id="startSection"></div>
 
@@ -177,6 +204,7 @@
             </div>
             <div class="deck-list" id="readyList" hidden></div>
 
+
             <form method="post" id="deckForm" hidden>
                 {% csrf_token %}
                 <input type="hidden" name="action" value="select_deck">
@@ -201,12 +229,40 @@
         </section>
     </div>
 
+    {# SALA: por um bot num lugar vago, ou mudar o que ja esta #}
+    <div class="modal" id="botModal" role="dialog" aria-modal="true" aria-labelledby="botTitle">
+        <div class="modal-box bot-box">
+            <div class="modal-head"><h3 id="botTitle">Pôr um bot</h3><button type="button" class="btn btn-quiet btn-icon" data-bot-close aria-label="Fechar">{% icon 'x' %}</button></div>
+            <div class="modal-body">
+                <h4>Nível</h4>
+                <div class="bot-levels" id="botLevels">
+                    {% for level in bot_setup.levels %}<label><input type="radio" name="bot_level" value="{{ level.key }}"><span><b>{{ level.name }}</b><small>{{ level.note }}</small></span></label>{% endfor %}
+                </div>
+                <h4>Deck do bot</h4>
+                <div class="tabs" id="botShelf" style="margin-bottom: 12px" role="group" aria-label="De onde vem o deck do bot">
+                    <button type="button" class="tab" data-shelf="group">{% icon 'users' %} Do grupo</button>
+                    <button type="button" class="tab" data-shelf="ready">{% icon 'archive' %} De loja</button>
+                </div>
+                <div class="input-icon" style="margin-bottom: 12px">
+                    {% icon 'magnifying-glass' %}
+                    <input class="input" type="search" id="botSearch" placeholder="Filtrar por nome ou comandante" autocomplete="off">
+                </div>
+                <div class="deck-list" id="botDecks"></div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-bot-close>Cancelar</button>
+                <button type="button" class="btn btn-primary" id="botSave">{% icon 'check' %} <span>Pôr na mesa</span></button>
+            </div>
+        </div>
+    </div>
+
     <form method="post" id="startForm" hidden>
         {% csrf_token %}
         <input type="hidden" name="action" value="start_game">
     </form>
 </main>
 {{ initial_state|json_script:"initialState" }}
+{{ bot_setup|json_script:"botSetup" }}
 {% endblock %}
 
 {% block extra_js %}
@@ -214,6 +270,7 @@
 const lobbyId = '{{ lobby.id }}';
 const myPlayerId = '{{ player.id }}';
 const maxPlayers = {{ lobby.max_players }};
+const BOT_SETUP = JSON.parse(document.getElementById('botSetup').textContent);   // SALA
 
 let ws = null;
 let wsConnected = false;
@@ -271,6 +328,7 @@ function handleMessage(data) {
         const before = currentState.players.filter(p => p.is_ready).length;
         const waitedBefore = new Set(currentState.players.filter(p => p.reserved).map(p => p.id));
         const kindBefore = currentState.kind;
+        const idsBefore = new Set(currentState.players.map(p => p.id)), botsBefore = currentState.players.filter(p => p.is_bot);
         currentState = data.data;
         render();
         // PAGINAS: todos ficam sabendo quando a mesa vira (ou deixa de ser) partida de teste
@@ -280,6 +338,10 @@ function handleMessage(data) {
                 : 'Esta mesa voltou a ser partida normal: conta para o histórico.', 'info', 4200);
         }
         const after = currentState.players.filter(p => p.is_ready).length;
+        // SALA: a mesa estava cheia e um bot deu lugar a quem chegou
+        const came = currentState.players.find(p => !p.is_bot && !idsBefore.has(p.id));
+        const gone = botsBefore.find(p => !currentState.players.some(now => now.id === p.id));
+        if (came && gone) UI.toast(`${gone.nickname} deu o lugar para ${came.id === myPlayerId ? 'você' : came.nickname}.`, 'info', 4200);
         currentState.players.filter(p => !p.reserved && waitedBefore.has(p.id) && p.id !== myPlayerId)
             .forEach(p => UI.toast(p.nickname + ' chegou.', 'info'));   // NOITE
         if (currentState.can_start && after > before) UI.toast('Todos prontos. Pode iniciar a partida.', 'ok');
@@ -297,7 +359,26 @@ function handleMessage(data) {
     }
 }
 
+function botSeatHtml(p) {
+    const art = UI.art(p.commander_image);
+    const level = BOT_SETUP.levels.find(item => item.key === p.level) || {};
+    return `
+        <div class="seat is-bot is-ready" data-player-id="${escapeHtml(p.id)}" title="${escapeHtml(level.note || '')}">
+            ${art ? `<div class="seat-art"><img src="${escapeHtml(art)}" alt=""></div>` : ''}
+            <div class="seat-body">
+                ${UI.avatar(p, 'lg')}
+                <div class="seat-name">${escapeHtml(p.nickname)}</div>
+                <div class="seat-deck">${p.commander_name ? UI.icon('crown', 'icon-sm') + ' ' + escapeHtml(p.commander_name) : UI.icon('shuffle', 'icon-sm') + ' Deck sorteado ao começar'}</div>
+                <div class="seat-tools">
+                    <button type="button" class="btn btn-ghost btn-sm" data-bot-edit="${escapeHtml(p.id)}" title="Trocar o nível ou o deck deste bot">${UI.icon('sliders')} Mudar</button>
+                    <button type="button" class="btn btn-quiet btn-sm" data-bot-out="${escapeHtml(p.id)}" title="Tirar este bot e deixar o lugar vago">${UI.icon('x')} Tirar</button>
+                </div>
+            </div>
+        </div>`;
+}
+
 function seatHtml(p) {
+    if (p.is_bot) return botSeatHtml(p);
     const isMe = p.id === myPlayerId;
     const art = UI.art(p.commander_image);
     const color = /^#[0-9a-fA-F]{6}$/.test(p.avatar_color || '') ? p.avatar_color : '#c9a24b';
@@ -323,9 +404,11 @@ function render() {
     const state = currentState;
     let html = state.players.map(seatHtml).join('');
     for (let i = state.players.length; i < maxPlayers; i++) {
-        html += `<div class="seat seat-empty">${UI.icon('armchair')}<span>Lugar vago</span></div>`;
+        html += `<div class="seat seat-empty">${UI.icon('armchair')}<span>Lugar vago</span><button type="button" class="btn btn-ghost btn-sm" data-bot-add title="Um bot joga neste lugar">${UI.icon('robot')} Pôr um bot</button></div>`;
     }
-    document.getElementById('playersGrid').innerHTML = html;
+    const grid = document.getElementById('playersGrid');
+    if (grid.dataset.sig !== html) { grid.dataset.sig = html; grid.innerHTML = html; }     // sem redesenhar a toa: o toque no botao nao se perde
+    document.getElementById('botsNote').hidden = !state.players.some(p => p.is_bot);
 
     const ready = state.players.filter(p => p.is_ready).length;
     // NOITE: lugar guardado nao conta: a partida nao espera por quem faltou
@@ -477,7 +560,7 @@ document.getElementById('kindSwitch')?.addEventListener('change', async (event) 
 
 function markDeck() {
     const mine = me();
-    document.querySelectorAll('.deck-pick').forEach(btn => {
+    document.querySelectorAll('#deckList .deck-pick, #readyList .deck-pick').forEach(btn => {
         btn.classList.toggle('is-on', !!mine && btn.dataset.deckId === mine.deck_id);
         btn.disabled = !!(mine && mine.is_ready);
     });
@@ -564,9 +647,95 @@ openShelf({% if decks and not picked_ready %}'group'{% else %}'ready'{% endif %}
 
 function filterDecks() {
     const term = document.getElementById('deckSearch').value.trim().toLowerCase();
-    document.querySelectorAll('.deck-pick').forEach(btn => { btn.hidden = !!term && !btn.dataset.search.includes(term); });
+    document.querySelectorAll('#deckList .deck-pick, #readyList .deck-pick').forEach(btn => { btn.hidden = !!term && !btn.dataset.search.includes(term); });
 }
 document.getElementById('deckSearch').addEventListener('input', filterDecks);
+
+// SALA: por, mudar e tirar bot
+const botModal = document.getElementById('botModal');
+const botList = document.getElementById('botDecks');
+let botEdit = null;       // { id: '' (novo) ou o do bot, deck: '' (sorteado) ou o id, name }
+
+async function sendBot(fields, button) {
+    if (button) button.disabled = true;
+    let done = false;
+    try {
+        const response = await fetch(location.pathname, {
+            method: 'POST', body: new URLSearchParams(fields),
+            headers: {'X-CSRFToken': UI.csrfToken(), 'X-Requested-With': 'XMLHttpRequest'},
+        });
+        const data = await response.json();
+        done = !!data.ok;
+        if (!done) UI.toast(data.error || 'Não deu certo. Tente de novo.', 'error');
+        if (!wsConnected && data.state) { currentState = data.state; render(); }
+    } catch (error) {
+        UI.toast('Sem resposta do servidor. Tente de novo.', 'error');
+    }
+    if (button) button.disabled = false;
+    return done;
+}
+
+function botRows() {
+    const shelf = document.querySelector('#botShelf .is-active').dataset.shelf;
+    const term = document.getElementById('botSearch').value.trim().toLowerCase();
+    const draw = `<button type="button" class="deck-pick" data-deck-id="" data-search=""><span class="deck-pick-noart" style="display: grid; place-items: center">${UI.icon('shuffle')}</span><span class="grow"><b>Sorteado</b><small style="display: block">Um deck do grupo, ao acaso, na hora de começar</small></span>${UI.icon('check-circle', 'deck-pick-check icon-lg')}</button>`;
+    botList.innerHTML = (term ? '' : draw) + (shelf === 'group' ? document.getElementById('deckList') : readyList).innerHTML;
+    let shown = 0;
+    botList.querySelectorAll('.deck-pick').forEach(btn => {
+        btn.disabled = false;
+        btn.hidden = !!term && !(btn.dataset.search || '').includes(term);
+        btn.classList.toggle('is-on', btn.dataset.deckId === botEdit.deck);
+        shown += btn.hidden ? 0 : 1;
+    });
+    if (!shown) botList.insertAdjacentHTML('beforeend', '<p class="muted">Nenhum deck com esse nome.</p>');
+}
+
+function botShelf(which) {
+    document.querySelectorAll('#botShelf .tab').forEach(tab => { const on = tab.dataset.shelf === which; tab.classList.toggle('is-active', on); tab.setAttribute('aria-pressed', on); });
+    if (which === 'ready') {
+        if (!readyLoad) readyLoad = loadReady();
+        readyLoad && readyLoad.then(() => { if (botEdit) botRows(); });
+    }
+    botRows();
+}
+
+function openBot(bot) {
+    botEdit = {id: bot ? bot.id : '', deck: bot && bot.deck_id || ''};
+    document.getElementById('botTitle').textContent = bot ? 'Mudar ' + bot.nickname : 'Pôr um bot';
+    document.querySelector('#botSave span').textContent = bot ? 'Salvar' : 'Pôr na mesa';
+    const level = bot ? bot.level : BOT_SETUP.default;
+    document.querySelectorAll('#botLevels input').forEach(input => { input.checked = input.value === level; });
+    document.getElementById('botSearch').value = '';
+    botModal.classList.add('is-open');
+    botModal.querySelector('.modal-body').scrollTop = 0;
+    const inGroup = !botEdit.deck || !!document.querySelector(`#deckList [data-deck-id="${botEdit.deck}"]`);
+    botShelf(inGroup ? 'group' : 'ready');
+    document.querySelector('#botLevels input:checked')?.focus();
+}
+function closeBot() { botModal.classList.remove('is-open'); botEdit = null; }
+
+document.getElementById('playersGrid').addEventListener('click', event => {
+    const el = event.target.closest('[data-bot-add], [data-bot-edit], [data-bot-out]');
+    if (!el) return;
+    if ('botAdd' in el.dataset) openBot(null);
+    else if (el.dataset.botEdit) { const bot = currentState.players.find(p => p.id === el.dataset.botEdit); if (bot) openBot(bot); }
+    else sendBot({action: 'remove_bot', player_id: el.dataset.botOut}, el);
+});
+botModal.addEventListener('click', event => {
+    if (event.target === botModal || event.target.closest('[data-bot-close]')) return closeBot();
+    const tab = event.target.closest('.tab');
+    if (tab) return botShelf(tab.dataset.shelf);
+    const pick = event.target.closest('.deck-pick');
+    if (pick) { botEdit.deck = pick.dataset.deckId; botList.querySelectorAll('.deck-pick').forEach(btn => btn.classList.toggle('is-on', btn === pick)); }
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && botEdit) closeBot(); });
+document.getElementById('botSearch').addEventListener('input', () => { if (botEdit) botRows(); });
+document.getElementById('botSave').addEventListener('click', async event => {
+    const level = document.querySelector('#botLevels input:checked');
+    if (!botEdit || !level) return;
+    const fields = {action: botEdit.id ? 'change_bot' : 'add_bot', player_id: botEdit.id, level: level.value, deck_id: botEdit.deck};
+    if (await sendBot(fields, event.currentTarget)) closeBot();
+});
 
 document.getElementById('readyForm').addEventListener('submit', (event) => {
     if (!wsConnected) return;

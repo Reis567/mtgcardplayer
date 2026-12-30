@@ -285,7 +285,7 @@
         {# PAGINAS: partida que nao conta para historico: por que, ate quando existe e como voltar atras #}
         {% if game.kind != 'normal' %}
         <div class="match-kind" id="kindNotice">
-            {% if game.kind == 'solo' %}{% icon 'robot' %}{% elif game.kind == 'draft' or game.kind == 'pod' %}{% icon 'cards-three' %}{% else %}{% icon 'flask' %}{% endif %}
+            {% if game.kind == 'solo' or game.kind == 'bots' %}{% icon 'robot' %}{% elif game.kind == 'draft' or game.kind == 'pod' %}{% icon 'cards-three' %}{% else %}{% icon 'flask' %}{% endif %}
             <div class="grow">
                 {% if removal %}
                 <strong>Fora do histórico</strong>
@@ -296,6 +296,9 @@
                 <div class="solo-foes" id="soloFoes">
                     {% for bot in solo.bots %}<span class="solo-foe" data-level="{{ bot.player.bot_level }}">{% avatar bot.player 'xs' %}{{ bot.player.nickname }}{% if bot.bot_level %} <em>nível {{ bot.bot_level }}</em>{% endif %}</span>{% endfor %}
                 </div>
+                {% elif game.kind == 'bots' %}
+                <strong>Mesa com bots</strong>
+                <span>Tinha bot na mesa, então não entra no histórico nem nas estatísticas de ninguém.{% if purge_at %} Fica guardada por {{ solo_keep_days }} dias depois de encerrada: será apagada de vez em {{ purge_at|date:"d/m/Y \à\s H:i" }}.{% endif %}</span>
                 {% elif game.kind == 'pod' %}
                 <strong>Mesa do draft de Commander</strong>
                 <span>Cada um jogou com o deck que montou no draft. Não entra no histórico nem nas estatísticas do grupo.</span>

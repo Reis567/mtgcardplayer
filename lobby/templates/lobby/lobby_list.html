@@ -195,6 +195,12 @@
                     <span class="switch-track"></span>
                     <span class="switch-text">Partida de teste<small>Não entra no histórico e é apagada um dia depois de encerrada.</small></span>
                 </label>
+                {# SALA: os lugares vagos ja nascem com bots #}
+                <label class="switch open-table-kind" for="tableBots">
+                    <input type="checkbox" id="tableBots" name="bots" value="1">
+                    <span class="switch-track"></span>
+                    <span class="switch-text">Completar com bots<small>Cada lugar vago começa com um bot Médio. Quem chegar pelo convite toma o lugar de um deles. Mesa com bot não conta no histórico.</small></span>
+                </label>
             </form>
         </div>
 
@@ -245,7 +251,7 @@
                             </div>
                         </div>
                         <div class="table-cta">
-                            <span class="table-free">{% if lobby.is_full %}Lotada ({{ lobby.max_players }}/{{ lobby.max_players }}){% else %}{{ lobby.free }} lugar{{ lobby.free|pluralize:"es" }} livre{{ lobby.free|pluralize }} de {{ lobby.max_players }}{% endif %}</span>
+                            <span class="table-free">{% if not lobby.free and lobby.bots %}{{ lobby.bots }} bot{{ lobby.bots|pluralize }}: um cede o lugar{% elif lobby.is_full %}Lotada ({{ lobby.max_players }}/{{ lobby.max_players }}){% else %}{{ lobby.free }} lugar{{ lobby.free|pluralize:"es" }} livre{{ lobby.free|pluralize }} de {{ lobby.max_players }}{% endif %}</span>
                             {% if lobby.mine and has_decks %}<span class="btn btn-primary btn-sm">{% icon 'armchair' %} Entrar</span>
                             {% elif lobby.is_full %}<span class="chip">Sem lugar</span>
                             {% elif not has_decks %}<span class="chip">Precisa de deck</span>

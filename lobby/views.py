@@ -12,8 +12,10 @@ from django.views import View
 from accounts.models import PlayerProfile
 from accounts.views import get_current_player, parse_uuid
 from decks.models import Deck
+from engine.bot import LEVEL_NAMES, LEVEL_NOTES, LEVELS
 from noite import service as noite_service
 from noite.models import Answer
+from . import bots
 from .models import Lobby, LobbyPlayer
 from .state import build_lobby_state
 
@@ -104,7 +106,7 @@ def broadcast_lobby(lobby):
         from realtime import consumers
         state = build_lobby_state(lobby)
         for seated in state['players']:
-            seated['online'] = consumers._lobby_online.get(consumers._lobby_key(lobby.id, seated['id']), 0) > 0
+            seated['online'] = seated['is_bot'] or consumers._lobby_online.get(consumers._lobby_key(lobby.id, seated['id']), 0) > 0
         async_to_sync(get_channel_layer().group_send)(f'lobby_{lobby.id}', {'type': 'lobby_update', 'data': state})
     except Exception as error:  # o aviso nao pode derrubar a mudanca
         print(f'[lobby] Aviso da sala falhou: {error}')
@@ -151,7 +153,8 @@ class LobbyListView(View):
             lobby.seats = seats
             lobby.free = max(lobby.max_players - len(seats), 0)
             lobby.empty_seats = range(lobby.free)
-            lobby.is_full = lobby.free == 0
+            lobby.bots = sum(seat.player.is_bot for seat in seats)
+            lobby.is_full = lobby.free == 0 and not lobby.bots      # SALA: bot cede o lugar para quem chega
             lobby.mine = any(seat.player_id == player.id for seat in seats)   # NOITE: cheia, mas com o meu lugar
             lobby.art = next((s.deck.commander.image_normal for s in seats
                               if s.deck and s.deck.commander and s.deck.commander.image_normal), '')
@@ -293,6 +296,8 @@ class LobbyCreateView(View):
 
         lobby = Lobby.objects.create(name=name, max_players=max_players, kind=kind)
         LobbyPlayer.objects.create(lobby=lobby, player=player, seat_position=0, deck=deck)
+        if request.POST.get('bots') == '1':        # SALA: os lugares vagos ja nascem com bots
+            bots.fill(lobby)
         return redirect('lobby_detail', lobby_id=lobby.id)
 
 
@@ -322,7 +327,7 @@ class LobbyDetailView(View):
             if lobby.status != 'waiting':
                 messages.error(request, 'Essa mesa já fechou as inscrições.')
                 return redirect('lobby_list')
-            if lobby.player_count() >= lobby.max_players:
+            if not bots.make_room(lobby):
                 messages.error(request, 'Essa mesa está cheia.')
                 return redirect('lobby_list')
 
@@ -333,6 +338,7 @@ class LobbyDetailView(View):
             # NOITE: respondeu depois que a sala abriu: vem com o deck escolhido
             lobby_player = LobbyPlayer.objects.create(
                 lobby=lobby, player=player, seat_position=seat, deck=noite_service.deck_for_lobby(lobby, player))
+            broadcast_lobby(lobby)
         elif lobby_player.reserved:
             # NOITE: chegou: o lugar guardado passa a ser dele e conta para o "todos prontos"
             lobby_player.reserved = False
@@ -344,6 +350,8 @@ class LobbyDetailView(View):
             'lobby_player': lobby_player,
             'player': player,
             'decks': decks_for(player),
+            'bot_setup': {'default': bots.DEFAULT_LEVEL, 'levels': [
+                {'key': key, 'name': LEVEL_NAMES[key], 'note': LEVEL_NOTES[key]} for key in LEVELS]},   # SALA
             'picked_ready': bool(lobby_player.deck_id and getattr(lobby_player.deck, 'ready', None)),   # PRONTOS
             'initial_state': build_lobby_state(lobby),
             'active_page': 'lobby',
@@ -361,7 +369,7 @@ class LobbyDetailView(View):
             return redirect('lobby_list')
         lobby_player = LobbyPlayer.objects.filter(lobby=lobby, player=player).first()
         if (lobby_player is None and request.POST.get('sit') == '1' and lobby.status == 'waiting'
-                and not lobby.game_id and lobby.player_count() < lobby.max_players):
+                and not lobby.game_id and bots.make_room(lobby)):
             # PAGINAS: "levar o deck para esta sala" depois de perder o lugar: senta de novo antes
             taken = set(lobby.players.values_list('seat_position', flat=True))
             seat = 0
@@ -387,6 +395,7 @@ class LobbyDetailView(View):
 
         elif action == 'leave':
             lobby_player.delete()  # a mesa fica: o link de convite continua valendo
+            bots.tidy(lobby)
             return redirect('lobby_list')
 
         elif action == 'free_seat':
@@ -397,6 +406,29 @@ class LobbyDetailView(View):
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':
                 return JsonResponse({'ok': bool(freed), 'state': build_lobby_state(lobby),
                                      'error': '' if freed else 'Esse lugar já foi ocupado ou liberado.'})
+
+        elif action in ('add_bot', 'change_bot', 'remove_bot'):
+            # SALA: qualquer um sentado poe, troca e tira bot dos lugares vagos ate a partida comecar
+            from .start import _lock_for
+            error, bot = '', str(request.POST.get('player_id') or '')
+            level, deck_id = request.POST.get('level') or bots.DEFAULT_LEVEL, request.POST.get('deck_id') or ''
+            try:
+                with _lock_for(lobby.id):
+                    if deck_id and not parse_uuid(deck_id):
+                        raise bots.RoomError('Esse deck não está mais disponível. Escolha outro ou deixe sorteado.')
+                    if action == 'add_bot':
+                        bots.add(lobby, level, deck_id)
+                    elif action == 'change_bot':
+                        bots.change(lobby, parse_uuid(bot), level, deck_id)
+                    else:
+                        bots.remove(lobby, parse_uuid(bot))
+            except bots.RoomError as problem:
+                error = str(problem)
+            broadcast_lobby(lobby)
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'ok': not error, 'error': error, 'state': build_lobby_state(lobby)}, status=409 if error else 200)
+            if error:
+                messages.error(request, error)
 
         elif action == 'set_kind':
             # PAGINAS: qualquer um sentado liga ou desliga "partida de teste" ate a partida comecar

@@ -119,7 +119,12 @@ const BT = (function () {
     function humanOut() {
         const player = me();
         const state = bot();
-        return !!state && !!state.started && !!player && !player.is_alive && playing() && typeof isSolo === 'function' && isSolo();
+        return !!state && !!state.started && !!player && !player.is_alive && playing() && typeof isSolo === 'function' && (isSolo() || !!state.stopped);
+    }
+
+    // SALA: as pessoas da mesa (partida com amigos e bots)
+    function people() {
+        return gameState.players.filter(player => !isBotSeat(player.seat_position));
     }
 
     function activeBot() {
@@ -565,8 +570,8 @@ const BT = (function () {
         control('speed', { speed });
     }
 
-    function startGame() {
-        control('start');
+    function startGame(now) {
+        control('start', now === true ? { now: true } : {});
         paintStart();
     }
 
@@ -816,8 +821,8 @@ const BT = (function () {
             if (!player.is_alive) status = 'eliminado';
             else if (humanOut()) status = 'parado: você foi eliminado';
             else if (state.paused) status = 'pausado';
-            else if (state.combat && Number(state.combat.attacker_seat) === player.seat_position) status = 'esperando o seu bloqueio';
-            else if (active && active.seat_position === player.seat_position) status = state.started ? (STAGES[info.stage] || 'jogando') : 'esperando você começar';
+            else if (state.combat && Number(state.combat.attacker_seat) === player.seat_position) status = Number(state.combat.defender_seat) === mySeat ? 'esperando o seu bloqueio' : 'esperando o bloqueio de ' + ((findPlayerBySeat(Number(state.combat.defender_seat)) || {}).nickname || 'outro jogador');
+            else if (active && active.seat_position === player.seat_position) status = state.started ? (STAGES[info.stage] || 'jogando') : people().length > 1 ? 'esperando vocês começarem' : 'esperando você começar';
             return `<div class="bt-bot${player.is_alive ? '' : ' is-dead'}">
                 ${avatarHtml(player, 'md')}
                 <div class="bt-bot-tx">
@@ -846,7 +851,7 @@ const BT = (function () {
         const last = state.last ? `<button type="button" class="bt-link" data-bt="last">${UI.icon('sword')}Ver o último combate</button>` : '';
         return `
             <div class="bt-head">
-                <div class="bt-title"><div class="bt-kicker">Partida contra a máquina</div><h3>Bots</h3></div>
+                <div class="bt-title"><div class="bt-kicker">${isSolo() ? 'Partida contra a máquina' : 'Mesa com bots'}</div><h3>Bots</h3></div>
                 <button type="button" class="bt-x" data-bt="close" aria-label="Fechar">${UI.icon('x')}</button>
             </div>
             <div class="bt-body">
@@ -2042,6 +2047,10 @@ const BT = (function () {
     }
 
     // ---------------------------------------------------------------- inicio: a mao inicial
+    function listed(names) {
+        return names.length > 1 ? names.slice(0, -1).join(', ') + ' e ' + names[names.length - 1] : names[0] || '';
+    }
+
     function paintStart() {
         const state = bot();
         const show = !!state && !state.started && canAct();
@@ -2060,22 +2069,29 @@ const BT = (function () {
                 const el = e.target.closest('button');
                 if (!el || el.disabled) return;
                 if (el.dataset.bt === 'start') startGame();
+                else if (el.dataset.bt === 'start-now') startGame(true);
                 else if (el.dataset.bt === 'mulligan') performMulligan();
             });
             document.body.appendChild(startBox);
         }
         const names = gameState.players.filter(player => isBotSeat(player.seat_position)).map(player => player.nickname);
         const first = findPlayerBySeat(gameState.active_player_seat);
+        // SALA: com mais gente, cada um fica com a sua mao e os bots esperam todos
+        const crowd = people().filter(player => player.is_alive), kept = (state.ready || []).map(Number);
+        const mineKept = kept.includes(mySeat), late = crowd.filter(player => !kept.includes(player.seat_position)).map(player => player.nickname);
+        if (mineKept && !startBox.dataset.kept) { startBox.dataset.kept = '1'; if (waiting === 'start') waiting = ''; }
+        const rivals = gameState.players.filter(player => player.seat_position !== mySeat).map(player => player.nickname);
         const busy = waiting === 'start' && Date.now() - waitingAt < 4000, dummy = Object.values(state.seats || {}).every(info => info.dummy);
         const html = `
             <div class="bt-start-ico">${UI.icon('robot')}</div>
             <div class="bt-start-tx">
-                <b>Você contra ${esc(names.length > 1 ? names.slice(0, -1).join(', ') + ' e ' + names[names.length - 1] : names[0] || 'o bot')}</b>
-                <span>${dummy ? 'O boneco não joga nada, só recebe os ataques.' : 'Os bots já decidiram a mão deles.'} Veja a sua mão: se não servir, faça mulligan. ${first ? (first.seat_position === mySeat ? 'Você começa.' : esc(first.nickname) + ' começa.') : ''}</span>
+                <b>${mineKept ? 'Você ficou com a mão' : 'Você contra ' + esc(listed(crowd.length > 1 ? rivals : names) || 'o bot')}</b>
+                <span>${mineKept ? `Esperando ${esc(listed(late))} decidir a mão. Os bots começam quando todos ficarem com a sua.` : `${dummy ? 'O boneco não joga nada, só recebe os ataques.' : 'Os bots já decidiram a mão deles.'} Veja a sua mão: se não servir, faça mulligan. ${first ? (first.seat_position === mySeat ? 'Você começa.' : esc(first.nickname) + ' começa.') : ''}`}</span>
             </div>
             <div class="bt-start-acts">
-                <button type="button" class="bt-btn" data-bt="mulligan">${UI.icon('shuffle')}<span>Mulligan</span></button>
-                <button type="button" class="bt-btn is-main" data-bt="start" ${busy ? 'disabled' : ''}>${UI.icon('play')}<span>Ficar com a mão e começar</span></button>
+                ${mineKept ? `<button type="button" class="bt-btn" data-bt="start-now" ${busy ? 'disabled' : ''} title="Os bots começam agora, mesmo com alguém ainda decidindo">${UI.icon('play')}<span>Começar sem esperar</span></button>`
+                    : `<button type="button" class="bt-btn" data-bt="mulligan">${UI.icon('shuffle')}<span>Mulligan</span></button>
+                <button type="button" class="bt-btn is-main" data-bt="start" ${busy ? 'disabled' : ''}>${UI.icon(crowd.length > 1 ? 'check' : 'play')}<span>${crowd.length > 1 ? 'Ficar com a mão' : 'Ficar com a mão e começar'}</span></button>`}
             </div>`;
         if (startBox.dataset.sig !== html) {
             startBox.dataset.sig = html;
@@ -3345,7 +3361,8 @@ const BT = (function () {
     // Fui eliminado (vida, ou 21 de um comandante) e ainda ha mais de um bot vivo: ninguem venceu, os bots
     // nao continuam sem o humano e a mesa ficaria parada sem dizer nada. O cartao diz e da a saida.
     function paintOut() {
-        const player = soloTable() ? me() : null;
+        const together = !!bot() && !IS_SPECTATOR && !isSolo() && !!bot().stopped;     // SALA: todas as pessoas cairam
+        const player = soloTable() || together ? me() : null;
         const alive = player ? botTargets().length : 0;
         const show = !!player && !player.is_alive && playing() && alive > 1 && !!bot().started;
         let box = document.getElementById('btOut');
@@ -3371,13 +3388,13 @@ const BT = (function () {
         const html = `
             <div class="bt-start-ico">${UI.icon('skull')}</div>
             <div class="bt-start-tx">
-                <b>Você foi eliminado</b>
-                <span>Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Jogue de novo com o mesmo deck e os mesmos bots (esta partida é encerrada)${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>
+                <b>${together ? 'Ninguém da turma sobrou' : 'Você foi eliminado'}</b>
+                <span>${together ? `Ainda há ${alive} bots vivos e eles não continuam sem vocês. Encerre a partida para abrir outra mesa${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>` : `Ainda há ${alive} bots vivos e eles não continuam sem você: ninguém venceu. Jogue de novo com o mesmo deck e os mesmos bots (esta partida é encerrada)${canUndo() ? ', ou desfaça a última jogada se foi engano' : ''}.</span>`}
             </div>
             <div class="bt-start-acts">
                 ${canUndo() ? `<button type="button" class="bt-btn" data-out="undo" title="${esc(undoTip())}">${UI.icon('arrow-counter-clockwise')}<span>Desfazer</span></button>` : ''}
                 <button type="button" class="bt-btn" data-out="close" title="Encerrar sem abrir outra partida">${UI.icon('flag')}<span>Encerrar</span></button>
-                <button type="button" class="bt-btn is-main" data-out="again" ${againAt && Date.now() - againAt < 8000 ? 'disabled' : ''} title="Encerra esta partida e abre outra com o mesmo deck e os mesmos bots">${UI.icon('arrow-clockwise')}<span>${againAt && Date.now() - againAt < 8000 ? 'Abrindo a mesa' : 'Jogar de novo'}</span></button>
+                ${together ? '' : `<button type="button" class="bt-btn is-main" data-out="again" ${againAt && Date.now() - againAt < 8000 ? 'disabled' : ''} title="Encerra esta partida e abre outra com o mesmo deck e os mesmos bots">${UI.icon('arrow-clockwise')}<span>${againAt && Date.now() - againAt < 8000 ? 'Abrindo a mesa' : 'Jogar de novo'}</span></button>`}
             </div>`;
         if (box.dataset.sig !== html) {
             box.dataset.sig = html;

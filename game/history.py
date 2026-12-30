@@ -31,15 +31,20 @@ POD_KIND = 'pod'           # a mesa de um draft de Commander: idem
 DRAFT_KIND = 'draft'       # MESA-LIMITADA: jogo de um torneio de draft: conta so para o torneio e nunca e apagado daqui
 SOLO_KIND = 'solo'         # contra a maquina: nao conta e so existe para quem joga nela
 
+BOTS_KIND = 'bots'         # SALA: mesa de amigos completada com bots: nao conta para ninguem; quem quiser assiste
+
 KEEP_HOURS = 24            # partida de teste encerrada fica esse tempo antes de ser apagada
 SOLO_KEEP_DAYS = 7         # partida contra a maquina encerrada fica esse tempo (resumo, replay, "jogar de novo")
-KEEP = {TEST_KIND: timedelta(hours=KEEP_HOURS), SOLO_KIND: timedelta(days=SOLO_KEEP_DAYS)}
-PURGE_KINDS = (TEST_KIND, SOLO_KIND)   # so estas saem na faxina; partida que conta nunca e apagada
+KEEP = {TEST_KIND: timedelta(hours=KEEP_HOURS), SOLO_KIND: timedelta(days=SOLO_KEEP_DAYS),
+        BOTS_KIND: timedelta(days=SOLO_KEEP_DAYS)}
+PURGE_KINDS = (TEST_KIND, SOLO_KIND, BOTS_KIND)   # so estas saem na faxina; partida que conta nunca e apagada
 
 KIND_TAGS = {
     'test': {'label': 'Teste', 'icon': 'flask', 'hint': 'Partida de teste: não entra no histórico nem nas estatísticas'},
     'solo': {'label': 'Contra a máquina', 'icon': 'robot',
              'hint': 'Partida contra a máquina: não entra no histórico nem nas estatísticas'},
+    'bots': {'label': 'Com bots', 'icon': 'robot',
+             'hint': 'Mesa completada com bots: não entra no histórico nem nas estatísticas'},
     'pod': {'label': 'Draft de Commander', 'icon': 'cards-three',
             'hint': 'A mesa de um draft de Commander: não entra no histórico nem nas estatísticas'},
     # MESA-LIMITADA
@@ -249,9 +254,11 @@ def delete_mode(game, seat):
         return None
     if game.kind in (DRAFT_KIND, POD_KIND):
         return None          # MESA-LIMITADA: o torneio depende dela (sair e desistir)
+    others = GamePlayer.objects.filter(game=game, player__is_bot=False).exclude(id=seat.id)
+    if game.kind == BOTS_KIND and others.exists():
+        return None          # SALA: apagar na hora tiraria a mesa dos outros; encerrar continua valendo
     if game.kind != COUNTED_KIND:
         return DELETE_NOW
-    others = GamePlayer.objects.filter(game=game, player__is_bot=False).exclude(id=seat.id)
     return DELETE_DAY if others.exists() else DELETE_NOW
 
 
@@ -317,7 +324,7 @@ def purge_finished_tests(now=None):
     # Contra a maquina: nao tem "tirada do historico", entao o banco ja separa as vencidas
     # (sem carregar a mesa de cada uma); as sem finished_at valem pela ultima jogada
     cutoff = now - KEEP[SOLO_KIND]
-    for game in Game.objects.filter(kind=SOLO_KIND, status='finished', created_at__lt=cutoff).filter(
+    for game in Game.objects.filter(kind__in=(SOLO_KIND, BOTS_KIND), status='finished', created_at__lt=cutoff).filter(
             Q(finished_at__lt=cutoff) | Q(finished_at__isnull=True)).annotate(
             last_action=Max('actions__timestamp')).only('id', 'finished_at', 'created_at'):
         ended = game.finished_at or game.last_action or game.created_at

@@ -226,7 +226,7 @@ def _host_only(night, player):
 def _close_empty_room(night):
     """Mudar ou cancelar com a sala aberta: so se ninguem chegou nela ainda. A sala vazia some."""
     if night.lobby is not None:
-        if night.lobby.players.filter(reserved=False).exists():
+        if night.lobby.players.filter(reserved=False, player__is_bot=False).exists():
             raise NightError('Já tem gente na sala. Saiam dela antes de mudar a noite.')
         night.lobby.delete()
         night.lobby = None

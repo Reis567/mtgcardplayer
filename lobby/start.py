@@ -100,32 +100,59 @@ def deal(entries, kind='normal', table=None):
 
 def start_game(lobby_id):
     """{'success': True, 'game_id': ...} ou {'success': False, 'error': ...}"""
+    # O servico roda em um processo so: a trava garante um inicio por vez por mesa
+    with _lock_for(lobby_id):
+        result, hands = _start(lobby_id)
+        if hands is not None:          # SALA: o mulligan dos bots, ja com a partida gravada
+            from engine.bot.setup import opening_hands
+            opening_hands(hands)
+    return result
+
+
+def _start(lobby_id):
+    """(resposta de start_game, a partida nova se ela tem bots que ainda vao olhar a mao)"""
+    from lobby import bots
     from lobby.models import Lobby
 
-    # O servico roda em um processo so: a trava garante um inicio por vez por mesa
-    with _lock_for(lobby_id), transaction.atomic():
+    with transaction.atomic():
         lobby = Lobby.objects.filter(id=lobby_id).first()
         if lobby is None:
-            return {'success': False, 'error': 'Essa mesa foi fechada. Volte para a lista e abra outra.'}
+            return {'success': False, 'error': 'Essa mesa foi fechada. Volte para a lista e abra outra.'}, None
 
         # Alguem ja iniciou: todo mundo vai para a mesma partida
         if lobby.game_id:
             if lobby.game.status == 'finished':
-                return {'success': False, 'error': 'A partida dessa mesa já foi encerrada. Abra outra mesa.'}
-            return {'success': True, 'game_id': str(lobby.game_id)}
+                return {'success': False, 'error': 'A partida dessa mesa já foi encerrada. Abra outra mesa.'}, None
+            return {'success': True, 'game_id': str(lobby.game_id)}, None
 
         if lobby.status != 'waiting' or not lobby.can_start():
-            return {'success': False, 'error': 'Nem todos os jogadores estão prontos'}
+            return {'success': False, 'error': 'Nem todos os jogadores estão prontos'}, None
 
         lobby.players.filter(reserved=True).delete()   # NOITE: quem confirmou e nao chegou fica de fora
 
         # Os assentos seguem a ordem de chegada
+        rows = list(lobby.players.select_related('player', 'deck').all())
+        # SALA: bot no meio da turma. A partida contra a maquina ('solo') arruma os bots dela em engine/bot/setup.py
+        mixed = lobby.kind != 'solo' and any(row.player.is_bot for row in rows)
+        if mixed:
+            if all(row.player.is_bot for row in rows):
+                return {'success': False, 'error': 'Falta gente: sozinhos os bots não jogam.'}, None
+            try:
+                bots.draw_decks(rows)
+            except bots.RoomError as problem:
+                return {'success': False, 'error': str(problem)}, None
+            if lobby.kind == 'normal':
+                lobby.kind = 'bots'            # fora do historico (game/history.py); a de teste segue de teste
         entries = []
-        for i, lp in enumerate(lobby.players.select_related('player', 'deck').all()):
+        for i, lp in enumerate(rows):
             lp.seat_position = i
             lp.save()
             entries.append((lp.player, lp.deck))
         game_instance = deal(entries, kind=lobby.kind)
+        if mixed:
+            from engine.bot.setup import bot_table
+            game_instance.table_state = {**game_instance.table_state, 'bot': bot_table(bots.bot_seats(game_instance))}
+            game_instance.save(update_fields=['table_state'])
 
         # Atualizar lobby
         lobby.game = game_instance
@@ -133,4 +160,4 @@ def start_game(lobby_id):
         lobby.started_at = timezone.now()
         lobby.save()
 
-        return {'success': True, 'game_id': str(game_instance.id)}
+        return {'success': True, 'game_id': str(game_instance.id)}, game_instance if mixed else None

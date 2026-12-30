@@ -10,6 +10,7 @@ from django.views import View
 
 from accounts.views import get_current_player, parse_uuid
 from decks.models import Deck
+from . import bots
 from .models import Lobby, LobbyPlayer
 from .start import _lock_for
 
@@ -18,7 +19,7 @@ KEY = 'revanche'      # em Game.table_state da partida que acabou: id da sala
 
 def offered(game):
     """A partida oferece revanche: acabou, e era uma mesa comum de duas pessoas ou mais."""
-    return game.status == 'finished' and game.kind in ('normal', 'test') and not game.is_limited
+    return game.status == 'finished' and game.kind in ('normal', 'test', 'bots') and not game.is_limited
 
 
 def lobby_of(game):
@@ -34,7 +35,7 @@ def state(game):
     if lobby is None:
         return {'lobby': None, 'names': [], 'started': False}
     return {'lobby': str(lobby.id), 'started': bool(lobby.game_id),
-            'names': [seat.player.nickname for seat in lobby.players.select_related('player')]}
+            'names': [seat.player.nickname for seat in lobby.players.filter(player__is_bot=False).select_related('player')]}
 
 
 def free_seat(lobby):
@@ -51,14 +52,18 @@ def join(game, player):
         if lobby is None:
             old = Lobby.objects.filter(game=game).first()
             total = game.players.count()
-            lobby = Lobby.objects.create(name=(old.name if old else f'Mesa de {player.nickname}')[:100], kind=game.kind,
+            lobby = Lobby.objects.create(name=(old.name if old else f'Mesa de {player.nickname}')[:100],
+                                         kind='normal' if game.kind == 'bots' else game.kind,
                                          max_players=max(total, old.max_players if old else 0, 2))
+            for foe in game.players.filter(player__is_bot=True).select_related('player').order_by('seat_position'):
+                deck = Deck.playable().filter(id=foe.deck_id).first()        # SALA: os mesmos bots; sem o deck, sorteado
+                bots.add(lobby, foe.player.bot_level or bots.DEFAULT_LEVEL, deck and deck.id)
             update_table(game.id, lambda table: table.__setitem__(KEY, str(lobby.id)))
         if lobby.players.filter(player=player).exists():
             return lobby, ''
         if lobby.game_id or lobby.status != 'waiting':
             return None, 'A turma já começou a outra partida. Dá para assistir por aqui ou abrir uma mesa nova.'
-        if lobby.player_count() >= lobby.max_players:
+        if not bots.make_room(lobby):
             return None, 'A mesa da revanche encheu. Abra outra ou entre em uma das abertas.'
         used = game.players.filter(player=player).values_list('deck_id', flat=True).first()
         deck = Deck.playable().filter(id=used).first()
