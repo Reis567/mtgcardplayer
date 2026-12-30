@@ -1,0 +1,157 @@
+/* MESA MAIS: painel "Mesa", janelas do exilio, do topo e da votacao, e o que aparece na mesa. Amarelo so no que pede o toque. */
+.mm { position: fixed; inset: 0; z-index: 2580; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .7); }
+.mm-box { box-sizing: border-box; display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: hidden; border: 2px solid #3a3e49; border-radius: 16px; background: #1b1d23; color: #f2f3f5; font-family: var(--font-body, inherit); }
+.mm-box.is-wide { width: min(900px, 100%); }
+.mm-box header { display: flex; align-items: center; gap: 8px; padding: 12px 10px 6px 20px; }
+.mm-box header .mm-x:first-child { margin-left: -12px; }
+.mm-box h3 { flex: 1; min-width: 0; margin: 0; font-size: 1.25rem; line-height: 1.2; }
+.mm-box h4 { margin: 18px 0 8px; font-size: .95rem; color: #f2f3f5; }
+.mm-box h4:first-child { margin-top: 4px; }
+.mm-box button { font: inherit; color: inherit; cursor: pointer; }
+.mm-x { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; }
+.mm-x:hover { background: #2b2e37; }
+.mm-scroll { overflow: auto; padding: 0 20px 18px; }
+.mm-lead { max-width: 68ch; margin: 0 0 14px; color: #c8ccd5; font-size: .95rem; line-height: 1.45; }
+.mm-note { margin: 10px 0 0; color: #b9bdc7; font-size: .9rem; line-height: 1.45; }
+.mm :focus-visible { outline: 3px solid #ffc83d; outline-offset: 2px; }
+.mm-box .icon { flex: none; width: 18px; height: 18px; }
+
+.mm-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 8px; }
+.mm-opts.is-one { grid-template-columns: 1fr; }
+.mm-opt { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 2px solid #3a3e49; border-radius: 12px; background: #24262d; text-align: left; }
+button.mm-opt:hover { border-color: #6b7080; background: #2b2e37; }
+.mm-opt > span { flex: 1; min-width: 0; }
+.mm-opt b, .mm-opt small { display: block; line-height: 1.35; }
+.mm-opt small { margin-top: 2px; color: #b9bdc7; font-size: .84rem; }
+.mm-opt em { flex: none; max-width: 40%; padding: 2px 8px; border-radius: 8px; background: #3a3e49; font-style: normal; font-size: .78rem; font-weight: 700; }
+.mm-opt.is-on { border-color: #ffc83d; }
+.mm-opt.is-on .icon { color: #ffc83d; }
+
+.mm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; margin-bottom: 6px; border-radius: 12px; background: #24262d; }
+.mm-opts > .mm-row { margin: 0; }
+.mm-row.is-on { box-shadow: inset 0 0 0 2px #6b7080; }
+.mm-row > span { flex: 1; min-width: 0; }
+.mm-row b, .mm-row small { display: block; line-height: 1.35; }
+.mm-row small { color: #b9bdc7; font-size: .84rem; }
+.mm-step { display: flex; align-items: center; flex: none; border: 2px solid #3a3e49; border-radius: 12px; background: #1b1d23; }
+.mm-step button { display: grid; place-items: center; width: 44px; height: 42px; border: 0; background: none; border-radius: 10px; }
+.mm-step button:hover:not(:disabled) { background: #2f323b; }
+.mm-step output { min-width: 30px; text-align: center; font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.mm-box button:disabled { opacity: .4; cursor: default; }
+.mm-mini { display: inline-grid; place-items: center; flex: none; min-width: 44px; min-height: 42px; padding: 0 12px; border: 2px solid #3a3e49; border-radius: 12px; background: #1b1d23; font-weight: 700; }
+.mm-big { display: grid; place-items: center; padding: 8px 0 4px; }
+.mm-big .mm-step { transform: scale(1.25); margin: 8px 0; }
+
+.mm-field { display: grid; gap: 7px; margin-bottom: 15px; }
+.mm-field > b { font-size: .92rem; }
+.mm-field > small { color: #b9bdc7; font-size: .84rem; }
+.mm-field > .mm-step { justify-self: start; }
+.mm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mm-box input, .mm-box textarea, .mm-box select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px 12px; border: 2px solid #3a3e49; border-radius: 10px; background: #101114; color: #f2f3f5; font: inherit; font-size: 1rem; }
+.mm-box textarea { min-height: 84px; resize: vertical; line-height: 1.4; }
+.mm-box input::placeholder, .mm-box textarea::placeholder { color: #9ba0ac; }
+.mm-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.mm-seg button, .mm-field > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 0 14px; border: 2px solid #3a3e49; border-radius: 10px; background: #24262d; font-weight: 600; }
+.mm-seg button:hover, .mm-field > button:hover { background: #2f323b; }
+.mm-seg button.is-on { border-color: #f2f3f5; background: #f2f3f5; color: #111216; }
+
+.mm-box footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid #2f323b; }
+.mm-box footer button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 18px; border: 2px solid #3a3e49; border-radius: 12px; background: #24262d; font-weight: 700; }
+.mm-box footer button:hover:not(:disabled) { background: #2f323b; }
+.mm-box .is-main { border-color: #ffc83d !important; background: #ffc83d !important; color: #111216 !important; }
+.mm-box .is-main:hover:not(:disabled) { background: #ffd669 !important; }
+
+.mm-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.mm-card { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; width: 168px; padding: 6px; border: 3px solid transparent; border-radius: 14px; background: none; text-align: center; }
+button.mm-card:hover { background: #2b2e37; }
+.mm-card.is-on { border-color: #ffc83d; background: #2b2e37; }
+.mm-card img, .mm-blank { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 488 / 680; border-radius: 9px; object-fit: cover; }
+.mm-blank { display: grid; align-content: center; gap: 4px; padding: 8px; border: 2px solid #3a3e49; background: #24262d; }
+.mm-card > b { font-size: .86rem; line-height: 1.25; }
+.mm-card small { color: #b9bdc7; font-size: .8rem; }
+.mm-cards.is-small .mm-card { width: 122px; }
+.mm-cards.is-single .mm-card { width: 250px; }
+
+.mm-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 8px; }
+.mm-room { box-sizing: border-box; padding: 12px; border: 2px solid #2f323b; border-radius: 12px; background: #202229; text-align: left; }
+.mm-room b, .mm-room small { display: block; line-height: 1.35; }
+.mm-room small { margin-top: 3px; color: #b9bdc7; font-size: .86rem; }
+.mm-room em { display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 8px; background: #f2f3f5; color: #111216; font-style: normal; font-size: .8rem; font-weight: 800; }
+.mm-room.is-here { border-color: #f2f3f5; background: #2b2e37; }
+.mm-room.is-next { border-color: #ffc83d; }
+.mm-room.is-next em { background: #ffc83d; }
+.mm-room.is-next:hover { background: #2b2e37; }
+.mm-ring { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.mm-ring li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; background: #202229; color: #b9bdc7; font-size: .92rem; line-height: 1.4; }
+.mm-ring li b { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #3a3e49; color: #f2f3f5; }
+.mm-ring li.is-on { background: #2b2e37; color: #f2f3f5; }
+.mm-ring li.is-on b { background: #f2f3f5; color: #111216; }
+.mm-result { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 12px 14px; overflow: hidden; border-radius: 12px; background: #24262d; }
+.mm-result i { position: absolute; inset: 0 auto 0 0; background: #3a3e49; }
+.mm-result span, .mm-result strong { position: relative; }
+.mm-result b, .mm-result small { display: block; line-height: 1.35; }
+.mm-result small { color: #c8ccd5; }
+.mm-result strong { font-size: 1.4rem; }
+.mm-result.is-on { box-shadow: inset 0 0 0 2px #ffc83d; }
+
+/* ---- na mesa: a faixa de avisos, as etiquetas do jogador e das cartas */
+.mm-bar { display: none; }
+.game-container.mm-on { grid-template-rows: auto auto auto minmax(0, 1fr); }
+.game-container.mm-on > .players-grid { grid-row: 4; }
+.game-container.mm-on > .mm-bar { display: flex; align-items: stretch; gap: 6px; min-width: 0; overflow-x: auto; padding: 1px; scrollbar-width: thin; }
+.mm-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; flex: none; max-width: min(460px, 88vw); min-height: 32px; padding: 3px 11px; border: 1px solid #3a3e49; border-radius: 10px; background: #23262d; color: #f2f3f5; font: 600 .84rem/1.2 var(--font-body, inherit); text-align: left; }
+button.mm-chip { cursor: pointer; }
+button.mm-chip:hover { background: #30343d; }
+.mm-chip .icon { flex: none; width: 15px; height: 15px; }
+.mm-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mm-chip small { display: block; color: #c8ccd5; font-size: .76rem; font-weight: 500; }
+.mm-chip img { flex: none; width: 27px; height: 38px; border-radius: 3px; object-fit: cover; }
+.mm-chip.is-on, .mm-chip.is-ready { border-color: #ffc83d; }
+.mm-chip.is-on .icon { color: #ffc83d; }
+.mm-chip.is-notice { padding-right: 3px; border-color: #ffc83d; }
+.mm-chip.is-notice button { display: inline-grid; place-items: center; flex: none; min-width: 32px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.mm-chip.is-notice .is-go { background: #ffc83d; color: #111216; font-weight: 800; }
+.mm-seat { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 4px; min-width: 0; max-height: 78px; margin: 0 2px 5px; overflow-y: auto; }
+.mm-seat:empty { display: none; }
+.mm-seat .mm-chip { min-height: 26px; max-width: 100%; padding: 2px 9px; border-radius: 8px; font-size: .78rem; white-space: nowrap; }
+.mm-seat .mm-chip .icon { width: 13px; height: 13px; }
+.mm-seat .is-away { border-style: dashed; }
+.mm-seat .is-away img { width: 24px; height: 33px; opacity: .55; filter: grayscale(1); }
+.mm-seat .is-away small { font-size: .74rem; }
+.mm-tag { position: absolute; left: 0; right: 0; top: 0; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 18px; padding: 2px 4px; border-radius: 6px 6px 0 0; background: rgba(16, 17, 20, .94); color: #f2f3f5; font: 700 .66rem/1.1 var(--font-body, inherit); pointer-events: none; }
+.mm-tag .icon { flex: none; width: 11px; height: 11px; }
+.mm-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- janela do exilio e do cemiterio */
+#zoneViewerCards .card:has(> .mm-under) { height: auto; aspect-ratio: auto; overflow: visible; }
+#zoneViewerCards .card:has(> .mm-under) > img { height: auto; aspect-ratio: 488 / 680; }
+#zoneViewerCards .mm-under { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0 2px; }
+.mm-under span { flex: 1 0 100%; color: #f2f3f5; font: 700 .76rem/1.25 var(--font-body, inherit); text-align: center; }
+.mm-under button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 6px; border: 1px solid #4a4f5c; border-radius: 8px; background: #2b2e37; color: #f2f3f5; font: 700 .78rem/1 var(--font-body, inherit); cursor: pointer; }
+.mm-under .is-go { border-color: #ffc83d; background: #ffc83d; color: #111216; }
+.mm-under .icon { width: 13px; height: 13px; }
+
+@media (max-width: 640px) {
+    .mm { padding: 6px; }
+    .mm-box, .mm-box.is-wide { width: 100%; max-height: calc(100dvh - 12px); }
+    .mm-box header { padding: 8px 6px 4px 14px; }
+    .mm-box header .mm-x:first-child { margin-left: -8px; }
+    .mm-scroll { padding: 0 12px 14px; }
+    .mm-box footer { padding: 10px 12px 12px; }
+    .mm-box footer button { flex: 1 1 auto; padding: 0 12px; }
+    .mm-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .mm-cards .mm-card, .mm-cards.is-small .mm-card { width: auto; }
+    .mm-cards.is-small { grid-template-columns: repeat(3, 1fr); }
+    .mm-cards.is-single { display: flex; }
+    .mm-bar .mm-chip { min-height: 40px; }
+    .mm-seat { flex-wrap: nowrap; max-height: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    .mm-seat .mm-chip { flex: none; min-height: 34px; }
+}
+
+.mm-box:focus { outline: none; }
+.mm-opts.is-one .mm-opt:not(.is-on) .icon { opacity: .3; }
+/* carta pequena: so o icone; o texto esta na faixa do jogador e no menu da carta */
+.mm-tag { container-type: inline-size; }
+@container (max-width: 84px) { .mm-tag span { display: none; } }
+/* o botao "Mesa" ocupou o lugar do texto da conexao: a bolinha basta enquanto ha conexao */
+@media (max-width: 1560px) { .connection-dot.connected + #connectionText { display: none; } }

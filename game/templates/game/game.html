@@ -2232,6 +2232,7 @@
     <script src="{% asset 'js/portugues.js' %}"></script>
     <link rel="stylesheet" href="{% asset 'css/magica.css' %}">
     <link rel="stylesheet" href="{% asset 'css/hideaway.css' %}">
+    <link rel="stylesheet" href="{% asset 'css/mesa-mais.css' %}">{# MESA MAIS #}
     <link rel="stylesheet" href="{% asset 'css/fim.css' %}">
     <link rel="stylesheet" href="{% asset 'css/campo.css' %}">
     <link rel="stylesheet" href="{% asset 'css/golpe.css' %}">
@@ -2301,6 +2302,7 @@
                 {% if game.treino %}<button onclick="TREINO.open()" id="trainBtn" title="Recomeçar, voltar a um turno ou guardar esta mesa">{% icon 'target' %}<span>Treino</span></button>{% endif %}
                 <button onclick="drawCard()" title="Comprar carta (D)">{% icon 'cards' %}<span>Comprar</span></button>
                 <button onclick="nextTurn()" class="primary" title="Passar o turno (P)">{% icon 'skip-forward' %}<span>Passar turno</span></button>
+                <button onclick="MM.panel()" id="mesaBtn" title="Mesa: turnos extras, emblemas, masmorra, votação, topo da biblioteca">{% icon 'table' %}<span>Mesa</span></button>
                 <button class="hd-icon" id="undoBtn" onclick="undoLast()" title="Desfazer a última jogada (Ctrl+Z)" disabled>{% icon 'arrow-counter-clockwise' %}</button>
                 <span class="hd-sep"></span>
                 {% if not game.is_limited %}<button class="hd-icon" onclick="showStartSelection()" title="Sortear quem começa">{% icon 'target' %}</button>{% endif %}
@@ -3157,7 +3159,7 @@
         const NO_ACK_ACTIONS = new Set(['create_arrows', 'remove_arrow', 'remove_arrows', 'clear_arrows',
                                         'sync_stacks', 'send_emote', 'presence', 'get_state', 'chat']);
         // Olhar cartas so vale na hora: nao e repetido depois de uma queda
-        const NO_RESEND_ACTIONS = new Set(['scry', 'look_top', 'view_library', 'hideaway_look', 'hideaway_peek']);
+        const NO_RESEND_ACTIONS = new Set(['scry', 'look_top', 'view_library', 'hideaway_look', 'hideaway_peek', 'masmorra']);
         const RESEND_MAX_AGE = 30000;
         const RESEND_MAX_TRIES = 2;
 
@@ -6615,6 +6617,7 @@
                 { label: 'Triturar várias (mill)...', action: "promptMill(); hideContextMenu();" },
                 { label: 'Manifestar o topo (virada para baixo)', icon: 'eye-slash', action: "sendAction('move_card', {object_id: 'library_top', zone: 'battlefield', row: 'creatures', face_down: true}); hideContextMenu();" },
                 { divider: true },
+                ...MM.libraryItems(),   // MESA MAIS
                 { label: 'Ver toda biblioteca', action: "sendAction('view_library'); hideContextMenu();" },
                 { label: 'Embaralhar', action: "sendAction('shuffle_library'); animateShuffle(); hideContextMenu();" },
                 // depois da primeira rodada nao ha mao inicial para trocar
@@ -6834,6 +6837,7 @@
                 { divider: true },
                 { label: 'Descartar', action: `moveCard('${card.id}', 'graveyard'); hideContextMenu();` },
                 { label: 'Exilar', action: `moveCard('${card.id}', 'exile'); hideContextMenu();` },
+                ...MM.handItems(card),   // MESA MAIS
                 { divider: true },
                 { label: 'Revelar para todos', action: `sendAction('reveal_card', {object_id: '${card.id}'}); hideContextMenu();` },
                 ...(window.Pastas ? Pastas.menuItem(card.card_id) : []),   // PASTAS
@@ -6877,6 +6881,7 @@
             items.push({ label: 'Criar várias cópias...', icon: 'copy', action: `promptCopies('${card.id}'); hideContextMenu();` });
             // Fichas que o texto da carta manda criar
             tokenMenuItems(card).forEach(item => items.push(item));
+            items.push(...MM.fieldItems(card, isMe, isMultiSelect));   // MESA MAIS
 
             if (isMe) {
                 items.push({ divider: true });
@@ -7026,6 +7031,7 @@
                 { label: 'Enviar para Cemitério', action: `moveCard('${cardId}', 'graveyard'); hideContextMenu();` },
                 { label: 'Exilar', action: `moveCard('${cardId}', 'exile'); hideContextMenu();` },
                 { label: 'Colocar na biblioteca', submenu: true, icon: 'stack', action: `showToLibraryMenu(event, '${cardId}');` },
+                ...MM.commandItems(),   // MESA MAIS
                 ...tokenMenuItems(findCardById(cardId) || {}),
             ]);
         }
@@ -7596,7 +7602,7 @@
             const isMultiSelect = zoneViewerSelection.has(cardId) && zoneViewerSelection.size > 1;
             const countLabel = isMultiSelect ? ` (${zoneViewerSelection.size})` : '';
 
-            const items = [];
+            const items = isMultiSelect ? [] : MM.zoneItems(cardId, zoneName);   // MESA MAIS
 
             if (zoneName === 'graveyard') {
                 if (isMultiSelect) {
@@ -12570,6 +12576,7 @@
                 ['cards', 'Comprar carta', 'drawCard()'],
                 ['arrow-counter-clockwise', 'Desfazer', 'undoLast()', 'undo'],
                 ['arrows-clockwise', 'Desvirar tudo', 'untapAll()'],
+                ['table', 'Mais da mesa', 'MM.panel()'],   // MESA MAIS
                 ['sparkle', 'Criar ficha', 'openTokenModal()'],
                 ['dice-five', 'Dados', 'openDiceModal()'],
                 ['smiley', 'Reações', 'toggleEmoteBar()'],
@@ -13889,6 +13896,8 @@
     <script src="{% asset 'js/magica.js' %}"></script>
     {# HIDEAWAY: escolher, ver e jogar a carta escondida #}
     <script src="{% asset 'js/hideaway.js' %}"></script>
+    {# MESA MAIS: turnos, exilio e tempo, topo da biblioteca, emblemas, masmorra, votacao #}
+    <script src="{% asset 'js/mesa-mais.js' %}"></script>
     {# BOT-TELA: o que a tela do bot precisa saber da partida: o tipo e o deck de quem joga (para o "Trocar oponentes") #}
     <script>window.BOT_TELA = { kind: '{{ game.kind|escapejs }}', deck: '{{ game_player.deck_id|default:""|escapejs }}' };</script>
     {# BOT-TELA: tela da partida contra a maquina; usa as funcoes dos scripts acima, por isso vem por ultimo #}
