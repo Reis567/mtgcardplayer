@@ -1,0 +1,32 @@
+/* DUELO: o combate entre pessoas. O painel e o do combate com o bot (bot.css); aqui so o que e novo. */
+.du-whos { display: flex; flex-wrap: wrap; gap: 6px; }
+.du-who { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; font-size: .78rem; font-weight: 700; color: var(--bone-2); background: #101114; border: 2px solid #050506; border-radius: 9px; }
+.du-who .icon { width: 13px; height: 13px; color: var(--bone-3); }
+.du-who.is-ok { color: var(--bone); }
+.du-who.is-ok .icon { color: var(--g); }
+.du-rows .bt-res-row { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); }
+.du-rows .bt-res-unit { gap: 6px; }
+.du-rows .bt-res-unit > span:not(.bt-pic) { flex: 1; }
+.du-rows .bt-res-unit b { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.bt-panel.is-deal .bt-body > * + *, .bt-panel.is-block .bt-body > .bt-fine + .bt-atks { margin-top: 9px; }
+.du-edit { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.du-edit > b { font-size: .78rem; }
+.bt-btn.du-wait { gap: 7px; }
+.bt-btn.du-wait .bt-live-tx { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
+.bt-btn.du-wait .bt-live-tx small { font-weight: 600; color: var(--bone-3); }
+
+/* a preferencia de combate, nos paineis e em "Jogadas" */
+.du-way > small { flex: 1 0 100%; color: var(--bone-3); font-size: .74rem; }
+.bt-body .du-way { padding: 9px 0 0; border-bottom: 0; border-top: 1px solid rgba(255, 255, 255, .08); font-size: .78rem; }
+.bt-body .du-way > span { flex: 1 0 100%; }
+
+/* o que cada criatura ataca (planeswalker do bot) */
+.du-aim { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 7px; font-size: .76rem; color: var(--bone-2); }
+.du-aim button { min-height: 30px; padding: 0 10px; font: inherit; font-weight: 700; color: var(--bone); background: transparent; border: 1.5px solid rgba(255, 255, 255, .18); border-radius: 8px; cursor: pointer; }
+.du-aim button.is-on { color: #111216; background: var(--w); border-color: var(--w); }
+body.tq .du-aim button { min-height: 40px; }
+
+/* a marca de incitada na carta */
+.card .du-goad { position: absolute; left: 3px; right: 3px; bottom: 24%; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 2px 3px; font-size: .54rem; font-weight: 800; line-height: 1.25; color: #111216; background: var(--w); border-radius: 5px; box-shadow: 0 2px 6px rgba(0, 0, 0, .6); }
+.card .du-goad .icon { flex: none; width: 9px; height: 9px; }
+.card .du-goad span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
