@@ -10,10 +10,10 @@ from cards.models import Card
 
 from . import comparar
 from . import numbers as N
-from . import pares
+from . import parada, pares
 from .lists import changes, trust
 from .models import Experiment, ExperimentGame, Job
-from .planos import SEATS
+from .planos import SEATS, plan_for
 
 EARLY = 15              # com menos partidas decididas que isto, a pagina so diz que e cedo
 SCREW_TURN, SCREW_LANDS = 4, 2
@@ -53,7 +53,7 @@ def columns(counter, first, last):
 def build(experiment):
     """Tudo o que a pagina mostra. Guardado por (experiencia, partidas, situacao): so muda quando muda."""
     count = experiment.games.count()
-    key = (experiment.pk, count, experiment.status, experiment.games_total)
+    key = (experiment.pk, count, experiment.status, experiment.games_total, bool(experiment.plan.get('all')))
     if key in _cache:
         return _cache[key]
     made = _build(experiment) if experiment.kind == Experiment.MATCH else comparar.build(experiment)
@@ -74,9 +74,13 @@ def _build(experiment):
     entry = experiment.lists['deck']
     # A cada "mais partidas" a conclusao usa o degrau ja reservado para ela (pares.LADDER); o primeiro e o de sempre
     share = [alpha for _, alpha in pares.LADDER[2:]][experiment.plan.get('extended', 0)] / 0.05
+    plan = plan_for(experiment, comparar.outcome_rows(games))
+    mark = plan.marks()[0] if plan.ruled else None
+    if mark:                    # a regra que para sozinha: o rigor e o da ultima conferida (parada.py)
+        share = mark['alpha'] / 0.05
     overall = band(len(wins), len(decided), 1 / share)
     overall['early'] = len(decided) < EARLY
-    overall['verdict'] = N.verdict(overall['low'], overall['high'], base) if final and len(decided) >= EARLY else ''
+    overall['verdict'] = mark['verdict'] if mark else N.verdict(overall['low'], overall['high'], base) if final and len(decided) >= EARLY else ''
     ids = {int(pk) for game in games for pk in game.data.get('cards', ())}
     cards = {card.pk: card for card in Card.objects.filter(pk__in=ids).only('id', 'name', 'type_line', 'image_small', 'image_normal')}
     bots = [entry['bot']] + [foe['bot'] for foe in experiment.lists['opponents']]
@@ -86,7 +90,8 @@ def _build(experiment):
         'base': base, 'base_text': pct(base), 'base_css': css(base), 'overall': overall,
         'early': len(decided) < EARLY, 'early_limit': EARLY,
         'many_undecided': len(games) >= 10 and (len(games) - len(decided)) / len(games) > 0.2,
-        'foes': _foes(experiment, decided, base, final and len(decided) >= EARLY),
+        'stop': stopped(experiment, plan, games), 'next': mark['next'] if mark and not final else None, 'ruled': bool(mark),
+        'foes': _foes(experiment, decided, base, final and len(decided) >= EARLY, share),
         'turns': _turns(wins, losses), 'how': _how(experiment, wins, losses),
         'opening': _opening(games), 'mana': _mana(games), 'commander': _commander(games),
         'cards': _cards(decided, cards, entry['bot'], final), 'stuck': _stuck(games, cards, entry['bot'], final),
@@ -99,6 +104,19 @@ def _build(experiment):
     return out
 
 
+def stopped(experiment, plan, games):
+    """Parou sozinho antes do maximo? {'why': 'certo'|'longe', 'done', 'total', 'saved', 'time'} ou None."""
+    if experiment.status != Experiment.DONE or plan.whole or not plan.ruled and not plan.compares:
+        return None
+    if plan_for(experiment, comparar.outcome_rows(games), whole=True).next() is None:
+        return None
+    marks, done = plan.marks(), len(games)
+    saved = max(0, experiment.games_total - done)
+    timed = sum(game.seconds for game in games) / done if done else 0
+    return {'why': 'certo' if any(mark['verdict'] for mark in marks) else 'longe', 'done': done, 'total': experiment.games_total, 'saved': saved,
+            'time': spell(saved * timed / 60) if saved * timed >= 120 else ''}
+
+
 def _stories(experiment, games):
     """As partidas guardadas para rever, das mais curtas para as mais longas em cada lado."""
     foes = experiment.lists['opponents']
@@ -107,12 +125,12 @@ def _stories(experiment, games):
              'result': '%s no turno %s' % (game.get_result_display(), game.data.get('turn'))} for game in kept]
 
 
-def _foes(experiment, decided, base, final):
+def _foes(experiment, decided, base, final, share=1):
     foes = experiment.lists['opponents']
     rows = []
     for index, foe in enumerate(foes):
         met = [game for game in decided if index in game.data.get('foes', ())]
-        row = band(sum(1 for game in met if game.result == ExperimentGame.WIN), len(met), looks=len(foes))
+        row = band(sum(1 for game in met if game.result == ExperimentGame.WIN), len(met), looks=len(foes) / min(1, share))
         row.update(name=foe['name'], owner=foe['owner'], commander=foe['commander_name'], weak=trust(foe['bot']) == 'low',
                    verdict=N.verdict(row['low'], row['high'], base) if final else '')
         rows.append(row)
@@ -295,9 +313,11 @@ def spell(minutes):
 def progress(experiment):
     """Andamento: barra, tempo que falta e recado da fila."""
     from . import jobs
+    ruled, every = experiment.plan.get('rule') == parada.RULE, bool(experiment.plan.get('all'))
     done = experiment.games.count()
     total = max(experiment.games_total, done if experiment.is_open else 0)
-    out = {'done': done, 'total': total, 'width': css(min(1, done / total)), 'eta': '', 'waiting': '', 'idle': False}
+    out = {'most': not every and (ruled or experiment.kind not in ('match', 'matrix', 'versions')),
+           'stoppable': experiment.is_open and ruled and not every and not experiment.plan.get('extended'), 'done': done, 'total': total, 'width': css(min(1, done / total)), 'eta': '', 'waiting': '', 'idle': False}
     if not experiment.is_open:
         return out
     if not jobs.worker_alive():

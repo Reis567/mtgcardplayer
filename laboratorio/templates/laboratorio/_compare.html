@@ -5,7 +5,7 @@
     {% if r.played %}
     <div class="lb-say is-{{ r.say.kind }}" id="labSay">{% if r.say.kind == 'good' %}{% icon 'check-circle' %}{% elif r.say.kind == 'bad' %}{% icon 'x-circle' %}{% elif r.say.kind == 'wait' %}{% icon 'hourglass' %}{% else %}{% icon 'equals' %}{% endif %}<p>{{ r.say.text }}</p></div>
     {% endif %}
-    {% if r.stopped_early %}<p class="lb-note">Parou antes do máximo porque já dava para concluir: {{ r.played }} de {{ x.games_total }} partidas.</p>{% endif %}
+    {% include 'laboratorio/_parou.html' %}
     {% if r.broken %}<p class="lb-note">{{ r.broken }} partida{{ r.broken|pluralize }} não chegou ao fim (tempo ou erro) e ficou fora da conta.</p>{% endif %}
 </section>
 

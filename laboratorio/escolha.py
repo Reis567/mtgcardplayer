@@ -94,7 +94,7 @@ def names_for(decks):
     return out
 
 
-def create(player, decks, how, against, level, size, usable):
+def create(player, decks, how, against, level, size, usable, every=False):
     """decks: 2 a 4, o primeiro e a referencia. how: HOWS. against: 'grupo' | 'loja'. size: 0, 1 ou 2 (rapido, normal, caprichado)."""
     if not 2 <= len(decks) <= MOST:
         raise service.LabError('Escolha de 2 a %d decks para comparar.' % MOST)
@@ -103,15 +103,15 @@ def create(player, decks, how, against, level, size, usable):
     names = names_for(decks)
     if how == 'duplas':
         if len(decks) == 2:
-            return service.create(player, decks[0], decks[1:], 'duel', level, service.SIZES[size])
-        return service.create_matrix(player, decks, level, service.ROUNDS[size])
+            return service.create(player, decks[0], decks[1:], 'duel', level, service.SIZES[size], every=every)
+        return service.create_matrix(player, decks, level, service.ROUNDS[size], every)
     versions = [(deck, names[deck.pk]) for deck in decks]
     if how == 'mesa':
-        return service.create_rounds(player, versions, level, service.TABLES[size], None)
+        return service.create_rounds(player, versions, level, service.TABLES[size], None, every)
     foes = rivals(decks, against, usable)
     if not foes:
         raise service.LabError('Não sobrou deck no grupo para enfrentar. Escolha os de loja como adversários.')
-    return service.create_rounds(player, versions, level, EQUAL[size], foes)
+    return service.create_rounds(player, versions, level, EQUAL[size], foes, every)
 
 
 def rivals(decks, against, usable):

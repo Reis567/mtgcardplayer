@@ -44,7 +44,8 @@
                         <label><input type="radio" name="size" value="0" checked><span>Rápido</span></label>
                         <label><input type="radio" name="size" value="1"><span>Normal</span></label>
                         <label><input type="radio" name="size" value="2"><span>Caprichado</span></label>
-                    </div></div>
+                    </div>
+                    <label class="lb-every"><input type="checkbox" name="every" value="1"{% if every %} checked{% endif %}><span>Jogar todas<small>Sem marcar, o teste para sozinho quando o resultado já está claro.</small></span></label></div>
             </div>
             <details class="lb-fine"><summary>{% icon 'caret-down' %} Nível dos bots</summary>
                 <div class="seg" role="radiogroup" aria-label="Nível dos bots">{% for key, name, note in levels %}<label title="{{ note }}"><input type="radio" name="level" value="{{ key }}"{% if key == level %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></details>

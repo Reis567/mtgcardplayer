@@ -195,6 +195,7 @@ def results_of(test):
     """O placar de cada lista de uma troca contra a de agora. Entre duas versoes vale nos dois sentidos: nao se sabe qual a pessoa chama de nova."""
     from cards.models import Card
     from .planos import plan_for
+    from .trabalhos import played
     slots = [pk for pk, quantity in test.lists['deck']['cards'] for _ in range(quantity)]
     results, out, verdicts = {}, [], None
     for arm, block, result in test.games.values_list('arm', 'block', 'result'):
@@ -202,9 +203,11 @@ def results_of(test):
     for number, arm in enumerate(test.plan.get('arms') or ()):
         swap = {int(place): card for place, card in (arm.get('swap') or {}).items() if card}
         both = [row for row in results.values() if 0 in row and number in row]
-        if not number or not swap or len(both) < TRIED:
+        if not number or not swap:
             continue
-        verdicts = verdicts or plan_for(test).verdicts()
+        verdicts = verdicts or plan_for(test, played(test)).verdicts()
+        if len(both) < TRIED and not verdicts[number]['verdict'] and not verdicts[number].get('far'):      # poucas mesas, e nao foi o teste que parou sozinho
+            continue
         before, after = [sum(row[side] == ExperimentGame.WIN for row in both) for side in (0, number)]
         verdict = verdicts[number]['verdict']
         names = dict(Card.objects.filter(pk__in=set(swap.values()) | {slots[place] for place in swap}).values_list('pk', 'name'))

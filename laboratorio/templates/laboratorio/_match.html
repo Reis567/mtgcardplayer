@@ -2,21 +2,22 @@
 <section class="panel lb-head" id="labStatus">
     {% include 'laboratorio/_status.html' %}
 
+    {% include 'laboratorio/_parou.html' %}
     {% if r.decided %}
     <div class="lb-hero">
         {% if r.early %}<div><div class="lb-hero-number is-early">{{ r.overall.wins }} de {{ r.overall.games }}</div><span class="muted small">vitória{{ r.overall.games|pluralize }}{% if x.is_open %} até agora{% endif %}</span></div>{% else %}<div><div class="lb-hero-number">{{ r.overall.rate_text }}</div><span class="muted small">{{ r.overall.wins }} vitórias em {{ r.overall.games }} partidas</span></div>{% endif %}
         <div>
             <p class="lb-hero-say">
             {% if r.early and r.final %}É pouco para concluir: com {{ r.decided }} partida{{ r.decided|pluralize }} com vencedor o resultado muda muito por sorte. Peça mais partidas.
-            {% elif r.early %}Ainda é cedo: com {{ r.decided }} partida{{ r.decided|pluralize }} o resultado muda muito por sorte.{% if x.is_open %} A página começa a dizer algo a partir de {{ r.early_limit }}.{% endif %}
-            {% elif not r.final %}Resultado parcial. A conclusão sai quando todas as partidas terminarem.
+            {% elif r.early %}Ainda é cedo: com {{ r.decided }} partida{{ r.decided|pluralize }} o resultado muda muito por sorte.{% if x.is_open %}{% if r.next %} O placar é conferido com {{ r.next }} partidas.{% else %} A página começa a dizer algo a partir de {{ r.early_limit }}.{% endif %}{% endif %}
+            {% elif not r.final and not r.overall.verdict %}{% if r.ruled %}Por enquanto a diferença para {{ r.base_text }} ainda cabe na sorte.{% if r.next %} O placar é conferido de novo com {{ r.next }} partidas.{% endif %}{% else %}Resultado parcial. A conclusão sai quando todas as partidas terminarem.{% endif %}
             {% elif r.overall.verdict == 'above' %}Nas mãos dos bots, este deck {% if r.duel %}ganha mais do que perde contra estes adversários{% else %}ganha mais mesas do que o esperado contra estes adversários{% endif %}.
             {% elif r.overall.verdict == 'below' %}Nas mãos dos bots, este deck {% if r.duel %}perde mais do que ganha contra estes adversários{% else %}ganha menos mesas do que o esperado contra estes adversários{% endif %}.
             {% else %}Não dá para dizer se ele leva vantagem ou desvantagem: a diferença para {{ r.base_text }} ainda cabe na sorte.{% endif %}
             </p>
             <div style="margin-top: 14px">{% include 'laboratorio/_band.html' with b=r.overall base=r.base_css %}</div>
             <div class="lb-scale"><span>0%</span><span>50%</span><span>100%</span></div>
-            <p class="lb-note">A chance real deve estar entre <b>{{ r.overall.low_text }}</b> e <b>{{ r.overall.high_text }}</b> (faixa de 95%). O tracejado marca {{ r.base_text }}, o que se espera de um deck {% if r.duel %}igual ao adversário{% else %}igual aos outros da mesa{% endif %}.</p>
+            <p class="lb-note">A chance real deve estar entre <b>{{ r.overall.low_text }}</b> e <b>{{ r.overall.high_text }}</b>{% if not r.ruled %} (faixa de 95%){% endif %}. O tracejado marca {{ r.base_text }}, o que se espera de um deck {% if r.duel %}igual ao adversário{% else %}igual aos outros da mesa{% endif %}.</p>
         </div>
     </div>
     {% elif p.done %}<p class="lb-hero-say">Nenhuma partida teve vencedor{% if x.is_open %} até agora{% endif %}.</p>{% endif %}
@@ -129,7 +130,7 @@
 <section class="panel lb-card" style="margin-top: 18px" id="labCards">
     <h3>Cartas que mais mudaram o resultado</h3>
     <p class="lb-note">Compara as partidas em que a carta veio com as partidas em que ela não veio. Partidas de duração parecida são comparadas entre si, porque partida longa mostra mais cartas. Terrenos ficam no quadro de terrenos.</p>
-    {% if not r.final %}<p class="lb-hero-say">A lista sai quando todas as partidas terminarem.</p>
+    {% if not r.final %}<p class="lb-hero-say">A lista sai quando o teste terminar.</p>
     {% elif r.cards.helped or r.cards.hurt %}
     <div class="lb-legend"><span><i class="lb-key-dot"></i> Vitórias quando veio</span><span><i class="lb-key-dot is-off"></i> Quando não veio</span></div>
     {% for row in r.cards.helped %}{% include 'laboratorio/_card.html' with word='Ajudou' %}{% endfor %}

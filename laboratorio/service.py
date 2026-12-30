@@ -8,7 +8,7 @@ from django.utils import timezone
 from cards.models import Card
 from engine.bot import LEVELS
 
-from . import jobs, pares
+from . import jobs, parada, pares
 from .lists import group_of, how_bot, snapshot, usable_decks
 from .models import Experiment, ExperimentGame, Job
 from .planos import FINAL_BLOCKS, SEATS, slots
@@ -44,14 +44,14 @@ class LabError(Exception):
 
 
 # ---------------------------------------------------------------- Confronto e Todos contra todos
-def create(player, deck, opponents, mode, level, games, first='any'):
+def create(player, deck, opponents, mode, level, games, first='any', every=False):
     """Confronto: o deck contra os escolhidos, com as listas de agora."""
     if games not in SIZES:
         raise LabError('Escolha uma das opções da tela.')
-    return _start(player, deck, _lists(deck, opponents, mode), 'match', {}, mode, level, first, games)
+    return _start(player, deck, _lists(deck, opponents, mode), 'match', {}, mode, level, first, games, every=every)
 
 
-def create_matrix(player, decks, level, rounds):
+def create_matrix(player, decks, level, rounds, every=False):
     """Todos contra todos, sempre um contra um: cada dupla joga `rounds` partidas, metade comecando."""
     decks = list({deck.pk: deck for deck in decks}.values())
     if not 3 <= len(decks) <= MAX_MATRIX:
@@ -61,7 +61,7 @@ def create_matrix(player, decks, level, rounds):
     listed = [snapshot(deck) for deck in decks]
     lists = {'deck': listed[0], 'opponents': [], 'decks': listed}
     return _start(player, None, lists, 'matrix', {}, Experiment.DUEL, level, 'any', rounds * math.comb(len(decks), 2),
-                  name='Todos contra todos: %d decks' % len(decks))
+                  name='Todos contra todos: %d decks' % len(decks), every=every)
 
 
 def _lists(deck, opponents, mode):
@@ -134,7 +134,7 @@ def _names(cards, pks, most=2):
     return ' + '.join(names[:most]) + (' e mais %d' % (len(names) - most) if len(names) > most else '')
 
 
-def create_swap(player, deck, opponents, mode, level, first, blocks, out, options):
+def create_swap(player, deck, opponents, mode, level, first, blocks, out, options, every=False):
     """Troca. out: cartas que saem; options: ate 4 listas do que entra no lugar. Lista vazia = jogar sem elas."""
     lists = _lists(deck, opponents, mode)
     cards = Cards(deck, lists['deck'])
@@ -159,7 +159,7 @@ def create_swap(player, deck, opponents, mode, level, first, blocks, out, option
     plan = {'arms': arms, 'cards': cards.note(out, *options), 'out': out, 'options': options}
     name = '%s: %s' % (_names(cards, out), 'com e sem' if options == [[]] else 'troca por ' + arms[1]['name'] if len(arms) == 2
                        else '%d opções no lugar' % len(options))
-    return _compare(player, deck, lists, 'swap', plan, mode, level, first, blocks, name)
+    return _compare(player, deck, lists, 'swap', plan, mode, level, first, blocks, name, every)
 
 
 def difference(now, before, close={}):
@@ -195,7 +195,7 @@ def difference(now, before, close={}):
     return places
 
 
-def create_version(player, deck, before, opponents, mode, level, first, blocks, before_name='versão antiga'):
+def create_version(player, deck, before, opponents, mode, level, first, blocks, before_name='versão antiga', every=False):
     """Troca entre duas listas inteiras do mesmo comandante: `before` (lista guardada) contra a de agora.
 
     A lista de agora e o braco 0; assim "acima" quer dizer que a OUTRA e melhor, como em toda troca."""
@@ -210,7 +210,7 @@ def create_version(player, deck, before, opponents, mode, level, first, blocks, 
     out = [slots(now)[slot] for slot in places]
     plan = {'arms': [{'name': 'Lista de agora', 'swap': {}}, {'name': before_name[:60], 'swap': {str(slot): card for slot, card in places.items()}}],
             'cards': cards.note(out, left), 'out': out, 'options': [left], 'version': True}
-    return _compare(player, deck, lists, 'swap', plan, mode, level, first, blocks, 'Agora contra %s' % before_name[:60])
+    return _compare(player, deck, lists, 'swap', plan, mode, level, first, blocks, 'Agora contra %s' % before_name[:60], every)
 
 
 def before_of(experiment):
@@ -284,7 +284,7 @@ def create_packs(player, deck, packs, level, games, opponents):
     return _compare(player, deck, lists, 'swap', plan, mode, level, 'any', games, 'O que melhora este deck: %s' % ', '.join(name.lower() for name, _ in packs))
 
 
-def create_rounds(player, versions, level, games, opponents=None):
+def create_rounds(player, versions, level, games, opponents=None, every=False):
     """As rodadas da Oficina no mesmo teste. versions: [(deck, nome)], o original primeiro.
 
     Com adversarios, cada lista joga as mesmas mesas contra eles; sem, todas sentam na mesma mesa."""
@@ -297,7 +297,7 @@ def create_rounds(player, versions, level, games, opponents=None):
         if opponents is not None and entry['commander_name'] != entries[0]['commander_name']:      # outra impressao do mesmo comandante serve
             raise LabError('Os decks têm comandantes diferentes. Para isso, ponha todos na mesma mesa.')
     if opponents is None:
-        return create_versions(player, base, entries, level, games, title, known)
+        return create_versions(player, base, entries, level, games, title, known, every)
     mode = {3: Experiment.TRIO}.get(len(opponents) + 1, Experiment.TABLE if len(opponents) >= 3 else Experiment.DUEL)
     lists = _lists(base, opponents, mode)
     arms, sides, close, seen = [{'name': versions[0][1], 'swap': {}}], [], {}, set(slots(entries[0]))
@@ -313,10 +313,10 @@ def create_rounds(player, versions, level, games, opponents=None):
     cards = Cards(base, entries[0])
     cards.known.update(Card.objects.in_bulk({card for option in options for card in option}))
     plan = {'arms': arms, 'cards': cards.note(gone, *options), 'out': gone, 'options': options, 'rounds': known, 'sides': sides}
-    return _compare(player, base, lists, 'swap', plan, mode, level, 'any', games, title)
+    return _compare(player, base, lists, 'swap', plan, mode, level, 'any', games, title, every)
 
 
-def create_versions(player, deck, versions, level, games, title, rounds=None):
+def create_versions(player, deck, versions, level, games, title, rounds=None, every=False):
     """Mesao: de 2 a 4 listas do mesmo dono na mesma mesa. versions: listas guardadas, a primeira e a referencia."""
     if not 2 <= len(versions) <= 4:
         raise LabError('O mesão precisa de 2 a 4 listas.')
@@ -324,7 +324,7 @@ def create_versions(player, deck, versions, level, games, title, rounds=None):
         raise LabError('Escolha uma das opções da tela.')
     mode = {seats: name for name, seats in SEATS.items()}[len(versions)]
     lists = {'deck': versions[0], 'opponents': versions[1:], 'versions': versions}
-    return _start(player, deck, lists, 'versions', {'names': [entry['name'] for entry in versions], **({'rounds': rounds} if rounds else {})}, mode, level, 'any', games, name=title)
+    return _start(player, deck, lists, 'versions', {'names': [entry['name'] for entry in versions], **({'rounds': rounds} if rounds else {})}, mode, level, 'any', games, name=title, every=every)
 
 
 def variants(experiment):
@@ -345,7 +345,7 @@ def variants(experiment):
     return []
 
 
-def create_pair(player, deck, opponents, mode, level, first, blocks, pair, out=()):
+def create_pair(player, deck, opponents, mode, level, first, blocks, pair, out=(), every=False):
     """Dupla: rendem mais juntas? As que ja estao no deck saem para dar lugar a nada; a que nao esta entra no lugar de uma de `out`."""
     lists = _lists(deck, opponents, mode)
     cards = Cards(deck, lists['deck'])
@@ -375,10 +375,10 @@ def create_pair(player, deck, opponents, mode, level, first, blocks, pair, out=(
     labels = ['Nenhuma das duas', 'Só ' + names[0], 'Só ' + names[1], 'As duas juntas']
     arms = [{'name': label, 'swap': {str(spots[0]): one, str(spots[1]): two}} for label, (one, two) in zip(labels, choices)]
     plan = {'arms': arms, 'spots': spots, 'pair': pair, 'rest': rest, 'cards': cards.note(pair, out)}
-    return _compare(player, deck, lists, 'pair', plan, mode, level, first, blocks, 'Dupla: %s e %s' % tuple(names))
+    return _compare(player, deck, lists, 'pair', plan, mode, level, first, blocks, 'Dupla: %s e %s' % tuple(names), every)
 
 
-def create_amount(player, deck, opponents, mode, level, first, blocks, what, spread):
+def create_amount(player, deck, opponents, mode, level, first, blocks, what, spread, every=False):
     """Quantidade: menos e mais de um grupo, sorteando a cada partida quais cartas saem e entram."""
     if what not in GROUPS or spread not in SPREADS:
         raise LabError('Escolha uma das opções da tela.')
@@ -410,10 +410,10 @@ def create_amount(player, deck, opponents, mode, level, first, blocks, what, spr
         raise LabError('Este deck tem poucas cartas desse tipo para variar a quantidade (%d).' % now)
     arms = [{'name': '%d' % (now + step) + ('' if step else ' (agora)'), 'swap': {}} for step in steps]
     plan = {'arms': arms, 'what': what, 'now': now, 'steps': steps, 'group': group, 'rest': rest, 'more': more, 'less': less, 'cards': {}}
-    return _compare(player, deck, lists, 'amount', plan, mode, level, first, blocks, 'Quantidade: %s' % GROUPS[what][0].split(' (')[0].lower())
+    return _compare(player, deck, lists, 'amount', plan, mode, level, first, blocks, 'Quantidade: %s' % GROUPS[what][0].split(' (')[0].lower(), every)
 
 
-def create_combo(player, deck, opponents, mode, level, first, screen, out, into):
+def create_combo(player, deck, opponents, mode, level, first, screen, out, into, every=False):
     """Combinacoes: quais `len(out)` ficam, entre as que podem sair e as candidatas a entrar."""
     if screen not in SCREENS:
         raise LabError('Escolha uma das opções da tela.')
@@ -429,21 +429,21 @@ def create_combo(player, deck, opponents, mode, level, first, screen, out, into)
     plan = {'pool': out + into, 'spots': spots, 'screen': screen, 'cards': cards.note(out, into)}
     name = 'Combinações: %d que podem sair, %d que podem entrar' % (len(out), len(into))
     return _start(player, deck, lists, 'combo', {**plan, 'blocks': SCREENS[screen]}, mode, level, first,
-                  screen + len(out) + len(into) + 2 * SCREENS[screen], name=name)
+                  screen + len(out) + len(into) + 2 * SCREENS[screen], name=name, every=every)
 
 
-def _compare(player, deck, lists, kind, plan, mode, level, first, blocks, name):
+def _compare(player, deck, lists, kind, plan, mode, level, first, blocks, name, every=False):
     if blocks not in BLOCKS[kind] and not (kind == 'swap' and blocks == QUICK and (plan.get('rounds') or plan.get('packs'))):
         raise LabError('Escolha uma das opções da tela.')
-    return _start(player, deck, lists, kind, {**plan, 'blocks': blocks}, mode, level, first, blocks * len(plan['arms']), name=name)
+    return _start(player, deck, lists, kind, {**plan, 'blocks': blocks}, mode, level, first, blocks * len(plan['arms']), name=name, every=every)
 
 
 # ---------------------------------------------------------------- a fila
-def _start(player, deck, lists, kind, plan, mode, level, first, games, name=''):
+def _start(player, deck, lists, kind, plan, mode, level, first, games, name='', every=False):
+    """every: jogar todas, em vez de parar sozinho quando ja da para responder (parada.py)."""
     if mode not in dict(Experiment.MODES) or level not in LEVELS or first not in dict(Experiment.FIRST):
         raise LabError('Escolha uma das opções da tela.')
-    if name:
-        plan = {**plan, 'title': name}
+    plan = {**plan, 'rule': parada.RULE, **({'all': True} if every else {}), **({'title': name} if name else {})}
     with transaction.atomic():
         mine = Experiment.objects.filter(owner=player)
         twin = mine.filter(status__in=(Experiment.QUEUED, Experiment.RUNNING), kind=kind, mode=mode, level=level, first=first,
@@ -497,8 +497,26 @@ def can_extend(experiment, open_question=True):
     """Da para pedir mais partidas? Duas vezes no maximo: sao os degraus ja descontados do erro (pares.LADDER).
 
     open_question: comparacao que ja concluiu nao precisa; Todos contra todos nao tem escada e sempre pode refazer."""
-    return (experiment.status == Experiment.DONE and experiment.kind != 'matrix' and open_question
+    return (experiment.status == Experiment.DONE and experiment.kind != 'matrix' and open_question and not can_finish(experiment)
             and experiment.plan.get('extended', 0) < pares.MOST_EXTENSIONS)
+
+
+def can_finish(experiment):
+    """Parou sozinho e ainda ha partidas do pedido por jogar?"""
+    from .planos import plan_for
+    from .trabalhos import played
+    return experiment.status == Experiment.DONE and not experiment.plan.get('all') and plan_for(experiment, played(experiment), whole=True).next() is not None
+
+
+def play_all(experiment):
+    """Jogar todas: tira a parada de um teste aberto, ou continua ate o fim um que parou sozinho."""
+    plan = {**experiment.plan, 'all': True}
+    if Experiment.objects.filter(pk=experiment.pk, status__in=(Experiment.QUEUED, Experiment.RUNNING, Experiment.CANCELLED, Experiment.FAILED)).update(plan=plan):
+        return
+    experiment.refresh_from_db()
+    if not can_finish(experiment):
+        raise LabError('Este teste já jogou todas as partidas.')
+    _again(experiment, (Experiment.DONE,), plan=plan)
 
 
 def extend(experiment):
@@ -520,4 +538,4 @@ def remove(experiment):
 
 
 __all__ = ['LabError', 'create', 'create_matrix', 'create_swap', 'create_version', 'create_pair', 'create_amount', 'create_combo', 'stop',
-           'resume', 'extend', 'can_extend', 'remove', 'usable_decks', 'SIZES', 'FINAL_BLOCKS']
+           'resume', 'extend', 'can_extend', 'can_finish', 'play_all', 'remove', 'usable_decks', 'SIZES', 'FINAL_BLOCKS']

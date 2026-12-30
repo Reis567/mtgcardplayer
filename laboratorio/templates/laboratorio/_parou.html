@@ -1,0 +1,2 @@
+{# LABORATORIO: por que o teste parou sozinho e quanto poupou (report.stopped) #}
+{% if r.stop %}<div class="notice" id="labStopped">{% icon 'check-circle' %}<span><b>Parou sozinho com {{ r.stop.done }} de {{ r.stop.total }} partidas.</b> {% if r.stop.why == 'certo' %}Já dava para concluir.{% else %}As que faltavam dificilmente dariam uma conclusão.{% endif %}{% if r.stop.saved %} Poupou {{ r.stop.saved }} partida{{ r.stop.saved|pluralize }}{% if r.stop.time %}, {{ r.stop.time }}{% endif %}.{% endif %}</span></div>{% endif %}

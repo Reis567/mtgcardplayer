@@ -253,7 +253,7 @@ class RelatorioTests(LabBase):
 
     def test_parcial_nao_conclui_nem_com_goleada(self):
         made = self.ask()
-        self.fake(made, ['win'] * 20)
+        self.fake(made, ['win'] * 17)             # o placar so e conferido com 18
         out = report.build(made)
         self.assertEqual((out['overall']['verdict'], [foe['verdict'] for foe in out['foes']]), ('', [''] * 3))
         self.assertEqual(out['cards']['helped'], [])

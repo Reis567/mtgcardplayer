@@ -18,10 +18,13 @@ carta trocada perto do topo (TOP), o mulligan nao a manda de volta para o fundo 
 medido) e "no deck todo" (aquilo vezes a chance de aparecer).
 
 Nada aqui guarda estado: a proxima partida sai das que ja estao gravadas. Parar, cair e continuar dao no mesmo.
+Quando o teste para sozinho: parada.py. plan['all'] = jogar todas; plan['rule'] diz que o teste e da regra nova.
 """
 import itertools
+import math
 import random
 
+from . import parada
 from . import pares as P
 
 SEATS = {'duel': 2, 'trio': 3, 'table': 4}
@@ -37,18 +40,52 @@ def slots(entry):
     return [card for card, quantity in entry['cards'] for _ in range(quantity)]
 
 
-def plan_for(row, done=()):
-    return PLANS[row.kind](row, done)
+def plan_for(row, done=(), whole=None):
+    """whole: jogar todas, sem parar antes (vazio = o que o teste pede)."""
+    plan = PLANS[row.kind](row, done)
+    if whole is not None:
+        plan.whole = whole
+    return plan
 
 
 class Plan:
-    """done: [(arm, block, resultado, ok)] na ordem em que foram jogadas; ok = a partida valeu (nao quebrou)."""
+    """done: [(arm, block, resultado, ok, quem venceu)] na ordem em que foram jogadas; ok = a partida valeu (nao quebrou);
+    o ultimo so importa no mesao das versoes."""
     compares = True
 
     def __init__(self, row, done=()):
-        self.row, self.done = row, list(done)
+        self.row, self.done = row, [tuple(item[:4]) for item in done]
+        self.by = {(item[0], item[1]): item[4] for item in done if len(item) > 4}       # mesao: que lista venceu
         self.count = SEATS[row.mode]
         self.base = slots(row.lists['deck'])
+        self.ruled = row.plan.get('rule') == parada.RULE
+        self.whole = bool(row.plan.get('all'))
+
+    @property
+    def asked(self):
+        """O tamanho pedido no comeco, sem as dobras."""
+        return self.row.games_total // 2 ** self.row.plan.get('extended', 0)
+
+    @property
+    def cycle(self):
+        """Partidas ate o deck passar por todos os assentos (um contra um: por todos os adversarios tambem)."""
+        return 2 * len(self.row.lists['opponents']) if self.count == 2 else self.count
+
+    @property
+    def ladder(self):
+        return parada.steps(self.asked, self.cycle)
+
+    @property
+    def patient(self):
+        """Nao desiste no meio: pediram todas, ou ja pediram mais partidas depois do fim."""
+        return self.whole or bool(self.row.plan.get('extended'))
+
+    def marks(self):
+        """As perguntas do teste, cada uma com {'verdict', 'far', ...} (parada.rate)."""
+        return []
+
+    def stops(self):
+        return self.ruled and not self.patient and parada.settled(self.marks())
 
     def rng(self, block, what):
         return random.Random('%s-%s-%s' % (self.row.seed, block, what))
@@ -108,8 +145,18 @@ class Plan:
 
 class Match(Plan):
     compares = False
+    least = 15               # vencedores para dizer algo (report.EARLY)
+
+    def results(self):
+        """True, False ou None (sem vencedor), na ordem dos blocos."""
+        return [{'win': True, 'loss': False}.get(result) for _, _, result, _ in sorted(self.done, key=lambda item: item[1])]
+
+    def marks(self):
+        return [parada.rate(self.results(), 1 / self.count, self.asked, self.ladder, least=self.least)]
 
     def next(self):
+        if self.stops():
+            return None
         played = {block for _, block, _, _ in self.done}
         block = next((n for n in range(self.row.games_total) if n not in played), None)
         return None if block is None else (0, block)
@@ -122,7 +169,28 @@ class Matrix(Plan):
         super().__init__(row, done)
         self.pairs = list(itertools.combinations(range(len(row.lists['decks'])), 2))
 
+    @property
+    def ladder(self):
+        """Em voltas completas (todas as duplas, dos dois lados)."""
+        return parada.steps(self.asked // len(self.pairs), 2, math.ceil(parada.FLOOR / (len(self.row.lists['decks']) - 1)))
+
+    def marks(self):
+        """Uma pergunta por deck: ganha mais ou menos da metade do que joga contra o grupo?"""
+        rounds = {}
+        for arm, block, result, _ in self.done:
+            rounds.setdefault(block, {})[arm] = result
+        full = [rounds[block] for block in sorted(rounds) if len(rounds[block]) == len(self.pairs)]
+        size, each = len(self.row.lists['decks']), len(self.row.lists['decks']) - 1
+        ladder, out = [(rounds * each, alpha) for rounds, alpha in self.ladder], []
+        for deck in range(size):
+            mine = [None if turn[arm] == 'none' else (turn[arm] == 'win') == (one == deck)
+                    for turn in full for arm, (one, other) in enumerate(self.pairs) if deck in (one, other)]
+            out.append(parada.rate(mine, 0.5, self.asked // len(self.pairs) * each, ladder, compared=size))
+        return out
+
     def next(self):
+        if self.stops():
+            return None
         played = {(arm, block) for arm, block, _, _ in self.done}
         for block in range(self.row.games_total // len(self.pairs)):
             for arm in range(len(self.pairs)):
@@ -152,7 +220,19 @@ class Versions(Plan):
         super().__init__(row, done)
         self.count = len(row.lists['versions'])
 
+    @property
+    def cycle(self):
+        return self.count
+
+    def marks(self):
+        """Uma pergunta por lista: das mesas que ela ou a primeira venceram, ela venceu mais da metade?"""
+        winners = [(0 if result == 'win' else self.by.get((arm, block))) if ok else None for arm, block, result, ok in sorted(self.done, key=lambda item: item[1])]
+        return [parada.rate([None if winner not in (0, number) else winner == number for winner in winners], 0.5, self.asked, self.ladder,
+                            compared=self.count - 1, least=5) for number in range(1, self.count)]
+
     def next(self):
+        if self.stops():
+            return None
         played = {block for _, block, _, _ in self.done}
         block = next((n for n in range(self.row.games_total) if n not in played), None)
         return None if block is None else (0, block)
@@ -179,6 +259,10 @@ class Versions(Plan):
 class Arms(Plan):
     """Varias listas jogando os mesmos blocos. plan: {'blocks': tamanho pedido, 'extended': 0..2, 'arms': [{'name', 'swap': {posicao: carta|None}}]}"""
     top = TOP
+
+    @property
+    def ladder(self):
+        return parada.steps(self.row.plan['blocks'], self.cycle) if self.ruled else None
 
     @property
     def blocks(self):
@@ -227,12 +311,19 @@ class Arms(Plan):
     def verdicts(self):
         """{arm: judge(...)} das opcoes contra a lista de agora."""
         wins = self.wins()
-        return {arm: P.judge(self.outcomes(arm, wins), self.row.plan['blocks'], self.size - 1) for arm in range(1, self.size)}
+        return {arm: P.judge(self.outcomes(arm, wins), self.row.plan['blocks'], self.size - 1, self.ladder, self.whole) for arm in range(1, self.size)}
+
+    def marks(self):
+        return list(self.verdicts().values())
+
+    def over(self, found, count):
+        """Esta pergunta ja nao precisa de partidas?"""
+        return count >= self.blocks or not self.whole and bool(found['verdict'] or found.get('far') and not self.patient)
 
     def undecided(self):
         """Opcoes que ainda precisam de partidas. `look` == 0 ou sem veredito, e ainda ha blocos a jogar."""
         wins = self.wins()
-        return [arm for arm, found in self.verdicts().items() if not found['verdict'] and len(self.outcomes(arm, wins)) < self.blocks]
+        return [arm for arm, found in self.verdicts().items() if not self.over(found, len(self.outcomes(arm, wins)))]
 
     def next(self):
         left = self.undecided()
@@ -287,10 +378,14 @@ class Pair(Arms):
         blocks = [block for block in sorted(wins[0]) if all(block in wins[arm] for arm in range(4))]
         return [wins[3][block] - wins[1][block] - wins[2][block] + wins[0][block] for block in blocks]
 
+    def synergy(self):
+        return P.judge_average(self.values(), self.row.plan['blocks'], self.ladder, self.whole)
+
+    def marks(self):
+        return [self.synergy()]
+
     def undecided(self):
-        values = self.values()
-        done = P.judge_average(values, self.row.plan['blocks'])['verdict'] or len(values) >= self.blocks
-        return [] if done else [1, 2, 3]
+        return [] if self.over(self.synergy(), len(self.values())) else [1, 2, 3]
 
 
 class Combo(Arms):

@@ -25,9 +25,9 @@ class TiposBase(LabBase):
         self.new = [make_card('Nova %02d' % n, cmc=2, cost='{1}{G}', power='3', toughness='3') for n in range(6)]
         self.common = (self.ana, self.decks[0], self.decks[1:4], 'duel', 'medio', 'any')
 
-    def swap(self, blocks=60, out=1, options=1):
+    def swap(self, blocks=60, out=1, options=1, **kwargs):
         return service.create_swap(*self.common, blocks, [bear.pk for bear in self.bears[:out]],
-                                   [[self.new[n + place].pk for place in range(out)] for n in range(options)])
+                                   [[self.new[n + place].pk for place in range(out)] for n in range(options)], **kwargs)
 
     def run_with(self, made, wins, limit=3000):
         """Roda a fila com resultado combinado: wins(arm, block) -> venceu? Devolve o teste relido."""
@@ -59,14 +59,14 @@ class TrocaTests(TiposBase):
     def test_diferenca_grande_para_cedo_e_conclui(self):
         made = self.run_with(self.swap(120), lambda arm, block: arm == 1 or block % 3 == 0)
         out = report.build(made)
-        self.assertEqual((out['say']['kind'], out['versus'][0]['verdict'], out['stopped_early']), ('good', 'above', True))
-        self.assertEqual(made.games.count(), 120)                  # metade dos 120 blocos, com as duas listas
+        self.assertEqual((out['say']['kind'], out['versus'][0]['verdict'], out['stop']['why']), ('good', 'above', 'certo'))
+        self.assertEqual(made.games.count(), 60)                   # um quarto dos 120 blocos, com as duas listas
         self.assertFalse(service.can_extend(made, False))
 
     def test_listas_iguais_nao_concluem_e_da_para_aumentar(self):
         rng = random.Random(3)
         luck = [rng.random() < .5 for _ in range(400)]
-        made = self.run_with(self.swap(60), lambda arm, block: luck[block] if block % 4 else luck[block + arm])
+        made = self.run_with(self.swap(60, every=True), lambda arm, block: luck[block] if block % 4 else luck[block + arm])
         self.assertEqual((report.build(made)['say']['kind'], made.games.count()), ('flat', 120))
         service.extend(made)
         made = self.run_with(made, lambda arm, block: luck[block])
@@ -80,11 +80,11 @@ class TrocaTests(TiposBase):
     def test_opcao_perdedora_para_de_jogar(self):
         made = self.run_with(self.swap(60, options=2), lambda arm, block: arm != 1 and (block % 2 or arm == 0 and block % 4 == 0 or arm == 2 and block % 4 == 2))
         counts = [made.games.filter(arm=arm).count() for arm in range(3)]
-        self.assertEqual((counts[0], counts[2]), (60, 60))
-        self.assertLess(counts[1], 60)
+        self.assertEqual(counts[0], counts[2])
+        self.assertLess(counts[1], counts[0])
 
     def test_partida_quebrada_e_reposta_e_nao_vira_derrota(self):
-        made = self.swap(60)
+        made = self.swap(60, every=True)
 
         def play(row, arm, block, lab):
             broke = block == 5 and arm == 1
@@ -96,7 +96,7 @@ class TrocaTests(TiposBase):
         self.assertEqual((made.status, out['blocks'], out['broken'], out['versus'][0]['minus']), ('done', 60, 1, 0))
 
     def test_copia_a_partida_em_que_nada_mudaria(self):
-        made = self.swap(60)
+        made = self.swap(60, every=True)
         calls = []
 
         def play(row, arm, block, lab):

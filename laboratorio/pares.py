@@ -14,6 +14,7 @@ Conferido por simulacao em tests/test_pares.py: com listas iguais, menos de 5% d
 import math
 from statistics import NormalDist
 
+from . import parada
 from .numbers import _binom_cdf, interval
 
 LADDER = ((0.5, 0.006), (0.75, 0.010), (1, 0.024), (2, 0.007), (4, 0.003))
@@ -50,54 +51,71 @@ def contrast(plus, minus, blocks, alpha):
             'verdict': 'above' if low > 0 else 'below' if high < 0 else ''}
 
 
-def judge(outcomes, blocks, compared=1):
+def judge(outcomes, blocks, compared=1, ladder=None, whole=False):
     """O que ja da para dizer. outcomes: [(venceu com a nova, venceu com a outra)] na ordem dos blocos.
 
     Decide so nos momentos da escada: devolve o contraste do primeiro momento que concluiu, ou o do ultimo
-    momento alcancado; `look` diz qual (0 = nenhum ainda, e ai a faixa mostrada e a de agora, sem veredito)."""
-    out = None
-    for number, (size, alpha) in enumerate(looks(blocks), 1):
+    momento alcancado; `look` diz qual (0 = nenhum ainda, e ai a faixa mostrada e a de agora, sem veredito).
+
+    ladder: os momentos de parada.steps, que tambem dizem quando desistir (`far`). whole: jogou alem de uma
+    conclusao; valem os numeros de todas as partidas, e a conclusao so fica se elas nao a desmentirem."""
+    out, moments = None, ladder or looks(blocks)
+    for number, (size, alpha) in enumerate(moments, 1):
         if len(outcomes) < size:
             break
         plus = sum(1 for new, old in outcomes[:size] if new and not old)
         minus = sum(1 for new, old in outcomes[:size] if old and not new)
-        out = {**contrast(plus, minus, size, alpha / compared), 'plus': plus, 'minus': minus, 'blocks': size, 'look': number}
+        out = {**contrast(plus, minus, size, alpha / compared), 'plus': plus, 'minus': minus, 'blocks': size, 'look': number,
+               'far': bool(ladder) and parada.far((plus - minus) / math.sqrt(max(1, plus + minus)), size, blocks, dict(ladder or {blocks: 1})[blocks] / compared)}
         if out['verdict']:
-            return out
+            return _whole(out, outcomes, moments, compared) if whole and len(outcomes) > size else out
     if out is None or len(outcomes) > out['blocks']:         # entre dois momentos: numeros de agora, sem concluir
         plus = sum(1 for new, old in outcomes if new and not old)
         minus = sum(1 for new, old in outcomes if old and not new)
         look = out['look'] if out else 0
-        alpha = looks(blocks)[min(look, len(LADDER) - 1)][1] / compared
-        out = {**contrast(plus, minus, len(outcomes), alpha), 'plus': plus, 'minus': minus, 'blocks': len(outcomes), 'look': look, 'verdict': ''}
+        alpha = moments[min(look, len(moments) - 1)][1] / compared
+        out = {**contrast(plus, minus, len(outcomes), alpha), 'plus': plus, 'minus': minus, 'blocks': len(outcomes), 'look': look, 'verdict': '', 'far': False}
     return out
+
+
+def _whole(found, outcomes, moments, compared):
+    plus = sum(1 for new, old in outcomes if new and not old)
+    minus = sum(1 for new, old in outcomes if old and not new)
+    past = sum(1 for size, _ in moments if size <= len(outcomes))
+    now = contrast(plus, minus, len(outcomes), moments[past - 1][1] / compared)
+    same = plus > minus if found['verdict'] == 'above' else minus > plus
+    return {**found, **now, 'plus': plus, 'minus': minus, 'blocks': len(outcomes), 'verdict': found['verdict'] if same else ''}
 
 
 def average(values, alpha):
     """Media com faixa (t aproximado) de valores pequenos por bloco; um pseudo-bloco de cada lado evita faixa zero."""
     count = len(values)
     if count < 2:
-        return {'delta': sum(values) / count if count else 0.0, 'low': -2.0, 'high': 2.0, 'verdict': ''}
+        return {'delta': sum(values) / count if count else 0.0, 'low': -2.0, 'high': 2.0, 'verdict': '', 'z': 0.0}
     middle = sum(values) / count
     spread = math.sqrt((math.fsum((value - middle) ** 2 for value in values) + 2) / (count - 1) / count)
     z = _normal.inv_cdf(1 - alpha / 2)
     reach = spread * (z + (z ** 3 + z) / (4 * (count - 1)) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * (count - 1) ** 2))
     low, high = max(-2.0, middle - reach), min(2.0, middle + reach)
-    return {'delta': middle, 'low': low, 'high': high, 'verdict': 'above' if low > 0 else 'below' if high < 0 else ''}
+    return {'delta': middle, 'low': low, 'high': high, 'verdict': 'above' if low > 0 else 'below' if high < 0 else '', 'z': middle / spread}
 
 
-def judge_average(values, blocks):
+def judge_average(values, blocks, ladder=None, whole=False):
     """judge() para um numero por bloco (a sinergia de uma dupla)."""
-    out = None
-    for number, (size, alpha) in enumerate(looks(blocks), 1):
+    out, moments = None, ladder or looks(blocks)
+    for number, (size, alpha) in enumerate(moments, 1):
         if len(values) < size:
             break
         out = {**average(values[:size], alpha), 'blocks': size, 'look': number}
+        out['far'] = bool(ladder) and parada.far(out['z'], size, blocks, dict(ladder or {blocks: 1})[blocks])
         if out['verdict']:
+            if whole and len(values) > size:
+                now = average(values, moments[sum(1 for need, _ in moments if need <= len(values)) - 1][1])
+                return {**out, **now, 'blocks': len(values), 'verdict': out['verdict'] if (now['delta'] > 0) == (out['verdict'] == 'above') and now['delta'] else ''}
             return out
     if out is None or len(values) > out['blocks']:
         look = out['look'] if out else 0
-        out = {**average(values, looks(blocks)[min(look, len(LADDER) - 1)][1]), 'blocks': len(values), 'look': look, 'verdict': ''}
+        out = {**average(values, moments[min(look, len(moments) - 1)][1]), 'blocks': len(values), 'look': look, 'verdict': '', 'far': False}
     return out
 
 

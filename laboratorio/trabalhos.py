@@ -53,9 +53,9 @@ def experiment_failed(job):
 
 
 def played(row):
-    """[(arm, block, resultado, valeu)] do que ja foi jogado, na ordem."""
-    return [(arm, block, result, end not in BROKEN) for arm, block, result, end in
-            row.games.order_by('number').values_list('arm', 'block', 'result', 'data__end')]
+    """[(arm, block, resultado, valeu, quem venceu)] do que ja foi jogado, na ordem."""
+    return [(arm, block, result, end not in BROKEN, by) for arm, block, result, end, by in
+            row.games.order_by('number').values_list('arm', 'block', 'result', 'data__end', 'data__by')]
 
 
 @jobs.handler('experiment', seconds=GAME_SECONDS, on_fail=experiment_failed)
@@ -93,7 +93,10 @@ def experiment(job, lab):
             patient(save)
         except IntegrityError:          # ja gravada, ou a experiencia foi apagada no meio
             pass
-        done.append((arm, block, outcome['result'], outcome['data'].get('end') not in BROKEN))
+        done.append((arm, block, outcome['result'], outcome['data'].get('end') not in BROKEN, outcome['data'].get('by')))
+        now = Experiment.objects.filter(pk=row.pk).values('plan', 'games_total').first()
+        if now:                         # pediram "jogar todas" enquanto a partida corria
+            row.plan, row.games_total = now['plan'], now['games_total']
         if plan_for(row, done).next() is not None:
             return lab.again(progress=len(done))
     Experiment.objects.filter(pk=row.pk, status=Experiment.RUNNING).update(status=Experiment.DONE, finished_at=timezone.now())
