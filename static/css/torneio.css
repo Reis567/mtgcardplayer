@@ -166,3 +166,14 @@
 .tn-lists.is-one ul { columns: 2; column-gap: 40px; }
 .tn-lists.is-one li { break-inside: avoid; }
 @media (max-width: 760px) { .tn-lists.is-one ul { columns: 1; } }
+
+/* Liga: o pacote ganho na derrota */
+.tn-pack .icon { color: var(--brass); }
+.tn-fresh-title { margin: 18px 0 2px; font-weight: 700; }
+.tn-fresh { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 10px 0 24px; }
+.tn-fresh button { position: relative; padding: 0; border: 0; background: none; border-radius: 4.6%/3.3%; cursor: pointer; }
+.tn-fresh img { display: block; width: 100%; border-radius: 4.6%/3.3%; }
+.tn-fresh button[aria-pressed="true"] { outline: 3px solid var(--brass); outline-offset: 2px; }
+.tn-fresh button:focus-visible { outline: 3px solid var(--bone); outline-offset: 2px; }
+.tn-fresh i { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; font-style: normal; font-weight: 700; background: var(--brass); color: #1a1a1a; border-radius: 6px; }
+@media (max-width: 760px) { .tn-fresh { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

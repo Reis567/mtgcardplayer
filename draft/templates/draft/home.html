@@ -34,13 +34,36 @@
                 <section class="dn-step is-open" data-step="mode">
                     <h2><button type="button" data-open="mode" aria-expanded="true"><i>1</i><span>Como as cartas chegam<small data-now="mode"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
                     <div class="dn-body">
-                        <div class="dn-modes" role="radiogroup" aria-label="Formato">
-                            <label class="dn-mode"><input type="radio" name="mode" value="draft" checked>{% icon 'cards-three' %}<span><b>Draft</b><small>Escolha uma carta de cada pacote e passe o resto. O clássico, para 3 a 8.</small></span></label>
-                            <label class="dn-mode"><input type="radio" name="mode" value="commander">{% icon 'crown-simple' %}<span><b>Draft de Commander</b><small>Pegue as cartas e o comandante, monte 60 e joguem todos na mesma mesa. Para 2 a 6.</small></span></label>
-                            <label class="dn-mode"><input type="radio" name="mode" value="piles">{% icon 'stack' %}<span><b>Draft para dois</b><small>Três pilhas abertas na mesa. Leve uma inteira ou deixe crescer para o outro.</small></span></label>
-                            <label class="dn-mode"><input type="radio" name="mode" value="double">{% icon 'copy' %}<span><b>Escolha dupla</b><small>Leve duas cartas antes de passar. Mais rápido, para 2 a 4.</small></span></label>
-                            <label class="dn-mode"><input type="radio" name="mode" value="sealed">{% icon 'archive' %}<span><b>Selado</b><small>Os pacotes são só seus. Bom para começar.</small></span></label>
-                            <label class="dn-mode"><input type="radio" name="mode" value="mirror">{% icon 'scales' %}<span><b>Selado espelho</b><small>Todos abrem as mesmas cartas. Vence quem montar melhor.</small></span></label>
+                        <div class="dn-families" role="radiogroup" aria-label="Draft ou selado">
+                            <label class="dn-family"><input type="radio" name="family" value="draft" checked>{% icon 'cards-three' %}<span><b>Draft</b><small>Vocês disputam as mesmas cartas, uma escolha por vez.</small></span></label>
+                            <label class="dn-family"><input type="radio" name="family" value="sealed">{% icon 'archive' %}<span><b>Selado</b><small>Cada um abre os seus pacotes e monta com o que veio. Mais rápido.</small></span></label>
+                        </div>
+                        <div role="radiogroup" aria-label="Jeito de jogar">
+                            <div data-family="draft">
+                                <h3 class="dn-ways">Passando pacotes, todos ao mesmo tempo</h3>
+                                <div class="dn-modes">
+                                <label class="dn-mode"><input type="radio" name="mode" value="draft" checked>{% icon 'cards-three' %}<span><b>Draft comum</b><small>Leve uma carta e passe o resto. O clássico, para 3 a 8.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="double">{% icon 'copy' %}<span><b>Escolha dupla</b><small>Leve duas cartas antes de passar. Mais rápido, para 2 a 4.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="burn">{% icon 'flame' %}<span><b>Carta queimada</b><small>Leve uma e tire outra do jogo antes de passar. Para 2 a 4.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="commander">{% icon 'crown-simple' %}<span><b>Draft de Commander</b><small>Pegue o comandante, monte 60 e joguem todos na mesma mesa. Para 2 a 6.</small></span></label>
+                                </div>
+                                <h3 class="dn-ways">Cartas no meio da mesa, um por vez</h3>
+                                <div class="dn-modes">
+                                <label class="dn-mode"><input type="radio" name="mode" value="piles">{% icon 'stack' %}<span><b>Draft para dois</b><small>Três pilhas abertas. Leve uma inteira, e as outras crescem. Só 2.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="winston">{% icon 'eye-closed' %}<span><b>Winston</b><small>Três pilhas viradas. Olhe uma, leve ou deixe crescer. Só 2.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="grid">{% icon 'squares-four' %}<span><b>Grade</b><small>Nove cartas abertas. Leve uma linha ou uma coluna. Para 2 a 4.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="open">{% icon 'eye' %}<span><b>Mesa aberta</b><small>Um pacote aberto para todos, uma carta cada, em ida e volta. Para 2 a 4.</small></span></label>
+                                </div>
+                            </div>
+                            <div data-family="sealed" hidden>
+                                <div class="dn-modes">
+                                <label class="dn-mode"><input type="radio" name="mode" value="sealed">{% icon 'archive' %}<span><b>Selado comum</b><small>Abra os seus pacotes e monte 40 cartas. Bom para começar.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="league">{% icon 'trend-up' %}<span><b>Liga</b><small>Cada partida perdida abre mais um pacote, e o deck melhora no caminho.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="halves">{% icon 'arrows-merge' %}<span><b>Duas metades</b><small>Escolha duas de quatro metades prontas. Em um minuto o deck está pronto.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="mirror">{% icon 'scales' %}<span><b>Selado espelho</b><small>Todos abrem as mesmas cartas. Vence quem montar melhor.</small></span></label>
+                                <label class="dn-mode"><input type="radio" name="mode" value="cmdsealed">{% icon 'crown-simple' %}<span><b>Selado de Commander</b><small>Pacotes com lendas, deck de 60 e todos na mesma mesa. Para 2 a 6.</small></span></label>
+                                </div>
+                            </div>
                         </div>
                         <button type="button" class="btn dn-next" data-open="cards">Continuar {% icon 'arrow-right' %}</button>
                     </div>
@@ -48,6 +71,7 @@
                 <section class="dn-step" data-step="cards">
                     <h2><button type="button" data-open="cards" aria-expanded="false"><i>2</i><span>Quais cartas<small data-now="cards"></small></span>{% icon 'caret-down' 'caret' %}</button></h2>
                     <div class="dn-body">
+                        <p class="dn-any" data-r="halfnote" hidden>{% icon 'arrows-merge' %}<span><b>As metades já vêm prontas</b><br>Cada uma tem uma cor e um tema: voadores, fichas, artefatos e outros. O sorteio é na hora. Você só escolhe a época e a força das cartas.</span></p>
                         <div class="dn-kinds" role="radiogroup" aria-label="Tipo de carta">
                             {% for kind in kinds %}
                             <label class="dn-kind" title="{{ kind.hint }}"><input type="radio" name="kind" value="{{ kind.kind }}"{% if kind.kind == first_kind %} checked{% endif %}>{% icon kind.icon %}<b>{{ kind.label }}</b></label>
@@ -65,6 +89,7 @@
                             <div class="dn-set">
                                 <h3>A mesa</h3>
                                 <div class="field" data-r="seats"><b>Lugares</b><div class="seg" role="radiogroup" aria-label="Lugares">{% for n in seat_choices %}<label><input type="radio" name="seats" value="{{ n }}"{% if n == 4 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <p class="muted" data-r="leagueline" hidden>Na liga, quem perde uma partida abre mais um pacote e pode mexer no deck. As trocas valem até o fim.</p>
                                 <p class="muted" data-r="twoline" hidden>Dois lugares: você e mais um. Se ninguém vier, joga um bot.</p>
                                 <label class="switch"><input type="checkbox" name="fill_bots" checked><span class="switch-track"></span><span class="switch-text">Completar com bots<small>Lugar vazio na hora de começar vira bot</small></span></label>
                                 <div class="field" data-r="level"><b>Nível dos bots</b><div class="seg" role="radiogroup" aria-label="Nível dos bots"><label><input type="radio" name="bot_level" value="noob"><span>Iniciante</span></label><label><input type="radio" name="bot_level" value="medio"><span>Médio</span></label><label><input type="radio" name="bot_level" value="bom" checked><span>Bom</span></label><label><input type="radio" name="bot_level" value="hard"><span>Difícil</span></label></div></div>
@@ -73,6 +98,7 @@
                                 <h3 data-r="packshead">Os pacotes</h3>
                                 <div class="field" data-r="packs"><b data-r="packsname">Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador">{% for n in pack_choices %}<label><input type="radio" name="packs" value="{{ n }}"{% if n == 3 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
                                 <div class="field" data-r="sealedpacks"><b>Pacotes por jogador</b><div class="seg" role="radiogroup" aria-label="Pacotes por jogador no selado">{% for n in sealed_choices %}<label><input type="radio" name="sealed_packs" value="{{ n }}"{% if n == 6 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
+                                <div class="field" data-r="size"><b>Tamanho do pacote</b><div class="seg" role="radiogroup" aria-label="Tamanho do pacote"><label><input type="radio" name="size" value="0" checked><span>Inteiro</span></label><label><input type="radio" name="size" value="12"><span>12 cartas</span></label><label><input type="radio" name="size" value="9"><span>9 cartas</span></label></div><small class="muted">Pacote menor passa mais depressa e tem menos carta sobrando. A rara fica.</small></div>
                                 <div class="field"><b data-r="timename">Tempo para escolher</b><div class="seg" role="radiogroup" aria-label="Tempo">{% for t in time_choices %}<label title="{{ t.hint }}"><input type="radio" name="pick_seconds" value="{{ t.value }}"{% if t.value == 60 %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}</div><small class="muted" data-r="time"></small></div>
                             </div>
                             <div class="dn-set" data-r="podnote" hidden>
@@ -110,11 +136,11 @@
                 <div data-r="pack"></div>
                 <ul class="dn-sum" data-r="sum"></ul>
                 <div data-r="problem"></div>
-                <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'cards-three' %} Criar draft</button>
+                <button type="submit" class="btn btn-primary btn-lg btn-block">{% icon 'cards-three' %} <span data-r="submit">Criar draft</span></button>
                 <p class="small muted m0">Depois de criar, você recebe o link para chamar a turma.</p>
             </aside>
         </div>
-        <div class="dn-gobar"><span><b data-r="barname"></b><small data-r="barline"></small></span><button type="submit" class="btn btn-primary">Criar draft</button></div>
+        <div class="dn-gobar"><span><b data-r="barname"></b><small data-r="barline"></small></span><button type="submit" class="btn btn-primary"><span data-r="submit">Criar draft</span></button></div>
     </form>
 
     {% if running %}

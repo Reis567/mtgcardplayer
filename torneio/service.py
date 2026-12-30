@@ -290,9 +290,54 @@ def _open_round(t, now):
             match.save()
             _ask_sim(t, match, rng)
         else:
+            league = rnd.number > 1 and bridge.league_event(t.draft_id) is not None
+            if league:
+                _keep_builds(t, match, now, rng)
             match.save()
-            _open_game(t, rnd, match, 1, rng.choice(SEATS))
+            if not league:
+                _open_game(t, rnd, match, 1, rng.choice(SEATS))
     _note(t, 'round', 'Rodada %d de %d começou.' % (rnd.number, t.rounds_total))
+
+
+def _keep_builds(t, match, now, rng):
+    """Liga: o deck do ultimo confronto continua valendo, e da para mexer nele antes do primeiro jogo."""
+    for side in SEATS:
+        entrant = _entrant(match, side)
+        before = Match.objects.filter(round__tournament=t).filter(Q(a=entrant) | Q(b=entrant)).exclude(b=None).order_by('-round__number').first()
+        saved = before and before.builds.get(side_of(before, entrant))
+        if saved:
+            match.builds = {**match.builds, side: saved}
+    chooser = rng.choice(SEATS)
+    match.status, match.deadline = 'between', now + timedelta(seconds=BETWEEN_SECONDS)
+    bots = {side: _entrant(match, side).player.is_bot for side in SEATS}
+    match.stage = {'next': 1, 'chooser': chooser, 'choice': 'play' if bots[chooser] else '', 'ready': bots}
+
+
+def _league_pack(t, match, winner):
+    """Liga: quem perdeu a partida abre mais um pacote; as cartas vao para a reserva do deck. O bot remonta o dele."""
+    event = bridge.league_event(t.draft_id) if winner in SEATS else None
+    if event is None:
+        return
+    from decks.models import DeckCard
+    side = OTHER[winner]
+    entrant = _entrant(match, side)
+    try:
+        with transaction.atomic():
+            cards = bridge.league_pack(event, entrant)
+            if not cards:
+                return
+            for card in dict.fromkeys(cards):
+                row, made = DeckCard.all_boards.get_or_create(deck=entrant.deck, card=card, board=DeckCard.SIDEBOARD, defaults={'quantity': cards.count(card)})
+                if not made:
+                    row.quantity += cards.count(card)
+                    row.save(update_fields=['quantity'])
+            if entrant.player.is_bot:
+                main, basics = bridge.league_build(event, entrant)
+                match.builds = {**match.builds, side: _clean_build(entrant.deck, {'main': main, 'basics': basics})}
+    except Exception:                 # sem pacote o torneio segue
+        log.exception('o pacote da derrota nao abriu no confronto %s', match.id)
+        return
+    _note(t, 'pack', '%s perdeu o jogo e abriu mais um pacote.' % entrant.name)
 
 
 def _finish(t, now, early=False):
@@ -367,7 +412,10 @@ def _leader(match):
 
 def _after_game(t, match, last, now):
     played = match.a_wins + match.b_wins + match.draws
-    if max(match.a_wins, match.b_wins) >= t.wins_needed or played >= t.best_of + 2:
+    over = max(match.a_wins, match.b_wins) >= t.wins_needed or played >= t.best_of + 2
+    if not over or t.current_round < t.rounds_total:          # so vale abrir se ainda ha jogo pela frente
+        _league_pack(t, match, last.winner)
+    if over:
         _end_match(t, match, _leader(match), 'played', now)
         return
     # Quem perdeu escolhe; no empate, escolhe quem comecou o jogo empatado
@@ -704,11 +752,16 @@ def sideboard_for(t, player):
               'image': card.image_normal or '', 'count': count,
               'main': main.get(str(pk), 0), 'original': first_main.get(str(pk), 0)}
              for pk, (card, count) in _pool(deck).items()]
+    event = bridge.league_event(t.draft_id)
+    packs, fresh = bridge.league_packs(event, entrant) if event and not swapped else (0, set())
+    for card in cards:
+        card['fresh'] = card['id'] in fresh
     cards.sort(key=lambda c: ('Land' in c['type'], c['cmc'], c['name']))
     if swapped:
         cards = [{**card, 'count': card['main']} for card in cards if card['main']]
     return {'match': match.id, 'next': match.stage.get('next'), 'swapped': swapped, 'cards': cards, 'basics': basics,
-            'original_basics': first_basics, 'least': _least(deck), 'most': _most_basics(deck)}
+            'original_basics': first_basics, 'least': _least(deck), 'most': _most_basics(deck),
+            'league': event is not None, 'packs': packs}
 
 
 # --------------------------------------------------------------------------------------

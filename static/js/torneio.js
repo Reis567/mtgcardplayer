@@ -129,6 +129,10 @@
         var ready = m.ready[m.side], other = m.ready[m.side === 'a' ? 'b' : 'a'], html = '';
         html = m.rematch ? '<p class="tn-lead"><b>' + icon('arrows-left-right') + ' Revanche trocada.</b> Está 1 a 1: vocês decidem com o deck do outro. Os decks vão como estavam no jogo 2, sem troca de cartas. Começa quando os dois estiverem prontos, ou em ' + clock(m.deadline) + '.</p>'
             : '<p class="tn-lead">Troque cartas com a reserva, se quiser. O jogo ' + m.number + ' começa quando os dois estiverem prontos, ou em ' + clock(m.deadline) + '.</p>';
+        if (m.league && m.league.packs) {
+            html += '<p class="tn-lead tn-pack">' + icon('archive') + ' ' + (m.league.fresh ? '<b>Você ganhou um pacote novo.</b> Quem perde um jogo na liga abre mais um. Veja se alguma carta entra no deck.'
+                : 'Você já abriu ' + plural(m.league.packs, 'pacote extra', 'pacotes extras') + ' nesta liga. As cartas estão na reserva.') + '</p>';
+        }
         if (m.chooser) {
             html += '<div class="tn-choice" role="group" aria-label="Quem começa o jogo ' + m.number + '"><span>Você escolhe quem começa:</span>' +
                 button('choice', 'Eu começo', { value: 'play', pressed: m.choice !== 'draw', kind: 'btn-sm' }) +
@@ -138,7 +142,7 @@
         }
         return html + '<div class="tn-cta">' +
             (ready ? button('unready', 'Ainda não estou pronto', { kind: 'btn-lg' }) :
-                button('ready', 'Estou pronto', { icon: 'check', kind: 'btn-primary btn-lg' }) + button('swap', m.rematch ? (editor ? 'Fechar o deck' : 'Ver o deck de ' + opponent) : editor ? 'Fechar a troca' : 'Trocar cartas', { icon: m.rematch ? 'cards-three' : 'swap', kind: 'btn-lg' })) +
+                button('ready', 'Estou pronto', { icon: 'check', kind: 'btn-primary btn-lg' }) + button('swap', m.rematch ? (editor ? 'Fechar o deck' : 'Ver o deck de ' + opponent) : editor ? 'Fechar a troca' : m.league && m.league.fresh ? 'Ver o pacote novo' : 'Trocar cartas', { icon: m.rematch ? 'cards-three' : 'swap', kind: 'btn-lg' })) +
             '</div>' + (other ? '<p>' + esc(opponent) + ' está pronto.</p>' : ready ? '<p>Você está pronto. Esperando ' + esc(opponent) + '.</p>' : '');
     }
 
@@ -395,6 +399,16 @@
         }).join('') + '</ul>';
     }
 
+    /* Liga: as cartas do ultimo pacote ganho, com imagem. Tocar poe no deck ou tira */
+    function freshPack() {
+        var fresh = editor.cards.filter(function (c) { return c.fresh; });
+        if (!fresh.length) return '';
+        return '<h3 class="tn-fresh-title">Pacote ganho na derrota</h3><p class="tn-help">Toque numa carta para pôr no deck. Toque de novo para tirar.</p><div class="tn-fresh">' + fresh.map(function (c) {
+            return '<button type="button" data-move="' + c.id + '" data-to="' + (c.main ? 'side' : 'main') + '" aria-pressed="' + !!c.main + '" aria-label="' + (c.main ? 'Tirar ' : 'Colocar ') + esc(c.name) + '">' +
+                (c.image ? '<img src="' + esc(c.image) + '" alt="' + esc(c.name) + '" loading="lazy">' : '<span>' + esc(c.name) + '</span>') + (c.main ? '<i>' + icon('check') + 'No deck</i>' : '') + '</button>';
+        }).join('') + '</div>';
+    }
+
     function paintEditor() {
         if (editor.swapped) { paintBorrowed(); return; }
         var total = deckTotal(), missing = (editor.least || 40) - total;
@@ -405,13 +419,13 @@
             plural(total, 'carta', 'cartas') + (missing > 0 ? ': ' + (missing === 1 ? 'falta 1' : 'faltam ' + missing) : '') + '</b><span class="tn-saved" id="tnSaved">' +
             (missing > 0 ? 'Só é guardado com ' + (editor.least || 40) + ' ou mais' : editor.saved ? 'Guardado' : '') + '</span>' +
             '<button type="button" class="btn btn-sm btn-quiet" data-reset>' + icon('arrow-counter-clockwise') + 'Voltar ao deck original</button></div>' +
-            '<div class="tn-basics">' + COLORS.filter(function (c) { return mostOf(c[0]); }).map(function (c) {
+            freshPack() + '<div class="tn-basics">' + COLORS.filter(function (c) { return mostOf(c[0]); }).map(function (c) {
                 var amount = editor.basics[c[0]] || 0;
                 return '<div>' + UI.mana('{' + c[0] + '}', 'mana-lg') + '<button type="button" class="btn btn-sm btn-icon" data-land="' + c[0] + '" data-step="-1"' + (amount ? '' : ' disabled') + ' aria-label="Tirar ' + c[1] + '">' + icon('minus') +
                     '</button><b class="num">' + amount + '</b><button type="button" class="btn btn-sm btn-icon" data-land="' + c[0] + '" data-step="1"' + (amount < mostOf(c[0]) ? '' : ' disabled') + ' aria-label="Colocar ' + c[1] + '">' + icon('plus') + '</button></div>';
             }).join('') + '</div>' +
             '<div class="tn-lists"><div><h3>No deck</h3>' + cardList('main') + '</div><div><h3>Reserva</h3>' + cardList('side') + '</div></div>' +
-            '<p class="tn-help">A troca vale para este confronto.' + (state.rounds_total > 1 ? ' Na rodada seguinte você volta ao deck original.' : '') + '</p></section>';
+            '<p class="tn-help">' + (editor.league ? 'O deck fica como você deixar até o fim da liga.' : 'A troca vale para este confronto.') + (state.rounds_total > 1 && !editor.league ? ' Na rodada seguinte você volta ao deck original.' : '') + '</p></section>';
         var target = again && root.querySelector(again);
         if (target) target.focus({ preventScroll: true });
     }

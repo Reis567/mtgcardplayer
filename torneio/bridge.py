@@ -130,6 +130,31 @@ def draft_event(draft_id):
     return DraftEvent.objects.filter(pk=draft_id).first()
 
 
+def league_event(draft_id):
+    """O selado em liga que deu este torneio (cada derrota abre um pacote), ou None."""
+    event = draft_event(draft_id)
+    return event if event is not None and event.config.get('league') is True else None
+
+
+def league_pack(event, entrant):
+    from draft.service import league_pack as open_pack
+    return open_pack(event, entrant.position)
+
+
+def league_build(event, entrant):
+    from draft.service import league_build as build
+    return build(event, entrant.position)
+
+
+def league_packs(event, entrant):
+    """(quantos pacotes ganhou, {id das cartas do ultimo})."""
+    from draft.models import DraftPick
+    from draft.service import LEAGUE_PACK
+    rows = list(DraftPick.objects.filter(seat__event=event, seat__position=entrant.position, pack_number__gt=LEAGUE_PACK).values_list('pack_number', 'card_id'))
+    last = max((number for number, _ in rows), default=0)
+    return len({number for number, _ in rows}), {pk for number, pk in rows if number == last}
+
+
 def tell_draft(draft_id):
     """Avisa o draft que o torneio dele acabou. True = avisado (ou nao ha a quem avisar)."""
     event = draft_event(draft_id)

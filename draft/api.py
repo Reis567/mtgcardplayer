@@ -69,6 +69,7 @@ ACTIONS = {
     'gift': lambda event, player, data: service.give(_seat(event, player), data.get('token')),
     'swap_seen': lambda event, player, data: service.swap_seen(_seat(event, player)),
     'advice': lambda event, player, data: service.advice(_seat(event, player)),
+    'halves': lambda event, player, data: service.choose_halves(_seat(event, player), data.get('chosen')),
     'ready': lambda event, player, data: service.set_ready(_seat(event, player), data.get('ready', True) is not False),
 }
 

@@ -167,12 +167,16 @@
         skew = (next.now || Date.now()) - Date.now();
         D.cards.clear();
         D.remember(next.pool);
-        if (next.piles) { next.piles.piles.forEach(D.remember); Object.keys(next.piles.taken).forEach(at => D.remember(next.piles.taken[at])); }
+        if (next.piles) {
+            (next.piles.piles || []).forEach(D.remember);
+            D.remember((next.piles.cards || []).concat((next.piles.cells || []).filter(Boolean)));
+            Object.keys(next.piles.taken).forEach(at => D.remember(next.piles.taken[at]));
+        }
         if (next.pack) D.remember(next.pack.cards);
         const now = next.event.status;
         const live = now === 'drafting' || now === 'building';
         const name = live && next.me && next.me.left ? 'left' : !next.me && now !== 'finished' && now !== 'cancelled' && now !== 'waiting' ? 'watch'
-            : now === 'playing' || now === 'finished' || now === 'cancelled' ? 'after' : now === 'drafting' && next.event.mode === 'piles' ? 'piles' : now;
+            : now === 'playing' || now === 'finished' || now === 'cancelled' ? 'after' : now === 'drafting' && next.piles ? 'piles' : now;
         if (name !== phase) enter(name, prev);
         ({ waiting: drawWaiting, drafting: drawDrafting, piles: drawPiles, building: drawBuilding, watch: drawWatch, left: drawLeft, after: drawAfter })[name](prev);
         if (prev) news(prev);
@@ -220,6 +224,8 @@
 
     const me = () => state.me && state.seats.find(seat => seat.position === state.me.position);
     /* Draft de Commander: deck de 60 com comandante, e no fim uma mesa so */
+    /* O jeito desta mesa, num nome so */
+    const way = () => { const e = state.event, c = e.config || {}; return e.mode === 'sealed' ? (c.commander ? 'cmdsealed' : c.halves ? 'halves' : c.league ? 'league' : c.same ? 'mirror' : 'sealed') : e.mode !== 'draft' ? e.mode : c.commander ? 'commander' : c.burn ? 'burn' : c.double ? 'double' : 'draft'; };
     const isCmd = () => !!(state.event.config || {}).commander;
     const nick = seat => esc(seat ? seat.nickname : '');
     const seatAt = position => state.seats.find(seat => seat.position === (position + state.seats.length) % state.seats.length);
@@ -287,10 +293,10 @@
         }
         put(part('action'), action);
 
-        const cfg = e.config || {}, piles = e.mode === 'piles', steps = [
-            piles ? ['Disputar', '3 pilhas abertas, ' + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por vez' : 'sem pressa')] : sealed ? ['Abrir', cfg.same ? e.packs + ' pacotes, iguais para todos' : plural(e.packs, 'pacote só seu', 'pacotes só seus')] : ['Escolher', e.packs + ' pacotes, ' + (cfg.double ? 'duas cartas por vez, ' : '') + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por carta' : 'sem pressa')],
-            ['Montar', (cfg.commander ? 'deck de 60 com o comandante, ' : 'deck de 40 cartas, ') + (e.build_seconds ? 'em até ' + minutes(e.build_seconds) : 'sem limite de tempo')],
-            cfg.commander ? ['Jogar', 'todos na mesma mesa, com 40 de vida'] : piles ? ['Jogar', 'um contra o outro, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of)] : ['Jogar', 'torneio, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of) + ' por rodada' + (cfg.rounds === 'all' ? ', todos contra todos' : cfg.rounds === 'one' ? ', uma rodada só' : '')],
+        const cfg = e.config || {}, kind = way(), turns = TURNS[kind], duel = kind === 'piles' || kind === 'winston', steps = [
+            turns ? ['Disputar', turns + ', ' + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por vez' : 'sem pressa')] : kind === 'halves' ? ['Escolher', 'duas de quatro metades prontas, só suas'] : sealed ? ['Abrir', cfg.same ? e.packs + ' pacotes, iguais para todos' : plural(e.packs, 'pacote só seu', 'pacotes só seus')] : ['Escolher', e.packs + ' pacotes, ' + (cfg.double ? 'duas cartas por vez, ' : cfg.burn ? 'leva uma e queima outra, ' : '') + (e.pick_seconds ? 'até ' + (e.pick_seconds >= 120 ? minutes(e.pick_seconds) : e.pick_seconds + ' segundos') + ' por carta' : 'sem pressa')],
+            ['Montar', (kind === 'halves' ? 'o deck já vem montado, ' : cfg.commander ? 'deck de 60 com o comandante, ' : 'deck de 40 cartas, ') + (e.build_seconds ? 'em até ' + minutes(e.build_seconds) : 'sem limite de tempo')],
+            cfg.commander ? ['Jogar', 'todos na mesma mesa, com 40 de vida'] : duel ? ['Jogar', 'um contra o outro, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of)] : ['Jogar', 'torneio, ' + (e.best_of === 1 ? 'uma partida' : 'melhor de ' + e.best_of) + ' por rodada' + (cfg.rounds === 'all' ? ', todos contra todos' : cfg.rounds === 'one' ? ', uma rodada só' : '') + (cfg.league ? '. Quem perde uma partida abre mais um pacote' : '')],
         ];
         put(part('steps'), steps.map((s, i) => '<li><i>' + (i + 1) + '</i><span><b>' + s[0] + '</b>' + s[1] + '</span></li>').join(''));
 
@@ -318,11 +324,11 @@
 
         const focus = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.set ? document.activeElement.dataset : null;
         const changed = put(part('settings'), mine && mine.is_host ? '<section class="panel dw-sets"><h2>Ajustes</h2>' +
-            (piles ? '' : '<div class="dw-set"><h3>Lugares</h3><div class="dw-step"><button type="button" class="btn btn-icon btn-sm" data-set="seats" data-value="' + (e.seats - 1) + '" data-side="less" aria-label="Um lugar a menos"' + (e.seats <= Math.max(2, people) ? ' disabled' : '') + '>' + icon('minus') + '</button><b class="num" aria-live="polite">' + e.seats +
-            '</b><button type="button" class="btn btn-icon btn-sm" data-set="seats" data-value="' + (e.seats + 1) + '" data-side="more" aria-label="Um lugar a mais"' + (e.seats >= (cfg.commander ? 6 : 8) ? ' disabled' : '') + '>' + icon('plus') + '</button></div></div>') +
+            (duel ? '' : '<div class="dw-set"><h3>Lugares</h3><div class="dw-step"><button type="button" class="btn btn-icon btn-sm" data-set="seats" data-value="' + (e.seats - 1) + '" data-side="less" aria-label="Um lugar a menos"' + (e.seats <= Math.max(2, people) ? ' disabled' : '') + '>' + icon('minus') + '</button><b class="num" aria-live="polite">' + e.seats +
+            '</b><button type="button" class="btn btn-icon btn-sm" data-set="seats" data-value="' + (e.seats + 1) + '" data-side="more" aria-label="Um lugar a mais"' + (e.seats >= (kind === 'grid' || kind === 'open' ? 4 : cfg.commander ? 6 : 8) ? ' disabled' : '') + '>' + icon('plus') + '</button></div></div>') +
             (bots ? choice('Nível dos bots', 'bot_level', e.bot_level, Object.keys(LEVEL_NAMES).map(k => [k, LEVEL_NAMES[k]])) : '') +
             (sealed ? choice('Tempo para montar', 'build_seconds', e.build_seconds, [[900, '15 min'], [1500, '25 min'], [2400, '40 min'], [0, 'Livre']])
-                : choice(piles ? 'Tempo por vez' : 'Tempo por carta', 'pick_seconds', e.pick_seconds, [[30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Livre']])) +
+                : choice(turns ? 'Tempo por vez' : 'Tempo por carta', 'pick_seconds', e.pick_seconds, [[30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Livre']])) +
             (cfg.commander ? '' : choice('Cada confronto', 'best_of', e.best_of, [[1, 'Uma partida'], [3, 'Melhor de 3']])) +
             choice('Histórico', 'test', e.test ? 1 : 0, [[0, 'Guardar'], [1, 'Só teste']]) + '</section>' : '');
         if (changed && focus) { const again = root.querySelector('[data-set="' + focus.set + '"]' + (focus.side ? '[data-side="' + focus.side + '"]' : '[aria-pressed="true"]')); if (again) again.focus({ preventScroll: true }); }
@@ -342,8 +348,9 @@
         '<aside class="d-pool" data-r="pool" aria-label="Cartas que você já escolheu"></aside><div class="d-scrim" data-do="sheet-close"></div><div class="sr-only" aria-live="polite" data-r="live"></div>';
 
     function drawDrafting(prev) {
-        const e = state.event, pack = state.pack;
-        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? ((state.event.config || {}).double ? '' : 'Escolha ') + pack.pick + ' de ' + pack.total + ((state.event.config || {}).double && pack.cards.length > 1 ? (pack.pick % 2 ? ', leve duas' : ', leve mais uma') : '') : 'Esperando pacote') + (pack && pack.golden ? ' <em class="d-golden">' + icon('star') + ' Dourado</em>' : pack && pack.blind ? ' <em class="d-golden">' + icon('eye-closed') + ' Às cegas</em>' : '') + '</small>');
+        const e = state.event, pack = state.pack, burn = way() === 'burn', two = burn || (e.config || {}).double;
+        root.classList.toggle('is-burn', !!(pack && pack.burn && pack.cards.length > 1));
+        put(part('title'), '<b>Pacote ' + (pack ? pack.number : state.round || 1) + ' de ' + e.packs + '</b><small>' + (pack ? (two ? '' : 'Escolha ') + pack.pick + ' de ' + pack.total + (two && pack.cards.length > 1 ? (burn ? (pack.burn ? ', queime uma' : ', leve uma') : pack.pick % 2 ? ', leve duas' : ', leve mais uma') : '') : 'Esperando pacote') + (pack && pack.golden ? ' <em class="d-golden">' + icon('star') + ' Dourado</em>' : pack && pack.blind ? ' <em class="d-golden">' + icon('eye-closed') + ' Às cegas</em>' : '') + '</small>');
         drawRing();
         drawPool();
         drawFilters();
@@ -482,11 +489,11 @@
 
     /* A maior carta que cabe sem rolagem; abaixo do tamanho legivel, rola */
     function fit() {
-        const grid = $('.d-grid'), host = part('pack');
+        const grid = $('.d-grid'), host = part('pack') || part('piles');
         if (!grid) return;
         const n = grid.children.length, small = window.innerWidth <= 760;
-        const gap = small ? 10 : 14, W = host.clientWidth - (small ? 24 : 40), H = host.clientHeight - (small ? 24 : 32);
-        if (small) { const cols = Math.min(wide, n); grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--cw:' + Math.min(cols === 1 ? 300 : 230, Math.floor((W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px'; return; }
+        const gap = small ? 10 : 14, W = host.clientWidth - (small ? 24 : 40), H = host.clientHeight - (small ? 24 : 32) - (part('piles') ? [...host.children].reduce((sum, el) => sum + (el === grid ? 0 : el.offsetHeight + 14), 0) : 0);
+        if (small) { const cols = Math.min(wide, n); grid.style.cssText = '--n:' + n + ';--cols:' + cols + ';--cw:' + Math.min(cols === 1 ? Math.max(200, Math.min(300, H / 1.394)) : 230, Math.floor((W - gap * (cols - 1)) / cols)) + 'px;--gap:' + gap + 'px'; return; }
         const min = 158, fair = 190, max = 270;
         if (cardSize) {              // tamanho pedido pela pessoa: rola se precisar
             const w = [0, 230, 290][cardSize], cols = Math.max(1, Math.min(n, Math.floor((W + gap) / (w + gap))));
@@ -541,9 +548,10 @@
               '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (sent ? ' Escolhendo' : ' Escolher') + '</button>'
             : card
             ? '<button type="button" class="d-chosen" data-do="look" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (said ? esc(said.why) : UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' +
-              '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (sent ? ' Escolhendo' : ' Escolher') + '</button>'
+              '<button type="button" class="btn btn-primary btn-lg" data-do="pick"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : burning() ? 'flame' : 'check', sent ? 'icon-spin' : '') + (sent ? (burning() ? ' Queimando' : ' Escolhendo') : burning() ? ' Queimar' : ' Escolher') + '</button>'
             : state.me && state.me.auto ? '<p class="d-tip"><b>O servidor está escolhendo por você.</b> Marque uma carta para voltar.</p>'
-            : said ? '<p class="d-tip"><b>Sugestão: ' + esc(D.short(D.cards.get(best) || {})) + '.</b> <span>' + esc(said.why.charAt(0).toUpperCase() + said.why.slice(1)) + '.</span></p>'
+            : said ? '<p class="d-tip"><b>Sugestão: ' + (burning() ? 'queimar ' : '') + esc(D.short(D.cards.get(best) || {})) + '.</b> <span>' + esc(said.why.charAt(0).toUpperCase() + said.why.slice(1)) + '.</span></p>'
+            : burning() ? '<p class="d-tip"><b>Agora queime uma.</b> <span>Ela sai do jogo: tire a que mais ajudaria o vizinho.</span></p>'
             : state.pack.blind ? '<p class="d-tip"><b>Às cegas.</b> Escolha pela cor e pelo custo.</p>'
             : '<p class="d-tip"><span class="for-mouse">Clique para marcar, clique duplo para escolher.</span><span class="for-touch">Toque na carta que você quer levar.</span>' + back + '</p>'));
     }
@@ -578,6 +586,7 @@
         if (grid) grid.classList.remove('is-gone');
         if (phase === 'piles' && state.piles) markPile();
     }
+    const burning = () => !!(state.pack && state.pack.burn && state.pack.cards.length > 1);
 
     /* ---------- Filtros na escolha: nada some do pacote, o que nao passa fica apagado ---------- */
     let filtersOpen = false;
@@ -610,14 +619,14 @@
             '<span class="d-row-cost">' + UI.mana(String(card.mana_cost || '').split('//')[0]) + '</span>' + (extra || '') + '</div>';
     }
     function drawPool() {
-        const theirs = phase === 'piles' && watching && rivalOf(), pool = theirs ? state.piles.taken[theirs.position] : state.pool, c = D.counts(pool);
+        const rivals = phase === 'piles' && OPEN_HANDS.indexOf(state.piles.kind) !== -1 && state.me ? state.seats.filter(seat => seat.position !== state.me.position) : [], theirs = rivals.find(seat => seat.position === watching), pool = theirs ? state.piles.taken[theirs.position] : state.pool, c = D.counts(pool);
         put(part('poolbtn'), icon('stack') + ' <span class="num">' + state.pool.length + '</span>');
         part('poolbtn').setAttribute('aria-label', 'Ver as ' + state.pool.length + ' cartas que você já escolheu');
         const groups = poolBy === 'order' ? [{ key: 'o', name: 'Da última para a primeira', cards: pool.slice().reverse() }] : D.group(pool, poolBy).filter(g => g.cards.length);
         const scroll = part('pool').querySelector('.d-pool-list'), top = scroll ? scroll.scrollTop : 0;
         const changed = put(part('pool'), '<div class="d-pool-head"><div class="d-pool-kind">' + D.kindLine(state.event) + '</div><div class="row row-between"><h2>' + (theirs ? 'Cartas de ' + nick(theirs) : phase === 'piles' ? 'Suas cartas' : 'Sua pilha') + ' <span class="num dim">' + pool.length + '</span></h2>' +
             '<button type="button" class="btn btn-quiet btn-icon btn-sm d-sheet-x" data-do="sheet-close" aria-label="Fechar">' + icon('x') + '</button></div>' +
-            (phase === 'piles' && rivalOf() ? '<div class="d-seg" role="group" aria-label="De quem"><button type="button" data-do="mine" aria-pressed="' + !theirs + '">Suas</button><button type="button" data-do="theirs" aria-pressed="' + !!theirs + '">De ' + nick(rivalOf()) + '</button></div>' : '') +
+            (rivals.length ? '<div class="d-seg d-hands" role="group" aria-label="De quem"><button type="button" data-hand="" aria-pressed="' + !theirs + '">Suas</button>' + rivals.map(seat => '<button type="button" data-hand="' + seat.position + '" aria-pressed="' + (theirs === seat) + '">' + (rivals.length > 1 ? '' : 'De ') + nick(seat) + '</button>').join('') + '</div>' : '') +
             D.colorBar(pool) + D.curve(pool) + D.split(c, c.lands) +
             '<div class="d-seg" role="group" aria-label="Agrupar por">' + [['cost', 'Custo'], ['color', 'Cor'], ['order', 'Ordem']].map(o => '<button type="button" data-poolby="' + o[0] + '" aria-pressed="' + (poolBy === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
             '<div class="d-pool-list">' + (pool.length ? groups.map(g => '<h3>' + esc(g.name) + ' <span class="num">' + g.cards.length + '</span></h3>' + g.cards.map(card => row(card)).join('')).join('')
@@ -626,8 +635,10 @@
     }
     function closeSheet() { root.classList.remove('is-sheet'); }
 
-    /* ==================== Draft para dois: tres pilhas abertas ==================== */
-    let chosen = -1, watching = false, pilesAt = '';
+    /* ==================== Mesa aberta: um por vez. Pilhas abertas, Winston, grade e pacote aberto ==================== */
+    const TURNS = { piles: '3 pilhas abertas', winston: '3 pilhas viradas', grid: 'uma linha ou coluna por vez', open: 'um pacote aberto para todos' };
+    let chosen = -1, watching = null, pilesAt = '';
+    const OPEN_HANDS = ['piles', 'grid', 'open'];      // jeitos em que todos veem o que cada um levou
     const rivalOf = () => state.me && state.seats.find(seat => seat.position !== state.me.position);
     const myTurn = () => !!state.piles && !!state.me && state.piles.turn === state.me.position;
     SKELETON.piles = '<header class="dh"><a class="btn btn-quiet btn-icon" href="/draft/" aria-label="Sair da tela (o draft continua)" title="Sair da tela (o draft continua)">' + icon('arrow-left') + '</a>' +
@@ -641,9 +652,10 @@
         const p = state.piles, key = String(p.number), rival = rivalOf(), turn = state.seats.find(seat => seat.position === p.turn), mine = myTurn();
         noticeAuto(prev);
         if (key !== pilesAt) { pilesAt = key; chosen = -1; if (sent) clearSent(); D.hidePreview(); part('live').textContent = mine ? 'Sua vez.' : 'Vez de ' + turn.nickname + '.'; }
-        put(part('title'), '<b>' + (mine ? 'Sua vez' : 'Vez de ' + nick(turn)) + '</b><small>' + (p.left ? plural(p.left, 'carta no monte', 'cartas no monte') : 'O monte acabou') + '</small>');
-        put(part('ring'), state.seats.map(seat => '<span class="dh-seat ' + (seat.position === (state.me || {}).position ? 'is-me ' : '') + (seat.position === p.turn ? '' : 'is-idle ') + (!seat.is_bot && !seat.online ? 'is-off' : '') + '" title="' + nick(seat) + ': ' + plural((p.taken[seat.position] || []).length, 'carta', 'cartas') + '">' +
-            UI.avatar(seat, 'sm') + '<i class="num">' + (p.taken[seat.position] || []).length + '</i><small>' + (seat.position === (state.me || {}).position ? 'Você' : nick(seat)) + '</small></span>').join(''));
+        put(part('title'), '<b>' + (mine ? 'Sua vez' : 'Vez de ' + nick(turn)) + '</b><small>' + (p.kind === 'grid' ? 'Grade ' + p.grid + ' de ' + p.grids : p.kind === 'open' ? 'Pacote ' + p.pack + ' de ' + p.packs : p.left ? plural(p.left, 'carta no monte', 'cartas no monte') : 'O monte acabou') + '</small>');
+        put(part('ring'), state.seats.map(seat => '<span class="dh-seat ' + (seat.position === (state.me || {}).position ? 'is-me ' : '') + (seat.position === p.turn ? '' : 'is-idle ') + (!seat.is_bot && !seat.online ? 'is-off' : '') + '" title="' + nick(seat) + ': ' + plural(seat.picks, 'carta', 'cartas') + '">' +
+            UI.avatar(seat, 'sm') + '<i class="num">' + seat.picks + '</i><small>' + (seat.position === (state.me || {}).position ? 'Você' : nick(seat)) + '</small></span>').join(''));
+        if (p.kind !== 'piles') { drawBoard(prev); return; }
         const last = p.last, who = last && state.seats.find(seat => seat.position === last.seat);
         put(part('last'), last ? '<b>' + (who === me() ? 'Você levou' : nick(who) + ' levou') + '</b> ' + esc(last.names.map(name => name.split(' // ')[0]).join(', ')) + '. ' + (p.left ? 'Cada pilha ganhou uma carta.' : '') : '<b>Leve uma pilha inteira.</b> As outras ganham mais uma carta e ficam para ' + nick(rival) + '.');
         const before = prev && prev.piles ? new Set([].concat(...prev.piles.piles).map(card => card.token)) : null;
@@ -657,6 +669,7 @@
     function fitPiles() {
         const host = part('piles');
         if (!host || !state.piles) return;
+        if (state.piles.kind !== 'piles') { fitBoard(); return; }
         const small = window.innerWidth <= 760, most = Math.max(1, ...state.piles.piles.map(pile => pile.length));
         const colW = (host.clientWidth - (small ? 76 : 186)) / 3, H = host.clientHeight - (small ? 64 : 78);
         const strip = small ? 22 : 34;
@@ -667,20 +680,105 @@
         host.style.setProperty('--ch', Math.ceil(w * 1.394 + step * (most - 1)) + 'px');
     }
     function markPile() {
+        if (state.piles.kind !== 'piles') { markBoard(); return; }
         const p = state.piles, mine = myTurn(), pile = chosen >= 0 ? p.piles[chosen] : null, turn = state.seats.find(seat => seat.position === p.turn);
         root.querySelectorAll('[data-pile]').forEach(el => el.classList.toggle('is-on', Number(el.dataset.pile) === chosen));
         part('piles').classList.toggle('is-mine', mine);
         part('piles').classList.toggle('is-gone', !!sent);
+        put(part('confirm'), waitingTurn('As pilhas que sobrarem crescem para você.')
+            || (pile && pile.length ? '<p class="d-tip"><b>Pilha ' + (chosen + 1) + ':</b> <span>' + esc(pile.map(D.short).join(', ')) + '</span></p><button type="button" class="btn btn-primary btn-lg" data-do="take"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (pile.length === 1 ? ' Levar 1 carta' : ' Levar ' + pile.length + ' cartas') + '</button>'
+            : '<p class="d-tip"><b>Sua vez.</b> <span>Toque na pilha que você quer levar.</span></p>'));
+    }
+    /* A barra de baixo quando nao e a minha vez (ou o servidor esta escolhendo por mim) */
+    function waitingTurn(note) {
+        const turn = state.seats.find(seat => seat.position === state.piles.turn), mine = myTurn();
         const host = state.me && state.me.is_host, real = turn && !turn.is_bot && !mine;
-        put(part('confirm'), state.me && state.me.auto ? '<p class="d-tip"><b>O servidor está escolhendo por você.</b></p><button type="button" class="btn btn-primary btn-lg" data-do="wake">' + icon('hand-pointing') + ' Voltar a escolher</button>'
-            : !mine ? '<p class="d-tip"><b>Vez de ' + nick(turn) + '.</b> <span>' + (real && !turn.online ? 'Sem conexão agora.' : 'As pilhas que sobrarem crescem para você.') + '</span></p>' + (real && turn.online ? '<button type="button" class="btn" data-nudge="' + turn.position + '">' + icon('bell') + ' Chamar</button>' : '') + (real && host && !turn.away && (!state.event.pick_seconds || !turn.online) ? '<button type="button" class="btn" data-push="' + turn.position + '" title="O servidor escolhe por esta pessoa até ela voltar">' + icon('fast-forward') + ' Pôr no automático</button>' : '')
-            : pile && pile.length ? '<p class="d-tip"><b>Pilha ' + (chosen + 1) + ':</b> <span>' + esc(pile.map(D.short).join(', ')) + '</span></p><button type="button" class="btn btn-primary btn-lg" data-do="take"' + (sent ? ' disabled' : '') + '>' + icon(sent ? 'circle-notch' : 'check', sent ? 'icon-spin' : '') + (pile.length === 1 ? ' Levar 1 carta' : ' Levar ' + pile.length + ' cartas') + '</button>'
-            : '<p class="d-tip"><b>Sua vez.</b> <span>Toque na pilha que você quer levar.</span></p>');
+        if (state.me && state.me.auto) return '<p class="d-tip"><b>O servidor está escolhendo por você.</b></p><button type="button" class="btn btn-primary btn-lg" data-do="wake">' + icon('hand-pointing') + ' Voltar a escolher</button>';
+        return mine ? '' : '<p class="d-tip"><b>Vez de ' + nick(turn) + '.</b> <span>' + (real && !turn.online ? 'Sem conexão agora.' : note) + '</span></p>' + (real && turn.online ? '<button type="button" class="btn" data-nudge="' + turn.position + '">' + icon('bell') + ' Chamar</button>' : '') + (real && host && !turn.away && (!state.event.pick_seconds || !turn.online) ? '<button type="button" class="btn" data-push="' + turn.position + '" title="O servidor escolhe por esta pessoa até ela voltar">' + icon('fast-forward') + ' Pôr no automático</button>' : '');
+    }
+
+    /* ---------- Winston, grade e pacote aberto ---------- */
+    const short = name => name.split(' // ')[0];
+    const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8]];
+    const lineName = i => i < 3 ? 'linha ' + (i + 1) : 'coluna ' + (i - 2);
+    const lineCards = i => LINES[i].map(spot => state.piles.cells[spot]).filter(Boolean);
+    function lastMove(p) {
+        const last = p.last;
+        if (!last) return { winston: '<b>Olhe a primeira pilha.</b> Leve, ou deixe crescer e olhe a seguinte.', grid: '<b>Leve uma linha ou uma coluna inteira.</b> Depois outra pessoa leva mais uma, e a grade troca.', open: '<b>O pacote é de todos.</b> Cada um leva uma carta, em ida e volta.' }[p.kind];
+        const seat = state.seats.find(s => s.position === last.seat), own = seat === me(), names = esc(last.names.map(short).join(', '));
+        const did = (mine, theirs) => '<b>' + (own ? 'Você ' + mine : nick(seat) + ' ' + theirs) + '</b> ';
+        if (p.kind === 'open') return did('levou', 'levou') + names + '.';
+        if (p.kind === 'grid') return did('levou', 'levou') + 'a ' + lineName(last.line) + ': ' + names + '.';
+        if (last.left != null) return did('deixou', 'deixou') + 'a pilha ' + (last.left + 1) + '.';
+        if (last.pile < 0) { const got = own && state.pool.length ? state.pool[state.pool.length - 1] : null; return did('pegou', 'pegou') + 'a carta de cima do monte' + (got ? ': ' + esc(D.short(got)) : ', sem ver') + '.'; }
+        return did('levou', 'levou') + 'a pilha ' + (last.pile + 1) + ', com ' + plural(last.count, 'carta', 'cartas') + '.';
+    }
+    function drawBoard(prev) {
+        const p = state.piles, mine = myTurn(), turn = state.seats.find(seat => seat.position === p.turn), host = part('piles');
+        host.className = 'dt-table is-' + p.kind;
+        put(part('last'), lastMove(p));
+        const old = prev && prev.piles ? new Set((prev.piles.cards || []).concat((prev.piles.cells || []).filter(Boolean)).map(card => card.token)) : null;
+        const isNew = card => old && !old.has(card.token) ? ' is-new' : '';
+        let html;
+        if (p.kind === 'grid') {
+            const handle = i => { const on = p.options.indexOf(i) !== -1; return '<button type="button" class="dt-line' + (i < 3 ? ' is-row' : '') + '" data-line="' + i + '"' + (on && mine ? '' : ' disabled') + ' aria-label="Marcar a ' + lineName(i) + '">' + icon(i < 3 ? 'arrow-right' : 'arrow-down') + '</button>'; };
+            html = '<div class="dt-grid"><span class="dt-corner"></span>' + [3, 4, 5].map(handle).join('') + p.cells.map((card, i) => (i % 3 ? '' : handle(i / 3)) + (card
+                ? '<button type="button" class="dc' + isNew(card) + '" data-cell="' + i + '" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card) + '</button>' : '<span class="dt-hole"></span>')).join('') + '</div>';
+        } else if (p.kind === 'open') {
+            const order = p.cards.map((card, i) => ({ card: card, at: i })).sort((a, b) => D.byRarity(a.card, b.card));
+            html = '<ol class="dt-next" aria-label="Ordem das próximas escolhas">' + p.next.map((at, i) => { const seat = state.seats.find(s => s.position === at); return '<li' + (i ? '' : ' class="is-now"') + ' title="' + nick(seat) + '">' + UI.avatar(seat, 'sm') + '</li>'; }).join('') + '</ol>' +
+                '<div class="d-grid is-in" style="--n:' + order.length + '">' + order.map(o => '<button type="button" class="dc' + (o.card.rarity === 'rare' || o.card.rarity === 'mythic' ? ' is-rare' : '') + '" data-spot="' + o.at + '" data-card="' + esc(o.card.token) + '" aria-label="' + esc(o.card.name) + '">' + D.face(o.card) + '</button>').join('') + '</div>';
+        } else {
+            html = '<div class="dt-backs">' + p.sizes.map((n, i) => '<div class="dt-back' + (i === p.look ? ' is-look' : '') + (n ? '' : ' is-empty') + '"><span>' + icon(i === p.look ? 'eye' : 'cards-three') + '<b class="num">' + n + '</b></span><small>Pilha ' + (i + 1) + '</small></div>').join('') +
+                '<div class="dt-back is-stack"><span>' + icon('stack') + '<b class="num">' + p.left + '</b></span><small>Monte</small></div></div>' +
+                (mine ? '<div class="d-grid is-in" style="--n:' + p.cards.length + '">' + p.cards.map(card => '<button type="button" class="dc" data-look="' + esc(card.token) + '" data-card="' + esc(card.token) + '" aria-label="' + esc(card.name) + '">' + D.face(card) + '</button>').join('') + '</div>'
+                    : '<div class="dt-wait">' + UI.avatar(turn, 'lg') + '<h2>' + nick(turn) + ' está olhando a pilha ' + (p.look + 1) + '</h2><p class="muted">Você só vê quantas cartas há em cada pilha. As que ficarem crescem para você.</p></div>');
+        }
+        put(host, html);
+        fitBoard();
+        markBoard();
+        drawPool();
+    }
+    function fitBoard() {
+        const host = part('piles'), p = state.piles, small = window.innerWidth <= 760;
+        if (p.kind === 'grid') {
+            const side = small ? 34 : 44, gap = small ? 8 : 12, W = host.clientWidth - (small ? 16 : 48) - side - gap * 3, H = host.clientHeight - (small ? 16 : 28) - side - gap * 3;
+            const w = Math.min(W / 3, 250, small ? 999 : Math.max(124, H / 3 / 1.394));
+            host.style.setProperty('--cw', Math.floor(w) + 'px'); host.style.setProperty('--side', side + 'px'); host.style.setProperty('--gap', gap + 'px');
+            return;
+        }
+        fit();
+    }
+    function markBoard() {
+        const p = state.piles, mine = myTurn(), host = part('piles'), on = chosen < 0 ? [] : p.kind === 'grid' ? LINES[chosen] : [chosen];
+        part('confirm').classList.toggle('is-two', p.kind === 'winston' && mine && !!p.can_pass);
+        host.classList.toggle('is-mine', mine);
+        host.classList.toggle('is-gone', !!sent);
+        host.classList.toggle('has-on', on.length > 0);
+        host.querySelectorAll('[data-cell],[data-spot]').forEach(el => el.classList.toggle('is-on', on.indexOf(Number(el.dataset.cell || el.dataset.spot)) !== -1));
+        host.querySelectorAll('[data-line]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.line) === chosen));
+        const go = (index, text, name, main) => '<button type="button" class="btn btn-lg' + (main ? ' btn-primary' : '') + '" data-take="' + index + '"' + (sent ? ' disabled' : '') + '>' + icon(sent && sent.index === index ? 'circle-notch' : name, sent && sent.index === index ? 'icon-spin' : '') + ' ' + text + '</button>';
+        const wait = waitingTurn({ winston: 'As pilhas que ficarem crescem para você.', grid: p.first ? 'Depois dessa escolha vem mais uma na mesma grade.' : 'Depois dessa escolha a grade troca.', open: 'As cartas que sobrarem seguem na mesa.' }[p.kind]);
+        let html;
+        if (p.kind === 'winston') html = '<p class="d-tip"><b>Pilha ' + (p.look + 1) + '.</b> <span>' + (p.blind ? 'É a última: deixando, você leva a carta de cima do monte, sem ver.' : p.can_pass ? 'Se deixar, ela ganha uma carta e você olha a próxima.' : 'É a única que sobrou.') + '</span></p>' +
+            (p.can_pass ? go(1, p.blind ? 'Pegar do monte' : 'Deixar', p.blind ? 'stack' : 'arrow-right') : '') + go(0, p.cards.length === 1 ? 'Levar 1 carta' : 'Levar ' + p.cards.length + ' cartas', 'check', true);
+        else if (p.kind === 'grid') html = chosen < 0 ? '<p class="d-tip"><b>Sua vez.</b> <span>Toque numa seta para marcar a linha ou a coluna.</span></p>'
+            : '<p class="d-tip"><b>' + lineName(chosen).replace(/^./, c => c.toUpperCase()) + ':</b> <span>' + esc(lineCards(chosen).map(D.short).join(', ')) + '</span></p>' + go(chosen, 'Levar ' + plural(lineCards(chosen).length, 'carta', 'cartas'), 'check', true);
+        else {
+            const card = chosen >= 0 && p.cards[chosen];
+            html = card ? '<button type="button" class="d-chosen" data-look="' + esc(card.token) + '" aria-label="Ver ' + esc(card.name) + ' grande">' + (card.image ? '<img src="' + esc(UI.art(card.image)) + '" alt="">' : '') + '<span><b>' + esc(D.short(card)) + '</b><small>' + (UI.mana(card.mana_cost) || esc(card.type_line)) + '</small></span>' + icon('magnifying-glass-plus') + '</button>' + go(chosen, 'Levar', 'check', true)
+                : '<p class="d-tip"><b>Sua vez.</b> <span>Toque na carta que você quer levar.</span></p>';
+        }
+        put(part('confirm'), wait || html);
+    }
+    function canTake(index) {
+        const p = state.piles;
+        return p.kind === 'piles' ? !!(p.piles[index] && p.piles[index].length) : p.kind === 'winston' ? index === 0 || index === 1 && p.can_pass : p.kind === 'grid' ? p.options.indexOf(index) !== -1 : !!p.cards[index];
     }
     function take(index) {
-        if (!myTurn() || sent || !state.piles.piles[index] || !state.piles.piles[index].length) return;
-        chosen = index;
-        sent = { key: pilesAt, timer: setTimeout(() => { clearSent(); fetchState(); if (phase === 'piles') markPile(); }, 6000) };
+        if (!myTurn() || sent || !canTake(index)) return;
+        if (state.piles.kind !== 'winston') chosen = index;
+        sent = { key: pilesAt, index: index, timer: setTimeout(() => { clearSent(); fetchState(); if (phase === 'piles') markPile(); }, 6000) };
         markPile();
         send({ type: 'take', pile: index, number: state.piles.number });
     }
@@ -753,6 +851,7 @@
             else if (!build.dirty) { adopt(server); if (build.auto && server.auto) { const kind = build.auto; build.auto = false; build.tab = 'main'; UI.toast(kind === 'complete' ? 'Deck completo, com as suas cartas dentro. Confira o que entrou.' : 'Deck montado. Se não gostar, toque em Desfazer.', 'ok'); } }
         }
         paintBuild(prev);
+        drawHalves();
         drawGift();
         drawSwap();
         if (state.golden_pack) once1('dourado', state.event.config.same ? 'O pacote ' + state.golden_pack + ' de vocês era o dourado: só raras e míticas.' : 'Um dos seus pacotes era o dourado: o de número ' + state.golden_pack + ' veio só com raras e míticas.');
@@ -915,6 +1014,7 @@
             (small ? '' : press('full', 'grid-four', 'Cartas inteiras', build.full, 'Mostrar cada carta inteira, sem empilhar')) +
             press('stars', 'lightbulb', 'Dicas', tipsOn, 'Marca as cartas mais fortes da sua pilha. É uma conta com o texto e o custo da carta, não estatística de partidas') +
             '<button type="button" class="btn btn-sm" data-do="undo" title="Desfazer a última mudança (Ctrl+Z)"' + (build.undo.length && !ready ? '' : ' disabled') + '>' + icon('arrow-counter-clockwise') + '<span class="wide"> Desfazer</span></button>' +
+            (state.halves && !ready ? '<button type="button" class="btn btn-sm" data-do="halves-open">' + icon('swap') + ' Trocar as metades</button>' : '') +
             '<button type="button" class="btn btn-sm db-auto" data-do="auto"' + (ready ? ' disabled' : '') + '>' + icon('magic-wand') + ' Montar para mim</button>');
         const banned = head ? side.filter(card => !legal(card)).length : 0;
         put(part('tabs'), [['main', 'Deck', total], ['side', 'Sua pilha', side.length - banned], ['info', 'Terrenos', null]].map(t => '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (build.tab === t[0]) + '">' + t[1] + (t[2] == null ? '' : ' <span class="num">' + t[2] + '</span>') + '</button>').join(''));
@@ -978,6 +1078,21 @@
     }
     const countdown = until => until ? '<p class="d-stage-clock">' + icon('timer') + ' <b class="num" data-until="' + until + '"></b></p>' : '';
     const bigCard = (card, attrs, extra) => '<button type="button" class="dc" data-card="' + esc(card.token) + '" ' + attrs + ' aria-label="' + esc(card.name) + '">' + D.face(card) + (extra || '') + '</button>';
+
+    /* Duas metades: quatro meios decks prontos na mesa, e a pessoa junta dois. Da para voltar aqui ate ficar pronto */
+    function drawHalves() {
+        const h = state.halves, done = h && h.chosen.length, ready = me() && me().deck_ready;
+        if (!h || ready || state.swap || (done && !build.halvesOpen)) { stage('halves', ''); return; }
+        if (!build.halves) build.halves = h.chosen.slice();
+        const picked = build.halves, name = n => esc(h.offers[n - 1].label);
+        stage('halves', '<div class="d-stage-in">' + countdown(state.build_deadline) + '<h1>Escolha duas metades</h1><p>Cada metade tem 12 cartas de uma cor. As duas juntas, com 16 terrenos, já são um deck pronto.</p>' +
+            h.offers.map((half, i) => {
+                const n = i + 1, cards = state.pool.filter(card => card.pack_number === n).sort(D.byCost), on = picked.indexOf(n) !== -1, creatures = cards.filter(D.isCreature).length;
+                return '<section class="dh-half' + (on ? ' is-on' : '') + '"><header>' + UI.mana('{' + half.color + '}', 'mana-lg') + '<span><h2>' + esc(half.label) + '</h2><small>' + NAMES[half.color] + '. ' + plural(creatures, 'criatura', 'criaturas') + ' e ' + plural(cards.length - creatures, 'mágica', 'mágicas') + '.</small></span>' +
+                    '<button type="button" class="btn" data-half="' + n + '" aria-pressed="' + on + '">' + icon(on ? 'check' : 'plus') + (on ? ' Escolhida' : ' Escolher') + '</button></header><div class="d-stage-grid">' + cards.map(card => bigCard(card, 'data-look="' + esc(card.token) + '"')).join('') + '</div></section>';
+            }).join('') + '</div><footer class="d-stage-foot"><span>' + (picked.length === 2 ? '<b>' + name(picked[0]) + '</b> com <b>' + name(picked[1]) + '</b>.' : picked.length ? '<b>' + name(picked[0]) + '</b>. Falta mais uma.' : 'Nenhuma escolhida ainda.') + '</span>' +
+            (done ? '<button type="button" class="btn btn-lg" data-do="halves-close">Voltar ao deck</button>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-do="halves"' + (picked.length === 2 ? '' : ' disabled') + '>' + icon('arrows-merge') + ' Juntar as duas</button></footer>');
+    }
 
     function drawGift() {
         const g = state.gift, old = build.giftOpen;
@@ -1062,9 +1177,9 @@
         const e = state.event, building = e.status === 'building', total = state.picks_total || 0;
         const done = state.seats.reduce((sum, seat) => sum + seat.picks, 0), all = total * state.seats.length || 1;
         put(part('body'), '<a class="d-back" href="/draft/">' + icon('arrow-left') + ' Drafts</a><h1>' + esc(e.name) + '</h1><p class="d-kind">' + D.kindLine(e) + '</p>' +
-            '<div class="notice">' + icon('eye') + '<span>' + (building ? 'As cartas já foram escolhidas e cada um monta o seu deck. ' : e.mode === 'piles' ? 'Os dois estão disputando as pilhas. ' : 'Pacote ' + state.round + ' de ' + e.packs + '. ') + 'Quando ' + (isCmd() ? 'a partida' : 'o torneio') + ' começar, dá para assistir daqui. As cartas de cada um aparecem no fim.</span></div>' +
-            (building ? '' : '<div class="d-progress" role="img" aria-label="' + Math.round(done / all * 100) + ' por cento das escolhas feitas"><i style="width:' + Math.round(done / all * 100) + '%"></i></div>') +
-            seatList(seat => building ? (seat.deck_ready ? 'Deck pronto' : 'Montando o deck') : seat.picks + ' de ' + total + (seat.picks === 1 ? ' carta' : ' cartas') + (seat.queue ? '' : ', esperando pacote')));
+            '<div class="notice">' + icon('eye') + '<span>' + (building ? 'As cartas já foram escolhidas e cada um monta o seu deck. ' : state.piles || e.mode !== 'draft' && e.mode !== 'sealed' ? 'As cartas estão na mesa e cada um joga na sua vez. ' : 'Pacote ' + state.round + ' de ' + e.packs + '. ') + 'Quando ' + (isCmd() ? 'a partida' : 'o torneio') + ' começar, dá para assistir daqui. As cartas de cada um aparecem no fim.</span></div>' +
+            (building || !total ? '' : '<div class="d-progress" role="img" aria-label="' + Math.round(done / all * 100) + ' por cento das escolhas feitas"><i style="width:' + Math.round(done / all * 100) + '%"></i></div>') +
+            seatList(seat => building ? (seat.deck_ready ? 'Deck pronto' : 'Montando o deck') : (total ? seat.picks + ' de ' + total : seat.picks) + (seat.picks === 1 ? ' carta' : ' cartas') + (seat.queue || !total ? '' : ', esperando pacote')));
     }
     function drawLeft() {
         const building = state.event.status === 'building';
@@ -1084,7 +1199,7 @@
         const over = status === 'finished';
         const again = state.me ? '<button type="button" class="btn btn-lg" data-do="again">' + icon('arrows-clockwise') + (state.next ? ' Entrar no draft de ' + esc(state.next.host) : ' De novo com o mesmo grupo') + '</button>' : '';
         put(part('body'), back + '<h1>' + esc(e.name) + '</h1><p class="d-kind">' + D.kindLine(e) + '</p><div class="panel d-after">' + icon(isCmd() ? 'crown-simple' : 'trophy') + '<h2>' + (over ? (isCmd() ? 'Partida encerrada' : 'Torneio encerrado') : 'Decks prontos. Hora de jogar!') + '</h2><p class="muted">' +
-            (over ? 'As escolhas e os decks de todos já estão abertos.' : isCmd() ? 'Todos na mesma mesa, com 40 de vida. Vence quem sobrar.' : e.mode === 'piles' ? 'Agora é um contra o outro, com 20 de vida.' : 'A cada rodada você enfrenta alguém com pontuação parecida com a sua. Ninguém é eliminado.') + '</p><div class="row row-wrap d-after-go">' +
+            (over ? 'As escolhas e os decks de todos já estão abertos.' : isCmd() ? 'Todos na mesma mesa, com 40 de vida. Vence quem sobrar.' : e.mode === 'piles' || e.mode === 'winston' ? 'Agora é um contra o outro, com 20 de vida.' : way() === 'league' ? 'Cada partida perdida abre mais um pacote para você, e o deck pode mudar entre um jogo e outro.' : 'A cada rodada você enfrenta alguém com pontuação parecida com a sua. Ninguém é eliminado.') + '</p><div class="row row-wrap d-after-go">' +
             (e.tournament_url ? '<a class="btn btn-lg ' + (over ? '' : 'btn-primary') + '" href="' + esc(e.tournament_url) + '">' + icon('sword') + (over ? (isCmd() ? ' Resumo da partida' : ' Classificação') : isCmd() ? ' Ir para a mesa' : ' Ir para o torneio') + '</a>' : over ? '' : '<span class="muted">' + icon('circle-notch', 'icon-spin') + (isCmd() ? ' Preparando a mesa' : ' Preparando a primeira rodada') + '</span>') +
             (over ? '<a class="btn btn-lg btn-primary" href="/draft/' + ID + '/historico/">' + icon('scroll') + ' Ver as escolhas e os decks</a>' + again : '') + '</div></div>');
         // Quem estava montando vai direto; quem abriu a pagina depois escolhe
@@ -1126,9 +1241,38 @@
         });
     }
 
+    const LAST = ['Depois, cada um monta 40 cartas', 'com terrenos básicos grátis, e vocês jogam com 20 de vida.'];
+    const GUIDES = {
+        winston: ['Como funciona o Winston', ['Três pilhas viradas.', 'Cada uma começa com uma carta. O resto fica num monte.'],
+            ['Na sua vez, olhe a primeira.', 'Leve a pilha inteira, ou deixe: ela ganha uma carta do monte e você olha a segunda. Depois, a terceira.'],
+            ['Deixou as três?', 'Você leva a carta de cima do monte, sem ver.'],
+            ['Só você sabe o que viu.', 'O outro vê quantas cartas há em cada pilha e qual você levou, mas não quais são.'], LAST],
+        grid: ['Como funciona a grade', ['Nove cartas abertas,', 'em três linhas e três colunas.'],
+            ['Leve uma linha ou uma coluna inteira.', 'São três cartas de uma vez. A pessoa seguinte leva outra linha ou coluna do que ficou.'],
+            ['Aí a grade troca.', 'O que sobrou sai do jogo, entram nove cartas novas e muda quem escolhe primeiro.'],
+            ['Tudo é aberto.', 'Veja as cores do outro ao lado: às vezes vale quebrar a linha que ele quer.'], LAST],
+        open: ['Como funciona a mesa aberta', ['Um pacote por vez, aberto para todos.', 'Cada um leva uma carta, em ordem.'],
+            ['A ordem vai e volta.', 'Quem escolhe por último leva duas seguidas. A cada pacote, começa outra pessoa.'],
+            ['Todos veem tudo.', 'Dá para saber as cores de cada um e tirar a carta que alguém está esperando.'], LAST],
+        burn: ['Como funciona o draft com carta queimada', ['Leve uma e queime outra.', 'A cada pacote que chega, uma carta vai para a sua pilha e outra sai do jogo. Depois o resto passa.'],
+            ['A queimada ninguém mais usa.', 'Tire a carta forte que não serve para você e serviria para o vizinho.'],
+            ['Os pacotes acabam na metade do tempo.', 'Por isso são mais pacotes por pessoa do que no draft comum.'], LAST],
+        league: ['Como funciona a liga', ['Os pacotes são só seus.', 'Abra, escolha duas cores e monte 40 cartas, como em todo selado.'],
+            ['Perdeu uma partida? Abra mais um pacote.', 'As cartas novas vão para a sua reserva, e você pode mexer no deck antes do próximo jogo.'],
+            ['O deck fica como você deixar.', 'As trocas valem até o fim do torneio.'],
+            ['Quem perde chega mais forte.', 'A liga fica mais equilibrada a cada rodada.']],
+        halves: ['Como funciona o selado de duas metades', ['Você recebe quatro metades.', 'Cada uma tem 12 cartas de uma cor só, com um tema.'],
+            ['Junte duas.', 'Com 16 terrenos, o deck de 40 cartas já está pronto.'],
+            ['Pode mexer, se quiser.', 'As outras duas metades ficam na sua pilha para trocar cartas.'], ['Depois vem o torneio.', 'Um contra um, com 20 de vida.']],
+        cmdsealed: ['Como funciona o selado de Commander', ['Os pacotes são só seus.', 'Cada um tem três lendas que podem comandar e duas cartas de mana.'],
+            ['Escolha o comandante.', 'As cores dele decidem o que cabe no deck. A tela conta quantas das suas cartas cabem com cada um.'],
+            ['Monte 60 cartas.', 'O comandante, umas 35 cartas e 24 terrenos. Carta repetida pode.'],
+            ['Joguem todos na mesma mesa.', '40 de vida, 21 de dano de comandante, vence quem sobrar.']],
+    };
     function showHelp() {
         const e = state.event, people = state.seats.length > 1 ? Math.max(state.seats.length, e.fill_bots && phase === 'waiting' ? e.seats : 0) : e.seats;
-        const sealed = e.mode === 'sealed';
+        const sealed = e.mode === 'sealed', guide = GUIDES[way()];
+        if (guide) { D.dialog(guide[0], '<ol class="d-help">' + guide.slice(1).map(line => '<li><b>' + line[0] + '</b> ' + line[1] + '</li>').join('') + '</ol>', {}); return; }
         if (e.mode === 'piles') {
             D.dialog('Como funciona o draft para dois', '<ol class="d-help"><li><b>Três pilhas abertas.</b> Elas começam com uma carta cada. O resto fica fechado num monte de ' + e.packs * 30 + ' cartas, mais ou menos.</li>' +
                 '<li><b>Na sua vez, leve uma pilha inteira.</b> Depois disso cada pilha ganha uma carta do monte: a que você levou recomeça com uma, e as outras duas crescem para o outro.</li>' +
@@ -1203,8 +1347,15 @@
         undo: () => { const last = build.undo.pop(); if (!last) return; save('undo', build.undo); change(() => { build.main = last.main; build.leader = last.leader || ''; build.basics = Object.assign(zero(), last.basics); clean(); }, true); },
         take: () => take(chosen),
         wake: () => guard('wake', () => send({ type: 'wake' })),
-        mine: () => { watching = false; drawPool(); },
-        theirs: () => { watching = true; drawPool(); },
+        halves: () => guard('halves', () => {
+            if (build.halves.length !== 2) return;
+            // O deck que vem do servidor passa a valer, por cima do que estava aqui
+            clearTimeout(build.timer); build.dirty = false; build.inflight = ''; save('build', null);
+            build.halvesOpen = false; build.tab = 'main';
+            send({ type: 'halves', chosen: build.halves.slice().sort() });
+        }),
+        'halves-open': () => { build.halvesOpen = true; build.halves = null; drawHalves(); },
+        'halves-close': () => { build.halvesOpen = false; drawHalves(); },
         leader: pickLeader,
         auto: () => guard('auto', () => {
             if (isCmd()) { useAuto(''); return; } build.wantAdvice = true; send({ type: 'advice' }); }),
@@ -1232,18 +1383,29 @@
         const card = D.cards.get(token);
         if (!card || card.blind) return;
         const actions = [];
-        if (phase === 'drafting' && state.pack && state.pack.cards.some(c => c.token === token)) actions.push({ label: 'Escolher', icon: 'check', primary: true, run: () => pick(token) });
-        if (phase === 'building' && !(me() && me().deck_ready) && !(state.gift && !state.gift.done)) { const inMain = build.main.indexOf(token) !== -1; if (token === build.leader || !legal(card)) { D.zoom(card, isCmd() && card.leader && token !== build.leader ? [{ label: 'Pôr no comando', icon: 'crown-simple', primary: true, run: () => setLeader(token) }] : []); return; } if (isCmd() && card.leader && !inMain) actions.push({ label: 'Pôr no comando', icon: 'crown-simple', run: () => setLeader(token) }); actions.push({ label: inMain ? 'Tirar do deck' : 'Pôr no deck', icon: inMain ? 'minus' : 'plus', primary: true, run: () => move(token) }); }
+        if (phase === 'drafting' && state.pack && state.pack.cards.some(c => c.token === token)) actions.push({ label: burning() ? 'Queimar' : 'Escolher', icon: burning() ? 'flame' : 'check', primary: true, run: () => pick(token) });
+        if (phase === 'piles' && myTurn() && !sent && state.piles.kind === 'grid') {
+            const spot = state.piles.cells.findIndex(c => c && c.token === token);
+            if (spot !== -1) [Math.floor(spot / 3), 3 + spot % 3].forEach(line => actions.push({ label: 'Marcar a ' + lineName(line), icon: line < 3 ? 'arrow-right' : 'arrow-down', run: () => { chosen = line; markBoard(); } }));
+        }
+        if (phase === 'piles' && myTurn() && !sent && state.piles.kind === 'open') { const at = state.piles.cards.findIndex(c => c.token === token); if (at !== -1) actions.push({ label: 'Levar', icon: 'check', primary: true, run: () => take(at) }); }
+        if (phase === 'building' && !(me() && me().deck_ready) && !(state.gift && !state.gift.done) && !root.querySelector('.d-stage[data-stage="halves"]')) { const inMain = build.main.indexOf(token) !== -1; if (token === build.leader || !legal(card)) { D.zoom(card, isCmd() && card.leader && token !== build.leader ? [{ label: 'Pôr no comando', icon: 'crown-simple', primary: true, run: () => setLeader(token) }] : []); return; } if (isCmd() && card.leader && !inMain) actions.push({ label: 'Pôr no comando', icon: 'crown-simple', run: () => setLeader(token) }); actions.push({ label: inMain ? 'Tirar do deck' : 'Pôr no deck', icon: inMain ? 'minus' : 'plus', primary: true, run: () => move(token) }); }
         D.zoom(card, actions);
     }
 
     root.addEventListener('click', event => {
-        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use],[data-facet],[data-gift],[data-lead],[data-pile]');
+        const el = event.target.closest('[data-do],[data-set],[data-nudge],[data-push],[data-pick],[data-move],[data-look],[data-poolby],[data-buildby],[data-tab],[data-basic],[data-color],[data-kind],[data-see],[data-use],[data-facet],[data-gift],[data-lead],[data-pile],[data-line],[data-spot],[data-cell],[data-take],[data-hand],[data-half]');
         if (endDeal()) return;                       // clicar durante a revelacao so apressa a revelacao
         if (!el || el.disabled) return;
         const d = el.dataset;
         if (d.do) ACTIONS[d.do]();
         else if (d.lead) setLeader(d.lead);
+        else if (d.take) take(Number(d.take));
+        else if (d.half) { const n = Number(d.half), at = build.halves.indexOf(n); if (at !== -1) build.halves.splice(at, 1); else { if (build.halves.length === 2) build.halves.shift(); build.halves.push(n); } drawHalves(); }
+        else if (d.hand != null) { watching = d.hand === '' ? null : Number(d.hand); drawPool(); }
+        else if (d.line) { if (myTurn() && !sent) { chosen = Number(d.line); markBoard(); } }
+        else if (d.cell) look(d.card);
+        else if (d.spot) { if (!myTurn() || sent || (D.touch.matches && Number(d.spot) === chosen)) look(d.card); else { chosen = Number(d.spot); markBoard(); } }
         else if (d.pile) {
             if (!myTurn() || sent) { const card = event.target.closest('[data-card]'); if (card) look(card.dataset.card); return; }
             const at = Number(d.pile), card = event.target.closest('[data-card]');
@@ -1269,6 +1431,8 @@
     root.addEventListener('dblclick', event => {
         const pile = event.target.closest('[data-pile]');
         if (pile && !D.touch.matches && Number(pile.dataset.pile) === chosen) { take(chosen); return; }
+        const spot = event.target.closest('[data-spot]');
+        if (spot && !D.touch.matches && Number(spot.dataset.spot) === chosen) { take(chosen); return; }
         const el = event.target.closest('[data-pick]');
         if (!el || D.touch.matches || $('.d-grid.is-dealing')) return;
         // As duas metades do clique duplo precisam ter caido na mesma carta

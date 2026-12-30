@@ -277,7 +277,7 @@ class SealedTests(Mesa):
         self.assertEqual((event.mode, event.packs, event.build_seconds, event.bot_level), ('sealed', 6, 1500, 'medio'))
 
     def test_jeito_desconhecido(self):
-        self.refused('invalid', table, mode='winston')
+        self.refused('invalid', table, mode='inventado')
 
 
 class DecksTests(Mesa):

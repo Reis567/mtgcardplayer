@@ -653,6 +653,24 @@ def _land_colors(rows):
     return {row.key: by_id.get(row.id, set()) for row in rows}
 
 
+# ---------------------------------------------------------------- pacote menor
+SIZES = (9, 12)            # alem do inteiro
+
+
+def shrink(cards, size, rng):
+    """O pacote com menos cartas: fica a primeira (a rara) e o resto e sorteado, na mesma ordem."""
+    if len(cards) <= size:
+        return cards
+    keep = {0, *rng.sample(range(1, len(cards)), size - 1)}
+    return [pk for spot, pk in enumerate(cards) if spot in keep]
+
+
+def kept(config, packs):
+    """Quantas cartas cada um leva de um draft de pacotes."""
+    size = config.get('size') or PACK
+    return packs * ((size + 1) // 2 if config.get('burn') else size)
+
+
 # ---------------------------------------------------------------- porta de entrada
 class Opener:
     """Abre os pacotes de um draft. Um por mesa: sabe o que ja saiu e controla a repeticao."""
@@ -833,7 +851,9 @@ def _filters(kind, config, data):
 
 def _rules(config):
     """Regras do evento que valem para qualquer tipo: escolha dupla, pacotes iguais para todos e rodadas do torneio."""
-    out = {key: True for key in ('double', 'same', 'commander') if config.get(key) is True}
+    out = {key: True for key in ('double', 'same', 'commander', 'burn', 'league', 'halves') if config.get(key) is True}
+    if config.get('size') in SIZES and not isinstance(config.get('size'), bool):
+        out['size'] = config['size']
     if config.get('rounds') in ('one', 'all'):
         out['rounds'] = config['rounds']
     return {**out, **surprises.clean(config)}
@@ -1036,7 +1056,7 @@ def config_label(kind, config):
 def config_extras(kind, config):
     """O que muda no pacote, em frases curtas para a sala."""
     out = [MIXES[config['mix']][0]] if config.get('mix') in MIXES else []
-    return out + (['Só cartas fortes'] if config.get('strong') else [])
+    return out + (['Só cartas fortes'] if config.get('strong') else []) + ([f"Pacotes de {config['size']} cartas"] if config.get('size') else [])
 
 
 def config_art(kind, config):

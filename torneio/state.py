@@ -83,13 +83,17 @@ def state_for(t, player):
         'omw': _percent(row['omw']), 'gw': _percent(row['gw']), 'ogw': _percent(row['ogw']),
     } for row in service.standings(t)]
     draft = bridge.draft_event(t.draft_id)
+    league = bridge.league_event(t.draft_id)
+    if league and mine and mine['status'] == 'between':
+        lost = mine['games'][-1]['winner'] if mine['games'] else ''
+        mine['league'] = {'packs': bridge.league_packs(league, me)[0], 'fresh': lost in ('a', 'b') and lost != mine['side']}
     return {
         'now': _ms(now), 'version': t.version, 'id': str(t.id), 'name': t.name, 'status': t.status, 'best_of': t.best_of,
         'wins_needed': t.wins_needed, 'round': t.current_round, 'rounds_total': t.rounds_total, 'next_at': _ms(t.next_at),
         'ended_early': t.ended_early, 'created': _ms(t.created_at), 'finished': _ms(t.finished_at),
         'url': t.get_absolute_url(), 'draft_url': '/draft/%s/%s' % (t.draft_id, 'historico/' if t.status == 'finished' else '') if draft else '',
         'duel': hasattr(t, 'duel'),      # PRONTOS: duelo com decks dos mundiais
-        'draft_name': draft.name if draft else '', 'draft_id': str(draft.pk) if draft else '',
+        'league': bool(league), 'draft_name': draft.name if draft else '', 'draft_id': str(draft.pk) if draft else '',
         'host': t.host.nickname if t.host else '', 'is_host': t.host_id == player.id,
         'can_take_host': bool(me) and t.status == 'active' and t.host_id != player.id and service.host_away(t, now),
         'me': me.id if me else None, 'dropped': bool(me and me.dropped), 'mine': mine,
