@@ -119,7 +119,7 @@ class War:
         self._capacity = capacity
         self.taxes, self.caps, self.bans = {}, {}, []
         self.pushed = False
-        self.goads = (view.state.get('goad') if isinstance(view.state.get('goad'), dict) else None) or {}
+        self.goads = goads_of(getattr(view.game, 'table_state', None), view.state)
         for perm in view.field:
             for rule in of(perm):
                 if rule.kind == 'tax' and perm.seat != seat and not (rule.untapped and perm.tapped):
@@ -249,6 +249,17 @@ class War:
         return list(dict.fromkeys(name for name, _ in self.taxes.get(seat, ())))
 
 
+def goads_of(table, state=None):
+    """{id da criatura: {assento de quem incitou: turno}}: os efeitos dos bots e as marcas que as pessoas puseram (table_state['goad'])."""
+    from .view import bot_state
+    both = {}
+    for saved in ((state if state is not None else bot_state(table)).get('goad'), (table or {}).get('goad')):
+        for key, value in (saved if isinstance(saved, dict) else {}).items():
+            if isinstance(value, dict):
+                both.setdefault(key, {}).update(value)
+    return both
+
+
 def war(view, seat=None):
     """As regras para as criaturas de `seat` (o bot da vez), guardadas no retrato da mesa."""
     seat = view.me if seat is None else seat
@@ -258,8 +269,10 @@ def war(view, seat=None):
     return saved[seat]
 
 
-def notices(view, seat, target, attackers):
-    """Avisos para quem ataca `target`: a mesa conta, mas nao cobra nem impede (o texto da carta manda)."""
+def notices(view, seat, target, attackers, declared=()):
+    """Avisos para quem ataca `target`: a mesa conta, mas nao cobra nem impede (o texto da carta manda).
+
+    declared: quem ja ataca outro jogador neste combate."""
     rules, said = War(view, seat, capacity=0), []
     for perm in attackers:
         name = rules.blocked_by(perm, target)
@@ -273,7 +286,7 @@ def notices(view, seat, target, attackers):
         said.append('%s: no máximo %d atacante%s' % (room[1], room[0], '' if room[0] == 1 else 's'))
     if rules.taxes.get(target) and attackers:
         said.append('%s: pague %s para este ataque' % (' e '.join(rules.names(target)), rules.bill(target, len(attackers))))
-    picked = {perm.id for perm in attackers}
+    picked = {perm.id for perm in attackers} | set(declared)
     left = [perm.name for perm in rules.forced(view.creatures(seat)) if perm.id not in picked and perm.can_attack]
     if left:
         said.append('%s %s de atacar neste turno, se puder' % (', '.join(left[:4]), 'tem' if len(left) == 1 else 'têm'))
@@ -297,8 +310,6 @@ def turn_over(game):
     """O turno virou: acaba o que o jogador que esta comecando a vez incitou."""
     from . import seats as S
     from .view import bot_state
-    if not bot_state(game.table_state).get('goad'):
-        return
     seat, turn = str(game.active_player_seat), game.turn_number
 
     def apply(state):
@@ -308,7 +319,11 @@ def turn_over(game):
             if rest:
                 kept[key] = rest
         state['goad'] = kept
-    S.change(game.id, apply)
+    if bot_state(game.table_state).get('goad'):
+        S.change(game.id, apply)
+    if (game.table_state or {}).get('goad'):      # DUELO: a marca posta por uma pessoa
+        from realtime.consumers import update_table
+        update_table(game.id, apply)
 
 
 def forget(table, object_id):
@@ -316,5 +331,7 @@ def forget(table, object_id):
     from .view import bot_state
     from .seats import BOT_KEY
     state = bot_state(table)
+    if str(object_id) in (table.get('goad') or {}):
+        table['goad'] = {key: value for key, value in table['goad'].items() if key != str(object_id)}
     if str(object_id) in (state.get('goad') or {}):
         table[BOT_KEY] = {**state, 'goad': {key: value for key, value in state['goad'].items() if key != str(object_id)}}

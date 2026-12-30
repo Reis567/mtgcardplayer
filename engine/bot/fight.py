@@ -58,6 +58,7 @@ def describe(unit, perm=None):
         'tapped': unit.tapped, 'can_attack': unit.can_attack, 'can_block': unit.can_block,
         # bot-tela: por que nao pode atacar agora ('' = pode); idle = nem criatura e (deus sem devocao, veiculo parado)
         'why': perm.why_not if perm else '', 'idle': bool(perm and perm.idle),
+        **({'aim': unit.aim} if unit.aim else {}),     # DUELO: ataca um planeswalker ou uma batalha
     }
 
 
@@ -108,6 +109,57 @@ def unit_of(perm, overrides=None):
     return unit
 
 
+# ---------------------------------------------------------------- DUELO: planeswalker e batalha como alvo
+def target_kind(perm):
+    """'loyalty' (planeswalker), 'defense' (batalha) ou '' (nao se ataca)."""
+    if perm is None or perm.face_down:
+        return ''
+    return 'loyalty' if 'planeswalker' in perm.types else 'defense' if 'battle' in perm.types else ''
+
+
+def aim_at(view, units, wanted, attacker_seat, defender_seat):
+    """Poe em cada atacante o planeswalker ou a batalha que ele ataca, se ainda vale: o planeswalker e de quem
+    defende; a batalha pode ser de qualquer um (quem defende e o protetor dela)."""
+    for unit in units:
+        perm = view.perm(wanted.get(unit.id)) if isinstance(wanted.get(unit.id), str) else None
+        kind = target_kind(perm)
+        unit.aim = perm.id if kind == 'defense' or kind and perm.seat == defender_seat and attacker_seat != defender_seat else ''
+
+
+def struck(view, outcome):
+    """O que o combate faz em cada planeswalker ou batalha: [{id, name, image, kind, seat, amount, before, left}].
+
+    `before` None: a carta nao tem marcador de defesa na mesa, e quem controla ajusta a mao."""
+    rows = []
+    for perm_id, amount in outcome.struck.items():
+        perm = view.perm(perm_id)
+        kind = target_kind(perm)
+        if not kind:
+            continue
+        before = perm.loyalty if kind == 'loyalty' else perm.counters.get('defense')
+        before = int(before) if str(before if before is not None else '').isdigit() else None
+        rows.append({'id': perm.id, 'name': perm.name, 'image': perm.image, 'kind': kind, 'seat': perm.seat, 'amount': amount,
+                     'before': before, 'left': None if before is None else max(0, before - amount), 'is_commander': perm.is_commander})
+    return rows
+
+
+def strike(game_id, rows):
+    """Tira a lealdade ou a defesa. Devolve a frase para o registro."""
+    from game.models import GameObject
+    said = []
+    for row in rows:
+        word = 'lealdade' if row['kind'] == 'loyalty' else 'defesa'
+        if row['before'] is None:
+            said.append('%s levou %d de dano (%s sem marcador: ajuste à mão)' % (row['name'], row['amount'], word))
+            continue
+        obj = GameObject.objects.filter(id=row['id'], game_id=game_id, zone='battlefield').first()
+        if obj is not None:
+            obj.counters = {**(obj.counters or {}), row['kind']: row['left']}
+            obj.save(update_fields=['counters'])
+        said.append('%s: %s %d -> %d' % (row['name'], word, row['before'], row['left']))
+    return said
+
+
 def creature_value_of(unit):
     from .brains import stats_value
     return stats_value(unit.power, unit.toughness, unit.keywords, commander=unit.is_commander, token=unit.is_token)
@@ -142,7 +194,7 @@ def summarize(view, attacker_seat, defender_seat, attackers, assign, outcome):
         group = assign.get(attacker.id) or []
         rows.append({
             **describe(attacker), 'blockers': [describe(blocker) for blocker in group],
-            'to_player': outcome.unblocked.get(attacker.id, 0), 'died': attacker.id in outcome.dead,
+            'to_player': outcome.unblocked.get(attacker.id, 0), 'to_aim': outcome.aimed.get(attacker.id, 0), 'died': attacker.id in outcome.dead,
             'blockers_died': [blocker.id for blocker in group if blocker.id in outcome.dead],
             # Bloqueio que a regra nao aceita (um so contra ameacar, sem voar contra voar): a conta desta
             # linha so vale se o humano confirmar assim mesmo
@@ -170,7 +222,7 @@ def summarize(view, attacker_seat, defender_seat, attackers, assign, outcome):
         'lifelink': {str(seat): amount for seat, amount in outcome.lifelink.items() if amount > 0},
         'dead': [{'id': unit_id, 'name': units[unit_id].name, 'seat': units[unit_id].seat,
                   'by': outcome.killed_by.get(unit_id, '')} for unit_id in outcome.dead if unit_id in units],
-        'lethal': bool(lethal), 'lethal_by': lethal_by, 'lethal_commander': lethal_commander,
+        'lethal': bool(lethal), 'lethal_by': lethal_by, 'lethal_commander': lethal_commander, 'struck': struck(view, outcome),
     }
 
 
@@ -277,6 +329,8 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
             from .effects import change_life
             change_life(mover, seat, amount, inner)
 
+    hits = struck(view, outcome)      # DUELO: o ataque era num planeswalker ou numa batalha
+    hit_text = strike(game_id, hits)
     units = {unit.id: unit for unit in attackers}
     for group in assign.values():
         for blocker in group:
@@ -299,6 +353,9 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
         else:
             dead_human.append(entry)
 
+    for row in hits:
+        if row['kind'] == 'loyalty' and row['left'] == 0 and seats[row['seat']].is_bot:
+            dead_bot.append({**row, 'by': '', 'zone': remove_perm(mover, view.perm(row['id']), 'damage', inner=inner)})
     summary = summarize(view, attacker_seat, defender_seat, attackers, assign, outcome)
     rows = summary['rows']
     summary['dead'] = [entry for entry in summary['dead'] if entry['id'] not in kept]
@@ -327,6 +384,8 @@ def _settle(game_id, mover, attacker_seat, defender_seat, attackers, assign, inn
         text += '.'
     else:
         text += ' Nenhum dano em %s.' % defender.nickname if not outcome.poison else ''
+    if hit_text:
+        text += ' %s.' % '; '.join(hit_text)
     if outcome.poison:
         text += ' %s recebeu %d de veneno.' % (defender.nickname, outcome.poison)
     if outcome.drained:
@@ -492,7 +551,9 @@ def read_attack(game, game_player, data):
     asleep = next((perm for perm in perms if perm.idle), None)
     if asleep is not None and data.get('force') is not True:
         return refuse('%s: %s.' % (asleep.name, asleep.idle), 'illegal'), None
-    return None, (view, target, perms, [unit_of(perm, overrides) for perm in perms], overrides)
+    units = [unit_of(perm, overrides) for perm in perms]
+    aim_at(view, units, data['at'] if isinstance(data.get('at'), dict) else {}, seat, target_seat)     # DUELO
+    return None, (view, target, perms, units, overrides)
 
 
 def preview(game, game_player, data):
