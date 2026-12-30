@@ -279,7 +279,7 @@ const MM = (function () {
         if (poll) { seen.add(poll.id + poll.aberta); return poll.aberta ? ballot() : result(); }
         if (!playing()) return;
         open('newvote', v => ({
-            title: 'Abrir votação', back: panel, lead: 'A pergunta aparece para a mesa toda. Termina quando todos votarem. Os bots votam ao acaso.',
+            title: 'Abrir votação', back: panel, lead: 'A pergunta aparece para a mesa toda. Termina quando todos votarem. Os bots também votam, cada um com o seu critério.',
             body: field('Pergunta', text('title', 'Ex.: Paz ou guerra?', 80))
                 + field('Opções', Array.from({ length: v.count }, (_, index) => text('o' + index, `Opção ${index + 1}`, 40)).join('') + (v.count < 8 ? plain('Mais uma opção', set('count', v.count + 1), 'plus') : ''))
                 + field('Voto', seg('secret', [[false, 'Aberto'], [true, 'Secreto até o fim']]), v.secret ? 'Ninguém vê os votos até todos votarem.' : 'Cada voto aparece na hora.'),
